@@ -68,8 +68,8 @@ func admissionConflict(reason, message string) error {
 
 func generationStale(reason string) error {
 	return seam.TypedError{Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
-		Presentation: seam.PresentationUserAction, Message: "The parent conversation coordinate is stale.",
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+		Presentation: seam.PresentationUserAction, Message: "The parent conversation changed. Reload it and try again.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
 }
 

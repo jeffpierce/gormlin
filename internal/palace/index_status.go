@@ -96,7 +96,7 @@ func (s *IndexService) reconcileDatabase(database string) error {
 		if _, known := s.store.catalog[database]; known {
 			s.markUnresolvedDatabase(database)
 		}
-		return indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	for _, id := range latestRunIDs(engine.IndexRuns) {
 		if _, err := s.reconcileMissingOwnerLocked(database, engine, engine.IndexRuns[id]); err != nil {
@@ -145,7 +145,7 @@ func (s *IndexService) reconcileMissingOwnerLocked(database string, engine *snap
 		delete(s.store.engines, database)
 		s.markUnresolvedDatabase(database)
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "run_id", run.RunID, "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
-		return run, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index run owner-loss state could not be persisted.", "snapshot_save_failed")
+		return run, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetrySafeAfterBackoff, "The index run owner-loss state could not be persisted.", "snapshot_save_failed")
 	}
 	s.mu.Lock()
 	delete(s.runtimeErrors, indexRuntimeKey(database, run.RunID))

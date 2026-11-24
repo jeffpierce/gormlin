@@ -21,7 +21,7 @@ func (a *Authority) RecoverPending(ctx context.Context, limit int) (int, error) 
 // Teams projection. It never calls a provider or retries an interrupted effect.
 func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
 	if s == nil || s.homes == nil || s.conversations == nil {
-		return 0, fmt.Errorf("teams: reconciliation authority unavailable")
+		return 0, fmt.Errorf("teams: cannot check pending deliveries: the Teams store or conversation reader is unavailable")
 	}
 	pending, err := s.Pending(ctx, limit)
 	if err != nil {

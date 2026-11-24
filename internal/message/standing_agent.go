@@ -61,7 +61,7 @@ func (a *Authority) resolveStandingAgent(ctx context.Context, revision seam.Conf
 
 func standingAgentError(code seam.Code, cause, message string) *seam.TypedError {
 	err := seam.TypedError{
-		Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+		Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationOperatorAttention, Message: message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.standing_agent", Type: cause},

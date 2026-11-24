@@ -49,7 +49,7 @@ func (s *Service) refused(op string, id seam.OpaqueID, err error) error {
 	if errors.As(err, &typed) {
 		cause = typed.UnderlyingCause.Type
 		if typed.Phase == seam.PhaseCommit || typed.Phase == seam.PhaseReconciliation {
-			outcome = "reconciliation_required"
+			outcome = "change_unconfirmed"
 		} else if typed.Phase == seam.PhaseValidation {
 			outcome = "refused"
 		}

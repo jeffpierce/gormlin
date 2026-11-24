@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 // busyConversation appends turns to its own conversation until stop closes,
 // as other agents do while a child's result is read. started closes after the
 // first append; the returned func waits for it to finish and reports its error.
-func busyConversation(t *testing.T, ctx context.Context, s *Store) (stop func() error, started <-chan struct{}) {
+func busyConversation(t *testing.T, ctx context.Context, s *Store, writes *atomic.Uint64) (stop func() error, started <-chan struct{}) {
 	t.Helper()
 	other, err := createRootWithTitleSource(ctx, "agent", "Busy", "manual")
 	if err != nil {
@@ -35,6 +36,7 @@ func busyConversation(t *testing.T, ctx context.Context, s *Store) (stop func() 
 				done <- err
 				return
 			}
+			writes.Add(1)
 			once.Do(func() { close(first) })
 		}
 	}()
@@ -76,13 +78,10 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := s.archiveFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop, started := busyConversation(t, ctx, s)
+	var writes atomic.Uint64
+	stop, started := busyConversation(t, ctx, s, &writes)
 	<-started
-	before, _ := transcriptEpochSnapshot(files)
+	before := writes.Load()
 	opens := workReplayOpens.Load()
 	start := time.Now()
 	page, err := s.ReadChildOutcomeSources(ctx, producer, origin, "", 25)
@@ -102,7 +101,7 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 		ResultID: obs.ResultID, Parent: manifest.Parent, ExpectedConfigRevision: 1,
 		Binding: seam.WorkBindingIntent{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "route-type", VendorModelID: "model",
 			ExecutionMode: seam.ExecutionModeOrdinary, CredentialReferenceID: "credential", CredentialSourceID: "credential-source", BillingLaneID: "lane"}})
-	after, _ := transcriptEpochSnapshot(files)
+	after := writes.Load()
 	if stopErr := stop(); stopErr != nil {
 		t.Fatal(stopErr)
 	}
@@ -112,7 +111,7 @@ func TestChildOutcomeDeliveredWhileOthersWrite(t *testing.T) {
 	if after == before {
 		t.Fatal("no write landed while the outcome was read and delivered; the case was not exercised")
 	}
-	t.Logf("outcome read %v, %d transcripts opened; %d transcript mutations landed during read and delivery", readTook, opened, after-before)
+	t.Logf("outcome read %v, %d transcripts opened; %d unrelated writes landed during read and delivery", readTook, opened, after-before)
 }
 
 // The worker list loads while worker jobs and transcripts are being written.

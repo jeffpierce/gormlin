@@ -80,7 +80,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 					if ctx.Err() != nil || errors.Is(reconcileErr, context.Canceled) {
 						s.settleWorker(ctx, database, runID, handle.attempt)
 					} else {
-						s.markRuntimeFailure(database, runID, "The index run could not reconcile a changed record.")
+						s.markRuntimeFailure(database, runID, "The index run could not update the entry for a changed record.")
 						s.indexDiagnostic("error", runID, database, "reconcile_failed", errorCause(reconcileErr))
 					}
 					return

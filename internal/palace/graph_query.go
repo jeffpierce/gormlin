@@ -64,7 +64,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	}
 	if err := validGraphMemory(*root); err != nil {
 		s.graphDiagnostic(in, string(direction), 0, "malformed", "root_memory_invalid", time.Since(started))
-		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid memory.", "snapshot_malformed")
+		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The named Palace snapshot contains an invalid memory.", "snapshot_malformed")
 	}
 
 	edges, err := collectGraphEdges(ctx, engine, in.MemoryID, string(direction))
@@ -73,7 +73,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 			return seam.PalaceGraphPage{}, ctxErr
 		}
 		s.graphDiagnostic(in, string(direction), 0, "malformed", err.Error(), time.Since(started))
-		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid relationship.", "snapshot_malformed")
+		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The named Palace snapshot contains an invalid relationship.", "snapshot_malformed")
 	}
 	sort.SliceStable(edges, func(i, j int) bool { return graphEdgeLess(edges[i], edges[j]) })
 	total := len(edges)
@@ -90,7 +90,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 		wire, err := s.graphEdgeWire(engine, edge)
 		if err != nil {
 			s.graphDiagnostic(in, string(direction), total, "malformed", err.Error(), time.Since(started))
-			return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid relationship endpoint.", "snapshot_malformed")
+			return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The named Palace snapshot contains an invalid relationship endpoint.", "snapshot_malformed")
 		}
 		out = append(out, wire)
 	}

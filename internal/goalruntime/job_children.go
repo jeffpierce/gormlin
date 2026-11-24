@@ -37,7 +37,7 @@ func (r *Runtime) ObserveChildJobTerminal(ctx, lifetime context.Context, store c
 // terminal outcome. A running job is left to the terminal observer.
 func (r *Runtime) ReconcileChildJobs(ctx, lifetime context.Context, store commandBoundaryStore, read ChildJobReader, selectCurrent GoalContinuationSelection) error {
 	if r == nil || r.store == nil || read == nil {
-		return fmt.Errorf("goal child job reconciliation lacks the goal store or job reader")
+		return fmt.Errorf("cannot check child jobs: the goal store or job reader is unavailable")
 	}
 	targets, err := r.store.OutstandingChildJobs(ctx)
 	if err != nil {

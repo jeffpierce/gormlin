@@ -22,7 +22,7 @@ func (m *Manager) retryUncertainSetupAdmission(ctx context.Context, principal se
 	}
 	if op.setupReconciling {
 		m.mu.Unlock()
-		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "The setup status is already being reconciled."}
+		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "Gormlin is checking the setup status. Try again shortly."}
 	}
 	op.setupReconciling = true
 	m.bumpSetupProjection()

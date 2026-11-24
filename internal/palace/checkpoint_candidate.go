@@ -51,7 +51,7 @@ type checkpointOutcomeError struct {
 }
 
 func (e *checkpointOutcomeError) Error() string {
-	return fmt.Sprintf("palace: %s; disk reconciliation required: %v", e.outcome, e.cause)
+	return fmt.Sprintf("palace: %s; check which changes were saved on disk: %v", e.outcome, e.cause)
 }
 func (e *checkpointOutcomeError) Unwrap() error { return e.cause }
 

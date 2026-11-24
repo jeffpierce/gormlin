@@ -22,7 +22,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 	}
 	if r.pending != nil {
 		r.mu.Unlock()
-		return CommitPending, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
+		return CommitPending, runtimeError("ERR-RUNTIME-RECONCILING", "Gormlin is checking which provider settings were saved. Try again shortly.")
 	}
 	if candidate == nil || candidate.registry != r || candidate.state != candidatePrepared {
 		r.mu.Unlock()
@@ -80,7 +80,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		r.pending = &pendingActivation{priorRevision: r.activeRevision, candidate: candidate}
 		r.mu.Unlock()
 		if commitErr == nil {
-			commitErr = runtimeError("ERR-RUNTIME-COMMIT-PENDING", "activation commit outcome is pending reconciliation")
+			commitErr = runtimeError("ERR-RUNTIME-COMMIT-PENDING", "Gormlin could not confirm which provider settings were saved")
 		}
 		r.log.Error("provider runtime activation pending reconciliation", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "cause_type", commitCauseType(commitErr), "effect", "provider publication blocked until the commit outcome is reconciled")
 		return CommitPending, commitErr
@@ -96,7 +96,7 @@ func (r *Registry) Reconcile(ctx context.Context, observedDurableRevision uint64
 	r.mu.Lock()
 	if r.pending == nil {
 		r.mu.Unlock()
-		return NotCommitted, runtimeError("ERR-RUNTIME-NO-UNCERTAINTY", "no publication requires reconciliation")
+		return NotCommitted, runtimeError("ERR-RUNTIME-NO-UNCERTAINTY", "there are no pending provider settings to check")
 	}
 	pending := r.pending
 	candidate := pending.candidate

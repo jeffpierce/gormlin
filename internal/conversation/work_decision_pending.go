@@ -50,7 +50,7 @@ func (w *WorkDispatch) reconcilePendingDecision(ctx context.Context) (*seam.Acce
 	}()
 	claim, err := resumeOwnedCommand(pending.claimKind, w.command.CommandID, workCommandReservationIdentity(w.command, w.producer.identity), pending.decision.Observation.OperationID)
 	if err != nil {
-		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_pending", "The original work decision needs reconciliation.")
+		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_pending", "Gormlin could not confirm the saved decision for this work.")
 	}
 	completed := false
 	defer func() { claim.Finish(completed) }()

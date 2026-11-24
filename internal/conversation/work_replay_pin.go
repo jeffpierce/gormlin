@@ -162,13 +162,13 @@ func (p *workReplayPin) keeps(later *workReplayPin, conversation string) bool {
 
 // open is openWorkReplaySnapshot under the pin: the returned FileInfo is the
 // pinned one, so every read stops at the pinned length.
-func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, uint64, error) {
+func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, error) {
 	entry, pinned := p.byID[conversation]
 	if !pinned {
-		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript placement is missing or ambiguous")
+		return nil, "", "", nil, fmt.Errorf("work replay: transcript placement is missing or ambiguous")
 	}
 	if entry.torn {
-		return nil, "", "", nil, 0, fmt.Errorf("work replay: transcript ends in an incomplete line")
+		return nil, "", "", nil, fmt.Errorf("work replay: transcript ends in an incomplete line")
 	}
 	unlock := files.lockConv(conversation, "work_replay_pin_open")
 	path, id, err := workReplayPlacement(files, conversation)
@@ -182,7 +182,7 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	}
 	unlock()
 	if err != nil {
-		return nil, "", "", nil, 0, err
+		return nil, "", "", nil, err
 	}
 	err = func() error {
 		defer files.lockConv(conversation, "work_replay_pin_verify")()
@@ -190,7 +190,7 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 	}()
 	if err != nil {
 		_ = file.Close()
-		return nil, "", "", nil, 0, err
+		return nil, "", "", nil, err
 	}
 	if isGzipPath(path) {
 		// The pinned identity is the compressed file's; the reader's length is that of the expanded copy,
@@ -198,9 +198,9 @@ func (p *workReplayPin) open(files *TranscriptFiles, conversation string) (*os.F
 		info, statErr := file.Stat()
 		if statErr != nil {
 			_ = file.Close()
-			return nil, "", "", nil, 0, statErr
+			return nil, "", "", nil, statErr
 		}
-		return file, path, id, info, 0, nil
+		return file, path, id, info, nil
 	}
-	return file, path, id, entry.info, 0, nil
+	return file, path, id, entry.info, nil
 }

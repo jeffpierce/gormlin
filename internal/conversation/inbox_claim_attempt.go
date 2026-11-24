@@ -168,7 +168,3 @@ func (s *Store) finishInboxClaimLocked(ctx context.Context, f *flightMemory, a *
 	}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(a.conversation), 0)
 }
-
-// checkInboxClaimRecovery never refuses: a read of the inbox does not wait for
-// a claim's record. Kept because wake_read.go still calls it.
-func (f *flightMemory) checkInboxClaimRecovery(seam.OpaqueID) error { return nil }

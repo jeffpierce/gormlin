@@ -219,7 +219,7 @@ func enrollmentError(code seam.Code, cause string) error {
 	case providerconfig.CompatPriceRequiredCause:
 		message = providerconfig.CompatPriceRequiredMessage
 	}
-	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "provider-enrollment", Type: cause, Message: message}}
 }

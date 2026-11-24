@@ -67,8 +67,6 @@ var _ seam.JobOutputRepository = (*Store)(nil)
 // seam.JobRepository: the capture's coverage lives in the job file.
 type outputRecorder interface {
 	RecordOutput(context.Context, seam.JobTarget, seam.JobOutputCoverage) error
-	OutputReserved(context.Context) (int64, int64, error)
-	RetainedOutputRecords(context.Context) ([]seam.JobRecord, error)
 	OutputLogPath(seam.JobTarget) (string, error)
 }
 

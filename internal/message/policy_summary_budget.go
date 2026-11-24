@@ -25,7 +25,7 @@ func (cursor policySummaryCursor) summaryBudget() (contextSummaryBudget, error) 
 
 func unqualifiedSummaryBudgetFailure() seam.TypedError {
 	return seam.TypedError{Code: seam.CodeContextSummaryFailed, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+		Retryability: seam.RetrySafeNow, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationOperatorAttention,
 		Message:      "This held summary does not record the provider-window and estimator units needed to resume safely. The original transcript and completed summary attempts are retained; send the message again to continue.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.context", Type: unqualifiedSummaryBudgetReason,

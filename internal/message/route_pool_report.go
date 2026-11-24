@@ -22,7 +22,7 @@ func memberLabel(pool routing.Pool, i int) string {
 // poolRefusal is a pool-level refusal raised before any member is tried.
 func poolRefusal(cause, message string) seam.TypedError {
 	return seam.TypedError{Code: seam.CodeConfigInvalid, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationUserAction, Message: message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.route_pool", Type: cause}}
 }

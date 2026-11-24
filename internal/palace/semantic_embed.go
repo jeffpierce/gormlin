@@ -35,11 +35,11 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	memory := engine.Memories[in.MemoryID]
 	if memory == nil {
 		s.mu.Unlock()
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory is unavailable or stale.", "memory_missing")
 	}
 	if memory.UpdatedAt.UTC().Format(time.RFC3339Nano) != in.ExpectedUpdatedAt {
 		s.mu.Unlock()
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before embedding.", "updated_at_mismatch")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before embedding.", "updated_at_mismatch")
 	}
 	subject, content := memory.Subject, memory.Content
 	s.mu.Unlock()
@@ -64,12 +64,12 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	defer s.mu.Unlock()
 	engine, err = s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	current := engine.Memories[in.MemoryID]
 	if current == nil || current.UpdatedAt.UTC().Format(time.RFC3339Nano) != in.ExpectedUpdatedAt {
 		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", in.ExpectedUpdatedAt, "outcome", "rejected", "cause", "updated_at_mismatch")
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The memory changed while it was being embedded.", "updated_at_mismatch")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The memory changed while it was being embedded.", "updated_at_mismatch")
 	}
 	candidate := cloneSnapshot(engine)
 	updated := detached(*candidate.Memories[in.MemoryID])
@@ -91,7 +91,7 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
 		delete(s.engines, in.Database)
 		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "failed", "cause", "snapshot_save_failed")
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The embedding could not be persisted.", "snapshot_save_failed")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The embedding could not be persisted.", "snapshot_save_failed")
 	}
 	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "outcome", "applied")
 	return semanticReceiptWire(receipt), nil

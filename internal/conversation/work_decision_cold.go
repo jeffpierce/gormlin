@@ -35,7 +35,7 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	if filesErr == nil {
 		lookup, lookupPin = withWorkReplayPin(ctx, files)
 	}
-	occurrence, version, err := s.scanRetainedWorkCommand(lookup, command)
+	occurrence, err := s.scanRetainedWorkCommand(lookup, command)
 	if err != nil {
 		return zero, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_decision_history", "The retained work decision cannot be verified.")
 	}
@@ -88,11 +88,6 @@ func (s *Store) readRetainedWorkDecision(ctx context.Context, producer *WorkProd
 	if filesErr != nil {
 		return zero, filesErr
 	}
-	unlock, stable := lockReplayEpoch(lookup, files, version)
-	if !stable {
-		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
-	}
-	unlock()
 	if !lookupPin.current().keeps(verifyPin.current(), string(occurrence.ConversationID)) {
 		return zero, journalError(seam.CodeRouteUnavailable, "work_decision_history_changed", "The retained decision changed during verification.")
 	}

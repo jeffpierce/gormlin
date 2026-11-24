@@ -13,7 +13,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 	if err != nil {
 		return err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(conversation))
+	file, path, id, info, err := openWorkReplaySnapshot(ctx, files, string(conversation))
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 		if line.Origin.Work.Producer != producer || line.Origin.Work.OriginKind != "child" || line.Origin.Work.OriginOperationID != originOperation {
 			return fmt.Errorf("work result: retained child producer identity differs")
 		}
-		qualified, _, err := s.scanRetainedWorkCommand(ctx, line.WorkReplay.Command.CommandID)
+		qualified, err := s.scanRetainedWorkCommand(ctx, line.WorkReplay.Command.CommandID)
 		if err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func (s *Store) scanResultPageConversation(ctx context.Context, conversation, or
 		return visit(retainedWorkResultSource{Source: source, CommandID: line.WorkReplay.Command.CommandID})
 	})
 	if err == nil {
-		err = verifyWorkReplaySnapshot(ctx, files, string(conversation), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(files, string(conversation), path, file, info)
 	}
 	return err
 }

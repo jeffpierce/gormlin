@@ -10,7 +10,7 @@ import (
 
 // A temporary owner/storage conflict or unconfirmed write must reach the
 // caller unchanged. In particular it is not a durable task refusal and may
-// require exact reconciliation before any retry.
+// require checking what was saved before retrying.
 func admissionNeedsReconciliation(err error) bool {
 	if err == nil {
 		return false

@@ -45,7 +45,7 @@ func (p *AuthorityProjection) enterAuthorityRebuild(ctx context.Context, databas
 }
 
 func authorityRebuildStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst,
+	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetrySafeNow,
 		"The Palace authority projection changed while rebuilding. Retry the request.", CauseProjectionStale)
 }
 

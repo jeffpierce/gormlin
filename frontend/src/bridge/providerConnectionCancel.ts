@@ -17,5 +17,5 @@ export function parseProviderConnectionCancel(value: unknown, schema: string, co
 export function connectionCancelLine(reply: ProviderConnectionCancelReply): string {
   return reply.status === 'applied' ? 'This connection already committed and is preserved.'
     : reply.status === 'requested' ? 'Cancellation requested. A connection that already committed is preserved.'
-      : 'No connection work is running for this command. Its last outcome can still be reconciled.';
+      : 'This connection request is no longer running. Check the account list to see whether it was added.';
 }

@@ -86,7 +86,7 @@ func imageInputFailure(err error) seam.TypedError {
 		}
 	}
 	return seam.TypedError{
-		Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+		Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationUserAction, Message: message, UnderlyingCause: cause,
 	}

@@ -9,8 +9,8 @@ import (
 
 func continuationObservationFailure(reason string) *seam.TypedError {
 	return &seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
-		Presentation: seam.PresentationOperatorAttention, Message: "Native continuation evidence remained inconsistent after reclassification.",
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
+		Presentation: seam.PresentationOperatorAttention, Message: "Gormlin could not match the saved provider turn to this conversation. Check the conversation before sending again.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "provider.codex.continuation", Type: reason}}
 }
 

@@ -57,7 +57,7 @@ func (s *Store) failedReservationWorktree(ctx context.Context, run *runDoc, task
 		if wt != nil {
 			s.admissionLogger(ctx).Warn("DAG reservation outcome unconfirmed", "module", "dag", "run_id", run.RunID, "task_id", taskID,
 				"attempt_id", attemptID, "branch", wt.Branch, "path", wt.Path, "cause", diagnosticCause(err),
-				"effect", "worktree kept; reconcile the run and inspect the worktree before retrying")
+				"effect", "worktree kept; check the saved run and inspect the worktree before retrying")
 		}
 	})
 }

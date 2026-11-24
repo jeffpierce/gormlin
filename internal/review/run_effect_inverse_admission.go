@@ -42,7 +42,7 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 				continue
 			}
 			if observation.State != "not_applied" {
-				return seam.ReviewActionReceipt{}, fmt.Errorf("review: %s: %s; reconcile this inverse before another effect", item.LocationID, observation.Reason)
+				return seam.ReviewActionReceipt{}, fmt.Errorf("review: %s: %s; check whether the revert landed in this repository before trying again", item.LocationID, observation.Reason)
 			}
 			item.State, item.Reason = "pending", ""
 			selected++

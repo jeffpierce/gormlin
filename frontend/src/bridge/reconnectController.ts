@@ -11,7 +11,7 @@ export class ReconnectFailure extends Error {
 }
 export type ReconnectSnapshot = Readonly<{
   epoch: number;
-  phase: 'connecting' | 'offline' | 'reconnecting' | 'recovering' | 'ready';
+  phase: 'connecting' | 'offline' | 'reconnecting' | 'ready';
   action: 'none' | 'retry' | 'sign-in';
   cause?: string;
   failure?: ReconnectFailure;

@@ -63,22 +63,11 @@ func workReplayPinForDir(ctx context.Context, dir string) (*workReplayPin, error
 	return holder.get()
 }
 
-// replayEpochSnapshot makes the pin when the context carries one, so a read that
-// cannot pin fails before it starts. The version and idle results are constants
-// (0, true): a mutation in progress or a moved epoch is no reason to refuse a
-// replay read, which uses what is on disk now. They are kept so callers outside
-// this file compile unchanged.
-func replayEpochSnapshot(ctx context.Context, files *TranscriptFiles) (uint64, bool, error) {
+// prepareWorkReplayPin creates the shared snapshot before a pinned scan starts.
+func prepareWorkReplayPin(ctx context.Context, files *TranscriptFiles) error {
 	if holder := workReplayPinFor(ctx, files); holder != nil {
-		if _, err := holder.get(); err != nil {
-			return 0, false, err
-		}
+		_, err := holder.get()
+		return err
 	}
-	return 0, true, nil
-}
-
-// lockReplayEpoch used to refuse a replay read whose epoch had moved. It now
-// always succeeds and holds nothing; see replayEpochSnapshot.
-func lockReplayEpoch(context.Context, *TranscriptFiles, uint64) (func(), bool) {
-	return func() {}, true
+	return nil
 }

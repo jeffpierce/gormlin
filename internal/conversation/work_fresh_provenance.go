@@ -63,8 +63,7 @@ func forgetFreshWorkOrigin(origin seam.OpaqueID) {
 
 // A plan is fresh only when the host minted and retained this exact command
 // for the successfully admitted fresh origin in the current process.
-// Caller holds work.mu so an independent restore cannot invalidate the marker
-// between this check and the short transcript-epoch qualification.
+// Caller holds work.mu while checking the marker and its plan.
 func (w *WorkDispatch) isFreshHostPlanLocked(requested []byte) bool {
 	entry, ok := work.origins[w.command.WorkOriginID]
 	if !ok || entry.producer != w.producer.identity || work.freshOrigins[w.command.WorkOriginID] != entry.origin.operationID ||

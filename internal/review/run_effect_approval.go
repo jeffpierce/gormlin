@@ -35,7 +35,7 @@ func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoi
 			case "not_applied":
 				item.State, item.Landing, item.Reason = "pending", LandingReceipt{}, ""
 			default:
-				return seam.ReviewActionReceipt{}, fmt.Errorf("review: %s: %s; reconcile this exact repository before another effect", item.LocationID, observation.Reason)
+				return seam.ReviewActionReceipt{}, fmt.Errorf("review: %s: %s; check the branch, commit and working tree in this repository before trying again", item.LocationID, observation.Reason)
 			}
 		}
 	}

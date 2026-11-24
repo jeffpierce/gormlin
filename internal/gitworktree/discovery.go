@@ -76,8 +76,8 @@ func discoveryFailure(dir, kind string, cause error) error {
 		}
 	}
 	safeDir, _ := diag.RedactOperatorSummary(dir)
-	typed := seam.TypedError{Code: Code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+	typed := seam.TypedError{Code: Code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation:    seam.PresentationUserAction,
 		Message:         fmt.Sprintf("Cannot determine Git isolation for workspace %q: %s", safeDir, safe),
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/gitworktree", Type: kind, Message: safe}}

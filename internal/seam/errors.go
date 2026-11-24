@@ -45,7 +45,7 @@ const (
 const (
 	// CodeAdmissionQueueFull: phase validation, safe_after_backoff, transient.
 	CodeAdmissionQueueFull Code = "ERR-ADMISSION-QUEUE-FULL"
-	// CodeDispatchJournalFailed: a journal write failed; phase commit, reconcile_first, operator_attention.
+	// CodeDispatchJournalFailed: a journal write failed; phase commit, cause_dependent, operator_attention.
 	CodeDispatchJournalFailed Code = "ERR-DISPATCH-JOURNAL-FAILED"
 	// CodeContextSummaryFailed: a bounded context summary could not be produced.
 	CodeContextSummaryFailed Code = "ERR-CONTEXT-SUMMARY-FAILED"
@@ -79,7 +79,8 @@ const (
 	RetryNever              Retryability = "never"
 	RetrySafeAfterBackoff   Retryability = "safe_after_backoff"
 	RetryExplicitPolicyOnly Retryability = "explicit_policy_only"
-	RetryReconcileFirst     Retryability = "reconcile_first"
+	RetrySafeNow            Retryability = "safe_now"
+	RetryAfterUserAction    Retryability = "after_user_action"
 	RetryCauseDependent     Retryability = "cause_dependent"
 )
 
@@ -98,10 +99,9 @@ const (
 type ResumptionDisposition string
 
 const (
-	ResumptionNone                 ResumptionDisposition = "none"
-	ResumptionResumeExisting       ResumptionDisposition = "resume_existing"
-	ResumptionReconcileBeforeRetry ResumptionDisposition = "reconcile_before_retry"
-	ResumptionManual               ResumptionDisposition = "manual"
+	ResumptionNone           ResumptionDisposition = "none"
+	ResumptionResumeExisting ResumptionDisposition = "resume_existing"
+	ResumptionManual         ResumptionDisposition = "manual"
 )
 
 // Presentation is the presentation enum.

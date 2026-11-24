@@ -9,7 +9,7 @@ import './review.css';
 
 const ACTION_LABEL: Record<ReviewJournalAction, string> = {
   approve: 'Approve change', request_changes: 'Request changes', reject: 'Reject change', open_editor: 'Open in editor', revert: 'Revert this change',
-  reconcile: 'Reconcile landing', repair_index: 'Synchronize approved index entries', reconcile_revert: 'Reconcile revert', repair_revert: 'Complete retained inverse',
+  reconcile: 'Recover interrupted landing', repair_index: 'Synchronize approved index entries', reconcile_revert: 'Recover interrupted revert', repair_revert: 'Complete retained inverse',
   cancel_landing: 'Cancel landing',
 };
 
@@ -33,6 +33,8 @@ function receiptLabel(entry: ReviewJournalEntry): string {
   if (receipt.state === 'queued') return 'Queued by the host';
   if (receipt.state === 'cancel_requested') return 'Cancel requested';
   if (receipt.state === 'cancelled') return 'Landing cancelled';
+  if (receipt.state === 'reconciling') return 'Recovery in progress';
+  if (receipt.state === 'reconciled') return 'Recovery complete';
   return `Host reported: ${receipt.state}`;
 }
 

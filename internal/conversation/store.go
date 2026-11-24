@@ -207,9 +207,9 @@ func commitError(err error) error {
 	if errors.As(err, &stale) {
 		return seam.TypedError{
 			Code: seam.CodeCommitConflict, Phase: seam.PhaseCommit,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNotApplicable,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationTransient,
-			Message: "conversation head commit lost a generation race",
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNotApplicable,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
+			Message: "The conversation changed before this update was saved. Reload it before trying again.",
 			UnderlyingCause: seam.UnderlyingCause{
 				Source: "internal/conversation", Type: "stale_generation", Message: err.Error(),
 			},

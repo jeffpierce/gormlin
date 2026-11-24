@@ -20,9 +20,18 @@ func (s *Store) activeDispatchForConversation(_ context.Context, conversationID 
 var _ seam.DispatchJournal = (*Store)(nil)
 
 func journalError(code seam.Code, cause, message string) error {
+	retry := seam.RetryCauseDependent
+	switch {
+	case cause == "command_effect_uncertain", cause == "command_already_admitted", cause == "answer_already_forwarded":
+		retry = seam.RetryNever
+	case code == seam.CodeConversationBusy, cause == "command_in_progress", cause == "child_capture_in_progress", cause == "child_publication_in_progress", cause == "child_creation_capacity", cause == "child_control_settling":
+		retry = seam.RetrySafeAfterBackoff
+	case code == seam.CodeGenerationStale, code == seam.CodeAttachmentStale, code == seam.CodeStandingRouteStale, code == seam.CodeProtocolUnqualified:
+		retry = seam.RetryAfterUserAction
+	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+		Retryability: retry, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "conversation.journal", Type: cause}}
 }
 

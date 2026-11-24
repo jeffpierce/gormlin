@@ -81,10 +81,6 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 		f.mu.Unlock()
 		return out, err
 	}
-	if err := f.checkInboxClaimRecovery(conversationID); err != nil {
-		f.mu.Unlock()
-		return out, err
-	}
 	var candidates []seam.PendingWake
 	for id, w := range f.wakes {
 		r := f.inbox[id]

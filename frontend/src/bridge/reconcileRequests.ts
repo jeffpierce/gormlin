@@ -56,7 +56,7 @@ export function createReconcileRequests(deps: ReconciliationDependencies): Recon
   return async (epoch, context) => {
     const check = () => {
       if (epoch !== context.epoch || context.signal.aborted || !context.isCurrent())
-        throw new ReconnectFailure('transient', 'Request reconciliation belongs to an expired connection.');
+        throw new ReconnectFailure('transient', 'The connection changed while checking pending requests.');
     };
     check();
     const storageFailure = deps.client.requestBookmarks.failure();
@@ -119,7 +119,7 @@ async function messageEvidence(deps: ReconciliationDependencies, request: Reques
       && sameAttachment(deps.journal.current.current[id]?.attachment ?? null, attachment),
     check() {
       check(); tab.check();
-      if (!this.isCurrent()) throw new ReconnectFailure('transient', 'Reconciliation attachment changed.');
+      if (!this.isCurrent()) throw new ReconnectFailure('transient', 'The conversation changed while checking the pending message.');
     },
   };
   guard.check();
@@ -164,7 +164,7 @@ async function messageEvidence(deps: ReconciliationDependencies, request: Reques
       || page.has_more && page.through_sequence <= after || page.frames.length > 100
       || page.frames.some(f => f.conversation_id !== id || !Number.isSafeInteger(f.conversation_sequence)
         || f.conversation_sequence <= after || f.conversation_sequence > page.through_sequence))
-      throw new Error('Invalid reconciliation frame page.');
+      throw new Error('The host returned an invalid page of conversation events.');
     observe(page.frames);
     after = page.through_sequence;
     if (!page.has_more) break;

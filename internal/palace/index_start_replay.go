@@ -16,7 +16,7 @@ func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndex
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	matched, found, err := findIndexStartLocked(engine, in, key)
 	if err != nil || !found {
@@ -47,7 +47,7 @@ func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart, key st
 		}
 	}
 	if count > 1 {
-		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "More than one index run has this command ID; inspect the retained runs before retrying.", "ambiguous_start_command")
+		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "More than one index run has this command ID; inspect the retained runs before retrying.", "ambiguous_start_command")
 	}
 	if count == 0 {
 		return indexRun{}, false, nil

@@ -22,9 +22,8 @@ function ConnectionStatus({ controller }: { controller: NonNullable<ReturnType<t
   if (state.phase === 'ready') return null;
   const message = state.phase === 'connecting' ? 'Connecting to Gormlin...'
     : state.phase === 'reconnecting' ? 'Reconnecting to Gormlin...'
-      : state.phase === 'recovering' ? 'Refreshing your view...'
-        : state.action === 'sign-in' ? 'Sign-in is required to reconnect.'
-          : 'Connection unavailable.';
+      : state.action === 'sign-in' ? 'Sign-in is required to reconnect.'
+        : 'Connection unavailable.';
   return <div role={state.phase === 'offline' ? 'alert' : 'status'} className="remote-connection-status">
     <span>{message}</span>{state.cause && <span> {state.cause}</span>}
     {state.phase === 'offline' && <button type="button" onClick={() => { controller.stop(); controller.start(); }}>Retry</button>}

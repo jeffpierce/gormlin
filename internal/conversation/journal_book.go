@@ -46,11 +46,11 @@ func admitDispatchIntent(in dispatchIntent) error {
 		return journalError(seam.CodeProtocolUnqualified, "dispatch_operation_missing", "The dispatch operation identity is unavailable.")
 	}
 	if journal.intents[in.OperationID] != nil {
-		return journalError(seam.CodeConversationActionConflict, "dispatch_operation_reused", "This operation identity is already owned by a dispatch.")
+		return journalError(seam.CodeConversationActionConflict, "dispatch_operation_reused", "This operation ID already belongs to an accepted command.")
 	}
 	for _, other := range journal.intents {
 		if in.CommandID != "" && other.CommandID == in.CommandID {
-			return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command is already owned by a dispatch.")
+			return journalError(seam.CodeConversationActionConflict, "command_already_admitted", "This command was already accepted. It was not sent again.")
 		}
 		if in.Active && other.Active && other.ConversationID == in.ConversationID {
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")

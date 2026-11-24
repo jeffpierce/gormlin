@@ -35,9 +35,9 @@ func (a *Authority) currentConversation(ctx context.Context, cmd seam.SendComman
 	if err != nil {
 		return seam.Conversation{}, &seam.TypedError{
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-			Message: "conversation head could not be loaded",
+			Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message: "The conversation could not be loaded. Try again in a moment.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "load_transcript_failed",
 				Message: err.Error()},
 		}
@@ -45,9 +45,9 @@ func (a *Authority) currentConversation(ctx context.Context, cmd seam.SendComman
 	if durable.ConversationID != cmd.ConversationID || durable.StandingAgentID != cmd.StandingAgentID {
 		return seam.Conversation{}, &seam.TypedError{
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-			Message: "conversation does not belong to the selected standing agent",
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message: "Open a conversation that belongs to the selected standing agent.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "seam.MessageStore", Type: "conversation_owner_mismatch",
 				Message: fmt.Sprintf("caller standing=%s conversation=%s; durable standing=%s conversation=%s",
 					cmd.StandingAgentID, cmd.ConversationID, durable.StandingAgentID, durable.ConversationID)},
@@ -130,14 +130,14 @@ func expectedBindingFailure(expected *seam.BindingIntent, actual seam.BindingCoo
 			cause = "expected_binding_metadata_missing"
 		}
 		return &seam.TypedError{Code: seam.CodeConfigInvalid, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 			Message:         "The selected provider payer changed while the message was being admitted. Refresh the model list before sending.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "message.binding", Type: cause}}
 	}
 	return &seam.TypedError{Code: seam.CodeConfigInvalid, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The selected provider binding changed while the message was being admitted. Refresh the model list before sending.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.binding", Type: "expected_binding_mismatch"}}
 }

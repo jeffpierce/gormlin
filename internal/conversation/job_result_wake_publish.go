@@ -47,8 +47,8 @@ func (s *Store) jobResultChain(ctx context.Context, original seam.ConversationCo
 }
 
 func jobWakeUncertain(kind, message string) error {
-	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryReconcileFirst,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: kind}}
 }
 

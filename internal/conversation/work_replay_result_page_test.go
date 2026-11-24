@@ -42,7 +42,7 @@ func TestRetainedWorkResultPagePreservesSources(t *testing.T) {
 		}
 		after := ""
 		for i, receipt := range []string{"receipt-a", "receipt-b", "receipt-c"} {
-			page, _, err := s.scanRetainedWorkResults(ctx, origin, producer, after, 1)
+			page, err := s.scanRetainedWorkResults(ctx, origin, producer, after, 1)
 			if err != nil || len(page.Sources) != 1 || page.Sources[0].CommandID == "" || string(page.Sources[0].Source.Source.ReceiptID) != receipt || page.HasMore != (i < 2) {
 				t.Fatalf("archived=%v page=%d got=%+v err=%v", archived, i, page, err)
 			}

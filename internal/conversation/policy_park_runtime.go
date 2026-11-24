@@ -29,7 +29,7 @@ func (s *Store) ReadPolicyParkRuntime(ctx context.Context, operationID, parkID, 
 		return out, policyParkMalformed("runtime_park_source_missing", nil)
 	}
 	if state == "resuming" {
-		return out, unsafePolicyParkClaim("policy_park_resuming", "The pending boundary may already have consumed its one-shot grant; reconcile its actual attempt before retrying.")
+		return out, unsafePolicyParkClaim("policy_park_resuming", "The pending boundary may already have consumed its one-shot grant; check whether the original attempt ran before retrying.")
 	}
 	revision, err := acceptedConfigRevision(accepted.ConfigRevision)
 	if err != nil {

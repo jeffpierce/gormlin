@@ -85,7 +85,7 @@ func (s *Store) qualifySourceRetry(ctx context.Context, run *runDoc, cmd seam.DA
 	if observation.Source.Kind == "admission_decision" && observation.Error != nil {
 		switch observation.Error.Code {
 		case seam.CodeGenerationStale, seam.CodeConfigStale, seam.CodeConversationBusy:
-			return held("retry_rebasable", "This admission is still being reconciled. Wait for its outcome or cancel the attempt first.")
+			return held("retry_rebasable", "Gormlin is checking the original attempt. Wait for its outcome or cancel the attempt first.")
 		}
 	}
 	if descendantAttempts(run, cmd.TaskID) {

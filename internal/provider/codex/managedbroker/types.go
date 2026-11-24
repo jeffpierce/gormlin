@@ -168,7 +168,7 @@ func settleState(state string) bool {
 
 func failure(cause string) error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+		Retryability: seam.RetryCauseDependent, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationOperatorAttention, Message: failureMessage(cause),
 		UnderlyingCause: seam.UnderlyingCause{Source: "provider.codex.broker", Type: cause}}
 }

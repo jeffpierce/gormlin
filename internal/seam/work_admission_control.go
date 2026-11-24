@@ -28,12 +28,6 @@ type WorkDispatchAdmissionRetainedStop interface {
 	ReleaseRetainedWorkDispatch(OpaqueID)
 }
 
-// WorkDispatchAdmissionReconciler retries the same process-owned admission;
-// it never authorizes a fresh operation or a new provider acquisition.
-type WorkDispatchAdmissionReconciler interface {
-	ReconcileWorkDispatch(context.Context, SendCommand, Accepted) error
-}
-
 // WorkCommandReplayReadyError means an exact owner committed after Prepare;
 // the caller must re-read the replay before selecting a provider.
 type WorkCommandReplayReadyError struct{}

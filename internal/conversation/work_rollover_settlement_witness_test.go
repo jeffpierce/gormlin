@@ -12,7 +12,7 @@ import (
 func requireSettlementRetry(t *testing.T, err error) {
 	t.Helper()
 	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.Code != seam.CodeConversationBusy || typed.Retryability != seam.RetryReconcileFirst || typed.UnderlyingCause.Type != "work_rollover_settlement_pending" {
+	if !errors.As(err, &typed) || typed.Code != seam.CodeConversationBusy || typed.Retryability != seam.RetrySafeAfterBackoff || typed.UnderlyingCause.Type != "work_rollover_settlement_pending" {
 		t.Fatalf("expected retryable settlement, got %v", err)
 	}
 }
@@ -116,7 +116,7 @@ func TestLocalWakeReadHoldsUnsettledRehome(t *testing.T) {
 	// move of the same item does; the rollover-level hold is checked below.
 	_, err = s.ReadInboxWake(ctx, producer, wake.WorkOriginID)
 	var rehomeErr seam.TypedError
-	if !errors.As(err, &rehomeErr) || rehomeErr.Code != seam.CodeConversationBusy || rehomeErr.Retryability != seam.RetryReconcileFirst || rehomeErr.UnderlyingCause.Type != "inbox_rehome_pending" {
+	if !errors.As(err, &rehomeErr) || rehomeErr.Code != seam.CodeConversationBusy || rehomeErr.Retryability != seam.RetrySafeAfterBackoff || rehomeErr.UnderlyingCause.Type != "inbox_rehome_pending" {
 		t.Fatalf("item move: %v", err)
 	}
 	f.mu.Lock()

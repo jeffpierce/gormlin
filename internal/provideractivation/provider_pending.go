@@ -22,7 +22,7 @@ func (e *pendingProviderError) Error() string {
 	if e.cause != nil {
 		return e.cause.Error()
 	}
-	return "provider publication awaits reconciliation"
+	return "Gormlin is checking which provider settings were saved"
 }
 func (e *pendingProviderError) Unwrap() error { return e.cause }
 

@@ -203,7 +203,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 // if it did not land, it is shown with its cause and the same intent is kept, so pressing Connect again resends
                 // the same command id. Nothing is retried automatically.
                 if (cancelWanted.current)
-                    throw Object.assign(new Error('Cancellation requested; the same connection intent is retained for reconciliation.'), {
+                    throw Object.assign(new Error('Cancellation requested. Connect again to retry the same request.'), {
                         code: 'ERR-CANCELLED'
                     });
                 try {

@@ -104,7 +104,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	stopLifetime := context.AfterFunc(s.ctx, cancelProbe)
 	defer func() { stopLifetime(); cancelProbe() }()
 	if !s.reservePreparation(in, runID, key, cancelProbe) {
-		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 	}
 	defer s.wg.Done()
 	reserved := true
@@ -141,7 +141,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	for _, existing := range engine.IndexRuns {
 		if existing.Database == in.Database && stateIsLive(existing.State) {
 			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
+			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 		}
 	}
 	run := indexRun{RunID: runID, CommandID: in.CommandID, CommandKey: key, Database: in.Database, Archive: string(in.Archive), Mode: string(in.Mode),
@@ -176,7 +176,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		delete(s.store.engines, in.Database)
 		s.mu.Unlock()
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The index run could not be persisted.", "snapshot_save_failed")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The index run could not be persisted.", "snapshot_save_failed")
 	}
 	s.mu.Unlock()
 	s.store.mu.Unlock()
@@ -192,7 +192,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		return indexRunWire(run), nil
 	}
 	if !s.launch(in.Database, run.RunID, run.Attempt) {
-		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index start was saved, but its worker could not start. Refresh or retry the same command.", "start_owner_unavailable")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetrySafeNow, "The index start was saved, but its worker could not start. Refresh or retry the same command.", "start_owner_unavailable")
 	}
 	reserved = false
 	return indexRunWire(run), nil

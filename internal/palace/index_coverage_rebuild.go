@@ -108,7 +108,7 @@ func (p *IndexCoverage) logCoverageCancellation(database string, gen Generation,
 }
 
 func coverageStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst,
+	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetrySafeNow,
 		"The Palace coverage inputs changed while the read was running. Retry the request.", CauseProjectionStale)
 }
 

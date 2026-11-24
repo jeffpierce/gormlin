@@ -28,7 +28,7 @@ func (a *Authority) recoveryBusy(conversationID seam.OpaqueID) bool {
 
 func recoveryFailure(reason, message string) *seam.TypedError {
 	return &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationOperatorAttention, Message: message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message.recovery", Type: reason, Message: message}}
 }

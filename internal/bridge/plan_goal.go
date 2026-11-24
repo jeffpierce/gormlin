@@ -64,7 +64,7 @@ func (m planGoalMaker) CreateGoal(ctx context.Context, in plan.GoalFromPlan) (pl
 	if err != nil {
 		var missing *seam.PlanGoalMissingError
 		created.Missing = errors.As(err, &missing)
-		return created, fmt.Errorf("plan goal %s creation/reconciliation did not settle: %w", a.GoalID, err)
+		return created, fmt.Errorf("plan goal %s could not be opened or created: %w", a.GoalID, err)
 	}
 	if receipt.State != seam.GoalActive {
 		return created, fmt.Errorf("plan goal %s exists but is %s; use its goal controls before resuming this approval", a.GoalID, receipt.State)

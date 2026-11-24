@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,13 +18,19 @@ import (
 const maxPinAttempts = 8
 
 // transcriptPlacements counts, per transcript home, the archives, restores and
-// deletes that changed where a transcript lives (the home's mutation epoch is
-// the key, so an archive view shares its active home's counter). Appends do
-// not count: they only grow a file and never change what a pin concludes.
-var transcriptPlacements sync.Map // *transcriptMutationEpoch -> *atomic.Uint64
+// deletes that changed where a transcript lives. An archive view shares its
+// active home's counter. Appends only grow a file and do not count.
+var transcriptPlacements sync.Map // canonical active root -> *atomic.Uint64
 
 func placementCounter(files *TranscriptFiles) *atomic.Uint64 {
-	value, _ := transcriptPlacements.LoadOrStore(transcriptEpochFor(files), new(atomic.Uint64))
+	root := filepath.Clean(files.root)
+	if files.placementRoot != "" {
+		root = filepath.Clean(files.placementRoot)
+	}
+	if runtime.GOOS == "windows" {
+		root = strings.ToLower(root)
+	}
+	value, _ := transcriptPlacements.LoadOrStore(root, new(atomic.Uint64))
 	return value.(*atomic.Uint64)
 }
 

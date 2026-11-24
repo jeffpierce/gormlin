@@ -126,7 +126,7 @@ func configRevisionNumber(revision seam.ConfigRevision) (uint64, error) {
 }
 
 func agentUnavailable(cause string) error {
-	return seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention, Message: "The standing-agent definition is unavailable.", UnderlyingCause: seam.UnderlyingCause{Source: "config", Type: cause}}
+	return seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention, Message: "The standing-agent definition is unavailable.", UnderlyingCause: seam.UnderlyingCause{Source: "config", Type: cause}}
 }
 
 var _ seam.StandingAgentResolver = (*Authority)(nil)

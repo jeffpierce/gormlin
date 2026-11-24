@@ -77,8 +77,8 @@ func resolveRestartInterrupted(_ context.Context, producer *WorkProducer, out *s
 	}
 	out.Outcome, out.SourceObservedAt = seam.OutcomeInterrupted, job.UpdatedAt
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction,
 		Message:         "Gormlin stopped before this child finished and did not resume it. " + job.Cause + " Anything it did before the stop stays done; start it again as a new task if the work is still wanted.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.child_restart", Type: "gormlin_restarted_child_unfinished"}}
 	return nil

@@ -107,7 +107,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	work.mu.Lock()
 	if len(work.pendingDecisions) >= maxPendingWorkDecisions || work.pendingDecisions[d.Command.CommandID] != nil {
 		work.mu.Unlock()
-		return nil, nil, journalError(seam.CodeRouteUnavailable, "work_decision_capacity", "Work decisions are awaiting reconciliation; retry later.")
+		return nil, nil, journalError(seam.CodeRouteUnavailable, "work_decision_capacity", "Work decisions are still being saved. Try again later.")
 	}
 	work.mu.Unlock()
 	if err = claim.markPossibleEffectFor(accepted.OperationID); err != nil {

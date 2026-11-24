@@ -146,7 +146,7 @@ func authRejectedFailure() error {
 }
 
 func conflictFailure(kind string) error {
-	return newError(seam.CodeCommitConflict, seam.PhaseCommit, "credential authority revision changed; reconcile before retry", kind)
+	return newError(seam.CodeCommitConflict, seam.PhaseCommit, "credential settings changed; reload them before retrying", kind)
 }
 
 func storageFailure(kind string) error {

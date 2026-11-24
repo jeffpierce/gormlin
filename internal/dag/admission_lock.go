@@ -20,7 +20,7 @@ func tryTaskAdmission(ctx context.Context, lock *sync.Mutex) error {
 		return nil
 	}
 	return seam.TypedError{Code: seam.CodeDAGHeld, Phase: seam.PhaseValidation, Retryability: seam.RetrySafeAfterBackoff,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationTransient,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
 		Message: "Another DAG admission is in progress. Retry after it settles.", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "admission_busy"}}
 }
 
@@ -37,7 +37,7 @@ func tryWorktreeOffer(ctx context.Context, lock *sync.Mutex) error {
 		return nil
 	}
 	return seam.TypedError{Code: seam.CodeDAGHeld, Phase: seam.PhaseValidation, Retryability: seam.RetrySafeAfterBackoff,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationTransient,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
 		Message: "Another worktree offer is in progress. Retry after it settles.", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "worktree_offer_busy"}}
 }
 

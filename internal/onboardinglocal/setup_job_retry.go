@@ -58,7 +58,7 @@ func (m *Manager) retrySetupPersistenceOwned(ctx context.Context, principal seam
 	statusAttempt := op.setupStatusAttempt
 	if needed && op.setupReconciling {
 		m.mu.Unlock()
-		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "The setup status is already being reconciled."}
+		return seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "Gormlin is checking the setup status. Try again shortly."}
 	}
 	if needed {
 		op.setupReconciling = true

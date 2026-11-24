@@ -24,7 +24,7 @@ export function CompatProbeResult({ report }: { readonly report: CompatProbeRepo
       : report.save_state === 'queued' ? 'This probe command is queued. No chat dispatch is reported yet.'
         : report.save_state === 'running' ? 'This probe command is still owned by the host. Request/accounting progress appears below; settings are not confirmed saved.'
       : report.save_state === 'pending'
-        ? 'The probe ran. Saving its observations is awaiting reconciliation; they are not confirmed saved.'
+        ? 'The probe ran. The host has not confirmed whether it saved the observations.'
         : report.save_state === 'unavailable' ? 'The final save status of this earlier probe is unavailable.'
           : 'This command ended without saving probe observations. Request evidence below shows what actually ran; no extra probe was run to repair it.'}
       {!running && !report.complete && ' Command execution was interrupted; any completed provider observations remain shown below.'}

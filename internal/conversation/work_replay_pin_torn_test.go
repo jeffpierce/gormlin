@@ -43,10 +43,10 @@ func TestPinnedReadFailsClosedOnTranscriptTornAtThePin(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := entry.Admission.WorkOriginID
-	if _, _, err = s.scanRetainedWorkResults(pinned, origin, producer.identity, "", 100); err == nil || !strings.Contains(err.Error(), "incomplete line") {
+	if _, err = s.scanRetainedWorkResults(pinned, origin, producer.identity, "", 100); err == nil || !strings.Contains(err.Error(), "incomplete line") {
 		t.Fatalf("read under a pin of a torn transcript: %v", err)
 	}
-	page, _, err := s.scanRetainedWorkResults(ctx, origin, producer.identity, "", 100)
+	page, err := s.scanRetainedWorkResults(ctx, origin, producer.identity, "", 100)
 	if err != nil || len(page.Sources) != 1 {
 		t.Fatalf("read of the repaired transcript: %+v %v", page, err)
 	}

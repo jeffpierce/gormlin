@@ -173,7 +173,7 @@ func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {
 		t.Fatalf("admission read = %+v, %v", got, err)
 	}
 	pinned, _ := withWorkReplayPin(ctx, files)
-	found, _, err := s.scanRetainedWorkCommand(pinned, "cmd")
+	found, err := s.scanRetainedWorkCommand(pinned, "cmd")
 	if err != nil || !found.Found {
 		t.Fatalf("command scan = %+v, %v", found, err)
 	}

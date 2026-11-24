@@ -64,7 +64,7 @@ func TestRetainedWorkFullResultPayloadBoundary(t *testing.T) {
 			if _, err = s.transcriptFiles.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(entry.Command.Target.Generation), raw, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			got, _, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
+			got, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
 			if oversized {
 				if readErr == nil || got.Response != nil {
 					t.Fatalf("oversized source exposed partial result: err=%v", readErr)

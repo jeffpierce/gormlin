@@ -58,7 +58,7 @@ func cloneCrosslinkReplay(in map[crosslinkReplayKey]crosslinkReplayRecord) map[c
 }
 
 func crosslinkReplayError(cause, message string) error {
-	return graphError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, message, cause)
+	return graphError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryNever, message, cause)
 }
 
 // Historical writer keys were w1:<byte-length>:<principal>:<command-id>.
@@ -87,7 +87,7 @@ func (c *crosslinkState) replayResult(in seam.PalaceCrosslinkMutation, digest st
 	for key, record := range c.legacyReceipts {
 		if record.CommandID == "" {
 			if historicalCrosslinkKeyMatches(key, in.CommandID) {
-				return nil, crosslinkReplayError("crosslink_replay_uncertain", "A historical crosslink receipt cannot be reconciled safely.")
+				return nil, crosslinkReplayError("crosslink_replay_uncertain", "The saved crosslink receipt does not identify a single matching change.")
 			}
 			continue
 		}
@@ -95,7 +95,7 @@ func (c *crosslinkState) replayResult(in seam.PalaceCrosslinkMutation, digest st
 			continue
 		}
 		if record.CommandID != in.CommandID || record.SourceDB == "" || record.TargetDB == "" {
-			return nil, crosslinkReplayError("crosslink_replay_uncertain", "A historical crosslink receipt cannot be reconciled safely.")
+			return nil, crosslinkReplayError("crosslink_replay_uncertain", "The saved crosslink receipt does not identify a single matching change.")
 		}
 		if record.SourceDB != in.SourceDB || record.TargetDB != in.TargetDB {
 			continue
@@ -106,7 +106,7 @@ func (c *crosslinkState) replayResult(in seam.PalaceCrosslinkMutation, digest st
 	}
 	record, ok := c.replay[crosslinkReplayKeyFor(in)]
 	if matches > 1 || matches != 0 && ok {
-		return nil, crosslinkReplayError("crosslink_replay_uncertain", "Multiple saved crosslink results cannot be reconciled safely.")
+		return nil, crosslinkReplayError("crosslink_replay_uncertain", "More than one saved result matches this crosslink command.")
 	}
 	if historical != nil {
 		if historical.RequestDigest != "" && historical.RequestDigest != digest {
@@ -119,7 +119,7 @@ func (c *crosslinkState) replayResult(in seam.PalaceCrosslinkMutation, digest st
 	}
 	if record.RequestDigest == "" || record.Result.CommandID != in.CommandID ||
 		record.Result.SourceDB != in.SourceDB || record.Result.TargetDB != in.TargetDB {
-		return nil, crosslinkReplayError("crosslink_replay_uncertain", "The saved crosslink result cannot be reconciled safely.")
+		return nil, crosslinkReplayError("crosslink_replay_uncertain", "The saved crosslink result does not match this command.")
 	}
 	if record.RequestDigest != digest {
 		return nil, crosslinkReplayError("command_payload_conflict", "The crosslink command conflicts with an existing receipt.")

@@ -74,7 +74,7 @@ func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) 
 					message = "agent lifecycle refused"
 				}
 				if typed.Phase == seam.PhaseCommit || typed.Phase == seam.PhaseReconciliation {
-					message = "agent lifecycle reconciliation required"
+					message = "agent roster change could not be confirmed"
 				}
 			}
 			logRefusalContext(log, message, err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))

@@ -74,5 +74,5 @@ func messageHoldsContent(m Message, content *seam.Content) bool {
 // Store's cache keeps every transcript it parses, so a pass over hundreds of
 // finished children must not feed it. It registers no Discord routes.
 func (f *TranscriptFiles) detachedView() *TranscriptFiles {
-	return &TranscriptFiles{root: f.root, epochRoot: f.epochRoot, open: map[string]*transcriptFileState{}, quiet: true}
+	return &TranscriptFiles{root: f.root, placementRoot: f.placementRoot, open: map[string]*transcriptFileState{}, quiet: true}
 }

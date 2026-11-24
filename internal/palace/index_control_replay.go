@@ -64,7 +64,7 @@ func checkLegacyIndexCommandLocked(engine *snapshotData, key, commandID string) 
 	for stored, old := range engine.IndexReceipts {
 		bare := !strings.HasPrefix(stored, receiptKeyPrefix)
 		if stored == key || (bare && (stored == commandID || old.CommandID == commandID)) {
-			return indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "A historical index command cannot be replayed exactly; inspect the run before trying again.", "legacy_index_control_uncertain")
+			return indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "A historical index command cannot be replayed exactly; inspect the run before trying again.", "legacy_index_control_uncertain")
 		}
 	}
 	return nil
@@ -78,7 +78,7 @@ func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceInd
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	matched, err := lookupIndexControlLocked(engine, in, key)
 	if err != nil || !matched {
@@ -88,7 +88,7 @@ func (s *IndexService) replayIndexControl(ctx context.Context, in seam.PalaceInd
 	run, ok := engine.IndexRuns[in.RunID]
 	if !ok || run.Database != in.Database {
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, false, indexError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The index command was saved but its run is unavailable.", "index_control_run_missing")
+		return seam.PalaceIndexRun{}, false, indexError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The index command was saved but its run is unavailable.", "index_control_run_missing")
 	}
 	record := engine.IndexControlReplay[key]
 	if run.State == indexStateInterrupted {
@@ -111,7 +111,7 @@ func (s *IndexService) controlReplayAfterUnlock(ctx context.Context, in seam.Pal
 		return seam.PalaceIndexRun{}, err
 	}
 	if !found {
-		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The saved index command is unavailable.", "index_control_unavailable")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The saved index command is unavailable.", "index_control_unavailable")
 	}
 	return run, nil
 }

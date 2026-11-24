@@ -22,7 +22,7 @@ func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.Opaq
 		return zero, policyParkMalformed("policy_park_claim_source_missing", nil)
 	}
 	if h.state == "resuming" {
-		return zero, unsafePolicyParkClaim("policy_park_resuming", "The pending boundary may already have consumed its one-shot grant; reconcile its actual attempt before retrying.")
+		return zero, unsafePolicyParkClaim("policy_park_resuming", "The pending boundary may already have consumed its one-shot grant; check whether the original attempt ran before retrying.")
 	}
 	if h.command == nil || h.accepted == nil {
 		return zero, policyParkMalformed("policy_park_claim_source_not_attached", nil)
@@ -36,7 +36,7 @@ func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.Opaq
 
 func unsafePolicyParkClaim(cause, message string) error {
 	return seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
+		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "conversation.policy_park", Type: cause}}
 }

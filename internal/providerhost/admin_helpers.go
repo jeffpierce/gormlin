@@ -21,7 +21,7 @@ func adminError(code seam.Code, cause string) error {
 	phase, retry, presentation := seam.PhaseValidation, seam.RetrySafeAfterBackoff, seam.PresentationTransient
 	message := "Provider settings are temporarily unavailable (" + cause + ")."
 	if code == seam.CodeConfigStale {
-		retry, presentation = seam.RetryReconcileFirst, seam.PresentationUserAction
+		retry, presentation = seam.RetrySafeNow, seam.PresentationUserAction
 		message = "Configuration changed during this read. Retrying automatically."
 	}
 	return seam.TypedError{Code: code, Phase: phase, Retryability: retry, Fallback: seam.FallbackNever,

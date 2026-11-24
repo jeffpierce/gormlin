@@ -14,7 +14,7 @@ func (s *Store) scanDecisionPageConversation(ctx context.Context, conversation, 
 	if err != nil {
 		return err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(conversation))
+	file, path, id, info, err := openWorkReplaySnapshot(ctx, files, string(conversation))
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (s *Store) scanDecisionPageConversation(ctx context.Context, conversation, 
 			if line.Origin.Work.Producer != producer {
 				return fmt.Errorf("work replay: retained admission producer differs")
 			}
-			qualified, _, qualifyErr := s.scanRetainedWorkCommand(ctx, line.WorkReplay.Command.CommandID)
+			qualified, qualifyErr := s.scanRetainedWorkCommand(ctx, line.WorkReplay.Command.CommandID)
 			if qualifyErr != nil {
 				return qualifyErr
 			}
@@ -75,7 +75,7 @@ func (s *Store) scanDecisionPageConversation(ctx context.Context, conversation, 
 		return visit(source)
 	})
 	if err == nil {
-		err = verifyWorkReplaySnapshot(ctx, files, string(conversation), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(files, string(conversation), path, file, info)
 	}
 	return err
 }

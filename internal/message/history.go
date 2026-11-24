@@ -38,9 +38,9 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 			"expected_generation", cmd.ExpectedConversationGeneration, "observed_generation", c.Generation)
 		return seam.Transcript{}, &seam.TypedError{
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-			Message:         "accepted conversation head could not be revalidated before provider dispatch",
+			Retryability: seam.RetrySafeNow, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message:         "The conversation changed before this message was sent. Try sending again.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: reason},
 		}
 	}

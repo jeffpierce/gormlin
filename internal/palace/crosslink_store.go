@@ -177,7 +177,7 @@ func (c *crosslinkState) nextRevision() (uint64, error) {
 		return 0, errors.New("palace: crosslink state is unavailable")
 	}
 	if c.revision == ^uint64(0) {
-		return 0, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst,
+		return 0, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryNever,
 			"The crosslink revision cannot advance safely.", "crosslink_revision_overflow")
 	}
 	return c.revision + 1, nil

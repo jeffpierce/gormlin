@@ -13,9 +13,9 @@ export function JobResourceResolution({ client, job, status, refresh }: {
   const retained = shown.resource_resolution !== undefined && shown.resource_resolution !== null;
   const eligible = !retained && status?.can_resolve_retaining_resources === true;
   if (status?.resource_resolution_unavailable === 'external_effect_completion_unconfirmed') {
-    return <section className="jobs__notice" role="status" aria-label="Unresolved container outcome">
-      <p>Container creation or completion remains unconfirmed. Native process cleanup does not prove that the container stopped.</p>
-      <p>Resources and capacity remain retained. The legacy Windows resolution action does not apply to container effects.</p>
+    return <section className="jobs__notice" role="status" aria-label="Container status unknown">
+      <p>Gormlin could not tell whether the container started or stopped. Check the container before running this command again.</p>
+      <p>The job keeps its resources and command slot while its status is unknown.</p>
     </section>;
   }
   if (!retained && !eligible) return null;

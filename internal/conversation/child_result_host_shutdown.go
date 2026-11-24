@@ -15,8 +15,8 @@ func interruptIfHostShutdown(out *seam.ChildResultObservation) bool {
 	}
 	out.Outcome = seam.OutcomeInterrupted
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction,
 		Message:         "Gormlin shut down while this child was running and cut it off; nobody stopped it. Anything it did before the shutdown stays done; start it again as a new task if the work is still wanted.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.child_host_shutdown", Type: seam.HostShutdownCauseType}}
 	return true

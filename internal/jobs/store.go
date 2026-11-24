@@ -242,24 +242,6 @@ func (s *Store) RecordOutput(ctx context.Context, target seam.JobTarget, coverag
 	return nil
 }
 
-// OutputReserved sums what every retained command job has reserved.
-func (s *Store) OutputReserved(context.Context) (int64, int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	jobs, err := s.retainedBodies()
-	if err != nil {
-		return 0, 0, err
-	}
-	var bytes, chunks int64
-	for _, b := range jobs {
-		if out := b.Record.Output; out != nil {
-			bytes += out.ReservedBytes
-			chunks += out.ReservedChunks
-		}
-	}
-	return bytes, chunks, nil
-}
-
 func storeErr(op string, err error) error {
 	if err == nil {
 		return nil

@@ -42,7 +42,7 @@ func (s *Store) readRetainedWorkAdmission(ctx context.Context, conversation, ori
 	if err != nil {
 		return out, err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(conversation))
+	file, path, id, info, err := openWorkReplaySnapshot(ctx, files, string(conversation))
 	if err != nil {
 		return out, err
 	}
@@ -122,7 +122,7 @@ func (s *Store) readRetainedWorkAdmission(ctx context.Context, conversation, ori
 		})
 	}
 	if err == nil {
-		err = verifyWorkReplaySnapshot(ctx, files, string(conversation), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(files, string(conversation), path, file, info)
 	}
 	if err != nil {
 		return workReplayRead{}, err

@@ -15,12 +15,6 @@ type PlacementLease struct {
 	finishUse func()
 }
 
-// SetUnsettled does nothing. No owner work or deletion waits on it any more: a
-// placement that stopped part-way is finished by repeating the placement, which
-// is idempotent. It stays only because joblifecycle/placement.go still calls it;
-// that caller goes with its own change and then this method.
-func (p *PlacementLease) SetUnsettled(bool) {}
-
 // BeginPlacement refuses an active owner instead of delaying an operator
 // request. New owners wait cancellably until the caller releases the lease.
 func (s *Store) BeginPlacement(id string) (*PlacementLease, error) {

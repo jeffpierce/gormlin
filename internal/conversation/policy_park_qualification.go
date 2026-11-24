@@ -30,7 +30,7 @@ type policyParkDispatch struct {
 func policyParkMalformed(cause string, err error) error {
 	if err != nil {
 		return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 			Presentation: seam.PresentationUserAction, Message: "The retained policy park source is malformed.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "conversation.policy_park", Type: cause}}
 	}

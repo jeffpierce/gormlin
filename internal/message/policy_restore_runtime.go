@@ -36,7 +36,7 @@ func (a *Authority) restorePolicyNativeControl(ctx context.Context, job *dispatc
 			return err
 		}
 		if unresolved != nil {
-			return errors.New("message: pending native compaction requires actual effect reconciliation")
+			return errors.New("message: check whether the provider finished the pending compaction")
 		}
 	}
 	if store, ok := a.store.(seam.RecoveryStore); ok {
@@ -46,7 +46,7 @@ func (a *Authority) restorePolicyNativeControl(ctx context.Context, job *dispatc
 		}
 		for _, attempt := range attempts {
 			if attempt.OperationID == job.op.operationID {
-				return errors.New("message: retained native turn requires reconciliation before policy continuation")
+				return errors.New("message: check the original provider turn before continuing")
 			}
 		}
 	}

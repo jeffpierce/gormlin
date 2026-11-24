@@ -30,8 +30,8 @@ func childRefusalReadFailure(err error) error {
 	if message == "" {
 		message = "storage detail unavailable"
 	}
-	typed := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+	typed := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetrySafeAfterBackoff,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "Child failure history is unavailable: " + message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "conversation.child_refusal", Type: "retained_failure_read", Message: message}}
 	return errors.Join(typed, err)

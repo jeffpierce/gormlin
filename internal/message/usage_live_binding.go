@@ -74,7 +74,7 @@ func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) 
 }
 
 func usageBindingUnavailable(code seam.Code, cause string) seam.TypedError {
-	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The selected usage binding is unavailable at the current provider configuration. Refresh provider settings and usage.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.usage", Type: cause}}

@@ -63,8 +63,8 @@ func (h *Home) checkStorageMapping() error {
 
 func (h *Home) storageChanged() error {
 	typed := resourceFailure("home_storage_changed").(seam.TypedError)
-	typed.Retryability = seam.RetryReconcileFirst
-	typed.Resumption = seam.ResumptionReconcileBeforeRetry
+	typed.Retryability = seam.RetryAfterUserAction
+	typed.Resumption = seam.ResumptionManual
 	typed.Presentation = seam.PresentationUserAction
 	typed.Message = "The managed Codex home changed after preparation. Reprepare the same account's route or reopen its exact retained history before retrying; this operation was not redirected or started."
 	h.manager.logInitialization(h, "validate_storage", "reprepare_required", typed)
