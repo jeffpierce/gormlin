@@ -50,7 +50,7 @@ export interface ConfigAccount {
 
 export interface ConfigApplyCommand {
   readonly command_id: string;
-  readonly expected_revision: number;
+  readonly expected_revision?: number;
   readonly patch: ConfigPatch;
 }
 

@@ -249,7 +249,7 @@ type ConfigPatch struct {
 
 type ConfigApplyCommand struct {
 	CommandID        OpaqueID    `json:"command_id"`
-	ExpectedRevision uint64      `json:"expected_revision"`
+	ExpectedRevision uint64      `json:"expected_revision,omitempty"`
 	Patch            ConfigPatch `json:"patch"`
 	// Source and endpoint are stamped by the trusted entry point.
 	Source    string           `json:"-"`

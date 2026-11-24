@@ -17,7 +17,7 @@ type Request = (kind: string, schema: string, payload: Record<string, unknown>, 
 
 export interface ConfigApplyPayload {
   readonly command_id?: string;
-  readonly expected_revision: number;
+  readonly expected_revision?: number;
   readonly patch: ConfigPatch;
 }
 
@@ -49,8 +49,10 @@ export function configRequests(request: Request): RequestPolicyClient {
       return (await request('query', SchemaRequestTargetsRead, {}, [SchemaRequestTargetsRead], 30_000)) as RequestTargetsView;
     },
     async applyConfig(payload) {
+      const { expected_revision, patch } = payload;
       const command_id = payload.command_id ?? crypto.randomUUID();
-      const receipt = (await request('command', SchemaConfigApply, { command_id, expected_revision: payload.expected_revision, patch: payload.patch }, [SchemaConfigApply], 30_000)) as ConfigApplyReceipt;
+      const command = expected_revision === undefined ? { command_id, patch } : { command_id, expected_revision, patch };
+      const receipt = (await request('command', SchemaConfigApply, command, [SchemaConfigApply], 30_000)) as ConfigApplyReceipt;
       if (receipt.outcome === 'applied') window.dispatchEvent(new Event('gormlin.config.changed'));
       return receipt;
     },

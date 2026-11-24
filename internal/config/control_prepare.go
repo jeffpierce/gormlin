@@ -36,25 +36,21 @@ func (p *PreparedControlChange) Receipt() seam.ConfigApplyReceipt {
 	return cloneControlReceipt(p.receipt)
 }
 
-// PrepareControlChange performs only validation against the live configuration,
-// with no notifications or runtime publication.
-func (a *Authority) PrepareControlChange(ctx context.Context, cmd seam.ConfigApplyCommand) (*PreparedControlChange, error) {
-	if a == nil || a.homes == nil {
-		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
-	}
-	return a.prepareControl(ctx, cloneControlCommand(cmd))
-}
-
 func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyCommand) (*PreparedControlChange, error) {
-	p := &PreparedControlChange{authority: a, command: cmd}
 	live, err := a.activeSnapshot()
 	if err != nil {
 		return nil, err
 	}
+	return a.prepareControlSnapshot(cmd, live)
+}
+
+func (a *Authority) prepareControlSnapshot(cmd seam.ConfigApplyCommand, live Snapshot) (*PreparedControlChange, error) {
+	p := &PreparedControlChange{authority: a, command: cmd}
+	var err error
 	revision := live.Revision
 	p.receipt = seam.ConfigApplyReceipt{CommandID: cmd.CommandID, ExpectedRevision: cmd.ExpectedRevision, ObservedRevision: revision, Outcome: "rejected", ConsumerErrors: []string{}}
 	if cmd.ExpectedRevision != revision {
-		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigStale, "Settings changed. Refresh to review the saved settings before saving your draft."
+		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigStale, "Settings changed during this save. Try again."
 		a.log.Info("configuration action stale", "module", "config", "command_id", cmd.CommandID, "source", cmd.Source,
 			"expected_revision", cmd.ExpectedRevision, "live_revision", revision)
 		return p, nil
