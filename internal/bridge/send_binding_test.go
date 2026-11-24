@@ -15,9 +15,15 @@ func guiBindingIntent() seam.BindingIntent {
 }
 
 func guiDeps(auth *fakeAuthority) Deps {
-	return Deps{Authority: auth, Store: &fakeStore{}, Endpoint: &seam.SurfaceEndpoint{
+	return Deps{Authority: auth, Store: &fakeStore{}, Conversations: guiSendCatalog{}, Endpoint: &seam.SurfaceEndpoint{
 		EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1",
 	}, Lanes: NewLanes(nil)}
+}
+
+type guiSendCatalog struct{ seam.ConversationCatalogStore }
+
+func (guiSendCatalog) CurrentSendAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (seam.AttachmentCoordinate, error) {
+	return seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: id, AttachmentID: "host-attachment", AttachmentRevision: 3}, nil
 }
 
 func TestRouterSendGUIRequiresExpectedBinding(t *testing.T) {
@@ -59,13 +65,15 @@ func TestRouterSendGUIPreservesExpectedBinding(t *testing.T) {
 	ch.invoke("command", rawEnvelope(t, SchemaMessageSend, "corr-binding", map[string]any{
 		"command_id": "cmd-2", "conversation_id": "conversation-1", "model_binding_id": "binding-1",
 		"execution_mode": "ordinary", "expected_binding": want,
-		"attachment_id": "attachment-1", "attachment_revision": 1,
+		"attachment_id": "stale-page-attachment", "attachment_revision": 1,
+		"origin": map[string]any{"kind": "work"}, "endpoint": map[string]any{"endpoint_id": "other"},
 	}))
 	waitFor(t, done)
 	if got.ExpectedBinding == nil || *got.ExpectedBinding != want {
 		t.Fatalf("authority received expected binding = %#v, want %#v", got.ExpectedBinding, want)
 	}
-	if got.Origin == nil || got.Origin.Kind != "local-gui" {
+	if got.Origin == nil || got.Origin.Kind != "local-gui" || got.Origin.AttachmentID != "host-attachment" ||
+		got.Origin.AttachmentRevision != 3 || got.Origin.Endpoint.EndpointID != "endpoint-1" || got.Origin.ConversationID != "conversation-1" {
 		t.Fatalf("authority origin = %#v, want local-gui", got.Origin)
 	}
 }

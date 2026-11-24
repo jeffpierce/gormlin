@@ -23,6 +23,10 @@ func inboxHasContent(content seam.Content) bool {
 // from the first attempt. Effect-bearing input and payer/route selection may
 // not change when an item identity is retried.
 func inboxRequestIdentity(cmd seam.InboxSubmit) ([]byte, error) {
+	if cmd.ExactTarget {
+		// A replay uses the original selection even if the running turn changed.
+		cmd.FallbackBinding = nil
+	}
 	return json.Marshal(struct {
 		Principal       seam.OpaqueID           `json:"principal"`
 		Mode            string                  `json:"mode"`
@@ -58,6 +62,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		return seam.InboxItem{}, err
 	}
 	if rollover.Phase == "committed" {
+		if cmd.ExactTarget {
+			return seam.InboxItem{}, admissionConflict("inbox_context_ended", "This conversation has ended. Open the new conversation to send your message.")
+		}
 		if rollover.Predecessor.ConversationID != cmd.ConversationID || rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.ConversationID == cmd.ConversationID {
 			return seam.InboxItem{}, admissionConflict("inbox_successor_unavailable", "This conversation's saved successor cannot be verified. Review the conversation before retrying.")
 		}
@@ -68,6 +75,16 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	coord, err := readCoordinate(ctx, cmd.ConversationID)
 	if err != nil {
 		return seam.InboxItem{}, err
+	}
+	if cmd.ExactTarget {
+		current, err := s.CurrentSendAttachment(ctx, cmd.Endpoint, cmd.ConversationID)
+		if err != nil {
+			return seam.InboxItem{}, err
+		}
+		if current.AttachmentID != cmd.AttachmentID {
+			return seam.InboxItem{}, catalogError(seam.CodeAttachmentStale, "conversation_reopened", "This chat was closed and reopened. Try sending again.")
+		}
+		cmd.AttachmentCoordinate = current
 	}
 	f := s.flight()
 	f.mu.Lock()
@@ -100,8 +117,11 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		command.ModelBindingID = cmd.FallbackBinding.ModelBindingID
 		command.ExecutionMode = cmd.FallbackBinding.ExecutionMode
 	}
-	if cmd.RouteModel != nil {
-		command.ExecutionMode = cmd.RouteModel.ExecutionMode
+	if command.RouteModel == nil {
+		command.RouteModel = cmd.FallbackRouteModel
+	}
+	if command.RouteModel != nil {
+		command.ExecutionMode = command.RouteModel.ExecutionMode
 		command.ModelBindingID = ""
 	}
 	item := seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: "operator", InterruptOperationID: cmd.InterruptOperationID,
@@ -181,8 +201,10 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 			return item, admissionConflict("inbox_item_changed", "This message changed while you were editing it. Your draft is retained; review the current message before saving again.")
 		}
 		// Removing does not depend on the revision the person last saw.
-		s.log.Info("conversation.inbox.remove_revision_ignored", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
-			"given_revision", cmd.ExpectedRevision, "current_revision", item.Revision)
+		if cmd.ExpectedRevision != 0 {
+			s.log.Info("conversation.inbox.remove_revision_ignored", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
+				"given_revision", cmd.ExpectedRevision, "current_revision", item.Revision)
+		}
 	}
 	state := seam.InboxStatePending
 	if remove {

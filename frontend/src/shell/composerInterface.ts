@@ -55,6 +55,8 @@ export interface ComposerProps {
   /** Host-published bindings. */
   readonly bindings?: readonly ComposerBinding[];
   readonly selectedRouteModel?: RouteModelChoice | null;
+  /** The host can resolve the saved model while the page is still reading it. */
+  readonly modelChoicePending?: boolean;
   readonly preferredSelection?: boolean;
   readonly preferenceReason?: string;
   readonly modelSelectionReady?: boolean;

@@ -32,7 +32,7 @@ func TestSendNowCancelsBeforeTheQueueLineIsWritten(t *testing.T) {
 	a := &Authority{store: &sendNowWriteFailsStore{cancelledAtWrite: &cancelledAtWrite, cancelled: &cancelled}, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		inFlight: map[seam.OpaqueID]*opState{op.operationID: op}}
 	_, err := a.SubmitInbox(context.Background(), seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "conv"},
-		ItemID: "item", Content: seam.TextContent("hello"), Mode: "interrupt"})
+		ItemID: "item", Content: seam.TextContent("hello"), Mode: "interrupt", ExactTarget: true})
 	if err == nil {
 		t.Fatal("the failed write must reach the caller")
 	}

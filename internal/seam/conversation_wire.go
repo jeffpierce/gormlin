@@ -73,11 +73,19 @@ type ConversationHydrationReply struct {
 	ModelChoice              *ConversationModelChoice `json:"model_choice"`
 }
 
-// InboxRemoveRequest withdraws one pending inbox item at its revision.
+// InboxSubmitRequest addresses an explicit conversation on the host endpoint.
+type InboxSubmitRequest struct {
+	ConversationID OpaqueID          `json:"conversation_id"`
+	ItemID         OpaqueID          `json:"item_id"`
+	Content        Content           `json:"content"`
+	Mode           string            `json:"mode"`
+	RouteModel     *RouteModelIntent `json:"route_model,omitempty"`
+}
+
+// InboxRemoveRequest withdraws one inbox item by identity.
 type InboxRemoveRequest struct {
-	AttachmentCoordinate
-	ItemID           OpaqueID `json:"item_id"`
-	ExpectedRevision int64    `json:"expected_revision"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	ItemID         OpaqueID `json:"item_id"`
 }
 
 // InboxListRequest lists the inbox of one open attachment.

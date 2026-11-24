@@ -25,11 +25,11 @@ export interface BoardPaneConversationView {
   readonly images: readonly ComposerImage[];
   readonly modelLabel: string;
   readonly selectedRouteModel: RouteModelChoice | null;
+  readonly modelChoicePending?: boolean;
   /** The conversation's standing agent id, e.g. agent:prime:main. */
   readonly agentId: string;
   readonly waitingReply: WaitingReply | null;
   readonly olderHistory?: OlderTranscriptHistory;
-  readonly historyRepairOnly?: boolean;
 }
 
 export interface BoardPaneConversationProps {
@@ -64,22 +64,22 @@ export function BoardPaneConversation({ view, inbox, noHost, starting, onSend, o
         <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
       </button>
     </header>
-    {view.note !== null ? <p className="boardPaneConversation__note" role="status">{view.note}</p> : <>
+    {view.note !== null ? <>
+      <p className="boardPaneConversation__note" role="status">{view.note}</p>
+      <PendingInbox control={inbox} />
+    </> :
       <div className="boardPaneConversation__transcript">
         <TranscriptViewport key={view.id} olderHistory={view.olderHistory} revision={revision}>
           <Transcript messages={view.messages} renderToolCall={renderToolCall} parentConversationId={view.id} assistantLabel={view.agentId}
             onOpenLink={onOpenLink} pendingInbox={inbox} waitingReply={view.waitingReply} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true}
             localNotices={<PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />} />
         </TranscriptViewport>
-      </div>
-      {view.historyRepairOnly && inbox.busy && <button type="button" className="target-size" disabled={noHost}
-        aria-label="Stop current chat" onClick={onStop}>Stop</button>}
-      {!view.historyRepairOnly && <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
-        besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
-        effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost} starting={starting}
-        selectedRouteModel={view.selectedRouteModel} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
-        placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />}
-    </>}
+      </div>}
+    <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
+      besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
+      effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost} starting={starting}
+      selectedRouteModel={view.selectedRouteModel} modelChoicePending={view.modelChoicePending} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
+      placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />
   </section>;
 }
 

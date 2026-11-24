@@ -68,7 +68,7 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 
 func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger) (any, error) {
 	if isInboxSchema(env.SchemaVersion) {
-		return conversationInboxRequest(ctx, env, deps)
+		return conversationInboxRequest(ctx, env, deps, log)
 	}
 	if isConversationArchiveSchema(env.SchemaVersion) {
 		return conversationArchiveRequest(ctx, env, deps, log)
@@ -254,10 +254,7 @@ func pageFrames(frames []seam.ConversationFrame) ([]seam.ConversationFrame, erro
 	return out, nil
 }
 
-func bindSendOrigin(raw json.RawMessage, deps Deps, cmd *seam.SendCommand) error {
-	if deps.Endpoint == nil {
-		return nil
-	} // Legacy in-process callers have no GUI endpoint.
+func validatePageSendBinding(cmd seam.SendCommand) error {
 	if (cmd.RouteModel == nil && cmd.ExpectedBinding == nil) ||
 		(cmd.RouteModel != nil && (cmd.ExpectedBinding != nil || cmd.ModelBindingID != "")) {
 		return seam.TypedError{Code: seam.CodeConfigInvalid, Phase: seam.PhaseValidation,
@@ -265,16 +262,17 @@ func bindSendOrigin(raw json.RawMessage, deps Deps, cmd *seam.SendCommand) error
 			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 			Message: "Send requires one exact provider binding or route/model choice."}
 	}
-	var p struct {
-		AttachmentID       seam.OpaqueID `json:"attachment_id"`
-		AttachmentRevision int64         `json:"attachment_revision"`
+	return nil
+}
+
+func bindSendOrigin(ctx context.Context, deps Deps, log *slog.Logger, cmd *seam.SendCommand) error {
+	if deps.Endpoint == nil {
+		return nil // In-process callers have no GUI endpoint.
 	}
-	if err := json.Unmarshal(raw, &p); err != nil {
+	coord, err := resolveSendAttachment(ctx, deps, log, SchemaMessageSend, cmd.ConversationID, cmd.CommandID)
+	if err != nil {
 		return err
 	}
-	if p.AttachmentID == "" || p.AttachmentRevision < 1 {
-		return seam.TypedError{Code: seam.CodeAttachmentStale, Message: "Send requires its exact open conversation attachment."}
-	}
-	cmd.Origin = &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: *deps.Endpoint, AttachmentID: p.AttachmentID, AttachmentRevision: p.AttachmentRevision, ConversationID: cmd.ConversationID}}
+	cmd.Origin = &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: coord}
 	return nil
 }

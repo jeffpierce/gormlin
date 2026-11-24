@@ -3,6 +3,7 @@ import { subscribeStateTopic } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { InboxItem } from '../bridge/conversationInboxClient';
 import type { ContentBlock } from '../bridge/generated/conversationInbox.gen';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { scopeOf, type ConversationController } from './conversationControllerState';
 import { hasComposerBusy } from './composerBusy';
 import type { ConversationJournal } from './useConversationJournal';
@@ -16,7 +17,7 @@ import { removeInboxItem } from './inboxRemove';
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
 }
-type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed' | 'relocated'; inFlight?: boolean; removed?: boolean; mode: 'accumulate' | 'interrupt'; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
+type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed' | 'relocated'; inFlight?: boolean; removed?: boolean; mode: 'accumulate' | 'interrupt'; route?: RouteModelChoice; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
 type Announce = (level: 'polite' | 'assertive', message: string, clearIfCurrent?: string) => void;
 const WAITING_FOR_DELIVERY = 'Message saved, waiting for delivery.';
 const NOT_CONFIRMED = 'Not confirmed by Gormlin yet';
@@ -48,12 +49,11 @@ function failSendAgain(intents: Map<string, SendAgainIntent>, itemID: string): v
 }
 
 export function useConversationInbox(client: HostClient, journal: ConversationJournal,
-  activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = BUSY_SEND_HOLD_MS, transitioning?: MutableRefObject<Set<string>>) {
+  activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = BUSY_SEND_HOLD_MS) {
   const { current, mutate, poll } = journal;
   const held = useRef(new Map<string, Held>());
   const sendAgainIntents = useRef(new Map<string, SendAgainIntent>());
   const awaiting = useRef(new Set<string>());
-  const stopRef = useRef<((intent?: 'stop' | 'interrupt', target?: string) => Promise<void>) | undefined>(undefined);
   const [, rerender] = useState(0);
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
@@ -100,16 +100,11 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   }, [journal.controllers, refresh]);
 
   const submit = useCallback(async (id: string, itemID: string, mode: 'accumulate' | 'interrupt') => {
-    const local = held.current.get(itemID); const controller = current.current[id];
-    const scope = controller && scopeOf(controller); const route = controller?.selectedRouteModel;
+    const local = held.current.get(itemID);
     if (!local || local.inFlight || local.phase === 'relocated') return;
-    if (!scope) {
-      if (local.timer !== undefined) clearTimeout(local.timer);
-      local.timer = undefined;
-      local.chip = { ...local.chip, error: 'Open the conversation to check this message’s submission.' };
-      // Send now still interrupts the running turn: Stop needs no attachment. The message stays here, held, with that error.
-      if (mode === 'interrupt') void stopRef.current?.('interrupt', id).catch(() => undefined);
-      changed(); return;
+    if (local.phase === 'held') {
+      local.mode = mode;
+      local.route = current.current[id]?.selectedRouteModel ?? undefined;
     }
     if (local.timer !== undefined) clearTimeout(local.timer);
     local.timer = undefined;
@@ -126,11 +121,17 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: true, error: NOT_CONFIRMED }; changed();
     }, 10_000);
     try {
-      const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined,
+      const item = await client.conversationInboxSubmit(id, itemID, local.chip.item.content, local.mode, local.route,
         (miss) => reportControlMiss(client, id, 'conversation.inbox.submit.v1', miss));
+      if (item.item_id !== itemID || item.conversation_id !== id) throw new Error('The host returned a different submission identity.');
       // The person removed it while the host was taking it: remove what landed.
-      if (held.current.get(itemID) !== local) { if (local.removed) void removeInboxItem(client, scope, item).catch(() => undefined).finally(() => refresh(id)); return; }
-      if (item.item_id !== itemID || !item.conversation_id) throw new Error('The host returned an incomplete submission identity.');
+      if (held.current.get(itemID) !== local) {
+        local.inFlight = false;
+        if (local.removed) void removeInboxItem(client, item).catch((error) => {
+          announce?.('assertive', typedErrorOf(error)?.message ?? 'Message removal was not confirmed.');
+        }).finally(() => refresh(id));
+        return;
+      }
       clearAcknowledgementTimers(local);
       observeSendAgainItem(sendAgainIntents.current, item);
       if (item.state === 'delivered' && item.operation_id) awaiting.current.add(item.operation_id);
@@ -145,7 +146,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
       void refresh(destination); void poll(destination);
     } catch (error) {
-      if (held.current.get(itemID) !== local) { if (local.removed) void refresh(id); return; }
+      if (held.current.get(itemID) !== local) { local.inFlight = false; if (local.removed) void refresh(id); return; }
       clearAcknowledgementTimers(local);
       failSendAgain(sendAgainIntents.current, itemID);
       const typed = typedErrorOf(error);
@@ -161,20 +162,13 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       local.chip.item.conversation_id === controller.id && local.phase === 'submitting'), awaiting.current);
   // `target` names a conversation shown outside Chat (a Board pane); without it the active tab is meant.
   const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent, target?: string): string | null => {
-    if (client.lastReady()?.chat_only === true) { announce?.('polite', 'Gormlin is starting. Try sending again in a moment.'); return null; }
     const id = sendAgain?.conversationId ?? target ?? activeID.current; const controller = id === null ? undefined : current.current[id];
+    if (!id) return null;
     const busy = composerBusy(controller);
-    // Send now while a turn runs acts at once: the host resolves the model from the running turn and the saved
-    // state is not needed, so only the image gate below can hold it. A plain send keeps its gates.
-    const sendingNow = interrupt && busy && id !== null && controller !== undefined;
-    if (!sendingNow) {
-      if (id && transitioning?.current.has(id)) { announce?.('assertive', 'Wait for the conversation action to finish before sending.'); return null; }
-      if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
-        announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.'); return null;
-      }
+    if (controller?.modelChoiceInitialized && !controller.selectedRouteModel && !busy) {
+      announce?.('assertive', 'Choose a provider model before sending.'); return null;
     }
-    if (!id || !controller) return null;
-    const images = sendAgain === undefined ? controller.images : [];
+    const images = sendAgain === undefined ? controller?.images ?? [] : [];
     if (images.some((image) => image.state !== 'ready' || !image.canonical)) {
       announce?.('assertive', 'Resolve or remove the attached images before sending.'); return null;
     }
@@ -199,14 +193,13 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     if (hold.ms > 0) local.timer = setTimeout(() => { void submit(id, itemID, 'accumulate'); }, hold.ms);
     else void submit(id, itemID, interrupt ? 'interrupt' : 'accumulate');
     changed(); return itemID;
-  }, [activeID, announce, client, current, holdMS, mutate, submit, transitioning]);
+  }, [activeID, announce, client, current, holdMS, mutate, submit]);
 
   const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop', target?: string) => {
     // Stop is addressed by conversation alone: no attachment scope, no hydrated controller, nothing to wait for.
     const id = target ?? activeID.current; if (!id) return;
     await client.conversationStop(id, intent, (miss) => reportControlMiss(client, id, 'conversation.stop.v1', miss)); void poll(id); void refresh(id);
   }, [activeID, client, poll, refresh]);
-  stopRef.current = stop;
   const interrupt = useCallback(async (target?: string) => {
     const id = target ?? activeID.current; if (!id) return;
     // The interrupt is on the wire first; held messages are submitted beside it, never before it, and a failed
@@ -253,11 +246,21 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     if (local) { clearTimeout(local.timer); clearAcknowledgementTimers(local); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
     if (local?.phase === 'held') return;
     if (local) local.removed = true;
-    const controller = current.current[item.conversation_id]; const scope = controller && scopeOf(controller);
-    if (!scope) return;
-    try { await removeInboxItem(client, scope, item); }
+    try { await removeInboxItem(client, item); }
+    catch (error) {
+      // Keep the recoverable draft if the host cannot confirm withdrawal.
+      if (local) {
+        local.removed = false;
+        if (!local.inFlight) {
+          local.phase = 'unconfirmed';
+          local.chip = { ...local.chip, submitting: false };
+        }
+        held.current.set(item.item_id, local); changed();
+      }
+      throw error;
+    }
     finally { await refresh(item.conversation_id); }
-  }, [client, current, refresh]);
+  }, [client, refresh]);
   const chips = (id: string | null): readonly PendingInboxChip[] => id === null ? [] : [...new Map<string, PendingInboxChip>([
     ...[...held.current.values()].filter((local) => local.chip.item.conversation_id === id).map((local) => ({ ...local.chip, held: local.phase === 'held' })),
     ...(current.current[id]?.inbox ?? []).filter((item) => ['pending', 'preparing', 'failed'].includes(item.state) || (item.state === 'removed' && item.cause)).map((item) => ({ item, held: false })),

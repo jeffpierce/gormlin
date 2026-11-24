@@ -75,7 +75,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       localOperations: [...latest.localOperations, { requestId: requestID, operationId: null,
         label: routeChoice.vendor_model_id, state: 'requested' }] }, []));
     const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
-    void client.send({ input: { blocks }, ...target, stream: true, scope: admittedScope, model_choice_revision: observedChoiceRevision(item) }).then(({ accepted, handle }) => {
+    void client.send({ input: { blocks }, ...target, stream: true, target: item.coordinate, scope: admittedScope, model_choice_revision: observedChoiceRevision(item) }).then(({ accepted, handle }) => {
       const acceptedOK = accepted.state === 'accepted';
       owners.current.set(accepted.operation_id, { conversationID: id, scope: admittedScope });
       // Associate the local request first so an already buffered accepted frame
@@ -132,7 +132,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     try {
       const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
       const { accepted, handle } = await client.send({ input: { blocks: preparation.input.blocks },
-        ...target, stream: true, scope: admittedScope, model_choice_revision: observedChoiceRevision(item), browser_answer_forward: preparation.forward });
+        ...target, stream: true, target: item.coordinate, scope: admittedScope, model_choice_revision: observedChoiceRevision(item), browser_answer_forward: preparation.forward });
       const acceptedOK = accepted.state === 'accepted';
       owners.current.set(accepted.operation_id, { conversationID: id, scope: admittedScope });
       const forwardAttempts = browserForwardRequests.current.get(preparation.forward.answer_id);

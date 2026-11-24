@@ -148,9 +148,11 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	log.Info("bridge: route", "lane", seam.LaneCommand)
-	if err := bindSendOrigin(env.Payload, deps, &cmd); err != nil {
-		r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
-		return
+	if deps.Endpoint != nil {
+		if err := validatePageSendBinding(cmd); err != nil {
+			r.replyTypedError(env, err, seam.CodeConfigInvalid, err.Error(), log)
+			return
+		}
 	}
 	// Two sends to one conversation must reach Authority.Send in the order the
 	// page sent them (message sequence, conversation head); a send to another
@@ -161,6 +163,10 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 		key = routeKey(SchemaMessageSend)
 	}
 	ok, rej := deps.Lanes.SubmitKeyedRequest(seam.LaneCommand, key, env, func(ctx context.Context) {
+		if err := bindSendOrigin(ctx, deps, log, &cmd); err != nil {
+			r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
+			return
+		}
 		sink := NewPageSink(r.ch, env.CorrelationID, r.log)
 		if _, err := deps.Authority.Send(ctx, cmd, sink); err != nil {
 			code, message, cause, reason := sendFailurePresentation(err)

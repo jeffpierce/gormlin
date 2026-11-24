@@ -64,6 +64,7 @@ export function Composer({
   renderUsageStrip,
   bindings = [],
   selectedRouteModel = null,
+  modelChoicePending = false,
   preferredSelection = false,
   preferenceReason = '',
   onModelChange,
@@ -96,12 +97,12 @@ export function Composer({
   const hasBlockedImage = images.some((image) => image.state !== 'ready' || image.canonical === undefined);
   const hasFailedImage = images.some((image) => image.state === 'failed' || image.state === 'aborted');
   const stopAction = inbox?.busy === true && !hasText && images.length === 0 && onStop !== undefined;
-  const sendDisabled = stopAction ? noHost : noHost || starting || (!selectedRouteModel && !inbox?.busy) || (!hasText && !hasReadyImage) || hasBlockedImage;
+  const needsModel = !selectedRouteModel && !modelChoicePending && !inbox?.busy;
+  const sendDisabled = stopAction ? noHost : noHost || needsModel || (!hasText && !hasReadyImage) || hasBlockedImage;
   const fieldState = noHost ? 'disabled' : hasText ? 'typed' : 'empty';
   const sendReason = stopAction ? undefined : noHost
     ? 'Send unavailable: no agent host is connected.'
-    : starting ? 'Gormlin is starting. You can keep typing.'
-    : !selectedRouteModel && !inbox?.busy ? 'Send unavailable: choose a provider model.'
+    : needsModel ? 'Send unavailable: choose a provider model.'
     : hasBlockedImage
         ? hasFailedImage ? 'Remove the failed attachment to send.' : 'Send unavailable: wait for attached files to finish, or remove them.'
       : !hasText && !hasReadyImage

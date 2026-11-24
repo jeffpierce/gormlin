@@ -17,11 +17,13 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 	if hasProviderParts(cmd.Content, 0) {
 		return seam.InboxItem{}, errors.New("provider continuation state is not operator input")
 	}
-	resolved, _, resolveErr := a.resolveContextInbox(ctx, cmd.AttachmentCoordinate)
-	if resolveErr != nil {
-		return seam.InboxItem{}, resolveErr
+	if !cmd.ExactTarget {
+		resolved, _, err := a.resolveContextInbox(ctx, cmd.AttachmentCoordinate)
+		if err != nil {
+			return seam.InboxItem{}, err
+		}
+		cmd.AttachmentCoordinate = resolved
 	}
-	cmd.AttachmentCoordinate = resolved
 	if cmd.RouteModel == nil {
 		a.mu.Lock()
 		for _, op := range a.inFlight {
@@ -30,7 +32,11 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 				cmd.FallbackBinding = &binding
 				if op.routeModel != nil {
 					choice := op.routeModel.RouteModelIntent
-					cmd.RouteModel = &choice
+					if cmd.ExactTarget {
+						cmd.FallbackRouteModel = &choice
+					} else {
+						cmd.RouteModel = &choice
+					}
 				}
 				break
 			}
@@ -45,14 +51,23 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		a.log.Info("message: send now arrived", "module", "message", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID,
 			"target_operation_id", cmd.InterruptOperationID, "resolve_ms", time.Since(arrivedAt).Milliseconds())
 		if cmd.InterruptOperationID != "" {
-			interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
-			defer interrupt.release()
-			cmd.OnQueued = func() { interrupt.fire("queued_in_memory") }
+			if cmd.ExactTarget {
+				// Only a newly admitted item may cancel. A refusal or replay
+				// must never cancel a turn that started since the first press.
+				cmd.OnQueued = func() {
+					interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
+					interrupt.fire("queued_in_memory")
+				}
+			} else {
+				interrupt = a.newInterruptCancel(ctx, "send_now", cmd.ConversationID, cmd.ItemID, cmd.InterruptOperationID, arrivedAt)
+				defer interrupt.release()
+				cmd.OnQueued = func() { interrupt.fire("queued_in_memory") }
+			}
 		}
 	}
 	item, err := store.SubmitInbox(ctx, cmd)
 	seen := map[seam.OpaqueID]bool{cmd.ConversationID: true}
-	for errors.Is(err, seam.ErrInboxSuccessorChanged) {
+	for !cmd.ExactTarget && errors.Is(err, seam.ErrInboxSuccessorChanged) {
 		resolved, _, resolveErr := a.resolveContextInbox(ctx, cmd.AttachmentCoordinate)
 		if resolveErr != nil {
 			return seam.InboxItem{}, resolveErr
@@ -79,7 +94,7 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		return item, err
 	}
 	a.rememberInboxOwner(cmd.AttachmentCoordinate)
-	if item.InterruptOperationID != "" && interrupt != nil {
+	if !cmd.ExactTarget && item.InterruptOperationID != "" && interrupt != nil {
 		// A replayed submission was queued by an earlier call and never reached
 		// OnQueued here; this is a no-op when the cancel was already issued.
 		interrupt.fire("after_saved")

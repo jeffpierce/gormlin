@@ -19,7 +19,7 @@ func init() {
 		Surface{
 			Name: "conversationInbox",
 			Pkg:  seamPkg,
-			Roots: []string{"InboxSubmit", "InboxMutation", "InboxRemoveRequest", "InboxListRequest", "InboxItemReply", "InboxListReply",
+			Roots: []string{"InboxSubmitRequest", "InboxMutation", "InboxRemoveRequest", "InboxListRequest", "InboxItemReply", "InboxListReply",
 				"ConversationStopRequest", "ConversationStopReply"},
 			Schemas: []string{"SchemaInboxSubmit", "SchemaInboxEdit", "SchemaInboxRemove", "SchemaInboxList", "SchemaConversationStop"},
 			Open:    []string{"OpaqueID"},

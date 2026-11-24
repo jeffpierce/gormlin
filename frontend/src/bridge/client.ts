@@ -200,10 +200,11 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   const send = (input: SendInput): Promise<{ accepted: Accepted; handle: OperationHandle }> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(Schema.MessageSend));
     const scope = input.scope;
-    const target = scope ?? coordinates;
+    const explicitTarget = input.target ?? scope;
+    const target = explicitTarget ?? coordinates;
     if (!readyState || !target) return Promise.reject(failure('not-ready', Schema.MessageSend, null, 'The host has not published a ready conversation state.'));
-    const targetHead = scope === undefined ? coordinates!.conversation_head_id : scope.head_id;
-    const targetGeneration = scope === undefined ? coordinates!.conversation_generation : scope.generation;
+    const targetHead = explicitTarget === undefined ? coordinates!.conversation_head_id : explicitTarget.head_id;
+    const targetGeneration = explicitTarget === undefined ? coordinates!.conversation_generation : explicitTarget.generation;
     let command_id: string; let message_id: string; let operation_id: string; let trace_id: string; let causal_id: string;
     try {
       command_id = mintId(); message_id = mintId(); operation_id = mintId(); trace_id = mintId(); causal_id = mintId();
@@ -215,7 +216,6 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       causal: { causal_id, parent_operation_id: null, command_id, conversation_id: target.conversation_id, conversation_head_id: targetHead, message_id, message_generation, stream_id: null, sequence: null, emitted_by: 'frontend', reason: 'page-send' },
       created_at: new Date().toISOString(), config_revision: input.config_revision ?? input.route_model?.configuration_revision ?? null, actor: 'operator', redaction: { secrets_excluded: true, bodies_excluded: true },
       standing_agent_id: target.standing_agent_id, conversation_id: target.conversation_id, conversation_head_id: targetHead, expected_conversation_generation: targetGeneration,
-      ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision }),
       ...(input.model_choice_revision === undefined ? {} : { model_choice_revision: input.model_choice_revision }),
       message_id, message_generation, ...('route_model' in input ? { route_model: input.route_model }
         : { model_binding_id: input.model_binding_id, expected_binding: input.expected_binding }),

@@ -51,7 +51,9 @@ export type SendInput = {
   readonly config_revision?: string | number | null;
   /** Qualified host-observed choice revision; omitted when the choice was not observed. */
   readonly model_choice_revision?: number;
-  /** Explicit controller scope. The boot-only fallback uses legacy ready coordinates. */
+  /** Explicit destination. A legacy caller without a target uses the ready coordinate. */
+  readonly target?: Pick<ConversationScope, 'conversation_id' | 'standing_agent_id' | 'head_id' | 'generation'>;
+  /** Optional local delivery metadata. */
   readonly scope?: ConversationScope; readonly browser_answer_forward?: BrowserAnswerForward;
 } & ({ readonly model_binding_id: string; readonly expected_binding: BindingIntent; readonly route_model?: never }
   | { readonly route_model: RouteModelChoice; readonly model_binding_id?: never; readonly expected_binding?: never });

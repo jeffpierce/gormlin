@@ -86,7 +86,7 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
       view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: conversation?.draft ?? '', images: conversation?.images ?? [],
         modelLabel: modelLabel(route, modelOptions), selectedRouteModel: route, agentId: conversation?.coordinate.standing_agent_id ?? 'agent:prime:main',
         waitingReply: open ? waitingReplyFor(conversation, conversation.operations, modelOptions) : null,
-        historyRepairOnly: !open && historyRepair,
+        modelChoicePending: conversation !== undefined && !conversation.modelChoiceInitialized,
         olderHistory: olderTranscriptHistory(open || historyRepair ? conversation?.history ?? null : null,
           (signal) => host.journal.loadOlderHistory(id, signal), () => host.refreshHistory(id)) }}
       onSend={send} onDraft={(text) => host.setDraftFor(id, text)} onRemoveImage={host.removeImage} onGiveBack={giveBack}

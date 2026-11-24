@@ -2,7 +2,7 @@ import {
   SchemaConversationStop, SchemaInboxEdit, SchemaInboxList, SchemaInboxRemove, SchemaInboxSubmit,
 } from './generated/conversationInbox.gen';
 import type {
-  Content, ConversationStopReply, InboxItem, InboxItemReply, InboxListReply, InboxStopIntent,
+  Content, ConversationStopReply, InboxItem, InboxItemReply, InboxListReply, InboxRemoveRequest, InboxStopIntent, InboxSubmitRequest,
 } from './generated/conversationInbox.gen';
 import type { RouteModelChoice } from './routeModelChoiceClient';
 import { runControl, type ControlMiss } from './controlCommand';
@@ -32,16 +32,17 @@ export function conversationInboxRequests(request: Request) {
   return {
     // Send now (interrupt) is a control press: bounded wait, one retry under the same item identity, then plain text.
     // A plain send keeps its unlimited wait and the page's own saved-state timers.
-    conversationInboxSubmit: async (scope: ConversationScope, itemID: string, content: Content, mode: 'accumulate' | 'interrupt', routeModel?: RouteModelChoice, onMiss?: (miss: ControlMiss) => void): Promise<InboxItem> => {
-      const send = (deadlineMs?: number) => invoke<InboxItemReply>('command', SchemaInboxSubmit, { ...attachment(scope), item_id: itemID, content, mode, route_model: routeModel }, deadlineMs);
+    conversationInboxSubmit: async (conversationID: string, itemID: string, content: Content, mode: 'accumulate' | 'interrupt', routeModel?: RouteModelChoice, onMiss?: (miss: ControlMiss) => void): Promise<InboxItem> => {
+      const payload = { conversation_id: conversationID, item_id: itemID, content, mode, route_model: routeModel } satisfies InboxSubmitRequest;
+      const send = (deadlineMs?: number) => invoke<InboxItemReply>('command', SchemaInboxSubmit, payload, deadlineMs);
       return (mode === 'interrupt' ? await runControl(send, 'Send now did not reach Gormlin. Your message is kept; press Send now again.', onMiss) : await send()).item;
     },
     conversationInboxList: async (scope: ConversationScope): Promise<readonly InboxItem[]> =>
       (await invoke<InboxListReply>('query', SchemaInboxList, attachment(scope))).items,
     conversationInboxEdit: async (scope: ConversationScope, target: InboxItem, content: Content): Promise<InboxItem> =>
       (await invoke<InboxItemReply>('command', SchemaInboxEdit, { ...attachment(scope), item_id: target.item_id, expected_revision: target.revision, content })).item,
-    conversationInboxRemove: async (scope: ConversationScope, target: InboxItem): Promise<InboxItem> =>
-      (await invoke<InboxItemReply>('command', SchemaInboxRemove, { ...attachment(scope), item_id: target.item_id, expected_revision: target.revision })).item,
+    conversationInboxRemove: async (target: InboxItem): Promise<InboxItem> =>
+      (await invoke<InboxItemReply>('command', SchemaInboxRemove, { conversation_id: target.conversation_id, item_id: target.item_id } satisfies InboxRemoveRequest)).item,
     // Stop is addressed by conversation alone: no attachment, no revision. Bounded wait, one retry, then plain text.
     conversationStop: (conversationID: string, intent: InboxStopIntent = 'stop', onMiss?: (miss: ControlMiss) => void) =>
       runControl((deadlineMs) => invoke<ConversationStopReply>('command', SchemaConversationStop, { conversation_id: conversationID, intent }, deadlineMs),

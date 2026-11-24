@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -51,7 +52,7 @@ type stopDecider interface {
 	StopConversationDecided(context.Context, seam.AttachmentCoordinate, seam.InboxStopIntent) (seam.CancelOutcome, seam.OpaqueID, seam.InboxStopIntent, error)
 }
 
-func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
+func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger) (any, error) {
 	if env.SchemaVersion == SchemaNoticeRecord || env.SchemaVersion == SchemaNoticeList {
 		return conversationNoticeRequest(ctx, env, deps)
 	}
@@ -68,12 +69,16 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 	}
 	switch env.SchemaVersion {
 	case SchemaInboxSubmit:
-		var request seam.InboxSubmit
+		var request seam.InboxSubmitRequest
 		if err := decode(&request); err != nil {
 			return nil, err
 		}
-		request.Endpoint = *deps.Endpoint
-		item, err := authority.SubmitInbox(ctx, request)
+		coord, err := resolveSendAttachment(ctx, deps, log, env.SchemaVersion, request.ConversationID, request.ItemID)
+		if err != nil {
+			return nil, err
+		}
+		item, err := authority.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: coord, ExactTarget: true,
+			ItemID: request.ItemID, Content: request.Content, Mode: request.Mode, RouteModel: request.RouteModel})
 		return seam.InboxItemReply{Item: item}, err
 	case SchemaInboxList:
 		var request seam.InboxListRequest
@@ -96,9 +101,11 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		if err := decode(&request); err != nil {
 			return nil, err
 		}
-		request.Endpoint = *deps.Endpoint
-		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: request.AttachmentCoordinate, ItemID: request.ItemID,
-			ExpectedRevision: request.ExpectedRevision}, true)
+		coord, err := resolveSendAttachment(ctx, deps, log, env.SchemaVersion, request.ConversationID, request.ItemID)
+		if err != nil {
+			return nil, err
+		}
+		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: coord, ItemID: request.ItemID}, true)
 		return seam.InboxItemReply{Item: item}, err
 	}
 

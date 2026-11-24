@@ -98,6 +98,9 @@ type InboxActivationStore interface {
 type InboxSubmit struct {
 	InterruptOperationID OpaqueID           `json:"-"`
 	FallbackBinding      *BindingCoordinate `json:"-"`
+	FallbackRouteModel   *RouteModelIntent  `json:"-"`
+	// ExactTarget is set by page ingress after resolving its open attachment.
+	ExactTarget bool `json:"-"`
 	AttachmentCoordinate
 	ItemID     OpaqueID          `json:"item_id"`
 	Content    Content           `json:"content"`
