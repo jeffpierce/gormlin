@@ -20,6 +20,7 @@ func (s *Service) tick() {
 	s.recoverPendingCancel()
 	if s.cursor == 0 {
 		s.sweepGen = s.book.generation()
+		s.mergeWakeSeen = false
 	}
 	after := s.cursor
 	runs, more, err := s.cfg.Store.ScanRuns(s.ctx, after, runsPerScan)
@@ -76,6 +77,11 @@ func (s *Service) tick() {
 			}
 		}
 		cancel()
+		if run.State == "held" || run.State == "running" || run.State == "pending" {
+			wakeCtx, finishWake := context.WithTimeout(s.ctx, runPassBudget)
+			s.deliverMergeConflictWakes(wakeCtx, run.RunID)
+			finishWake()
+		}
 		if err != nil {
 			s.hold(run.RunID, string(run.State), stage, err, time.Since(started))
 		} else if s.noteSettled(run); !time.Now().Before(state.until) {
@@ -91,6 +97,7 @@ func (s *Service) tick() {
 		s.signal("next_page", false)
 	default:
 		s.cursor = 0
+		s.mergeWakeOwed.Store(s.mergeWakeSeen)
 		if s.book.generation() != s.sweepGen {
 			s.signal("changed_during_sweep", false)
 		}

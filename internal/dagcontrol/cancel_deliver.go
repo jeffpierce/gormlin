@@ -81,11 +81,12 @@ func captureCommandID(attempt seam.OpaqueID) seam.OpaqueID {
 // actFirst is the first step of stop_run and cancel: qualify the caller, then ask
 // every live attempt to stop, waiting at most actFirstWait. A refusal here is the
 // refusal ControlDAG would give, and nothing was stopped.
-func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time) error {
+func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time, onQualified func()) error {
 	targets, err := s.cfg.Store.StopTargets(ctx, c)
 	if err != nil {
 		return err
 	}
+	onQualified()
 	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 		"live_attempts", len(targets), "decided_ms", time.Since(arrived).Milliseconds(), "effect", "live children are asked to stop before the fence is saved")
 	if len(targets) == 0 {

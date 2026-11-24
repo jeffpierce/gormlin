@@ -16,10 +16,12 @@ var wakeHookAdmissionMu sync.Mutex
 // wakeRecord is one admitted wake in process. The wake's delivery state is
 // its inbox item's state; there is no second queue.
 type wakeRecord struct {
-	admission     seam.WakeAdmission
-	command       seam.WakeCreateCommand
-	queueSequence int64
-	stop          *seam.WakeStopReceipt
+	admission             seam.WakeAdmission
+	command               seam.WakeCreateCommand
+	queueSequence         int64
+	stop                  *seam.WakeStopReceipt
+	mergeQualifier        MergeWakeQualifier
+	mergeFollowSuccessors bool
 }
 
 func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand, hooks ...WakeAdmissionCommitHook) (out seam.WakeAdmission, err error) {

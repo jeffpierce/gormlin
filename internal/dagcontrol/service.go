@@ -29,7 +29,8 @@ type Config struct {
 	// SubscribeConfig tells the service of a configuration change: a held run may now be admissible.
 	SubscribeConfig func(func(config.Snapshot)) (unsubscribe func())
 	// Ready, when set, holds the first (catch-up) pass until the host is published.
-	Ready <-chan struct{}
+	Ready             <-chan struct{}
+	MergeConflictWake *MergeConflictWakeConfig
 }
 type Service struct {
 	cfg                  Config
@@ -39,6 +40,9 @@ type Service struct {
 	wake                 chan struct{}
 	book                 passBook // why the loop was woken and what is armed (service_wake.go)
 	passes               atomic.Int64
+	mergeWakeSeen        bool // this paged sweep observed an owed merge wake
+	mergeWakeStops       mergeWakeStopMarks
+	mergeWakeOwed        atomic.Bool
 	goalHeld             atomic.Bool // the last pass saw a task held for its goal: a goal write may release it (service_subscribe.go)
 	unsubscribe          []func()
 	once                 sync.Once
@@ -134,11 +138,23 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 		"from_agent", c.FromAgent, "expected_attempt_id", c.ExpectedAttemptID)
 	if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
 		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
-		if err := s.actFirst(ctx, c, arrived); err != nil {
+		onQualified := func() {}
+		if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
+			onQualified = func() { s.mergeWakeStops.mark(c.RunID, 1) }
+		}
+		if err := s.actFirst(ctx, c, arrived, onQualified); err != nil {
 			s.cfg.Logger.Info("DAG control refused before acting", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action,
 				"command_id", c.CommandID, "cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "nothing was stopped")
 			return seam.DAGMutation{}, err
 		}
+	}
+	if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
+		defer func() {
+			s.mergeWakeStops.mark(c.RunID, -1)
+			if s.mergeWakeOwed.Load() {
+				s.signal("merge_wake_run_stop_settled", true)
+			}
+		}()
 	}
 	out, err := s.cfg.Store.ControlDAG(ctx, c)
 	if err == nil {

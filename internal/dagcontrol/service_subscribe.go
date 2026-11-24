@@ -15,7 +15,9 @@ func (s *Service) subscribe() {
 		s.unsubscribe = append(s.unsubscribe, s.cfg.Conversations.ObserveWorkChanges(func(change conversation.WorkChange) {
 			switch change {
 			case conversation.WorkChangeInbox:
-				// A run's state never reads a conversation inbox.
+				if s.mergeWakeOwed.Load() {
+					s.signal(string(change), true)
+				}
 			case conversation.WorkChangeUnarchive:
 				s.releaseAndSignal(string(change))
 				s.signalEvidence()
@@ -31,9 +33,8 @@ func (s *Service) subscribe() {
 		// Runs and their holds are job files of kind "dag"; "" is a move or delete whose kind is not known.
 		s.unsubscribe = append(s.unsubscribe, s.cfg.RunChanges(func(kind string) {
 			if kind == goalFileKind {
-				// A goal file was written (a Resume, a Block, usage). It matters only while a task waits
-				// for its goal: then a pass releases the task if the goal now allows it.
-				if s.goalHeld.Load() {
+				// A goal write can release a task or let its owed merge wake reach its owner.
+				if s.goalHeld.Load() || s.mergeWakeOwed.Load() {
 					s.signal("goal_written", true)
 				}
 				return

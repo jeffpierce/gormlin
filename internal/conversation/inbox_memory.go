@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 
@@ -19,9 +20,10 @@ type inboxRecord struct {
 	attempt         seam.OpaqueID
 	// durable marks an item whose copy is an inbox_queue line in its
 	// conversation's transcript (inbox_durable.go).
-	durable bool
-	rehome  *inboxRehomeAttempt
-	claim   *inboxClaimAttempt
+	durable         bool
+	parkedMergeWake bool
+	rehome          *inboxRehomeAttempt
+	claim           *inboxClaimAttempt
 }
 
 type inboxSubmissionAttempt struct {
@@ -85,7 +87,7 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly b
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		// An item a delivery has claimed is that delivery's, not waiting input.
-		if r.item.ConversationID != conversation || r.item.State != "pending" || r.claim != nil {
+		if r.item.ConversationID != conversation || r.item.State != "pending" || r.claim != nil || r.parkedMergeWake {
 			continue
 		}
 		if boundaryOnly && r.item.Origin != "operator" && !boundaryChildResult(r.item) {
@@ -187,6 +189,13 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 			break
 		}
 		// Freeze the whole observed batch before releasing flight.mu for I/O.
+		rows = slices.DeleteFunc(rows, func(r *inboxRecord) bool {
+			wake := f.wakes[r.item.ItemID]
+			return wake != nil && wake.mergeQualifier != nil && !wake.mergeFollowSuccessors
+		})
+		if len(rows) == 0 {
+			break
+		}
 		for _, r := range rows {
 			if r.rehome == nil {
 				item := r.item

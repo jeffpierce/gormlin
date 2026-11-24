@@ -106,8 +106,16 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 				abort: jobWakeFact{Phase: "claim_aborted", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id}})
 		}
 	}
+	mergeWake := false
 	for _, id := range a.items {
 		f.inbox[id].claim = a
+		if w := f.wakes[id]; w != nil && w.mergeQualifier != nil {
+			mergeWake = true
+		}
+	}
+	var inputSequence int64
+	if mergeWake {
+		inputSequence = mergeWakeOperatorSequence(f, conversation)
 	}
 	files, writeErr := settledFiles(s.transcriptFiles)
 	unwritten := 0
@@ -145,6 +153,20 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	if err := validateInboxClaimLocked(f, a); err != nil {
 		s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
 		return nil, err
+	}
+	if mergeWake {
+		if writeErr != nil {
+			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "merge_wake_claim_receipt_unwritten")
+			return nil, writeErr
+		}
+		if err := s.qualifyMergeWakeClaim(ctx, f, a, inputSequence); err != nil {
+			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "merge_wake_claim_fenced")
+			return nil, err
+		}
+		if err := validateInboxClaimLocked(f, a); err != nil {
+			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
+			return nil, err
+		}
 	}
 	if unwritten > 0 {
 		s.startInboxClaimSettle(f, a)
