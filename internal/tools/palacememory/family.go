@@ -89,9 +89,6 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
-			if p.ExpectedUpdated != "" && memory.UpdatedAt != p.ExpectedUpdated {
-				return tools.ToolResult{}, &Error{Code: seam.CodeGenerationStale, Message: "Palace memory changed; reload before reading another range."}
-			}
 			offset, max := p.Range()
 			memory, contentRange, err := rangeMemory(memory, offset, max)
 			if err != nil {

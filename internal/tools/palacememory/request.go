@@ -106,9 +106,6 @@ func decode(raw json.RawMessage) (request, error) {
 		if *p.MemoryID <= 0 {
 			return request{}, invalid("memory_id must be positive")
 		}
-		if err := boundedText("expected_updated_at", p.ExpectedUpdated, 128, false); err != nil {
-			return request{}, err
-		}
 		if err := validateRange(&p); err != nil {
 			return request{}, err
 		}

@@ -27,7 +27,7 @@ func (s memoryServiceStub) MutateMemory(context.Context, seam.PalaceMemoryMutati
 	return s.receipt, nil
 }
 
-func TestPalaceMemoryGetUTF8RangesAndVersionPin(t *testing.T) {
+func TestPalaceMemoryGetUTF8Ranges(t *testing.T) {
 	content := "a😀éz"
 	service := memoryServiceStub{memory: seam.PalaceMemory{ID: 7, UpdatedAt: "v1", MemoryType: "note", Subject: "range", Content: content}}
 	handler := Handler(service)
@@ -58,16 +58,10 @@ func TestPalaceMemoryGetUTF8RangesAndVersionPin(t *testing.T) {
 	if _, err := handler(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"get","database":"main","memory_id":7,"offset_bytes":2,"max_bytes":5}`)}); err == nil {
 		t.Fatal("non-boundary offset was accepted")
 	}
-	if _, err := handler(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"get","database":"main","memory_id":7,"expected_updated_at":"old"}`)}); err == nil || !strings.Contains(err.Error(), string(seam.CodeGenerationStale)) {
-		t.Fatalf("stale range error = %v", err)
-	}
-
-	full := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"expected_updated_at":"v1"}`)
-	var fullResult struct {
-		ContentRange contentRange `json:"content_range"`
-	}
+	full := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"expected_updated_at":"old"}`)
+	var fullResult getResult
 	decodeJSONBlock(t, full, &fullResult)
-	if !fullResult.ContentRange.Complete || !fullResult.ContentRange.EOF {
+	if !fullResult.ContentRange.Complete || !fullResult.ContentRange.EOF || fullResult.Memory.UpdatedAt != "v1" {
 		t.Fatalf("full range = %+v", fullResult.ContentRange)
 	}
 }
