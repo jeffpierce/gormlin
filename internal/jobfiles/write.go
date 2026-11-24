@@ -160,7 +160,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	// Even an error can leave the replacement outcome uncertain.
 	s.noteFinalizationMutationLocked(job.ID)
-	s.noteRetainedChangeLocked(job.ID)
+	s.noteRetainedChangeLocked(job.ID, job.Kind)
 	*notify = func() {
 		defer finish()
 		s.changed(job.Kind)
@@ -184,7 +184,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		return false, err
 	}
 	if home == ArchiveFolder {
-		s.indexRemoveLocked(job.ID)
+		s.indexRemoveLocked(job.ID, job.Kind)
 	} else {
 		s.indexPutLocked(job)
 	}

@@ -27,10 +27,11 @@ type rootAuthority struct {
 
 	mu                  sync.Mutex
 	active              map[string]Job
-	build               *indexBuild            // the cold index build in flight (index_build.go)
-	indexDropCause      string                 // why the index was last dropped; read by the next build
-	indexReadHook       func()                 // tests only: runs once per build before files are read
-	indexTrigger        string                 // who asked for the next build (logged); empty = first listing
+	build               *indexBuild // the cold index build in flight (index_build.go)
+	indexDropCause      string      // why the index was last dropped; read by the next build
+	indexReadHook       func()      // tests only: runs once per build before files are read
+	indexTrigger        string      // who asked for the next build (logged); empty = first listing
+	dagSummary          dagSummaryState
 	aset                activeSetState         // the unfinished jobs, kept on disk (active_set.go)
 	sidecarSets         map[string]*sidecarSet // per extension: ids with a sidecar, by home (index_sidecars.go)
 	sidecarGen          map[string]uint64      // bumped on every sidecar change; a scan made across a bump is redone

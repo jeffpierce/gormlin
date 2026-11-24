@@ -48,6 +48,13 @@ func (s *Store) failEnvelopeWriteLocked(entry *envelopeWrite, cause error) {
 		s.rereads[id] = s.rereadGen
 		f.gen = s.rereadGen
 	}
+	if f.kind == TrackedDAGKind {
+		if f.gen != 0 {
+			s.dagSummaryUncertainLocked("run write outcome uncertain")
+		} else {
+			s.kickDAGSummary(s.dagSummary.project)
+		}
+	}
 	go s.settleWriteFailure(f)
 }
 
@@ -76,9 +83,12 @@ func (s *Store) settleWriteFailure(f writeFailure) {
 		case f.home != Folder:
 			// An archived envelope is not in the index.
 		case readErr == nil:
-			s.indexPutLocked(job)
+			// The compact catalog was invalidated on failure and reads the
+			// retained placement itself. This asynchronous read can predate
+			// a move or delete of the same file.
+			s.indexPutEnvelopeLocked(job, false)
 		case errors.Is(readErr, os.ErrNotExist):
-			s.indexRemoveLocked(f.id)
+			s.indexRemoveLocked(f.id, "")
 		default:
 			// The set may now be behind the file: stop trusting it (the index itself stays).
 			s.asetDropLocked("job file could not be re-read after a failed write: " + readErr.Error())

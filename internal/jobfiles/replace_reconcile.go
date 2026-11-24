@@ -120,7 +120,7 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	// The bytes on disk equal the attempt (checked above), so this one id is
 	// settled in place; every other entry of the index is untouched.
 	if archived {
-		s.indexRemoveLocked(attempted.ID)
+		s.indexRemoveLocked(attempted.ID, attempted.Kind)
 	} else {
 		s.indexPutLocked(attempted)
 	}

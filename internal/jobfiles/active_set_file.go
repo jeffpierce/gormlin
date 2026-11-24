@@ -82,7 +82,11 @@ func (s *Store) loadActiveSetFile() (jobs map[string]Job, size int64, cause stri
 
 // writeActiveMarker creates the pending marker durably (file synced).
 func (s *Store) writeActiveMarker() error {
-	name, err := s.files.Path(activeSetMarker)
+	return s.writePendingMarker(activeSetMarker)
+}
+
+func (s *Store) writePendingMarker(rel string) error {
+	name, err := s.files.Path(rel)
 	if err != nil {
 		return err
 	}

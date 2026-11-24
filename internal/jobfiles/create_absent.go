@@ -99,7 +99,7 @@ func (s *Store) CreateIfAbsent(ctx context.Context, prepared Job) (created, atte
 	}
 	// Invalidate before I/O, including errors or a panic after publication.
 	s.noteFinalizationMutationLocked(prepared.ID)
-	s.noteRetainedChangeLocked(prepared.ID)
+	s.noteRetainedChangeLocked(prepared.ID, prepared.Kind)
 	s.inventoryVersion++
 	attempted = true
 	if err = s.writeEnvelopeLocked(Folder, prepared); err != nil {

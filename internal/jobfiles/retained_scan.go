@@ -52,8 +52,11 @@ type RetainedEntry struct {
 // stamp moves and what scans kept for id is dropped. While a scan is reading
 // files outside the lock the change is also remembered (scanChanged), so a
 // scan that read id before the change does not keep its older bytes.
-func (s *Store) noteRetainedChangeLocked(id string) {
+func (s *Store) noteRetainedChangeLocked(id, kind string) {
 	s.asetBeforeMutationLocked() // every envelope mutation passes here before it touches disk
+	if kind == TrackedDAGKind {
+		s.dagSummaryBeforeMutationLocked()
+	}
 	s.forgetScannedLocked(id)
 	if s.scanReaders > 0 {
 		if s.scanChanged == nil {

@@ -66,7 +66,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	completed := false
 	defer func() {
 		if changed {
-			s.indexAfterMoveLocked(id, to, completed)
+			s.indexAfterMoveLocked(id, kind, to, completed)
 			s.noteSidecarsLocked(id)
 			s.inventoryVersion++
 			s.archiveRevision++
@@ -103,7 +103,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	// Partial progress is visible even on failure; invalidate every affected view.
 	changed, kind = true, job.Kind
 	s.noteFinalizationMutationLocked(id)
-	s.noteRetainedChangeLocked(id)
+	s.noteRetainedChangeLocked(id, kind)
 	for _, ext := range Sidecars {
 		home, err := s.uniqueLocked(id, ext)
 		if err != nil {
@@ -187,8 +187,11 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	defer func() {
 		if changed {
 			if completed {
-				s.indexRemoveLocked(id)
+				s.indexRemoveLocked(id, kind)
 			} else {
+				if kind == TrackedDAGKind {
+					s.dagSummaryUncertainLocked("job delete partially completed")
+				}
 				s.dropIndexLocked("job delete partially completed")
 			}
 			s.noteSidecarsLocked(id)
@@ -231,7 +234,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 		}
 	}
 	s.noteFinalizationMutationLocked(id)
-	s.noteRetainedChangeLocked(id)
+	s.noteRetainedChangeLocked(id, kind)
 	for _, ext := range Sidecars {
 		for _, home := range []string{Folder, ArchiveFolder} {
 			rel := home + "/" + id + ext

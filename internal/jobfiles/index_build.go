@@ -240,8 +240,15 @@ func (s *Store) readEnvelopeFile(rel string) (Job, int64, error) {
 // the write is kept in the running build's overlay (if any); with no build
 // there is nothing to keep, the next build reads the file.
 func (s *Store) indexPutLocked(job Job) {
+	s.indexPutEnvelopeLocked(job, true)
+}
+
+func (s *Store) indexPutEnvelopeLocked(job Job, committed bool) {
 	s.asetPutLocked(job)
 	job = cloneJob(job)
+	if committed && job.Kind == TrackedDAGKind {
+		s.dagSummaryChangedLocked(job.ID, job)
+	}
 	switch {
 	case s.active != nil:
 		s.active[job.ID] = job
@@ -251,7 +258,10 @@ func (s *Store) indexPutLocked(job Job) {
 }
 
 // indexRemoveLocked records that the envelope left the active folder.
-func (s *Store) indexRemoveLocked(id string) {
+func (s *Store) indexRemoveLocked(id, kind string) {
+	if kind == TrackedDAGKind {
+		s.dagSummaryChangedLocked(id, Job{})
+	}
 	s.asetRemoveLocked(id)
 	switch {
 	case s.active != nil:
@@ -270,22 +280,4 @@ func (s *Store) dropIndexLocked(cause string) {
 	if s.build != nil && s.build.invalid == "" {
 		s.build.invalid = cause
 	}
-}
-
-// indexAfterMoveLocked settles the index after an archive or unarchive of id.
-func (s *Store) indexAfterMoveLocked(id, to string, completed bool) {
-	if !completed {
-		s.dropIndexLocked("job move partially completed")
-		return
-	}
-	if to == ArchiveFolder {
-		s.indexRemoveLocked(id)
-		return
-	}
-	var job Job
-	if err := s.files.ReadJSON(Folder+"/"+id+".json", &job); err != nil {
-		s.dropIndexLocked("unarchived job could not be read: " + err.Error())
-		return
-	}
-	s.indexPutLocked(job)
 }

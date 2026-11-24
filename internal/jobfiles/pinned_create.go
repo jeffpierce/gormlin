@@ -97,7 +97,7 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, prepared Job, pin
 	}
 	entry.revision = pin.revision
 	prepared.Body = append([]byte(nil), prepared.Body...)
-	s.noteRetainedChangeLocked(prepared.ID)
+	s.noteRetainedChangeLocked(prepared.ID, prepared.Kind)
 	s.inventoryVersion++
 	*notify = func() {
 		defer finishNotice()

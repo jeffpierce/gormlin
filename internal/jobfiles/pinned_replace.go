@@ -146,7 +146,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	}
 	entry.revision = pin.revision
 	next.Body = append([]byte(nil), next.Body...)
-	s.noteRetainedChangeLocked(expected.ID)
+	s.noteRetainedChangeLocked(expected.ID, expected.Kind)
 	if archived {
 		s.archiveRevision++
 	}
@@ -163,7 +163,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 		return false, true, fmt.Errorf("replace job %s could not be confirmed: %w", expected.ID, err)
 	}
 	if archived {
-		s.indexRemoveLocked(expected.ID)
+		s.indexRemoveLocked(expected.ID, expected.Kind)
 	} else {
 		s.indexPutLocked(next)
 	}
