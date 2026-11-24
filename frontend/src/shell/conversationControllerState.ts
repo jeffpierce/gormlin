@@ -1,5 +1,6 @@
 import type { HostReady } from '../bridge/client';
-import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHistoryPage, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
+import type { ConversationHydrationReply } from '../bridge/conversationClient';
+import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHistoryPage } from '../bridge/generated/conversation.gen';
 import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';

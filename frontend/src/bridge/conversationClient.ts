@@ -4,14 +4,15 @@ import { conversationNoticeRequests } from './conversationNoticeClient';
 import { conversationBranchRequests } from './conversationBranchClient';
 import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleClient';
+import type { TranscriptPage } from './generated/wireDetail.gen';
 import {
   SchemaAgentConversationNew, SchemaConversationAck, SchemaConversationCatalog, SchemaConversationDetach,
   SchemaConversationDuplicate, SchemaConversationFrames, SchemaConversationHistory, SchemaConversationHydrate, SchemaConversationNew,
   SchemaConversationPromote, SchemaConversationRename, SchemaConversationResume, SchemaConversationTabPreference,
 } from './generated/conversation.gen';
 import type {
-  ConversationAckReply, ConversationAckRequest, ConversationAttachment, ConversationCatalog, ConversationFramePage,
-  ConversationFramesRequest, ConversationHistoryPage, ConversationHistoryRequest, ConversationHydrateRequest, ConversationHydrationReply, DetachConversationCommand,
+  ConversationAckReply, ConversationAckRequest, ConversationAttachment, ConversationCatalog, ConversationCoordinate, ConversationFramePage,
+  ConversationFramesRequest, ConversationHistoryPage, ConversationHistoryRequest, ConversationHydrateRequest, ConversationHydrationReply as ConversationHydrationWire, DetachConversationCommand,
   DuplicateConversationCommand, NewAgentConversationCommand, NewConversationCommand, PromoteConversationCommand,
   RenameConversationCommand, ResumeConversationCommand, ConversationTabPreferenceCommand,
 } from './generated/conversation.gen';
@@ -40,6 +41,17 @@ type Request = (kind: string, schema: string, payload: Record<string, unknown>, 
 
 const commandId = (value?: string): string => value ?? crypto.randomUUID();
 const clampLimit = (limit?: number): number => Math.max(1, Math.min(100, limit ?? 100));
+
+export type ConversationHydrationReply = Omit<ConversationHydrationWire, 'transcript' | 'history'> & {
+  readonly transcript: ConversationCoordinate;
+  readonly history: ConversationHistoryPage;
+};
+
+// An already-running page can reconnect to a host on either side of an update.
+type LegacyHydrationReply = Omit<ConversationHydrationWire, 'transcript' | 'history'> & {
+  readonly transcript: TranscriptPage;
+  readonly history?: undefined;
+};
 
 function checkHistory(page: ConversationHistoryPage, previousCursor?: string): void {
   if (!Array.isArray(page?.items) || page.older_cursor !== undefined &&
@@ -83,9 +95,18 @@ export function conversationRequests(request: Request) {
       { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id,
         ...(payload.pinned === undefined ? {} : { pinned: payload.pinned }), ...(payload.muted === undefined ? {} : { muted: payload.muted }) }),
     conversationHydrate: async (payload: ConversationHydrateRequest): Promise<ConversationHydrationReply> => {
-      const reply = await query<ConversationHydrationReply>(SchemaConversationHydrate, payload);
-      checkHistory(reply.history);
-      return reply;
+      const reply = await query<ConversationHydrationWire | LegacyHydrationReply>(SchemaConversationHydrate, { ...payload, paged_history: true });
+      if (reply.history !== undefined) {
+        checkHistory(reply.history);
+        return { ...reply, history: reply.history };
+      }
+
+      // A phone can keep this bundle open if the operator rolls the host back.
+      const { messages, ...coordinate } = reply.transcript as TranscriptPage;
+      if (!Array.isArray(messages)) throw new Error('The host returned an incomplete conversation transcript.');
+      return { ...reply, transcript: coordinate, history: {
+        items: messages.map((entry) => ({ entry_id: entry.MessageID, entries: [entry] })),
+      } };
     },
     conversationHistory: async (payload: ConversationHistoryRequest): Promise<ConversationHistoryPage> => {
       const page = await query<ConversationHistoryPage>(SchemaConversationHistory, payload);
