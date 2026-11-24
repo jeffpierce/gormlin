@@ -40,7 +40,7 @@ export function DetachedDraftRecovery({ host }: { host: Host }) {
       const text = chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
       return <section key={chip.item.item_id} aria-label={`Message in conversation ${chip.item.conversation_id}`}>
         <p>{saved ? 'Message saved in a continued conversation.' : chip.error ?? 'Message pending.'}</p>
-        {text && <pre>{text}</pre>}
+        {text && <><pre>{text}</pre>{(chip.held || chip.restorable) && <button type="button" onClick={() => copy(text)}>Copy text to current composer</button>}</>}
         <FileRecovery images={images} /><button type="button" onClick={() => open(chip.item.conversation_id)}>Open conversation</button>
       </section>;
     })}

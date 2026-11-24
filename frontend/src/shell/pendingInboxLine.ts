@@ -20,7 +20,7 @@ export function inboxDeliveryUncertain(item: ItemState): boolean {
 export function submissionFailure(code: string, unsent: boolean, earlierReplyMissing = false) {
   const refused = code.startsWith('ERR-') && !['ERR-ROUTE-UNAVAILABLE', 'ERR-UNSAFE-RETRY', 'ERR-CONVERSATION-BUSY'].includes(code);
   const replyMissing = earlierReplyMissing || (!unsent && !refused);
-  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE'].includes(code));
+  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(code));
   return { refused, replyMissing, restorable, retryable: !refused };
 }
 

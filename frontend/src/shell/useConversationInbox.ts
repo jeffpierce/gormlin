@@ -244,7 +244,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     const item = chip.item; const local = held.current.get(item.item_id);
     // The person can always take their own message back: held, in flight, or waiting for delivery.
     if (local) { clearTimeout(local.timer); clearTimeout(local.noAckTimer); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
-    if (local?.phase === 'held') return;
+    if (local?.phase === 'held' || local?.chip.restorable) return;
     if (local) local.removed = true;
     try { await removeInboxItem(client, item); }
     catch (error) {

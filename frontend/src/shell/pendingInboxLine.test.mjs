@@ -31,6 +31,8 @@ test('a missing reply allows retry but keeps the original message out of the dra
   assert.equal(submissionFailure('no-host', true).restorable, true);
   assert.equal(submissionFailure('no-host', true, true).restorable, false);
   assert.equal(submissionFailure('ERR-ATTACHMENT-STALE', false, true).restorable, false);
+  assert.equal(submissionFailure('ERR-CONVERSATION-MISSING', false).restorable, true);
+  assert.equal(submissionFailure('ERR-CONVERSATION-MISSING', false, true).restorable, false);
   assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).refused, true);
   assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).retryable, false);
 });
