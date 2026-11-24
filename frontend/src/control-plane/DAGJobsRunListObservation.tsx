@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
-import type { DAGSnapshot } from '../bridge/generated/dag.gen';
+import type { DAGRunSummariesPage } from '../bridge/generated/dag.gen';
 import type { DAGJobsRunListObservation } from './useDAGJobsRunListObservation';
 import { runStateLabel } from './DAGJobsShared';
 
 interface RunListProps {
-  readonly snapshot?: DAGSnapshot;
+  readonly snapshot?: DAGRunSummariesPage;
   readonly observation?: DAGJobsRunListObservation;
   readonly before?: number;
   readonly selected: string;

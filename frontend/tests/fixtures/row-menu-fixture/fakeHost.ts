@@ -69,7 +69,9 @@ export function useFakePlane(log: Log): ControlPlane {
   const [selectedRunId, setRunId] = useState('run-live-0001');
   const [selectedTaskId, setTaskId] = useState('');
   const snapshot = useMemo(() => snapshotFor(selectedRunId), [selectedRunId]);
-  return { snapshot, selectedRunId, selectedTaskId, selectedHold: null,
+  const runPage = { page: { state: 'ready', runs: snapshot.runs, has_more: snapshot.has_more }, pageMatches: true,
+    error: null, loading: false, refresh: async () => undefined };
+  return { snapshot, runPage, selectedRunId, selectedTaskId, selectedHold: null,
     selectRun: (id: string) => { log('handler', `plane.selectRun(${id})`); setRunId(id); setTaskId(''); },
     selectTask: (id: string) => { log('handler', `plane.selectTask(${id})`); setTaskId(id); },
     selectHold: () => undefined, beforeSequence: undefined, changePage: () => log('handler', 'plane.changePage()'), loading: false, error: null,

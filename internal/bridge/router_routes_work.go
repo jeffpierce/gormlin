@@ -6,6 +6,8 @@ import (
 
 func (r *Router) routeForWork(schema string) routeHandler {
 	switch schema {
+	case seam.DAGRunSummariesQuerySchema:
+		return r.routeDAGRunSummaries
 	case seam.DAGLogExportSchema:
 		return r.routeDAGLogExport
 	case seam.DAGQuerySchema, seam.DAGCreateSchema, seam.DAGControlSchema, seam.DAGHoldRulingSchema:

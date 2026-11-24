@@ -14,7 +14,7 @@ func (r *Router) replyJobsRead(env Envelope, log *slog.Logger, arrived, started 
 	raw, err := json.Marshal(NormalizeWire(body))
 	if err != nil {
 		logJobsRead(log, env, arrived, started, rows, 0, "encode_failed", err)
-		if schema == seam.DAGSnapshotSchema {
+		if schema == seam.DAGSnapshotSchema || schema == seam.DAGRunSummariesPageSchema {
 			r.replyError(env, seam.CodeDAGInvalid, "The DAG reply could not be encoded.", log)
 		} else {
 			r.replyError(env, seam.CodeRouteUnavailable, "The jobs reply could not be encoded.", log)

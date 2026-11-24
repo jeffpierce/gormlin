@@ -5,8 +5,8 @@ func init() {
 		Surface{
 			Name:    "dag",
 			Pkg:     seamPkg,
-			Roots:   []string{"DAGQuery", "DAGCreateCommand", "DAGTaskCommand", "DAGHoldRulingCommand", "DAGSnapshot", "DAGMutation", "DAGHoldMutation", "DAGRunStopCommand", "DAGLogExportCommand", "DAGLogExportReceipt"},
-			Schemas: []string{"DAGQuerySchema", "DAGCreateSchema", "DAGControlSchema", "DAGSnapshotSchema", "DAGMutationSchema", "DAGHoldRulingSchema", "DAGHoldMutationSchema", "DAGLogExportSchema", "DAGLogExportedSchema"},
+			Roots:   []string{"DAGQuery", "DAGRunSummariesQuery", "DAGRunSummariesPage", "DAGCreateCommand", "DAGTaskCommand", "DAGHoldRulingCommand", "DAGSnapshot", "DAGMutation", "DAGHoldMutation", "DAGRunStopCommand", "DAGLogExportCommand", "DAGLogExportReceipt"},
+			Schemas: []string{"DAGQuerySchema", "DAGRunSummariesQuerySchema", "DAGRunSummariesPageSchema", "DAGCreateSchema", "DAGControlSchema", "DAGSnapshotSchema", "DAGMutationSchema", "DAGHoldRulingSchema", "DAGHoldMutationSchema", "DAGLogExportSchema", "DAGLogExportedSchema"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{

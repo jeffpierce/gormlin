@@ -4,10 +4,11 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { DAGJobsArtifacts } from './DAGJobsArtifacts';
 import { ArtifactCommandFailures } from './DAGJobsArtifactsEvidence';
 import type { DAGJobsArtifactsController } from './useDAGJobsArtifacts';
-import type { DAGRunSnapshot, DAGSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
+import type { DAGRunSnapshot, DAGRunSummariesPage, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { ControlPlane } from './useControlPlane';
 import { DAGJobsGraph } from './DAGJobsGraph';
+import { CodedMessage } from '../shell/CodedMessage';
 import { JobGoalTag } from '../jobs/JobGoalTag';
 import { DAGJobsTaskDetails } from './DAGJobsTaskDetails';
 import { DAGJobsRunList } from './DAGJobsRunList';
@@ -37,20 +38,22 @@ export function DAGJobsSurface({ plane, client, taskActions, artifacts, onOpenCo
   }, []);
   useEffect(() => { setView(compact ? 'table' : 'graph'); }, [compact]);
   const snapshot = plane.snapshot;
-  const run = snapshot?.run;
+  const run = snapshot?.run?.run_id === plane.selectedRunId ? snapshot.run : undefined;
   const task = run?.tasks.find((item) => item.task_id === plane.selectedTaskId);
   // Stop is withheld only for a run that is over: not for a failed read, a Stop already sent or one waiting for its reply.
   const stopDisabled = !run || terminal.has(run.state);
   return <section className="dagJobs" aria-label="Jobs" ref={root}>
     <div className="dagJobs__body">
       <DAGJobsRunList plane={plane} filter={filter} onFilter={setFilter} canStopSelected={!stopDisabled} onOpenConversation={onOpenConversation} />
-      <main className="dagJobs__main">{!run ? <EmptyPane snapshot={snapshot} /> : <RunView active={active} artifacts={artifacts} client={client} plane={plane} taskActions={taskActions} run={run} task={task} stopDisabled={stopDisabled} view={view} onView={setView} compact={compact} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} />}</main></div>
+      <main className="dagJobs__main">{plane.error && <p className="dagJobs__empty" role="status">{run ? 'Showing the last details for this run. ' : 'The selected run is unavailable. '}<CodedMessage text={plane.error} /> <button type="button" onClick={() => void plane.refresh()}>Refresh selected run</button></p>}{!run ? <EmptyPane page={plane.runPage.page} selectedRunId={plane.selectedRunId} error={plane.error} /> : <RunView active={active} artifacts={artifacts} client={client} plane={plane} taskActions={taskActions} run={run} task={task} stopDisabled={stopDisabled} view={view} onView={setView} compact={compact} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} />}</main></div>
   </section>;
 }
 
 /** The main pane with no run selected: one line asking to pick a run. With no runs the run list's one line says so; before the first read, nothing. */
-function EmptyPane({ snapshot }: { readonly snapshot: DAGSnapshot | null }) {
-  if (!snapshot || snapshot.runs.length === 0) return null;
+function EmptyPane({ page, selectedRunId, error }: { readonly page?: DAGRunSummariesPage; readonly selectedRunId: string; readonly error: string | null }) {
+  if (error) return null;
+  if (selectedRunId) return <p className="dagJobs__empty" role="status">Reading the selected run…</p>;
+  if (!page || page.runs.length === 0) return null;
   return <p className="dagJobs__empty">Select a run to inspect its tasks.</p>;
 }
 

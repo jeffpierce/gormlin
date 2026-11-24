@@ -5,6 +5,8 @@ import type { RecoveryContext } from '../bridge/reconnectController';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 import { defaultRun } from '../dag/newestRun';
+import { useDAGRunPage } from '../dag/useDAGRunPage';
+import { observeJobsDetail } from '../jobs/jobsListTiming';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 
@@ -27,8 +29,10 @@ export function controlPlaneError(error: unknown): string {
 
 /** One shell-owned selection and cold snapshot shared by Board, Jobs and Teams.
  * Live worker controls remain separately qualified exact-operation overlays. */
-export function useControlPlane(client: HostClient, enabled: boolean, visible = true) {
-  const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
+export function useControlPlane(client: HostClient, enabled: boolean, visible = true, stageJobs = false) {
+  const [boardSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
+  const [stageSnapshot, setStageSnapshot] = useState<DAGSnapshot | null>(null);
+  const snapshot = stageJobs ? stageSnapshot : boardSnapshot;
   const [selectedRunId, setSelectedRunId] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [selectedHold, setSelectedHold] = useState<HoldTarget | null>(null);
@@ -41,16 +45,16 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
   const [stopError, setStopError] = useState<string | null>(null);
   const mounted = useRef(false);
   const owner = useRef<PushedReadController | null>(null);
-  const currentInput = useRef({ enabled, visible });
-  currentInput.current = { enabled, visible };
+  const runPage = useDAGRunPage(client, 'stage_jobs', stageJobs && visible, beforeSequence, enabled);
+  const detailReady = Boolean(runPage.painted || runPage.error);
+  const currentInput = useRef({ enabled, visible, detailReady, painted: runPage.painted });
+  currentInput.current = { enabled, visible, detailReady, painted: runPage.painted };
   const stopInFlight = useRef<{ command: DAGRunStopCommand } | null>(null);
   const generation = useRef(0);
   const selection = useRef({ runId: '', before: undefined as number | undefined });
   const holdSelection = useRef(holdQuery);
-  // The default run (newest live run, else the run in view, else the newest:
-  // defaultRun) applies until the operator navigates: picking a run, task, hold
-  // or hold page pins the selection; paging runs or choosing no run returns to
-  // the default.
+  // A run, task or hold selection pins the run. Jobs can page around that
+  // selection; Board paging and choosing no run return to the default.
   const pinned = useRef(false);
   useLayoutEffect(() => {
     generation.current += 1;
@@ -63,7 +67,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     selection.current = { runId: '', before: undefined };
     holdSelection.current = { includeSettled: false };
     pinned.current = false;
-    setSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
+    setSnapshot(null); setStageSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
     setBeforeSequence(undefined); setHoldQuery(holdSelection.current);
     setError(null); setLoading(false); setStopPending(false); setStopReceipt(null); setStopError(null);
   }, []);
@@ -71,7 +75,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     generation.current += 1;
     holdSelection.current = next;
     pinned.current = true;
-    setHoldQuery(next); setSnapshot(null); setError(null);
+    setHoldQuery(next); setSnapshot(null); setStageSnapshot(null); setError(null);
   }, []);
 
   const selectRun = useCallback((id: string) => {
@@ -80,17 +84,22 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     setHoldQuery(holdSelection.current);
     selection.current = { ...selection.current, runId: id };
     pinned.current = id !== '';
-    setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setError(null);
+    setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setStageSnapshot(null); setError(null);
     setStopReceipt(null); setStopError(null);
   }, []);
   const changePage = useCallback((before?: number) => {
+    if (stageJobs && pinned.current) {
+      selection.current = { ...selection.current, before };
+      setBeforeSequence(before);
+      return;
+    }
     generation.current += 1;
     holdSelection.current = { includeSettled: holdSelection.current.includeSettled };
     setHoldQuery(holdSelection.current);
     selection.current = { runId: '', before };
     pinned.current = false;
-    setBeforeSequence(before); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null);
-  }, []);
+    setBeforeSequence(before); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setStageSnapshot(null);
+  }, [stageJobs]);
   const selectTask = useCallback((id: string) => {
     if (id) pinned.current = true;
     setSelectedTaskId(id); setSelectedHold(null);
@@ -101,9 +110,22 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     selection.current = { runId: target.runId, before: undefined };
     pinned.current = true;
     setHoldQuery(holdSelection.current); setBeforeSequence(undefined); setSelectedRunId(target.runId); setSelectedTaskId(target.taskId);
-    setSelectedHold(target); setSnapshot(null); setError(null);
+    setSelectedHold(target); setSnapshot(null); setStageSnapshot(null); setError(null);
     setStopReceipt(null); setStopError(null);
   }, []);
+
+  useEffect(() => {
+    if (!stageJobs || !runPage.pageMatches || !runPage.page || pinned.current ||
+        runPage.painted?.request.cursor !== (beforeSequence ?? null)) return;
+    const choice = defaultRun(runPage.page.runs, selection.current.runId);
+    if (choice && choice.run.run_id !== selection.current.runId) {
+      generation.current++;
+      selection.current = { ...selection.current, runId: choice.run.run_id };
+      setSelectedRunId(choice.run.run_id); setSelectedTaskId(''); setStageSnapshot(null); setError(null);
+      reportActiveUIEvent({ level: 'debug', event: 'control_plane.run.default_selected', surface: 'jobs',
+        fields: { run_id: choice.run.run_id, reason: choice.reason, correlation_id: runPage.painted.request.correlationId() } });
+    }
+  }, [stageJobs, beforeSequence, runPage.pageMatches, runPage.page, runPage.painted]);
 
   const read = useCallback(async (guard: ReadGuard) => {
     const token = generation.current;
@@ -112,14 +134,22 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     const current = () => guard.isCurrent() && mounted.current && currentInput.current.visible && token === generation.current;
     const check = () => { if (!current()) throw new ReadInvalidated(); };
     if ((!currentInput.current.enabled && !guard.recovery) || !current()) throw new ReadInvalidated();
+    if (stageJobs && (!selected.runId || !currentInput.current.detailReady)) return;
     setLoading(previous => current() ? true : previous);
     try {
+      const painted = currentInput.current.painted;
       const next = await client.queryDAG({ ...(selected.runId ? { run_id: selected.runId } : {}),
-        ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
+        ...(!stageJobs && selected.before !== undefined ? { before_sequence: selected.before } : {}),
         ...(holds.after === undefined ? {} : { holds_after_sequence: holds.after }),
-        include_settled_holds: holds.includeSettled, limit: 32, hold_limit: 100 });
+        include_settled_holds: holds.includeSettled, limit: stageJobs ? 1 : 32, hold_limit: 100 },
+        stageJobs && painted ? observeJobsDetail(painted, selected.runId) : undefined);
       check();
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
+      if (stageJobs) {
+        setStageSnapshot(previous => current() ? next : previous);
+        setError(previous => current() ? null : previous);
+        return;
+      }
       const choice = pinned.current ? undefined : defaultRun(next.runs, selected.runId);
       const autoRunId = choice && choice.run.run_id !== selected.runId ? choice.run.run_id : '';
       if (!autoRunId || !selected.runId) {
@@ -143,13 +173,15 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     } catch (failure) {
       if (current()) {
         setError(previous => current() ? controlPlaneError(failure) : previous);
-        reportBoardReadFailure('runs', failure instanceof RunMismatch ? 'run_mismatch' : readFailureCause(failure));
+        const cause = failure instanceof RunMismatch ? 'run_mismatch' : readFailureCause(failure);
+        if (stageJobs) reportActiveUIEvent({ level: 'debug', event: 'jobs.detail.read_failed', surface: 'jobs', cause, fields: { run_id: selected.runId } });
+        else reportBoardReadFailure('runs', cause);
       }
       throw failure;
     } finally {
       setLoading(previous => current() ? false : previous);
     }
-  }, [client]);
+  }, [client, stageJobs]);
   useLayoutEffect(() => {
     mounted.current = true;
     const controller = createPushedReadController(client, 'dag', read,
@@ -157,21 +189,30 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
     owner.current = controller;
     return () => { mounted.current = false; generation.current++; controller.dispose(); if (owner.current === controller) owner.current = null; };
   }, [client, read]);
-  const invalidate = useCallback(() => { generation.current++; owner.current?.invalidate(); setLoading(false); }, []);
+  const invalidate = useCallback(() => { generation.current++; owner.current?.invalidate(); runPage.invalidate(); setLoading(false); }, [runPage.invalidate]);
   const recover = useCallback(async (epoch: number, context: RecoveryContext) => {
     if (epoch !== context.epoch || !context.isCurrent() || context.signal.aborted || !currentInput.current.visible)
       throw new ReadInvalidated();
+    // Jobs recovery needs the list. The selected run follows after the page has painted.
+    if (stageJobs) { await runPage.refresh(context); return; }
     const controller = owner.current;
     if (!controller) throw new ReadInvalidated();
     await controller.refresh(context);
     if (owner.current !== controller || !context.isCurrent() || context.signal.aborted) throw new ReadInvalidated();
-  }, []);
+  }, [stageJobs, runPage.refresh]);
   usePaneRecoveryReader({ id: 'control-plane', refresh: recover, invalidate, visible });
-  const refresh = useCallback(async () => {
+  const refreshDetail = useCallback(async () => {
     if (!currentInput.current.enabled || !currentInput.current.visible || !owner.current) return;
     try { await owner.current.refresh(); } catch { /* Ordinary reads retain the last observed snapshot. */ }
   }, []);
-  useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, enabled, visible, refresh]);
+  const refresh = useCallback(async () => {
+    if (stageJobs) void runPage.refresh().catch(() => undefined);
+    await refreshDetail();
+  }, [stageJobs, runPage.refresh, refreshDetail]);
+  const boardCursor = stageJobs ? undefined : beforeSequence;
+  useEffect(() => {
+    if (!stageJobs || selection.current.runId === selectedRunId) void refreshDetail();
+  }, [selectedRunId, boardCursor, holdQuery, enabled, visible, stageJobs, detailReady, refreshDetail]);
 
   const issueStop = useCallback(async (command: DAGRunStopCommand) => {
     // A Stop never waits for an earlier one: each press goes out at once, and the host answers a repeat already_stopping.
@@ -204,7 +245,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, visible = 
 
   return { snapshot, selectedRunId, selectedTaskId, selectedHold, selectRun, selectTask,
     selectHold,
-    beforeSequence, changePage, loading, error, refresh, stopRun, stopPending, stopReceipt,
+    stageJobs, runPage, boardSnapshot, beforeSequence, changePage, loading, error, refresh, stopRun, stopPending, stopReceipt,
     stopError, holdView: { ...holdQuery, onChange: changeHoldView } };
 }
 

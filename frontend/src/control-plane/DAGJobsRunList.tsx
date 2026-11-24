@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import '../primitives/target-size/target-size.css';
 import type { ControlPlane } from './useControlPlane';
 import { FILTER_LABELS, count, runGroups, summaryMatches, type RunFilter } from './DAGJobsShared';
+import { CodedMessage } from '../shell/CodedMessage';
 import { DAGJobsRunRow } from './DAGJobsRunRow';
 
 export interface DAGJobsRunListProps {
@@ -18,7 +19,7 @@ export interface DAGJobsRunListProps {
  * has more; Newer and Older page through the host's run list.
  */
 export function DAGJobsRunList({ plane, filter, onFilter, canStopSelected = false, onOpenConversation }: DAGJobsRunListProps) {
-  const snapshot = plane.snapshot;
+  const { page: snapshot, error, loading, pageMatches, refresh } = plane.runPage;
   const runs = useMemo(() => (snapshot?.runs ?? []).filter((run) => summaryMatches(run, filter)), [snapshot, filter]);
   const groups = useMemo(() => runGroups(runs), [runs]);
   const more = snapshot?.has_more === true;
@@ -29,14 +30,17 @@ export function DAGJobsRunList({ plane, filter, onFilter, canStopSelected = fals
   };
   // Before the first read nothing is drawn; with no runs at all, one line and no filters.
   const noRuns = !!snapshot && snapshot.runs.length === 0 && plane.beforeSequence === undefined;
-  const emptyText = !snapshot ? null : snapshot.runs.length === 0 ? 'No runs yet.' : 'No runs match this filter.';
+  const emptyText = !snapshot ? null : snapshot.runs.length === 0 ? (plane.beforeSequence === undefined ? 'No runs yet.' : 'No older runs on this page.') : 'No runs match this filter.';
   const pageActions = snapshot && (plane.beforeSequence !== undefined || (more && snapshot.next_before_sequence !== undefined))
     ? <div className="dagJobs__page-actions">
       {plane.beforeSequence !== undefined && <button type="button" onClick={() => plane.changePage()}>Newer runs</button>}
-      {more && snapshot.next_before_sequence !== undefined && <button type="button" onClick={() => plane.changePage(snapshot.next_before_sequence)}>Older runs</button>}
+      {more && snapshot.next_before_sequence !== undefined && <button type="button" disabled={!pageMatches} onClick={() => plane.changePage(snapshot.next_before_sequence)}>Older runs</button>}
     </div>
     : null;
   return <aside className="dagJobs__runList" aria-label="Job run list">
+    {error ? <p role="status">{snapshot ? 'Showing the last run page. ' : ''}<CodedMessage text={error} /> <button type="button" onClick={() => { void refresh().catch(() => undefined); }}>Refresh runs</button></p>
+      : (loading && !snapshot || snapshot && !pageMatches) && <p role="status">{snapshot ? 'Reading another page. Showing the last page.' : 'Reading job runs…'}</p>}
+    {snapshot?.authority_fallback && <p role="status">Showing available runs from the existing catalog. Some runs may be missing.</p>}
     {snapshot && !noRuns && <div className="dagJobs__filters" role="toolbar" aria-label="Job filters">
       {(['all', 'active', 'holds', 'failed'] as const).map((kind) => <button type="button" className="target-size" data-filter={kind} key={kind} aria-pressed={filter === kind} onClick={() => onFilter(kind)}><span>{FILTER_LABELS[kind]}</span><span>{filterCount(kind)}</span></button>)}
     </div>}
