@@ -18,6 +18,7 @@ type queuedRetryDoc struct {
 	ChildCommandID  seam.OpaqueID `json:"child_command_id"`
 	By              ruler         `json:"by"`
 	StopSequence    int64         `json:"stop_sequence"`
+	WaitForSource   bool          `json:"wait_for_source,omitempty"`
 	QueuedAt        string        `json:"queued_at"`
 }
 
@@ -143,7 +144,7 @@ func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, 
 	if !allowed {
 		return seam.DAGMutation{}, queueRetryRefusal(held("retry_not_parent", notYoursText))
 	}
-	task, source, err := queuedRetrySource(run, cmd.TaskID)
+	task, source, err := s.queuedRetrySource(run, cmd.TaskID)
 	if err != nil {
 		return seam.DAGMutation{}, queueRetryRefusal(err)
 	}
@@ -162,8 +163,9 @@ func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, 
 
 	by.Reason = s.boundRulingText(cmd.RunID, cmd.TaskID, string(cmd.Action), by.Reason)
 	stop, _ := lastStop(run)
+	stopSource := s.retryUndispatchedSource(run, task, source)
 	queued := &queuedRetryDoc{CommandID: cmd.CommandID, SourceAttemptID: source.ID, AttemptID: seam.NewOpaqueID(),
-		ChildCommandID: seam.NewOpaqueID(), By: by}
+		ChildCommandID: seam.NewOpaqueID(), By: by, WaitForSource: stopSource}
 	if run.StopRequested {
 		queued.StopSequence = stop
 	}
@@ -174,18 +176,22 @@ func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, 
 		if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
 			return err
 		}
-		t, a, err := queuedRetrySource(r, cmd.TaskID)
+		t, a, err := s.queuedRetrySource(r, cmd.TaskID)
 		if err != nil {
 			return queueRetryRefusal(err)
 		}
 		currentStop, _ := lastStop(r)
 		if r.Parent != run.Parent || r.StopRequested != run.StopRequested || currentStop != stop ||
 			t.State != task.State || t.Reason != task.Reason || a.ID != source.ID || a.State != source.State ||
-			a.WorkOriginID != source.WorkOriginID || a.CancelRequested != source.CancelRequested {
+			a.WorkOriginID != source.WorkOriginID || a.CancelRequested != source.CancelRequested ||
+			s.retryUndispatchedSource(r, t, a) != stopSource {
 			return queueRetryRefusal(conflict("retry_source_changed", "The retry source changed during acceptance. Send a new Retry for the current task."))
 		}
-		if err := s.checkQueuedRetryChild(a.WorkOriginID); err != nil {
+		if err := s.checkQueuedRetrySourceChild(a.WorkOriginID, stopSource); err != nil {
 			return queueRetryRefusal(err)
+		}
+		if stopSource {
+			stopStalledPredecessor(r, t.ID, a.ID)
 		}
 		queued.QueuedAt = now()
 		r.StopSequence = currentStop
@@ -202,12 +208,12 @@ func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, 
 	if err == nil {
 		s.replayLog().Debug("DAG retry queue saved", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "command_id", cmd.CommandID,
 			"source_attempt_id", queued.SourceAttemptID, "attempt_id", queued.AttemptID, "child_command_id", queued.ChildCommandID,
-			"stop_sequence", queued.StopSequence, "write_ms", time.Since(writeStarted).Milliseconds())
+			"stop_sequence", queued.StopSequence, "source_stop_requested", stopSource, "write_ms", time.Since(writeStarted).Milliseconds())
 	}
 	return out, err
 }
 
-func queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, *attemptDoc, error) {
+func (s *Store) queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, *attemptDoc, error) {
 	t := run.task(taskID)
 	if t == nil {
 		return nil, nil, invalid("task_missing", "The DAG task does not exist.")
@@ -223,7 +229,7 @@ func queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, *attemptDoc
 		return nil, nil, held("admission_incomplete", "The prior child admission must settle before retry.")
 	case a.State == "completed":
 		return nil, nil, held("retry_completed", "This task's attempt already completed; there is nothing to retry.")
-	case !terminalAttempt(a.State) && !heldWithoutWork(run, a):
+	case !terminalAttempt(a.State) && !heldWithoutWork(run, a) && !s.retryUndispatchedSource(run, t, a):
 		return nil, nil, retrySourceLive()
 	}
 	return t, a, nil
@@ -232,6 +238,10 @@ func queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, *attemptDoc
 // The exact child read avoids the Jobs index. An archived child cannot be
 // running, and older runs may have had their terminal child artifact removed.
 func (s *Store) checkQueuedRetryChild(origin seam.OpaqueID) error {
+	return s.checkQueuedRetrySourceChild(origin, false)
+}
+
+func (s *Store) checkQueuedRetrySourceChild(origin seam.OpaqueID, stopSource bool) error {
 	if origin == "" {
 		return nil
 	}
@@ -249,6 +259,9 @@ func (s *Store) checkQueuedRetryChild(origin seam.OpaqueID) error {
 	if job.Kind != jobfiles.TrackedChildKind {
 		return conflict("retry_child_identity", "The prior child's saved envelope has the wrong kind.")
 	}
+	if stopSource && job.State == jobfiles.StateRunning {
+		return nil // The queue write also requests a stop of this exact old origin.
+	}
 	switch job.State {
 	case jobfiles.StateDone, jobfiles.StateFailed, jobfiles.StateCancelled, jobfiles.StateInterrupted, jobfiles.StateHeld:
 		return nil
@@ -260,6 +273,11 @@ func (s *Store) checkQueuedRetryChild(origin seam.OpaqueID) error {
 func discardQueuedRetry(r *runDoc, task *taskDoc, commandID, receiptID seam.OpaqueID, cause string) {
 	queued := task.QueuedRetry
 	task.QueuedRetry = nil
+	if queued.WaitForSource {
+		if source := r.currentAttempt(task); source != nil && source.ID == queued.SourceAttemptID && terminalAttempt(source.State) {
+			task.State, task.Reason = source.State, source.Reason
+		}
+	}
 	row := r.appendLog("retry_queue_discarded", string(task.ID), string(queued.AttemptID), cause, "")
 	row.CommandID, row.ReceiptID = string(commandID), string(receiptID)
 }

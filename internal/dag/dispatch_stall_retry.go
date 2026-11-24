@@ -7,6 +7,13 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // (there is no result to qualify), only that no turn of the child is active.
 const directDispatchStalled = "dispatch_stalled"
 
+// retryUndispatchedSource is eligible for a queued Retry that first stops
+// the old origin. The replacement cannot start until that source settles.
+func (s *Store) retryUndispatchedSource(run *runDoc, task *taskDoc, attempt *attemptDoc) bool {
+	return attempt.WorkOriginID != "" && attempt.OperationID == "" && !attempt.CancelRequested &&
+		!terminalAttempt(attempt.State) && !heldWithoutWork(run, attempt) && s.attemptStalled(run, task, attempt)
+}
+
 // stopStalledPredecessor orders the cancel of the stalled attempt's child when
 // a retry replaces it, so the abandoned child cannot start later beside its
 // replacement. The service drives it like any cancel; its result lands on the
