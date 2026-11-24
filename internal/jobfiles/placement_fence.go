@@ -18,6 +18,14 @@ type PlacementLease struct {
 // BeginPlacement refuses an active owner instead of delaying an operator
 // request. New owners wait cancellably until the caller releases the lease.
 func (s *Store) BeginPlacement(id string) (*PlacementLease, error) {
+	lease, err := s.tryBeginPlacement(id)
+	if err == ErrFinalizationBusy {
+		return nil, fmt.Errorf("job %s has owner work or a placement in progress; retry after it settles", id)
+	}
+	return lease, err
+}
+
+func (s *Store) tryBeginPlacement(id string) (*PlacementLease, error) {
 	finishUse, err := s.beginUse()
 	if err != nil {
 		return nil, err
@@ -36,7 +44,7 @@ func (s *Store) BeginPlacement(id string) (*PlacementLease, error) {
 	if state.active != 0 || state.placement != nil {
 		state.mu.Unlock()
 		s.releaseOwnerState(id, state)
-		return nil, fmt.Errorf("job %s has owner work or a placement in progress; retry after it settles", id)
+		return nil, ErrFinalizationBusy
 	}
 	state.placement = make(chan struct{})
 	state.revision++
@@ -60,6 +68,12 @@ func (p *PlacementLease) Release() {
 		p.store.releaseOwnerState(p.id, p.state)
 		p.finishUse()
 	})
+}
+
+// readRetained uses the lease to stabilize placement during the keyed
+// filesystem read that other callers protect with the root mutex.
+func (p *PlacementLease) readRetained() (Job, string, error) {
+	return p.store.readRetainedLocked(p.id)
 }
 
 // Move returns its notification separately so the caller can release both

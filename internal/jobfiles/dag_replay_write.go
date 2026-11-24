@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 )
 
 func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBegin) (created, attempted bool, err error) {
@@ -18,13 +19,19 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 		return false, false, err
 	}
 	defer finish()
-	s.mu.Lock()
 	defer func() {
-		s.mu.Unlock()
 		if attempted {
 			s.changed(DAGReplayKind)
 		}
 	}()
+	defer s.logDAGReplayIO(job.ID, "create_intent", time.Now(), &err)
+	lease, err := s.tryBeginPlacement(job.ID)
+	if err != nil {
+		return false, false, err
+	}
+	defer lease.Release()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err = ctx.Err(); err != nil {
 		return
 	}
@@ -51,8 +58,14 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	s.noteFinalizationMutationLocked(job.ID)
 	s.noteRetainedChangeLocked(job.ID, job.Kind)
 	s.inventoryVersion++
+	entry, err := s.installEnvelopeAttemptLocked(Folder, job, nil, nil)
+	if err != nil {
+		return false, false, err
+	}
+	entry.inFlight = true
 	slot.Attempted, attempted = true, true
-	if err = s.writeEnvelopeLocked(Folder, job); err != nil {
+	err = errWritePanicked
+	if err = s.writeInstalledEnvelopeOutsideRootLocked(entry); err != nil {
 		return false, true, fmt.Errorf("DAG command intent write for %s: %w", job.ID, err)
 	}
 	s.indexPutLocked(job)
@@ -124,31 +137,48 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 		return err
 	}
 	defer finish()
-	s.mu.Lock()
 	defer func() {
-		s.mu.Unlock()
 		if slot.Attempted.ID != "" {
 			s.changed(DAGReplayKind)
 		}
 	}()
+	defer s.logDAGReplayIO(expected.ID, "replace", time.Now(), &err)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = s.checkEnvelopeAdmissionLocked(expected.ID); err != nil {
+	lease, err := s.tryBeginPlacement(expected.ID)
+	if err != nil {
 		return err
 	}
-	current, home, err := s.readRetainedLocked(expected.ID)
+	defer lease.Release()
+	current, home, err := lease.readRetained()
 	if err != nil {
 		return err
 	}
 	if home != Folder || !reflect.DeepEqual(current, expected) {
 		return ErrFinalizationChanged
 	}
+	// The lease holds placement and excludes another replay replacement. A
+	// generic writer cannot replace the replay kind, so the comparison stays exact.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = s.checkEnvelopeAdmissionLocked(expected.ID); err != nil {
+		return err
+	}
 	s.noteFinalizationMutationLocked(expected.ID)
 	s.noteRetainedChangeLocked(expected.ID, expected.Kind)
 	s.inventoryVersion++
+	entry, err := s.installEnvelopeAttemptLocked(home, next, nil, nil)
+	if err != nil {
+		return err
+	}
+	entry.inFlight = true
 	slot.Attempted = cloneJob(next)
-	if err = s.writeEnvelopeLocked(home, next); err != nil {
+	err = errWritePanicked
+	if err = s.writeInstalledEnvelopeOutsideRootLocked(entry); err != nil {
 		return fmt.Errorf("DAG command result write for %s: %w", expected.ID, err)
 	}
 	s.indexPutLocked(next)

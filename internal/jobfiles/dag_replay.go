@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 	"unicode/utf8"
 )
 
@@ -139,17 +140,17 @@ func validateDAGReplayRecord(job Job) (DAGReplayRecord, error) {
 // readDAGReplay reads the one retained record a command id names. The record's
 // id is derived from the principal and command id, so this is a single keyed
 // file read (active or archived home), never a scan of the retained jobs. A
-// missing file is "no record"; any other error is returned for the caller to
-// fail open on.
+// missing file is "no record" only after this caller has excluded a concurrent
+// create, replacement or placement for the same ID.
 func (s *Store) readDAGReplay(req DAGReplayRequest) (job Job, found bool, err error) {
-	finish, err := s.beginUse()
+	id := dagReplayID(req.PrincipalID, req.CommandID)
+	defer s.logDAGReplayIO(id, "read", time.Now(), &err)
+	lease, err := s.tryBeginPlacement(id)
 	if err != nil {
 		return Job{}, false, err
 	}
-	defer finish()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	job, _, err = s.readRetainedLocked(dagReplayID(req.PrincipalID, req.CommandID))
+	defer lease.Release()
+	job, _, err = lease.readRetained()
 	if IsMissing(err) {
 		return Job{}, false, nil
 	}
@@ -157,6 +158,29 @@ func (s *Store) readDAGReplay(req DAGReplayRequest) (job Job, found bool, err er
 		return Job{}, false, err
 	}
 	return cloneJob(job), true, nil
+}
+
+func (s *Store) logDAGReplayIO(id, operation string, started time.Time, err *error) {
+	if s == nil {
+		return
+	}
+	cause := "none"
+	switch {
+	case errors.Is(*err, ErrFinalizationBusy):
+		cause = "same_record_busy"
+	case errors.Is(*err, errReplayPlacedFirst):
+		cause = "record_already_placed"
+	case errors.Is(*err, errReplayRetired):
+		cause = "record_retired"
+	case errors.Is(*err, ErrFinalizationChanged):
+		cause = "preimage_changed"
+	case errors.Is(*err, errWritePanicked):
+		cause = "write_panicked"
+	case *err != nil:
+		cause = "record_io_failed"
+	}
+	s.log.Debug("DAG replay record I/O", "module", "jobs", "job_id", id, "operation", operation,
+		"elapsed_ms", time.Since(started).Milliseconds(), "cause", cause)
 }
 
 // FindDAGReplay resolves original identity and request by one keyed read. Absence

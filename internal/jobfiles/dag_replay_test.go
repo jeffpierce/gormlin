@@ -3,6 +3,7 @@ package jobfiles
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -152,6 +153,24 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	if err != nil || !found || record.Phase != "intent" {
 		t.Fatalf("archived replay lookup: %+v %v %v", record, found, err)
 	}
+	var completion DAGReplayCompletion
+	if err := s.CompleteDAGReplay(ctx, begin.Job, DAGReplayResult{CanonicalResult: []byte(`{}`)}, &completion); !errors.Is(err, ErrFinalizationChanged) || completion.Attempted.ID != "" {
+		t.Fatalf("archived preimage replaced: %+v %v", completion, err)
+	}
+	activePath := Folder + "/" + begin.Job.ID + ".json"
+	if err := s.files.WriteJSON(activePath, begin.Job); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, found, err := s.FindDAGReplay(ctx, req); err == nil || IsMissing(err) || found {
+		t.Fatalf("ambiguous placement: found=%v err=%v", found, err)
+	}
+	var duplicate DAGReplayBegin
+	if err := s.BeginDAGReplay(ctx, req, &duplicate); err == nil || duplicate.Attempted {
+		t.Fatalf("ambiguous create: %+v %v", duplicate, err)
+	}
+	if err := s.files.Remove(activePath); err != nil {
+		t.Fatal(err)
+	}
 	broken := begin.Job
 	broken.Body = []byte(`{"version":1,"invalid":true}`)
 	if err := s.files.WriteJSON(ArchiveFolder+"/"+broken.ID+".json", broken); err != nil {
@@ -164,5 +183,63 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	}
 	if _, _, _, err = s.FindDAGReplay(ctx, req); !errors.Is(err, ErrDAGReplayUnconfirmed) {
 		t.Fatalf("corrupt replay history treated as absence: %v", err)
+	}
+}
+
+func TestDAGReplayPanickedReplacementRetainsAttempt(t *testing.T) {
+	ctx := context.Background()
+	s := newFinalizationStore(t)
+	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "create", RunID: "run", CanonicalRequest: []byte(`{}`)}
+	var begin DAGReplayBegin
+	if err := s.BeginDAGReplay(ctx, req, &begin); err != nil || !begin.Created {
+		t.Fatalf("intent: %+v %v", begin, err)
+	}
+	var observed Job
+	var observeErr error
+	stop := s.ObserveChanges(func(kind string) {
+		if kind == DAGReplayKind {
+			observed, _, _, observeErr = s.FindDAGReplay(ctx, req)
+		}
+	})
+	defer stop()
+
+	panicCause := errors.New("synthetic panic after replacement")
+	s.writeJSON = func(path string, v any) error {
+		if err := s.files.WriteJSON(path, v); err != nil {
+			return err
+		}
+		panic(panicCause)
+	}
+	var slot DAGReplayCompletion
+	if err := localJobFinish(t, func() (err error) {
+		defer func() {
+			if cause := recover(); cause != panicCause {
+				err = ErrDAGReplayUnconfirmed
+			}
+		}()
+		return s.CompleteDAGReplay(ctx, begin.Job, DAGReplayResult{CanonicalResult: []byte(`{}`)}, &slot)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if slot.Attempted.ID == "" || slot.Committed || observeErr != nil || !reflect.DeepEqual(observed, slot.Attempted) {
+		t.Fatalf("panic readback from notification: attempted=%s committed=%v observed=%s err=%v",
+			slot.Attempted.ID, slot.Committed, observed.ID, observeErr)
+	}
+}
+
+func TestDAGReplayCannotReuseRetiredID(t *testing.T) {
+	ctx := context.Background()
+	s := newFinalizationStore(t)
+	req := DAGReplayRequest{PrincipalID: "principal", CommandID: "cmd", Operation: "create", CanonicalRequest: []byte(`{}`)}
+	id := dagReplayID(req.PrincipalID, req.CommandID)
+	if err := s.Write(Job{ID: id, Kind: "test", State: StateDone}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(id, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var begin DAGReplayBegin
+	if err := s.BeginDAGReplay(ctx, req, &begin); !errors.Is(err, errReplayRetired) || begin.Attempted {
+		t.Fatalf("retired intent: attempted=%v err=%v", begin.Attempted, err)
 	}
 }

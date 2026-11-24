@@ -52,7 +52,7 @@ func TestDAGReplayUnstartedSingleClaimAndNoABA(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			won++
-		} else if errors.Is(err, ErrFinalizationChanged) {
+		} else if errors.Is(err, ErrFinalizationBusy) || errors.Is(err, ErrFinalizationChanged) {
 			stale++
 		} else {
 			t.Fatalf("claim: %v", err)
