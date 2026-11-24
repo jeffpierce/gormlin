@@ -91,7 +91,8 @@ func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, con
 // committed and queues the ones that were not. It blocks until the pass ends, so start it with `go` after
 // Publish, passing the outbox commandJobResults returned. It logs its own outcome
 // (INFO "job result rebuild complete" or WARN "job result rebuild failed"); a failure leaves the
-// delivery pump working, since the pump's own recovery pass covers the same ground.
+// delivery pump working, since the pump's own recovery pass covers the same ground. When the pass ends it warms the
+// archived-job index (Store.WarmArchived) in the same goroutine.
 func recoverCommandJobResults(ctx context.Context, outbox seam.JobResultOutbox, log *slog.Logger) {
 	store, ok := outbox.(*jobs.Store)
 	if !ok {
@@ -100,4 +101,7 @@ func recoverCommandJobResults(ctx context.Context, outbox seam.JobResultOutbox, 
 		return
 	}
 	_, _ = store.RecoverOutbox(ctx) // outcome and cause are logged by RecoverOutbox
+	// Then read the archived command jobs the job list and DAG run evidence show, so the first Jobs panel open after
+	// boot finds them in memory instead of waiting for the archive (logged as "archived command jobs indexed").
+	store.WarmArchived(ctx)
 }
