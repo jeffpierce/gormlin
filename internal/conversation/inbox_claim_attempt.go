@@ -69,6 +69,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	if f.rolloverFences[conversation] != "" {
 		return nil, inboxRolloverHold()
 	}
+	if f.inboxWritingLocked(conversation) {
+		return nil, inboxClaimBatchChanged()
+	}
 	// An earlier attempt that failed is undone here, in memory, before this
 	// claim looks at the items: it never blocks the next claim.
 	s.releaseStuckInboxClaimsLocked(ctx, f, conversation)
@@ -78,7 +81,7 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 		if r == nil || r.item.ConversationID != conversation {
 			return nil, inboxClaimBatchChanged()
 		}
-		if r.claim != nil {
+		if r.mutating || r.claim != nil {
 			return nil, inboxClaimInProgress()
 		}
 		if r.rehome != nil {

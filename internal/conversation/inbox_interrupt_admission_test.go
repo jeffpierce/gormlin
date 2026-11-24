@@ -3,6 +3,8 @@ package conversation
 import (
 	"context"
 	"errors"
+	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -126,6 +128,27 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			}
 			assertLive(running, "original after ordinary replay refusal")
 
+			sibling := seam.InboxSubmit{AttachmentCoordinate: otherAttachment, ExactTarget: true, ItemID: seam.NewOpaqueID(),
+				Content: seam.TextContent("sibling queue writer"), Mode: "accumulate"}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			held := holdSiblingInboxSync(t, s, other.ConversationID, entered, release)
+			defer held()
+			defer unblock()
+			siblingDone := make(chan error, 1)
+			go func() {
+				_, err := s.SubmitInbox(ctx, sibling)
+				siblingDone <- err
+			}()
+			select {
+			case <-entered:
+			case err := <-siblingDone:
+				t.Fatalf("sibling writer returned before reaching fsync: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("sibling writer did not reach fsync")
+			}
+
 			writer, err := s.homes.ConversationLifecycle().Acquire(ctx, string(from.ConversationID))
 			if err != nil {
 				t.Fatal(err)
@@ -157,6 +180,29 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("live target still running with lifecycle writer held")
 			}
+			t.Logf("exact cancellation also preceded sibling inbox AppendFact/fsync release")
+			readDone := make(chan error, 1)
+			go func() {
+				_, err := s.ListInbox(ctx, otherAttachment)
+				readDone <- err
+			}()
+			select {
+			case err := <-readDone:
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Log("ordinary sibling inbox observer returned during held fsync")
+			case <-time.After(time.Second):
+				t.Fatal("inbox observer blocked behind sibling fsync")
+			}
+			unblock()
+			if err := <-siblingDone; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SubmitInbox(ctx, sibling); err != nil {
+				t.Fatalf("ordinary same-ID replay: %v", err)
+			}
+			assertInboxQueueFactCount(t, s, other.ConversationID, sibling.ItemID, 1)
 			assertLive(distinct, "other conversation")
 			items, err := s.ListPendingInboxForConversation(ctx, from.ConversationID, "")
 			if err != nil || len(items) != 1 || items[0].ItemID != cmd.ItemID || items[0].InterruptOperationID != original {
@@ -231,4 +277,24 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			t.Logf("same-item retry retained target %s; newer and distinct contexts remained live", original)
 		})
 	}
+}
+
+func holdSiblingInboxSync(t *testing.T, s *Store, id seam.OpaqueID, entered chan<- struct{}, release <-chan struct{}) func() {
+	t.Helper()
+	path, _, err := s.transcriptFiles.path(string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := transcriptFileSync
+	var once sync.Once
+	transcriptFileSync = func(file *os.File) error {
+		if file.Name() == path {
+			once.Do(func() {
+				close(entered)
+				<-release
+			})
+		}
+		return previous(file)
+	}
+	return func() { transcriptFileSync = previous }
 }

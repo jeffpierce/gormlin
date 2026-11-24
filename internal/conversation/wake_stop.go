@@ -117,6 +117,9 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	if r == nil {
 		return out, conversationMissing("wake_pending_missing")
 	}
+	if r.mutating {
+		return out, inboxClaimInProgress()
+	}
 	if r.rehome != nil {
 		return out, inboxRehomeStatus(r.rehome)
 	}

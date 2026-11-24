@@ -28,6 +28,9 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	s.releaseStuckInboxClaimsLocked(ctx, f, coord.ConversationID)
 	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
+		if r.mutating {
+			continue
+		}
 		switch existing := r.item.InterruptOperationID; {
 		case existing == target:
 			result.MatchedItemIDs = append(result.MatchedItemIDs, r.item.ItemID)

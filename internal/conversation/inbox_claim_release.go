@@ -88,7 +88,7 @@ func (s *Store) inboxClaimHoldLocked(ctx context.Context, f *flightMemory, r *in
 	if r.claim != nil && inboxClaimStuck(r.claim) {
 		s.releaseStuckInboxClaimLocked(ctx, f, r.claim)
 	}
-	if r.claim != nil {
+	if r.mutating || r.claim != nil {
 		return inboxClaimInProgress()
 	}
 	return nil

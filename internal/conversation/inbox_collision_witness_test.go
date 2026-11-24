@@ -67,6 +67,7 @@ func TestInboxControlCollisionAndLostAcknowledgement(t *testing.T) {
 	if err != nil || replayed.Item.Send.MessageID != first.Item.Send.MessageID || replayed.Command.ReceiptID != first.Command.ReceiptID {
 		t.Fatalf("exact reconciliation: %+v %v", replayed, err)
 	}
+	assertInboxQueueFactCount(t, s, first.Item.ConversationID, req.CommandID, 1)
 }
 
 func TestDiscordColdPartialIdentityAndCollision(t *testing.T) {

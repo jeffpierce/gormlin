@@ -156,7 +156,7 @@ func (s *Store) transferMergeWake(ctx context.Context, producer *WorkProducer, r
 }
 
 func mergeWakeClaimLive(row *inboxRecord) bool {
-	return row.claim != nil || row.rehome != nil || (row.mergeWakeAbort != nil && row.mergeWakeAbort.settling)
+	return row.mutating || row.claim != nil || row.rehome != nil || (row.mergeWakeAbort != nil && row.mergeWakeAbort.settling)
 }
 
 func mergeWakeTransferBusy() error {

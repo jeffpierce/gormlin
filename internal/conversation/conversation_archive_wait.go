@@ -69,7 +69,13 @@ func (s *Store) lineageWriting(ctx context.Context, id seam.OpaqueID, lineage []
 		}
 	}
 	for _, record := range f.inbox {
-		if owners[record.item.ConversationID] && record.item.State == "preparing" {
+		if !owners[record.item.ConversationID] {
+			continue
+		}
+		if record.mutating {
+			return "queued_message_changing", nil
+		}
+		if record.item.State == "preparing" {
 			return "queued_message_delivering", nil
 		}
 	}

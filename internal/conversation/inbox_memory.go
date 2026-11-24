@@ -25,6 +25,7 @@ type inboxRecord struct {
 	mergeWakeAbort  *inboxClaimAttempt
 	rehome          *inboxRehomeAttempt
 	claim           *inboxClaimAttempt
+	mutating        bool
 }
 
 type inboxSubmissionAttempt struct {
@@ -35,6 +36,7 @@ type inboxSubmissionAttempt struct {
 	cause           error
 	control         *inboxControlAttempt
 	interrupt       *seam.InboxSubmit
+	writing         bool
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live
@@ -159,7 +161,7 @@ func (s *Store) movePendingInbox(ctx context.Context, from, to seam.OpaqueID) (i
 	if f.rehomeBusy == nil {
 		f.rehomeBusy = make(map[seam.OpaqueID]bool)
 	}
-	if f.rehomeBusy[from] {
+	if f.rehomeBusy[from] || f.inboxWritingLocked(from) {
 		return 0, inboxRehomePending()
 	}
 	f.rehomeBusy[from] = true

@@ -13,7 +13,19 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	f := s.flight()
-	f.mu.Lock()
+	for {
+		changed := quietChanged()
+		f.mu.Lock()
+		if !f.inboxWritingLocked(conversationID) {
+			break
+		}
+		f.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+	}
 	// A claim that failed is undone here; one in progress hides its items
 	// (pendingOrdered). Neither makes this read fail.
 	s.releaseStuckInboxClaimsLocked(ctx, f, conversationID)
@@ -55,16 +67,27 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 func (s *Store) cancelPendingInbox(ctx context.Context, item seam.InboxItem, cause string) bool {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
+	// Archive and rollover share this conversation's placement lease.
+	lease, err := s.homes.ConversationLifecycle().Acquire(ctx, string(item.ConversationID))
+	if err != nil {
+		s.log.Warn("conversation.wake.supersede_failed", "module", "conversation", "item_id", item.ItemID,
+			"conversation_id", item.ConversationID, "cause", err.Error(), "effect", "item remains pending and is not delivered")
+		return false
+	}
+	defer lease.Release()
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := f.inbox[item.ItemID]
-	if !ok || r.rehome != nil || r.claim != nil || r.item.State != "pending" || r.item.Origin != "goal" || r.item.EditedBy != "" || !sameJSON(r.item, item) {
+	if !ok || r.mutating || r.rehome != nil || r.claim != nil || r.item.State != "pending" || r.item.Origin != "goal" || r.item.EditedBy != "" || !sameJSON(r.item, item) {
 		return false
 	}
-	if err := s.supersedeGoalWake(ctx, r.item); err != nil {
+	if err := inboxMutationIO(f, r, func() error { return s.supersedeGoalWake(ctx, item) }); err != nil {
 		s.log.Error("conversation.wake.supersede_failed", "module", "conversation", "item_id", item.ItemID,
 			"conversation_id", item.ConversationID, "cause", err.Error(), "effect", "item remains pending and is not delivered")
+		return false
+	}
+	if f.inbox[item.ItemID] != r || !sameJSON(r.item, item) {
 		return false
 	}
 	r.item.State, r.item.Cause, r.item.Revision = "cancelled", cause, r.item.Revision+1

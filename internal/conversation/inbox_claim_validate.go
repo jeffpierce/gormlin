@@ -18,7 +18,7 @@ func validateInboxClaimLocked(f *flightMemory, a *inboxClaimAttempt) error {
 	}
 	for i, id := range a.items {
 		r := f.inbox[id]
-		if r == nil || r.claim != a || r.item.ConversationID != a.conversation {
+		if r == nil || r.mutating || r.claim != a || r.item.ConversationID != a.conversation {
 			return inboxClaimBatchChanged()
 		}
 		copy := *r

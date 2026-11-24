@@ -21,8 +21,8 @@ func sameInboxControlRequest(a, b seam.LiveControlBegin) bool {
 		a.Actor.StandingAgentID == b.Actor.StandingAgentID && (a.Actor.Endpoint == nil) == (b.Actor.Endpoint == nil)
 }
 
-// finishInboxControlAttempt runs with flight.mu held. The common submission
-// owner reconciles the exact attempted queue fact before making it visible.
+// finishInboxControlAttempt publishes the queue item and its control receipt
+// in one flight.mu hold after the common writer returns.
 func (s *Store) finishInboxControlAttempt(ctx context.Context, f *flightMemory, pending *inboxSubmissionAttempt, out seam.InboxControlSubmission) (seam.InboxControlSubmission, error) {
 	attempt := pending.control
 	item, err := s.finishInboxSubmission(ctx, f, pending)

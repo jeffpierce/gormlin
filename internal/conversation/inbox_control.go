@@ -44,6 +44,19 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		}
 		endpoint = actorOrigin.Endpoint
 	}
+	if req.Actor.Endpoint != nil {
+		lease, leaseErr := s.homes.ConversationLifecycle().Acquire(ctx, string(accepted.ConversationID))
+		if leaseErr != nil {
+			return out, leaseErr
+		}
+		defer lease.Release()
+		if rolloverSettlementPending(accepted.ConversationID) {
+			return out, inboxRehomePending()
+		}
+		if _, err = readCoordinate(ctx, accepted.ConversationID); err != nil {
+			return out, err
+		}
+	}
 	attachment, err := openAttachment(ctx, endpoint, accepted.ConversationID)
 	if err != nil {
 		return out, err
