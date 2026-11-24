@@ -59,7 +59,7 @@ It is an estimate from published prices, not a bill. For some billing classes it
 
 When a turn would pass a request, time or estimated-cost ceiling, it is parked rather than sent. A card titled `A policy ceiling is waiting for your decision` appears on the Board (see [Work](work.md#needs-your-ruling)) with three choices:
 
-- **Raise the ceiling**: enter a new, higher value for the rule that was hit (the form refuses a value that is not above the current one) and the turn goes ahead. For an estimated-cost ceiling the value is a decimal amount in the rule's currency (for example **New estimated API cost in USD**). When more than one ceiling held the turn, **Rule** picks the one to raise.
+- **Raise the ceiling** or **Raise ceilings** applies higher values to one or several rules in a single ruling. Fields you leave at their current values are skipped. For estimated API cost, enter a decimal amount in the rule's currency. The turn can resume once its limits allow it.
 - **Send once**: let this one turn through and leave the ceiling as it is.
 - **Cancel**.
 

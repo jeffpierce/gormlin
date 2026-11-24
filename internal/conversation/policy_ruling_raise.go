@@ -10,8 +10,8 @@ import (
 // CompletePolicyParkRaise records what a Raise ruling's settings edit actually
 // did. The controller applies the edit through the config authority and hands
 // over that call's result in-process; this never applies configuration itself.
-// Applied: the raised rule is read back from the live configuration, kept as
-// this operation's override, and the held turn becomes ready to resume.
+// Applied: every raised rule is read back from the live configuration and
+// kept as an override before the held turn becomes ready to resume.
 // Rejected or failed: the ruling fails carrying that cause, which is returned,
 // and the turn stays parked for another ruling. A Cancel or Stop that already
 // moved the ruling off pending wins; the edit's result is only attached to it.
@@ -33,12 +33,13 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 	}
 	// The live settings read happens outside the registry lock: it is the
 	// config authority's call. A ruling Cancel or Stop already moved needs none.
-	var override seam.PolicyRuleOverride
+	var overrides []seam.PolicyRuleOverride
+	var revision seam.ConfigRevision
 	if failure == nil && wasPending {
 		if s.standingAuthority == nil {
 			failure = journalError(seam.CodePolicyUnavailable, "policy_park_settings_unavailable", "The configuration authority is not connected.")
 		} else {
-			override, failure = s.standingAuthority.RaisedPolicyRule(patch)
+			overrides, failure = s.standingAuthority.RaisedPolicyRules(patch)
 		}
 		if failure != nil {
 			cause = "raised_rule_unavailable"
@@ -56,8 +57,11 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 		if failure != nil {
 			g.touch("failed", cause)
 		} else {
-			override.RulingCommandID, override.ConfigCommandID = commandID, g.receipt.ConfigCommandID
-			retainPolicyRuleOverride(g.receipt.OperationID, override)
+			for _, override := range overrides {
+				override.RulingCommandID, override.ConfigCommandID = commandID, g.receipt.ConfigCommandID
+				revision = override.ConfigRevision
+				retainPolicyRuleOverride(g.receipt.OperationID, override)
+			}
 			policyHolds.holds[g.receipt.ParkID].touch("ready")
 			g.touch("ready", "")
 			resumed = true
@@ -71,7 +75,7 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 	}
 	log("conversation.policy_park.raise_completed", "module", "conversation", "receipt", true, "command_id", commandID,
 		"park_id", g.receipt.ParkID, "operation_id", g.receipt.OperationID, "config_command_id", g.receipt.ConfigCommandID,
-		"config_outcome", applied.Outcome, "config_revision", override.ConfigRevision,
+		"config_outcome", applied.Outcome, "config_revision", revision,
 		"ruling_state", g.receipt.State, "park_ready", resumed, "cause", cause, "error", failure)
 	return g.receipt, failure
 }

@@ -8,24 +8,23 @@ import { parkMenu } from './runRowMenu';
 import { copyFromRowMenu, openFromRowMenu } from './rowMenuActions';
 import './PolicyParkCard.css';
 
-type Candidate = { readonly key: string; readonly label: string; readonly current: number; readonly kind: 'count' | 'time'; readonly rule: RequestLimitRule | TimeLimitRule; readonly revision: number | string | null }
-  | { readonly key: string; readonly label: string; readonly current: string; readonly kind: 'money'; readonly rule: MoneyLimitRule; readonly revision: number | string | null };
+type Candidate = { readonly label: string } & (
+  { readonly kind: 'count'; readonly current: number; readonly rule: RequestLimitRule }
+  | { readonly kind: 'time'; readonly current: number; readonly rule: TimeLimitRule }
+  | { readonly kind: 'money'; readonly current: string; readonly rule: MoneyLimitRule }
+);
+type RaisePatch = NonNullable<PolicyParkRuleRequest['raise']>;
 /** A money ceiling held this request because its model has no price, not because the limit was reached: raising the limit cannot release it. */
 const unpricedModel = (park: PolicyParkView): string | undefined =>
   park.money_policy?.outcome === 'held' && park.money_policy.reason === 'model_price_unavailable' ? park.money_policy.rule?.scope.vendor_model_id || 'This model' : undefined;
 const candidatesFor = (park: PolicyParkView): Candidate[] => [
-  ...(park.request_policy?.outcome === 'held' && park.request_policy.rule?.enabled ? [{ key: 'count', label: 'Request count', current: park.request_policy.rule.request_limit, kind: 'count' as const, rule: park.request_policy.rule, revision: park.request_policy.config_revision }] : []),
-  ...(park.time_policy?.outcome === 'held' && park.time_policy.rule?.enabled ? [{ key: 'time', label: 'Elapsed time', current: park.time_policy.rule.limit_milliseconds, kind: 'time' as const, rule: park.time_policy.rule, revision: park.time_policy.config_revision }] : []),
-  ...(park.money_policy?.outcome === 'held' && park.money_policy.rule?.enabled && unpricedModel(park) === undefined ? [{ key: 'money', label: `Estimated API cost · ${park.money_policy.rule.currency}`, current: park.money_policy.rule.limit_amount, kind: 'money' as const, rule: park.money_policy.rule, revision: park.money_policy.config_revision }] : []),
+  ...(park.request_policy?.outcome === 'held' && park.request_policy.rule?.enabled ? [{ label: 'Request count', current: park.request_policy.rule.request_limit, kind: 'count' as const, rule: park.request_policy.rule }] : []),
+  ...(park.time_policy?.outcome === 'held' && park.time_policy.rule?.enabled ? [{ label: 'Elapsed time', current: park.time_policy.rule.limit_milliseconds, kind: 'time' as const, rule: park.time_policy.rule }] : []),
+  ...(park.money_policy?.outcome === 'held' && park.money_policy.rule?.enabled && unpricedModel(park) === undefined ? [{ label: `Estimated API cost · ${park.money_policy.rule.currency}`, current: park.money_policy.rule.limit_amount, kind: 'money' as const, rule: park.money_policy.rule }] : []),
 ];
-const sameRevision = (value: number | string | null): number | undefined => {
-  if (value === null) return undefined;
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
-};
-const commandFor = (park: PolicyParkView, action: PolicyParkAction, raise?: PolicyParkRuleRequest['raise'], revision?: number | string | null): PolicyParkRuleRequest => ({
+const commandFor = (park: PolicyParkView, action: PolicyParkAction, raise?: RaisePatch): PolicyParkRuleRequest => ({
   schema_version: SchemaPolicyParkRule, command_id: crypto.randomUUID(), park_id: park.park_id, action,
-  ...(raise ? { raise } : {}), ...(revision === undefined || sameRevision(revision) === undefined ? {} : { observed_config_revision: sameRevision(revision) }),
+  ...(raise ? { raise } : {}),
 });
 const stateLabel = (state: string): string => ({ parked: 'Parked', ready: 'Ready', resuming: 'Resuming', cancel_requested: 'Cancel requested' }[state] ?? state.replace(/_/g, ' '));
 const windowLabel = (start: string, end: string): string => {
@@ -37,6 +36,40 @@ const windowLabel = (start: string, end: string): string => {
 };
 const canRule = (state: string): boolean => state === 'parked';
 const canCancel = (state: string): boolean => state === 'parked' || state === 'ready';
+
+const inputValue = (item: Candidate): string => String(item.kind === 'time' ? item.current / 1000 : item.current);
+
+function raiseEdit(item: Candidate, value: string): RaisePatch | 'invalid' | null {
+  if (value === inputValue(item)) return null;
+  if (item.kind === 'money') {
+    if (!isFiniteMoneyDecimal(value) || !isFiniteMoneyDecimal(item.current)) return 'invalid';
+    const order = compareMoneyDecimals(value, item.current);
+    if (order === 0) return null;
+    return order > 0 ? { money_limit: { ...item.rule, limit_amount: value } } : 'invalid';
+  }
+  const number = Number(value);
+  if (value.trim() === '' || !Number.isFinite(number)) return 'invalid';
+  if (item.kind === 'count') {
+    if (number === item.current) return null;
+    return Number.isSafeInteger(number) && number > item.current ? { request_limit: { ...item.rule, request_limit: number } } : 'invalid';
+  }
+  if (number === item.current / 1000) return null;
+  const millis = Math.round(number * 1000);
+  return Number.isSafeInteger(millis) && millis > item.current ? { time_limit: { ...item.rule, limit_milliseconds: millis } } : 'invalid';
+}
+
+function ceilingSummary(park: PolicyParkView, item: Candidate): string {
+  const money = park.money_policy?.summary;
+  const count = park.request_policy?.occupied_before;
+  const time = park.time_policy?.summary?.elapsed_milliseconds;
+  const measured = item.kind === 'money' && money
+    ? `${money.complete ? '' : 'at least '}${money.amount ?? money.valued_subtotal} ${item.rule.currency} estimated API cost`
+    : item.kind === 'count' && typeof count === 'number' ? `${count.toLocaleString()} requests used`
+      : item.kind === 'time' && typeof time === 'number' && Number.isFinite(time) ? `${(time / 1000).toLocaleString()} seconds used` : '';
+  const ceiling = item.kind === 'money' ? `${item.current} ${item.rule.currency}`
+    : item.kind === 'count' ? `${item.current.toLocaleString()} requests` : `${(item.current / 1000).toLocaleString()} seconds`;
+  return [measured, `ceiling ${ceiling}`, windowLabel(item.rule.window_start, item.rule.window_end)].filter(Boolean).join(' · ');
+}
 
 export function PolicyParkCards({ controller, focusParkId, active = true, onOpenConversation }: { readonly controller: PolicyParkController; readonly focusParkId?: string; readonly active?: boolean; readonly onOpenConversation?: (id: string) => Promise<void> }) {
   const parks = controller.page?.items ?? [], focusSearch = useRef(''), focusConsumed = useRef('');
@@ -58,42 +91,25 @@ export function PolicyParkCards({ controller, focusParkId, active = true, onOpen
 
 function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversation }: { readonly park: PolicyParkView; readonly controller: PolicyParkController; readonly focused: boolean; readonly onFocused: () => void; readonly onOpenConversation?: (id: string) => Promise<void> }) {
   const element = useRef<HTMLElement>(null), candidates = useMemo(() => candidatesFor(park), [park]), raiseInput = useRef<HTMLInputElement>(null);
-  const [selectedKey, setSelectedKey] = useState(candidates[0]?.key ?? ''), [draft, setDraft] = useState('');
-  const selected = candidates.find((item) => item.key === selectedKey) ?? candidates[0];
+  const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const locked = controller.busy;
-  const currentValue = selected?.kind === 'money' ? selected.current : selected?.kind === 'time' ? selected.current / 1000 : selected?.kind === 'count' ? selected.current : undefined;
-  const numericCurrentValue = selected?.kind === 'time' ? selected.current / 1000 : selected?.kind === 'count' ? selected.current : undefined;
   useEffect(() => { if (focused && element.current) { element.current.focus(); element.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); onFocused(); } }, [focused, onFocused]);
-  useEffect(() => { setDraft(selected && currentValue !== undefined ? String(currentValue) : ''); }, [selected?.key, selected?.current]);
-  const numericValue = selected?.kind === 'count' || selected?.kind === 'time' ? Number(draft) : undefined;
-  const validRaise = selected?.kind === 'money'
-    ? isFiniteMoneyDecimal(draft) && compareMoneyDecimals(draft, selected.current) > 0
-    : Boolean(selected && numericCurrentValue !== undefined && numericValue !== undefined && Number.isFinite(numericValue) && numericValue > numericCurrentValue && (selected.kind === 'count' ? Number.isSafeInteger(numericValue) : Number.isSafeInteger(Math.round(numericValue * 1000)) && Math.round(numericValue * 1000) > selected.current));
-  const rule = (action: PolicyParkAction, raise?: PolicyParkRuleRequest['raise'], revision?: number | string | null) => {
-    if (!locked) controller.rule(park, commandFor(park, action, raise, revision));
+  const fields = candidates.map((item) => {
+    const key = `${item.kind}:${item.rule.policy_id}`;
+    const value = drafts[key] ?? inputValue(item);
+    return { item, key, value, edit: raiseEdit(item, value) };
+  });
+  const changed = fields.flatMap(({ edit }) => edit === null || edit === 'invalid' ? [] : [edit]);
+  const validRaise = changed.length > 0 && !fields.some(({ edit }) => edit === 'invalid');
+  const rule = (action: PolicyParkAction, raise?: RaisePatch) => {
+    if (!locked) controller.rule(park, commandFor(park, action, raise));
   };
   const raise = () => {
-    if (!selected || !validRaise) return;
-    const update = selected.kind === 'count'
-      ? { request_limit: { ...(selected.rule as RequestLimitRule), request_limit: numericValue! } }
-      : selected.kind === 'time' ? { time_limit: { ...(selected.rule as TimeLimitRule), limit_milliseconds: Math.round(numericValue! * 1000) } }
-        : { money_limit: { ...(selected.rule as MoneyLimitRule), limit_amount: draft } };
-    rule('raise', update, selected.revision);
+    if (validRaise) rule('raise', changed.reduce<RaisePatch>((patch, edit) => ({ ...patch, ...edit }), {}));
   };
-  const measured = selected?.kind === 'money'
-    ? park.money_policy?.summary ? `${park.money_policy.summary.complete ? '' : 'at least '}${park.money_policy.summary.amount ?? park.money_policy.summary.valued_subtotal} ${selected.rule.currency} estimated API cost` : ''
-    : selected?.kind === 'count'
-    ? typeof park.request_policy?.occupied_before === 'number' ? `${park.request_policy.occupied_before.toLocaleString()} requests used` : ''
-    : selected && typeof park.time_policy?.summary?.elapsed_milliseconds === 'number' && Number.isFinite(park.time_policy.summary.elapsed_milliseconds)
-      ? `${(park.time_policy.summary.elapsed_milliseconds / 1000).toLocaleString()} seconds used` : '';
-  // A measure the host did not report is left out of the line, not stamped as unavailable.
-  const ceiling = selected?.kind === 'money' ? `${selected.current} ${selected.rule.currency}` : selected?.kind === 'count' ? `${selected.current.toLocaleString()} requests` : selected ? `${(selected.current / 1000).toLocaleString()} seconds` : '';
-  const raiseLabel = selected?.kind === 'money' ? `estimated API cost in ${selected.rule.currency}` : selected?.kind === 'count' ? 'request limit' : 'time limit in seconds';
   const unpriced = unpricedModel(park);
-  const model = unpriced ?? (selected?.rule.scope.vendor_model_id || selected?.label || 'Policy limit');
-  const question = unpriced !== undefined ? `${unpriced} has no published price, so its money ceiling cannot measure it.`
-    : selected ? [measured, `ceiling ${ceiling}`, windowLabel(selected.rule.window_start, selected.rule.window_end)].filter(Boolean).join(' · ') : 'A policy ceiling is waiting for your decision.';
-  // The card's menu: Send once and Cancel under the buttons' rules, the raise field to type a new ceiling in, and the request's conversation.
+  const first = candidates[0];
+  const model = unpriced ?? (first?.rule.scope.vendor_model_id || first?.label || 'Policy limit');
   const menu = useRowMenu({ surface: 'board', kind: 'ceiling_ruling', state: park.state, id: park.park_id, label: `Ceiling ruling actions for ${model}` },
     bindRowMenu(parkMenu({ parkId: park.park_id, state: park.state, locked, raisable: candidates.length > 0, conversationId: onOpenConversation ? park.conversation_id : undefined }), {
       raise: () => raiseInput.current?.focus(), send_once: () => rule('send_once'), cancel: () => rule('cancel'),
@@ -102,19 +118,40 @@ function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversati
   return <article ref={element} id={`policy-park-${park.park_id}`} data-policy-park-id={park.park_id} tabIndex={-1}
     className={`policyParkCard${focused ? ' policyParkCard--focused' : ''}`} aria-label="Pending ceiling ruling" {...menu.rowProps}>
     <div className="policyParkCard__meta"><RowMenuName menu={menu} label={`Actions for ${model}`}><strong title={model}>{model}</strong></RowMenuName><span className="policyParkCard__state">{stateLabel(park.state)}</span></div>
-    <p className="policyParkCard__question">{question}</p>
+    {unpriced !== undefined && <p className="policyParkCard__question">{unpriced} has no published price, so its money ceiling cannot measure it.</p>}
+    {unpriced === undefined && fields.length === 0 && <p className="policyParkCard__question">A policy ceiling is waiting for your decision.</p>}
+    {fields.map(({ item, key }) => <p className="policyParkCard__question" key={key}>{ceilingSummary(park, item)}</p>)}
     {canRule(park.state) && candidates.length > 0 && <div className="policyParkCard__raise">
-      {candidates.length > 1 && <label>Rule<select value={selected?.key ?? ''} onChange={(event) => setSelectedKey(event.target.value)} disabled={locked}>{candidates.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
-      {selected && <label>New {raiseLabel}<input ref={raiseInput} type={selected.kind === 'money' ? 'text' : 'number'} inputMode="decimal" min={selected.kind === 'count' ? selected.current + 1 : selected.kind === 'time' ? selected.current / 1000 + 0.001 : undefined} step={selected.kind === 'money' ? undefined : selected.kind === 'count' ? 1 : 0.001} maxLength={selected.kind === 'money' ? 128 : undefined} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={locked} /></label>}
+      {fields.map(({ item, key, value, edit }, index) => {
+        const invalid = edit === 'invalid';
+        const errorId = `policy-park-${park.park_id}-${item.kind}-error`;
+        const label = item.kind === 'money' ? `estimated API cost in ${item.rule.currency}` : item.kind === 'count' ? 'request limit' : 'time limit in seconds';
+        return <div className="policyParkCard__ceiling" key={key}>
+          <label>New {label}
+            <input ref={index === 0 ? raiseInput : undefined} type={item.kind === 'money' ? 'text' : 'number'}
+              inputMode={item.kind === 'count' ? 'numeric' : 'decimal'}
+              min={item.kind === 'money' ? undefined : item.kind === 'count' ? item.current : item.current / 1000}
+              step={item.kind === 'money' ? undefined : item.kind === 'count' ? 1 : 0.001}
+              maxLength={item.kind === 'money' ? 128 : undefined}
+              value={value}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setDrafts((current) => ({ ...current, [key]: next }));
+              }}
+              disabled={locked} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} />
+          </label>
+          {invalid && <p id={errorId} className="policyParkCard__ceilingError">Enter {item.kind === 'count' ? 'a whole number' : 'a number'} above the current ceiling.</p>}
+        </div>;
+      })}
     </div>}
     <div className="policyParkCard__actions">
-      {(unpriced === undefined || candidates.length > 0) && <button type="button" onClick={raise} disabled={locked || !canRule(park.state) || !selected || !validRaise}>Raise the ceiling</button>}
+      {(unpriced === undefined || candidates.length > 0) && <button type="button" onClick={raise} disabled={locked || !canRule(park.state) || !validRaise}>{candidates.length > 1 ? 'Raise ceilings' : 'Raise the ceiling'}</button>}
       <button type="button" onClick={() => rule('send_once')} disabled={locked || !canRule(park.state)}>Send once</button>
       <button type="button" onClick={() => rule('cancel')} disabled={locked || !canCancel(park.state)}>Cancel</button>
     </div>
     {/* Ids stay on the card's menu (Copy ruling ID); the details hold only the reason and the ceilings' windows. */}
     <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p>
-      {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}</details>
+      {fields.map(({ item, key }) => <p key={key}>{item.label} · {item.rule.window_start} to {item.rule.window_end}</p>)}</details>
     {menu.element}
   </article>;
 }

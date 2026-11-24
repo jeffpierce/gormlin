@@ -86,7 +86,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 			"effect", "nothing is submitted; the park keeps waiting for a ruling")
 		message := "Policy park ruling requires an exact action and command identity."
 		if refusal == "raise_rule_count" {
-			message = "A raise must change exactly one ceiling: request count, elapsed time or estimated cost."
+			message = "Choose at least one ceiling to raise."
 		}
 		r.replyError(env, seam.CodeProtocolUnqualified, message, log)
 		return
@@ -147,8 +147,7 @@ func policyParkRaiseRules(raise *seam.PolicyParkRaiseLimits) []string {
 
 // policyParkRuleShapeRefusal returns why a ruling's shape is refused, or ""
 // when it is valid: send-once and cancel carry no raise, and a raise carries
-// exactly one ceiling rule, whether request count, elapsed time or estimated
-// money. Every ceiling a park can be held on can be raised from its card.
+// one or more ceiling rules for request count, elapsed time or estimated money.
 func policyParkRuleShapeRefusal(request seam.PolicyParkRuleRequest) string {
 	switch request.Action {
 	case seam.PolicyParkSendOnce, seam.PolicyParkCancel:
@@ -157,7 +156,7 @@ func policyParkRuleShapeRefusal(request seam.PolicyParkRuleRequest) string {
 		}
 		return ""
 	case seam.PolicyParkRaise:
-		if len(policyParkRaiseRules(request.Raise)) != 1 {
+		if len(policyParkRaiseRules(request.Raise)) == 0 {
 			return "raise_rule_count"
 		}
 		return ""

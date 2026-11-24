@@ -12,10 +12,11 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if patches == 0 {
 		return Config{}, invalidPolicy("The settings action has no changes.")
 	}
-	if cmd.Patch.TimeLimit != nil && patches != 1 {
+	multiCeilingRuling := cmd.Source == "policy_park_ruling" && cmd.Patch.OnlyCeilingRules()
+	if cmd.Patch.TimeLimit != nil && patches != 1 && !multiCeilingRuling {
 		return Config{}, invalidTimePolicy("An elapsed-time settings action must contain only one typed patch.")
 	}
-	if cmd.Patch.MoneyLimit != nil && patches != 1 {
+	if cmd.Patch.MoneyLimit != nil && patches != 1 && !multiCeilingRuling {
 		return Config{}, invalidMoneyPolicy("A money settings action must contain only one typed patch.")
 	}
 	if general := cmd.Patch.General; general != nil {

@@ -11,17 +11,8 @@ func validatePolicyRulingCommand(command seam.PolicyParkRulingCommand) error {
 			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_unexpected_raise", "The policy park ruling is invalid.")
 		}
 	case seam.PolicyParkRaise:
-		if command.Raise == nil || !exactlyOneRulingPatch(*command.Raise) {
-			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_shape", "Raise must contain exactly one typed ceiling rule.")
-		}
-		rules := 0
-		for _, present := range []bool{command.Raise.RequestLimit != nil, command.Raise.TimeLimit != nil, command.Raise.MoneyLimit != nil} {
-			if present {
-				rules++
-			}
-		}
-		if rules != 1 {
-			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_rule", "Raise must select one typed count, elapsed-time or money rule.")
+		if command.Raise == nil || !command.Raise.OnlyCeilingRules() {
+			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_shape", "Raise must contain one or more typed ceiling rules.")
 		}
 	default:
 		return journalError(seam.CodeProtocolUnqualified, "policy_ruling_action_invalid", "The policy park ruling action is invalid.")
@@ -29,42 +20,29 @@ func validatePolicyRulingCommand(command seam.PolicyParkRulingCommand) error {
 	return nil
 }
 
-func exactlyOneRulingPatch(p seam.ConfigPatch) bool {
-	count := 0
-	for _, present := range []bool{p.ExecRuntimes != nil, p.Composer != nil, p.ModelPicker != nil, p.RequestLimit != nil, p.TimeLimit != nil, p.MoneyLimit != nil,
-		p.DebugModules != nil, p.SkillsDirectories != nil, p.General != nil, p.PalaceToolFace != nil,
-		p.PalaceToolFaces != nil, p.PalaceSimilarity != nil, p.PalaceProfiles != nil, p.MCPServers != nil, p.AccountShortname != nil,
-		p.AccountFullInputWindow != nil, p.AccountImageGeneration != nil} {
-		if present {
-			count++
-		}
-	}
-	return count == 1
-}
-
 func validatePolicyRulingRaise(patch *seam.ConfigPatch, view seam.UsageAttemptView) error {
-	if patch == nil || !exactlyOneRulingPatch(*patch) {
-		return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_shape", "Raise must contain exactly one typed ceiling rule.")
+	if patch == nil || !patch.OnlyCeilingRules() {
+		return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_shape", "Raise must contain one or more typed ceiling rules.")
 	}
-	var policyID string
-	var scope seam.RequestLimitScope
 	if patch.RequestLimit != nil {
-		policyID, scope = patch.RequestLimit.PolicyID, patch.RequestLimit.Scope
-		if view.PolicyDecision == nil || view.PolicyDecision.Outcome != "held" || view.PolicyDecision.Rule == nil ||
+		policyID, scope := patch.RequestLimit.PolicyID, patch.RequestLimit.Scope
+		if policyID == "" || scope == (seam.RequestLimitScope{}) || view.PolicyDecision == nil || view.PolicyDecision.Outcome != "held" || view.PolicyDecision.Rule == nil ||
 			view.PolicyDecision.PolicyID != policyID || view.PolicyDecision.Rule.PolicyID != policyID || view.PolicyDecision.Rule.Scope != scope {
 			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_count_scope_mismatch", "Raise must edit the exact held request rule.")
 		}
-	} else if patch.TimeLimit != nil {
-		policyID, scope = patch.TimeLimit.PolicyID, patch.TimeLimit.Scope
-		if view.TimePolicyDecision == nil || view.TimePolicyDecision.Outcome != "held" || view.TimePolicyDecision.Rule == nil ||
+	}
+	if patch.TimeLimit != nil {
+		policyID, scope := patch.TimeLimit.PolicyID, patch.TimeLimit.Scope
+		if policyID == "" || scope == (seam.RequestLimitScope{}) || view.TimePolicyDecision == nil || view.TimePolicyDecision.Outcome != "held" || view.TimePolicyDecision.Rule == nil ||
 			view.TimePolicyDecision.PolicyID != policyID || view.TimePolicyDecision.Rule.PolicyID != policyID || view.TimePolicyDecision.Rule.Scope != scope {
 			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_time_scope_mismatch", "Raise must edit the exact held elapsed-time rule.")
 		}
-	} else if patch.MoneyLimit != nil {
+	}
+	if patch.MoneyLimit != nil {
 		rule := patch.MoneyLimit
-		policyID, scope = rule.PolicyID, rule.Scope
+		policyID, scope := rule.PolicyID, rule.Scope
 		decision := view.MoneyPolicyDecision
-		if decision == nil || decision.Outcome != "held" || decision.Rule == nil ||
+		if policyID == "" || scope == (seam.RequestLimitScope{}) || decision == nil || decision.Outcome != "held" || decision.Rule == nil ||
 			decision.PolicyID != policyID || decision.Rule.PolicyID != policyID || decision.Rule.Scope != scope ||
 			decision.Rule.Currency != rule.Currency || !decision.Rule.WindowStart.Equal(rule.WindowStart) || !decision.Rule.WindowEnd.Equal(rule.WindowEnd) {
 			return journalError(seam.CodeProtocolUnqualified, "policy_ruling_money_scope_mismatch", "Raise must edit the exact held money rule, currency and window.")
@@ -75,11 +53,6 @@ func validatePolicyRulingRaise(patch *seam.ConfigPatch, view seam.UsageAttemptVi
 				return journalError(seam.CodeProtocolUnqualified, "policy_ruling_money_not_raised", "Raise must increase the exact held money ceiling or disable it.")
 			}
 		}
-	} else {
-		return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_rule", "Raise must select one typed ceiling rule.")
-	}
-	if policyID == "" || scope == (seam.RequestLimitScope{}) {
-		return journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_identity", "Raise must name the exact held policy rule.")
 	}
 	return nil
 }

@@ -17,7 +17,7 @@ type PolicyParksReadRequest struct {
 }
 
 // PolicyParkRaiseLimits is the limit a raise ruling asks the configuration to take.
-// Exactly one of RequestLimit, TimeLimit and MoneyLimit is a valid raise; the route checks.
+// A raise may include any combination of the held RequestLimit, TimeLimit and MoneyLimit rules.
 type PolicyParkRaiseLimits struct {
 	RequestLimit *RequestLimitRule `json:"request_limit,omitempty"`
 	TimeLimit    *TimeLimitRule    `json:"time_limit,omitempty"`

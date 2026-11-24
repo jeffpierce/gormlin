@@ -4,31 +4,41 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RaisedPolicyRule reads back the rule a Raise ruling's applied settings edit
-// left in the live configuration, stamped with the live revision. The ruling
-// calls it right after the edit applied. If another edit of the same rule
-// landed in between, that newer setting is the operator's and is what the held
-// turn continues under. A limit edit replaces the first rule with its policy
-// ID, so that is the one read back.
-func (a *Authority) RaisedPolicyRule(patch seam.ConfigPatch) (seam.PolicyRuleOverride, error) {
+// RaisedPolicyRules reads every edited rule from one live settings snapshot.
+// If a newer edit of the same rule landed, the held turn uses that rule.
+func (a *Authority) RaisedPolicyRules(patch seam.ConfigPatch) ([]seam.PolicyRuleOverride, error) {
 	live, err := a.activeSnapshot()
 	if err != nil {
-		return seam.PolicyRuleOverride{}, err
+		return nil, err
 	}
-	out := seam.PolicyRuleOverride{ConfigRevision: seam.ConfigRevisionInt(int64(live.Revision))}
-	switch {
-	case patch.RequestLimit != nil:
-		out.CountRule = firstPolicyRule(live.Config.RequestLimits, func(r seam.RequestLimitRule) bool { return r.PolicyID == patch.RequestLimit.PolicyID })
-	case patch.TimeLimit != nil:
-		out.TimeRule = firstPolicyRule(live.Config.TimeLimits, func(r seam.TimeLimitRule) bool { return r.PolicyID == patch.TimeLimit.PolicyID })
-	case patch.MoneyLimit != nil:
-		out.MoneyRule = firstPolicyRule(live.Config.MoneyLimits, func(r seam.MoneyLimitRule) bool { return r.PolicyID == patch.MoneyLimit.PolicyID })
+	revision := seam.ConfigRevisionInt(int64(live.Revision))
+	missing := func(policyID string) ([]seam.PolicyRuleOverride, error) {
+		a.log.Warn("raised policy rule not in live settings", "module", "config", "revision", live.Revision, "policy_id", policyID,
+			"effect", "held_turn_not_resumed")
+		return nil, configError(seam.CodePolicyUnavailable, "policy_ruling_raised_rule_missing",
+			"A raised ceiling is missing from saved settings. The request is still parked.")
 	}
-	if out.CountRule == nil && out.TimeRule == nil && out.MoneyRule == nil {
-		a.log.Warn("raised policy rule not in live settings", "effect", "the held turn was not resumed", "module", "config", "revision", live.Revision,
-			"count_rule", patch.RequestLimit != nil, "time_rule", patch.TimeLimit != nil, "money_rule", patch.MoneyLimit != nil)
-		return seam.PolicyRuleOverride{}, configError(seam.CodePolicyUnavailable, "policy_ruling_raised_rule_missing",
-			"The raised limit is not in the saved settings, so the held turn was not resumed.")
+	var out []seam.PolicyRuleOverride
+	if patch.RequestLimit != nil {
+		rule := firstPolicyRule(live.Config.RequestLimits, func(r seam.RequestLimitRule) bool { return r.PolicyID == patch.RequestLimit.PolicyID })
+		if rule == nil {
+			return missing(patch.RequestLimit.PolicyID)
+		}
+		out = append(out, seam.PolicyRuleOverride{ConfigRevision: revision, CountRule: rule})
+	}
+	if patch.TimeLimit != nil {
+		rule := firstPolicyRule(live.Config.TimeLimits, func(r seam.TimeLimitRule) bool { return r.PolicyID == patch.TimeLimit.PolicyID })
+		if rule == nil {
+			return missing(patch.TimeLimit.PolicyID)
+		}
+		out = append(out, seam.PolicyRuleOverride{ConfigRevision: revision, TimeRule: rule})
+	}
+	if patch.MoneyLimit != nil {
+		rule := firstPolicyRule(live.Config.MoneyLimits, func(r seam.MoneyLimitRule) bool { return r.PolicyID == patch.MoneyLimit.PolicyID })
+		if rule == nil {
+			return missing(patch.MoneyLimit.PolicyID)
+		}
+		out = append(out, seam.PolicyRuleOverride{ConfigRevision: revision, MoneyRule: rule})
 	}
 	return out, nil
 }

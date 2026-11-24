@@ -20,7 +20,7 @@ func (f policyParkRulingFake) RulePolicyPark(_ context.Context, command seam.Pol
 
 // The Board's ruling card raises whichever ceiling held the turn. This is the
 // raise it sends for an estimated-money ceiling: the route hands it to the
-// ruling authority unchanged, and still refuses a raise naming two ceilings.
+// ruling authority unchanged, including when two ceilings are raised together.
 func TestPolicyParkRaiseCarriesEstimatedMoneyCeiling(t *testing.T) {
 	money := map[string]any{
 		"policy_id": "money-rule", "enabled": true, "limit_amount": "25.50", "currency": "USD",
@@ -55,13 +55,12 @@ func TestPolicyParkRaiseCarriesEstimatedMoneyCeiling(t *testing.T) {
 		"raise": map[string]any{"money_limit": money, "request_limit": map[string]any{"policy_id": "count-rule"}},
 	}), deps)
 	waitForPosts(t, page, 2)
-	refused, ok := page.snapshot()[1].payload.(errorPayload)
-	if !ok || refused.SchemaVersion != SchemaBridgeError || refused.Error.Code != seam.CodeProtocolUnqualified {
-		t.Fatalf("two-ceiling raise reply = %#v", page.snapshot()[1].payload)
-	}
 	select {
 	case command := <-got:
-		t.Fatalf("two-ceiling raise reached the authority: %+v", command)
+		if command.Raise == nil || command.Raise.RequestLimit == nil || command.Raise.MoneyLimit == nil {
+			t.Fatalf("two-ceiling raise arrived as %+v", command)
+		}
 	default:
+		t.Fatalf("two-ceiling raise did not reach the authority: %#v", page.snapshot()[1].payload)
 	}
 }

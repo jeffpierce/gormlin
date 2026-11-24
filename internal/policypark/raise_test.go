@@ -46,6 +46,9 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 		Scope: seam.RequestLimitScope{AccountID: "account", RouteInstanceID: "route", VendorModelID: "claude-opus-5-5",
 			ExecutionMode: seam.ExecutionModeOrdinary, BillingLaneID: "payer", IntendedClass: descriptor.IntendedBillingClass}}
 	seed.RequestLimits = []seam.RequestLimitRule{held}
+	heldTime := seam.TimeLimitRule{PolicyID: "elapsed", Enabled: true, LimitMilliseconds: 1000,
+		WindowStart: held.WindowStart, WindowEnd: held.WindowEnd, Scope: held.Scope}
+	seed.TimeLimits = []seam.TimeLimitRule{heldTime}
 	authority, err := config.OpenAuthorityWithOptions(ctx, h, seed, config.InitialSeedOptions{}, log)
 	if err != nil {
 		t.Fatal(err)
@@ -63,8 +66,9 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	store.SetStandingAgentAuthority(authority)
 	operation, park, conversationID := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
 	view := seam.UsageAttemptView{Outcome: "held", Reason: "request_limit",
-		Attribution:    seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: conversationID, AdmittedAt: time.Now().UTC()},
-		PolicyDecision: &seam.RequestPolicyDecision{PolicyID: held.PolicyID, Outcome: "held", Rule: &held}}
+		Attribution:        seam.UsageAttribution{AttemptID: park, OperationID: operation, ConversationID: conversationID, AdmittedAt: time.Now().UTC()},
+		PolicyDecision:     &seam.RequestPolicyDecision{PolicyID: held.PolicyID, Outcome: "held", Rule: &held},
+		TimePolicyDecision: &seam.TimePolicyDecision{PolicyID: heldTime.PolicyID, Outcome: "held", Rule: &heldTime}}
 	if err = store.CreatePolicyPark(ctx, view, seam.PolicyParkPreparation{}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,16 +77,18 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raise := func(limit int64) (seam.PolicyParkRulingReceipt, error) {
+	raise := func(limit, elapsed int64) (seam.PolicyParkRulingReceipt, error) {
 		rule := held
 		rule.RequestLimit = limit
+		timeRule := heldTime
+		timeRule.LimitMilliseconds = elapsed
 		return controller.RulePolicyPark(ctx, seam.PolicyParkRulingCommand{
 			CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint}, ParkID: park,
-			Action: seam.PolicyParkRaise, Raise: &seam.ConfigPatch{RequestLimit: &rule}, ObservedConfigRevision: authority.Current().Revision})
+			Action: seam.PolicyParkRaise, Raise: &seam.ConfigPatch{RequestLimit: &rule, TimeLimit: &timeRule}})
 	}
 	// Settings refuse the edit: the operator gets settings' own cause and the
 	// turn stays held for another ruling.
-	receipt, err := raise(-1)
+	receipt, err := raise(-1, 5000)
 	var typed seam.TypedError
 	if !errors.As(err, &typed) || typed.Code != seam.CodeConfigInvalid || receipt.State != "failed" || receipt.Cause != "config_rejected" {
 		t.Fatalf("rejected raise did not carry its cause: receipt=%+v err=%v", receipt, err)
@@ -90,7 +96,17 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	if signal, err := store.ReadPolicyParkSignal(ctx, operation, park); err != nil || signal.State != "parked" {
 		t.Fatalf("held turn left its hold after a rejected raise: signal=%+v err=%v", signal, err)
 	}
-	receipt, err = raise(5)
+	if got := authority.Current().Config.TimeLimits[0].LimitMilliseconds; got != 1000 {
+		t.Fatalf("rejected multi-ceiling patch changed elapsed-time limit: %d", got)
+	}
+	receipt, err = raise(5, -1)
+	if !errors.As(err, &typed) || typed.Code != seam.CodeConfigInvalid || receipt.State != "failed" {
+		t.Fatalf("invalid elapsed-time patch was not rejected: receipt=%+v err=%v", receipt, err)
+	}
+	if got := authority.Current().Config.RequestLimits[0].RequestLimit; got != 1 {
+		t.Fatalf("rejected elapsed-time patch changed request limit: %d", got)
+	}
+	receipt, err = raise(5, 5000)
 	if err != nil || receipt.State != "ready" || receipt.ConfigReceipt == nil || receipt.ConfigReceipt.Outcome != "applied" {
 		t.Fatalf("raise did not complete: receipt=%+v err=%v", receipt, err)
 	}
@@ -99,8 +115,10 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 		t.Fatalf("held turn is not ready to resume: signal=%+v err=%v", signal, err)
 	}
 	auth, err := store.PreviewPolicyAdmission(ctx, seam.UsageAttribution{OperationID: operation, ConversationID: conversationID}, seam.PolicyParkPreparation{Resume: signal.Resume})
-	if err != nil || auth == nil || len(auth.Overrides) != 1 || auth.Overrides[0].CountRule == nil || auth.Overrides[0].CountRule.RequestLimit != 5 ||
-		auth.Overrides[0].ConfigRevision.IsZero() || auth.Overrides[0].ConfigCommandID != receipt.ConfigCommandID {
+	if err != nil || auth == nil || len(auth.Overrides) != 2 || auth.Overrides[0].CountRule == nil || auth.Overrides[0].CountRule.RequestLimit != 5 ||
+		auth.Overrides[0].ConfigRevision.IsZero() || auth.Overrides[0].ConfigCommandID != receipt.ConfigCommandID ||
+		auth.Overrides[1].TimeRule == nil || auth.Overrides[1].TimeRule.LimitMilliseconds != 5000 ||
+		auth.Overrides[1].ConfigRevision.String() != auth.Overrides[0].ConfigRevision.String() || auth.Overrides[1].ConfigCommandID != receipt.ConfigCommandID {
 		t.Fatalf("resumed admission does not carry the raised rule: auth=%+v err=%v", auth, err)
 	}
 }

@@ -13,9 +13,15 @@ const (
 	PolicyParkCancel   PolicyParkAction = "cancel"
 )
 
-// Endpoint is stamped by the host. Raise accepts exactly one count/time rule
-// edit for this park's selected scope, through the ordinary config authority.
-// Other config edits are not ceiling rulings. Observed revisions are provenance.
+// OnlyCeilingRules reports whether the patch edits at least one ceiling and no other settings.
+func (p ConfigPatch) OnlyCeilingRules() bool {
+	hasCeiling := p.RequestLimit != nil || p.TimeLimit != nil || p.MoneyLimit != nil
+	p.RequestLimit, p.TimeLimit, p.MoneyLimit = nil, nil, nil
+	return hasCeiling && p == (ConfigPatch{})
+}
+
+// Endpoint is stamped by the host. Raise edits one or more held ceiling rules
+// for this park through the configuration authority. Observed revisions are provenance.
 type PolicyParkRulingCommand struct {
 	CatalogActionOwner
 	ParkID                 OpaqueID         `json:"park_id"`
