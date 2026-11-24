@@ -67,7 +67,8 @@ type taskDoc struct {
 	// Pending is a reviewer-ordered escalation not yet admitted as an attempt.
 	Pending *pendingEscalation `json:"pending_escalation,omitempty"`
 	// Retry is the book of automatic retries after transient provider failures (transient_retry.go).
-	Retry *transientRetryDoc `json:"transient_retry,omitempty"`
+	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
+	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
 }
 
 type attemptDoc struct {

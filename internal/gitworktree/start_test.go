@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // The 2026-11-16 witness (gormlin_bugs:103): three dependents of one task all
 // started at the run base without its commit. A dependent now starts from its
 // predecessors' committed code, a fan-in is merged without touching any
-// checkout, and a conflict names its files and writes nothing. Each new
+// checkout, and a conflict names its files and exact input snapshot. Each new
 // worktree also gets the checkout's ignored CLAUDE.md/AGENTS.md (bug 116).
 func TestDependentStartsFromPredecessorsCode(t *testing.T) {
 	base, git := testRepo(t)
@@ -62,8 +64,8 @@ func TestDependentStartsFromPredecessorsCode(t *testing.T) {
 		t.Fatalf("single predecessor start = %s %+v %v, want %s", start, parents, err, rootTip)
 	}
 	other := branch("other", "other.txt", "other\n")
-	start, parents, err = ResolveStart(ctx, log, base, []Predecessor{root, other, {Task: "gone", Branch: "gormlin/run/gone"}})
-	if err != nil || parents[1].Outcome != "merged" || parents[2].Outcome != "no_branch" {
+	start, parents, err = ResolveStart(ctx, log, base, []Predecessor{root, other, {Task: "gone", Branch: "gormlin/run/gone", DiscardedTip: base.Commit}})
+	if err != nil || parents[1].Outcome != "merged" || parents[2].Outcome != "no_commits" || parents[2].Tip != base.Commit {
 		t.Fatalf("fan-in start: %+v %v", parents, err)
 	}
 	if got, want := git("rev-list", "--parents", "-n", "1", start), start+" "+rootTip+" "+git("rev-parse", other.Branch); got != want {
@@ -73,9 +75,17 @@ func TestDependentStartsFromPredecessorsCode(t *testing.T) {
 		t.Fatalf("merged start lacks predecessor files: %q", files)
 	}
 	clash := branch("clash", "root.txt", "clash\n")
-	_, _, err = ResolveStart(ctx, log, base, []Predecessor{root, clash})
+	_, parents, err = ResolveStart(ctx, log, base, []Predecessor{root, other, clash, {Task: "last", Branch: "gormlin/run/last", DiscardedTip: base.Commit}})
 	var conflict *StartConflictError
-	if !errors.As(err, &conflict) || conflict.Task != "clash" || len(conflict.Files) != 1 || conflict.Files[0] != "root.txt" || conflict.Into != rootTip {
-		t.Fatalf("conflict = %v", err)
+	if !errors.As(err, &conflict) || conflict.Task != "clash" || len(conflict.Files) != 1 || conflict.Files[0] != "root.txt" || conflict.Index != 2 || len(parents) != 4 || conflict.Tip != parents[2].Tip || parents[3].Tip != base.Commit {
+		t.Fatalf("conflict = %v, snapshot: %+v", err, parents)
+	}
+	if got, want := git("rev-list", "--parents", "-n", "1", conflict.Into), conflict.Into+" "+rootTip+" "+parents[1].Tip; got != want {
+		t.Fatalf("conflict should retain the exact synthetic prefix: %q, want %q", got, want)
+	}
+	_, _, err = ResolveStart(ctx, log, base, []Predecessor{root, {Task: "missing", Branch: "gormlin/run/missing"}})
+	var refusal seam.TypedError
+	if !errors.As(err, &refusal) || refusal.UnderlyingCause.Type != "start_predecessor_ref_missing" {
+		t.Fatalf("missing predecessor branch was not refused: %v", err)
 	}
 }

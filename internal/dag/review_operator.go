@@ -179,7 +179,7 @@ func cancelDependents(r *runDoc, roots []seam.OpaqueID) []string {
 			}
 			seen[e.Child] = true
 			if t := r.task(e.Child); t != nil && len(t.Attempts) == 0 && (t.State == "pending" || t.State == "ready" || t.State == "held") {
-				t.State, t.Reason = "cancelled", "dependency_cancelled"
+				t.State, t.Reason, t.MergeConflict = "cancelled", "dependency_cancelled", nil
 				r.appendLog("task_cancelled", string(t.ID), "", "dependency_cancelled", "")
 				keys = append(keys, t.Key)
 				queue = append(queue, t.ID)

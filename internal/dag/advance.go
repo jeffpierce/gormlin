@@ -45,8 +45,11 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 		if admissionNeedsReconciliation(admitErr) {
 			return count, admitErr
 		}
-		if holdErr := s.holdReadyTask(runID, id, admitErr); holdErr != nil && firstErr == nil {
-			firstErr = holdErr
+		var conflict *mergeConflictRefusal
+		if !errors.As(admitErr, &conflict) {
+			if holdErr := s.holdReadyTask(runID, id, admitErr); holdErr != nil && firstErr == nil {
+				firstErr = holdErr
+			}
 		}
 		if firstErr == nil {
 			firstErr = admitErr
@@ -92,8 +95,7 @@ func recentlyHeld(r *runDoc, task seam.OpaqueID, cutoff time.Time) bool {
 }
 
 // holdReadyTask marks a task that could not be admitted as held, with the
-// refusal's cause as the reason. A predecessor merge conflict keeps its whole
-// bounded hold text (files and commits), since that is what the ruling needs.
+// refusal's cause as the reason. Admission records merge conflicts separately.
 func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 	reason := "admission_refused"
 	var typedErr seam.TypedError
@@ -101,16 +103,13 @@ func (s *Store) holdReadyTask(runID, taskID seam.OpaqueID, cause error) error {
 		reason = typedErr.UnderlyingCause.Type
 	}
 	limit := 128
-	if reason == causeDependencyMergeConflict {
-		reason, limit = typedErr.Message, maxConflictHoldText+3
-	}
 	reason = strings.TrimSpace(reason)
 	if len(reason) > limit {
 		reason = reason[:limit]
 	}
 	return s.mutate(runID, func(r *runDoc) error {
 		t := r.task(taskID)
-		if t == nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (t.State == "held" && t.Reason == reason) {
+		if r.StopRequested || t == nil || t.MergeConflict != nil || (t.State != "ready" && t.State != "held") || t.Current != "" || len(t.Attempts) > 0 || (t.State == "held" && t.Reason == reason) {
 			return errNoChange
 		}
 		t.State, t.Reason = "held", reason

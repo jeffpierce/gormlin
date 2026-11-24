@@ -14,13 +14,14 @@ import (
 // branch its successful attempt left, and that attempt's worktree path ("" when
 // unknown), read only to warn about work it left uncommitted.
 type Predecessor struct {
-	Task   string
-	Branch string
-	Path   string
+	Task         string
+	Branch       string
+	Path         string
+	DiscardedTip string // verified start commit when DAG recorded a successful empty discard
 }
 
 // PredecessorStart is what one predecessor contributed to a start commit.
-// Outcome is one of: no_branch (its empty worktree was discarded), no_commits
+// Outcome is one of: no_commits
 // (its tip is the run base), contained (already reachable from the start),
 // fast_forward (the start moved to its tip) or merged (a merge commit joins it).
 type PredecessorStart struct {
@@ -32,13 +33,14 @@ type PredecessorStart struct {
 }
 
 // StartConflictError is a predecessor branch that does not merge with the
-// start built so far. Nothing was written: no worktree, branch or ref.
+// start built so far. Into may be a synthetic commit. No worktree or ref was created.
 type StartConflictError struct {
 	Task   string
 	Branch string
 	Tip    string
 	Into   string
 	Files  []string
+	Index  int // position in the full ordered input snapshot
 }
 
 func (e *StartConflictError) Error() string {
@@ -50,10 +52,9 @@ func (e *StartConflictError) Error() string {
 // moved to or merged with each predecessor's branch tip in the given order.
 // One contributing predecessor is a plain start at its tip; a second one is
 // joined with a merge commit computed by git merge-tree, so no checkout is
-// touched and a conflict leaves nothing behind. The merge commit is only an
-// object until a worktree branch is created at it.
+// touched. On conflict the second return value contains all input tips,
+// including the conflicting tip and any that were not yet folded.
 func ResolveStart(ctx context.Context, log *slog.Logger, base Base, preds []Predecessor) (string, []PredecessorStart, error) {
-	current := base.Commit
 	out := make([]PredecessorStart, 0, len(preds))
 	for _, p := range preds {
 		ps := PredecessorStart{Task: p.Task, Branch: p.Branch, Uncommitted: uncommitted(ctx, log, p.Path)}
@@ -61,22 +62,38 @@ func ResolveStart(ctx context.Context, log *slog.Logger, base Base, preds []Pred
 		if err != nil {
 			return "", out, fail("start_predecessor_unreadable", "Cannot read predecessor %s branch %q: %v", p.Task, p.Branch, err)
 		}
-		ps.Tip = tip
-		switch {
-		case !found:
-			ps.Outcome = "no_branch"
-		case tip == base.Commit:
-			ps.Outcome = "no_commits"
-		default:
-			if ps.Outcome, err = joinTip(ctx, log, base.Repo, &current, p, tip); err != nil {
-				return "", out, err
+		if !found {
+			if p.DiscardedTip == "" {
+				return "", out, fail("start_predecessor_ref_missing", "Predecessor %s branch %q is missing without a recorded empty discard.", p.Task, p.Branch)
+			}
+			tip, err = run(ctx, log, base.Repo, "rev-parse", "--verify", "--end-of-options", p.DiscardedTip+"^{commit}")
+			if err != nil || tip != p.DiscardedTip {
+				return "", out, fail("start_predecessor_tip_missing", "Cannot verify predecessor %s branch %q at recorded discard tip %s: %v", p.Task, p.Branch, p.DiscardedTip, err)
 			}
 		}
+		ps.Tip = tip
 		if ps.Uncommitted != 0 && log != nil {
 			log.Warn("predecessor worktree has uncommitted work the dependent will not contain", "module", "gitworktree", "task", p.Task,
 				"branch", p.Branch, "path", p.Path, "uncommitted", ps.Uncommitted, "effect", "only committed predecessor work reaches the dependent; -1 means unreadable")
 		}
 		out = append(out, ps)
+	}
+	current := base.Commit
+	for i := range out {
+		ps := &out[i]
+		if ps.Tip == base.Commit {
+			ps.Outcome = "no_commits"
+			continue
+		}
+		outcome, err := joinTip(ctx, log, base.Repo, &current, preds[i], ps.Tip)
+		if err != nil {
+			var conflict *StartConflictError
+			if errors.As(err, &conflict) {
+				conflict.Index = i
+			}
+			return "", out, err
+		}
+		ps.Outcome = outcome
 	}
 	return current, out, nil
 }
@@ -110,7 +127,7 @@ func joinTip(ctx context.Context, log *slog.Logger, repo string, current *string
 		conflict := &StartConflictError{Task: p.Task, Branch: p.Branch, Tip: tip, Into: *current, Files: files}
 		if log != nil {
 			log.Warn("dependent start merge conflicts", "module", "gitworktree", "repo", repo, "task", p.Task, "branch", p.Branch,
-				"predecessor_tip", tip, "into_commit", *current, "files", files, "effect", "no worktree created; nothing written")
+				"predecessor_tip", tip, "into_commit", *current, "files", files, "effect", "no worktree or ref created")
 		}
 		return "", conflict
 	default:

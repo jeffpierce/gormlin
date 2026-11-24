@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -61,6 +62,12 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	defer action.finish()
 	wt, err := s.provisionWorktree(ctx, run, run.task(taskID), plan.Ordinal, action)
 	if err != nil {
+		var conflict *mergeConflictRefusal
+		if errors.As(err, &conflict) {
+			if saveErr := s.retainMergeConflict(ctx, runID, taskID, conflict); saveErr != nil {
+				return seam.DAGAttemptSnapshot{}, &mergeConflictRefusal{error: saveErr}
+			}
+		}
 		if priorRunWriteUnconfirmed(err) {
 			action.beginReservation()
 		}
@@ -100,7 +107,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		t.Attempts = append(t.Attempts, added)
 		recordEscalation(r, t, added, retainedPlan)
-		t.Current, t.State, t.Reason = attemptID, "pending", "admission_incomplete"
+		t.Current, t.State, t.Reason, t.MergeConflict = attemptID, "pending", "admission_incomplete", nil
 		noteTransientRetryStart(ctx, r, t, attemptID)
 		r.State = "running"
 		r.touch()
