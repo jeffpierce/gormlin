@@ -11,14 +11,13 @@ import (
 )
 
 type request struct {
-	Action            string  `json:"action"`
-	Database          string  `json:"database"`
-	Text              *string `json:"text"`
-	Archive           *string `json:"archive"`
-	Limit             *int    `json:"limit"`
-	CommandID         *string `json:"command_id"`
-	MemoryID          *int64  `json:"memory_id"`
-	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+	Action    string  `json:"action"`
+	Database  string  `json:"database"`
+	Text      *string `json:"text"`
+	Archive   *string `json:"archive"`
+	Limit     *int    `json:"limit"`
+	CommandID *string `json:"command_id"`
+	MemoryID  *int64  `json:"memory_id"`
 }
 
 func decode(raw json.RawMessage) (request, error) {
@@ -41,18 +40,18 @@ func decode(raw json.RawMessage) (request, error) {
 		return request{}, invalid("database must be a nonblank UTF-8 name")
 	}
 	if p.Action == "embed" {
-		if p.Text != nil || p.Archive != nil || p.Limit != nil || p.MemoryID == nil || p.CommandID == nil || p.ExpectedUpdatedAt == nil {
-			return request{}, invalid("embed requires only command_id, database, memory_id, and expected_updated_at")
+		if p.Text != nil || p.Archive != nil || p.Limit != nil || p.MemoryID == nil {
+			return request{}, invalid("embed requires memory_id, with optional database and command_id")
 		}
-		if strings.TrimSpace(*p.CommandID) == "" || len([]byte(*p.CommandID)) > 128 || !utf8.ValidString(*p.CommandID) {
+		if p.CommandID != nil && (strings.TrimSpace(*p.CommandID) == "" || len([]byte(*p.CommandID)) > 128 || !utf8.ValidString(*p.CommandID)) {
 			return request{}, invalid("command_id must be a nonblank UTF-8 value up to 128 bytes")
 		}
-		if *p.MemoryID <= 0 || strings.TrimSpace(*p.ExpectedUpdatedAt) == "" || len([]byte(*p.ExpectedUpdatedAt)) > 128 || !utf8.ValidString(*p.ExpectedUpdatedAt) {
-			return request{}, invalid("embed memory_id and expected_updated_at are invalid")
+		if *p.MemoryID <= 0 {
+			return request{}, invalid("embed memory_id must be positive")
 		}
 		return p, nil
 	}
-	if p.CommandID != nil || p.MemoryID != nil || p.ExpectedUpdatedAt != nil || p.Text == nil {
+	if p.CommandID != nil || p.MemoryID != nil || p.Text == nil {
 		return request{}, invalid("search requires database and text, with optional archive and limit")
 	}
 	if !utf8.ValidString(*p.Text) || len([]byte(*p.Text)) == 0 || len([]byte(*p.Text)) > 4096 || strings.TrimSpace(*p.Text) == "" {
@@ -72,7 +71,13 @@ func decode(raw json.RawMessage) (request, error) {
 }
 
 func (p request) embed() seam.PalaceEmbedRequest {
-	return seam.PalaceEmbedRequest{CommandID: *p.CommandID, Database: p.Database, MemoryID: *p.MemoryID, ExpectedUpdatedAt: *p.ExpectedUpdatedAt}
+	in := seam.PalaceEmbedRequest{Database: p.Database, MemoryID: *p.MemoryID}
+	if p.CommandID == nil {
+		in.CommandID = "embed-" + string(seam.NewOpaqueID())
+	} else {
+		in.CommandID = *p.CommandID
+	}
+	return in
 }
 
 func (p request) search() seam.PalaceSemanticQuery {

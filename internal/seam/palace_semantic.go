@@ -8,10 +8,9 @@ type PalaceSemanticService interface {
 }
 
 type PalaceEmbedRequest struct {
-	CommandID         string `json:"command_id"`
-	Database          string `json:"database"`
-	MemoryID          int64  `json:"memory_id"`
-	ExpectedUpdatedAt string `json:"expected_updated_at"`
+	CommandID string `json:"command_id"`
+	Database  string `json:"database"`
+	MemoryID  int64  `json:"memory_id"`
 }
 
 type PalaceEmbeddingProfile struct {
@@ -23,6 +22,8 @@ type PalaceEmbeddingProfile struct {
 }
 
 type PalaceEmbedReceipt struct {
+	// SkipCause is set when the source changed and no vector was committed.
+	SkipCause       string                 `json:"skip_cause,omitempty"`
 	CommandID       string                 `json:"command_id"`
 	Database        string                 `json:"database"`
 	MemoryID        int64                  `json:"memory_id"`

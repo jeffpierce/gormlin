@@ -12,7 +12,7 @@ import (
 
 const FamilyName = "palace_semantic"
 
-const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["embed","search"]},"database":{"type":"string","maxLength":256},"command_id":{"type":"string","maxLength":128},"memory_id":{"type":"integer","minimum":1},"expected_updated_at":{"type":"string","minLength":1,"maxLength":128},"text":{"type":"string","minLength":1,"maxLength":4096},"archive":{"type":"string","enum":["active","archived","all"]},"limit":{"type":"integer","minimum":1,"maximum":100}}}`
+const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["embed","search"]},"database":{"type":"string","maxLength":256},"command_id":{"type":"string","maxLength":128},"memory_id":{"type":"integer","minimum":1},"text":{"type":"string","minLength":1,"maxLength":4096},"archive":{"type":"string","enum":["active","archived","all"]},"limit":{"type":"integer","minimum":1,"maximum":100}}}`
 
 type Error struct {
 	Code    seam.Code
@@ -34,7 +34,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one memory, or search one database by meaning. Omit database to use your personal database, then the global default. " +
-		"embed takes command_id, memory_id and expected_updated_at (the memory's current updated_at); it never changes the memory's text. " +
+		"embed takes memory_id and an optional command_id (generated if omitted). It embeds the current saved memory and reports skip_cause if the memory changes during embedding. " +
 		"search takes text (up to 4096 bytes), optional archive (default active) and limit (1-100, default 20) and returns memory summaries with similarity scores.", InputSchema: []byte(schema)}
 }
 

@@ -13,8 +13,8 @@ import (
 func validSemanticEmbed(in seam.PalaceEmbedRequest) error {
 	if in.CommandID == "" || len([]byte(in.CommandID)) > maxMemoryCommandID || !utf8.ValidString(in.CommandID) ||
 		in.Database == "" || !validName(in.Database) || len([]byte(in.Database)) > maxInstructionDatabase || !utf8.ValidString(in.Database) ||
-		in.MemoryID < 1 || in.ExpectedUpdatedAt == "" || len([]byte(in.ExpectedUpdatedAt)) > maxInstructionRevision || !utf8.ValidString(in.ExpectedUpdatedAt) {
-		return errors.New("embed command, database, memory, or version is invalid")
+		in.MemoryID < 1 {
+		return errors.New("embed command, database, or memory is invalid")
 	}
 	return nil
 }

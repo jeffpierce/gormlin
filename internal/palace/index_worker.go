@@ -63,7 +63,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		// The worker is host housekeeping: its derived embed commands key under
 		// the worker kind and the RunID, and it never becomes a memory's UpdatedBy.
 		captured := withCapturedEmbedding(withIndexRunTrace(workerContext(ctx, WriterKindIndexWorker, run.RunID), run.RunID), run.Config, &run.Profile)
-		_, err = s.store.EmbedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID, ExpectedUpdatedAt: target.UpdatedAt})
+		_, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
 		if err != nil {
 			if indexPersistenceFailure(err) {
 				s.markRuntimeFailure(database, runID, "The index run halted because an embedding receipt could not be persisted.")

@@ -9,9 +9,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// EmbedMemory embeds one frozen record revision. The network call is made
-// without the Store lock; the second read is the CAS boundary for persistence.
+// EmbedMemory embeds the current saved record.
 func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (seam.PalaceEmbedReceipt, error) {
+	return s.embedMemory(ctx, in, "")
+}
+
+// Workers supply the revision bound to their job. Provider work runs outside
+// the Store lock, so both paths recheck the captured revision before persisting.
+func (s *Store) embedMemory(ctx context.Context, in seam.PalaceEmbedRequest, workerRevision string) (seam.PalaceEmbedReceipt, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -37,9 +42,10 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 		s.mu.Unlock()
 		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory is unavailable or stale.", "memory_missing")
 	}
-	if memory.UpdatedAt.UTC().Format(time.RFC3339Nano) != in.ExpectedUpdatedAt {
+	sourceUpdatedAt := memory.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	if workerRevision != "" && sourceUpdatedAt != workerRevision {
 		s.mu.Unlock()
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before embedding.", "updated_at_mismatch")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The worker target changed before embedding began.", "updated_at_mismatch")
 	}
 	subject, content := memory.Subject, memory.Content
 	s.mu.Unlock()
@@ -48,7 +54,7 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	if subject != "" {
 		input = subject + "\n" + content
 	}
-	ctx = context.WithValue(ctx, embeddingTraceKey{}, in)
+	ctx = context.WithValue(ctx, embeddingTraceKey{}, embeddingTrace{PalaceEmbedRequest: in, sourceUpdatedAt: sourceUpdatedAt})
 	vector, profile, err := s.generateEmbedding(ctx, input)
 	if err != nil {
 		return seam.PalaceEmbedReceipt{}, err
@@ -67,9 +73,17 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	current := engine.Memories[in.MemoryID]
-	if current == nil || current.UpdatedAt.UTC().Format(time.RFC3339Nano) != in.ExpectedUpdatedAt {
-		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", in.ExpectedUpdatedAt, "outcome", "rejected", "cause", "updated_at_mismatch")
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The memory changed while it was being embedded.", "updated_at_mismatch")
+	currentUpdatedAt := ""
+	if current != nil {
+		currentUpdatedAt = current.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if currentUpdatedAt != sourceUpdatedAt {
+		const cause = "updated_at_mismatch"
+		s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", sourceUpdatedAt, "current_updated_at", currentUpdatedAt, "outcome", "skipped", "cause", cause)
+		if workerRevision != "" {
+			return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The memory changed while it was being embedded.", cause)
+		}
+		return seam.PalaceEmbedReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID, SourceUpdatedAt: sourceUpdatedAt, SkipCause: cause}, nil
 	}
 	candidate := cloneSnapshot(engine)
 	updated := detached(*candidate.Memories[in.MemoryID])
@@ -78,14 +92,14 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 	updated.EmbedModelVersion = embeddingInputScheme
 	updated.EmbedModelDigest = profile.ModelDigest
 	candidate.Memories[in.MemoryID] = &updated
-	if job, ok := candidate.AutoEmbeds[in.MemoryID]; ok && job.UpdatedAt == in.ExpectedUpdatedAt {
+	if job, ok := candidate.AutoEmbeds[in.MemoryID]; ok && job.UpdatedAt == sourceUpdatedAt {
 		job.State, job.Cause = "indexed", ""
 		candidate.AutoEmbeds[in.MemoryID] = job
 	}
 	savedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
-		SourceUpdatedAt: in.ExpectedUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
+		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
 	candidate.EmbeddingReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {

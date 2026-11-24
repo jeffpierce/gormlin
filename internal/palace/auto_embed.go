@@ -124,7 +124,7 @@ func (s *IndexService) runAuto(database string) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(workerContext(s.ctx, WriterKindAutoEmbedWorker, job.CommandID), 10*time.Minute)
-		_, embedErr := s.store.EmbedMemory(ctx, seam.PalaceEmbedRequest{CommandID: job.CommandID, Database: database, MemoryID: id, ExpectedUpdatedAt: job.UpdatedAt})
+		_, embedErr := s.store.embedMemory(ctx, seam.PalaceEmbedRequest{CommandID: job.CommandID, Database: database, MemoryID: id}, job.UpdatedAt)
 		cancel()
 		if s.ctx.Err() != nil {
 			return

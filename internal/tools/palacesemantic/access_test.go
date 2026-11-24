@@ -33,7 +33,7 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	}{
 		{"search sends no text before the check", `{"action":"search","database":"prime","text":"hello"}`,
 			seam.PalaceAccessRequest{Family: FamilyName, Action: "search", Class: seam.PalaceAccessClassRead, Databases: []string{"prime"}}},
-		{"embed with case-variant key", `{"action":"embed","DATABASE":"codex","command_id":"c","memory_id":1,"expected_updated_at":"t"}`,
+		{"embed with case-variant key", `{"action":"embed","DATABASE":"codex","memory_id":1}`,
 			seam.PalaceAccessRequest{Family: FamilyName, Action: "embed", Class: seam.PalaceAccessClassWrite, Databases: []string{"codex"}}},
 	}
 	for _, c := range cases {

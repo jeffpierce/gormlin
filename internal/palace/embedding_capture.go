@@ -8,6 +8,10 @@ import (
 
 type capturedEmbeddingKey struct{}
 type embeddingTraceKey struct{}
+type embeddingTrace struct {
+	seam.PalaceEmbedRequest
+	sourceUpdatedAt string
+}
 type indexRunTraceKey struct{}
 
 func withIndexRunTrace(ctx context.Context, runID string) context.Context {
@@ -15,10 +19,10 @@ func withIndexRunTrace(ctx context.Context, runID string) context.Context {
 }
 
 func embeddingTraceArgs(ctx context.Context) []any {
-	in, _ := ctx.Value(embeddingTraceKey{}).(seam.PalaceEmbedRequest)
+	in, _ := ctx.Value(embeddingTraceKey{}).(embeddingTrace)
 	runID, _ := ctx.Value(indexRunTraceKey{}).(string)
 	return []any{"run_id", runID, "command_id", in.CommandID, "database", in.Database,
-		"memory_id", in.MemoryID, "source_updated_at", in.ExpectedUpdatedAt}
+		"memory_id", in.MemoryID, "source_updated_at", in.sourceUpdatedAt}
 }
 
 type capturedEmbedding struct {

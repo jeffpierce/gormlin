@@ -21,7 +21,7 @@ func describe(p request) (seam.PalaceAccessRequest, error) {
 		req.Databases = []string{p.search().Database}
 	case "embed":
 		req.Class = seam.PalaceAccessClassWrite
-		req.Databases = []string{p.embed().Database}
+		req.Databases = []string{p.Database}
 	default:
 		return seam.PalaceAccessRequest{}, invalid("unknown Palace semantic action")
 	}

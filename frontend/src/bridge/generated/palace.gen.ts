@@ -184,6 +184,7 @@ export interface PalaceDatabasesReply {
 }
 
 export interface PalaceEmbedReceipt {
+  readonly skip_cause?: string;
   readonly command_id: string;
   readonly database: string;
   readonly memory_id: number;
@@ -198,7 +199,6 @@ export interface PalaceEmbedRequest {
   readonly command_id: string;
   readonly database: string;
   readonly memory_id: number;
-  readonly expected_updated_at: string;
 }
 
 export interface PalaceEmbeddingProfile {
