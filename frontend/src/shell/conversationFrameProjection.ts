@@ -172,7 +172,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   } else if (state === 'held') {
     const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
     const detail = error?.code === 'ERR-REQUEST-LIMIT'
-      ? `The next request was not sent because the limit was reached.${errorDetail}`
+      ? 'A policy ceiling was reached.'
       : error?.code === 'ERR-GOAL-NOT-ACTIVE'
         ? `The next request was not sent because its goal is not active; it starts when the goal is resumed.${errorDetail}`
       : error?.code === 'ERR-POLICY-UNAVAILABLE'
@@ -180,7 +180,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
         : error === null
           ? 'The next request was not sent because request policy held it.'
           : `The next request was not sent.${errorDetail}`;
-    rows.push(...stableRows([outcomeRow('held', detail, false, error ?? undefined)], `frame-${id}-hold`, chronology));
+    rows.push(...stableRows([outcomeRow('held', detail, false, error?.code === 'ERR-REQUEST-LIMIT' ? undefined : error ?? undefined)], `frame-${id}-hold`, chronology));
   } else {
     // A stopped or interrupted turn ends in an outcome, not a failure row; an
     // interruption keeps its typed error as the cause shown beside the outcome.
