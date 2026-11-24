@@ -218,6 +218,43 @@ scenarios['image-read'] = async (ctx) => {
   });
 };
 
+// Goals panel "Move to this chat": a goal running in one chat is attached to a new
+// chat; the turn already running finishes where it is and the next turn runs in
+// the new chat.
+scenarios['goal-move'] = async (ctx) => {
+  const { page } = ctx;
+  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await page.getByRole('button', { name: 'New goal' }).click();
+  await page.getByLabel('Objective').fill('witness move WITNESS_GOAL 98');
+  await page.getByLabel('Completion criteria').fill('the sleep ends');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await untilTrue(() => alive(98) > 0, 15000, 'goal sleep 98 started in the first chat');
+  await page.getByRole('button', { name: 'Close goals' }).click();
+  await sendPrompt(ctx, '/new'); // the compact remote view has no tab strip; /new is the app's own new-chat command
+  await sleep(2000);
+  await page.getByRole('button', { name: /^Goals/ }).first().click();
+  await page.getByRole('button', { name: /Goals in other chats/ }).click();
+  await ctx.shot('goal-move-elsewhere');
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Move to this chat' }).first().click();
+  const moved = await recordLine(ctx, t0, /^goal moved$/, 10000);
+  await ctx.shot('goal-move-after');
+  reap(98); // end the old chat's running turn; the goal's next turn must start in the new chat
+  await untilTrue(() => alive(98) > 0, 30000, 'the next goal turn started').catch(() => {});
+  const after = moved ? ctx.log.since(t0).filter((r) => r.conversation_id === moved.to_conversation_id && /goal|wake|continu/i.test(r.msg || '')) : [];
+  await ctx.shot('goal-move-continued');
+  report(ctx, 'goal-move', t0, {
+    moved: moved ? `${moved.from_conversation_id} -> ${moved.to_conversation_id}` : 'no goal moved receipt',
+    next_turn_running: alive(98) > 0,
+    goal_records_in_new_chat: after.map((r) => r.msg).slice(0, 6).join(' | ') || 'none',
+  });
+  await page.getByRole('button', { name: /^Stop .*goal/ }).first().click().catch(() => {});
+  await sleep(1000);
+  reap(98);
+  await page.getByRole('button', { name: 'Close goals' }).click().catch(() => {}); // leave the page as the next scenario expects it
+  await sleep(500);
+};
+
 // A goal card's Resume carries a longer accessible name, so match on the visible word.
 const goalButton = (page, word) => page.locator('button:visible', { hasText: new RegExp(`^${word}$`) }).first();
 

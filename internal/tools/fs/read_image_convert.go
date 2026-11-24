@@ -28,13 +28,13 @@ const (
 var passThroughTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 type preparedImage struct {
-	data              []byte
-	mediaType         string
-	sourceFormat      string
-	width, height     int
-	sourceW, sourceH  int
-	converted         bool
-	conversionCause   string
+	data             []byte
+	mediaType        string
+	sourceFormat     string
+	width, height    int
+	sourceW, sourceH int
+	converted        bool
+	conversionCause  string
 }
 
 // prepareImage returns data a provider accepts, converting only when needed.
