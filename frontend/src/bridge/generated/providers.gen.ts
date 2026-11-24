@@ -436,7 +436,7 @@ export interface ProviderModel {
 
 export interface ProviderModelRemove {
   readonly command_id: string;
-  readonly expected_revision: number;
+  readonly expected_revision?: number;
   readonly target_binding: BindingCoordinate;
   readonly credential_reference_id: string;
   readonly billing_lane_id: string;

@@ -72,7 +72,7 @@ func decodeProviderModelRemove(raw json.RawMessage) (seam.ProviderModelRemove, e
 			return request, errors.New("text_bounds")
 		}
 	}
-	if request.ExpectedRevision == 0 || b.RouteGeneration < 1 || !b.ExecutionMode.Valid() {
+	if b.RouteGeneration < 1 || !b.ExecutionMode.Valid() {
 		return request, errors.New("coordinate_invalid")
 	}
 	return request, nil
@@ -81,8 +81,13 @@ func decodeProviderModelRemove(raw json.RawMessage) (seam.ProviderModelRemove, e
 func modelRemoveError(err error) (seam.Code, string) {
 	code := typedCode(err, seam.CodeRouteUnavailable)
 	switch code {
+	case seam.CodeRouteUnavailable:
+		if modelAddCause(err) == "model_topology_unavailable" {
+			return code, "Provider settings are unavailable. Try again when they are ready."
+		}
+		return code, "Gormlin could not confirm model removal. Check provider settings before retrying."
 	case seam.CodeConfigStale:
-		return code, "Configuration changed before provider model removal. Keep the exact command and request, refresh, then retry or read back."
+		return code, "Settings kept changing during model removal. Try again."
 	case seam.CodeConfigConflict, seam.CodeCommitConflict:
 		switch modelAddCause(err) {
 		case "model_binding_is_conversation_default":

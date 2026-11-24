@@ -6,7 +6,7 @@ const ProviderModelRemoveSchema = "gormlin.provider.models.remove.v1"
 // provider coordinate or selection.
 type ProviderModelRemove struct {
 	CommandID             OpaqueID          `json:"command_id"`
-	ExpectedRevision      uint64            `json:"expected_revision"`
+	ExpectedRevision      uint64            `json:"expected_revision,omitempty"`
 	TargetBinding         BindingCoordinate `json:"target_binding"`
 	CredentialReferenceID string            `json:"credential_reference_id"`
 	BillingLaneID         string            `json:"billing_lane_id"`
