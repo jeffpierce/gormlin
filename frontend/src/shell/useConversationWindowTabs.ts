@@ -167,7 +167,11 @@ export function useConversationWindowTabs(options: {
     const install = (value: HostReady) => { readyRef.current = value; setReady(value); markReady(value); };
     const update = () => {
       const latest = client.lastReady();
-      if (isFullReadyUpgrade(readyRef.current, latest)) install(latest);
+      if (!isFullReadyUpgrade(readyRef.current, latest)) return;
+      install(latest);
+      attachEvent(client, latest, 'chat.startup.full_ready_observed', {
+        host_incarnation: latest.host_incarnation ?? null, endpoint_id: latest.endpoint?.endpoint_id ?? null,
+      });
     };
     const stopReady = client.subscribeHostReady(update);
     void waitForHostReady(client, waiting.signal).then(async (value) => {

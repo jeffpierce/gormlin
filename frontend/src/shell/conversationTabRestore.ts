@@ -154,7 +154,10 @@ export async function restoreTabs(d: TabRestoreDeps): Promise<void> {
   const boot = bootCoordinate(value);
   markReady(value);
   const started = performance.now();
-  attachEvent(d.client, value, 'chat.restore.started', { path: 'window' });
+  attachEvent(d.client, value, 'chat.restore.started', {
+    path: 'window', chat_only: value.chat_only === true,
+    host_incarnation: value.host_incarnation ?? null, endpoint_id: value.endpoint?.endpoint_id ?? null,
+  });
   d.write((items) => items[boot.conversation_id] === undefined ? { ...items,
     [boot.conversation_id]: newController(boot, value.attachment ?? null, 'Main') } : items);
   d.activeID.current = null; d.setActiveID(null);
