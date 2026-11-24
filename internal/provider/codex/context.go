@@ -46,7 +46,7 @@ func buildBoundedContextInputs(ctx context.Context, req seam.DispatchRequest,
 	}
 	report.HistoryEntriesSent, report.HistoryImageNotes = seed.entries, seed.imageNotes
 	currentReq := req
-	if seed.entries > 0 {
+	if seed.carries() {
 		currentReq.ContextSummary = "" // the summary goes ahead of the conversation, not inside the current input
 	}
 	packet, plain, err := buildContextPacket(req.History, currentReq.CurrentPromptInput(), seed)
@@ -87,7 +87,7 @@ func buildContextPacket(history seam.Transcript, current seam.Content, seed thre
 	if history.Recovery != nil {
 		recovery = history.Recovery.Text
 	}
-	if allText(current) && recovery == "" && seed.entries == 0 {
+	if allText(current) && recovery == "" && !seed.carries() {
 		return nil, joinText(current), nil
 	}
 	return &contextPacket{

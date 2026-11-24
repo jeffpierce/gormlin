@@ -29,6 +29,23 @@ type ImageObjectReader interface {
 // request content are never changed. The report says what to tell the user
 // once dispatch has decided whether history was replayed.
 func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, providerRejected bool) (seam.DispatchRequest, imageReplayReport, error) {
+	// An adapter that does not replay history as media (Codex: a resumed
+	// thread holds its own history, a new thread names earlier attachments and
+	// images in text) never sends earlier objects, so they are neither read
+	// nor expanded: an unreadable earlier image cannot refuse the send, and an
+	// earlier attached file is not inflated into text the context estimate
+	// never counted. History passes through unchanged.
+	if adapterReplaysHistory(adapter, req) {
+		return a.hydrateRequestImages(ctx, adapter, req, providerRejected)
+	}
+	history := req.History.Entries
+	req.History.Entries = nil
+	hydrated, report, err := a.hydrateRequestImages(ctx, adapter, req, providerRejected)
+	hydrated.History.Entries = history
+	return hydrated, report, err
+}
+
+func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, providerRejected bool) (seam.DispatchRequest, imageReplayReport, error) {
 	req, err := a.materializeAttachmentDocuments(ctx, adapter, req)
 	if err != nil {
 		return req, imageReplayReport{}, err

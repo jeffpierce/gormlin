@@ -120,6 +120,7 @@ func restorePolicyRequest(state policyRequestState, runtime seam.DispatchRequest
 	runtime.History.Recovery = detached.Recovery
 	runtime.WorkingTurns = detached.WorkingTurns
 	runtime.ContextSummary = detached.ContextSummary
+	runtime.NativeThreadSeedPrepared = detached.NativeThreadSeedPrepared
 	runtime.Keyframe = detached.Keyframe
 	runtime.HostPromptAppends = append([]seam.HostPromptAppend(nil), detached.HostPromptAppends...)
 	runtime.ContextCheckpointFact = detached.ContextCheckpointFact

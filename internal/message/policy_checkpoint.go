@@ -20,11 +20,14 @@ type policyRequestState struct {
 	History    seam.Transcript  `json:"history"`
 	// Transcript.Recovery is excluded from the ordinary wire. Retain this
 	// host-observed status explicitly in the private continuation projection.
-	Recovery          *seam.HarnessRecovery     `json:"recovery,omitempty"`
-	WorkingTurns      *seam.WorkingTurnSequence `json:"working_turns,omitempty"`
-	ContextSummary    string                    `json:"context_summary,omitempty"`
-	Keyframe          string                    `json:"keyframe,omitempty"`
-	HostPromptAppends []seam.HostPromptAppend   `json:"host_prompt_appends,omitempty"`
+	Recovery       *seam.HarnessRecovery     `json:"recovery,omitempty"`
+	WorkingTurns   *seam.WorkingTurnSequence `json:"working_turns,omitempty"`
+	ContextSummary string                    `json:"context_summary,omitempty"`
+	// NativeThreadSeedPrepared keeps a prepared new native thread's starting
+	// context marked as prepared, so the restored request is sent as it is.
+	NativeThreadSeedPrepared bool                    `json:"native_thread_seed_prepared,omitempty"`
+	Keyframe                 string                  `json:"keyframe,omitempty"`
+	HostPromptAppends        []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
 	// These are typed host outcomes for the frozen provider view, not instruction
 	// strings or claims copied from transcript content. Nil stays wire-compatible
 	// with checkpoints captured before outcome metadata was retained.
@@ -43,7 +46,8 @@ type policyRequestState struct {
 func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
 	state := policyRequestState{Input: req.Command.Input, InboxBatch: req.Command.InboxBatch,
 		History: req.History, Recovery: req.History.Recovery, WorkingTurns: req.WorkingTurns, ContextSummary: req.ContextSummary,
-		Keyframe: req.Keyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), req.HostPromptAppends...),
+		NativeThreadSeedPrepared: req.NativeThreadSeedPrepared,
+		Keyframe:                 req.Keyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), req.HostPromptAppends...),
 		ContextCheckpointFact: req.ContextCheckpointFact, ContextPreparationNoEffect: req.ContextPreparationNoEffect,
 		Purpose: req.Purpose, ContextSummaryRetry: req.ContextSummaryRetry,
 		RequestSettings: req.RequestSettings, MaxTokens: req.MaxTokens,
