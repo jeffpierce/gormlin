@@ -65,6 +65,7 @@ func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationAr
 	}
 	*sizes = moved
 	dropped, err := dropConversationState(cmd.ConversationID, false)
+	hub.bumpCatalog(ctx) // the archived conversation leaves the list (550e377e; lost when S6 moved this function here)
 	mainMoved, routeErr := s.moveRoutesOff(ctx, cmd.ConversationID, "archived")
 	s.logArchive("archived", cmd, rep, "original_bytes", sizes.original, "compressed_bytes", sizes.compressed, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames,
 		"memory_dropped", dropped.memory, "main_moved_for", mainMoved)

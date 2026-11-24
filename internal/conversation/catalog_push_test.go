@@ -89,6 +89,18 @@ func TestCatalogChangesPushCatalogTopic(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	// The archive below is of a Main, whose route move pushes on its own; this one is nobody's Main, so only the
+	// archive's own bump can tell the list (it was lost once when the archive body moved files).
+	expectPush(t, probe, "archive of a conversation that is nobody's Main", topic, global, func() {
+		plain, err := createRootWithTitleSource(ctx, "agent", "Not a Main", "pending")
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe.reset() // only the archive is under test
+		if _, err := s.ArchiveConversation(ctx, seam.ConversationArchiveCommand{ConversationID: plain.ConversationID, By: "operator"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	expectPush(t, probe, "archive", topic, global, func() {
 		if _, err := s.ArchiveConversation(ctx, seam.ConversationArchiveCommand{ConversationID: from.ConversationID, By: "operator"}); err != nil {
 			t.Fatal(err)
