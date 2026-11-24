@@ -44,6 +44,12 @@ function interruptWords(reason: number): string {
   return 'the reason was not reported';
 }
 
+/** The folder part of a saved path (Windows or POSIX separators). */
+function savedFolder(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return cut > 0 ? path.slice(0, cut) : '';
+}
+
 /** Plain-words status for a row: progress while running, the outcome after. */
 export function downloadStatus(d: BrowserDownload): string {
   switch (d.state) {
@@ -53,8 +59,12 @@ export function downloadStatus(d: BrowserDownload): string {
       const progress = d.total_bytes > 0 ? `${done} of ${formatBytes(d.total_bytes)} (${Math.min(100, Math.floor((d.received_bytes / d.total_bytes) * 100))}%)` : done;
       return d.paused ? `Paused, ${progress}` : progress;
     }
-    case 'complete': return `Done, ${formatBytes(d.received_bytes)}`;
+    case 'complete': {
+      const folder = savedFolder(d.path);
+      return folder ? `Done, ${formatBytes(d.received_bytes)}, saved in ${folder}` : `Done, ${formatBytes(d.received_bytes)}`;
+    }
     case 'cancelled': return 'Cancelled';
     case 'interrupted': return `Failed after ${formatBytes(d.received_bytes)}: ${interruptWords(d.interrupt_reason)}`;
+    case 'failed': return `Not saved: ${d.failure || 'the download folder could not take it'}. The folder is set in Admin, General.`;
   }
 }

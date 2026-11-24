@@ -153,6 +153,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			homepage := *v.BrowserHomepage
 			v.BrowserHomepage = &homepage
 		}
+		if v.BrowserDownloadDirectory != nil {
+			dir := *v.BrowserDownloadDirectory
+			v.BrowserDownloadDirectory = &dir
+		}
 		if v.LoggingLevel != nil {
 			level := *v.LoggingLevel
 			v.LoggingLevel = &level

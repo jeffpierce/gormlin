@@ -135,9 +135,10 @@ export interface BrowserDownload {
   readonly cancellable: boolean;
   readonly paused: boolean;
   readonly interrupt_reason: number;
+  readonly failure?: string;
 }
 
-export type BrowserDownloadState = 'awaiting_save_as' | 'in_progress' | 'complete' | 'cancelled' | 'interrupted';
+export type BrowserDownloadState = 'awaiting_save_as' | 'in_progress' | 'complete' | 'cancelled' | 'interrupted' | 'failed';
 
 export interface BrowserFind {
   readonly query: string;

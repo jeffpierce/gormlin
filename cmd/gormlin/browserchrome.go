@@ -60,6 +60,7 @@ func downloadDisplayName(d cef.DownloadInfo) string {
 }
 
 func downloadUnfinished(state seam.BrowserDownloadState) bool {
+	// failed is finished: nothing was saved and nothing more will happen.
 	return state == "in_progress" || state == "awaiting_save_as"
 }
 
@@ -81,7 +82,8 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		return
 	}
 	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: seam.BrowserDownloadState(d.State),
-		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, Paused: d.Paused, InterruptReason: d.InterruptReason}
+		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, Paused: d.Paused, InterruptReason: d.InterruptReason,
+		Failure: d.Failure}
 	var previousState seam.BrowserDownloadState
 	previousPaused, known := false, false
 	for i := range b.chrome.downloads {
@@ -89,6 +91,10 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 			previousState, previousPaused, known = b.chrome.downloads[i].State, b.chrome.downloads[i].Paused, true
 			if entry.Name == "" {
 				entry.Name = b.chrome.downloads[i].Name
+			}
+			if previousState == seam.BrowserDownloadFailed {
+				// The refusal is the outcome; the cancel that follows it is not news.
+				entry = b.chrome.downloads[i]
 			}
 			b.chrome.downloads[i] = entry
 			break
@@ -98,7 +104,10 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		b.chrome.downloads = append(b.chrome.downloads, entry)
 	}
 	b.trimFinishedDownloadsLocked()
-	changed := !known || string(previousState) != d.State || previousPaused != d.Paused
+	if !downloadUnfinished(entry.State) {
+		browserDownloadNames.Release(d.ID) // the file name is the download's own now, or free again
+	}
+	changed := !known || string(previousState) != string(entry.State) || previousPaused != entry.Paused
 	quiet := !changed && time.Since(b.chrome.lastProgress) < downloadProgressPostEvery
 	if !quiet {
 		b.chrome.lastProgress = time.Now()
@@ -106,8 +115,8 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 	b.mu.Unlock()
 	if changed {
 		b.log.Info("browser download state", "module", string(seam.ModuleBrowser), "download_id", d.ID, "tab_handle", ev.Handle,
-			"from", previousState, "to", d.State, "paused", d.Paused, "received_bytes", d.ReceivedBytes, "total_bytes", d.TotalBytes,
-			"cancellable", d.Cancellable, "interrupt_reason", d.InterruptReason)
+			"from", previousState, "to", entry.State, "paused", entry.Paused, "received_bytes", d.ReceivedBytes, "total_bytes", d.TotalBytes,
+			"cancellable", d.Cancellable, "interrupt_reason", d.InterruptReason, "path", d.Path, "failure", d.Failure)
 	}
 	if !quiet {
 		b.postState()

@@ -25,10 +25,15 @@ const (
 	BrowserDownloadComplete       BrowserDownloadState = "complete"
 	BrowserDownloadCancelled      BrowserDownloadState = "cancelled"
 	BrowserDownloadInterrupted    BrowserDownloadState = "interrupted"
+	// BrowserDownloadFailed: refused before saving anything because its folder
+	// could not take it; Failure says why.
+	BrowserDownloadFailed BrowserDownloadState = "failed"
 )
 
 // BrowserDownload is one download of this run. TotalBytes is -1 when the
-// server did not say. Path is empty until the operator has chosen where to save.
+// server did not say. Path is where the file is being saved: the Admin
+// download folder or the system Downloads folder (empty only while a Save As
+// dialog is still asking, or for a failed download).
 type BrowserDownload struct {
 	ID            uint32               `json:"id"`
 	Name          string               `json:"name"`
@@ -42,6 +47,9 @@ type BrowserDownload struct {
 	// Cancellable says all three are available.
 	Paused          bool `json:"paused"`
 	InterruptReason int  `json:"interrupt_reason"`
+	// Failure is set on a failed download: why it could not be saved, naming
+	// the folder that was tried.
+	Failure string `json:"failure,omitempty"`
 }
 
 // BrowserFind is the active tab's find-in-page result. It is absent when no

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/browser/downloadfolder"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,6 +39,17 @@ func applyBrowserGeneral(c Config, patch seam.GeneralPatch) (Config, error) {
 	if patch.BrowserSidebarWidth != nil {
 		c.BrowserSidebarWidth = *patch.BrowserSidebarWidth
 	}
+	if patch.BrowserDownloadDirectory != nil {
+		dir := strings.TrimSpace(*patch.BrowserDownloadDirectory)
+		if dir != "" {
+			// Checked when saved so a typo shows in Admin, and again at each
+			// download because the folder can go away later.
+			if _, err := downloadfolder.Folder(dir); err != nil {
+				return Config{}, &FieldError{Field: "BrowserDownloadDirectory", Reason: err.Error()}
+			}
+		}
+		c.BrowserDownloadDirectory = dir
+	}
 	if err := validateBrowserGeneral(c); err != nil {
 		return Config{}, err
 	}
@@ -51,6 +63,7 @@ func generalSettings(c Config) seam.GeneralSettings {
 		ShowThinkingByDefault:            !c.HideThinkingByDefault,
 		BrowserSidebarCollapsedByDefault: c.BrowserTrailCollapsedByDefault,
 		BrowserSearchURLPrefix:           c.BrowserSearchURLPrefix, BrowserSidebarWidth: c.BrowserSidebarWidth,
+		BrowserDownloadDirectory: c.BrowserDownloadDirectory, BrowserDownloadDefaultDirectory: defaultDownloadDirectory(),
 		WorkspaceRoot: c.Tools.WorkspaceRoot, BrowserHomepage: c.BrowserHomepage, LoggingLevel: c.LoggingLevel,
 		LoggingFormat: c.LoggingFormat, LoggingFilePath: c.LoggingFilePath,
 		LoggingRetentionBudgetBytes: c.LoggingRetentionBudgetBytes,
@@ -72,10 +85,20 @@ func noGeneralFields(p seam.GeneralPatch) bool {
 		return false
 	}
 	return p.DefaultPermissionTier == nil && p.ShowThinkingByDefault == nil && p.BrowserSidebarCollapsedByDefault == nil &&
-		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.WorkspaceRoot == nil &&
+		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.BrowserDownloadDirectory == nil && p.WorkspaceRoot == nil &&
 		p.BrowserHomepage == nil && p.LoggingLevel == nil && p.LoggingFormat == nil && p.LoggingFilePath == nil && p.LoggingRetentionBudgetBytes == nil && p.SessionMode == nil && p.Onboarding == nil &&
 		p.PersonName == nil && p.PageAccessibilityPolicy == nil && p.MaxTokens == nil && p.SessionBudgetTokens == nil && p.ThinkingLevel == nil && p.Temperature == nil &&
 		p.EditorExecutable == nil && p.EditorArguments == nil && p.MemoryDatabaseDirectory == nil &&
 		p.MemoryDefaultDatabase == nil && p.MemoryEmbeddingOllamaURL == nil && p.MemoryEmbeddingModel == nil &&
 		p.MemoryEmbeddingKeepAlive == nil && p.MemoryEmbeddingTimeout == nil && p.WebSearchBraveKey == nil && p.ContextCompaction == nil
+}
+
+// defaultDownloadDirectory names the system Downloads folder for Admin; empty
+// when the system cannot say (the download itself then fails with the cause).
+func defaultDownloadDirectory() string {
+	dir, err := downloadfolder.Default()
+	if err != nil {
+		return ""
+	}
+	return dir
 }

@@ -57,15 +57,20 @@ type GeneralSettings struct {
 	BrowserSidebarWidth              int                       `json:"browser_sidebar_width"`
 	WorkspaceRoot                    string                    `json:"workspace_root"`
 	BrowserHomepage                  string                    `json:"browser_homepage"`
-	LoggingLevel                     string                    `json:"logging_level"`
-	LoggingFormat                    string                    `json:"logging_format"`
-	LoggingFilePath                  string                    `json:"logging_file_path"`
-	LoggingRetentionBudgetBytes      int64                     `json:"logging_retention_budget_bytes"`
-	DAGReplayTotalBytes              int64                     `json:"dag_replay_total_bytes"`
-	DAGReplayMaxRecords              int                       `json:"dag_replay_max_records"`
-	DAGReplayPerRunBytes             int64                     `json:"dag_replay_per_run_bytes"`
-	SessionMode                      string                    `json:"session_mode"`
-	Onboarding                       OnboardingPreference      `json:"onboarding"`
+	// BrowserDownloadDirectory is the Admin download folder; empty means the
+	// system Downloads folder, which BrowserDownloadDefaultDirectory names
+	// (empty when it cannot be found).
+	BrowserDownloadDirectory        string               `json:"browser_download_directory"`
+	BrowserDownloadDefaultDirectory string               `json:"browser_download_default_directory"`
+	LoggingLevel                    string               `json:"logging_level"`
+	LoggingFormat                   string               `json:"logging_format"`
+	LoggingFilePath                 string               `json:"logging_file_path"`
+	LoggingRetentionBudgetBytes     int64                `json:"logging_retention_budget_bytes"`
+	DAGReplayTotalBytes             int64                `json:"dag_replay_total_bytes"`
+	DAGReplayMaxRecords             int                  `json:"dag_replay_max_records"`
+	DAGReplayPerRunBytes            int64                `json:"dag_replay_per_run_bytes"`
+	SessionMode                     string               `json:"session_mode"`
+	Onboarding                      OnboardingPreference `json:"onboarding"`
 	// PersonName is what the person asked their agents to call them; empty is not set.
 	// It is personal data: diagnostics carry only whether it is set and its length.
 	PersonName               string                  `json:"person_name"`
@@ -100,22 +105,25 @@ type GeneralSettings struct {
 }
 
 type GeneralPatch struct {
-	DefaultPermissionTier            *PermissionTier       `json:"default_permission_tier,omitempty"`
-	ShowThinkingByDefault            *bool                 `json:"show_thinking_by_default,omitempty"`
-	BrowserSidebarCollapsedByDefault *bool                 `json:"browser_sidebar_collapsed_by_default,omitempty"`
-	BrowserSearchURLPrefix           *string               `json:"browser_search_url_prefix,omitempty"`
-	BrowserSidebarWidth              *int                  `json:"browser_sidebar_width,omitempty"`
-	WorkspaceRoot                    *string               `json:"workspace_root,omitempty"`
-	BrowserHomepage                  *string               `json:"browser_homepage,omitempty"`
-	LoggingLevel                     *string               `json:"logging_level,omitempty"`
-	LoggingFormat                    *string               `json:"logging_format,omitempty"`
-	LoggingFilePath                  *string               `json:"logging_file_path,omitempty"`
-	LoggingRetentionBudgetBytes      *int64                `json:"logging_retention_budget_bytes,omitempty"`
-	DAGReplayTotalBytes              *int64                `json:"dag_replay_total_bytes,omitempty"`
-	DAGReplayMaxRecords              *int                  `json:"dag_replay_max_records,omitempty"`
-	DAGReplayPerRunBytes             *int64                `json:"dag_replay_per_run_bytes,omitempty"`
-	SessionMode                      *string               `json:"session_mode,omitempty"`
-	Onboarding                       *OnboardingPreference `json:"onboarding,omitempty"`
+	DefaultPermissionTier            *PermissionTier `json:"default_permission_tier,omitempty"`
+	ShowThinkingByDefault            *bool           `json:"show_thinking_by_default,omitempty"`
+	BrowserSidebarCollapsedByDefault *bool           `json:"browser_sidebar_collapsed_by_default,omitempty"`
+	BrowserSearchURLPrefix           *string         `json:"browser_search_url_prefix,omitempty"`
+	BrowserSidebarWidth              *int            `json:"browser_sidebar_width,omitempty"`
+	WorkspaceRoot                    *string         `json:"workspace_root,omitempty"`
+	BrowserHomepage                  *string         `json:"browser_homepage,omitempty"`
+	// BrowserDownloadDirectory: an existing, writable absolute folder, or "" for
+	// the system Downloads folder.
+	BrowserDownloadDirectory    *string               `json:"browser_download_directory,omitempty"`
+	LoggingLevel                *string               `json:"logging_level,omitempty"`
+	LoggingFormat               *string               `json:"logging_format,omitempty"`
+	LoggingFilePath             *string               `json:"logging_file_path,omitempty"`
+	LoggingRetentionBudgetBytes *int64                `json:"logging_retention_budget_bytes,omitempty"`
+	DAGReplayTotalBytes         *int64                `json:"dag_replay_total_bytes,omitempty"`
+	DAGReplayMaxRecords         *int                  `json:"dag_replay_max_records,omitempty"`
+	DAGReplayPerRunBytes        *int64                `json:"dag_replay_per_run_bytes,omitempty"`
+	SessionMode                 *string               `json:"session_mode,omitempty"`
+	Onboarding                  *OnboardingPreference `json:"onboarding,omitempty"`
 	// PersonName sets what the agents call the person; an empty string clears it.
 	PersonName               *string                  `json:"person_name,omitempty"`
 	PageAccessibilityPolicy  *PageAccessibilityPolicy `json:"page_accessibility_policy,omitempty"`

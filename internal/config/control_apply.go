@@ -20,7 +20,7 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		return Config{}, invalidMoneyPolicy("A money settings action must contain only one typed patch.")
 	}
 	if general := cmd.Patch.General; general != nil {
-		if general.BrowserSearchURLPrefix != nil || general.BrowserSidebarWidth != nil {
+		if general.BrowserSearchURLPrefix != nil || general.BrowserSidebarWidth != nil || general.BrowserDownloadDirectory != nil {
 			updated, err := applyBrowserGeneral(c, *general)
 			if err != nil {
 				return Config{}, err

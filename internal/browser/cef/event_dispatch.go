@@ -21,13 +21,13 @@ func (h *Host) dispatchEvent(ev Event) {
 		level := slog.LevelDebug
 		if ev.Download.State == "awaiting_save_as" || ev.Download.State == "complete" || ev.Download.State == "cancelled" {
 			level = slog.LevelInfo
-		} else if ev.Download.State == "interrupted" {
+		} else if ev.Download.State == "interrupted" || ev.Download.State == "failed" {
 			level = slog.LevelWarn
 		}
 		h.log.Log(context.Background(), level, "cef.download", "module", moduleBrowser, "handle", ev.Handle,
 			"download_id", ev.Download.ID, "received_bytes", ev.Download.ReceivedBytes,
 			"total_bytes", ev.Download.TotalBytes, "state", ev.Download.State,
-			"interrupt_reason", ev.Download.InterruptReason)
+			"interrupt_reason", ev.Download.InterruptReason, "failure", ev.Download.Failure)
 	} else {
 		attrs := []any{"module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String()}
 		if ev.Kind == EventConsole {

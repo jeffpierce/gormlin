@@ -75,6 +75,9 @@ type Config struct {
 	BrowserHomepage        string              `json:"BrowserHomepage,omitempty"`
 	BrowserSearchURLPrefix string              `json:"BrowserSearchURLPrefix,omitempty"`
 	BrowserSidebarWidth    int                 `json:"BrowserSidebarWidth,omitempty"`
+	// BrowserDownloadDirectory is where browser downloads are saved, read at
+	// each download. Empty means the operating system's Downloads folder.
+	BrowserDownloadDirectory string `json:"BrowserDownloadDirectory,omitempty"`
 	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
 	// file path are live sink-generation settings consumed by the host.
 	LoggingLevel                string `json:"LoggingLevel,omitempty"`

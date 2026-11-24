@@ -11,6 +11,9 @@ import "C"
 import (
 	"errors"
 	"log/slog"
+	"sync/atomic"
+	"unicode/utf16"
+	"unsafe"
 )
 
 // DownloadInfo carries one download's progress. Name is the suggested file
@@ -27,6 +30,9 @@ type DownloadInfo struct {
 	Paused          bool
 	Name            string
 	Path            string
+	// Failure says why a download was refused before any byte was saved
+	// (State "failed"): its folder is missing, not a folder, or not writable.
+	Failure string
 }
 
 // Download operations the shim runs on a tracked download's callback.
@@ -73,6 +79,8 @@ func downloadState(state int64) string {
 		return "cancelled"
 	case 4:
 		return "interrupted"
+	case downloadStateFailed:
+		return "failed"
 	default:
 		return rawCode("download_state", int(state))
 	}
@@ -94,4 +102,57 @@ func goCefDownloadEvent(handle C.int, downloadID C.uint, received C.longlong,
 		Download: DownloadInfo{ID: uint32(downloadID), ReceivedBytes: int64(received),
 			TotalBytes: int64(total), State: downloadState(int64(state)), InterruptReason: int(interruptReason),
 			Cancellable: cancellable != 0, Paused: paused != 0, Name: decodeUTF16(name, nameLen), Path: decodeUTF16(path, pathLen)}})
+}
+
+// downloadStateFailed is Go-only: the shim never reports it. A download Go
+// refused a save location for is reported once, from goCefDownloadTarget.
+const downloadStateFailed = 5
+
+// DownloadTarget names the file a download is saved to, given the tab and
+// the name the site suggested. An error refuses the download; its text is
+// shown on the download's row.
+type DownloadTarget func(handle Handle, downloadID uint32, suggestedName string) (string, error)
+
+var downloadTarget atomic.Pointer[DownloadTarget]
+
+// SetDownloadTarget installs the authority that places downloads. Until one
+// is installed, a download asks with CEF's Save As dialog.
+func SetDownloadTarget(fn DownloadTarget) {
+	if fn == nil {
+		downloadTarget.Store(nil)
+		return
+	}
+	downloadTarget.Store(&fn)
+}
+
+//export goCefDownloadTarget
+func goCefDownloadTarget(handle C.int, downloadID C.uint, name *C.ushort, nameLen C.int, out *C.ushort, outCap C.int) C.int {
+	target := downloadTarget.Load()
+	if target == nil || *target == nil {
+		slog.Warn("cef.download.target_unset", "module", moduleBrowser, "handle", int(handle), "download_id", uint32(downloadID),
+			"effect", "the Save As dialog asks where to save")
+		return -1
+	}
+	suggested := decodeUTF16(name, nameLen)
+	path, err := (*target)(Handle(handle), uint32(downloadID), suggested)
+	if err == nil {
+		units := utf16.Encode([]rune(path))
+		if len(units) == 0 || len(units) >= int(outCap) {
+			err = errors.New("the save path is empty or longer than the browser accepts")
+		} else {
+			buf := unsafe.Slice((*uint16)(unsafe.Pointer(out)), int(outCap))
+			copy(buf, units)
+			buf[len(units)] = 0
+			return C.int(len(units))
+		}
+	}
+	h := getActiveHost()
+	if h == nil {
+		slog.Warn("cef.download.no_active_host", "cause", "no_active_host", "effect", "download refused without a row", "module", moduleBrowser)
+		return 0
+	}
+	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventDownload,
+		Download: DownloadInfo{ID: uint32(downloadID), TotalBytes: -1, State: downloadState(downloadStateFailed),
+			Name: suggested, Failure: err.Error()}})
+	return 0
 }

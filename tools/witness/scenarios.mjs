@@ -41,6 +41,12 @@ async function recordLine(ctx, t0, re, ms) {
   return null;
 }
 
+async function untilLine(ctx, t0, match, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const hit = ctx.log.since(t0).find(match); if (hit) return hit; await sleep(200); }
+  return null;
+}
+
 function report(ctx, name, t0, extra) {
   const lines = controlLines(ctx.log.since(t0));
   console.log(`\n--- ${name}: host log control lines since the click (${lines.length}) ---`);
@@ -212,6 +218,27 @@ scenarios['compact-in-place'] = async (ctx) => {
   });
 };
 
+// A browser download saves with no dialog into the download folder (the system
+// Downloads folder unless Admin sets one), or is refused with the reason
+// (gormlin_bugs:257). Set XDG_DOWNLOAD_DIR to an unusable path to see the refusal.
+scenarios['browser-download'] = async (ctx) => {
+  const t0 = Date.now();
+  const name = `gormlin-witness-${Date.now()}.txt`;
+  await sendPrompt(ctx, `witness download WITNESS_DOWNLOAD http://127.0.0.1:${ctx.mock.port}/download/${name}`);
+  const target = await recordLine(ctx, t0, /^browser download (target|refused)$/, 30000);
+  const final = await untilLine(ctx, t0, (r) => r.msg === 'browser download state' && ['complete', 'failed', 'cancelled', 'interrupted'].includes(r.to), 30000);
+  const savedPath = final?.path || '';
+  let onDisk = 'n/a';
+  if (savedPath) {
+    try { onDisk = `${fs.statSync(savedPath).size} bytes`; fs.rmSync(savedPath); } catch (e) { onDisk = `missing: ${e.message}`; }
+  }
+  report(ctx, 'browser-download', t0, {
+    target_line: target ? `${target.msg} source=${target.folder_source} folder=${target.folder} ${target.file || ''}${target.code ? ` code=${target.code} cause=${target.cause}` : ''}` : 'NO target/refused line within 30s',
+    final_state: final ? `${final.from}->${final.to} path=${final.path || ''} failure=${final.failure || ''}` : 'NO terminal download state within 30s',
+    file_on_disk: onDisk,
+    mock_served: fs.existsSync(ctx.mockLog) && fs.readFileSync(ctx.mockLog, 'utf8').includes(`"name":"${name}"`),
+  });
+};
 // fs read of a PNG: the model's next request carries the image itself, not a refusal.
 scenarios['image-read'] = async (ctx) => {
   const t0 = Date.now();

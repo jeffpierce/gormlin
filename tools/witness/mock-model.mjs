@@ -33,6 +33,13 @@ export function startMockModel({ port = 0, logPath }) {
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* logged below */ }
         return chat(body, res, log);
       }
+      if (req.method === 'GET' && url.startsWith('/download/')) {
+        // A file the browser must save, not show (browser-download scenario).
+        const name = decodeURIComponent(url.slice('/download/'.length)) || 'witness.txt';
+        log({ kind: 'download', name });
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"` });
+        return res.end('gormlin witness download\n');
+      }
       log({ kind: 'unhandled', method: req.method, url });
       res.statusCode = 404;
       res.end('{}');
@@ -69,6 +76,15 @@ function chat(body, res, log) {
   log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
     has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')) });
+  const download = /WITNESS_DOWNLOAD (\S+)/.exec(prompt);
+  if (body.stream && download && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'browser'))) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    const chunk = (delta, finish) => res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish || null }] })}\n\n`);
+    chunk({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_browser_${++callSeq}`, type: 'function', function: { name: 'browser', arguments: JSON.stringify({ action: 'navigate', url: download[1] }) } }] });
+    chunk({}, 'tool_calls');
+    res.write('data: [DONE]\n\n');
+    return res.end();
+  }
   const image = /WITNESS_IMAGE (\S+)/.exec(prompt);
   if (body.stream && image && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'fs'))) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });

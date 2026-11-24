@@ -110,9 +110,11 @@ Each tab's icon is fetched by Gormlin itself from the address the page names (ht
 
 ## Downloads
 
-When a page starts a download, Chromium's own **Save As** dialog asks where to put it, so the file goes wherever you choose.
+A download saves straight away, with no dialog, into your system **Downloads** folder. To use another folder, set **Download folder** under **Admin > General > Browser**; it must be an existing folder Gormlin can write to (it is checked when you save the setting and again at every download). A file keeps the name the site gave it; if that name is taken, Gormlin adds (1), (2) and so on.
 
-The **Downloads** button (a tray icon, Ctrl+J) opens the **DOWNLOADS** panel. A badge counts downloads still running. Each row shows the file name, progress and status ("Choosing where to save", "Done, 4.2 MB", "Cancelled", "Failed ..."), and its buttons:
+If the folder is missing or cannot be written, the download stops before saving anything and its row says why ("Not saved: the download folder does not exist (D:\Downloads)...").
+
+The **Downloads** button (a tray icon, Ctrl+J) opens the **DOWNLOADS** panel. A badge counts downloads still running. Each row shows the file name, progress and status ("Done, 4.2 MB, saved in C:\Users\you\Downloads", "Cancelled", "Failed ...", "Not saved: ..."), and its buttons:
 
 - **Open**: opens the finished file with the program your system uses for it.
 - **Show in folder**: reveals it in your file manager.

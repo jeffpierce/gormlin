@@ -156,6 +156,7 @@ export interface GeneralPatch {
   readonly browser_sidebar_width?: number;
   readonly workspace_root?: string;
   readonly browser_homepage?: string;
+  readonly browser_download_directory?: string;
   readonly logging_level?: string;
   readonly logging_format?: string;
   readonly logging_file_path?: string;
@@ -193,6 +194,8 @@ export interface GeneralSettings {
   readonly browser_sidebar_width: number;
   readonly workspace_root: string;
   readonly browser_homepage: string;
+  readonly browser_download_directory: string;
+  readonly browser_download_default_directory: string;
   readonly logging_level: string;
   readonly logging_format: string;
   readonly logging_file_path: string;

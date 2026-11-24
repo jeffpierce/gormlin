@@ -1,8 +1,12 @@
 //go:build windows || darwin || linux
 
-/* User-initiated downloads use CEF's native Save As dialog. Observations carry
- * the file name and saved path (the Downloads view lists them and opens or
- * reveals the file) but never the source URL. The Downloads view is the only
+/* User-initiated downloads are saved without a dialog to the file Go names
+ * (goCefDownloadTarget: the Admin download folder or the system Downloads
+ * folder, with a free file name). When Go refuses, the download is cancelled
+ * at its first update and the Downloads view shows why; when no target
+ * authority is installed, CEF's native Save As dialog asks instead.
+ * Observations carry the file name and saved path (the Downloads view lists
+ * them and opens or reveals the file) but never the source URL. The Downloads view is the only
  * downloads UI: Chrome's bubble is kept closed by the content-profile
  * preference in shim_profile_prefs.c. Callbacks run on the CEF thread,
  * and shim_download_cancel is only called through Host.Do, which runs there
@@ -46,6 +50,29 @@ static void cancel_forget(unsigned int id) {
       g_cancel[i].callback = NULL;
     }
   }
+}
+
+/* Downloads Go refused a save location for, cancelled at their first update.
+ * Touched only on the CEF UI thread, like the cancel table. */
+enum { SHIM_DOWNLOAD_PATH_CAP = 4096, SHIM_DOWNLOAD_REFUSED_SLOTS = 32 };
+static unsigned int g_refused[SHIM_DOWNLOAD_REFUSED_SLOTS];
+static int g_refused_next;
+
+static int refused_contains(unsigned int id) {
+  for (int i = 0; i < SHIM_DOWNLOAD_REFUSED_SLOTS; i++)
+    if (id != 0 && g_refused[i] == id) return 1;
+  return 0;
+}
+
+static void refused_remember(unsigned int id) {
+  if (refused_contains(id)) return;
+  g_refused[g_refused_next] = id; /* oldest entry is overwritten: it was cancelled long ago */
+  g_refused_next = (g_refused_next + 1) % SHIM_DOWNLOAD_REFUSED_SLOTS;
+}
+
+static void refused_forget(unsigned int id) {
+  for (int i = 0; i < SHIM_DOWNLOAD_REFUSED_SLOTS; i++)
+    if (g_refused[i] == id) g_refused[i] = 0;
 }
 
 /* Keeps the newest callback for an in-progress download. Returns 0 when all
@@ -148,6 +175,28 @@ static int CEF_CALLBACK on_before_download(
     return 1;
   }
   if (callback == NULL || callback->cont == NULL) return 0;
+  int handle = browser != NULL && browser->get_identifier != NULL
+      ? shim_table_find_by_browser_id(browser->get_identifier(browser)) : 0;
+  unsigned int id = item != NULL && item->get_id != NULL ? item->get_id(item) : 0;
+  int n = -1;
+  if (handle != 0 && id != 0) {
+    unsigned short target[SHIM_DOWNLOAD_PATH_CAP];
+    n = goCefDownloadTarget(handle, id,
+        suggested_name != NULL ? (unsigned short*)suggested_name->str : NULL,
+        suggested_name != NULL ? (int)suggested_name->length : 0,
+        target, SHIM_DOWNLOAD_PATH_CAP);
+    if (n > 0) {
+      cef_string_t path;
+      shim_set_str(&path, target, n);
+      /* CEF copies the path before cont returns; the stack buffer may go. */
+      callback->cont(callback, &path, 0);
+      return 1;
+    }
+    if (n == 0) {
+      refused_remember(id);
+      return 1; /* never continued; on_download_updated cancels it */
+    }
+  }
   report_download(browser, item, SHIM_DOWNLOAD_AWAITING_SAVE, 0, suggested_name);
   cef_string_t empty_path = {0};
   /* Synchronous continuation needs no retained callback reference. */
@@ -168,6 +217,12 @@ static void CEF_CALLBACK on_download_updated(
     return;
   }
   unsigned int id = item->get_id != NULL ? item->get_id(item) : 0;
+  if (refused_contains(id)) {
+    /* Go refused a save location and already reported the failure. */
+    if (item->is_canceled != NULL && item->is_canceled(item)) refused_forget(id);
+    else if (callback != NULL && callback->cancel != NULL) callback->cancel(callback);
+    return;
+  }
   int state = SHIM_DOWNLOAD_IN_PROGRESS;
   if (item->is_complete != NULL && item->is_complete(item))
     state = SHIM_DOWNLOAD_COMPLETE;
