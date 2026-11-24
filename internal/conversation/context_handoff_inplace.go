@@ -32,6 +32,23 @@ type contextHandoffFact struct {
 	At                time.Time     `json:"at"`
 }
 
+// noticeContextHandoff is the chat row that says the compaction finished. Without it the
+// chat looked like the turn just ended with nothing changed; only the context panel knew
+// (Jeff, Tue 2026-11-24 13:46 PT). It renders as a completed row after the compaction turn
+// (frontend/src/shell/conversationNotices.ts).
+const noticeContextHandoff = "context_handoff_compacted"
+
+func contextHandoffNoticeMessage(view seam.ContextRollover) string {
+	saved := "the saved handoff"
+	if view.HandoffMemoryRef != "" {
+		saved = "the handoff saved as " + view.HandoffMemoryRef
+	}
+	if view.SessionMemoryRef != "" {
+		saved += " (session summary " + view.SessionMemoryRef + ")"
+	}
+	return "Context compacted. This chat continues from " + saved + "; the messages above stay here but are no longer in the model's context."
+}
+
 // handoffCheckpointTrigger names the checkpoint a controlled handoff wrote.
 const handoffCheckpointTrigger = "controlled_handoff"
 
@@ -123,6 +140,15 @@ func (s *Store) commitContextRolloverInPlace(ctx context.Context, commandID seam
 		}
 	}
 	hub.mu.Unlock()
+	// The compaction has happened either way; a notice that cannot be saved is logged, not hidden.
+	noticeOutcome, noticeCause := "recorded", ""
+	if _, noticeErr := s.RecordConversationNotice(ctx, seam.AttachmentCoordinate{ConversationID: conversation},
+		seam.ConversationNotice{Code: noticeContextHandoff, Message: contextHandoffNoticeMessage(view), AnchorOperationID: start.SourceOperationID},
+		commandID); noticeErr != nil {
+		noticeOutcome, noticeCause = "failed", noticeErr.Error()
+		s.log.Warn("conversation.context_rollover.in_place_notice_failed", "module", "conversation", "receipt", true, "command_id", commandID,
+			"conversation_id", conversation, "cause", noticeCause, "effect", "the chat compacted but shows no row saying so")
+	}
 	view.Phase, view.Cause, view.UpdatedAt = "committed", "", time.Now().UTC()
 	notifyActivityContext(ctx, string(conversation))
 	signalWork(WorkChangeRollover)
@@ -130,7 +156,7 @@ func (s *Store) commitContextRolloverInPlace(ctx context.Context, commandID seam
 		"conversation_id", conversation, "checkpoint_id", checkpoint.ID, "covered_head_id", current.HeadID,
 		"covered_generation", current.Generation, "summary_bytes", len(checkpoint.Summary),
 		"session_memory_ref", view.SessionMemoryRef, "handoff_memory_ref", view.HandoffMemoryRef,
-		"source_operation_id", start.SourceOperationID)
+		"source_operation_id", start.SourceOperationID, "chat_notice", noticeOutcome, "chat_notice_cause", noticeCause)
 	return view, nil
 }
 

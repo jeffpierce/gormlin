@@ -20,6 +20,8 @@ export function noticeFromRow(item: ConversationController, row: ShellMessage): 
 // "Earlier error" once the turn commits.
 const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacted_retry_stopped',
   'context_compacted_retry_paused', 'context_compacted_retry_failed',
+  // A controlled compaction that continued in the same chat (internal/conversation/context_handoff_inplace.go).
+  'context_handoff_compacted',
   // A route pool's fallback use (internal/message/route_pool_report.go). Its choice line is not shown (mergeNoticeHistory).
   'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {

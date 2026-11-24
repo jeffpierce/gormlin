@@ -180,6 +180,9 @@ scenarios['compact-in-place'] = async (ctx) => {
   await sendPrompt(ctx, 'witness compact WITNESS_COMPACT');
   const committed = await recordLine(ctx, t0, /context_rollover\.committed_in_place/, 60000);
   const legacy = await recordLine(ctx, t0, /context_rollover\.committed$/, 500);
+  // The chat itself must say the compaction finished, not only the context panel (Jeff, 2026-11-24 13:46 PT).
+  const row = ctx.page.getByText(/Context compacted\. This chat continues from/).first();
+  const rowSeenMs = await row.waitFor({ state: 'visible', timeout: 15000 }).then(() => Date.now() - t0, () => null);
   await ctx.shot('compact-after-handoff');
   const t1 = Date.now();
   await sendPrompt(ctx, 'witness after-compact probe');
@@ -191,6 +194,8 @@ scenarios['compact-in-place'] = async (ctx) => {
   report(ctx, 'compact-in-place', t0, {
     committed_in_place: committed ? `${committed.conversation_id} checkpoint=${committed.checkpoint_id} covered_generation=${committed.covered_generation}` : 'NO committed_in_place line within 60s',
     legacy_successor_line: legacy ? 'PRESENT (a successor conversation was made)' : 'none',
+    chat_row: rowSeenMs === null ? 'NO compaction row visible in the chat within 15s' : `visible ${rowSeenMs} ms after send`,
+    chat_notice_line: committed ? (committed.chat_notice || 'field missing') : 'n/a',
     next_request_has_handoff: probe ? probe.has_handoff_marker : 'no probe request seen',
     next_request_has_old_prompt: probe ? probe.has_compact_prompt : 'no probe request seen',
     next_request_messages: probe ? probe.messages : 'n/a',
