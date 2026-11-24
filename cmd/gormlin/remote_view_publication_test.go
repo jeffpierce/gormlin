@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -20,9 +19,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/message"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestRemoteViewPublishReleasesIndependentViewers(t *testing.T) {
+func TestRemoteViewPromotesIndependentViewersOnTheirExistingSockets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -58,7 +58,14 @@ func TestRemoteViewPublishReleasesIndependentViewers(t *testing.T) {
 		Store: store, Conversations: store, Journal: store, StateFanout: bridge.NewStateFanout(log),
 	}
 	t.Cleanup(deps.StateFanout.Close)
-	v, serverURL := newRemoteViewTestServer(t, &windowStartup{log: log, store: store, surface: desktop})
+	window := &windowStartup{log: log, store: store, surface: desktop, lanes: lanes}
+	window.prepareChatReadiness()
+	v, serverURL := newRemoteViewTestServer(t, window)
+	client := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(client.CloseIdleConnections)
+	if status := remoteUpgradeStatus(client, ctx, serverURL, "http://different-origin"); status != http.StatusForbidden {
+		t.Fatalf("wrong origin status = %d, want 403", status)
+	}
 	type dialResult struct {
 		conn *websocket.Conn
 		err  error
@@ -75,18 +82,31 @@ func TestRemoteViewPublishReleasesIndependentViewers(t *testing.T) {
 			dials <- dialResult{conn, err}
 		}()
 	}
-	waitForRemoteWaiters(t, v, 2)
-	ready := hostReady{Schema: hostwire.SchemaHostReady, HostIncarnation: "test-host", ChatOnly: true}
+	firstConnection, secondConnection := <-dials, <-dials
+	for _, dial := range []dialResult{firstConnection, secondConnection} {
+		if dial.err != nil {
+			t.Fatal(dial.err)
+		}
+		t.Cleanup(func() { _ = dial.conn.Close() })
+	}
+	first := readRemoteReady(t, firstConnection.conn)
+	second := readRemoteReady(t, secondConnection.conn)
+	ready := *window.chatReady
+	for _, got := range []hostReady{first, second} {
+		if got.HostIncarnation != ready.HostIncarnation || !got.ChatOnly ||
+			got.Standing.ConversationID != string(desktop.Conversation.ConversationID) ||
+			got.Endpoint == nil || got.Attachment == nil || got.Endpoint.EndpointID == desktop.Endpoint.EndpointID ||
+			got.Attachment.EndpointID != got.Endpoint.EndpointID {
+			t.Fatalf("invalid viewer saved chat readiness: %+v", got)
+		}
+	}
+	if first.Endpoint.EndpointID == second.Endpoint.EndpointID || first.Attachment.AttachmentID == second.Attachment.AttachmentID {
+		t.Fatal("viewers share endpoint or attachment ownership")
+	}
+	checkRemoteSavedChat(t, firstConnection.conn, first)
+	checkRemoteSavedChat(t, secondConnection.conn, second)
 	if err := v.Publish(deps, ready); err == nil {
 		t.Fatal("Publish accepted chat-only readiness")
-	}
-	select {
-	case got := <-dials:
-		if got.conn != nil {
-			_ = got.conn.Close()
-		}
-		t.Fatalf("upgrade completed before full publication: %v", got.err)
-	default:
 	}
 	ready.ChatOnly = false
 	incomplete := deps
@@ -94,36 +114,67 @@ func TestRemoteViewPublishReleasesIndependentViewers(t *testing.T) {
 	if err := v.Publish(incomplete, ready); err == nil {
 		t.Fatal("Publish accepted incomplete viewer dependencies")
 	}
+	otherHost := ready
+	otherHost.HostIncarnation = "another-host"
+	if err := v.Publish(deps, otherHost); err == nil {
+		t.Fatal("Publish accepted readiness from a different host")
+	}
 	if err := v.Publish(deps, ready); err != nil {
 		t.Fatal(err)
 	}
-	nextReady := func() hostReady {
-		got := <-dials
-		if got.err != nil {
-			t.Fatal(got.err)
+	for _, pair := range []struct {
+		conn  *websocket.Conn
+		early hostReady
+	}{{firstConnection.conn, first}, {secondConnection.conn, second}} {
+		full := readRemoteReady(t, pair.conn)
+		if full.ChatOnly || full.HostIncarnation != ready.HostIncarnation ||
+			full.Endpoint == nil || *full.Endpoint != *pair.early.Endpoint ||
+			full.Attachment == nil || full.Attachment.AttachmentID != pair.early.Attachment.AttachmentID {
+			t.Fatalf("full readiness replaced the viewer's saved chat identity: %+v", full)
 		}
-		return readRemoteReady(t, got.conn)
-	}
-	first, second := nextReady(), nextReady()
-	for _, got := range []hostReady{first, second} {
-		if got.HostIncarnation != ready.HostIncarnation || got.ChatOnly ||
-			got.Standing.ConversationID != string(desktop.Conversation.ConversationID) ||
-			got.Endpoint == nil || got.Attachment == nil || got.Endpoint.EndpointID == desktop.Endpoint.EndpointID ||
-			got.Attachment.EndpointID != got.Endpoint.EndpointID {
-			t.Fatalf("invalid viewer ready payload: %+v", got)
-		}
-	}
-	if first.Endpoint.EndpointID == second.Endpoint.EndpointID || first.Attachment.AttachmentID == second.Attachment.AttachmentID {
-		t.Fatal("viewers share endpoint or attachment ownership")
 	}
 	if err := v.Publish(deps, ready); err == nil {
 		t.Fatal("Publish replaced the full graph")
+	}
+	if err := v.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Publish(deps, ready); !errors.Is(err, errRemoteViewClosed) {
+		t.Fatalf("Publish after Close: %v", err)
+	}
+}
+
+func checkRemoteSavedChat(t *testing.T, conn *websocket.Conn, ready hostReady) {
+	t.Helper()
+	a := ready.Attachment
+	coordinate := seam.AttachmentCoordinate{ConversationID: a.ConversationID, AttachmentID: a.AttachmentID,
+		AttachmentRevision: a.Revision}
+	query := seam.ConversationHydrateRequest{AttachmentCoordinate: coordinate, PagedHistory: true}
+	kind, payload := bridge.OutboundWire(bridge.KindQuery, seam.SchemaConversationHydrate, "early-hydrate", query)
+	if err := conn.WriteJSON(map[string]any{"kind": kind, "payload": payload}); err != nil {
+		t.Fatal(err)
+	}
+	var frame struct {
+		Kind    string `json:"kind"`
+		Payload struct {
+			Schema        string                          `json:"schema_version"`
+			CorrelationID string                          `json:"correlation_id"`
+			Reply         seam.ConversationHydrationReply `json:"payload"`
+		}
+	}
+	if err := conn.ReadJSON(&frame); err != nil {
+		t.Fatal(err)
+	}
+	got := frame.Payload.Reply
+	if frame.Kind != string(bridge.KindReply) || frame.Payload.Schema != seam.SchemaConversationHydrate ||
+		frame.Payload.CorrelationID != "early-hydrate" || got.Attachment.AttachmentID != a.AttachmentID ||
+		got.Transcript.ConversationID != a.ConversationID || got.ModelChoice != nil {
+		t.Fatalf("saved-chat hydrate returned %+v", frame)
 	}
 }
 
 func readRemoteReady(t *testing.T, conn *websocket.Conn) hostReady {
 	t.Helper()
-	defer conn.Close()
 	if err := conn.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -140,67 +191,7 @@ func readRemoteReady(t *testing.T, conn *websocket.Conn) hostReady {
 	if frame.Kind != string(bridge.KindEvent) || frame.Payload.Schema != hostwire.SchemaHostReady {
 		t.Fatalf("unexpected first viewer frame: %+v", frame)
 	}
-	if err := conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
-		time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
 	return frame.Payload.Ready
-}
-
-func TestRemoteViewPendingAdmissionAndCancellation(t *testing.T) {
-	v, url := newRemoteViewTestServer(t, &windowStartup{log: slog.Default()})
-	client := &http.Client{Timeout: 5 * time.Second}
-	t.Cleanup(client.CloseIdleConnections)
-	status := make(chan int, remoteViewerWaitLimit)
-	start := func(ctx context.Context) {
-		go func() { status <- remoteUpgradeStatus(client, ctx, url, url) }()
-	}
-	if got := remoteUpgradeStatus(client, context.Background(), url, "http://different-origin"); got != http.StatusForbidden {
-		t.Fatalf("wrong origin status = %d, want 403", got)
-	}
-	peer, cancelPeer := context.WithCancel(context.Background())
-	defer cancelPeer()
-	start(peer)
-	for range remoteViewerWaitLimit - 1 {
-		start(context.Background())
-	}
-	waitForRemoteWaiters(t, v, remoteViewerWaitLimit)
-	if got := remoteUpgradeStatus(client, context.Background(), url, url); got != http.StatusServiceUnavailable {
-		t.Fatalf("excess viewer status = %d, want 503", got)
-	}
-	cancelPeer()
-	waitForRemoteWaiters(t, v, remoteViewerWaitLimit-1)
-	if got := <-status; got != 0 {
-		t.Fatalf("cancelled peer received unexpected status %d", got)
-	}
-	start(context.Background())
-	waitForRemoteWaiters(t, v, remoteViewerWaitLimit)
-	if err := v.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range remoteViewerWaitLimit {
-		if got := <-status; got != http.StatusServiceUnavailable {
-			t.Fatalf("host-close viewer status = %d, want 503", got)
-		}
-	}
-	if err := v.Publish(bridge.Deps{StateFanout: bridge.NewStateFanout(nil)},
-		hostReady{Schema: hostwire.SchemaHostReady, HostIncarnation: "test-host"}); !errors.Is(err, errRemoteViewClosed) {
-		t.Fatalf("Publish after Close: %v", err)
-	}
-}
-
-func TestRemoteViewPendingWaitExpires(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		v := newRemoteView(&windowStartup{log: slog.Default()}, "")
-		defer v.cancel()
-		started := time.Now()
-		if _, err := v.awaitViewer(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("wait expiry: %v", err)
-		}
-		if elapsed := time.Since(started); elapsed != remoteViewerWaitTimeout || v.waiting != 0 {
-			t.Fatalf("expired after %s with %d pending viewers", elapsed, v.waiting)
-		}
-	})
 }
 
 func remoteUpgradeStatus(client *http.Client, ctx context.Context, url, origin string) int {
@@ -234,19 +225,4 @@ func newRemoteViewTestServer(t *testing.T, w *windowStartup) (*remoteView, strin
 		server.Close()
 	})
 	return v, server.URL
-}
-
-func waitForRemoteWaiters(t *testing.T, v *remoteView, want int) {
-	t.Helper()
-	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		v.mu.Lock()
-		got := v.waiting
-		v.mu.Unlock()
-		if got == want {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("pending viewers = %d, want %d", got, want)
-		}
-	}
 }

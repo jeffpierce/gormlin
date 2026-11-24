@@ -4,64 +4,108 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
-	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/lanui"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChannel, full *remoteViewerDeps) (result error) {
-	endpoint, err := v.w.store.OpenEndpoint(ctx, seam.NewOpaqueID())
+func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChannel) (result error) {
+	started := time.Now()
+	defer func() { result = errors.Join(result, ch.Close()) }()
+	endpoint, opened, err := v.w.store.OpenViewerStartup(ctx, v.w.surface.Endpoint)
 	if err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("open viewer endpoint: %w", err)
+		return fmt.Errorf("open viewer saved chat: %w", err)
 	}
 	defer func() {
 		if err := v.w.store.CloseEndpoint(context.Background(), endpoint); err != nil {
 			result = errors.Join(result, fmt.Errorf("close viewer endpoint %s: %w", endpoint.EndpointID, err))
 		}
 	}()
-	identity, err := hostprocess.Current(ctx)
-	if err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("viewer process identity: %w", err)
-	}
-	if err = v.w.store.RegisterEndpointProcess(ctx, endpoint, identity); err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("register viewer process: %w", err)
-	}
-	if _, err = v.w.store.BindViewerConversationWindow(ctx, endpoint); err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("bind viewer window: %w", err)
-	}
-	desktop, err := v.w.store.ReadWindowConversationState(ctx, v.w.surface.Endpoint)
-	if err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("read desktop conversation window: %w", err)
-	}
-	var target seam.OpaqueID
-	if desktop.ActiveConversationID != nil {
-		target = *desktop.ActiveConversationID
-	}
-	if target == "" {
-		route, routeErr := v.w.store.EnsureStandingRoute(ctx)
-		if routeErr != nil {
-			_ = ch.Close()
-			return fmt.Errorf("viewer standing route: %w", routeErr)
-		}
-		target = route.Target.ConversationID
-	}
-	opened, err := v.w.store.ResumeConversation(ctx, seam.ResumeConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: endpoint}, ConversationID: target})
-	if err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("resume viewer conversation: %w", err)
-	}
 	if opened.Attachment == nil {
-		_ = ch.Close()
-		return errors.New("viewer resume returned no attachment")
+		return errors.New("viewer startup returned no attachment")
 	}
-	ready := full.ready
+	full := v.normalViewerDeps()
+	var viewer *bridge.ViewerSession
+	phase := "full"
+	if full == nil {
+		phase = "saved_chat"
+		early := bridge.Deps{ChatOnly: true, Endpoint: &endpoint, Conversations: v.w.store, Journal: v.w.store,
+			Lanes: v.w.lanes, Log: v.w.log}
+		ready := readyForViewer(*v.w.chatReady, endpoint, opened)
+		viewer, err = bridge.NewStartupViewerSession(ch, early, ready)
+	} else {
+		deps, ready := full.forViewer(endpoint, opened)
+		viewer, err = bridge.NewViewerSession(ch, deps, ready, deps.StateFanout)
+	}
+	if err != nil {
+		return fmt.Errorf("create %s viewer session: %w", phase, err)
+	}
+	defer func() { result = errors.Join(result, viewer.Retire(context.Background())) }()
+	if err = viewer.Start(); err != nil {
+		return fmt.Errorf("start %s viewer session: %w", phase, err)
+	}
+	target := opened.Conversation.ConversationID
+	v.w.log.Info("remote viewer connected", "module", "bridge", "receipt", true, "endpoint", endpoint.EndpointID,
+		"conversation_id", target, "phase", phase, "setup_ms", time.Since(started).Milliseconds(),
+		"ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
+
+	if full == nil {
+		lifetime, stop := context.WithCancel(ctx)
+		promoted := make(chan error, 1)
+		go func() {
+			err := v.promoteViewer(lifetime, viewer, endpoint, opened)
+			if err != nil {
+				err = errors.Join(err, ch.Close())
+			}
+			promoted <- err
+		}()
+		result = ch.Serve(lifetime)
+		stop()
+		promoteErr := <-promoted
+		if promoteErr != nil {
+			return errors.Join(result, promoteErr)
+		}
+	} else {
+		result = ch.Serve(ctx)
+	}
+	if lanui.IsViewerDisconnect(result) {
+		v.w.log.Info("remote viewer disconnected", "module", "bridge", "endpoint", endpoint.EndpointID, "conversation_id", target)
+		return nil
+	}
+	return result
+}
+
+func (v *remoteView) promoteViewer(ctx context.Context, viewer *bridge.ViewerSession, endpoint seam.SurfaceEndpoint, opened seam.ConversationMutation) error {
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-v.ctx.Done():
+		return nil
+	case <-v.published:
+	}
+	if ctx.Err() != nil || v.ctx.Err() != nil {
+		return nil
+	}
+	deps, ready := v.normalViewerDeps().forViewer(endpoint, opened)
+	if err := viewer.Publish(deps, ready, deps.StateFanout); err != nil {
+		if ctx.Err() != nil || v.ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("publish normal ownership to viewer %s: %w", endpoint.EndpointID, err)
+	}
+	return nil
+}
+
+func (full *remoteViewerDeps) forViewer(endpoint seam.SurfaceEndpoint, opened seam.ConversationMutation) (bridge.Deps, hostReady) {
+	deps := full.deps
+	deps.Endpoint = &endpoint
+	deps.ChatFirstPaint = nil
+	return deps, readyForViewer(full.ready, endpoint, opened)
+}
+
+func readyForViewer(ready hostReady, endpoint seam.SurfaceEndpoint, opened seam.ConversationMutation) hostReady {
 	ready.Endpoint = &endpoint
 	ready.StandingRoute = &opened.StandingRoute
 	ready.Attachment = opened.Attachment
@@ -71,24 +115,5 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 		HeadID:          string(opened.Conversation.HeadID),
 		Generation:      opened.Conversation.Generation,
 	}
-	deps := full.deps
-	deps.Endpoint = &endpoint
-	deps.ChatFirstPaint = nil // A remote viewer never releases the desktop browser gate.
-	viewer, err := bridge.NewViewerSession(ch, deps, ready, deps.StateFanout)
-	if err != nil {
-		_ = ch.Close()
-		return fmt.Errorf("create viewer session: %w", err)
-	}
-	defer func() { result = errors.Join(result, viewer.Retire(context.Background())) }()
-	if err = viewer.Start(); err != nil {
-		return fmt.Errorf("start viewer session: %w", err)
-	}
-	v.w.log.Info("remote viewer connected", "module", "bridge", "receipt", true, "endpoint", endpoint.EndpointID, "conversation_id", target,
-		"ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
-	result = ch.Serve(ctx)
-	if lanui.IsViewerDisconnect(result) {
-		v.w.log.Info("remote viewer disconnected", "module", "bridge", "endpoint", endpoint.EndpointID, "conversation_id", target)
-		return nil
-	}
-	return result
+	return ready
 }

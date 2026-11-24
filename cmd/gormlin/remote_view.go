@@ -27,7 +27,6 @@ type remoteView struct {
 	sessions map[*lanui.SocketPageChannel]struct{}
 	closing  bool
 	full     *remoteViewerDeps
-	waiting  int
 	viewers  sync.WaitGroup
 }
 
@@ -104,14 +103,6 @@ func (v *remoteView) socket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "WebSocket origin not allowed", http.StatusForbidden)
 		return
 	}
-	full, err := v.awaitViewer(r.Context())
-	if err != nil {
-		if r.Context().Err() == nil {
-			v.w.log.Debug("remote viewer unavailable", "module", "bridge", "cause", err)
-			http.Error(w, "remote viewer temporarily unavailable", http.StatusServiceUnavailable)
-		}
-		return
-	}
 	v.mu.Lock()
 	if v.closing {
 		v.mu.Unlock()
@@ -144,7 +135,7 @@ func (v *remoteView) socket(w http.ResponseWriter, r *http.Request) {
 	v.sessions[ch] = struct{}{}
 	v.mu.Unlock()
 	defer func() { v.mu.Lock(); delete(v.sessions, ch); v.mu.Unlock() }()
-	if err := v.serveViewer(r.Context(), ch, full); err != nil {
+	if err := v.serveViewer(r.Context(), ch); err != nil {
 		v.w.log.Warn("remote viewer ended", "module", "bridge", "cause", err)
 	}
 }

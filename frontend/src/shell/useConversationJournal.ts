@@ -254,8 +254,6 @@ export function useConversationJournal(client: HostClient,
     ];
     return () => { alive.current = false; for (const stop of unsubscribe) stop(); };
   }, [acknowledge, client, ingest, request, readStartupChoices]);
-  // The one read a conversation gets when it is attached and not yet hydrated; pushes keep it current after that.
-  // A failed first read is retried on the next state change, never on a timer.
   useEffect(() => {
     if (managedRecovery) return;
     readStartupChoices(); // Also handles an early hydration reply arriving after the full ready event.
@@ -277,12 +275,14 @@ export function useConversationJournal(client: HostClient,
     }
   }, [write]);
   const hydrateGuarded = useCallback(async (id: string, guard: TabEffectGuard) => {
+    const chatOnly = client.lastReady()?.chat_only === true;
     await hydrate(id, guard); guard.check();
+    if (chatOnly) { wanted.current.set(id, ALL); return; }
     const began = performance.now();
     do { wanted.current.delete(id); await readParts(id, ALL, guard); guard.check(); }
     while (wanted.current.has(id));
     noteOpenTiming(id, 'ms_parts', performance.now() - began);
-  }, [hydrate, readParts]);
+  }, [client, hydrate, readParts]);
   /** Takes a tab back to dormant: no attachment, nothing hydrated, nothing in flight for it. Its name stays in the strip. */
   const park = useCallback((id: string) => {
     opened.current.delete(id); wanted.current.delete(id); startupChoices.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);

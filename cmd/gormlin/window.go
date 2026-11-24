@@ -133,6 +133,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		harnessSecure: harnessSecure,
 		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
+	chat := w.prepareChatReadiness()
 	if d.flags.remoteListen != "" {
 		w.remote = startEarlyRemoteView(w, d.flags.remoteListen)
 	}
@@ -140,7 +141,6 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	go func() { defer w.workers.Done(); w.watchShellChannelRetirement(host) }()
 	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },
 		func() []any { return w.providers.ShutdownProgress() })
-	chat := w.prepareChatReadiness()
 	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
 		Chat:          &chat,
 		ComputerUse:   computer,

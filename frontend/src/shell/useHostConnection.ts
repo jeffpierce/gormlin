@@ -3,6 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import { ReconnectFailure, type RecoveryContext } from '../bridge/reconnectController';
 import { typedErrorOf } from './transcriptModel';
 import { SchemaStateChanged } from '../bridge/generated/stateChanged.gen';
+import { isFullReadyUpgrade } from './desktopHostReady';
 export type RecoveryView = 'board' | 'jobs' | 'admin';
 export type RefreshVisibleView = (epoch: number, context: RecoveryContext) => Promise<void>;
 /** B12 supplies all three readers and the current mounted/visible set.
@@ -16,6 +17,27 @@ export interface HostViewRecovery {
   mountedViews(): readonly RecoveryView[];
   refresh: Record<RecoveryView, RefreshVisibleView>;
 }
+async function waitForFullReady(client: HostClient, early: HostReady, context: RecoveryContext): Promise<HostReady> {
+  let unsubscribe = () => {};
+  let abort = () => {};
+  try {
+    return await new Promise<HostReady>((resolve, reject) => {
+      abort = () => reject(new ReconnectFailure('transient', 'Connection expired before full host readiness.'));
+      const ready = () => {
+        if (context.signal.aborted || !context.isCurrent()) { abort(); return; }
+        const current = client.lastReady();
+        if (isFullReadyUpgrade(early, current)) resolve(current);
+      };
+      context.signal.addEventListener('abort', abort, { once: true });
+      unsubscribe = client.subscribeHostReady(ready);
+      ready();
+    });
+  } finally {
+    context.signal.removeEventListener('abort', abort);
+    unsubscribe();
+  }
+}
+
 export function useHostConnection(options: {
   client: HostClient; views?: HostViewRecovery;
   installReady(ready: HostReady): void;
@@ -47,6 +69,12 @@ export function useHostConnection(options: {
       owner.installReady(ready);
       owner.prepareRecovery(context);
       stage = 'tabs'; await owner.recoverTabs(context); check();
+      if (ready.chat_only) {
+        stage = 'full-ready';
+        const full = await waitForFullReady(owner.client, ready, context);
+        check();
+        owner.installReady(full);
+      }
       let observed: number, mounted: string;
       do {
         observed = dirty;
