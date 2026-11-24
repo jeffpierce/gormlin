@@ -336,6 +336,7 @@ scenarios['goal-background-wait'] = async (ctx) => {
   const t0 = Date.now();
   await rowBackground(ctx).click();
   const linked = await recordLine(ctx, t0, /^moved job linked to its goal$/, 8000);
+  const refused = ctx.log.since(t0).find((r) => r.msg === 'foreground command background move unsettled');
   const held = await recordLine(ctx, t0, /^goal continuation boundary observed$/, 20000);
   await sleep(6000); // a goal that does not wait starts its next turn (another `sleep 93`) within a second or two
   const sleepsWhileWaiting = alive(93);
@@ -346,6 +347,7 @@ scenarios['goal-background-wait'] = async (ctx) => {
   const resumed = await untilTrue(() => alive(93) > 0, 30000, 'the goal continued after its job ended').catch(() => null);
   await ctx.shot('goal-bg-continued');
   report(ctx, 'goal-background-wait', t0, {
+    background_press: refused ? `REFUSED: ${refused.cause}` : 'moved',
     moved_job_linked: linked ? `${linked.goal_id} job=${linked.job_id}` : 'NO moved-job link line within 8s',
     boundary_after_move: held ? `${held.outcome}${held.outcome_reason ? ' ' + held.reason : ''} children=${held.outstanding_child_count}` : 'no boundary within 20s',
     sleeps_while_waiting: sleepsWhileWaiting,
