@@ -70,7 +70,7 @@ func (s *Store) Preferences(ctx context.Context) ([]seam.AlertPreference, error)
 	return s.readPreferences()
 }
 
-// Revision is the in-process counter the page echoes back; it restarts at 1.
+// Revision counts alert state changes in this process, starting at 1.
 func (s *Store) Revision(ctx context.Context) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,7 +79,7 @@ func (s *Store) Revision(ctx context.Context) (uint64, error) {
 
 func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (seam.AlertApplyReceipt, error) {
 	if err := preferenceError(cmd.EventKind, cmd.Channel); err != nil {
-		s.log.Info("alerts preference refused", "module", "alerts", "submitted_revision", cmd.ExpectedRevision, "event_kind", cmd.EventKind, "channel", cmd.Channel, "decision", "not_saved", "cause", err.Error())
+		s.log.Info("alerts preference refused", "module", "alerts", "event_kind", cmd.EventKind, "channel", cmd.Channel, "decision", "not_saved", "cause", err.Error())
 		return seam.AlertApplyReceipt{}, err
 	}
 	if s == nil || s.homes == nil {
@@ -87,14 +87,12 @@ func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (sea
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The caller's revision identifies the view behind its click. It does not
-	// gate this exact event/channel assignment.
 	if err := s.writePreference(cmd.EventKind, cmd.Channel, cmd.Enabled); err != nil {
 		return seam.AlertApplyReceipt{}, err
 	}
 	s.revision++
-	s.log.Info("alerts preference applied", "module", "alerts", "submitted_revision", cmd.ExpectedRevision, "resulting_revision", s.revision, "event_kind", cmd.EventKind, "channel", cmd.Channel, "enabled", cmd.Enabled)
-	return seam.AlertApplyReceipt{ExpectedRevision: cmd.ExpectedRevision, ResultingRevision: s.revision, Outcome: "applied", Message: "Alert preference saved."}, nil
+	s.log.Info("alerts preference applied", "module", "alerts", "resulting_revision", s.revision, "event_kind", cmd.EventKind, "channel", cmd.Channel, "enabled", cmd.Enabled)
+	return seam.AlertApplyReceipt{ResultingRevision: s.revision, Outcome: "applied", Message: "Alert preference saved."}, nil
 }
 
 func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }

@@ -597,7 +597,6 @@ export interface UsageSummaryRequest {
   readonly filter: UsageFilter;
   readonly limit?: number;
   readonly cursor?: string;
-  readonly expected_revision?: string;
 }
 
 export interface UsageTokenCoverage {

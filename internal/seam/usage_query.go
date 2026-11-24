@@ -17,7 +17,7 @@ type UsageFilter struct {
 
 // Nil window bounds select the current UTC calendar day, explicitly labeled.
 // Cursor pins the resolved window/filter and last admission key. Each page is
-// a fresh coherent capture; ExpectedRevision is legacy compatibility only.
+// a fresh coherent capture.
 // Calendar pagination sends the resolved date, not "today".
 type UsageSummaryRequest struct {
 	CalendarDate          string            `json:"calendar_date,omitempty"`
@@ -30,7 +30,6 @@ type UsageSummaryRequest struct {
 	Filter                UsageFilter       `json:"filter"`
 	Limit                 int               `json:"limit,omitempty"`
 	Cursor                string            `json:"cursor,omitempty"`
-	ExpectedRevision      string            `json:"expected_revision,omitempty"`
 }
 
 type UsageTotals struct {

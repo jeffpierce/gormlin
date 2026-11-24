@@ -12,10 +12,7 @@ const summaryWindowAttemptLimit = 10000
 
 // AttemptsInWindow is an independent current read. It cannot reconstruct a
 // prior summary; coherent summary/valuation joins use CaptureSummary instead.
-func (s *Store) AttemptsInWindow(ctx context.Context, filter seam.UsageFilter, start, end time.Time, expectedRevision string) ([]seam.UsageAttemptView, error) {
-	if expectedRevision != "" {
-		return nil, errors.New("usage revisions are not retained; capture summary and attempts together")
-	}
+func (s *Store) AttemptsInWindow(ctx context.Context, filter seam.UsageFilter, start, end time.Time) ([]seam.UsageAttemptView, error) {
 	if start.IsZero() || end.IsZero() || !end.After(start) {
 		return nil, errors.New("usage window attempts require a pinned window")
 	}

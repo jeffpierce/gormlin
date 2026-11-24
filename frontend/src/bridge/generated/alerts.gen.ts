@@ -32,7 +32,6 @@ export interface AlertActivation {
 export type AlertActivationTarget = 'available' | 'settled' | 'replaced' | 'unavailable';
 
 export interface AlertApplyReceipt {
-  readonly expected_revision: number;
   readonly resulting_revision: number;
   readonly outcome: string;
   readonly message: string;
@@ -112,7 +111,6 @@ export interface AlertPreference {
 }
 
 export interface AlertPreferenceCommand {
-  readonly expected_revision: number;
   readonly event_kind: AlertEventKind;
   readonly channel: AlertChannel;
   readonly enabled: boolean;

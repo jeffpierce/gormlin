@@ -76,7 +76,7 @@ func TestCalendarRejectsInvalidAndUnpinnedPages(t *testing.T) {
 	scope := queryScope(seam.UsageFilter{}, w)
 	last := seam.UsageAttribution{AdmittedAt: w.start.Add(time.Hour), AttemptID: "attempt-25"}
 	cursor := writeCursor(last, scope)
-	q := seam.UsageSummaryRequest{Cursor: cursor, ExpectedRevision: "7"}
+	q := seam.UsageSummaryRequest{Cursor: cursor}
 	after, err := readCursor(q, scope)
 	if err != nil || after == nil || after.AttemptID != last.AttemptID || !after.AdmittedAt.Equal(last.AdmittedAt) {
 		t.Fatalf("valid keyset page: %+v %v", after, err)

@@ -95,14 +95,12 @@ type AlertDeliveryReceipt struct {
 	Reason     string             `json:"reason,omitempty"`
 }
 type AlertPreferenceCommand struct {
-	ExpectedRevision uint64         `json:"expected_revision"`
-	EventKind        AlertEventKind `json:"event_kind"`
-	Channel          AlertChannel   `json:"channel"`
-	Enabled          bool           `json:"enabled"`
-	Source           string         `json:"-"`
+	EventKind AlertEventKind `json:"event_kind"`
+	Channel   AlertChannel   `json:"channel"`
+	Enabled   bool           `json:"enabled"`
+	Source    string         `json:"-"`
 }
 type AlertApplyReceipt struct {
-	ExpectedRevision  uint64 `json:"expected_revision"`
 	ResultingRevision uint64 `json:"resulting_revision"`
 	Outcome           string `json:"outcome"`
 	Message           string `json:"message"`

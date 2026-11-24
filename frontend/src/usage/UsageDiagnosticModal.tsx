@@ -54,9 +54,9 @@ function QueryControls({ query, reply, ambientReply, onChange }: {
   accountOptions(ambientReply, reply).forEach((option) => observedAccounts.current.set(option.key, option));
   const options = [...observedAccounts.current].map(([key, item]) => ({ id: item.account_id, label: item.account_label, vendor: item.vendor_id, key }));
   const selectedDate = query.calendar_date === 'today' || query.calendar_date === undefined ? '' : query.calendar_date;
-  const setDate = (value: string) => onChange({ ...query, calendar_date: value === '' ? 'today' : value, calendar_timezone: query.calendar_timezone ?? 'local', window_start: undefined, window_end: undefined, cursor: undefined, expected_revision: undefined });
-  const setZone = (value: 'local' | 'UTC') => onChange({ ...query, calendar_timezone: value, calendar_date: query.calendar_date ?? 'today', window_start: undefined, window_end: undefined, cursor: undefined, expected_revision: undefined });
-  const setAccount = (value: string) => onChange({ ...query, filter: value === '' ? { ...query.filter, account_id: undefined } : { ...query.filter, account_id: value }, cursor: undefined, expected_revision: undefined });
+  const setDate = (value: string) => onChange({ ...query, calendar_date: value === '' ? 'today' : value, calendar_timezone: query.calendar_timezone ?? 'local', window_start: undefined, window_end: undefined, cursor: undefined });
+  const setZone = (value: 'local' | 'UTC') => onChange({ ...query, calendar_timezone: value, calendar_date: query.calendar_date ?? 'today', window_start: undefined, window_end: undefined, cursor: undefined });
+  const setAccount = (value: string) => onChange({ ...query, filter: value === '' ? { ...query.filter, account_id: undefined } : { ...query.filter, account_id: value }, cursor: undefined });
   return <div className="usageDiagnostic__filters" aria-label="Usage query scope">
     <label>Historical date <input type="date" value={selectedDate} onChange={(event) => setDate(event.target.value)} /></label>
     <button type="button" className="usageDiagnostic__button" onClick={() => setDate('')}>Today</button>
@@ -119,7 +119,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     const pinnedZone = shown.calendar_timezone === '' ? undefined : shown.calendar_timezone as 'local' | 'UTC';
     void load({ ...pageQuery, calendar_date: pinnedDate, calendar_timezone: pinnedZone,
       window_start: pinnedDate ? undefined : shown.window_start, window_end: pinnedDate ? undefined : shown.window_end,
-      cursor: nextPage, expected_revision: undefined });
+      cursor: nextPage });
   };
   const onScopeChange = (nextQuery: UsageSummaryQuery) => {
     requestGeneration.current += 1; pendingQuery.current = null;
@@ -130,7 +130,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
   const refresh = () => {
     setHistoryRefresh((value) => value + 1);
     if (shared) void refreshAmbient?.();
-    else void load({ ...pageQuery, cursor: undefined, expected_revision: undefined });
+    else void load({ ...pageQuery, cursor: undefined });
   };
   // A failed re-read keeps the last values on screen with no notice; only a scope the person chose that
   // could not be read at all says so.

@@ -106,7 +106,7 @@ export function AlertsCeilingsSurface({ client, active, notifications, activatio
     setSaving(true);
     setError('');
     try {
-      const receipt: AlertApplyReceipt = await client.applyAlertPreference({ expected_revision: view.revision, event_kind: kind, channel, enabled: !enabled });
+      const receipt: AlertApplyReceipt = await client.applyAlertPreference({ event_kind: kind, channel, enabled: !enabled });
       await refresh(false);
       if (receipt.outcome !== 'applied') setError((current) => [receipt.message || 'Alert preference was not applied.', current].filter(Boolean).join(' '));
     } catch (cause) {

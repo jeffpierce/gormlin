@@ -20,7 +20,6 @@ type UsageSummaryCapturer interface {
 
 // UsageWindowAttemptReader is a legacy independent read, not a way to recover
 // the evidence of an earlier summary. Use UsageSummaryCapturer for that join.
-// A nonempty expected revision must be rejected rather than silently ignored.
 type UsageWindowAttemptReader interface {
-	AttemptsInWindow(context.Context, UsageFilter, time.Time, time.Time, string) ([]UsageAttemptView, error)
+	AttemptsInWindow(context.Context, UsageFilter, time.Time, time.Time) ([]UsageAttemptView, error)
 }
