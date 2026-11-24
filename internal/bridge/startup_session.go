@@ -18,6 +18,9 @@ import (
 // StartupDeps contains the real read/control owners available while normal
 // composition runs. There is one PageChannel handler for the whole lifetime.
 type StartupDeps struct {
+	// Chat supplies the desktop's saved conversation and journal owners and
+	// first-paint callback while the rest of the host is still composing.
+	Chat                   *Deps
 	ProviderAdmin          seam.ProviderAdminReader
 	ComputerUse            *computeruse.Service
 	HostDiagnostics        seam.HostDiagnostics
@@ -61,7 +64,7 @@ func AttachStartup(ch seam.PageChannel, deps StartupDeps) *StartupSession {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &StartupSession{ch: ch, deps: deps, log: log}
+	s := &StartupSession{ch: ch, deps: snapshotStartupChat(deps), log: log}
 	s.router = &Router{ch: ch, log: log}
 	ch.OnPageMessage(s.handle)
 	return s
@@ -103,9 +106,8 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 	normal = cloneDeps(normal)
 	s.normal, s.publishing = normal, true
 	s.mu.Unlock()
-	// Requests that arrive while this setup runs are queued, not served. The
-	// startup immediate-answer path may still post replies through the router
-	// meanwhile, so the lanes are published atomically.
+	// Startup owners can still post through the router during setup. The full
+	// dependencies take over only once this setup finishes.
 	s.router.setLanes(normal.Lanes)
 	s.router.subscribeBrowserExtensions(normal)
 	if normal.StateFanout == nil {
@@ -180,6 +182,7 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	if s.deps.Lanes != nil {
 		epoch = s.deps.Lanes.requestEpoch()
 	}
+	tryChat := s.deps.Chat != nil && !s.normalSet
 	s.workers.Add(1)
 	s.mu.Unlock()
 	defer s.workers.Done()
@@ -195,6 +198,7 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	if s.deps.Lanes != nil {
 		env = s.deps.Lanes.captureRequestFrom(env, epoch)
 	}
+	earlyChat := tryChat && startupChatRequest(env)
 	s.mu.Lock()
 	if s.closed || (s.closing && !closeSafeRequest(env)) || (env.admission != nil && env.admission.ctx.Err() != nil) {
 		s.mu.Unlock()
@@ -206,6 +210,11 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	if ready {
 		s.mu.Unlock()
 		s.router.handleEnvelope(env, normal)
+		return
+	}
+	if !s.normalSet && !s.closing && earlyChat {
+		s.mu.Unlock()
+		s.routeStartupChat(env)
 		return
 	}
 	if env.SchemaVersion == SchemaBrowserControl && env.Kind == KindCommand && s.closeSafeBrowser != nil {
@@ -224,17 +233,13 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 		env.SchemaVersion == computeruse.Schema && (env.Kind == KindQuery || env.Kind == KindCommand)
 	if immediate {
 		s.mu.Unlock()
-		s.router.handleEnvelope(env, Deps{ProviderAdmin: s.deps.ProviderAdmin, HostDiagnostics: s.deps.HostDiagnostics,
-			ComputerUse:   s.deps.ComputerUse,
-			WindowControl: s.deps.WindowControl, ShellFocusObservation: s.deps.ShellFocusObservation,
-			ShellFocusDebugEnabled: s.deps.ShellFocusDebugEnabled,
-			Endpoint:               s.deps.Endpoint, Lanes: s.deps.Lanes, Log: s.log})
+		s.router.handleEnvelope(env, s.startupImmediateDeps())
 		return
 	}
 	class := classifyStartup(env)
 	if !s.normalSet && class.decision != startupQueue {
-		// Before Publish nothing of this host is running and nothing can serve a
-		// chat request; answer now instead of making the person wait behind boot.
+		// Before Publish this host has no live turns or paid-work authority.
+		// Answer now so a stop or send never waits behind boot.
 		s.mu.Unlock()
 		s.answerWithoutQueue(env, class)
 		return
