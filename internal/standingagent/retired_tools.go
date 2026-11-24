@@ -21,7 +21,7 @@ var retiredToolActions = map[string][][2]string{
 	"schedule": {{"list", "agents.schedule_list"}, {"create", "agents.schedule_create"}, {"update", "agents.schedule_update"},
 		{"delete", "agents.schedule_delete"}, {"pause_all", "agents.schedule_pause_all"}, {"resume_all", "agents.schedule_resume_all"}},
 	"conversations": {{"list", "agents.conversation_list"}, {"archived", "agents.conversation_archived"}, {"archive", "agents.conversation_archive"},
-		{"unarchive", "agents.conversation_unarchive"}, {"delete", "agents.conversation_delete"}},
+		{"unarchive", "agents.conversation_unarchive"}, {"delete", "agents.conversation_delete"}, {"main", "agents.conversation_main"}},
 	"skill":         {{"list", "introspect.skill_list"}, {"load", "introspect.skill_load"}},
 	"review":        {{"publish", "dag.review_publish"}},
 	"run_artifacts": {{"publish", "dag.run_artifacts_publish"}},

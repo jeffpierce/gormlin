@@ -35,8 +35,11 @@ func (w *windowStartup) registerConversationTools(d windowDeps, authority *messa
 		Handler: providerModelsToolHandler(w.ctx, w.store, d.configAuthority, teamsInventory, w.log)})
 	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Def: toolsstandingagent.Definition(),
 		Handler: toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Agents: palace, Lifecycle: lifecycle, Log: w.log})})
-	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Def: toolsconversations.Definition(),
-		Handler: toolsconversations.Handler(toolsconversations.Config{Lifetime: w.ctx, Catalog: w.store, Archive: w.store})})
+	conversationHandler := toolsconversations.Handler(toolsconversations.Config{Lifetime: w.ctx, Catalog: w.store, Archive: w.store, Routes: w.store, Log: w.log})
+	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Only: []string{"main"}, Fields: []string{"standing_agent_id"},
+		Def: toolsconversations.Definition(), Handler: conversationHandler})
+	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Only: []string{"list", "archived", "archive", "unarchive", "delete"},
+		Fields: []string{"conversation_id", "cursor"}, Def: toolsconversations.Definition(), Handler: conversationHandler})
 	w.registry.RegisterRich(toolsnotify.Definition(), toolsnotify.Handler(toolsnotify.Config{Lifetime: w.ctx, Alerts: alerts, Log: w.log}))
 	if teamsToolReleased {
 		w.registry.RegisterRich(toolsteams.Definition(), toolsteams.Handler(toolsteams.Config{Lifetime: w.ctx, Teams: teamsHost}))

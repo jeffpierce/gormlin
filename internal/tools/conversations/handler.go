@@ -3,6 +3,7 @@ package conversations
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,12 +17,17 @@ type Config struct {
 	Lifetime context.Context
 	Catalog  seam.ConversationCatalogStore
 	Archive  seam.ConversationArchiveStore
+	Routes   interface {
+		ReadAgentRoute(context.Context, seam.OpaqueID) (seam.StandingRoute, error)
+	}
+	Log *slog.Logger
 }
 
 type request struct {
-	Cursor         string        `json:"cursor"`
-	Action         string        `json:"action"`
-	ConversationID seam.OpaqueID `json:"conversation_id"`
+	Cursor          string         `json:"cursor"`
+	Action          string         `json:"action"`
+	ConversationID  seam.OpaqueID  `json:"conversation_id"`
+	StandingAgentID *seam.OpaqueID `json:"standing_agent_id"`
 }
 
 type listRow struct {
@@ -39,16 +45,18 @@ type listReply struct {
 	More          bool      `json:"more"`
 }
 
-// Handler lists, archives, unarchives and deletes conversations. The agent's
-// own id is recorded as the one who asked.
+// Handler reads Main coordinates and manages saved conversations.
 func Handler(cfg Config) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Catalog == nil || cfg.Archive == nil {
-			return errorResult("Conversation management is unavailable."), nil
-		}
 		var p request
 		if err := json.Unmarshal(call.Arguments, &p); err != nil {
-			return errorResult(`conversations takes {"action": list|archived|archive|unarchive|delete, "conversation_id": "...", "cursor": "..."}.`), nil
+			return errorResult("Check the agents tool schema for the conversation action and its arguments."), nil
+		}
+		if p.Action == "main" {
+			return readMain(ctx, cfg, call.ID, p.StandingAgentID)
+		}
+		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Catalog == nil || cfg.Archive == nil {
+			return errorResult("Conversation management is unavailable."), nil
 		}
 		switch p.Action {
 		case "list":
@@ -101,7 +109,7 @@ func Handler(cfg Config) tools.RichHandler {
 			}
 			return tools.JSONResult(reply)
 		}
-		return errorResult("conversations action must be list, archived, archive, unarchive or delete."), nil
+		return errorResult("Choose conversation_main, conversation_list, conversation_archived, conversation_archive, conversation_unarchive or conversation_delete."), nil
 	}
 }
 

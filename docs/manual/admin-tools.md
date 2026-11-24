@@ -8,6 +8,8 @@ A list of every tool the host advertises, each with its name and the first sente
 
 The `fs` tool applies an edit when each search string matches exactly once. An agent can also supply the SHA-256 from a prior read or write to require that the file still has the same contents before editing.
 
+Use `agents` with `action: "conversation_main"` to read one agent's current Main. Omit `standing_agent_id` to use the calling agent. The result contains `standing_agent_id`, `conversation_id`, `head_id`, and `generation`. If the agent has no Main, the tool returns `ERR-AGENT-UNAVAILABLE`. To assign a Main, select one of that agent's saved conversations in Chat and choose **Make Main**.
+
 Which of these tools an agent may use freely, must ask about, or may not use is set in Security below.
 
 ## Workspace
