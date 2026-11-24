@@ -34,6 +34,7 @@ type Deps struct {
 	MS365          seam.MS365Gateway
 	CodexInstall   seam.CodexInstaller
 	LiveControls   seam.LiveWorkerControl
+	StartupDAG     func() seam.DAGControl
 	DAG            seam.DAGControl
 	DAGLogs        seam.DAGLogExporter
 	DAGHolds       seam.DAGHoldControl

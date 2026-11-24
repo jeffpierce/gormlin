@@ -21,6 +21,7 @@ type StartupDeps struct {
 	// Chat supplies the desktop's saved conversation and journal owners and
 	// first-paint callback while the rest of the host is still composing.
 	Chat                   *Deps
+	StartupDAG             func() seam.DAGControl
 	CommandJobs            seam.CommandJobs // already-owned jobs, exposed only through Cancel
 	ProviderAdmin          seam.ProviderAdminReader
 	ComputerUse            *computeruse.Service
@@ -212,6 +213,11 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	if ready {
 		s.mu.Unlock()
 		s.router.handleEnvelope(env, normal)
+		return
+	}
+	if startupDAGStopRequest(env) {
+		s.mu.Unlock()
+		s.router.routeStartupDAGStop(env, Deps{StartupDAG: s.deps.StartupDAG, Endpoint: s.deps.Endpoint, Lanes: s.deps.Lanes}, "native_startup", arrived)
 		return
 	}
 	if startupJobCancelRequest(env) {

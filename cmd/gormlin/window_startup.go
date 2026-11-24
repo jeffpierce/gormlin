@@ -4,10 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/computeruse"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -29,6 +31,7 @@ type windowStartup struct {
 	bootstrapOptions  providerhost.BootstrapOptions // captured when providers opened; every bootstrap attempt uses it
 	jobs              *jobcontrol.Authority
 	jobFiles          *joblifecycle.Service
+	startupDAG        atomic.Pointer[dagcontrol.Service]
 	registry          *tools.Registry
 	store             *conversation.Store
 	surface           conversationSurface

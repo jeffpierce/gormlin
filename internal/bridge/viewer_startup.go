@@ -122,6 +122,10 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 		s.router.handle(kind, raw, deps)
 		return
 	}
+	if startupDAGStopRequest(env) {
+		s.router.routeStartupDAGStop(deps.Lanes.captureRequestFrom(env, epoch), deps, "viewer_early", arrived)
+		return
+	}
 	if startupJobCancelRequest(env) {
 		s.router.routeStartupJobCancel(deps.Lanes.captureRequestFrom(env, epoch), deps, "viewer_early", arrived)
 		return

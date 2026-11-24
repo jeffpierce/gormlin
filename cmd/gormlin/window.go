@@ -144,6 +144,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
 		Chat:          &chat,
 		CommandJobs:   w.jobs,
+		StartupDAG:    w.startupDAGOwner,
 		ComputerUse:   computer,
 		Endpoint:      &w.surface.Endpoint,
 		ProviderAdmin: w, HostDiagnostics: d.diagnostics,
