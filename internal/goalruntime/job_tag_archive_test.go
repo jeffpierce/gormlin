@@ -37,7 +37,7 @@ func TestTaggedJobArchivedBeforeLink(t *testing.T) {
 	if observed.JobTarget != target || observed.Outcome != ended.Outcome {
 		t.Errorf("ended observer got %v, want %v", observed.JobTarget, target)
 	}
-	children, err := r.store.ChildJobRuns(ctx, goal.GoalID)
+	children, _, err := r.store.ChildJobRuns(ctx, goal.GoalID, seam.MaxGoalRuns)
 	if err != nil {
 		t.Fatal(err)
 	}

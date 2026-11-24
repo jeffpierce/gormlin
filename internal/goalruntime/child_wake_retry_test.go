@@ -225,7 +225,7 @@ func TestChildWakeReconcileRetainedAndMissingJob(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			children, err := r.store.ChildJobRuns(context.Background(), goal.GoalID)
+			children, _, err := r.store.ChildJobRuns(context.Background(), goal.GoalID, seam.MaxGoalRuns)
 			if err != nil || len(children) != 1 || children[0].State != "completed" {
 				t.Fatalf("archived terminal outcome lost: %+v %v", children, err)
 			}

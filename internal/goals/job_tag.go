@@ -46,26 +46,49 @@ func (s *Store) TagGoalChildJob(ctx context.Context, goalID seam.OpaqueID, job s
 // whose file cannot be read keeps an empty title. Only this goal's own child
 // jobs are read: listing every command job clones and decodes thousands of
 // files to name a handful.
-func (s *Store) ChildJobRuns(ctx context.Context, goalID seam.OpaqueID) ([]seam.GoalRunRef, error) {
+//
+// Only the newest limit jobs are returned and only their files are opened; more
+// says some were left out. The goal view shows the newest seam.MaxGoalRuns of
+// its DAG runs and command jobs together, so a command job that makes that cut
+// is always among the newest limit. Opening every child's file to title it cost
+// ~1 s per read for a goal with 151 jobs, at two goal reads a second from the
+// Board (Tue 2026-11-24, 0.1.544 'goal child jobs slow' total_ms 850-1050).
+func (s *Store) ChildJobRuns(ctx context.Context, goalID seam.OpaqueID, limit int) ([]seam.GoalRunRef, bool, error) {
+	if limit < 1 {
+		return nil, false, fmt.Errorf("goals: child job list needs a positive limit")
+	}
 	started := time.Now()
 	g, err := s.load(goalID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := []seam.GoalRunRef{}
 	loaded := time.Since(started)
+	jobsOf := make([]childRecord, 0, len(g.body.Children))
 	for _, c := range g.body.Children {
-		if c.Kind != childKindJob {
-			continue
+		if c.Kind == childKindJob {
+			jobsOf = append(jobsOf, c)
 		}
+	}
+	sort.SliceStable(jobsOf, func(a, b int) bool {
+		if !jobsOf[a].LinkedAt.Equal(jobsOf[b].LinkedAt) {
+			return jobsOf[a].LinkedAt.After(jobsOf[b].LinkedAt)
+		}
+		return jobsOf[a].WorkOriginID > jobsOf[b].WorkOriginID
+	})
+	more := len(jobsOf) > limit
+	if more {
+		jobsOf = jobsOf[:limit]
+	}
+	out := make([]seam.GoalRunRef, 0, len(jobsOf))
+	for _, c := range jobsOf {
 		out = append(out, seam.GoalRunRef{RunID: c.WorkOriginID, Title: s.commandJobTitle(goalID, c.WorkOriginID), State: childJobViewState(c.State),
 			CreatedAt: c.LinkedAt, Kind: seam.GoalJobKindCommand, Tagged: c.TagOperationID != ""})
 	}
 	if total := time.Since(started); total >= slowGoalOp {
-		s.logEvent("goal child jobs slow", "goal_id", goalID, "children", len(out), "load_ms", loaded.Milliseconds(), "total_ms", total.Milliseconds(),
+		s.logEvent("goal child jobs slow", "goal_id", goalID, "children", len(out), "left_out", more, "load_ms", loaded.Milliseconds(), "total_ms", total.Milliseconds(),
 			"effect", "the goal read waited for the child job titles")
 	}
-	return out, nil
+	return out, more, nil
 }
 
 // commandJobTitle reads one child command job's title by id. A file that is

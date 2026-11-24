@@ -30,11 +30,11 @@ func (r *Runtime) attachRuns(ctx context.Context, page *seam.GoalReadReply) {
 				all, more = append(all, runs...), runsMore
 			}
 		}
-		jobs, err := r.store.ChildJobRuns(ctx, id)
+		jobs, jobsMore, err := r.store.ChildJobRuns(ctx, id, seam.MaxGoalRuns)
 		if err != nil {
 			slog.Warn("goal command jobs not listed", "module", "goals", "goal_id", id, "cause", err.Error(), "effect", "goal shown without its command jobs")
 		} else {
-			all = append(all, jobs...)
+			all, more = append(all, jobs...), more || jobsMore
 		}
 		sort.SliceStable(all, func(a, b int) bool { return all[a].CreatedAt.After(all[b].CreatedAt) })
 		if len(all) > seam.MaxGoalRuns {
