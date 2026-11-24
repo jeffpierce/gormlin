@@ -8,14 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// nativeSeedShareOfUsable: a new native thread is started from the saved
-// conversation itself when the prepared request (summary, uncovered rows,
-// tools) is at most 1/nativeSeedShareOfUsable of the usable budget. The rows
-// ride in the thread's first input, and the native agent compacts its own
-// thread from there, so half leaves the thread room to work before it does.
-// Larger conversations get a summary of the rows first.
-const nativeSeedShareOfUsable = 2
-
 // nativeThreadNeedsSeed: the continuation starts a new native thread for a
 // conversation that has history, and its starting context is not prepared.
 func nativeThreadNeedsSeed(req seam.DispatchRequest) bool {
@@ -26,10 +18,12 @@ func nativeThreadNeedsSeed(req seam.DispatchRequest) bool {
 // prepareNativeThreadSeed prepares the request a new native thread starts
 // from, the same way every route's context is prepared: the saved summary
 // checkpoint is applied, and Gormlin summarizes only when the conversation is
-// over its usual threshold. If what is left fits the seed share, it is sent
-// as it is: the summary plus the committed rows it does not cover. If not,
-// those rows (with the saved summary as the prior summary) are summarized
-// first and the thread starts from that.
+// over its usual automatic threshold for this route's window, from the same
+// measurement every route uses. What is left is sent as it is: the summary
+// plus the committed rows it does not cover. No extra size gate applies that
+// an ordinary route would not have (Jeff, 2026-11-23: provider parity). Only
+// when the window is unknown, so nothing is known to fit, are the rows
+// summarized first (with the saved summary as the prior summary).
 func (a *Authority) prepareNativeThreadSeed(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (seam.DispatchRequest, error) {
 	decision := req.Continuation.Decision
@@ -38,15 +32,17 @@ func (a *Authority) prepareNativeThreadSeed(ctx context.Context, job *dispatchJo
 	if err != nil {
 		return req, err
 	}
-	estimate, limit := job.preparedEstimate, nativeSeedLimit(hostBudget)
-	fits := len(seeded.History.Entries) == 0 || (limit > 0 && estimate <= limit)
+	usable := int64(0)
+	if hostBudget != nil {
+		usable = hostBudget.UsableTokens
+	}
 	source := "saved_conversation"
-	if !fits {
+	if len(seeded.History.Entries) > 0 && usable <= 0 {
 		source = "summary"
-		a.log.Info("message: new native thread: conversation too large to send as it is; summarizing the uncovered part",
+		a.log.Info("message: new native thread: window unknown, so the uncovered part is summarized first",
 			"module", "message", "receipt", true, "operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID,
 			"conversation_id", job.cmd.ConversationID, "continuation_reason", decision.Reason,
-			"estimated_tokens", estimate, "seed_limit_tokens", limit, "uncovered_entries", len(seeded.History.Entries),
+			"estimated_tokens", job.preparedEstimate, "uncovered_entries", len(seeded.History.Entries),
 			"saved_summary_bytes", len(seeded.ContextSummary))
 		job.nativeThreadSeed = true
 		seeded, err = a.prepareHostContext(ctx, job, adapter, req, &hostBudget)
@@ -64,17 +60,8 @@ func (a *Authority) prepareNativeThreadSeed(ctx context.Context, job *dispatchJo
 		"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
 		"continuation_reason", decision.Reason, "seed_source", source, "summary_bytes", len(seeded.ContextSummary),
 		"history_entries_sent", len(seeded.History.Entries), "estimated_tokens", job.preparedEstimate,
-		"seed_limit_tokens", limit)
+		"usable_tokens", usable)
 	return a.prepareNativeContext(ctx, job, adapter, seeded, budgeted)
-}
-
-// nativeSeedLimit is the seed share of the usable budget, or 0 when the
-// window is not known (then only a summary is known to fit).
-func nativeSeedLimit(budget *seam.DispatchContextBudget) int64 {
-	if budget == nil || budget.UsableTokens <= 0 {
-		return 0
-	}
-	return budget.UsableTokens / nativeSeedShareOfUsable
 }
 
 // redispatchForNativeThreadSeed answers a native dispatch that found, before
