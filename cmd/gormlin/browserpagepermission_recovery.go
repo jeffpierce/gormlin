@@ -97,9 +97,9 @@ func (b *browserWiring) recoverPagePermissionOperation(host *cef.Host, op *pageP
 			b.pageAccess.operationMu.Lock()
 			op.busy = false
 			op.recovery = "unknown"
-			op.detail = "Current setting reconciliation is unconfirmed. The original request is not replayed. Retry current settings or cancel this pending choice."
+			op.detail = "Gormlin could not confirm the current setting. The original request is not sent again. Retry with the current settings or cancel this pending choice."
 			if result == -3 {
-				op.detail = "The authoritative rule changed during reconciliation. The original request is not replayed. Review current settings or cancel this pending choice."
+				op.detail = "The setting changed while Gormlin was checking it. The original request is not sent again. Review the current settings or cancel this pending choice."
 			}
 			if result == 0 {
 				op.effectRetired = true

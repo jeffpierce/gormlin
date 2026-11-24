@@ -81,7 +81,7 @@ func recordGoalChildStopUncertainty(ctx context.Context, runtime *goalruntime.Ru
 	}
 	return runtime.RecordGoalCancellation(ctx, seam.GoalCancellationObservation{
 		GoalID: goal, OperationID: unsettled.OperationID, State: "dispatch_pending",
-		Cause: "Child admission remained unsettled after Stop; cancellation requires reconciliation.", ObservedAt: time.Now().UTC(),
+		Cause: "A child was still being started when Stop arrived; it may still start. Check the child jobs and stop it there if it did.", ObservedAt: time.Now().UTC(),
 	})
 }
 
