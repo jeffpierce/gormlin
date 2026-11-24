@@ -29,7 +29,7 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 	waited := time.Since(arrived)
 	defer s.unlockMutation(finish)
 	looked := time.Now()
-	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.Target.JobTarget, command.CommandID, false)
+	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.Target.JobTarget, command.CommandID, foregroundAction)
 	if err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
@@ -50,6 +50,17 @@ func (s *Store) TransferWaiter(ctx context.Context, command seam.JobDetachComman
 			}
 			return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.observeActionReplay(job.JobTarget, prior)}, nil
 		}
+	}
+	if b.archivedHome {
+		waiter, err := waiterOf(b, command.Target.WaiterID)
+		if err != nil {
+			return seam.JobDetachAdmission{}, err
+		}
+		action := newDetachAction(command, job, seam.JobActionCompletedBeforeDetach, "terminal_before_detach")
+		s.afterMutation(func() {
+			s.log.Info("archived foreground move already ended", "job_id", job.JobID, "command_id", command.CommandID)
+		})
+		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: action}, nil
 	}
 	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget)
 	if err != nil {

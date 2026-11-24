@@ -81,7 +81,8 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 	if err != nil {
 		return seam.JobForegroundResult{}, err
 	}
-	if _, err = a.Store.Get(ctx, target.JobTarget); err != nil {
+	job, err := a.Store.Get(ctx, target.JobTarget)
+	if err != nil {
 		return seam.JobForegroundResult{}, err
 	}
 	ownerDone, moveTried := false, false
@@ -92,7 +93,7 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 		if err != nil {
 			return seam.JobForegroundResult{}, err
 		}
-		if waiter.State != seam.JobWaiterAttached {
+		if waiter.State != seam.JobWaiterAttached || job.State == seam.JobTerminal {
 			status, err := a.Status(ctx, actor, target.JobTarget)
 			return seam.JobForegroundResult{Status: status, Waiter: waiter}, err
 		}

@@ -91,7 +91,7 @@ func (s *Store) ReadWaiter(_ context.Context, target seam.JobWaiterIdentity) (se
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := s.load(target.JobTarget)
+	b, err := s.loadRetained(target.JobTarget)
 	if err != nil {
 		return seam.JobWaiter{}, err
 	}

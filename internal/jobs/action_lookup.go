@@ -10,13 +10,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+type actionLookupMode uint8
+
+const (
+	activeAction actionLookupMode = iota
+	retainedAction
+	foregroundAction
+)
+
 // lockActionLookup returns with s.mu held on every return, including errors.
 // Its caller holds the per-job mutation admission and must unlockMutation.
 // A missing lookup index
 // is not proof of a new command: an older index might have been lost while
 // its authoritative journal remains. Scan a fixed snapshot outside the job
 // mutex, then recheck under the lock before repairing or admitting anything.
-func (s *Store) lockActionLookup(ctx context.Context, target seam.JobTarget, command seam.OpaqueID, retained bool) (body, seam.JobAction, bool, bool, error) {
+func (s *Store) lockActionLookup(ctx context.Context, target seam.JobTarget, command seam.OpaqueID, mode actionLookupMode) (body, seam.JobAction, bool, bool, error) {
 	locked := false
 	var detached []func()
 	defer func() {
@@ -29,7 +37,7 @@ func (s *Store) lockActionLookup(ctx context.Context, target seam.JobTarget, com
 		}
 	}()
 	load := func() (body, error) {
-		if retained {
+		if mode != activeAction {
 			return s.loadRetained(target)
 		}
 		return s.load(target)
@@ -40,6 +48,12 @@ restart:
 	b, err := load()
 	if err != nil {
 		return body{}, seam.JobAction{}, false, false, err
+	}
+	if mode == foregroundAction && b.archivedHome {
+		if b.Record.State != seam.JobTerminal {
+			return body{}, seam.JobAction{}, false, false, jobErr(seam.CodeJobConflict, "archived foreground job is not terminal")
+		}
+		return b, seam.JobAction{}, false, false, nil
 	}
 	action, exists, committed, err := s.journalAction(b, command)
 	var damagedIndex *actionIndexReadError

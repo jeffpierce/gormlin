@@ -30,7 +30,7 @@ func (s *Store) AdmitCancel(ctx context.Context, command seam.JobCancelCommand) 
 	waited := time.Since(arrived)
 	defer s.unlockMutation(finish)
 	looked := time.Now()
-	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.JobTarget, command.CommandID, false)
+	b, prior, exists, committed, err := s.lockActionLookup(ctx, command.JobTarget, command.CommandID, activeAction)
 	if err != nil {
 		return seam.JobCancelAdmission{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Store) SetAction(ctx context.Context, target seam.JobTarget, commandID 
 		return seam.JobAction{}, err
 	}
 	defer s.unlockMutation(finish)
-	b, action, _, committed, err := s.lockActionLookup(ctx, target, commandID, false)
+	b, action, _, committed, err := s.lockActionLookup(ctx, target, commandID, activeAction)
 	if err != nil {
 		return seam.JobAction{}, err
 	}
