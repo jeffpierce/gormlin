@@ -21,7 +21,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		return out, err
 	}
 	if kind == holdKindNoVerdict {
-		return s.rerunReviewer(ctx, cmd, by, out, x)
+		return s.queueReviewerRerun(ctx, cmd, by, out)
 	}
 	var member *int
 	pinned := cmd.RetryChoice == "pinned"
@@ -103,30 +103,4 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		return nil
 	})
 	return out, err
-}
-
-// rerunReviewer admits a new attempt of a reviewer that gave no verdict.
-func (s *Store) rerunReviewer(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation, rv *taskDoc) (seam.DAGMutation, error) {
-	if cmd.RetryChoice != "rerun" {
-		return out, invalid("retry_choice", "Choose \"rerun\" to run the reviewer again.")
-	}
-	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, cmd.RunID)
-	if err != nil {
-		return out, err
-	}
-	attempt, err := s.admitTaskLocked(ctx, producer, cmd.RunID, rv.ID, true, cmd)
-	if err != nil {
-		return out, err
-	}
-	out.AttemptID = attempt.AttemptID
-	return out, s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-		if _, a := r.attempt(attempt.AttemptID); a != nil {
-			a.Operator = ruling(cmd, by, "reviewer run again")
-			r.appendLog("operator_retry", string(rv.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": reviewer run again"+rulingNote(by), "")
-			r.touch()
-			attachControlReplayMarker(ctx, r, out)
-			return nil
-		}
-		return errNoChange
-	})
 }

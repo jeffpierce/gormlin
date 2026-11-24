@@ -115,7 +115,8 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 	if err := s.validateControlCaller(ctx, cmd); err != nil {
 		return seam.DAGMutation{}, err
 	}
-	if cmd.Action != seam.DAGActionRetry {
+	rerun := cmd.Action == seam.DAGActionRetryAt && cmd.RetryChoice == "rerun"
+	if cmd.Action != seam.DAGActionRetry && !rerun {
 		return s.controlDAGCurrent(ctx, cmd)
 	}
 	request, err := canonicalDAGControlRequest(cmd)
@@ -129,7 +130,11 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 	}
 	if !begin.Created {
 		if begin.Record.Phase == "intent" {
-			return s.reconcileControlReplay(ctx, begin, request, "")
+			var queuedTask seam.OpaqueID
+			if rerun {
+				queuedTask = cmd.TaskID
+			}
+			return s.reconcileControlReplay(ctx, begin, request, queuedTask)
 		}
 		return decodeReplayOutcome(begin.Record)
 	}
@@ -137,7 +142,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 		s.finishControlRefusal(ctx, begin.Job, validation)
 		return seam.DAGMutation{}, validation
 	}
-	marker := &runControlReplayMarker{IntentJobID: begin.Job.ID, PrincipalID: cmd.Endpoint.PrincipalID, CommandID: cmd.CommandID, Request: bytes.Clone(request)}
+	marker := &runControlReplayMarker{IntentJobID: begin.Job.ID, IntentGeneration: begin.Record.Generation, PrincipalID: cmd.Endpoint.PrincipalID, CommandID: cmd.CommandID, Request: bytes.Clone(request)}
 	out, err := s.controlDAGCurrent(context.WithValue(ctx, controlReplayKey{}, marker), cmd)
 	if err != nil {
 		var unstarted controlNotStarted

@@ -93,7 +93,9 @@ func (s *Store) executeQueuedRetry(ctx, lifetime context.Context, run *runDoc, e
 	}
 	e.source = source
 	e.grant = retryGrant{by: e.queued.By, allowed: true}
-	if run.StopRequested {
+	if run.StopRequested && e.queued.ReviewerRerun {
+		e.grant.reopen = &runReopen{by: e.queued.By, stopSequence: e.stopSequence}
+	} else if run.StopRequested {
 		e.grant.reopen, err = newRunReopen(run, e.key.TaskID, e.queued.By)
 		if err != nil {
 			return err
@@ -101,8 +103,10 @@ func (s *Store) executeQueuedRetry(ctx, lifetime context.Context, run *runDoc, e
 	}
 	cmd := seam.DAGTaskCommand{Action: seam.DAGActionRetry, RunID: e.key.RunID, TaskID: e.key.TaskID, CommandID: e.key.CommandID,
 		ExpectedAttemptID: source.ID}
-	if err = s.qualifyPlainRetry(ctx, run, cmd, source.WorkOriginID, &e.grant); err != nil {
-		return err
+	if !e.queued.ReviewerRerun {
+		if err = s.qualifyPlainRetry(ctx, run, cmd, source.WorkOriginID, &e.grant); err != nil {
+			return err
+		}
 	}
 	if err = s.checkQueuedRetryChild(source.WorkOriginID); err != nil {
 		return err
@@ -141,6 +145,9 @@ func (s *Store) checkQueuedExecutionSource(e *queuedExecution, run *runDoc) (*at
 	}
 	if e.queued.WaitForSource && !terminalAttempt(a.State) {
 		return nil, held(reasonRetrySourceStopping, "Retry is waiting for the previous child to stop.")
+	}
+	if e.queued.ReviewerRerun {
+		return reviewRerunSource(run, t)
 	}
 	return s.qualifiedQueuedRetrySource(run, t, false)
 }

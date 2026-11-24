@@ -161,6 +161,8 @@ any run from the Board stuck-run card or the Jobs task details. The rulings are:
 - `retry_at` with `retry_choice` (`member:<n>` for a pool member, `pinned` for the
   task's own model, `rerun` for a silent reviewer): one more attempt there,
   told the reasons, bypassing the two-step bound; the reviewer then judges it.
+  For `rerun`, a `retry_queued` receipt means the reviewer rerun was saved.
+  The executor starts it when ready. Cancel or Stop can end the queued rerun.
 - `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
 
 Each takes `run_id` and `task_id` from `status` and rules on the task's current hold. A ruling

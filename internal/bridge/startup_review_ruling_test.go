@@ -38,10 +38,14 @@ func checkStartupReviewRulings(t *testing.T, jobs *jobfiles.Store, endpoint seam
 		{lan, "cancel_task", "review_cancelled", "cancelled", ""},
 		{lan, "retry_at", "review_retried", "pending", "pinned"},
 		{lan, "retry_at", "review_retried", "pending", "member:0"},
+		{lan, "retry_at", "retry_queued", "held", "rerun"},
 	} {
 		id := "cold-review-" + item.action
 		if item.choice == "member:0" {
 			id += "-member"
+		}
+		if item.choice == "rerun" {
+			id += "-rerun"
 		}
 		at := time.Now().UTC()
 		tasks := []any{map[string]any{"id": "task", "key": "review", "spec": map[string]string{"key": "review", "reviews": "work"},
@@ -50,6 +54,8 @@ func checkStartupReviewRulings(t *testing.T, jobs *jobfiles.Store, endpoint seam
 		payload := map[string]string{"run_id": id, "task_id": "task", "command_id": id, "action": item.action}
 		if item.action == "retry_at" {
 			payload["retry_choice"] = item.choice
+		}
+		if item.choice == "pinned" || item.choice == "member:0" {
 			tasks = []any{
 				map[string]any{"id": "task", "key": "work", "state": "held", "reason": "review_rejected", "current_attempt": "attempt",
 					"attempts": []any{map[string]any{"id": "attempt", "state": "completed", "created_at": at}}},
@@ -77,13 +83,17 @@ func checkStartupReviewRulings(t *testing.T, jobs *jobfiles.Store, endpoint seam
 		item.page.invoke("command", rawEnvelope(t, seam.DAGControlSchema, id, payload))
 		reply := waitReply(t, item.page, id)
 		if reply.Schema != seam.DAGMutationSchema || reply.Payload["disposition"] != item.disposition ||
-			reply.Payload["attempt_id"] != "attempt" || reply.Payload["receipt_id"] == nil {
+			(item.choice != "rerun" && reply.Payload["attempt_id"] != "attempt") || reply.Payload["receipt_id"] == nil {
 			t.Fatalf("review ruling receipt: %#v", reply)
 		}
 		job, err := jobs.ReadActiveExact(id)
 		var retained struct {
 			Tasks []struct {
-				State   string `json:"state"`
+				State  string `json:"state"`
+				Queued *struct {
+					AttemptID     string `json:"attempt_id"`
+					ReviewerRerun bool   `json:"reviewer_rerun"`
+				} `json:"queued_retry"`
 				Pending *struct {
 					MemberIndex *int `json:"member_index"`
 					MinLevel    int  `json:"min_level"`
@@ -97,6 +107,17 @@ func checkStartupReviewRulings(t *testing.T, jobs *jobfiles.Store, endpoint seam
 			pending := retained.Tasks[0].Pending
 			if pending == nil || pending.MemberIndex == nil || *pending.MemberIndex != 0 || pending.MinLevel != 2 {
 				t.Fatalf("saved pool member retry: %s", job.Body)
+			}
+		}
+		if item.choice == "rerun" {
+			queued := retained.Tasks[0].Queued
+			if queued == nil || !queued.ReviewerRerun || queued.AttemptID != reply.Payload["attempt_id"] {
+				t.Fatalf("saved reviewer rerun: %s", job.Body)
+			}
+			item.page.invoke("command", rawEnvelope(t, seam.DAGControlSchema, id+"-replay", payload))
+			replay := waitReply(t, item.page, id+"-replay")
+			if replay.Payload["receipt_id"] != reply.Payload["receipt_id"] || replay.Payload["attempt_id"] != reply.Payload["attempt_id"] {
+				t.Fatalf("reviewer rerun did not replay its exact receipt: %#v", replay)
 			}
 		}
 		t.Logf("before full publication: %s %s saved as %s", item.action, item.choice, item.state)

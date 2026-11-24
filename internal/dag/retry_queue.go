@@ -18,6 +18,7 @@ type queuedRetryDoc struct {
 	ChildCommandID  seam.OpaqueID `json:"child_command_id"`
 	By              ruler         `json:"by"`
 	StopSequence    int64         `json:"stop_sequence"`
+	ReviewerRerun   bool          `json:"reviewer_rerun,omitempty"`
 	WaitForSource   bool          `json:"wait_for_source,omitempty"`
 	QueuedAt        string        `json:"queued_at"`
 	GitStarted      bool          `json:"git_started,omitempty"`

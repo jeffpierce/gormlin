@@ -97,7 +97,11 @@ func recordQueuedReservation(r *runDoc, t *taskDoc, a *attemptDoc, e *queuedExec
 		note = directRetryNote(e.grant.direct, e.queued.SourceAttemptID)
 		e.appendLog(r, "retry_acknowledged", "by "+rulerLabel(e.queued.By.Actor)+": "+note, "")
 	}
-	a.Operator = ruling(seam.DAGTaskCommand{Action: seam.DAGActionRetry}, e.queued.By, note)
+	action := seam.DAGActionRetry
+	if e.queued.ReviewerRerun {
+		action, note = seam.DAGActionRetryAt, "reviewer run again"
+	}
+	a.Operator = ruling(seam.DAGTaskCommand{Action: action}, e.queued.By, note)
 }
 
 func (e *queuedExecution) appendLog(r *runDoc, event, reason string, outcome seam.Outcome) {

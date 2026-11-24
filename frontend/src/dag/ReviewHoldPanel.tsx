@@ -19,12 +19,14 @@ export function ReviewHoldPanel({ client, runId, task, className, surface = 'job
   const [message, setMessage] = useState<{ readonly text: string; readonly failed: boolean } | null>(null);
   const retryChoice = hold?.retry_choices.some((item) => item.id === choice) ? choice : hold?.retry_choices[0]?.id;
   const rule = async (action: DAGTaskAction, at = retryChoice) => {
-    if (!task.current_attempt_id) return;
     setMessage(null);
     try {
       const reply = await client.controlDAG({ command_id: crypto.randomUUID(), action, run_id: runId, task_id: task.task_id, ...(action === 'retry_at' ? { retry_choice: at } : {}) });
       // A repeat (already over, already ruled) is a success said in its own words, not the first ruling's.
-      setMessage({ text: reply.disposition.startsWith('already_') ? controlDispositionText(reply.disposition) : done[action] ?? 'Done.', failed: false });
+      const summary = reply.disposition === 'retry_queued' && at === 'rerun'
+        ? 'Reviewer rerun queued.'
+        : done[action] ?? 'Done.';
+      setMessage({ text: reply.disposition.startsWith('already_') ? controlDispositionText(reply.disposition) : summary, failed: false });
     } catch (cause) { setMessage({ text: adminErrorText(cause, 'The ruling was not accepted.'), failed: true }); }
   };
   // The menu offers the rulings the host lists (one Retry per offered level), through the same rule().

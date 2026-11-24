@@ -88,7 +88,7 @@ func (c DAGTaskCommand) PlainRetry() bool {
 // RetainedReviewRuling resolves a review hold without admitting a new attempt.
 func (c DAGTaskCommand) RetainedReviewRuling() bool {
 	return c.Action == DAGActionAcceptAnyway || c.Action == DAGActionCancelTask ||
-		c.Action == DAGActionRetryAt && c.RetryChoice != "rerun"
+		c.Action == DAGActionRetryAt
 }
 
 type DAGQuery struct {
