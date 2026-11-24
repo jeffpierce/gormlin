@@ -15,8 +15,8 @@ description: "Use exec (foreground and background commands) and fs (read, write,
 
 ## exec
 `command` is script text run by the default runtime (Windows: pwsh; macOS/Linux: POSIX sh). Do not wrap it in another `pwsh -Command`. To run an executable directly put it in `command` and a nonempty `args` array; `runtime` is then ignored. Set `workdir` when needed.
-- Foreground: 30 s default, `timeout_seconds` to change; ends sooner on host cancellation (`ERR-TOOL-TIMEOUT`, `ERR-TOOL-CANCELLED`).
-- `background:true` admits a retained job with no deadline (`timeout_seconds` is unsupported). The receipt means admitted, not running and not succeeded. Report the real state from the `jobs` tool: `status` and `output` need both `job_id` and `job_attempt_id`; `cancel` needs only `job_id`, stops the job at once, and succeeds again if repeated (the reply's `disposition` says whether it was already stopping or ended), so check status afterwards.
+- Foreground commands have no time limit by default. Set `timeout_seconds` for a deadline (`ERR-TOOL-TIMEOUT`). Host cancellation can end them sooner (`ERR-TOOL-CANCELLED`).
+- `background:true` admits a retained job with no deadline. Gormlin logs any nonzero `timeout_seconds` as ignored. The receipt confirms admission. Use `jobs` `status` and `output` with both `job_id` and `job_attempt_id` to see the current state and result. `cancel` needs only `job_id` and succeeds again if repeated. Check its `disposition` for an already stopping or ended job and check status afterwards.
 - Tiers: plan allows reads only; project allows exec only with cwd inside the workspace and writes only inside it; full allows everything. Denials are `ERR-TOOL-TIER-DENIED` with the reason.
 - Sandbox: agents run under the OS sandbox or a container. An agent whose egress mode is not `default` (`deny_private` or `allowlist`) cannot run commands under the OS sandbox; exec refuses and does not run the command, naming the fix (egress to default or sandbox to container in Admin). Do not retry; tell the operator.
 - `ERR-TOOL-RUNTIME-UNRESOLVED`: the requested runtime is not available on this host; pick another or use `args`.

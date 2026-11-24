@@ -18,7 +18,7 @@ func execDescription() string {
 	default:
 		base += "Script mode uses this host's runtime. "
 	}
-	return base + "To run an executable directly, put it in command and its arguments in a nonempty args array; runtime is then ignored. Foreground runs have no time limit unless you set timeout_seconds. background=true (no timeout_seconds) starts a background command and returns a job receipt (job_id, job_attempt_id, job.state) at once; the command keeps running after this turn until it ends or you cancel it with the jobs tool. Check jobs status and output before reporting it running or finished. Background commands are separate from the Jobs system (dag)."
+	return base + "To run an executable directly, put it in command and its arguments in a nonempty args array; runtime is then ignored. Foreground runs have no time limit unless you set timeout_seconds. background=true starts a retained job and returns a job receipt (job_id, job_attempt_id, job_state) at once. Background jobs ignore timeout_seconds and keep running after this turn until they end or you cancel them with the jobs tool. Check jobs status and output before reporting a job running or finished. Background commands are separate from the Jobs system (dag)."
 }
 
 func execInputSchema() json.RawMessage {
@@ -26,5 +26,5 @@ func execInputSchema() json.RawMessage {
 	if runtime.GOOS == "windows" {
 		runtimeDescription = "Script-mode interpreter: pwsh (default), cmd, bash or wsl."
 	}
-	return json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"command":{"type":"string","description":"Script text when args is absent or empty; executable name or path when args is nonempty."},"args":{"type":"array","items":{"type":"string"},"description":"Nonempty: run command directly with these arguments, without a shell. Empty or omitted: script mode."},"runtime":{"type":"string","description":%q},"workdir":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1},"background":{"type":"boolean","description":"Run as a background command and return a job receipt; check it with jobs status."}},"required":["command"],"additionalProperties":false}`, runtimeDescription))
+	return json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"command":{"type":"string","description":"Script text when args is absent or empty; executable name or path when args is nonempty."},"args":{"type":"array","items":{"type":"string"},"description":"Nonempty: run command directly with these arguments, without a shell. Empty or omitted: script mode."},"runtime":{"type":"string","description":%q},"workdir":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"description":"Foreground time limit in seconds. Background jobs ignore it."},"background":{"type":"boolean","description":"Run as a background command and return a job receipt; check it with jobs status."}},"required":["command"],"additionalProperties":false}`, runtimeDescription))
 }

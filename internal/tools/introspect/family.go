@@ -18,7 +18,7 @@ type familyRequest struct {
 	Mode      string        `json:"mode"`
 	Filter    string        `json:"filter"`
 	Turns     []json.Number `json:"turns"`
-	SessionID string        `json:"session_id"`
+	SessionID string        `json:"session_id"` // Accepted as an unused field in the shared schema.
 	Since     string        `json:"since"`
 	Until     string        `json:"until"`
 	Limit     json.Number   `json:"limit"`
@@ -27,8 +27,8 @@ type familyRequest struct {
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        "introspect",
-		Description: "thinking reads this conversation's recorded reasoning: mode index lists turns (filter matches prompt or reasoning text), mode read returns the turns you name, up to 20 turns and 20000 characters per call; continue with next_cursor as cursor and the same turns. Reasoning the provider redacted shows as a placeholder. logs: mode where reports the log directory, current file, retention and segment count (limit=N also lists the newest N segments); search and tail read them by operation ID or text. The log level defaults to WARN, so INFO and DEBUG lines (including receipts) exist only while the operator has raised the level or enabled debug modules; an empty result at the default does not mean the event did not happen.",
-		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking","logs"]},"mode":{"type":"string","enum":["index","read","where","search","tail"]},"filter":{"type":"string","maxLength":256,"description":"Case-insensitive regular expression filter; ordinary text searches work."},"cursor":{"type":"string","description":"Thinking read only: next_cursor from the previous page; repeat the same turns."},"turns":{"type":"array","items":{"type":"integer","minimum":1}},"session_id":{"type":"string","maxLength":256},"since":{"type":"string","format":"date-time"},"until":{"type":"string","format":"date-time"},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"Maximum lines to return; defaults to 50. For logs where: lists that many newest segments (omit for count only)."}}}`),
+		Description: "thinking reads the calling conversation's recorded reasoning. Mode index lists turns (filter matches prompt or reasoning text). Mode read returns the turns you name, up to 20 turns and 20000 characters per call. Continue with next_cursor as cursor and the same turns. A well-formed cursor whose history fingerprint differs restarts at the first page. Reasoning the provider redacted shows as a placeholder. For logs, mode where reports location, retention and segment count (limit=N also lists the newest N segments). Mode search filters by operation ID or text. Mode tail reads the newest lines. The log level defaults to WARN, so INFO and DEBUG lines (including receipts) exist only while the operator has raised the level or enabled debug modules; an empty result at the default does not mean the event did not happen.",
+		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking","logs"]},"mode":{"type":"string","enum":["index","read","where","search","tail"]},"filter":{"type":"string","maxLength":256,"description":"Text for thinking index; case-insensitive regular expression for logs search."},"cursor":{"type":"string","description":"Thinking read only. Pass next_cursor from the previous page and repeat the same turns."},"turns":{"type":"array","items":{"type":"integer","minimum":1},"description":"Thinking read only. Turn numbers from index."},"session_id":{"type":"string","maxLength":256,"description":"Ignored. The host supplies the calling conversation."},"since":{"type":"string","format":"date-time","description":"Logs search only. Inclusive lower timestamp bound."},"until":{"type":"string","format":"date-time","description":"Logs search only. Inclusive upper timestamp bound."},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"Logs search and tail: maximum lines, default 50. Logs where: list this many newest segments (omit for count only)."}}}`),
 	}
 }
 
@@ -54,17 +54,14 @@ func Register(registry *tools.Registry, controller *Controller, logs ...LogSourc
 		if req.Action != "thinking" {
 			return tools.ToolResult{}, fmt.Errorf("action must be thinking or logs")
 		}
-		if req.Since != "" || req.Until != "" || req.Limit != "" {
-			return tools.ToolResult{}, fmt.Errorf("thinking does not accept since, until, or limit")
-		}
 		if controller == nil {
 			return tools.ToolResult{}, fmt.Errorf("thinking history sources are unavailable")
 		}
 		if strings.TrimSpace(req.Mode) == "" {
 			return tools.ToolResult{}, fmt.Errorf("thinking requires mode=index or mode=read")
 		}
-		args := map[string]interface{}{"mode": req.Mode, "filter": req.Filter, "session_id": req.SessionID, "cursor": req.Cursor}
-		if len(req.Turns) > 0 {
+		args := map[string]interface{}{"mode": req.Mode, "filter": req.Filter, "cursor": req.Cursor}
+		if strings.EqualFold(strings.TrimSpace(req.Mode), "read") && len(req.Turns) > 0 {
 			turns := make([]interface{}, 0, len(req.Turns))
 			for _, value := range req.Turns {
 				n, err := strconv.ParseInt(string(value), 10, 64)

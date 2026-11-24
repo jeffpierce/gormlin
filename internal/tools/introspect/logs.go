@@ -39,29 +39,22 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	if mode != "where" && mode != "search" && mode != "tail" {
 		return tools.ToolResult{}, fmt.Errorf("logs mode must be where, search, or tail")
 	}
-	if req.Turns != nil || req.SessionID != "" || req.Cursor != "" {
-		return tools.ToolResult{}, fmt.Errorf("logs does not accept turns, session_id, or cursor")
-	}
 	limit, err := parseLogLimit(req.Limit)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	window, err := parseLogWindow(req.Since, req.Until)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	if mode == "where" && (req.Filter != "" || req.Since != "" || req.Until != "") {
-		return tools.ToolResult{}, fmt.Errorf("logs where does not accept filter, since, or until; limit opts in to listing that many newest segments")
-	}
+	var window logWindow
 	if mode == "search" {
+		window, err = parseLogWindow(req.Since, req.Until)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
 		if strings.TrimSpace(req.Filter) == "" {
 			return tools.ToolResult{}, fmt.Errorf("logs search requires a text or regular expression filter")
 		}
 		if utf8.RuneCountInString(req.Filter) > 256 {
 			return tools.ToolResult{}, fmt.Errorf("logs filter is limited to 256 characters")
 		}
-	} else if req.Filter != "" || req.Since != "" || req.Until != "" {
-		return tools.ToolResult{}, fmt.Errorf("logs %s does not accept filter, since, or until", mode)
 	}
 	if source == nil {
 		cause = "source_unavailable"

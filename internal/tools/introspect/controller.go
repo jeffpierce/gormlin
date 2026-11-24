@@ -37,9 +37,6 @@ type Turn struct {
 }
 
 func (c *Controller) Thinking(ctx context.Context, params map[string]interface{}) (interface{}, error) {
-	if sid := strings.TrimSpace(stringParam(params, "session_id")); sid != "" {
-		return nil, fmt.Errorf("session_id is unsupported; introspect.thinking reads only the calling conversation")
-	}
 	exec := tools.ExecutionContextFrom(ctx)
 	if exec.OperationID == "" || exec.ToolCallID == "" || exec.ConversationTarget.ConversationID == "" {
 		return nil, fmt.Errorf("accepted caller conversation identity is unavailable")
@@ -54,12 +51,9 @@ func (c *Controller) Thinking(ctx context.Context, params map[string]interface{}
 	}
 	switch mode {
 	case "index":
-		if stringParam(params, "cursor") != "" {
-			return nil, fmt.Errorf("cursor is supported only in thinking read mode")
-		}
 		return runIndex(turns, source, stringParam(params, "filter")), nil
 	case "read":
-		return runRead(turns, source, intParams(params, "turns"), stringParam(params, "cursor"), string(exec.ConversationTarget.ConversationID))
+		return runRead(ctx, turns, source, intParams(params, "turns"), stringParam(params, "cursor"))
 	default:
 		return nil, fmt.Errorf("mode must be index or read")
 	}

@@ -66,7 +66,7 @@ func acceptedContext(kind string) context.Context {
 func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 	service, policy := &capturedService{}, &capturingPolicy{}
 	ctx := acceptedContext("local-gui")
-	call := tools.ToolCall{ID: "start-call", Arguments: json.RawMessage(`{"command":"synthetic-executable","args":["argument-body"],"runtime":"ignored-direct-runtime","workdir":"C:/synthetic","background":true}`)}
+	call := tools.ToolCall{ID: "start-call", Arguments: json.RawMessage(`{"command":"synthetic-executable","args":["argument-body"],"runtime":"ignored-direct-runtime","workdir":"C:/synthetic","background":true,"timeout_seconds":1}`)}
 	result, err := exectool.HandlerWithJobs(policy, exectool.Table{}, nil, nil, service)(ctx, call)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,6 @@ func TestBackgroundGuardsDoNotCallAuthority(t *testing.T) {
 		code           seam.Code
 	}{
 		{"missing origin", context.Background(), base, false, jobtools.CodeOriginMissing},
-		{"unsupported deadline", acceptedContext("local-gui"), strings.Replace(base, `"background":true`, `"background":true,"timeout_seconds":1`, 1), false, seam.CodeJobInvalid},
 		{"missing service", acceptedContext("local-gui"), base, true, jobtools.CodeUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

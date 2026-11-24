@@ -1,15 +1,19 @@
 package introspect
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// A continuation is scoped to the caller and exact selected history. Refuse
-// changed history rather than silently mixing pages from different turns.
+// A continuation records the page position and a fingerprint of the caller's
+// selected history. Caller identity comes from the admitted execution context.
 type thinkingCursor struct {
 	Digest string `json:"digest"`
 	Turn   int    `json:"turn"`
@@ -17,7 +21,7 @@ type thinkingCursor struct {
 	Rune   int    `json:"rune"`
 }
 
-func runRead(input []Turn, source string, requested []int, paging ...string) (map[string]interface{}, error) {
+func runRead(ctx context.Context, input []Turn, source string, requested []int, token string) (map[string]interface{}, error) {
 	if len(requested) == 0 {
 		return nil, fmt.Errorf("turns is required for read mode; pass turn numbers from index")
 	}
@@ -35,27 +39,29 @@ func runRead(input []Turn, source string, requested []int, paging ...string) (ma
 	if len(selected) > maxTurnsPerRead {
 		return nil, fmt.Errorf("read mode accepts at most %d turns per call; requested %d", maxTurnsPerRead, len(selected))
 	}
-	token, scope := "", ""
-	if len(paging) > 0 {
-		token = paging[0]
-	}
-	if len(paging) > 1 {
-		scope = paging[1]
-	}
-	digest, err := thinkingDigest(input, selected, scope)
+	exec := tools.ExecutionContextFrom(ctx)
+	digest, err := thinkingDigest(input, selected, string(exec.ConversationTarget.ConversationID))
 	if err != nil {
 		return nil, err
 	}
 	cursor := thinkingCursor{Digest: digest}
 	if token != "" {
 		data, decodeErr := base64.RawURLEncoding.DecodeString(token)
-		if decodeErr != nil || json.Unmarshal(data, &cursor) != nil {
+		if decodeErr != nil || json.Unmarshal(data, &cursor) != nil || encodeThinkingCursor(cursor) != token {
 			return nil, fmt.Errorf("invalid thinking cursor")
 		}
-		if cursor.Digest != digest {
-			return nil, fmt.Errorf("thinking cursor no longer matches this caller, selection, or history; restart the read with the same turns and no cursor")
+		if fingerprint, err := hex.DecodeString(cursor.Digest); err != nil || len(fingerprint) != sha256.Size {
+			return nil, fmt.Errorf("invalid thinking cursor")
 		}
-		if cursor.Turn < 0 || cursor.Turn >= len(selected) || cursor.Block < 0 || cursor.Rune < 0 {
+		if cursor.Turn < 0 || cursor.Turn >= maxTurnsPerRead || cursor.Block < 0 || cursor.Rune < 0 {
+			return nil, fmt.Errorf("invalid thinking cursor position")
+		}
+		if cursor.Digest != digest {
+			slog.InfoContext(ctx, "introspect.thinking cursor reset", "receipt", true, "module", "introspect",
+				"operation_id", exec.OperationID, "tool_call_id", exec.ToolCallID,
+				"conversation_id", exec.ConversationTarget.ConversationID, "cause", "cursor_fingerprint_mismatch")
+			cursor = thinkingCursor{Digest: digest}
+		} else if cursor.Turn >= len(selected) {
 			return nil, fmt.Errorf("invalid thinking cursor position")
 		}
 	}

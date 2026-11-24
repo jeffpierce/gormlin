@@ -46,16 +46,16 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 		if err := json.Unmarshal(call.Arguments, &p); err != nil {
 			return tools.ToolResult{}, fmt.Errorf("exec: invalid arguments: %w", err)
 		}
-		p, err := normalizeForegroundTimeout(p)
-		if err != nil {
-			return tools.ToolResult{}, err
+		if !p.Background {
+			var err error
+			p, err = normalizeForegroundTimeout(p)
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
 		}
 		var producer seam.JobProducer
 		origin := tools.OriginFromContext(ctx)
 		if p.Background {
-			if p.TimeoutSeconds > 0 {
-				return tools.ToolResult{}, &jobtools.Error{Code: seam.CodeJobInvalid, Message: "background timeout_seconds is unsupported; cancel the retained job explicitly"}
-			}
 			if service == nil {
 				return tools.ToolResult{}, backgroundUnavailable()
 			}
@@ -169,5 +169,10 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 	slog.InfoContext(ctx, "background command admission returned", "module", "jobs", "operation_id", producer.OperationID,
 		"tool_call_id", producer.ToolCallID, "job_id", admission.Job.JobID, "job_attempt_id", admission.Job.JobAttemptID,
 		"receipt_id", admission.Job.ReceiptID, "state", admission.Job.State)
+	if p.TimeoutSeconds != 0 {
+		slog.InfoContext(ctx, "background timeout ignored", "receipt", true, "module", "jobs",
+			"operation_id", producer.OperationID, "tool_call_id", producer.ToolCallID, "job_id", admission.Job.JobID,
+			"job_attempt_id", admission.Job.JobAttemptID, "receipt_id", admission.Job.ReceiptID, "timeout_seconds", p.TimeoutSeconds)
+	}
 	return tools.JSONResult(compactBackground(admission))
 }

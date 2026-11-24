@@ -1,6 +1,7 @@
 package introspect
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func TestReadOpenAIEncryptedReasoningWithoutSummaryUsesUnavailablePlaceholder(t 
 		ProviderPart: &seam.ProviderPartState{Format: seam.OpenAIEncryptedReasoningV1, Signature: "never-render-this"},
 	}}}}}
 
-	result, err := runRead(turns, "transcript", []int{1})
+	result, err := runRead(context.Background(), turns, "transcript", []int{1}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestReadOpenAIReasoningSummaryShowsProviderTextAndKeepsContinuationOpaque(t
 		Data:         json.RawMessage(`[{"type":"summary_text","text":"Provider supplied summary."}]`),
 		ProviderPart: &seam.ProviderPartState{Format: seam.OpenAIEncryptedReasoningV1, Signature: "sealed-continuation-never-render"},
 	}}}}}
-	result, err := runRead(turns, "transcript", []int{1})
+	result, err := runRead(context.Background(), turns, "transcript", []int{1}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
