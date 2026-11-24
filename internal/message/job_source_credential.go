@@ -13,8 +13,8 @@ func expectedJobCredentialFailure(expected seam.CredentialReferenceID, provider 
 		return nil
 	}
 	return &seam.TypedError{Code: seam.CodeCredentialUnavailable, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The saved job result's provider credential is unavailable or has changed. Choose the current conversation model to continue.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.inbox", Type: "job_result_credential_changed"}}
 }

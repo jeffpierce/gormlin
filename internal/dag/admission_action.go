@@ -75,7 +75,7 @@ func (s *Store) beginPreparedAdmission(ctx context.Context, runID, taskID, attem
 	preparedAdmissions.Lock()
 	defer preparedAdmissions.Unlock()
 	if preparedAdmissions.items[key] != nil {
-		return nil, held("admission_busy", "The original task admission remains held for reconciliation.")
+		return nil, held("admission_busy", "Check the original task attempt before starting another.")
 	}
 	count := 0
 	for k := range preparedAdmissions.items {
@@ -190,11 +190,11 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 			continue
 		}
 		if !action.held {
-			return held("admission_busy", "The original admission is still active; reconciliation will retry.")
+			return held("admission_busy", "The original attempt is still starting. Gormlin will check it again.")
 		}
 		task, attempt := run.attempt(seam.OpaqueID(action.attempt))
 		if task == nil || string(task.ID) != key.task || attempt == nil || attempt.AdmissionPending == nil || string(attempt.AdmissionPending.CommandID) != action.command {
-			return held("admission_effect_unconfirmed", "The original worktree or admission effect needs reconciliation; no replacement was started.")
+			return held("admission_effect_unconfirmed", "Check whether the original worktree was created or the attempt started. No replacement was started.")
 		}
 	}
 	return nil

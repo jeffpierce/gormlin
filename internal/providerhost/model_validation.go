@@ -27,7 +27,7 @@ func modelError(code seam.Code, cause string) error {
 	case seam.CodeCancelled:
 		refusal = seam.RefusalCancelled
 	}
-	return seam.TypedError{Code: code, Phase: seam.PhaseReconciliation, Retryability: seam.RetryReconcileFirst,
+	return seam.TypedError{Code: code, Phase: seam.PhaseReconciliation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message: message, CauseType: refusal, UnderlyingCause: seam.UnderlyingCause{Source: "provider-model-admin", Type: cause, Message: message}}
 }

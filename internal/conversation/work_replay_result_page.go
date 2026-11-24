@@ -20,27 +20,27 @@ type retainedWorkResultPage struct {
 
 // scanRetainedWorkResults pages lightweight identities; full commands are
 // fetched separately by CommandID from the qualified retained admission.
-func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueID, producer seam.WorkProducerIdentity, after string, limit int) (out retainedWorkResultPage, _ uint64, err error) {
+func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueID, producer seam.WorkProducerIdentity, after string, limit int) (out retainedWorkResultPage, err error) {
 	if !boundedIdentity(string(origin), 512) || !validProducerIdentity(producer) || len(after) > 600 || limit < 1 || limit > 100 {
-		return out, 0, fmt.Errorf("work result: invalid discovery scope")
+		return out, fmt.Errorf("work result: invalid discovery scope")
 	}
 	files, err := s.archiveFiles()
 	if err != nil {
-		return out, 0, err
+		return out, err
 	}
-	if _, _, err = replayEpochSnapshot(ctx, files); err != nil {
-		return out, 0, err
+	if err = prepareWorkReplayPin(ctx, files); err != nil {
+		return out, err
 	}
 	owned, err := loadOriginForIdentity(ctx, producer, origin)
 	if err != nil {
-		return out, 0, err
+		return out, err
 	}
 	if owned.kind != "child" {
-		return out, 0, fmt.Errorf("work result: child origin unavailable")
+		return out, fmt.Errorf("work result: child origin unavailable")
 	}
 	scope, _, err := s.retainedDecisionScope(ctx, owned.target)
 	if err != nil {
-		return out, 0, err
+		return out, err
 	}
 	var candidates []retainedWorkResultSource
 	visit := func(conversation seam.OpaqueID) error {
@@ -65,13 +65,13 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 		err = walkRetainedWorkHome(ctx, files.archiveRoot(), true, visit)
 	}
 	if err != nil {
-		return retainedWorkResultPage{}, 0, err
+		return retainedWorkResultPage{}, err
 	}
 	work.mu.Lock()
 	current, exists := work.origins[origin]
 	if !exists || current.producer != producer || current.origin.operationID != owned.operationID || current.origin.target != owned.target {
 		work.mu.Unlock()
-		return retainedWorkResultPage{}, 0, fmt.Errorf("work result: child owner changed during discovery")
+		return retainedWorkResultPage{}, fmt.Errorf("work result: child owner changed during discovery")
 	}
 	work.mu.Unlock()
 	out.HasMore = len(candidates) > limit
@@ -79,5 +79,5 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 		candidates = candidates[:limit]
 	}
 	out.Sources = candidates
-	return out, 0, nil
+	return out, nil
 }

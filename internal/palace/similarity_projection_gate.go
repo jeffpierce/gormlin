@@ -140,6 +140,6 @@ func (p *SimilarityProjection) enterRebuild(ctx context.Context, database string
 }
 
 func similarityRebuildStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst,
+	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetrySafeNow,
 		"The Palace similarity inputs changed while rebuilding. Retry the request.", CauseProjectionStale)
 }

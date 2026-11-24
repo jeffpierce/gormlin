@@ -10,7 +10,7 @@ import (
 func preparedAdmissionDescription(summary conversation.PreparedAgentRecovery) string {
 	const prefix = "The original prepared-agent admission failed; the attempt and worktree remain held. "
 	if !summary.Known {
-		return prefix + "The original failure is unclassified; do not retry before reconciliation."
+		return prefix + "The original failure is unclassified. Check the attempt and its worktree before retrying."
 	}
 	if summary.Duplicate != nil {
 		ids := make([]string, 0, summary.Duplicate.Count)

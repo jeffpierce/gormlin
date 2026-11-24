@@ -38,9 +38,9 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 			return typed
 		}
 		return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-			Message:         "Conversation context could not be prepared. The conversation request was not sent; the original transcript and input are retained.",
+			Retryability: seam.RetrySafeNow, Fallback: seam.FallbackNever,
+			Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
+			Message:         "Gormlin could not prepare this conversation. Your transcript and input are saved. Try sending again.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "message.context", Type: token, Reason: token, Message: cause.Error()}}
 	}
 	reason := contextSummaryFailureReason(cause)
@@ -64,7 +64,7 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 		underlying.ProviderRequestID = providerFailure.UnderlyingCause.ProviderRequestID
 	}
 	return seam.TypedError{Code: seam.CodeContextSummaryFailed, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationOperatorAttention, Message: message, UnderlyingCause: underlying}
 }
 

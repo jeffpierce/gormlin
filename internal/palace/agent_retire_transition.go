@@ -70,8 +70,8 @@ func (s *Store) transitionStandingAgent(ctx context.Context, id seam.OpaqueID, a
 	}
 	if err := s.commitSnapshotCandidateLocked(AgentsDatabase, candidate); err != nil {
 		return seam.StandingAgentRetirement{}, seam.TypedError{Code: seam.CodeCommitConflict, Phase: seam.PhaseCommit,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
-			Presentation: seam.PresentationOperatorAttention, Message: "Agent lifecycle persistence needs reconciliation; reload the current roster before retrying: " + err.Error(),
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+			Presentation: seam.PresentationOperatorAttention, Message: "Could not confirm the roster change. Reload the roster before retrying: " + err.Error(),
 			UnderlyingCause: seam.UnderlyingCause{Source: "palace.agents", Type: "lifecycle_commit_reconcile", Message: err.Error()}}
 	}
 	action := seam.AgentActionRestore

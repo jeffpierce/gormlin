@@ -57,7 +57,7 @@ func (h *Host) RespondPagePermissionCurrent(id uint64, d PagePermissionDecision,
 	return o, err
 }
 
-var ErrPagePermissionShadowUnavailable = fmt.Errorf("cef: current permission shadow reconciliation is pending")
+var ErrPagePermissionShadowUnavailable = fmt.Errorf("cef: the browser has not finished applying the current page permissions")
 
 func (h *Host) RefreshPagePermissionPolicy() error {
 	return h.Do(func() error {

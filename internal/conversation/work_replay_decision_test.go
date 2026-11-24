@@ -59,7 +59,7 @@ func TestWorkReplayInventoryRejectsDamagedHomes(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The command id is in the damaged transcript, so it is read, not skipped.
-			if _, _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
+			if _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
 				t.Fatal("damaged retained evidence was treated as a clean inventory")
 			}
 		})
@@ -86,7 +86,7 @@ func TestWorkReplayDecisionExactRetryAndArchive(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, _, err := s.scanRetainedWorkCommand(ctx, "cmd")
+		got, err := s.scanRetainedWorkCommand(ctx, "cmd")
 		if err != nil || !got.Found || got.Legacy || got.Decision == nil || got.Admission != nil || got.Decision.Producer != producer || got.Decision.Decision.ReceiptID != decision.ReceiptID {
 			t.Fatalf("archive=%v read=%+v err=%v", archive, got, err)
 		}
@@ -110,7 +110,7 @@ func TestWorkReplayGlobalInventoryRefusesMixedCommandReuse(t *testing.T) {
 	if _, err := files.AppendWorkAdmission(ctx, "other-conv", "operation", 1, raw, origin, cmd); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
+	if _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
 		t.Fatal("mixed decision and admission command reuse was accepted")
 	}
 }
@@ -171,7 +171,7 @@ func TestWorkReplayDecisionRejectsExtraRetainedFields(t *testing.T) {
 	if err = os.WriteFile(path, bytes.Replace(raw, before, after, 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
+	if _, err := s.scanRetainedWorkCommand(ctx, "cmd"); err == nil {
 		t.Fatal("a changed retained decision was accepted")
 	}
 }

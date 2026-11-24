@@ -7,11 +7,6 @@ import (
 
 const OnboardingLocalModelsSchema = "gormlin.onboarding.local-models.v1"
 
-const (
-	CodeSetupRecoveryRequired      Code = "ERR-SETUP-RECOVERY-REQUIRED"
-	CodeSetupRecoveryOtherOperator Code = "ERR-SETUP-RECOVERY-OTHER-OPERATOR"
-)
-
 // LocalModelAction names what a local-model request asks for. The queries are
 // read and read_setup; the commands are pull, cancel and install_and_pull_embedding.
 type LocalModelAction string

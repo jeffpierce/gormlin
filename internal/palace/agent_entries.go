@@ -175,7 +175,7 @@ func duplicateAgentDefs(id seam.OpaqueID, defs []Memory) error {
 }
 
 func agentEntryError(cause, message string) error {
-	return seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+	return seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "palace.agents", Type: cause}}
 }

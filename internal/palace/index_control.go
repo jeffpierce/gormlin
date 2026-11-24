@@ -35,7 +35,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 			if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
 				return run, err
 			}
-			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
+			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 		}
 		reserved = true
 		defer func() {
@@ -66,7 +66,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if in.Action == "stop" {
 		if run.State != indexStateQueued && run.State != indexStateRunning {
 			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The index run cannot be stopped in its current state.", "stop_state_invalid")
+			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The index run cannot be stopped in its current state.", "stop_state_invalid")
 		}
 		run.State, run.Revision, run.UpdatedAt = indexStateStopping, run.Revision+1, indexNow()
 	} else {
@@ -76,7 +76,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		}
 		if run.State != indexStateStopped && run.State != indexStateInterrupted && run.State != indexStateCompletedErrors {
 			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The index run cannot be resumed in its current state.", "resume_state_invalid")
+			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The index run cannot be resumed in its current state.", "resume_state_invalid")
 		}
 		for id, target := range run.Targets {
 			if target.State == "failed" || target.State == "stale" {
@@ -102,7 +102,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if err := s.store.saveSnapshotLocked(in.Database); err != nil {
 		delete(s.store.engines, in.Database)
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The index control could not be persisted.", "snapshot_save_failed")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The index control could not be persisted.", "snapshot_save_failed")
 	}
 	s.changed(in.Database)
 	s.store.mu.Unlock()
@@ -117,7 +117,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		return indexRunWire(run), nil
 	}
 	if !s.launch(in.Database, run.RunID, run.Attempt) {
-		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "Resume was saved, but its worker could not start. Refresh or retry the same command.", "resume_owner_unavailable")
+		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetrySafeNow, "Resume was saved, but its worker could not start. Refresh or retry the same command.", "resume_owner_unavailable")
 	}
 	reserved = false
 	return indexRunWire(run), nil

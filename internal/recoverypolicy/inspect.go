@@ -17,7 +17,7 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 		v.Binding = &binding
 		v.RouteModel = a.Authority.RouteModel
 	}
-	v.Message = "Provider state is not reconciled. Check provider state before continuing."
+	v.Message = "Check whether the provider turn has finished before continuing."
 	if o.State == "active" {
 		v.Message = "The provider turn is still active. Continuing from saved conversation remains held."
 	}

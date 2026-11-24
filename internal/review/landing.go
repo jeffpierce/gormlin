@@ -132,10 +132,10 @@ func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(
 	}
 	currentRef, err = gitText(ctx, root, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil || currentRef != ref {
-		return receipt, errors.New("review: branch changed after ref update; index reconciliation required")
+		return receipt, errors.New("review: branch changed after ref update; check the Git index against the updated commit")
 	}
 	if err = os.Rename(index+".lock", index); err != nil {
-		return receipt, fmt.Errorf("review: commit updated; index reconciliation required: %w", err)
+		return receipt, fmt.Errorf("review: commit updated; check the Git index against the updated commit: %w", err)
 	}
 	ownedLock = false
 	receipt.IndexApplied = true

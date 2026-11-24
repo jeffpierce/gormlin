@@ -26,11 +26,11 @@ func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 	if err := os.MkdirAll(f.archiveRoot(), 0o700); err != nil {
 		return nil, fmt.Errorf("create transcript archive folder: %w", err)
 	}
-	epochRoot := f.root
-	if f.epochRoot != "" {
-		epochRoot = f.epochRoot
+	placementRoot := f.root
+	if f.placementRoot != "" {
+		placementRoot = f.placementRoot
 	}
-	return &TranscriptFiles{root: f.archiveRoot(), epochRoot: epochRoot, open: map[string]*transcriptFileState{}, quiet: true}, nil
+	return &TranscriptFiles{root: f.archiveRoot(), placementRoot: placementRoot, open: map[string]*transcriptFileState{}, quiet: true}, nil
 }
 
 // archiveSizes is what archiving one transcript stored: its bytes as they were and as stored.
@@ -57,8 +57,6 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 
 // moveToArchiveSized is moveToArchive that also says how many bytes the transcript was and was stored as.
 func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSizes, error) {
-	finishMutation := beginTranscriptMutation(f)
-	defer finishMutation()
 	defer f.lockCommit(conversationID, "archive")()
 	from, _, err := f.path(conversationID)
 	if err != nil {
@@ -109,8 +107,6 @@ func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSize
 // both; the active one is the conversation's and UnarchiveConversation removes the compressed leftover.
 // An archive made before compression is renamed back as it is.
 func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
-	finishMutation := beginTranscriptMutation(f)
-	defer finishMutation()
 	defer f.lockCommit(conversationID, "unarchive")()
 	to, _, err := f.path(conversationID)
 	if err != nil {
@@ -165,8 +161,6 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 // exists: what an interrupted unarchive leaves. It reports whether one was removed. The active transcript
 // is the newer, so the compressed copy is never the one to keep.
 func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, error) {
-	finishMutation := beginTranscriptMutation(f)
-	defer finishMutation()
 	defer f.lockCommit(conversationID, "archive_duplicate")()
 	active, _, err := f.path(conversationID)
 	if err != nil {
@@ -196,8 +190,6 @@ func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, er
 // compressed, and a duplicate an interrupted archive left), and reports whether
 // it was only archived. A conversation with no file is an error.
 func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool, err error) {
-	finishMutation := beginTranscriptMutation(f)
-	defer finishMutation()
 	defer f.lockCommit(conversationID, "delete")()
 	active, _, err := f.path(conversationID)
 	if err != nil {

@@ -240,7 +240,7 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	if guardErr != nil {
 		f.mu.Unlock()
 		s.log.Error("conversation.wake.recovery_publication_conflict", "module", "conversation", "work_origin_id", wake.WorkOriginID, "command_id", commandID,
-			"cause", guardErr.Error(), "effect", "binding saved; reconcile the retained identity before retry")
+			"cause", guardErr.Error(), "effect", "binding saved; check which operation owns the saved binding before retrying")
 		return wake, guardErr
 	}
 	if replay {

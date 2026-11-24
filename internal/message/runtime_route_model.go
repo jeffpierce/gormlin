@@ -121,7 +121,7 @@ func routeModelRefusal(cause string) (seam.BindingCoordinate, providerSnapshot, 
 		message = "The selected account, route, and model did not form a complete request."
 	}
 	return seam.BindingCoordinate{}, providerSnapshot{}, nil, &seam.TypedError{Code: code,
-		Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
+		Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation:    seam.PresentationUserAction,
 		Message:         message,

@@ -26,7 +26,7 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 	}
 	store, storeOK := a.store.(seam.ContinuationStore)
 	if !ok || !storeOK {
-		return nil, &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider, Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention, Message: "native continuity authority is unavailable"}
+		return nil, &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider, Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention, Message: "Gormlin cannot resume the saved provider turn. Check the conversation before sending again."}
 	}
 	currentBinding := policyCurrentBinding(job)
 	currentRouteModel := policyCurrentRouteModel(job)

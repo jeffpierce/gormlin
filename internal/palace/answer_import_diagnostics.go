@@ -33,5 +33,5 @@ func (s *Store) answerStorageFailure(step, database, source string, err error) e
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("palace: answer storage %s unavailable", step)
 	}
-	return fmt.Errorf("palace: answer storage %s failed; reconcile the stored answer before retry: %w", step, err)
+	return fmt.Errorf("palace: answer storage %s failed; check whether the answer was saved before retrying: %w", step, err)
 }

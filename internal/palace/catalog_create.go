@@ -39,7 +39,7 @@ func containsControl(value string) bool {
 }
 
 func databaseCreateError(code seam.Code, phase seam.Phase, cause seam.RefusalCause, message, detail string) error {
-	retry := seam.RetryReconcileFirst
+	retry := seam.RetrySafeAfterBackoff
 	if code == seam.CodeProtocolUnqualified || code == seam.CodeCommitConflict {
 		retry = seam.RetryNever
 	}

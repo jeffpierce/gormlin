@@ -113,7 +113,7 @@ func (s *IndexService) ReadRecordedIndexCommands(ctx context.Context, in seam.Pa
 	tokenHash := sha256.Sum256(tokenRaw)
 	token := hex.EncodeToString(tokenHash[:])
 	if in.SnapshotToken != "" && in.SnapshotToken != token {
-		return seam.PalaceIndexRecoveryPage{}, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "Saved index commands changed. Reload the list.", "index_recovery_page_changed")
+		return seam.PalaceIndexRecoveryPage{}, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "Saved index commands changed. Reload the list.", "index_recovery_page_changed")
 	}
 	page := seam.PalaceIndexRecoveryPage{Database: in.Database, RunID: in.RunID, SnapshotToken: token, Records: make([]seam.PalaceIndexRecordedCommand, 0, limit), LegacyRecordsPresent: legacy}
 	for i, entry := range entries {
@@ -145,5 +145,5 @@ func indexRecoveryInvalid(message string) error {
 	return indexError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, message, "index_recovery_invalid")
 }
 func indexRecoveryUnavailable(cause string) error {
-	return indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The selected saved index run or its records are unavailable.", cause)
+	return indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The selected saved index run or its records are unavailable.", cause)
 }

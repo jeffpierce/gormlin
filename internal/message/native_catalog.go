@@ -18,7 +18,7 @@ func (a *Authority) nativeCatalogStore() (seam.NativeCatalogStore, error) {
 
 func nativeCatalogError(message string) error {
 	return seam.TypedError{Code: seam.CodeNativeCatalogUnavailable, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 		Presentation: seam.PresentationUserAction, Message: message}
 }
 
@@ -26,7 +26,7 @@ func nativeCatalogError(message string) error {
 // not call the provider or change its native session.
 func (a *Authority) nativeCatalogSnapshot(ctx context.Context, bindingID seam.OpaqueID) (seam.NativeCatalogSnapshot, error) {
 	if a.runtime == nil {
-		return seam.NativeCatalogSnapshot{}, nativeCatalogError("An activated native provider is required.")
+		return seam.NativeCatalogSnapshot{}, nativeCatalogError("Enable a native provider before refreshing its tools.")
 	}
 	revision, err := a.acceptanceRevision(ctx)
 	if err != nil {
@@ -34,7 +34,7 @@ func (a *Authority) nativeCatalogSnapshot(ctx context.Context, bindingID seam.Op
 	}
 	numeric, err := strconv.ParseUint(revision.String(), 10, 63)
 	if err != nil || numeric == 0 {
-		return seam.NativeCatalogSnapshot{}, nativeCatalogError("Current settings revision is unavailable.")
+		return seam.NativeCatalogSnapshot{}, nativeCatalogError("Reload provider settings and try the tool refresh again.")
 	}
 	lease, err := a.runtime.Acquire(ctx, numeric, bindingID, seam.ExecutionModeNativeAgent)
 	if err != nil {
@@ -43,7 +43,7 @@ func (a *Authority) nativeCatalogSnapshot(ctx context.Context, bindingID seam.Op
 	defer lease.Release(context.Background())
 	snap := lease.Snapshot()
 	if snap.NativeHome.IsZero() || snap.NativeHome.Validate() != nil {
-		return seam.NativeCatalogSnapshot{}, nativeCatalogError("The native account home is unavailable.")
+		return seam.NativeCatalogSnapshot{}, nativeCatalogError("Check that the selected native account and its saved home are available before refreshing tools.")
 	}
 	definitions := copiedHostDefinitions(a.toolRegistry)
 	fingerprint, err := hostCatalogFingerprint(definitions)
@@ -129,7 +129,7 @@ func (a *Authority) acceptedNativeRefresh(ctx context.Context, job *dispatchJob,
 	ref, err := store.LoadNativeCatalogRefresh(ctx, job.cmd, accepted, snapshot)
 	if ref != nil {
 		if _, ok := a.journal.(seam.NativeCatalogStore); !ok {
-			return nil, nativeCatalogError("Durable refresh admission is unavailable.")
+			return nil, nativeCatalogError("Gormlin cannot save the native tool refresh for this message.")
 		}
 	}
 	return ref, err

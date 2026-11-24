@@ -96,7 +96,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	}
 	if err := s.appendMemoryJournalLocked(in.Database, engine, candidate, frame); err != nil {
 		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
-		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The memory change could not be persisted.", "journal_append_failed")
+		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The memory change could not be persisted.", "journal_append_failed")
 	}
 	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
@@ -114,7 +114,7 @@ func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected st
 	if in.ID == 0 {
 		id, allocErr := allocateMemoryID(engine)
 		if allocErr != nil {
-			return Memory{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "No memory identity is available.", "memory_id_exhausted")
+			return Memory{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryNever, "No memory identity is available.", "memory_id_exhausted")
 		}
 		memory := Memory{ID: id, CreatedAt: now, UpdatedAt: now, MemoryType: in.MemoryType, Subject: in.Subject, Content: in.Content,
 			Keywords: append([]string(nil), in.Keywords...), Tags: append([]string(nil), in.Tags...), Foundational: in.Foundational, IsArchived: in.Archived,
@@ -127,7 +127,7 @@ func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected st
 		return Memory{}, memoryNotFound("", in.ID)
 	}
 	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before saving.", "updated_at_mismatch")
+		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before saving.", "updated_at_mismatch")
 	}
 	memory := detached(*current)
 	// An update that leaves subject or memory_type empty keeps the stored one:
@@ -176,7 +176,7 @@ func deleteMemoryCandidate(engine *snapshotData, id int64, expected string) (Mem
 		return Memory{}, memoryNotFound("", id)
 	}
 	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before deleting.", "updated_at_mismatch")
+		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before deleting.", "updated_at_mismatch")
 	}
 	deleted := detached(*current)
 	incident := countIncidentGraphRowsBoth(engine, id)

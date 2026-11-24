@@ -35,7 +35,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	if engine.GraphRevision != generation.GraphRevision {
 		m.store.mu.Unlock()
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeGenerationStale,
-			seam.PhaseValidation, seam.RetryReconcileFirst,
+			seam.PhaseValidation, seam.RetrySafeNow,
 			"The Palace snapshot moved while the repair was planned. Run the repair again.", CauseProjectionStale)
 	}
 	candidate := cloneSnapshot(engine)
@@ -89,11 +89,11 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			owner.wakeAuto(in.Database)
 		}
 		m.authority.Discard(in.Database)
-		m.log.Error("palace maintenance repair: persist failed", "module", "palace", "effect", "disk outcome requires reconciliation; cached state invalidated", "op", "maintenance_repair",
+		m.log.Error("palace maintenance repair: persist failed", "module", "palace", "effect", "save failed; cached state discarded so the next read loads the file", "op", "maintenance_repair",
 			"db", in.Database, "error", err)
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeCommitConflict,
-			seam.PhaseCommit, seam.RetryReconcileFirst,
-			"The Palace repair needs disk reconciliation before retry: "+err.Error(), "snapshot_save_failed")
+			seam.PhaseCommit, seam.RetrySafeNow,
+			"Check which Palace changes were saved before retrying the repair: "+err.Error(), "snapshot_save_failed")
 	}
 	owner := m.store.autoIndex
 	m.store.mu.Unlock()

@@ -26,9 +26,9 @@ func (e *CapturedAuthError) typed() seam.TypedError {
 	fallback, resumption := seam.FallbackNever, seam.ResumptionNone
 	message, source, causeMessage := "codex authentication gate failure", "provider.codex.auth", "bounded authentication failure"
 	if cause == "closed" || cause == "process_closed" {
-		typedCode, phase, retry = seam.CodeRouteUnavailable, seam.PhaseTransport, seam.RetryReconcileFirst
-		resumption = seam.ResumptionReconcileBeforeRetry
-		message, source, causeMessage = "Codex app-server connection closed", "provider.codex.protocol", "transport closure; authentication outcome unknown"
+		typedCode, phase, retry = seam.CodeRouteUnavailable, seam.PhaseTransport, seam.RetryAfterUserAction
+		resumption = seam.ResumptionManual
+		message, source, causeMessage = "The Codex connection closed. Check the account status before trying again.", "provider.codex.protocol", "transport closure; authentication outcome unknown"
 	}
 	if cause == "invalid_context" {
 		typedCode, phase, retry = seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever
@@ -44,9 +44,9 @@ func (e *CapturedAuthError) typed() seam.TypedError {
 		typedCode, phase, retry, presentation = seam.CodeCancelled, seam.PhaseCancellation, seam.RetryNever, seam.PresentationUserAction
 	}
 	if cause == "turn_not_active" || cause == "turn_id_mismatch" || cause == "interrupt_invalid_request" {
-		typedCode, phase, retry, presentation = seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryReconcileFirst, seam.PresentationOperatorAttention
-		resumption = seam.ResumptionReconcileBeforeRetry
-		message, source, causeMessage = "codex turn interruption was rejected by the app-server", "provider.codex.protocol", "bounded turn interruption failure"
+		typedCode, phase, retry, presentation = seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryAfterUserAction, seam.PresentationOperatorAttention
+		resumption = seam.ResumptionManual
+		message, source, causeMessage = "Codex rejected the interruption. Check whether the selected turn is still running.", "provider.codex.protocol", "bounded turn interruption failure"
 	}
 	if cause == "context_compaction_request_rejected" {
 		typedCode, phase, retry, presentation = seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryExplicitPolicyOnly, seam.PresentationOperatorAttention
@@ -57,7 +57,7 @@ func (e *CapturedAuthError) typed() seam.TypedError {
 		message, source, causeMessage = "Codex app-server refused the request", "provider.codex.protocol", "bounded RPC refusal"
 	}
 	if cause == "request_capacity_unavailable" || cause == "request_protocol_failure" {
-		typedCode, phase, retry = seam.CodeProtocolUnqualified, seam.PhaseTransport, seam.RetryReconcileFirst
+		typedCode, phase, retry = seam.CodeProtocolUnqualified, seam.PhaseTransport, seam.RetryCauseDependent
 		message, source, causeMessage = "Codex request could not be completed", "provider.codex.protocol", "bounded request transport failure"
 		if cause == "request_capacity_unavailable" {
 			phase = seam.PhaseValidation

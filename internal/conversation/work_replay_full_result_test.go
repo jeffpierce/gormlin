@@ -76,16 +76,16 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, _, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
+		got, readErr := s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID)
 		if readErr != nil || !reflect.DeepEqual(got, result) {
 			t.Fatalf("archived=%v got=%+v err=%v", archived, got, readErr)
 		}
 		changed := entry.Command
 		changed.Stream = !changed.Stream
-		if _, _, err = s.readRetainedWorkFullResult(ctx, producer, changed, result.OperationID, result.ReceiptID); err == nil {
+		if _, err = s.readRetainedWorkFullResult(ctx, producer, changed, result.OperationID, result.ReceiptID); err == nil {
 			t.Fatal("changed command accepted")
 		}
-		if _, _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, "wrong-receipt"); err == nil {
+		if _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, "wrong-receipt"); err == nil {
 			t.Fatal("wrong receipt accepted")
 		}
 	}
@@ -105,7 +105,7 @@ func TestRetainedWorkFullResultExactAndArchived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID); err == nil {
+	if _, err = s.readRetainedWorkFullResult(ctx, producer, entry.Command, result.OperationID, result.ReceiptID); err == nil {
 		t.Fatal("torn result history accepted")
 	}
 }

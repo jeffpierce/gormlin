@@ -95,7 +95,7 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 		delete(s.engines, AgentsDatabase)
 		s.log.Error("agent entries commit needs reconciliation", "module", "palace", "operation_id", writer.OperationID,
 			"standing_agent_id", definition.Subject, "effect", "reload complete bundle from disk before retry", "error", err)
-		return seam.PalaceMemory{}, nil, fmt.Errorf("palace: agent bundle persistence requires disk reconciliation: %w", err)
+		return seam.PalaceMemory{}, nil, fmt.Errorf("palace: agent bundle persistence could not be confirmed on disk: %w", err)
 	}
 	s.writerDecision("agent_entries_saved_atomically", AgentsDatabase, "", writer)
 	return s.memoryToWire(saved), refs, nil

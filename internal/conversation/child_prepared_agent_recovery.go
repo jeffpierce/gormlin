@@ -10,7 +10,7 @@ import (
 
 // PreparedAgentRecovery is process-local bounded evidence, not permission to
 // retry or evidence that a child or worktree effect did not occur. An unknown
-// failure must remain held until its original action can be reconciled.
+// failure must remain held until its original outcome is known.
 type PreparedAgentRecovery struct {
 	Failed         bool                                 `json:"failed"`
 	Known          bool                                 `json:"known"`
@@ -50,7 +50,7 @@ func summarizePreparedAgentFailure(err error) PreparedAgentRecovery {
 	// additional graph state that a bounded summary cannot faithfully retain.
 	t, ok := err.(seam.TypedError)
 	if !ok || t.Code != seam.CodeAgentUnavailable || t.Phase != seam.PhaseValidation ||
-		t.Retryability != seam.RetryReconcileFirst || t.Fallback != seam.FallbackNever ||
+		t.Retryability != seam.RetryAfterUserAction || t.Fallback != seam.FallbackNever ||
 		t.Resumption != seam.ResumptionNone || t.Presentation != seam.PresentationOperatorAttention ||
 		t.CauseType != "" || t.UnderlyingCause.Reason != "" || t.UnderlyingCause.ProviderStatus != "" ||
 		t.UnderlyingCause.ProviderRequestID != "" || t.UnderlyingCause.RetryAfterMS != nil ||
@@ -62,7 +62,7 @@ func summarizePreparedAgentFailure(err error) PreparedAgentRecovery {
 		return unknown
 	}
 	r := PreparedAgentRecovery{Failed: true, Known: true, Kind: "standing_agent", Disposition: "hold", Code: seam.CodeAgentUnavailable,
-		Phase: seam.PhaseValidation, Retry: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
+		Phase: seam.PhaseValidation, Retry: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
 		Resume: seam.ResumptionNone, Present: seam.PresentationOperatorAttention, Source: source, Cause: cause,
 		DetailsOmitted: t.Message != "" || t.UnderlyingCause.Message != ""}
 	if cause == "agent_def_duplicate" {

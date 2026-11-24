@@ -96,7 +96,7 @@ func (w *WorkDispatch) pendingWorkRequestError() error {
 	}
 	cause := b.pending.stopErr
 	if cause == nil {
-		cause = admissionProtocol("work_admission_unsettled", "The exact work admission needs reconciliation.")
+		cause = admissionProtocol("work_admission_unsettled", "Check whether the original work started.")
 	}
 	return unsettledWorkAdmission(b.pending.operation, cause)
 }

@@ -47,10 +47,10 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 // never transcript or credential material.
 func goalUsageUnrecorded(err error) seam.TypedError {
 	return seam.TypedError{Code: seam.CodeGoalUsageUnrecorded, Phase: seam.PhaseCommit,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
+		Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
 		CauseType: seam.RefusalDependencyUnavailable,
-		Message:   "This request's usage could not be recorded for its goal, so the request was not sent.",
+		Message:   "Gormlin could not record usage for this goal. The request was not sent. Try again in a moment.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "goals.usage_membership", Type: "goal_usage_membership_unrecorded",
 			Reason: "goal_usage_membership_write_failed", Message: err.Error()}}
 }

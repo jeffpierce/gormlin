@@ -11,52 +11,51 @@ import (
 
 // readRetainedWorkFullResult returns the original provider result only after
 // its frozen work admission, producer and committed child lineage qualify.
-// The uint64 result is always 0; it is kept for callers outside this file.
-func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkProducer, expected seam.WorkDispatchCommand, operation, receipt seam.OpaqueID) (seam.Result, uint64, error) {
+func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkProducer, expected seam.WorkDispatchCommand, operation, receipt seam.OpaqueID) (seam.Result, error) {
 	var zero seam.Result
 	if err := producer.validFor(s); err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	if expected.CommandID == "" || expected.WorkOriginID == "" || operation == "" || receipt == "" {
-		return zero, 0, fmt.Errorf("work result: exact command, origin, operation and receipt are required")
+		return zero, fmt.Errorf("work result: exact command, origin, operation and receipt are required")
 	}
 	origin, err := loadOriginForIdentity(ctx, producer.identity, expected.WorkOriginID)
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	if origin.kind != "child" || origin.target.ConversationID == "" || origin.target.StandingAgentID == "" {
-		return zero, 0, fmt.Errorf("work result: original child identity is unavailable")
+		return zero, fmt.Errorf("work result: original child identity is unavailable")
 	}
-	occurrence, _, err := s.scanRetainedWorkCommand(ctx, expected.CommandID)
+	occurrence, err := s.scanRetainedWorkCommand(ctx, expected.CommandID)
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	entry := occurrence.Admission
 	if !occurrence.Found || occurrence.Legacy || entry == nil || occurrence.Decision != nil || entry.Legacy || entry.Result == nil || entry.Origin.Work == nil || entry.Origin.Work.OriginKind != "child" {
-		return zero, 0, fmt.Errorf("work result: exact retained admission and terminal result are unavailable")
+		return zero, fmt.Errorf("work result: exact retained admission and terminal result are unavailable")
 	}
 	want, wantErr := json.Marshal(expected)
 	actual, actualErr := json.Marshal(entry.Command)
 	if wantErr != nil || actualErr != nil || string(want) != string(actual) || entry.Origin.Work.Producer != producer.identity || entry.Origin.Work.WorkOriginID != expected.WorkOriginID || entry.Origin.Work.OriginOperationID != origin.operationID || entry.Accepted.OperationID != operation || entry.Accepted.ReceiptID != receipt || entry.Sequence != normalizedWorkSequence(expected.Sequence) {
-		return zero, 0, admissionConflict("work_result_identity", "The retained work result belongs to a different request or producer.")
+		return zero, admissionConflict("work_result_identity", "The retained work result belongs to a different request or producer.")
 	}
 	if err := producer.validator(ctx, producer.identity, expected.ProducerRevision); err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	scope, _, err := s.retainedDecisionScope(ctx, origin.target)
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	if !scope[occurrence.ConversationID] || expected.Target.ConversationID != occurrence.ConversationID || expected.Target.StandingAgentID != origin.target.StandingAgentID {
-		return zero, 0, fmt.Errorf("work result: original admission is outside the committed child lineage")
+		return zero, fmt.Errorf("work result: original admission is outside the committed child lineage")
 	}
 	files, err := s.archiveFiles()
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
-	file, path, id, info, epoch, err := openWorkReplaySnapshot(ctx, files, string(occurrence.ConversationID))
+	file, path, id, info, err := openWorkReplaySnapshot(ctx, files, string(occurrence.ConversationID))
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	defer file.Close()
 	var result seam.Result
@@ -93,23 +92,23 @@ func (s *Store) readRetainedWorkFullResult(ctx context.Context, producer *WorkPr
 		err = errors.New("work result: full terminal identity differs from retained admission")
 	}
 	if err == nil {
-		err = verifyWorkReplaySnapshot(ctx, files, string(occurrence.ConversationID), path, file, info, epoch)
+		err = verifyWorkReplaySnapshot(files, string(occurrence.ConversationID), path, file, info)
 	}
 	if err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	if err = producer.validator(ctx, producer.identity, expected.ProducerRevision); err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	if err = producer.validFor(s); err != nil {
-		return zero, 0, err
+		return zero, err
 	}
 	work.mu.Lock()
 	current, exists := work.origins[expected.WorkOriginID]
 	if !exists || current.producer != producer.identity || current.origin.operationID != origin.operationID || current.origin.target != origin.target {
 		work.mu.Unlock()
-		return zero, 0, fmt.Errorf("work result: original child owner changed during inspection")
+		return zero, fmt.Errorf("work result: original child owner changed during inspection")
 	}
 	work.mu.Unlock()
-	return result, 0, nil
+	return result, nil
 }

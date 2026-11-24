@@ -145,10 +145,6 @@ func localModelError(err error) (seam.Code, string) {
 	var typed *onboardinglocal.Error
 	if errors.As(err, &typed) {
 		switch typed.Cause {
-		case "setup_recovery_required":
-			return seam.CodeSetupRecoveryRequired, typed.Message
-		case "setup_recovery_other_operator":
-			return seam.CodeSetupRecoveryOtherOperator, typed.Message
 		case "configuration_stale", "configuration_changed":
 			return seam.CodeConfigStale, typed.Message
 		case "invalid_request", "invalid_endpoint":

@@ -149,5 +149,5 @@ func workRolloverSettlementPending(command seam.OpaqueID) bool {
 }
 
 func workRolloverSettlementRetry() error {
-	return journalError(seam.CodeConversationBusy, "work_rollover_settlement_pending", "The continued conversation is still being prepared. Reconcile and retry the same work.")
+	return journalError(seam.CodeConversationBusy, "work_rollover_settlement_pending", "The continued conversation is still being prepared. Wait for it to be ready, then retry the same work.")
 }

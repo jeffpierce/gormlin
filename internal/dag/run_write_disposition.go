@@ -50,7 +50,7 @@ func (e *runWriteDispositionError) Error() string { return e.Cause.Error() }
 
 func (e *runWriteDispositionError) Unwrap() error {
 	if e.AttemptedHere {
-		return errors.Join(held("run_write_unconfirmed", "The run's saved change could not be confirmed. Keep its original resources until the outcome is reconciled."), e.Cause)
+		return errors.Join(held("run_write_unconfirmed", "The run's saved change could not be confirmed. Keep the worktree and other resources until you can see which change was saved."), e.Cause)
 	}
 	return e.Cause
 }

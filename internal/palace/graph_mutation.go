@@ -87,7 +87,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
 		delete(s.engines, in.Database)
 		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", err.Error())
-		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The graph change could not be persisted.", "snapshot_save_failed")
+		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The graph change could not be persisted.", "snapshot_save_failed")
 	}
 	s.graphMutationDiagnostic(in, nextRevision, added, removed, "applied", "snapshot_persisted")
 	s.writerDecision("graph_"+string(in.Action), in.Database, in.CommandID, writer)
@@ -116,7 +116,7 @@ func validateGraphMutation(in seam.PalaceGraphMutation) error {
 
 func nextGraphRevision(engine *snapshotData) (uint64, error) {
 	if engine.GraphRevision == ^uint64(0) {
-		return 0, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The graph revision cannot advance safely.", "graph_revision_overflow")
+		return 0, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryNever, "The graph revision cannot advance safely.", "graph_revision_overflow")
 	}
 	return engine.GraphRevision + 1, nil
 }

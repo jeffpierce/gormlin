@@ -79,7 +79,7 @@ const retiredSummaryViewReason = "retired_summary_source_view"
 // start would repeat paid chunks, so the turn fails; the transcript is intact.
 func retiredSummaryViewFailure(view string) seam.TypedError {
 	return seam.TypedError{Code: seam.CodeContextSummaryFailed, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+		Retryability: seam.RetrySafeNow, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationOperatorAttention,
 		Message: "This turn was held while compacting with a summary format this build no longer uses (" + view + "), so it was stopped " +
 			"instead of resumed. Your transcript and message are retained; send the message again to continue.",

@@ -46,7 +46,7 @@ func applyRosterAbandoned(row *seam.WorkerRosterRow) {
 		row.Error = &seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 			Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 			Presentation:    seam.PresentationPolicyHold,
-			Message:         fmt.Sprintf("Gormlin stopped retrying this worker's reconcile after %d failed attempts; last cause: %s", rec.Attempts, rec.LastCause),
+			Message:         fmt.Sprintf("Gormlin stopped retrying this worker's status check after %d failed attempts; last cause: %s", rec.Attempts, rec.LastCause),
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/workexecution", Type: "enrollment_abandoned"}}
 	}
 }

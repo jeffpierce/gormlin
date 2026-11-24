@@ -121,8 +121,8 @@ func (fakeClassifier) Classify(ctx context.Context, ev seam.ClassificationEviden
 		}
 	case seam.OutcomeInterrupted:
 		return seam.TypedError{
-			Code: seam.CodeStreamTerminalLost, Phase: seam.PhaseStream, Retryability: seam.RetryReconcileFirst,
-			Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
+			Code: seam.CodeStreamTerminalLost, Phase: seam.PhaseStream, Retryability: seam.RetryExplicitPolicyOnly,
+			Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention,
 			Message:         "stream ended without a terminal event",
 			UnderlyingCause: seam.UnderlyingCause{Source: "fakeClassifier", Type: "terminal_lost"},
 		}

@@ -36,9 +36,8 @@ func (w *WorkDispatch) prepareRetainedWork(ctx context.Context, origin dispatchO
 // reservation is held no other owner in this process can write this command,
 // so a line appended after that instant (another conversation streaming its
 // reply) cannot change the answer and does not fail the read. A move,
-// replacement or shortening of a pinned transcript still fails it; an uncertain
-// write or a moved mutation epoch does not. The command's conversation must be the origin's or a recorded
-// continuation of it; the rollover links are read as the hub holds them.
+// replacement or shortening of a pinned transcript still fails it. The command's conversation
+// must be the origin's or a recorded continuation of it.
 func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOrigin) (*seam.Accepted, error) {
 	if _, err := requireWorkReplayClaim(ctx, w.command, w.producer.identity); err != nil {
 		return nil, err
@@ -46,7 +45,7 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	if files, filesErr := w.store.archiveFiles(); filesErr == nil {
 		ctx, _ = withWorkReplayPin(ctx, files)
 	}
-	occurrence, _, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID)
+	occurrence, err := w.store.scanRetainedWorkCommand(ctx, w.command.CommandID)
 	if err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "work_replay_unavailable", "Retained work history cannot be verified; retry after recovery.")
 	}
@@ -57,7 +56,7 @@ func (w *WorkDispatch) retainedWorkReplay(ctx context.Context, origin dispatchOr
 	var accepted *seam.Accepted
 	if occurrence.Found {
 		if occurrence.Legacy {
-			return nil, journalError(seam.CodeRouteUnavailable, "work_replay_legacy", "The original work command lacks replay evidence and needs reconciliation.")
+			return nil, journalError(seam.CodeRouteUnavailable, "work_replay_legacy", "Check whether the original work started. Its saved command cannot be replayed safely.")
 		}
 		switch {
 		case occurrence.Admission != nil && occurrence.Decision == nil:

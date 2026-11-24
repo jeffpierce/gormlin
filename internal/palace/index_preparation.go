@@ -54,7 +54,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryReconcileFirst, "The named Palace database is unavailable.", "snapshot_unavailable")
+		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	matched, err := lookupIndexControlLocked(engine, in, key)
 	if matched || err != nil {
@@ -92,7 +92,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	if _, occupied := engine.IndexRuns[in.RunID]; occupied {
 		s.mu.Unlock()
 		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The preparing index run ID is already in use.", "preparation_run_conflict")
+		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The preparing index run ID is already in use.", "preparation_run_conflict")
 	}
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
@@ -113,7 +113,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	cancel()
 	s.changed(in.Database)
 	if err != nil {
-		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The preparation Stop outcome could not be confirmed. Refresh and retry the same command.", "snapshot_save_failed")
+		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeNow, "The preparation Stop outcome could not be confirmed. Refresh and retry the same command.", "snapshot_save_failed")
 	}
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
 		"action", "index_prepare_stop", "command_id", in.CommandID, "run_id", in.RunID, "database", in.Database, "retained_control_commands", len(candidate.IndexControlReplay), "outcome", "stopping")
@@ -145,7 +145,7 @@ func (s *IndexService) settlePreparationOnRelease(database, runID string) {
 	}
 	s.store.mu.Unlock()
 	if err != nil {
-		s.markRuntimeFailure(database, runID, "The stopped preparation state could not be confirmed; refresh to reconcile.")
+		s.markRuntimeFailure(database, runID, "The stopped preparation state could not be confirmed; refresh to see its current state.")
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index_prepare_stop", "database", database, "run_id", runID, "outcome", "settlement_unconfirmed", "cause", "snapshot_save_failed")
 	}
 }

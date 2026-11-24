@@ -134,7 +134,7 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
                     throw cause;
                 }
             }
-            throw Object.assign(new Error('Cancellation requested; this same connection intent is retained for reconciliation.'), {
+            throw Object.assign(new Error('Cancellation requested. Connect again to retry the same request.'), {
                 code: 'ERR-CANCELLED'
             });
         }

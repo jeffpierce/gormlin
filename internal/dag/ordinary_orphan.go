@@ -74,7 +74,7 @@ func (s *Store) ordinaryRetrySettled(ctx context.Context, selected *conversation
 		return err
 	}
 	if receipt {
-		return held("ordinary_retry_terminal_receipt", "The abandoned ordinary operation has a provider receipt and must be reconciled first.")
+		return held("ordinary_retry_terminal_receipt", "The abandoned ordinary operation has a provider receipt; check the recorded provider outcome before retrying.")
 	}
 	return nil
 }

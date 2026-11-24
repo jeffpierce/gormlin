@@ -43,7 +43,7 @@ func (e *admissionActionEntries) ListStandingAgents(context.Context) ([]seam.Sta
 // not create a worktree or make provider/network calls.
 func TestPreparedAdmissionSelectedFailureReachesRecoveryAndDrain(t *testing.T) {
 	typed := seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationOperatorAttention, Message: "original synthetic duplicate refusal",
 		UnderlyingCause:        seam.UnderlyingCause{Source: "palace.agents", Type: "agent_def_duplicate"},
 		StandingAgentDuplicate: &seam.StandingAgentDuplicateEvidence{Total: 2, Count: 2, EntryIDs: [8]int64{1, 2}}}

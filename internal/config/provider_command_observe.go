@@ -22,7 +22,7 @@ func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *Prepare
 	var raw json.RawMessage
 	found, err := a.homes.Settings.ReadStored(settingsSection, &raw)
 	if err != nil || !found {
-		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "provider_observation_read", "Saved provider configuration is unavailable for reconciliation.")
+		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "provider_observation_read", "Could not read the saved provider settings.")
 	}
 	saved, _, _, err := decodeStoredConfig(raw)
 	if err != nil {

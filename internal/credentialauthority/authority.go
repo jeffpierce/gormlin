@@ -104,7 +104,7 @@ func (a *Authority) validateConfig(ctx context.Context, request ConfigValidation
 		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "obtain an activated ConfigAuthority revision before mutating credential authority state", "config revision is required")
 	}
 	if err := a.configValidator(ctx, request); err != nil {
-		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "reconcile the candidate with the trusted ConfigAuthority snapshot", "trusted configuration validation did not qualify this mutation")
+		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "reload the current settings and apply the change again", "trusted configuration validation did not qualify this mutation")
 	}
 	return nil
 }

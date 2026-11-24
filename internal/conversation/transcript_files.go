@@ -95,8 +95,8 @@ type transcriptFileState struct {
 // and physical identity here because this domain has no transcript rotation;
 // head generation remains an entry coordinate, never a physical file ID.
 type TranscriptFiles struct {
-	root      string
-	epochRoot string // archive views share their active home's mutation epoch
+	root          string
+	placementRoot string // archive views share their active home's placement counter
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks

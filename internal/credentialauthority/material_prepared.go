@@ -165,7 +165,7 @@ func (m *PreparedMaterial) Reconcile(proposed bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || m.owner == nil {
-		return errors.New("prepared material reconciliation lifetime mismatch")
+		return errors.New("cannot check saved provider credentials after the prepared change has closed")
 	}
 	materialMu.Lock()
 	defer materialMu.Unlock()
@@ -179,7 +179,7 @@ func (m *PreparedMaterial) Reconcile(proposed bool) error {
 		matches = candidate.matches(doc.Rows)
 	}
 	if !matches {
-		return errors.New("provider material reconciliation side mismatch")
+		return errors.New("the saved provider credentials do not match the selected settings")
 	}
 	m.uncertain = false
 	m.published = proposed

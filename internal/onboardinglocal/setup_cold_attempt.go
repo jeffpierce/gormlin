@@ -131,7 +131,7 @@ func (m *Manager) retrySetupColdAttempt(ctx context.Context, principal seam.Opaq
 	}
 	if cold.busy {
 		m.mu.Unlock()
-		return true, seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "The setup status is already being reconciled."}
+		return true, seam.LocalModelSetupJob{}, &Error{Cause: "setup_busy", Message: "Gormlin is checking the setup status. Try again shortly."}
 	}
 	cold.busy = true
 	needsWrite := !cold.attempted

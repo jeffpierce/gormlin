@@ -18,13 +18,12 @@ var workReplayOpens atomic.Int64
 //
 // The file is opened read-only and is not synced: reading what this process
 // wrote needs no fsync, and a scan of every retained transcript
-// (scanRetainedWorkCommand) made one per transcript. The epoch result is always
-// 0; it is kept so callers outside this file compile unchanged.
-func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, uint64, error) {
+// (scanRetainedWorkCommand) made one per transcript.
+func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation string) (*os.File, string, string, os.FileInfo, error) {
 	if holder := workReplayPinFor(ctx, files); holder != nil {
 		pin, err := holder.get()
 		if err != nil {
-			return nil, "", "", nil, 0, err
+			return nil, "", "", nil, err
 		}
 		return pin.open(files, conversation)
 	}
@@ -32,21 +31,21 @@ func openWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, convers
 	path, id, err := workReplayPlacement(files, conversation)
 	if err != nil {
 		unlock()
-		return nil, "", "", nil, 0, err
+		return nil, "", "", nil, err
 	}
 	workReplayOpens.Add(1)
 	file, err := openReplayFile(path)
 	if err != nil {
 		unlock()
-		return nil, "", "", nil, 0, err
+		return nil, "", "", nil, err
 	}
 	info, err := file.Stat()
 	unlock()
 	if err != nil {
 		_ = file.Close()
-		return nil, "", "", nil, 0, err
+		return nil, "", "", nil, err
 	}
-	return file, path, id, info, 0, nil
+	return file, path, id, info, nil
 }
 
 // Caller holds the conversation's state lock; both homes or neither are never proof of absence.
@@ -83,8 +82,8 @@ func workReplayPlacement(files *TranscriptFiles, conversation string) (string, s
 }
 
 // verifyWorkReplaySnapshot requires the same file and placement the read began
-// with. The epoch argument is unused (see openWorkReplaySnapshot).
-func verifyWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo, _ uint64) error {
+// with.
+func verifyWorkReplaySnapshot(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo) error {
 	defer files.lockConv(conversation, "work_replay_verify")()
 	return verifyWorkReplaySnapshotLocked(files, conversation, priorPath, file, prior)
 }
@@ -92,8 +91,7 @@ func verifyWorkReplaySnapshot(ctx context.Context, files *TranscriptFiles, conve
 // verifyWorkReplaySnapshotLocked requires the same file and placement the read
 // began with, and a file no shorter than the length it read to. A read never goes
 // past that length and transcripts only grow by appended lines, so growth is not
-// a change; a move, replacement or shortening is. Neither an uncertain write nor
-// a moved mutation epoch is a reason to refuse: the read uses what is on disk now.
+// a change; a move, replacement or shortening is.
 func verifyWorkReplaySnapshotLocked(files *TranscriptFiles, conversation, priorPath string, file *os.File, prior os.FileInfo) error {
 	path, _, err := workReplayPlacement(files, conversation)
 	if err != nil || path != priorPath {

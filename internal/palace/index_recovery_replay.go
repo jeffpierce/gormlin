@@ -116,7 +116,7 @@ func recordedIndexControlLocked(ctx context.Context, engine *snapshotData, contr
 }
 
 func indexRecoveryMissing() error {
-	return indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The selected saved command is missing or changed. Reload the list and inspect current status.", "index_recovery_record_changed")
+	return indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The selected saved command is missing or changed. Reload the list and inspect current status.", "index_recovery_record_changed")
 }
 
 var _ seam.PalaceIndexRecoveryService = (*IndexService)(nil)

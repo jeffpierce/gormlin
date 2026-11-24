@@ -11,7 +11,7 @@ import (
 // accountMessages words every account-update refusal: what happened and what
 // to do. Each names its specific cause; none says "check Admin".
 var accountMessages = map[string]string{
-	"account_activation_pending":         "The account change has an unconfirmed publication outcome. Its prior and replacement keys are retained. Retry after the runtime can reconcile its settings; no further account mutation will run before recovery.",
+	"account_activation_pending":         "The account change has an unconfirmed publication outcome. Its prior and replacement keys are retained. Try again after Gormlin confirms which key is active.",
 	"account_admin_unavailable":          "Account changes are unavailable until the provider runtime finishes starting. Nothing was changed.",
 	"account_request_invalid":            "This account change was not well formed. Nothing was changed.",
 	"account_key_missing":                "Paste the new key before saving. Nothing was changed.",

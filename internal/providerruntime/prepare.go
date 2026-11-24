@@ -79,7 +79,7 @@ func (r *Registry) PrepareRoutes(revision uint64, bindings []PreparedBinding, ro
 		return nil, runtimeError("ERR-RUNTIME-CLOSED", "registry is closed")
 	}
 	if r.pending != nil {
-		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
+		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "Gormlin is checking which provider settings were saved. Try again shortly.")
 	}
 	candidateResources := make(map[ResourceKey]*resourceState, len(needed))
 	for key := range needed {

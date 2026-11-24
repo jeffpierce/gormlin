@@ -32,8 +32,6 @@ func (f *TranscriptFiles) appendLineDurable(conversationID string, line transcri
 }
 
 func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
-	finishMutation := beginTranscriptMutation(f)
-	defer finishMutation()
 	defer f.lockConv(conversationID, "append")()
 	state, path, transcriptID, err := f.state(conversationID)
 	if err != nil {

@@ -93,7 +93,7 @@ func reconcileDiscordOutcome(ctx context.Context, reservation *discordOutcomeRes
 	} else if reservation.attemptLine != nil {
 		name, value = factDiscordDeliveryAttempt, reservation.attemptLine
 	} else {
-		return fmt.Errorf("conversation: Discord outcome reconciliation has no fact payload")
+		return fmt.Errorf("conversation: the Discord delivery record has no attempt or result to save")
 	}
 	conversationID := string(reservation.observed.ConversationID)
 	if confirmed, err := reconcileTranscriptFact(ctx, conversationID, name, value, reservation.err); err != nil || confirmed {

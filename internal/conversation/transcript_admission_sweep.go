@@ -100,7 +100,7 @@ func interruptedResultPayload(conversationID string, adm AdmissionLine, stop int
 		MessageGeneration: accepted.MessageGeneration, Outcome: seam.OutcomeInterrupted,
 		ConversationHeadID: accepted.ConversationHeadID, ConversationGeneration: int(adm.Generation), ReceiptID: accepted.ReceiptID,
 		Error: &seam.TypedError{Code: seam.CodeStreamTerminalLost, Phase: seam.PhaseReconciliation,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
+			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
 			Presentation: seam.PresentationUserAction, Message: "Gormlin stopped during this turn.",
 			UnderlyingCause: cause},
 	})

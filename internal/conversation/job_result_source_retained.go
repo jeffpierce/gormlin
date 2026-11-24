@@ -93,8 +93,8 @@ func sameLiveJobParent(retained, live seam.JobParent) bool {
 }
 
 func jobSourceEvidenceUnavailable() error {
-	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryReconcileFirst,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
+	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The detached job's original producer evidence is unavailable. Its result remains retained for recovery.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "job_result_source_evidence_unavailable"}}
 }

@@ -73,9 +73,9 @@ func runtimeAdmissionFailure(cause string, details ...*providerruntime.Error) se
 		code = seam.CodeCredentialUnavailable
 	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention,
-		Message:         "The exact provider runtime for these settings is unavailable. Refresh or reconcile provider settings before sending.",
+		Message:         "Refresh provider settings and select an available model before sending.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.runtime", Type: cause},
 	}
 }

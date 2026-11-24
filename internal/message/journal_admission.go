@@ -24,8 +24,8 @@ func typedErrorFromJournal(err error) seam.TypedError {
 		return *pointer
 	}
 	return seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-		Message: "dispatch journal admission failed", UnderlyingCause: seam.UnderlyingCause{
+		Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
+		Message: "The request could not be recorded before sending. Try again in a moment.", UnderlyingCause: seam.UnderlyingCause{
 			Source: "seam.DispatchJournal", Type: "journal_admission_failed", Message: err.Error()}}
 }

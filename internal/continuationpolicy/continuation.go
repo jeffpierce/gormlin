@@ -151,7 +151,7 @@ func accountIdentityFailure(message string) *seam.TypedError {
 
 func Failure(reason string) *seam.TypedError {
 	return &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
-		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
+		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionManual, Presentation: seam.PresentationOperatorAttention,
 		Message: reason, UnderlyingCause: seam.UnderlyingCause{Source: "cmd/gormlin.hostClassifier", Type: "continuation_unreconciled", Message: reason}}
 }

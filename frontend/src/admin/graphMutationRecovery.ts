@@ -20,6 +20,6 @@ const parse = (raw: string): GraphMutation => {
 export const readPendingGraphMutation = (): PendingGraphMutation | null => { const raw = storage().getItem(KEY); return raw === null ? null : { payload: parse(raw), raw }; };
 export const persistPendingGraphMutation = (payload: GraphMutation): string => {
   const serialized = JSON.stringify(payload); if (new TextEncoder().encode(serialized).length > MAX_ENTRY_BYTES) throw new GraphMutationRecoveryError('Pending relationship command is too large to retain.');
-  const store = storage(); const key = KEY; const existing = store.getItem(key); if (existing !== null && existing !== serialized) throw new GraphMutationRecoveryError('Another pending relationship command already requires reconciliation.'); if (existing === null) store.setItem(key, serialized); return serialized;
+  const store = storage(); const key = KEY; const existing = store.getItem(key); if (existing !== null && existing !== serialized) throw new GraphMutationRecoveryError('This browser already has a saved request for another relationship change.'); if (existing === null) store.setItem(key, serialized); return serialized;
 };
 export const retirePendingGraphMutation = (): void => { storage().removeItem(KEY); };

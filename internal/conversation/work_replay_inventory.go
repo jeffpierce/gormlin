@@ -14,8 +14,7 @@ import (
 )
 
 // scanRetainedWorkCommand observes all currently retained active and archived
-// transcripts. The version result is always 0 (see replayEpochSnapshot): it is
-// no fence, and nothing refuses because a transcript changed while it ran.
+// transcripts.
 //
 // A transcript whose bytes do not contain the command id cannot hold an
 // admission or decision of that command, so it is skipped without being parsed
@@ -23,16 +22,16 @@ import (
 // home of 433 transcripts (1.2 GB), and the DAG reconcile makes one lookup per
 // child command in series, so eight of them used the 90 s it allows and the
 // inspect ended with context deadline exceeded.
-func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.OpaqueID) (out workReplayCommandRead, version uint64, err error) {
+func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.OpaqueID) (out workReplayCommandRead, err error) {
 	if !boundedIdentity(string(command), 512) {
-		return out, 0, fmt.Errorf("work replay: command identity is invalid")
+		return out, fmt.Errorf("work replay: command identity is invalid")
 	}
 	files, err := s.archiveFiles()
 	if err != nil {
-		return out, 0, err
+		return out, err
 	}
-	if _, _, err = replayEpochSnapshot(ctx, files); err != nil {
-		return out, 0, err
+	if err = prepareWorkReplayPin(ctx, files); err != nil {
+		return out, err
 	}
 	started := time.Now()
 	var tally scanTally
@@ -41,13 +40,13 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 		optional bool
 	}{{files.root, false}, {files.archiveRoot(), true}} {
 		if err = s.scanWorkCommandHome(ctx, home.path, home.optional, command, &out, &tally); err != nil {
-			return workReplayCommandRead{}, 0, err
+			return workReplayCommandRead{}, err
 		}
 	}
 	slog.Default().Info("conversation work replay scanned", "module", string(seam.ModuleConversation), "command_id", command,
 		"transcripts", tally.visited, "parsed", tally.parsed, "skipped_without_command_id", tally.visited-tally.parsed, "compressed_archived_scanned", tally.compressed,
 		"found", out.Found, "elapsed_ms", time.Since(started).Milliseconds())
-	return out, 0, nil
+	return out, nil
 }
 
 // scanTally counts what one scanRetainedWorkCommand did.

@@ -78,8 +78,8 @@ func samePolicyBinding(a, b seam.BindingCoordinate) bool {
 }
 
 func legacyPolicyEvidenceUnavailable(cause string) error {
-	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryReconcileFirst,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-		Message:         "The held turn's original provider evidence is unavailable or differs from the current route. The turn remains held for reconciliation.",
+	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction,
+		Message:         "The held turn's original provider evidence is unavailable or differs from the current route. Check the provider and account used for the original turn before continuing.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "conversation.policy_park", Type: cause}}
 }

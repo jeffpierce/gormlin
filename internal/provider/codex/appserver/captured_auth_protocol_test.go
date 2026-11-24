@@ -36,7 +36,7 @@ func TestInterruptTypedErrorIsProtocolRejection(t *testing.T) {
 	if !errors.As(err, &typed) {
 		t.Fatal("captured error did not expose typed error")
 	}
-	if typed.Code != seam.CodeProviderRejected || typed.Retryability != seam.RetryReconcileFirst || typed.Resumption != seam.ResumptionReconcileBeforeRetry {
+	if typed.Code != seam.CodeProviderRejected || typed.Retryability != seam.RetryAfterUserAction || typed.Resumption != seam.ResumptionManual {
 		t.Fatalf("typed lifecycle error=%#v", typed)
 	}
 	if typed.UnderlyingCause.Source != "provider.codex.protocol" || typed.UnderlyingCause.Type != "turn_not_active" || typed.UnderlyingCause.ProviderStatus != "rpc:-32600" {

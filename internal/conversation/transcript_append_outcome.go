@@ -77,7 +77,7 @@ func reconcileTranscriptFact(ctx context.Context, conversationID, name string, v
 		return false, cause
 	}
 	if attempted.ConversationID != conversationID {
-		return false, errors.New("fact reconciliation conversation mismatch")
+		return false, errors.New("the attempted transcript entry belongs to another conversation")
 	}
 	if !attempted.MayHaveWritten {
 		return false, nil
@@ -100,7 +100,7 @@ func reconcileTranscriptFact(ctx context.Context, conversationID, name string, v
 		return false, nil
 	}
 	if line.Kind != factKinds || line.Fact != name || !sameTranscriptJSON(line.Value, raw) {
-		return false, errors.New("fact reconciliation payload mismatch")
+		return false, errors.New("the saved transcript entry differs from the attempted entry")
 	}
 	return true, nil
 }

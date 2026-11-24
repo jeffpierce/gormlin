@@ -27,7 +27,7 @@ func recoveryDuplicateError() seam.TypedError {
 		d.EntryIDs[i] = int64(i + 1)
 	}
 	return seam.TypedError{Code: seam.CodeAgentUnavailable, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+		Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationOperatorAttention, Message: "original full diagnostic including #12",
 		UnderlyingCause: seam.UnderlyingCause{Source: "palace.agents", Type: "agent_def_duplicate"}, StandingAgentDuplicate: d}
 }

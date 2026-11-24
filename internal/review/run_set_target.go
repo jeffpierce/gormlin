@@ -73,7 +73,7 @@ func (s *Store) reviewTargetLocked(endpoint seam.SurfaceEndpoint, command seam.R
 		return nil, proposal, errors.New("review: target is stale or no longer proposed")
 	}
 	if retry && proposal.RunSet != nil && s.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {
-		return nil, proposal, errors.New("review: an admitted effect or reconciliation is still active")
+		return nil, proposal, errors.New("review: a repository change or recovery is still running")
 	}
 	if proposal.RunSet == nil {
 		if row.OriginKind != "worker_proposal" {

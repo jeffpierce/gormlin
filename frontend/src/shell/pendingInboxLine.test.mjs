@@ -3,9 +3,7 @@ import test from 'node:test';
 // Node strips the module's types itself; it has no runtime imports.
 import { queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT } from './pendingInboxLine.ts';
 
-// Every cause the host can attach to an item that is still waiting to be delivered.
-const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown', 'inbox_claim_recovery_pending', 'inbox_claim_io_unknown',
-  'host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'];
+const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown'];
 
 test('a waiting item says Queued whatever the host is checking about it', () => {
   for (const state of ['pending', 'preparing']) for (const cause of WAITING_CAUSES) {
