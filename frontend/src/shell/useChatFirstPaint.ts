@@ -7,33 +7,40 @@ import { createFirstPaintEmitter, firstPaintEvent, firstPaintVerdict, type First
 
 type ChatHost = Pick<HostClient, 'uiEvent'>;
 
-// One emitter for the page: the surface may remount, the host is told once per page load.
-const pageEmitter = createFirstPaintEmitter({
+const newPaintEmitter = () => createFirstPaintEmitter({
   frame: (run) => { const id = requestAnimationFrame(() => run()); return () => cancelAnimationFrame(id); },
   timer: (run, ms) => { const id = window.setTimeout(run, ms); return () => window.clearTimeout(id); },
 });
+const desktopEmitter = newPaintEmitter();
+let viewerPaint: { endpoint: string; emitter: ReturnType<typeof newPaintEmitter> } | undefined;
 
-/**
- * Tells the host the chat has painted: after the active conversation's transcript is committed and a frame is
- * drawn (or, when it cannot be read, with outcome failed and the cause). Mounted by the component that draws the chat.
- */
-export function useChatFirstPaint(client: ChatHost, ready: HostReady | null, input: FirstPaintInput): void {
+export function useChatFirstPaint(client: ChatHost, ready: HostReady | null, input: FirstPaintInput, attachmentEndpoint?: string): void {
   useStartupPanelEvent(client, ready);
-  const verdict = firstPaintVerdict(input);
-  const latest = useRef({ client, ready, verdict });
-  latest.current = { client, ready, verdict };
-  // Rows can grow while the frame is pending; the key leaves them out so a streaming chat does not restart the wait.
+  const isViewer = isBrowserView();
+  const endpoint = ready?.endpoint?.endpoint_id;
+  // A reconnect can briefly render the previous viewer's hydrated transcript.
+  // Only a frame from the current connection's attachment counts.
+  const verdict = isViewer && (!endpoint || endpoint !== attachmentEndpoint) ? null : firstPaintVerdict(input);
+  const latest = useRef({ client, ready, endpoint, verdict });
+  latest.current = { client, ready, endpoint, verdict };
+  // Row growth must not restart a paint wait. A viewer's new endpoint must.
   const key = verdict === null || ready === null ? '' : `${verdict.outcome}|${verdict.conversationId ?? ''}|${verdict.cause}`;
   useEffect(() => {
     if (key === '') return undefined;
-    pageEmitter.arm(latest.current.verdict!, (report) => {
+    let emitter = desktopEmitter;
+    if (isViewer) {
+      if (!endpoint) return undefined;
+      if (viewerPaint?.endpoint !== endpoint) viewerPaint = { endpoint, emitter: newPaintEmitter() };
+      emitter = viewerPaint.emitter;
+    }
+    emitter.arm(latest.current.verdict!, (report) => {
       const now = latest.current;
+      if (isViewer && (now.endpoint !== endpoint || now.verdict === null)) return;
       const event = firstPaintEvent({ ...report, verdict: now.verdict ?? report.verdict }, msSinceReady(now.ready),
-        isBrowserView() ? 'browser_view' : 'desktop', performance.now());
-      const dropped = (error: unknown) => console.warn('chat.first_paint.emit_failed', error instanceof Error ? error.message : 'unknown',
-        'effect: host not told the chat painted; it releases the browser on its own timeout');
+        isViewer ? 'browser_view' : 'desktop', performance.now());
+      const dropped = (error: unknown) => console.warn('chat.first_paint.emit_failed', error instanceof Error ? error.message : 'unknown');
       try { void now.client.uiEvent(event).catch(dropped); } catch (error) { dropped(error); }
     });
-    return () => pageEmitter.disarm();
-  }, [key]);
+    return () => emitter.disarm();
+  }, [key, isViewer, endpoint]);
 }

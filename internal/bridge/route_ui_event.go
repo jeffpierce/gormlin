@@ -107,7 +107,8 @@ const chatFirstPaintEvent = "chat.first_paint"
 
 func (r *Router) routeChatFirstPaint(env Envelope, event seam.UIEvent, deps Deps, log *slog.Logger) {
 	attrs := append([]any{"module", string(seam.ModuleUIEvents), "principal_id", string(deps.Endpoint.PrincipalID),
-		"surface", string(event.Surface), "hook_wired", deps.ChatFirstPaint != nil}, uiEventAttrs(event)...)
+		"surface", string(event.Surface), "endpoint_id", string(deps.Endpoint.EndpointID),
+		"hook_wired", deps.ChatFirstPaint != nil, "receipt", true}, uiEventAttrs(event)...)
 	log.Info("chat first paint observed", attrs...)
 	if deps.ChatFirstPaint != nil {
 		fields := make(map[string]any, len(event.Fields))

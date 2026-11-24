@@ -124,7 +124,7 @@ export function ChatSurface({
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);
   useChatFirstPaint(host.client, host.ready, { activeId: host.activeId, hydrated: host.active?.hydrated === true, messages: host.messages.length,
-    settled: host.tabsSettled, stateError: host.windowStateError, unavailable: host.unavailableTabs });
+    settled: host.tabsSettled, stateError: host.windowStateError, unavailable: host.unavailableTabs }, host.active?.attachment?.endpoint_id);
   useDisplayDefaultsLoader(host.client, Boolean(host.ready));
   const displayDefaults = useDisplayDefaults();
   const inbox = { ...host.inbox, chips: host.inbox.chips(host.activeId).filter((chip) => chip.item.state !== 'removed'),

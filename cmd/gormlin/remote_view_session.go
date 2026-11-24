@@ -73,6 +73,7 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 	}
 	deps := full.deps
 	deps.Endpoint = &endpoint
+	deps.ChatFirstPaint = nil // A remote viewer never releases the desktop browser gate.
 	viewer, err := bridge.NewViewerSession(ch, deps, ready, deps.StateFanout)
 	if err != nil {
 		_ = ch.Close()
