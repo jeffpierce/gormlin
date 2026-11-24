@@ -32,18 +32,13 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
       const next = await client.teamsRead({ channel: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}), ...requestedPage, limit: 100 });
       const selected = selectionRef.current;
       if (current === generation.current && selected.channel === nextChannel && selected.target === nextTarget && selected.channelId === nextChannelID && samePage(selected.page, requestedPage)) {
-        for (const message of next.messages) {
-          const pending = pendingSends.current.get(message.command_id);
-          if (pending && message.channel === pending.channel && (message.channel_id ?? '') === pending.channelId && (message.target_agent_id ?? '') === pending.targetAgent) {
-            pendingSends.current.delete(message.command_id); pendingChanged();
-            setResolvedSend({ channel: pending.channel, targetAgent: pending.targetAgent, channelId: pending.channelId, body: pending.body, commandID: message.command_id });
-          }
-        }
+        // History can include legacy rows whose full admission cannot be
+        // proved. Only a send reply may resolve a pending command.
         setProjection({ ...next, active_channel: { kind: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}) } });
       }
       lastReadOk.current = true;
     } catch { lastReadOk.current = false; /* A failed background read keeps the last observed projection; the bridge already logged the cause. */ }
-  }, [client, pendingChanged]);
+  }, [client]);
   const replayPending = useCallback(async () => {
     for (const pending of pendingSends.current.values()) {
       if (pending.inFlight || Date.now() < pending.nextRetryAt) continue;

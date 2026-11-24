@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // The lines of a Teams destination transcript (transcripts/teams-*.jsonl).
-// A message is one line; a delivery's outcome and a principal's read position
-// are later lines about it, and the last line for the same subject wins. The
-// message sequence is the message's position among message lines, so it is the
-// same after every restart.
+// An admitted message and its initial deliveries are adjacent rows. The
+// message's optional delivery count lets replay detect an incomplete append
+// while earlier readers still recognize every row kind.
 const (
 	lineMessage  = "teams.message"
 	lineDelivery = "teams.delivery"
@@ -20,16 +21,18 @@ const (
 type transcriptLine struct {
 	Kind string `json:"kind"`
 
-	MessageID       string      `json:"message_id,omitempty"`
-	CommandID       string      `json:"command_id,omitempty"`
-	SenderID        string      `json:"sender_id,omitempty"`
-	Channel         ChannelKind `json:"channel,omitempty"`
-	TargetAgentID   string      `json:"target_agent_id,omitempty"`
-	ChannelID       string      `json:"channel_id,omitempty"`
-	ChannelRevision int64       `json:"channel_revision,omitempty"`
-	OwnerID         string      `json:"owner_id,omitempty"`
-	Body            string      `json:"body,omitempty"`
-	At              time.Time   `json:"at,omitempty"`
+	MessageID            string                 `json:"message_id,omitempty"`
+	CommandID            string                 `json:"command_id,omitempty"`
+	SenderID             string                 `json:"sender_id,omitempty"`
+	Channel              ChannelKind            `json:"channel,omitempty"`
+	TargetAgentID        string                 `json:"target_agent_id,omitempty"`
+	ChannelID            string                 `json:"channel_id,omitempty"`
+	ChannelRevision      int64                  `json:"channel_revision,omitempty"`
+	OwnerID              string                 `json:"owner_id,omitempty"`
+	Body                 string                 `json:"body,omitempty"`
+	At                   time.Time              `json:"at,omitempty"`
+	RouteSelection       *seam.RouteModelIntent `json:"route_selection,omitempty"`
+	InitialDeliveryCount int                    `json:"initial_delivery_count,omitempty"`
 
 	DeliveryID     string `json:"delivery_id,omitempty"`
 	ConversationID string `json:"conversation_id,omitempty"`
@@ -60,7 +63,11 @@ func (s *Store) apply(d *dest, l transcriptLine) error {
 			s.replied[strings.TrimPrefix(m.CommandID, replyCommandPrefix)] = true
 		}
 		d.messages = append(d.messages, m)
-		s.msgs[m.MessageID] = &msgRec{m: m, dest: d}
+		rec := &msgRec{m: m, dest: d, routeSelection: l.RouteSelection, initialDeliveryCount: l.InitialDeliveryCount}
+		s.msgs[m.MessageID] = rec
+		if m.CommandID != "" && s.commands[m.CommandID] == nil {
+			s.commands[m.CommandID] = rec
+		}
 		d.activity = append(d.activity, activityRec{seq: int64(len(d.activity) + 1), messageID: m.MessageID, kind: "admitted"})
 	case lineDelivery:
 		rec, ok := s.msgs[l.MessageID]

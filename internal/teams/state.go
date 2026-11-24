@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Teams state lives in three places. Messages, delivery outcomes and read
@@ -35,12 +37,16 @@ type dest struct {
 	messages []*Message
 	activity []activityRec
 	reads    map[string]readRec
+
+	admissionWriteErr error // uncertain transcript append, cleared by a cold read
 }
 
 type msgRec struct {
-	m    *Message
-	dest *dest
-	ds   []*Delivery
+	m                    *Message
+	dest                 *dest
+	ds                   []*Delivery
+	routeSelection       *seam.RouteModelIntent
+	initialDeliveryCount int
 }
 
 const transcriptDir = "transcripts"
@@ -70,6 +76,7 @@ func (s *Store) loadLocked() error {
 		return fmt.Errorf("teams: list transcripts: %w", err)
 	}
 	s.dests, s.msgs, s.dels, s.replied = map[destKey]*dest{}, map[string]*msgRec{}, map[string]*msgRec{}, map[string]bool{}
+	s.commands = map[string]*msgRec{}
 	for _, name := range names {
 		if !strings.HasPrefix(name, "teams-") {
 			continue
@@ -91,7 +98,7 @@ func (s *Store) loadLocked() error {
 			return s.apply(d, l)
 		})
 		if err != nil {
-			s.dests, s.msgs, s.dels = nil, nil, nil
+			s.dests, s.msgs, s.dels, s.commands = nil, nil, nil, nil
 			return fmt.Errorf("teams: replay %s: %w", rel, err)
 		}
 	}
@@ -124,6 +131,9 @@ func (s *Store) destLocked(key destKey) *dest {
 // appendLocked writes one line to the destination's transcript, then folds it
 // into memory. Nothing changes in memory when the write fails.
 func (s *Store) appendLocked(d *dest, l transcriptLine) error {
+	if d.admissionWriteErr != nil {
+		return d.admissionWriteErr
+	}
 	if err := s.homes.Files.AppendJSONL(d.file, l); err != nil {
 		return fmt.Errorf("teams: append %s line to %s: %w", l.Kind, d.file, err)
 	}

@@ -25,7 +25,7 @@ func (h *Host) ListChannels(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsChannelCommand) (seam.TeamsChannelMutation, error) {
 	result, err := h.authority.store.ManageChannel(ctx, string(endpoint.PrincipalID), ChannelCommand{
 		CommandID: command.CommandID, Action: string(command.Action), ChannelID: command.ChannelID,
-		ExpectedRevision: command.ExpectedRevision, Name: command.Name, StandingAgentID: command.StandingAgentID,
+		Name: command.Name, StandingAgentID: command.StandingAgentID,
 	})
 	if err != nil {
 		// Only these domain refusals are known to precede a commit. Storage,

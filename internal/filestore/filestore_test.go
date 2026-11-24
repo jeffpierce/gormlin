@@ -3,6 +3,7 @@ package filestore
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,29 @@ func TestAppendAfterTornLineKeepsOnlyCompleteLines(t *testing.T) {
 	}
 	if len(lines) != 2 || lines[0] != `{"n":1}` || lines[1] != `{"n":2}` {
 		t.Fatalf("lines = %q", lines)
+	}
+}
+
+func TestAppendJSONLBatchRejectsOversizedBatchBeforeWriting(t *testing.T) {
+	s, err := New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rel = "log/a.jsonl"
+	if err := s.AppendJSONL(rel, "retained"); err != nil {
+		t.Fatal(err)
+	}
+	row := strings.Repeat("x", MaxLineBytes/2)
+	uncertain, err := AppendJSONLBatch(s, rel, []string{row, row})
+	if err == nil || uncertain || !strings.Contains(err.Error(), "append bound") {
+		t.Fatalf("oversized batch must fail before writing: uncertain=%t err=%v", uncertain, err)
+	}
+	path, err := s.Path(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "\"retained\"\n" {
+		t.Fatalf("oversized batch changed the transcript: %d bytes, err=%v", len(data), err)
 	}
 }
 

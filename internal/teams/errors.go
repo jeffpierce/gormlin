@@ -29,6 +29,5 @@ func isPreAdmission(cause error) bool {
 		errors.Is(cause, ErrBodyTooLarge) || errors.Is(cause, ErrNoRecipients) ||
 		errors.Is(cause, ErrMemberMissing) || errors.Is(cause, ErrTargetUnavailable) ||
 		errors.Is(cause, ErrCommandConflict) || errors.Is(cause, ErrChannelMissing) ||
-		errors.Is(cause, ErrChannelArchived) || errors.Is(cause, ErrChannelRevision) ||
-		errors.Is(cause, ErrStaleChannel)
+		errors.Is(cause, ErrChannelArchived)
 }

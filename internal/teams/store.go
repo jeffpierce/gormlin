@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,11 +23,14 @@ type Store struct {
 	loaded   bool
 	dests    map[destKey]*dest
 	msgs     map[string]*msgRec // by message id
+	commands map[string]*msgRec // first retained message by command id
 	dels     map[string]*msgRec // by delivery id
 	channels channelState
 	targets  map[string]*DeliveryTarget // delivery id -> captured target, this process only
 	replied  map[string]bool            // delivery ids whose reply is already a post in the channel
 	chains   map[string]*chain          // channel id -> agent-post chain since the operator's last post, this process only
+
+	uncertainCommands map[string]error // command IDs with an unresolved admission append
 
 	lastError string // most recent reconcile failure; shown in diagnostics
 
@@ -57,7 +61,7 @@ type Recipient struct {
 }
 
 func (s *Store) Admit(ctx context.Context, req MessageRequest, recipients []Recipient) (Message, []Delivery, error) {
-	return s.AdmitChannelSnapshot(ctx, req, recipients, 0, nil)
+	return s.admit(ctx, req, recipients, nil)
 }
 
 func admissionKey(req MessageRequest) destKey {
@@ -90,17 +94,13 @@ func validateAdmission(req MessageRequest, recipients []Recipient, channelRevisi
 	return nil
 }
 
-// AdmitChannelSnapshot revalidates the principal's channel revision and exact
-// assigned-member set, appends the message and its deliveries to the
-// destination transcript, then queues one wake per available recipient. A wake
-// that cannot be queued settles that delivery as failed with the cause; it is
-// never retried here.
-func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, recipients []Recipient, channelRevision int64, memberIDs []string) (Message, []Delivery, error) {
+// resolveNamed runs under the admission lock and uses only prepared context
+// and the current channel. Wake admission runs after the lock is released.
+type resolveNamed func(*Message, *MessageRequest) ([]Recipient, error)
+
+func (s *Store) admit(ctx context.Context, req MessageRequest, recipients []Recipient, resolve resolveNamed) (Message, []Delivery, error) {
 	if s == nil || s.homes == nil {
 		return Message{}, nil, fmt.Errorf("teams: store unavailable")
-	}
-	if err := validateAdmission(req, recipients, channelRevision); err != nil {
-		return Message{}, nil, err
 	}
 	now := time.Now().UTC()
 	message := Message{MessageID: string(seam.NewOpaqueID()), CommandID: req.CommandID, SenderID: req.SenderID,
@@ -108,9 +108,9 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 	if message.OwnerID == "" {
 		message.OwnerID = req.SenderID
 	}
-	pending, err := s.admitLocked(&message, req, recipients, channelRevision, memberIDs, now)
+	pending, err := s.admitLocked(&message, &req, recipients, resolve, now)
 	if err != nil {
-		s.log.Warn("teams.admit_refused", "channel", req.Channel, "channel_id", req.ChannelID, "cause", err.Error(), "effect", "message not admitted")
+		s.log.Warn("teams.admit_refused", "command_id", req.CommandID, "channel", req.Channel, "channel_id", req.ChannelID, "cause", err.Error())
 		return Message{}, nil, err
 	}
 	for _, delivery := range pending {
@@ -126,48 +126,67 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 	return s.LoadByID(ctx, message.MessageID)
 }
 
-// admitLocked appends the message and delivery lines and returns the
-// deliveries that still need a wake.
-func (s *Store) admitLocked(message *Message, req MessageRequest, recipients []Recipient, channelRevision int64, memberIDs []string, now time.Time) ([]Delivery, error) {
+// admitLocked commits the message and all initial deliveries before returning
+// the wakes owned by this call.
+func (s *Store) admitLocked(message *Message, req *MessageRequest, recipients []Recipient, resolve resolveNamed, now time.Time) ([]Delivery, error) {
 	s.mu.Lock()
 	defer s.release()
 	if err := s.loadLocked(); err != nil {
 		return nil, err
 	}
-	if req.Channel == ChannelTeam {
-		if err := s.validateNamedAdmissionLocked(req, recipients, channelRevision, memberIDs); err != nil {
+	if rec, err := s.findCommandLocked(*req); err != nil {
+		return nil, err
+	} else if rec != nil {
+		*message = *rec.m
+		s.logCommandReplay(rec.m)
+		return nil, nil
+	}
+	if resolve != nil {
+		var err error
+		recipients, err = resolve(message, req)
+		if err != nil {
 			return nil, err
 		}
-		message.ChannelID, message.ChannelRevision = req.ChannelID, channelRevision
 	}
-	d := s.destLocked(admissionKey(req))
-	if err := s.appendLocked(d, transcriptLine{Kind: lineMessage, MessageID: message.MessageID, CommandID: req.CommandID, SenderID: req.SenderID,
-		Channel: req.Channel, TargetAgentID: req.TargetAgentID, ChannelID: message.ChannelID, ChannelRevision: message.ChannelRevision, OwnerID: message.OwnerID, Body: req.Body, At: now}); err != nil {
+	if err := validateAdmission(*req, recipients, message.ChannelRevision); err != nil {
 		return nil, err
 	}
+	d := s.destLocked(admissionKey(*req))
+	rows := make([]transcriptLine, 1, len(recipients)+1)
+	rows[0] = transcriptLine{Kind: lineMessage, MessageID: message.MessageID, CommandID: req.CommandID, SenderID: req.SenderID,
+		Channel: req.Channel, TargetAgentID: req.TargetAgentID, ChannelID: message.ChannelID, ChannelRevision: message.ChannelRevision, OwnerID: message.OwnerID, Body: req.Body, At: now,
+		RouteSelection: retainedSelection(req.RouteModel), InitialDeliveryCount: len(recipients)}
 	var pending []Delivery
 	for _, recipient := range recipients {
 		delivery := Delivery{DeliveryID: string(seam.NewOpaqueID()), MessageID: message.MessageID, TargetAgentID: recipient.AgentID, State: DeliveryPending, CreatedAt: now}
-		line := transcriptLine{Kind: lineDelivery, MessageID: message.MessageID, DeliveryID: delivery.DeliveryID, TargetAgentID: recipient.AgentID, At: now, State: string(DeliveryPending)}
 		if recipient.Target != nil && recipient.Target.Valid() && recipient.Target.AdmissionSelectionValid() {
 			delivery.ConversationID, delivery.Target = recipient.Target.ConversationID, recipient.Target
-			line.ConversationID = delivery.ConversationID
-			s.targets[delivery.DeliveryID] = recipient.Target
 		} else {
 			delivery.State, delivery.Error = DeliveryFailed, recipient.Unavailable
 			if delivery.Error == "" {
 				delivery.Error = "target coordinate unavailable or incomplete"
 			}
-			line.State, line.Error = string(DeliveryFailed), delivery.Error
 		}
-		if err := s.appendLocked(d, line); err != nil {
-			return nil, err
-		}
+		rows = append(rows, transcriptLine{Kind: lineDelivery, MessageID: message.MessageID, At: now,
+			DeliveryID: delivery.DeliveryID, TargetAgentID: delivery.TargetAgentID, ConversationID: delivery.ConversationID,
+			State: string(delivery.State), Error: delivery.Error})
 		if delivery.State == DeliveryPending {
 			pending = append(pending, delivery)
 		}
 	}
-	s.log.Info("teams.admitted", "message_id", message.MessageID, "channel", req.Channel, "channel_id", req.ChannelID, "target_agent_id", req.TargetAgentID,
+	if err := s.commitAdmissionLocked(d, rows, func(rel string, rows []transcriptLine) (bool, error) {
+		return filestore.AppendJSONLBatch(s.homes.Files, rel, rows)
+	}); err != nil {
+		return nil, err
+	}
+	for _, delivery := range pending {
+		s.targets[delivery.DeliveryID] = delivery.Target
+	}
+	if req.Channel == ChannelTeam && req.RouteModel != nil {
+		s.startChainLocked(req.ChannelID, *req.RouteModel)
+	}
+	s.log.Info("teams.admitted", "message_id", message.MessageID, "command_id", req.CommandID, "channel", req.Channel, "channel_id", req.ChannelID,
+		"channel_revision", message.ChannelRevision, "target_agent_id", req.TargetAgentID,
 		"sequence", len(d.messages), "deliveries", len(recipients), "wakes_to_queue", len(pending))
 	return pending, nil
 }

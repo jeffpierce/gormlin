@@ -10,8 +10,8 @@ import (
 
 // Named channels (names, members, archived state) are the settings.json
 // "teams" section. The revision tokens are per process: they start at 1 when
-// the section is read and count mutations until the process ends; they exist
-// only so a stale page or a racing send is refused.
+// the section is read and count mutations until the process ends. Receipts
+// record the revision that provided the message's channel context.
 const channelsSection = "teams"
 
 type savedChannel struct {
@@ -152,32 +152,34 @@ func (s *Store) ListChannels(ctx context.Context, principalID string, after int6
 	return result, nil
 }
 
-// validateNamedAdmissionLocked proves the sender still sees the channel and the
-// exact member set the recipients were resolved from.
-func (s *Store) validateNamedAdmissionLocked(request MessageRequest, recipients []Recipient, revision int64, memberIDs []string) error {
-	if request.SenderID == "" || request.ChannelID == "" || revision < 1 {
-		return ErrChannelMissing
-	}
-	owner := request.OwnerID
-	if owner == "" {
-		owner = request.SenderID
-	}
-	r, err := s.channelLocked(owner, request.ChannelID)
+func (s *Store) activeChannelLocked(owner, id string) (NamedChannel, error) {
+	r, err := s.channelLocked(owner, id)
 	if err != nil {
-		return err
+		return NamedChannel{}, err
 	}
 	if r.ch.State != NamedChannelActive {
-		return ErrChannelArchived
+		return NamedChannel{}, ErrChannelArchived
 	}
-	// An agent's post goes to every member but the poster.
-	expected := slices.DeleteFunc(append([]string{}, r.ch.MemberAgentIDs...), func(id string) bool { return id == request.SenderID })
-	if len(expected) != len(memberIDs) || len(memberIDs) != len(recipients) || !slices.Equal(expected, memberIDs) {
-		return ErrStaleChannel
-	}
-	for i, id := range memberIDs {
-		if recipients[i].AgentID != id {
-			return ErrStaleChannel
+	return r.ch, nil
+}
+
+// An explicit agent post must still be from an assigned member, and go only
+// to its prepared peer set. An operator send resolves recipients in place.
+func (s *Store) admitAgentPost(ctx context.Context, req MessageRequest, recipients []Recipient, memberIDs []string, poster string) (Message, []Delivery, error) {
+	return s.admit(ctx, req, nil, func(message *Message, req *MessageRequest) ([]Recipient, error) {
+		channel, err := s.activeChannelLocked(message.OwnerID, req.ChannelID)
+		if err != nil {
+			return nil, err
 		}
-	}
-	return nil
+		if !slices.Contains(channel.MemberAgentIDs, req.SenderID) {
+			return nil, ErrNotMember
+		}
+		expected := slices.DeleteFunc(slices.Clone(channel.MemberAgentIDs), func(id string) bool { return id == req.SenderID })
+		if !slices.Equal(expected, memberIDs) {
+			return nil, ErrStaleChannel
+		}
+		message.ChannelID, message.ChannelRevision = channel.ChannelID, channel.Revision
+		req.WakeText = wakeText(channel.Name, poster, req.Body)
+		return recipients, nil
+	})
 }

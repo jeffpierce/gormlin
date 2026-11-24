@@ -145,38 +145,40 @@ func (s *Store) ReadJSON(rel string, v any) error {
 // left by a crash is cut off first and logged, so the new line never glues
 // onto half of an old one.
 func (s *Store) AppendJSONL(rel string, v any) error {
-	path, err := s.Path(rel)
+	data, err := encodeJSONLLine(rel, v)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(v)
+	_, err = s.appendJSONL(rel, append(data, '\n'))
+	return err
+}
+
+func (s *Store) appendJSONL(rel string, data []byte) (uncertain bool, err error) {
+	path, err := s.Path(rel)
 	if err != nil {
-		return fmt.Errorf("encode %s line: %w", rel, err)
-	}
-	if len(data) > MaxLineBytes {
-		return fmt.Errorf("%s line would be %d bytes, over the %d-byte line bound", rel, len(data), MaxLineBytes)
+		return false, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create folder for %s: %w", rel, err)
+		return false, fmt.Errorf("create folder for %s: %w", rel, err)
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return fmt.Errorf("open %s: %w", rel, err)
+		return false, fmt.Errorf("open %s: %w", rel, err)
 	}
 	defer file.Close()
 	if err := s.cutTornTail(rel, file); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := file.Seek(0, io.SeekEnd); err != nil {
-		return fmt.Errorf("seek %s: %w", rel, err)
+		return false, fmt.Errorf("seek %s: %w", rel, err)
 	}
-	if _, err := file.Write(append(data, '\n')); err != nil {
-		return fmt.Errorf("append %s: %w", rel, err)
+	if n, err := file.Write(data); err != nil {
+		return n > 0, fmt.Errorf("append %s: %w", rel, err)
 	}
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync %s: %w", rel, err)
+		return true, fmt.Errorf("sync %s: %w", rel, err)
 	}
-	return nil
+	return false, nil
 }
 
 // cutTornTail truncates the file after its last newline when the final line

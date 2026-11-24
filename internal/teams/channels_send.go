@@ -7,48 +7,24 @@ import (
 )
 
 func (a *Authority) sendNamed(ctx context.Context, req MessageRequest) (SendReply, error) {
-	if req.RouteModel == nil || !routeModelSelected(*req.RouteModel) || a.qualifyRouteModel == nil {
-		return SendReply{}, preAdmission(ErrTargetUnavailable)
-	}
-	channel, err := a.store.GetChannel(ctx, req.SenderID, req.ChannelID)
-	if err != nil {
-		return SendReply{}, preAdmission(err)
-	}
-	if channel.State != NamedChannelActive {
-		return SendReply{}, preAdmission(ErrChannelArchived)
-	}
-	if len(channel.MemberAgentIDs) == 0 {
-		return SendReply{}, preAdmission(ErrNoRecipients)
-	}
-
-	directory, err := a.directory.Snapshot(ctx)
+	directory, qualified, err := a.prepareSend(ctx, req)
 	if err != nil {
 		return SendReply{}, err
 	}
-	qualified, _, qualificationError := a.qualifyRouteModel(
-		ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel,
-	)
-	if qualificationError != nil {
-		return SendReply{}, preAdmission(qualificationError)
-	}
-
-	recipients := recipientsForAssigned(channel.MemberAgentIDs, directory.Members, qualified)
-	req.WakeText = wakeText(channel.Name, "The operator", req.Body)
-	a.store.startChain(channel.ChannelID, *req.RouteModel)
-	message, deliveries, err := a.store.AdmitChannelSnapshot(
-		ctx, req, recipients, channel.Revision, channel.MemberAgentIDs,
-	)
-	if err == ErrStaleChannel {
-		return SendReply{}, preAdmission(ErrChannelRevision)
-	}
+	byID := assignedMembersByID(directory.Members)
+	message, deliveries, err := a.store.admit(ctx, req, nil, func(message *Message, req *MessageRequest) ([]Recipient, error) {
+		channel, err := a.store.activeChannelLocked(message.OwnerID, req.ChannelID)
+		if err != nil {
+			return nil, err
+		}
+		message.ChannelID, message.ChannelRevision = channel.ChannelID, channel.Revision
+		req.WakeText = wakeText(channel.Name, "The operator", req.Body)
+		return recipientsForAssigned(channel.MemberAgentIDs, byID, qualified), nil
+	})
 	if err != nil {
 		if isPreAdmission(err) {
 			return SendReply{}, preAdmission(err)
 		}
-		return SendReply{}, err
-	}
-	message, deliveries, err = a.store.LoadByID(ctx, message.MessageID)
-	if err != nil {
 		return SendReply{}, err
 	}
 	a.log.Info("teams named-channel message receipt",
@@ -64,12 +40,15 @@ func (a *Authority) sendNamed(ctx context.Context, req MessageRequest) (SendRepl
 	}, nil
 }
 
-func recipientsForAssigned(assigned []string, members []Member, choice seam.RouteModelCoordinate) []Recipient {
+func assignedMembersByID(members []Member) map[string]Member {
 	byID := make(map[string]Member, len(members))
 	for _, member := range members {
 		byID[member.StandingAgentID] = member
 	}
+	return byID
+}
 
+func recipientsForAssigned(assigned []string, byID map[string]Member, choice seam.RouteModelCoordinate) []Recipient {
 	recipients := make([]Recipient, 0, len(assigned))
 	for _, id := range assigned {
 		member, ok := byID[id]
@@ -79,7 +58,7 @@ func recipientsForAssigned(assigned []string, members []Member, choice seam.Rout
 			recipient.Unavailable = "assigned agent is not configured"
 		case !member.Enabled:
 			recipient.Unavailable = "assigned agent is disabled"
-		case member.Target == nil || !member.Target.Valid():
+		case !memberTargetValid(member):
 			recipient.Unavailable = member.Unavailable
 			if recipient.Unavailable == "" {
 				recipient.Unavailable = "assigned agent target coordinate unavailable"

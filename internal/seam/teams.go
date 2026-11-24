@@ -256,13 +256,12 @@ type TeamsChannelList struct {
 }
 
 type TeamsChannelCommand struct {
-	Endpoint         SurfaceEndpoint    `json:"-"`
-	CommandID        string             `json:"command_id"`
-	Action           TeamsChannelAction `json:"action"`
-	ChannelID        string             `json:"channel_id,omitempty"`
-	ExpectedRevision int64              `json:"expected_revision,omitempty"`
-	Name             string             `json:"name,omitempty"`
-	StandingAgentID  string             `json:"standing_agent_id,omitempty"`
+	Endpoint        SurfaceEndpoint    `json:"-"`
+	CommandID       string             `json:"command_id"`
+	Action          TeamsChannelAction `json:"action"`
+	ChannelID       string             `json:"channel_id,omitempty"`
+	Name            string             `json:"name,omitempty"`
+	StandingAgentID string             `json:"standing_agent_id,omitempty"`
 }
 
 type TeamsChannelMutation struct {

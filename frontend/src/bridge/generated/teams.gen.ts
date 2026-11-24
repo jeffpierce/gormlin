@@ -65,7 +65,6 @@ export interface TeamsChannelCommand {
   readonly command_id: string;
   readonly action: TeamsChannelAction;
   readonly channel_id?: string;
-  readonly expected_revision?: number;
   readonly name?: string;
   readonly standing_agent_id?: string;
 }

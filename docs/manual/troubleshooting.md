@@ -248,6 +248,15 @@ The embedding side of Memory also uses Ollama. A WARN such as `ollama model fact
 
 Ollama cloud models through the Ollama on this computer: before each turn Gormlin reads the Ollama app's cloud status. It refuses the turn, before anything is sent, only when the app says cloud is off, the app is signed into a different account (or the account cannot be confirmed), or the app cannot be reached; the chat names which. If the status itself cannot be read, the log has a WARN `ollama relay cloud status unavailable` (module `provider.ollama`, with `cause` and `effect` "the turn is sent; if cloud is off in the Ollama app, the app's own error is shown") and the turn is sent anyway. When the status is read, the turn logs INFO `ollama relay cloud status observed` with the `observation` and `decision`. A turn that is sent logs INFO `ollama model destination observed` with `destination` (`remote` for Ollama's cloud, `local` for a model on this computer, empty when unknown) and the `basis`; Usage prices the request from that destination.
 
+### A Teams send is refused or a delivery fails
+
+- `teams.send_directory_refreshed_for_route` records the directory and qualified route revisions. Gormlin refreshes the recipient directory and uses the qualified account, route, and billing lane for wake admission.
+- `teams.admitted` records the channel revision and delivery count. For named channels, that revision identifies the active membership used for the send. Channel management commands identify the channel and requested change by ID. The host applies them to the current channel, and the reply reports its revision.
+- `teams.wake_failed` identifies the failed delivery and its cause. `teams.send_replayed` ties an unconfirmed send's command ID to its existing message without queuing another wake.
+- `teams.admission_write_uncertain` means the transcript append may have reached disk. Until restart, writes to that transcript and retries of the command are refused. After restart, a complete set retains its delivery IDs. Pending deliveries load as interrupted, and recovery reads any recorded results. If no complete message row survived, the same command can admit a fresh send.
+- `teams.send_replay_unproven` means the retained message is visible in Teams history and its full recipient set cannot be verified. This can happen when a write left only some rows or when older fan-out rows have no delivery count. The exact retry returns an error and queues no wakes.
+- New sends retain the original transcript row kinds. An optional count on the message row lets Gormlin verify the initial delivery set on replay. Version 0.1.453 can read these rows. Its send path lacks exact-command replay.
+
 ### A route's model list is missing or stale
 
 When a route's model list cannot be read (Ollama is off, a key is refused, the provider answers with an error), Admin names the route and the reason, and the log keeps the cause without any debug module turned on:

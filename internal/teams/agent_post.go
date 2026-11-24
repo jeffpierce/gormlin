@@ -95,10 +95,10 @@ func (a *Authority) PostAsAgent(ctx context.Context, agentID, channelRef, body s
 		a.store.refundHop(channel.ChannelID)
 		return AgentPost{}, fmt.Errorf("teams: the model route chosen for this channel is no longer usable: %w", qualErr)
 	}
-	recipients := recipientsForAssigned(others, directory.Members, qualified)
+	recipients := recipientsForAssigned(others, assignedMembersByID(directory.Members), qualified)
 	req := MessageRequest{CommandID: newCommandID(), SenderID: agentID, OwnerID: owner, Channel: ChannelTeam, ChannelID: channel.ChannelID,
-		Body: body, WakeText: wakeText(channel.Name, poster, body)}
-	message, deliveries, err := a.store.AdmitChannelSnapshot(ctx, req, recipients, channel.Revision, others)
+		Body: body}
+	message, deliveries, err := a.store.admitAgentPost(ctx, req, recipients, others, poster)
 	if err != nil {
 		a.store.refundHop(channel.ChannelID)
 		log.Warn("teams.agent_post_refused", "cause", err.Error(), "effect", "agent post not delivered")

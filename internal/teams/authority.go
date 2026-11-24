@@ -66,50 +66,24 @@ func (a *Authority) Send(ctx context.Context, req MessageRequest) (SendReply, er
 	if len([]byte(req.Body)) > 8192 {
 		return SendReply{}, preAdmission(ErrBodyTooLarge)
 	}
-	if req.CommandID != "" {
-		message, deliveries, replayed, replayErr := a.store.LoadByCommandID(ctx, req.CommandID)
-		if replayErr != nil {
-			return SendReply{}, replayErr
-		}
-		if replayed {
-			if message.SenderID != req.SenderID || message.Channel != req.Channel || message.TargetAgentID != req.TargetAgentID || message.ChannelID != req.ChannelID || message.Body != req.Body {
-				return SendReply{}, preAdmission(ErrCommandConflict)
-			}
-			if !matchesRetainedRoute(req.RouteModel, deliveries) {
-				return SendReply{}, preAdmission(ErrCommandConflict)
-			}
-			return SendReply{SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries}, nil
-		}
-	}
 	if req.CommandID == "" {
 		req.CommandID = newCommandID()
+	} else if reply, found, err := a.store.replaySend(ctx, req); found || err != nil {
+		return reply, err
 	}
 	if req.Channel == ChannelTeam {
 		return a.sendNamed(ctx, req)
 	}
-	if req.RouteModel == nil || !routeModelSelected(*req.RouteModel) || a.qualifyRouteModel == nil {
-		return SendReply{}, preAdmission(ErrTargetUnavailable)
-	}
-	// The picker revision is a preview, not an admission coordinate. Read the
-	// current directory and route together, then freeze the qualified recipient
-	// at admission.
-	directory, err := a.directory.Snapshot(ctx)
+	directory, qualified, err := a.prepareSend(ctx, req)
 	if err != nil {
 		return SendReply{}, err
-	}
-	qualified, _, qualificationError := a.qualifyRouteModel(ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel)
-	if qualificationError != nil {
-		return SendReply{}, preAdmission(qualificationError)
-	}
-	if qualified.ConfigurationRevision != directory.ConfigRevision {
-		return SendReply{}, fmt.Errorf("teams: configuration revision changed between directory read (%d) and route qualification (%d)", directory.ConfigRevision, qualified.ConfigurationRevision)
 	}
 	if req.Channel == ChannelAgent {
 		member, found := enabledMember(req.TargetAgentID, directory.Members)
 		if !found {
 			return SendReply{}, preAdmission(ErrMemberMissing)
 		}
-		if member.Target == nil || !member.Target.Valid() {
+		if !memberTargetValid(member) {
 			return SendReply{}, preAdmission(ErrTargetUnavailable)
 		}
 	}
@@ -124,10 +98,6 @@ func (a *Authority) Send(ctx context.Context, req MessageRequest) (SendReply, er
 		}
 		return SendReply{}, err
 	}
-	message, deliveries, err = a.store.LoadByID(ctx, message.MessageID)
-	if err != nil {
-		return SendReply{}, err
-	}
 	a.log.Info("teams message receipt", "message_id", message.MessageID, "channel", message.Channel, "state", message.State, "deliveries", len(deliveries))
 	return SendReply{SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries, DirectoryRevision: directory.Revision}, nil
 }
@@ -139,7 +109,7 @@ func recipientsFor(req MessageRequest, members []Member, choice seam.RouteModelC
 			continue
 		}
 		recipient := Recipient{AgentID: member.StandingAgentID, Unavailable: member.Unavailable}
-		if member.Target != nil {
+		if memberTargetValid(member) {
 			target := *member.Target
 			target.RouteModel = &choice
 			target.ExpectedConfigRevision = choice.ConfigurationRevision
@@ -156,32 +126,50 @@ func recipientsFor(req MessageRequest, members []Member, choice seam.RouteModelC
 }
 
 func routeModelSelected(choice seam.RouteModelIntent) bool {
-	return choice.AccountID != "" && choice.RouteInstanceID != "" && choice.RouteTypeID != "" &&
+	return !choice.IsPool() && choice.AccountID != "" && choice.RouteInstanceID != "" && choice.RouteTypeID != "" &&
 		choice.BillingLaneID != "" && choice.VendorModelID != "" && choice.ExecutionMode.Valid()
 }
 
-func matchesRetainedRoute(choice *seam.RouteModelIntent, deliveries []Delivery) bool {
-	for _, delivery := range deliveries {
-		if delivery.Target == nil {
-			continue
-		} // unavailable destination has no paid route
-		if delivery.Target.RouteModel == nil {
-			if choice != nil {
-				return false
-			}
-			continue // historical binding delivery
-		}
-		if choice == nil || !sameRouteSelection(*choice, delivery.Target.RouteModel.RouteModelIntent) {
-			return false
-		}
-	}
-	return true
+func memberTargetValid(member Member) bool {
+	return member.Target != nil && member.Target.Valid() && member.Target.StandingAgentID == member.StandingAgentID
 }
 
-func sameRouteSelection(a, b seam.RouteModelIntent) bool {
-	return a.AccountID == b.AccountID && a.RouteInstanceID == b.RouteInstanceID &&
-		a.RouteTypeID == b.RouteTypeID && a.BillingLaneID == b.BillingLaneID &&
-		a.VendorModelID == b.VendorModelID && a.ExecutionMode == b.ExecutionMode
+// Prepare the provider and directory context without holding the Teams lock.
+func (a *Authority) prepareSend(ctx context.Context, req MessageRequest) (DirectorySnapshot, seam.RouteModelCoordinate, error) {
+	if req.RouteModel == nil || !routeModelSelected(*req.RouteModel) || a.qualifyRouteModel == nil {
+		return DirectorySnapshot{}, seam.RouteModelCoordinate{}, preAdmission(ErrTargetUnavailable)
+	}
+	directory, err := a.directory.Snapshot(ctx)
+	if err != nil {
+		return DirectorySnapshot{}, seam.RouteModelCoordinate{}, err
+	}
+	choice, metadata, failure := a.qualifyRouteModel(ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel)
+	if failure != nil {
+		return DirectorySnapshot{}, seam.RouteModelCoordinate{}, preAdmission(failure)
+	}
+	if !seam.SameRouteModelSelection(choice.RouteModelIntent, *req.RouteModel) ||
+		metadata.BillingLaneID != string(choice.BillingLaneID) {
+		a.log.Warn("teams.send_route_mismatch", "command_id", req.CommandID, "channel", req.Channel,
+			"account_id", req.RouteModel.AccountID, "route_instance_id", req.RouteModel.RouteInstanceID,
+			"billing_lane_id", req.RouteModel.BillingLaneID, "cause", "qualified route does not match the selection or payer")
+		return DirectorySnapshot{}, seam.RouteModelCoordinate{}, preAdmission(ErrTargetUnavailable)
+	}
+	if choice.ConfigurationRevision != directory.ConfigRevision {
+		// Agents may have been disabled or lost their canonical route in the
+		// intervening settings change. Resolve destinations again.
+		refreshed, err := a.directory.Snapshot(ctx)
+		if err != nil {
+			a.log.Warn("teams.send_directory_refresh_failed", "command_id", req.CommandID,
+				"directory_config_revision", directory.ConfigRevision, "qualified_config_revision", choice.ConfigurationRevision, "cause", err.Error())
+			return DirectorySnapshot{}, seam.RouteModelCoordinate{}, err
+		}
+		a.log.Info("teams.send_directory_refreshed_for_route", "command_id", req.CommandID, "channel", req.Channel,
+			"directory_config_revision", directory.ConfigRevision, "qualified_config_revision", choice.ConfigurationRevision,
+			"refreshed_config_revision", refreshed.ConfigRevision, "account_id", choice.AccountID,
+			"route_instance_id", choice.RouteInstanceID, "billing_lane_id", choice.BillingLaneID)
+		directory = refreshed
+	}
+	return directory, choice, nil
 }
 
 func enabledMember(agentID string, members []Member) (Member, bool) {

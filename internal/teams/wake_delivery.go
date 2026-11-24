@@ -113,7 +113,10 @@ func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversati
 }
 
 func validateDeliveryResource(sender, targetAgent, conversationID string, target *DeliveryTarget, identity seam.WorkProducerIdentity) error {
-	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() || target.StandingAgentID != targetAgent || target.ConversationID != conversationID {
+	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() ||
+		target.StandingAgentID != targetAgent || target.ConversationID != conversationID ||
+		identity.PrincipalID != seam.OpaqueID(sender) || identity.StandingAgentID != seam.OpaqueID(targetAgent) ||
+		identity.ConversationID != seam.OpaqueID(conversationID) {
 		return fmt.Errorf("teams: delivery target evidence is invalid")
 	}
 	return nil

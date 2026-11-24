@@ -45,12 +45,11 @@ type ChannelList struct {
 }
 
 type ChannelCommand struct {
-	CommandID        string
-	Action           string
-	ChannelID        string
-	ExpectedRevision int64
-	Name             string
-	StandingAgentID  string
+	CommandID       string
+	Action          string
+	ChannelID       string
+	Name            string
+	StandingAgentID string
 }
 
 type ChannelMutation struct {
@@ -60,12 +59,11 @@ type ChannelMutation struct {
 }
 
 type canonicalCommand struct {
-	CommandID        string `json:"command_id"`
-	Action           string `json:"action"`
-	ChannelID        string `json:"channel_id,omitempty"`
-	ExpectedRevision int64  `json:"expected_revision,omitempty"`
-	Name             string `json:"name,omitempty"`
-	StandingAgentID  string `json:"standing_agent_id,omitempty"`
+	CommandID       string `json:"command_id"`
+	Action          string `json:"action"`
+	ChannelID       string `json:"channel_id,omitempty"`
+	Name            string `json:"name,omitempty"`
+	StandingAgentID string `json:"standing_agent_id,omitempty"`
 }
 
 func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
@@ -102,7 +100,7 @@ func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
 	}
 	return canonicalCommand{
 		CommandID: command.CommandID, Action: command.Action, ChannelID: command.ChannelID,
-		ExpectedRevision: command.ExpectedRevision, Name: command.Name,
+		Name:            command.Name,
 		StandingAgentID: command.StandingAgentID,
 	}, nil
 }

@@ -27,10 +27,8 @@ type chain struct {
 	noticed bool
 }
 
-// startChain is called for every operator post to a channel.
-func (s *Store) startChain(channelID string, route seam.RouteModelIntent) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// startChainLocked is called when a new operator post is admitted.
+func (s *Store) startChainLocked(channelID string, route seam.RouteModelIntent) {
 	s.chains[channelID] = &chain{route: route}
 	s.log.Debug("teams.chain_started", "channel_id", channelID, "max_hops", MaxAgentHops)
 }

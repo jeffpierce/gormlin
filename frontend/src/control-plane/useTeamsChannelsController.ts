@@ -112,15 +112,15 @@ export function useTeamsChannelsController(client: HostClient) {
   const rename = useCallback((channel: TeamsNamedChannel) => {
     const name = (state.renameDrafts[channel.channel_id] ?? channel.name).trim();
     if (!nameValid(name)) { update((current) => ({ ...current, error: 'Channel names must contain 1 to 256 characters.' })); return; }
-    begin('rename', { channel_id: channel.channel_id, expected_revision: channel.revision, name });
+    begin('rename', { channel_id: channel.channel_id, name });
   }, [begin, state.renameDrafts, update]);
-  const archive = useCallback((channel: TeamsNamedChannel) => begin('archive', { channel_id: channel.channel_id, expected_revision: channel.revision }), [begin]);
-  const unarchive = useCallback((channel: TeamsNamedChannel) => begin('unarchive', { channel_id: channel.channel_id, expected_revision: channel.revision }), [begin]);
+  const archive = useCallback((channel: TeamsNamedChannel) => begin('archive', { channel_id: channel.channel_id }), [begin]);
+  const unarchive = useCallback((channel: TeamsNamedChannel) => begin('unarchive', { channel_id: channel.channel_id }), [begin]);
   const assign = useCallback((channel: TeamsNamedChannel, standingAgentId: string) => {
-    if (!channel.member_agent_ids.includes(standingAgentId)) begin('assign', { channel_id: channel.channel_id, expected_revision: channel.revision, standing_agent_id: standingAgentId });
+    if (!channel.member_agent_ids.includes(standingAgentId)) begin('assign', { channel_id: channel.channel_id, standing_agent_id: standingAgentId });
   }, [begin]);
   const remove = useCallback((channel: TeamsNamedChannel, standingAgentId: string) => {
-    if (channel.member_agent_ids.includes(standingAgentId)) begin('remove', { channel_id: channel.channel_id, expected_revision: channel.revision, standing_agent_id: standingAgentId });
+    if (channel.member_agent_ids.includes(standingAgentId)) begin('remove', { channel_id: channel.channel_id, standing_agent_id: standingAgentId });
   }, [begin]);
   const retry = useCallback((commandId: string) => { const pending = state.pending.find((item) => item.command.command_id === commandId); if (pending) void dispatch(pending.command); }, [dispatch, state.pending]);
   const setCreateName = useCallback((value: string) => update((current) => ({ ...current, createName: value })), [update]);
