@@ -22,6 +22,7 @@ func (s *Store) abortInboxClaimLocked(ctx context.Context, f *flightMemory, a *i
 	}
 	a.ended = true
 	exposed := !inboxClaimStillPreExposureLocked(f, a)
+	a.abortOwed = !exposed
 	restored := 0
 	for i, id := range a.items {
 		r := f.inbox[id]
@@ -37,9 +38,11 @@ func (s *Store) abortInboxClaimLocked(ctx context.Context, f *flightMemory, a *i
 			restored++
 		}
 		r.claim = nil
+		if wake := f.wakes[id]; wake != nil && wake.mergeQualifier != nil && a.abortOwed && inboxClaimOwesFacts(a) {
+			r.mergeWakeAbort = a
+		}
 	}
 	a.aborting = false
-	a.abortOwed = !exposed
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(a.conversation), 0)
 	if exposed {
 		s.log.Warn("conversation.inbox.claim_released_after_exposure", "module", "conversation", "conversation_id", a.conversation,

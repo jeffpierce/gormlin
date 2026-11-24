@@ -10,10 +10,17 @@ import (
 // the live goal owner. It is called outside flight.mu after asynchronous reads.
 type MergeWakeQualifier func(context.Context, seam.ConversationCoordinate) error
 
+// MergeWakeAttribution identifies the one durable tag that can replace a
+// submitting conversation with an attributed goal owner.
+type MergeWakeAttribution struct {
+	Previous       seam.ConversationCoordinate
+	TagOperationID seam.OpaqueID
+}
+
 // AdmitMergeConflictWake uses the durable job wake receipts. Its stable
 // command ID belongs to one run/task/hold, and publication keeps the wake
 // owed until the inbox has claimed or withdrawn that same item.
-func (s *Store) AdmitMergeConflictWake(ctx context.Context, principal seam.OpaqueID, cmd seam.WakeCreateCommand, followSuccessors bool, previous seam.ConversationCoordinate, qualify MergeWakeQualifier) (seam.WakeAdmission, string, error) {
+func (s *Store) AdmitMergeConflictWake(ctx context.Context, principal seam.OpaqueID, cmd seam.WakeCreateCommand, followSuccessors bool, attribution MergeWakeAttribution, qualify MergeWakeQualifier) (seam.WakeAdmission, string, error) {
 	if qualify == nil {
 		return seam.WakeAdmission{}, "", admissionProtocol("merge_wake_owner", "The DAG merge wake requires its exact orchestrator qualifier.")
 	}
@@ -25,7 +32,7 @@ func (s *Store) AdmitMergeConflictWake(ctx context.Context, principal seam.Opaqu
 	if err != nil {
 		return seam.WakeAdmission{}, "", err
 	}
-	publication, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, followSuccessors, previous, qualify)
+	publication, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, followSuccessors, attribution, qualify)
 	return publication.Wake, disposition, err
 }
 
@@ -100,6 +107,11 @@ func (s *Store) qualifyMergeWakeClaim(ctx context.Context, f *flightMemory, clai
 			}
 			s.log.Info("conversation.merge_wake.claim_fenced", "module", "conversation", "receipt", true, "item_id", id,
 				"conversation_id", claim.conversation, "cause", admissionErrorCause(err))
+			return inboxClaimBatchChanged()
+		}
+		if row := f.inbox[id]; row != nil && row.parkedMergeWake {
+			s.log.Info("conversation.merge_wake.claim_fenced", "module", "conversation", "receipt", true, "item_id", id,
+				"conversation_id", claim.conversation, "cause", "merge_wake_owner_transferred")
 			return inboxClaimBatchChanged()
 		}
 		if mergeWakeOperatorSequence(f, claim.conversation) != inputSequence {

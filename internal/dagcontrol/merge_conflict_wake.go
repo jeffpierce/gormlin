@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -97,11 +98,8 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 		CommandID: notice.NotificationID(), ProducerRevision: 1, Source: source,
 		Binding: notice.Binding, RouteModel: notice.RouteModel, ExpectedConfigRevision: cfg.ConfigRevision(), Input: input,
 	}
-	var previous seam.ConversationCoordinate
-	if notice.TaggedToGoal {
-		previous = owner.Parent
-	}
-	wake, disposition, err := s.cfg.Conversations.AdmitMergeConflictWake(ctx, principal, cmd, true, previous, qualify)
+	transfer := conversation.MergeWakeAttribution{Previous: owner.Parent, TagOperationID: notice.TagOperationID}
+	wake, disposition, err := s.cfg.Conversations.AdmitMergeConflictWake(ctx, principal, cmd, true, transfer, qualify)
 	if err != nil {
 		return err
 	}

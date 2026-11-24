@@ -22,6 +22,7 @@ type inboxRecord struct {
 	// conversation's transcript (inbox_durable.go).
 	durable         bool
 	parkedMergeWake bool
+	mergeWakeAbort  *inboxClaimAttempt
 	rehome          *inboxRehomeAttempt
 	claim           *inboxClaimAttempt
 }

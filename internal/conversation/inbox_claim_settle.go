@@ -46,6 +46,22 @@ func (s *Store) startInboxClaimSettle(f *flightMemory, a *inboxClaimAttempt) {
 
 func (s *Store) settleInboxClaimFacts(f *flightMemory, a *inboxClaimAttempt) {
 	defer claimSettleWG.Done()
+	defer func() {
+		f.mu.Lock()
+		mergeAbort := false
+		for _, id := range a.items {
+			if row := f.inbox[id]; row != nil && row.mergeWakeAbort == a {
+				row.mergeWakeAbort = nil
+				mergeAbort = true
+			}
+		}
+		f.mu.Unlock()
+		if mergeAbort {
+			// The DAG scanner must revisit after the abort writer releases
+			// the old claim evidence; the earlier inbox event can race it.
+			signalWork(WorkChangeInbox)
+		}
+	}()
 	started := time.Now()
 	for attempt := 0; ; attempt++ {
 		err := s.settleInboxClaimFactsOnce(f, a)

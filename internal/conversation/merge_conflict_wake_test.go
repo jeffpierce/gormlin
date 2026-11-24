@@ -44,7 +44,7 @@ func TestMergeConflictWakeRecoversPendingAndNeverReplaysClaim(t *testing.T) {
 	var beforeQualification func() error
 	admit := func(want string) seam.WakeAdmission {
 		t.Helper()
-		got, status, err := s.AdmitMergeConflictWake(ctx, "principal", cmd, false, seam.ConversationCoordinate{}, func(_ context.Context, dest seam.ConversationCoordinate) error {
+		got, status, err := s.AdmitMergeConflictWake(ctx, "principal", cmd, false, MergeWakeAttribution{}, func(_ context.Context, dest seam.ConversationCoordinate) error {
 			if dest != owner {
 				t.Fatalf("wake routed to %v, want %v", dest, owner)
 			}

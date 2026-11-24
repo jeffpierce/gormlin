@@ -23,6 +23,7 @@ type jobWakeFact struct {
 	Sequence    uint64                     `json:"sequence,omitempty"`
 	Command     *seam.WakeCreateCommand    `json:"command,omitempty"`
 	Publication *seam.JobResultPublication `json:"publication,omitempty"`
+	Transfer    *mergeWakeTransfer         `json:"merge_transfer,omitempty"`
 }
 
 func (s *Store) appendJobWakeFact(ctx context.Context, conversation seam.OpaqueID, fact jobWakeFact) error {

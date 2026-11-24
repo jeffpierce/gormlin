@@ -12,9 +12,9 @@ import (
 // owner. Reading it never opens Git or takes the task admission lock.
 type MergeConflictNotification struct {
 	MergeConflictSnapshot
-	TaggedToGoal bool
-	Binding      seam.WorkBindingIntent
-	RouteModel   *seam.RouteModelCoordinate
+	TagOperationID seam.OpaqueID
+	Binding        seam.WorkBindingIntent
+	RouteModel     *seam.RouteModelCoordinate
 }
 
 func (key MergeConflictKey) NotificationID() seam.OpaqueID {
@@ -30,7 +30,7 @@ func (s *Store) MergeConflictNotifications(ctx context.Context, runID seam.Opaqu
 		}
 		for _, task := range run.Tasks {
 			conflict := task.MergeConflict
-			if conflict == nil || !conflict.NotificationOwed {
+			if conflict == nil || !conflict.owesNotification(run) {
 				continue
 			}
 			key := MergeConflictKey{RunID: runID, TaskID: task.ID, HoldID: conflict.ID}
@@ -43,7 +43,7 @@ func (s *Store) MergeConflictNotifications(ctx context.Context, runID seam.Opaqu
 			notifications = append(notifications, MergeConflictNotification{
 				MergeConflictSnapshot: MergeConflictSnapshot{MergeConflictKey: key,
 					Owner: mergeConflictOwner(run), Base: conflict.Base, Pair: pair},
-				TaggedToGoal: run.GoalTagOperationID != "", Binding: run.ParentBinding.Binding, RouteModel: cloneDAGRouteModel(run.ParentBinding.RouteModel),
+				TagOperationID: seam.OpaqueID(run.GoalTagOperationID), Binding: run.ParentBinding.Binding, RouteModel: cloneDAGRouteModel(run.ParentBinding.RouteModel),
 			})
 		}
 		return nil
@@ -54,7 +54,7 @@ func (s *Store) MergeConflictNotifications(ctx context.Context, runID seam.Opaqu
 func (s *Store) CheckMergeConflictNotification(ctx context.Context, key MergeConflictKey, owner MergeConflictOwner) error {
 	return s.admissionRead(ctx, key.RunID, func(run *runDoc) error {
 		task, err := qualifiedMergeConflict(run, key, owner)
-		if err == nil && !task.MergeConflict.NotificationOwed {
+		if err == nil && !task.MergeConflict.owesNotification(run) {
 			return held("merge_conflict_notification_settled", "The merge conflict notification was already settled.")
 		}
 		return err
@@ -73,10 +73,11 @@ func (s *Store) SettleMergeConflictNotification(ctx context.Context, key MergeCo
 		if err != nil {
 			return err
 		}
-		if !task.MergeConflict.NotificationOwed {
+		if !task.MergeConflict.owesNotification(run) {
 			return errNoChange
 		}
 		task.MergeConflict.NotificationOwed = false
+		task.MergeConflict.NotificationSettledTag = run.GoalTagOperationID
 		log := run.appendLog("merge_conflict_notification_settled", string(key.TaskID), "", disposition, "")
 		log.CommandID, log.ReceiptID = string(key.NotificationID()), string(itemID)
 		run.touch()
@@ -88,4 +89,10 @@ func (s *Store) SettleMergeConflictNotification(ctx context.Context, key MergeCo
 			"task_id", key.TaskID, "hold_id", key.HoldID, "wake_origin_id", itemID, "disposition", disposition)
 	}
 	return err
+}
+
+// Settlement by the submitting conversation does not discharge a later tag.
+// The tag and hold in the run file are sufficient to recover that obligation.
+func (c *mergeConflictDoc) owesNotification(run *runDoc) bool {
+	return c.NotificationOwed || c.NotificationSettledTag != run.GoalTagOperationID
 }

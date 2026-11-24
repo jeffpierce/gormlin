@@ -19,16 +19,17 @@ type MergeConflictPredecessor struct {
 }
 
 type mergeConflictDoc struct {
-	ID               string                      `json:"id"`
-	Base             gitworktree.Base            `json:"base"`
-	Predecessors     []MergeConflictPredecessor  `json:"predecessors"`
-	ConflictIndex    int                         `json:"conflict_index"`
-	Into             string                      `json:"into"`
-	Tip              string                      `json:"tip"`
-	Files            []string                    `json:"files"`
-	NotificationOwed bool                        `json:"notification_owed"`
-	Prefix           *gitworktree.ResolvedPrefix `json:"resolved_prefix,omitempty"`
-	Resolution       *MergeResolutionReceipt     `json:"resolution,omitempty"`
+	ID                     string                      `json:"id"`
+	Base                   gitworktree.Base            `json:"base"`
+	Predecessors           []MergeConflictPredecessor  `json:"predecessors"`
+	ConflictIndex          int                         `json:"conflict_index"`
+	Into                   string                      `json:"into"`
+	Tip                    string                      `json:"tip"`
+	Files                  []string                    `json:"files"`
+	NotificationOwed       bool                        `json:"notification_owed"`
+	NotificationSettledTag string                      `json:"notification_settled_tag,omitempty"`
+	Prefix                 *gitworktree.ResolvedPrefix `json:"resolved_prefix,omitempty"`
+	Resolution             *MergeResolutionReceipt     `json:"resolution,omitempty"`
 }
 
 type mergeConflictRefusal struct {

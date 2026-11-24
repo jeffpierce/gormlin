@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +15,11 @@ import (
 // jobResultChain fences publication with rollover and requires the entire
 // committed chain; an ambiguous link must never be interpreted as absence.
 func (s *Store) jobResultChain(ctx context.Context, original seam.ConversationCoordinate) (seam.ConversationCoordinate, []seam.OpaqueID, error) {
-	current, err := readCoordinate(ctx, original.ConversationID)
+	return s.jobWakeChain(ctx, original, readCoordinate)
+}
+
+func (s *Store) jobWakeChain(ctx context.Context, original seam.ConversationCoordinate, read func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.ConversationCoordinate, []seam.OpaqueID, error) {
+	current, err := read(ctx, original.ConversationID)
 	if err != nil {
 		return current, nil, err
 	}
@@ -36,7 +39,7 @@ func (s *Store) jobResultChain(ctx context.Context, original seam.ConversationCo
 		if link.Predecessor.ConversationID != current.ConversationID || link.Predecessor.StandingAgentID != original.StandingAgentID || link.Successor == nil || link.Successor.ConversationID == "" || link.Successor.StandingAgentID != original.StandingAgentID || seen[link.Successor.ConversationID] {
 			return current, nil, fmt.Errorf("job result: invalid committed successor chain")
 		}
-		current, err = readCoordinate(ctx, link.Successor.ConversationID)
+		current, err = read(ctx, link.Successor.ConversationID)
 		if err != nil {
 			return current, nil, err
 		}
@@ -68,7 +71,7 @@ func (s *Store) publishDurableJobResult(ctx context.Context, record seam.JobResu
 	cmd := seam.WakeCreateCommand{CommandID: record.ResultID, ProducerRevision: 1, ParentWorkOriginID: parent.ParentWorkOriginID,
 		Source: parent.Conversation, Binding: parent.Binding, RouteModel: parent.RouteModel, ExpectedConfigRevision: revision,
 		Input: input, InboxOrigin: "job", InboxSourceRef: jobs.JobResultSourceRef(record.Result.Source.JobID)}
-	out, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, true, seam.ConversationCoordinate{}, nil)
+	out, disposition, err := s.publishDurableJobWake(ctx, producer, cmd, true, MergeWakeAttribution{}, nil)
 	if err == nil {
 		switch disposition {
 		case "claimed":
@@ -80,7 +83,7 @@ func (s *Store) publishDurableJobResult(ctx context.Context, record seam.JobResu
 	return out, err
 }
 
-func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProducer, requested seam.WakeCreateCommand, followSuccessors bool, previous seam.ConversationCoordinate, qualify MergeWakeQualifier) (seam.JobResultPublication, string, error) {
+func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProducer, requested seam.WakeCreateCommand, followSuccessors bool, attribution MergeWakeAttribution, qualify MergeWakeQualifier) (seam.JobResultPublication, string, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	wakeHookAdmissionMu.Lock()
@@ -100,32 +103,19 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		inputSequence = mergeWakeOperatorSequence(f, current.ConversationID)
 	}
 	f.mu.Unlock()
-	if previous.ConversationID != "" && !slices.Contains(chain, previous.ConversationID) {
-		// An explicit goal tag can transfer responsibility to a different
-		// conversation. Check for any wake already owed to the former owner.
-		chain = append(chain, previous.ConversationID)
+	var transfer *mergeWakeTransfer
+	var replay jobWakeReplay
+	if qualify != nil && attribution.TagOperationID != "" && attribution.Previous.ConversationID != requested.Source.ConversationID {
+		requested, replay, transfer, err = s.transferMergeWake(ctx, producer, requested, current, chain, attribution, qualify)
+	} else {
+		replay, err = s.readJobWakeReplay(ctx, chain, requested.CommandID)
 	}
-	prepared, published, claimed, withdrawn, err := s.jobWakeHistory(ctx, chain, requested.CommandID)
 	if err != nil {
 		return out, "", err
 	}
-	if qualify != nil && prepared != nil && prepared.Command.Source.ConversationID != requested.Source.ConversationID {
-		out = *prepared.Publication
-		if published != nil {
-			out = *published
-		}
-		if withdrawn {
-			return out, "withdrawn", nil
-		}
-		// The former owner may have begun a live claim that can still abort.
-		f.mu.Lock()
-		row := f.inbox[out.Wake.WorkOriginID]
-		unsettled := row != nil && (row.claim != nil || row.item.State == "pending")
-		f.mu.Unlock()
-		if claimed && !unsettled {
-			return out, "claimed", nil
-		}
-		return out, "", admissionConflict("merge_wake_owner_transferred", "The same hold has a pending wake owned by the previous orchestrator.")
+	prepared, published, claimed, withdrawn := replay.prepared, replay.published, replay.claimed, replay.withdrawn
+	if replay.disposition != "" {
+		return replay.publication(), replay.disposition, nil
 	}
 	var cmd seam.WakeCreateCommand
 	var frame seam.ConversationFrame
@@ -141,9 +131,15 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 			return out, "", err
 		}
 		out.ResultID, out.ReceiptID, out.CreatedAt = requested.CommandID, seam.NewOpaqueID(), time.Now().UTC()
-		fact := jobWakeFact{Phase: "prepared", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Command: &cmd, Publication: &out}
+		fact := jobWakeFact{Phase: "prepared", ResultID: requested.CommandID, ItemID: out.Wake.WorkOriginID, Command: &cmd, Publication: &out, Transfer: transfer}
 		if err = s.appendJobWakeFact(ctx, cmd.Destination.ConversationID, fact); err != nil {
 			return out, "", err
+		}
+		if transfer != nil {
+			s.log.Info("conversation.merge_wake.owner_transferred", "module", "conversation", "receipt", true,
+				"notification_id", transfer.NotificationID, "tag_operation_id", transfer.TagOperationID, "transfer_id", requested.CommandID,
+				"prior_wake_origin_id", transfer.PriorItemID, "prior_conversation_id", transfer.PriorConversationID,
+				"wake_origin_id", out.Wake.WorkOriginID, "conversation_id", current.ConversationID, "disposition", transfer.Disposition)
 		}
 	} else {
 		cmd, out = *prepared.Command, *prepared.Publication
@@ -188,6 +184,11 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		}
 		return out, "pending", nil
 	}
+	if transfer != nil {
+		if err := qualify(ctx, current); err != nil {
+			return out, "", err
+		}
+	}
 	item, err := prepareWakeInbox(out.Wake.Producer, cmd, out.Wake, current)
 	if err != nil {
 		return out, "", err
@@ -214,12 +215,12 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		}
 	}
 	f.mu.Lock()
-	replay, guardErr := wakePublicationReplay(f, out.Wake, cmd)
+	alreadyQueued, guardErr := wakePublicationReplay(f, out.Wake, cmd)
 	if guardErr != nil {
 		f.mu.Unlock()
 		return out, "", guardErr
 	}
-	if replay {
+	if alreadyQueued {
 		f.mu.Unlock()
 		return out, "pending", nil
 	}
@@ -231,7 +232,12 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 	f.wakes[out.Wake.WorkOriginID] = &wakeRecord{admission: out.Wake, command: cmd, queueSequence: queueSequence, mergeQualifier: qualify, mergeFollowSuccessors: followSuccessors}
 	f.mu.Unlock()
 	if qualify != nil {
-		s.log.Info("conversation.merge_wake.published", "module", "conversation", "receipt", true, "notification_id", requested.CommandID,
+		notificationID := requested.CommandID
+		if transfer != nil {
+			notificationID = transfer.NotificationID
+		}
+		s.log.Info("conversation.merge_wake.published", "module", "conversation", "receipt", true, "notification_id", notificationID,
+			"command_id", requested.CommandID,
 			"wake_origin_id", out.Wake.WorkOriginID, "conversation_id", current.ConversationID, "recovered", prepared != nil)
 	} else {
 		s.log.Info("conversation.job_result.published", "module", "conversation", "result_id", requested.CommandID,
