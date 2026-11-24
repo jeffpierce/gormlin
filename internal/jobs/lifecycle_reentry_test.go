@@ -60,7 +60,9 @@ func TestCommandLifecycleReceiptsReenterOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := seam.JobTarget{JobID: "command-job", JobAttemptID: "attempt"}
-	raw, err := json.Marshal(body{Record: seam.JobRecord{JobTarget: target, State: seam.JobTerminal, Outcome: seam.JobSucceeded}})
+	// A real command job record always carries its receipt; manual archive now asks RefuseArchive, which
+	// refuses a record without one as unreadable evidence.
+	raw, err := json.Marshal(body{Record: seam.JobRecord{JobTarget: target, ReceiptID: "receipt", State: seam.JobTerminal, Outcome: seam.JobSucceeded}})
 	if err != nil {
 		t.Fatal(err)
 	}
