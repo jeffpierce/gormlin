@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import { createRecoveryClient } from './recoveryClient';
-import { attemptLabel, actionAvailable, localInput, modelSummary, recoveredText, routeDetails, shortId, stopStatus } from './recoveryPanelText';
+import { actionAvailable, localInput, modelSummary, recoveredText, stopStatus } from './recoveryPanelText';
 import type { RecoveryAttemptView, RecoveryPreviewReply, RecoveryStopReply } from './recoveryTypes';
 import { useRecoveryInspection } from './useRecoveryInspection';
 import './recovery.css';
@@ -181,10 +181,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
 
   const attemptCount = reply?.attempts.length ?? 0;
   const firstAttempt = reply?.attempts[0];
-  const firstState = firstAttempt === undefined ? 'state not reported' : [
-    firstAttempt.remote_state || 'state not reported',
-    firstAttempt.reason_code ? `Hold: ${firstAttempt.reason_code}` : '',
-  ].filter(Boolean).join(' · ');
+  const firstState = firstAttempt?.remote_state || 'state not reported';
   const summary = attemptCount > 0
     ? `${attemptCount} unresolved ${attemptCount === 1 ? 'attempt' : 'attempts'} · ${firstState}`
     : 'Recovery observation unavailable; details and errors remain below.';
@@ -211,7 +208,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
         const canStop = actionAvailable(attempt, 'stop_provider') && stopForAttempt === null;
         return (
           <article className="gormlinRecovery__attempt" key={attempt.attempt_operation_id || `attempt-${index}`}>
-            <div className="gormlinRecovery__summary"><strong>{attemptLabel(attempt)}</strong><span>{attempt.remote_state || 'not reported'}</span></div>
+            <div className="gormlinRecovery__summary"><strong>{modelSummary(attempt)}</strong><span>{attempt.remote_state || 'not reported'}</span></div>
             <p className="gormlinRecovery__message">{attempt.message || 'Provider state has not been qualified.'}</p>
             {providerCompleted && <p className="gormlinRecovery__notice">Completed at provider; not saved in this conversation</p>}
             <dl className="gormlinRecovery__facts">
@@ -219,9 +216,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
               <div><dt>Conversation</dt><dd>Saved generation {reply.generation}</dd></div>
               <div><dt>Observed</dt><dd>{attempt.observed_at || 'not observed'}</dd></div>
             </dl>
-            <details className="gormlinRecovery__details"><summary>Provider and account details</summary><p>{routeDetails(attempt)}</p><p>Session {attempt.provider_session?.provider_session_id || 'not retained'} · turn {attempt.provider_session?.provider_turn_id || 'not retained'} · tip {attempt.remote_tip_turn_id || 'not observed'}</p></details>
-            <div className="gormlinRecovery__input"><span className="gormlinRecovery__inputLabel">Original request</span><p>{input.text}</p>{input.available && <button type="button" className="target-size" onClick={() => void copyInput(attempt)}>{copied === attempt.attempt_operation_id ? 'Copied' : 'Copy request'}</button>}</div>
-            {attempt.qualified ? <p className="gormlinRecovery__notice">Status: {attempt.remote_state || 'qualified'}</p> : attempt.reason_code && <p className="gormlinRecovery__hold">Hold: {attempt.reason_code}</p>}
+            {input.available && <div className="gormlinRecovery__input"><span className="gormlinRecovery__inputLabel">Original request</span><p>{input.text}</p><button type="button" className="target-size" onClick={() => void copyInput(attempt)}>{copied === attempt.attempt_operation_id ? 'Copied' : 'Copy request'}</button></div>}
             {stopForAttempt && <p className="gormlinRecovery__hold">{stopStatus(stopForAttempt)}</p>}
             <div className="gormlinRecovery__actions">
               {actionAvailable(attempt, 'check_state') && <button type="button" className="target-size" onClick={() => void inspect(attempt.attempt_operation_id)} disabled={busy !== null}>{busy === attempt.attempt_operation_id ? 'Checking…' : 'Check provider state'}</button>}
@@ -229,7 +224,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
               {actionAvailable(attempt, 'preview_completed') && <button type="button" className="target-size" onClick={() => void previewCompleted(attempt)} disabled={busy !== null}>{previewBusy ? 'Previewing…' : 'Preview completed reply'}</button>}
               {actionAvailable(attempt, 'continue_saved') && <button type="button" className="target-size" onClick={() => void continueSaved(attempt)} disabled={busy !== null}>{busy === attempt.attempt_operation_id ? 'Continuing…' : 'Continue from saved conversation'}</button>}
             </div>
-            {actionAvailable(attempt, 'continue_saved') && <p className="gormlinRecovery__support">Keep this attempt in the recovery record. Your next message starts a new provider context from the saved conversation. The original request will not be sent again.</p>}
+            {actionAvailable(attempt, 'continue_saved') && <p className="gormlinRecovery__support">Your next message starts from the saved conversation.</p>}
             {shownPreview && <div className="gormlinRecovery__preview" aria-live="polite"><div className="gormlinRecovery__previewHeading"><h3>Recovered provider response</h3>{canAdopt && <button type="button" className="target-size gormlinRecovery__adopt" onClick={() => void adoptCompleted(shownPreview)} disabled={busy !== null}>{busy === `adopt:${shownPreview.snapshot_id}` ? 'Saving…' : 'Save completed reply'}</button>}</div><p className="gormlinRecovery__response">{recoveredText(shownPreview.response)}</p>{unsupported.length > 0 && <p className="gormlinRecovery__hold">Save held: unsupported response items: {unsupported.join(', ')}</p>}{!shownPreview.projection_complete && <p className="gormlinRecovery__hold">Save held: the recovered response is incomplete.</p>}{shownPreview.error?.message && <p className="gormlinRecovery__error" role="alert">{shownPreview.error.message}</p>}{canAdopt && <p className="gormlinRecovery__support">No model request will be sent. This saves the qualified recovered response into the current conversation.</p>}</div>}
           </article>
         );

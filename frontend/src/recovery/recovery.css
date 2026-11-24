@@ -35,8 +35,6 @@
 .gormlinRecovery__facts div { display: flex; gap: .25rem; }
 .gormlinRecovery__facts dt { color: var(--color-text-muted, #626a73); }
 .gormlinRecovery__facts dd { margin: 0; }
-.gormlinRecovery__details { font-size: .78rem; }
-.gormlinRecovery__details p { margin: .35rem 0 0; overflow-wrap: anywhere; }
 .gormlinRecovery__input { margin: .55rem 0; padding: .45rem; background: var(--color-surface-sunken, #f5f6f7); }
 .gormlinRecovery__inputLabel { display: block; color: var(--color-text-muted, #626a73); font-size: .75rem; }
 .gormlinRecovery__input p { margin: .25rem 0 .4rem; white-space: pre-wrap; overflow-wrap: anywhere; }

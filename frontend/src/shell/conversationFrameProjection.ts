@@ -15,7 +15,7 @@ import type { TranscriptChronology } from './Transcript';
 import { appliedAgentDefinition } from './AppliedAgentInstructions';
 import { hasLaterCompletedBaseline, joinCommittedEvidence, mergeChronologyGroups } from './conversationFrameChronology';
 import { computerUseFrameScopes, computerUsePresentation, hasComputerUseWork } from './computerUsePresentation';
-import { frameChronology, historicalFailure, nativeAbandonEvidence, object, payload, stableRows, string, terminalState, type ObjectValue } from './conversationFrameBasics';
+import { frameChronology, historicalFailure, object, payload, stableRows, string, terminalState, type ObjectValue } from './conversationFrameBasics';
 import { streamTextDeltas } from './conversationStreamDelta';
 import { SchemaStreamEvent, streamDeltaOf } from '../bridge/streamDeltaClient';
 import { withGeneratedImages } from './generatedImage';
@@ -45,7 +45,6 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   const errorFrame = frames.find((frame) => frame.schema_version === 'gormlin.message.error.v1');
   const orphanReleasedFrame = frames.find((frame) => frame.schema_version === Schema.OrphanReleased);
   const nativeAbandonedFrame = frames.find((frame) => frame.schema_version === Schema.NativeOrphanAbandoned);
-  const nativeEvidence = nativeAbandonedFrame === undefined ? null : nativeAbandonEvidence(nativeAbandonedFrame, id);
   const accepted = acceptedFrame === undefined ? {} : payload(acceptedFrame);
   const chronology = frameChronology(frames, id);
   const result = resultFrame === undefined ? null : payload(resultFrame);
@@ -168,15 +167,8 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   noteBorn();
   rows.push(...withRowTimes(stableRows(partial, `frame-${id}-partial`, chronology), born));
   const error = typedErrorOf(result?.error == null ? (errorFrame === undefined ? undefined : payload(errorFrame)) : result);
-  if (nativeAbandonedFrame !== undefined && nativeEvidence?.valid === true) {
-    const native = nativeEvidence.payload;
-    const localOutcome = string(native.outcome);
-    const remoteOutcome = string(native.remote_outcome);
-    rows.push(...stableRows([outcomeRow('interrupted', `Local request abandoned (${localOutcome}); remote outcome remains ${remoteOutcome}. The original request was not sent again.`)], `frame-${id}-native-orphan-abandon`, chronology));
-  } else if (nativeAbandonedFrame !== undefined) {
-    rows.push(...stableRows([outcomeRow('interrupted', 'Native abandonment evidence is retained but its identity or outcome could not be validated. Local disposition and resend status remain unknown.')], `frame-${id}-native-orphan-unrecognized`, chronology));
-  } else if (orphanReleasedFrame !== undefined) {
-    rows.push(...stableRows([outcomeRow('interrupted', 'Hold released; remote outcome remains unobserved. Original request was not sent again.')], `frame-${id}-orphan-release`, chronology));
+  if (nativeAbandonedFrame !== undefined || orphanReleasedFrame !== undefined) {
+    rows.push(...stableRows([outcomeRow('interrupted', 'Local turn stopped.')], `frame-${id}-local-stop`, chronology));
   } else if (state === 'held') {
     const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
     const detail = error?.code === 'ERR-REQUEST-LIMIT'

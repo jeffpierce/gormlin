@@ -3,8 +3,10 @@ package message
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (a *Authority) recoveryStore() (seam.RecoveryStore, error) {
@@ -96,7 +98,7 @@ func (a *Authority) observeRecovery(ctx context.Context, c seam.Conversation, at
 		"thread_id", observation.ThreadID, "turn_id", observation.TurnID, "tip_turn_id", observation.TipTurnID,
 		"remote_state", observation.State, "thread_status", observation.ThreadStatus, "history_mode", observation.HistoryMode,
 		"reported_turn_status", observation.ReportedTurnStatus, "completed_at", completedAt,
-		"reason", view.ReasonCode, "qualified", view.Qualified, "available_actions", view.AvailableActions)
+		"reason", view.ReasonCode, "qualified", view.Qualified, "available_actions", view.AvailableActions, recoveryRouteLog(view))
 	return observation, view, nil
 }
 
@@ -115,8 +117,22 @@ func (a *Authority) observeAbandonedNative(ctx context.Context, c seam.Conversat
 	if err := store.SaveRecoveryObservation(ctx, c, attempt.OperationID, observation, view); err != nil {
 		return observation, view, err
 	}
-	a.log.Info("message: native local-abandon recovery inspected", "module", "message", "operation_id", attempt.OperationID, "observation_id", view.ObservationID, "provider_inspection", false, "remote_outcome", "unobserved")
+	a.log.Info("message: native local-abandon recovery inspected", "module", "message", "operation_id", attempt.OperationID, "observation_id", view.ObservationID, "provider_inspection", false, "remote_outcome", "unobserved", "reason", reason,
+		"thread_id", observation.ThreadID, "turn_id", observation.TurnID, recoveryRouteLog(view))
 	return observation, view, nil
+}
+
+func recoveryRouteLog(view seam.RecoveryAttemptView) slog.Attr {
+	if route := view.RouteModel; route != nil {
+		return slog.Group("route", "account_id", route.AccountID, "route_type_id", route.RouteTypeID,
+			"route_instance_id", route.RouteInstanceID, "execution_mode", route.ExecutionMode,
+			"model", route.VendorModelID, "billing_lane_id", route.BillingLaneID)
+	}
+	if binding := view.Binding; binding != nil {
+		return slog.Group("route", "account_id", binding.AccountID, "route_type_id", binding.RouteTypeID,
+			"route_instance_id", binding.RouteInstanceID, "execution_mode", binding.ExecutionMode, "model", binding.VendorModelID)
+	}
+	return slog.Attr{}
 }
 
 func commandID(attempt seam.SavedProviderAttempt) seam.OpaqueID {

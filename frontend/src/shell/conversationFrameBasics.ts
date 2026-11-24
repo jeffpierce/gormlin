@@ -49,21 +49,3 @@ export function terminalState(value: unknown): ComposerOperationState {
     default: return 'failed';
   }
 }
-
-export function nativeAbandonEvidence(frame: ConversationFrame, operationID: string): { readonly valid: boolean; readonly payload: ObjectValue } {
-  const value = payload(frame);
-  const context = object(value.context);
-  const generation = value.generation;
-  const valid = frame.operation_id === operationID
-    && string(value.command_id) !== '' && string(value.receipt_id) !== '' && string(value.action_operation_id) !== ''
-    && string(value.operation_id) === frame.operation_id && string(value.conversation_id) === frame.conversation_id
-    && string(value.head_id) !== '' && typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0
-    && value.outcome === 'abandoned_unobserved' && value.remote_outcome === 'unobserved'
-    && string(context.operation_id) === string(value.operation_id)
-    && string(context.conversation_id) === string(value.conversation_id)
-    && string(context.head_id) === string(value.head_id)
-    && context.generation === generation
-    && typeof context.authority === 'object' && context.authority !== null && !Array.isArray(context.authority)
-    && string(context.credential_source) !== '';
-  return { valid, payload: value };
-}

@@ -1,35 +1,15 @@
 import { contentText } from '../shell/transcriptModel';
 import type { RecoveryAttemptView, RecoveryStopReply } from './recoveryTypes';
-export function shortId(value: string | undefined): string {
-  return value === undefined ? 'attempt not reported' : value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-3)}` : value;
-}
 export function actionAvailable(attempt: RecoveryAttemptView, action: RecoveryAttemptView['available_actions'][number]): boolean {
   return Array.isArray(attempt.available_actions) && attempt.available_actions.includes(action);
 }
 export function modelSummary(attempt: RecoveryAttemptView): string {
   return attempt.route_model?.vendor_model_id || attempt.binding?.vendor_model_id || 'Model not retained';
 }
-export function routeDetails(attempt: RecoveryAttemptView): string {
-  const route = attempt.route_model;
-  if (route != null) return [
-    `model ${route.vendor_model_id}`, `account ${route.account_id}`, `route ${route.route_type_id}`,
-    `instance ${route.route_instance_id}`, `mode ${route.execution_mode}`,
-    route.billing_lane_id ? `payer ${route.billing_lane_id}` : '',
-  ].filter(Boolean).join(' · ');
-  const binding = attempt.binding;
-  if (binding == null) return 'Exact provider/account/route identity was not retained.';
-  return [
-    `account ${binding.account_id || 'unavailable'}`, `route ${binding.route_type_id || 'unavailable'}`,
-    binding.route_instance_id ? `instance ${binding.route_instance_id}` : '', `mode ${binding.execution_mode}`,
-  ].filter(Boolean).join(' · ');
-}
 export function localInput(attempt: RecoveryAttemptView): { readonly available: boolean; readonly text: string } {
-  if (!attempt.input_available || attempt.attempted_input == null) return { available: false, text: 'Original request not retained by this build' };
+  if (!attempt.input_available || attempt.attempted_input == null) return { available: false, text: '' };
   const text = contentText(attempt.attempted_input);
-  return { available: text !== '', text: text === '' ? 'Original request was retained without displayable text' : text };
-}
-export function attemptLabel(attempt: RecoveryAttemptView): string {
-  return `${modelSummary(attempt)} · ${shortId(attempt.attempt_operation_id)}`;
+  return { available: text !== '', text };
 }
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
