@@ -46,7 +46,7 @@ func TestSweepSettlesCutOffTurnOnce(t *testing.T) {
 	if settled, _, _ = files.SettleUnfinishedAdmissions(ctx, func(string) bool { return false }); settled != 0 {
 		t.Fatalf("second sweep settled %d, want 0", settled)
 	}
-	frames, err := unpairedResultFrames(ctx, files, conv, nil)
+	frames, err := historyFixtureTerminalFrames(t, files, conv)
 	if err != nil || len(frames) != 2 || frames[0].EventKey != "accepted" || frames[1].EventKey != "result" || frames[1].OperationID != cut {
 		t.Fatalf("restored frames = %+v err=%v", frames, err)
 	}

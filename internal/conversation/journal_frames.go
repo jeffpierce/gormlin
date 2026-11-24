@@ -43,31 +43,11 @@ func appendFrame(ctx context.Context, frame seam.ConversationFrame, _ ...*Transc
 	return stored, err
 }
 
-func readFrames(ctx context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, error) {
-	frames, _, hasMore, err := readFramesPage(ctx, conversationID, after, limit, pending)
-	if err == nil && hasMore {
-		return nil, journalError(seam.CodeProtocolUnqualified, "hydration_frame_limit", "Pending frame history exceeds the hydration limit; paginated recovery is required.")
-	}
-	return frames, err
-}
-
-// readFramesPage pages the conversation's in-process frames. Pending frames
-// exclude operations whose pair is already in the transcript: a committed
-// pair keeps only its terminal evidence, so replaying stream frames cannot
-// project a second user/assistant pair over the transcript.
-func readFramesPage(_ context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, int64, bool, error) {
+// readFramesPage pages the conversation's in-process frames after the scan cursor.
+func readFramesPage(conversationID seam.OpaqueID, after int64, limit int) ([]seam.ConversationFrame, int64, bool, error) {
 	all := journalFramesAfter(string(conversationID), after)
 	var frames []seam.ConversationFrame
 	for _, f := range all {
-		if pending {
-			in, known := dispatchIntentFor(string(f.OperationID))
-			if known && (in.State == "completed" || in.State == "recovered_completed") {
-				continue
-			}
-			if known && in.PairCommitted && f.EventKey != "result" && f.EventKey != "error" {
-				continue
-			}
-		}
 		frames = append(frames, f)
 		if len(frames) > limit {
 			break
@@ -101,7 +81,7 @@ func (s *Store) ReadFrames(ctx context.Context, coord seam.AttachmentCoordinate,
 		return out, err
 	}
 	out.Attachment = attachment
-	frames, through, hasMore, err := readFramesPage(ctx, coord.ConversationID, after, limit, false)
+	frames, through, hasMore, err := readFramesPage(coord.ConversationID, after, limit)
 	if err != nil {
 		return out, err
 	}

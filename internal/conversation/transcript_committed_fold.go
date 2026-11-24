@@ -16,7 +16,9 @@ type committedFold struct {
 	conversationID string
 	p              committedTranscript
 	bodies         transcriptBodyIndex
-	seen           int // lines folded
+	seen           int            // lines folded
+	pairLines      []int          // publication line for each committed pair
+	pairByOp       map[string]int // operation id to publication line
 	// lastTurn is the newest turn line folded: a result, an admission, or a
 	// message a result committed (Activity).
 	lastTurn time.Time
@@ -24,7 +26,7 @@ type committedFold struct {
 }
 
 func newCommittedFold(conversationID string) *committedFold {
-	return &committedFold{conversationID: conversationID, p: committedTranscript{entries: map[string]bool{}},
+	return &committedFold{conversationID: conversationID, p: committedTranscript{entries: map[string]bool{}}, pairByOp: make(map[string]int),
 		bodies: transcriptBodyIndex{assistants: map[string][]transcriptFileLine{}, users: map[int64][]transcriptFileLine{}, byMessageID: map[string][]transcriptFileLine{}}}
 }
 
@@ -53,8 +55,12 @@ func (f *committedFold) admits(line transcriptFileLine) error {
 	err := f.add(line)
 	for _, committed := range f.p.lines[lines:] {
 		delete(f.p.entries, committed.EntryID)
+		if f.pairByOp[committed.OperationID] > seen {
+			delete(f.pairByOp, committed.OperationID)
+		}
 	}
 	f.p.lines, f.p.heads = f.p.lines[:lines], f.p.heads[:heads]
+	f.pairLines = f.pairLines[:lines/2]
 	f.seen, f.lastTurn, f.err = seen, lastTurn, nil
 	return err
 }
@@ -66,8 +72,15 @@ func (f *committedFold) noteTurn(at time.Time) {
 }
 
 func (f *committedFold) commit(head Head, pair [2]transcriptFileLine) error {
+	before := len(f.p.lines)
 	if err := f.p.addPair(head, pair); err != nil {
 		return err
+	}
+	if len(f.p.lines) > before {
+		f.pairLines = append(f.pairLines, f.seen)
+		if operation := pair[1].OperationID; operation != "" && f.pairByOp[operation] == 0 {
+			f.pairByOp[operation] = f.seen
+		}
 	}
 	f.noteTurn(pair[0].At)
 	f.noteTurn(pair[1].At)

@@ -33,7 +33,7 @@ func conversationLane(env Envelope, lanes *Lanes) (seam.AdmissionLane, conversat
 		// page reads, UI receipts and other commands (a send, a stop's
 		// follow-up) never queue behind it.
 		submit = lanes.SubmitRecoveryRequest
-	case SchemaConversationHydrate, SchemaConversationFrames:
+	case SchemaConversationHydrate, SchemaConversationHistory, SchemaConversationFrames:
 		// The open chat's own reads. They touch only mutex-guarded state
 		// (frame book, dispatch journal, attachments, TranscriptFiles, model
 		// choice shard) that running turns already write concurrently, so
@@ -89,6 +89,8 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 	if err != nil {
 		if env.SchemaVersion == SchemaConversationHydrate {
 			logAttachRefused(log, env, err, queue, read)
+		} else if env.SchemaVersion == SchemaConversationHistory {
+			logConversationHistoryRefused(log, env, deps, err, queue, read)
 		}
 		r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 		return
@@ -97,6 +99,8 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 	r.post(kind, payload, env.CorrelationID)
 	if reply, ok := body.(seam.ConversationHydrationReply); ok {
 		logAttachServed(log, reply, payload, queue, read)
+	} else if page, ok := body.(seam.ConversationHistoryPage); ok {
+		logConversationHistoryServed(log, env, deps, page, payload, queue, read)
 	}
 }
 

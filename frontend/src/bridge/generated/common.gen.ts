@@ -1393,14 +1393,6 @@ export interface TranscriptEntry {
   readonly AgentDefinition: AcceptedAgentDefinition | null;
 }
 
-export interface TranscriptPage {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly messages: readonly TranscriptEntry[];
-}
-
 export interface TranscriptProvenance {
   readonly kind: TranscriptSourceKind;
   readonly transport?: string;

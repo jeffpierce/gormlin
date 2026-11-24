@@ -7,55 +7,53 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Hydration pairs one committed transcript with its delivery watermark in a
-// single snapshot. Completed operations are not replayed over saved messages.
+// Hydration reads the newest durable history groups and the current delivery
+// prefix. The delivery fence is captured before the transcript read, so a
+// later terminal frame cannot disappear between the snapshot and replay.
 func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
 	var out seam.ConversationHydration
-	var err error
 	began := time.Now()
-	out.Attachment, err = validateAttachment(ctx, coord.AttachmentID)
+	attachment, err := historyAttachment(coord.Endpoint, coord.ConversationID, "")
 	if err != nil {
 		return out, err
 	}
-	transcript, err := loadTranscriptView(ctx, string(coord.ConversationID), s.transcriptFiles)
+	out.Attachment = attachment
+	frames, through := snapshotJournalFrames(string(attachment.ConversationID))
+	out.SnapshotSequence = through
+	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
-	out.Transcript, err = transcriptToSeam(transcript)
+	snapshot, err := files.captureHistory(ctx, attachment, historyCursor{}, frames)
+	if err != nil {
+		return out, err
+	}
+	out.Transcript = snapshot.coordinate
+	out.History, err = s.historyPage(attachment.ConversationID, snapshot)
 	if err != nil {
 		return out, err
 	}
 	transcriptMS := time.Since(began).Milliseconds()
-	s.declareLegacyChildResults(&out.Transcript)
-	out.SnapshotSequence = journalLatestSequence(string(coord.ConversationID))
-	preference := s.readAgentModelPreference(ctx, coord.Endpoint, coord.ConversationID)
-	choice, err := readModelChoice(ctx, coord.ConversationID, preference, s.log)
+
+	preference := s.readAgentModelPreference(ctx, coord.Endpoint, attachment.ConversationID)
+	choice, err := readModelChoice(ctx, attachment.ConversationID, preference, s.log)
 	if err != nil {
 		return out, err
 	}
 	out.ModelChoice = &choice
-	// Bound hydration explicitly; no silent truncation of an unfinished run.
-	out.PendingFrames, err = readFrames(ctx, coord.ConversationID, 0, 10000, true)
-	if err != nil {
-		return out, err
-	}
-	unpaired, err := unpairedResultFrames(ctx, s.transcriptFiles, coord.ConversationID, out.PendingFrames)
-	if err != nil {
-		return out, err
-	}
-	out.PendingFrames = append(unpaired, out.PendingFrames...)
-	if err := hydrateResultFramesFromReader(ctx, s.transcriptFiles, out.PendingFrames); err != nil {
+	out.PendingFrames = snapshot.pending
+	if err := hydrateResultFramesFromReader(ctx, files, out.PendingFrames); err != nil {
 		return out, err
 	}
 	out.Dispatches, err = dispatchStates(ctx, coord)
 	if err != nil {
 		return out, err
 	}
-	s.log.Debug("conversation.model_choice.hydrated", "module", "conversation", "conversation_id", coord.ConversationID,
+	s.log.Debug("conversation.model_choice.hydrated", "module", "conversation", "conversation_id", attachment.ConversationID,
 		"source", choice.Source, "revision", choice.Revision)
-	s.log.Debug("conversation.hydrated", "module", "conversation", "conversation_id", coord.ConversationID,
-		"attachment_id", coord.AttachmentID, "snapshot_sequence", out.SnapshotSequence, "pending_frames", len(out.PendingFrames),
-		"generation", out.Transcript.Conversation.Generation, "unresolved_dispatches", len(out.Dispatches),
-		"transcript_messages", len(out.Transcript.Entries), "transcript_ms", transcriptMS, "total_ms", time.Since(began).Milliseconds())
+	s.log.Debug("conversation.hydrated", "module", "conversation", "conversation_id", attachment.ConversationID,
+		"attachment_id", attachment.AttachmentID, "snapshot_sequence", out.SnapshotSequence, "pending_frames", len(out.PendingFrames),
+		"generation", out.Transcript.Generation, "unresolved_dispatches", len(out.Dispatches),
+		"history_items", len(out.History.Items), "has_older", out.History.OlderCursor != "", "transcript_ms", transcriptMS, "total_ms", time.Since(began).Milliseconds())
 	return out, nil
 }

@@ -86,6 +86,18 @@ func journalFramesAfter(conversationID string, after int64) []seam.ConversationF
 	return out
 }
 
+// snapshotJournalFrames captures the immutable prefix that existed before a
+// transcript read. Appends add to the slice beyond the captured length.
+func snapshotJournalFrames(conversationID string) ([]seam.ConversationFrame, int64) {
+	frameStore.mu.Lock()
+	defer frameStore.mu.Unlock()
+	frames := frameStore.byID[conversationID]
+	if len(frames) == 0 {
+		return nil, 0
+	}
+	return frames, frames[len(frames)-1].ConversationSequence
+}
+
 // journalLatestSequence is the conversation's newest frame sequence (0: none).
 func journalLatestSequence(conversationID string) int64 {
 	frameStore.mu.Lock()

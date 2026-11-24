@@ -60,7 +60,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 	if _, err = files.AppendResult(ctx, predecessor, string(op), 1, raw, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	frames, err := unpairedResultFrames(ctx, files, seam.OpaqueID(predecessor), nil)
+	frames, err := historyFixtureTerminalFrames(t, files, seam.OpaqueID(predecessor))
 	if err != nil || len(frames) != 1 || frames[0].OperationID != op || frames[0].EventKey != "result" {
 		t.Fatalf("failed turn after restart = %+v err=%v", frames, err)
 	}
@@ -75,7 +75,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 	if _, err = files.AppendResult(ctx, predecessor, string(op2), 2, raw2, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	frames, err = unpairedResultFrames(ctx, files, seam.OpaqueID(predecessor), nil)
+	frames, err = historyFixtureTerminalFrames(t, files, seam.OpaqueID(predecessor))
 	if err != nil || len(frames) != 3 || frames[1].EventKey != "accepted" || frames[1].OperationID != op2 || string(frames[1].Payload) != string(accepted) {
 		t.Fatalf("failed turn input after restart = %+v err=%v", frames, err)
 	}

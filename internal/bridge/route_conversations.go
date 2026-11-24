@@ -21,6 +21,7 @@ const (
 	SchemaConversationDuplicate     = seam.SchemaConversationDuplicate
 	SchemaConversationTabPreference = seam.SchemaConversationTabPreference
 	SchemaConversationHydrate       = seam.SchemaConversationHydrate
+	SchemaConversationHistory       = seam.SchemaConversationHistory
 	SchemaConversationFrames        = seam.SchemaConversationFrames
 	SchemaConversationAck           = seam.SchemaConversationAck
 )
@@ -30,7 +31,7 @@ func init() {
 		schemaTable[KindCommand][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
-	for _, schema := range []string{SchemaConversationCatalog, SchemaConversationHydrate, SchemaConversationFrames} {
+	for _, schema := range []string{SchemaConversationCatalog, SchemaConversationHydrate, SchemaConversationHistory, SchemaConversationFrames} {
 		schemaTable[KindQuery][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
@@ -41,7 +42,7 @@ func isConversationSchema(schema string) bool {
 		return true
 	}
 	switch schema {
-	case SchemaNativeCatalog, SchemaNativeRefresh, SchemaAgentConversationNew, SchemaConversationCatalog, SchemaConversationNew, SchemaConversationRename, SchemaConversationResume, SchemaConversationPromote, SchemaConversationDetach, SchemaConversationDuplicate, SchemaConversationTabPreference, SchemaConversationHydrate, SchemaConversationFrames, SchemaConversationAck:
+	case SchemaNativeCatalog, SchemaNativeRefresh, SchemaAgentConversationNew, SchemaConversationCatalog, SchemaConversationNew, SchemaConversationRename, SchemaConversationResume, SchemaConversationPromote, SchemaConversationDetach, SchemaConversationDuplicate, SchemaConversationTabPreference, SchemaConversationHydrate, SchemaConversationHistory, SchemaConversationFrames, SchemaConversationAck:
 		return true
 	}
 	return false
@@ -175,6 +176,13 @@ func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog
 		}
 		page.Frames, err = pageFrames(page.Frames)
 		return page, err
+	case SchemaConversationHistory:
+		var q seam.ConversationHistoryRequest
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		q.Endpoint = *deps.Endpoint
+		return readConversationHistory(ctx, q, deps)
 	case SchemaConversationHydrate:
 		var q seam.ConversationHydrateRequest
 		if err := decode(&q); err != nil {
@@ -220,7 +228,7 @@ func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest,
 	if err != nil {
 		return seam.ConversationHydrationReply{}, err
 	}
-	return seam.ConversationHydrationReply{Attachment: h.Attachment, Transcript: transcriptPage(h.Transcript), SnapshotSequence: h.SnapshotSequence,
+	return seam.ConversationHydrationReply{Attachment: h.Attachment, Transcript: h.Transcript, History: h.History, SnapshotSequence: h.SnapshotSequence,
 		PendingFrames: frames, Dispatches: h.Dispatches, LegacyTranscriptCoverage: h.LegacyTranscriptCoverage, ModelChoice: h.ModelChoice}, nil
 }
 

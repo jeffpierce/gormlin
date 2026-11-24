@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"sync/atomic"
@@ -46,6 +47,13 @@ func wireBytes(payload any) int {
 // attached, what the snapshot held, and where the time went (queue = waiting
 // for admission to start, read = building the reply).
 func logAttachServed(log *slog.Logger, reply seam.ConversationHydrationReply, payload any, queue, read time.Duration) {
+	if !log.Enabled(context.Background(), slog.LevelInfo) {
+		return
+	}
+	messages := 0
+	for _, item := range reply.History.Items {
+		messages += len(item.Entries)
+	}
 	active := []string{}
 	for _, d := range reply.Dispatches {
 		if d.Active {
@@ -56,7 +64,8 @@ func logAttachServed(log *slog.Logger, reply seam.ConversationHydrationReply, pa
 		"conversation_id", reply.Transcript.ConversationID, "attachment_id", reply.Attachment.AttachmentID,
 		"ms_since_host_ready", msSinceHostReady(), "ms_since_process_start", time.Since(attachClock.processStart).Milliseconds(),
 		"snapshot_sequence", reply.SnapshotSequence, "pending_frames", len(reply.PendingFrames),
-		"active_operation_ids", active, "transcript_messages", len(reply.Transcript.Messages),
+		"active_operation_ids", active, "transcript_messages", messages,
+		"history_items", len(reply.History.Items), "has_older", reply.History.OlderCursor != "",
 		"queue_ms", queue.Milliseconds(), "read_ms", read.Milliseconds(), "bytes", wireBytes(payload))
 }
 

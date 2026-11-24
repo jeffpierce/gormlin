@@ -18,9 +18,9 @@ type summaryFold struct {
 	// lastFact is the index of the last line of each fact name.
 	lastFact map[string]int
 	// Admissions and results, by operation.
-	admitted []string
-	admitSet map[string]bool
-	closed   map[string]bool
+	admitted      []string
+	admissionLine map[string]int
+	closed        map[string]bool
 	// Policy holds, as foldHoldFacts folds them; holdsUnread is its refusal.
 	holds       map[seam.OpaqueID]bool // park id -> settled
 	holdOrder   []seam.OpaqueID
@@ -37,7 +37,7 @@ type summaryFold struct {
 }
 
 func newSummaryFold() *summaryFold {
-	return &summaryFold{lastFact: map[string]int{}, admitSet: map[string]bool{}, closed: map[string]bool{},
+	return &summaryFold{lastFact: map[string]int{}, admissionLine: map[string]int{}, closed: map[string]bool{},
 		holds: map[seam.OpaqueID]bool{}, queued: map[seam.OpaqueID]bool{}, settled: map[seam.OpaqueID]bool{},
 		taken: map[seam.OpaqueID]bool{}, listedBy: map[seam.OpaqueID][]string{}}
 }
@@ -70,9 +70,9 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 			f.discord++
 		}
 	case line.Kind == "admission":
-		if !f.admitSet[line.OperationID] {
+		if _, admitted := f.admissionLine[line.OperationID]; !admitted {
 			f.admitted = append(f.admitted, line.OperationID)
-			f.admitSet[line.OperationID] = true
+			f.admissionLine[line.OperationID] = index
 		}
 		if !bytes.Contains(line.Accepted, []byte(`"inbox_items"`)) {
 			break // the admission took no queued message

@@ -12,6 +12,7 @@ const (
 	SchemaConversationDuplicate     = "gormlin.conversation.duplicate.v1"
 	SchemaConversationTabPreference = "gormlin.conversation.tab-preference.v1"
 	SchemaConversationHydrate       = "gormlin.conversation.hydrate.v1"
+	SchemaConversationHistory       = "gormlin.conversation.history.v1"
 	SchemaConversationFrames        = "gormlin.conversation.frames.v1"
 	SchemaConversationAck           = "gormlin.conversation.ack.v1"
 
@@ -58,8 +59,9 @@ type TranscriptPage struct {
 
 // ConversationHydrationReply is the hydrate exchange reply.
 type ConversationHydrationReply struct {
-	Attachment ConversationAttachment `json:"attachment"`
-	Transcript TranscriptPage         `json:"transcript"`
+	Attachment ConversationAttachment  `json:"attachment"`
+	Transcript ConversationCoordinate  `json:"transcript"`
+	History    ConversationHistoryPage `json:"history"`
 	// SnapshotSequence fences subsequent frame replay.
 	SnapshotSequence         int64                    `json:"snapshot_sequence"`
 	PendingFrames            []ConversationFrame      `json:"pending_frames"`

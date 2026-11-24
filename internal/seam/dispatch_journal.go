@@ -42,8 +42,9 @@ type ConversationFramePage struct {
 }
 
 type ConversationHydration struct {
-	Attachment ConversationAttachment `json:"attachment"`
-	Transcript Transcript             `json:"transcript"`
+	Attachment ConversationAttachment  `json:"attachment"`
+	Transcript ConversationCoordinate  `json:"transcript"`
+	History    ConversationHistoryPage `json:"history"`
 	// SnapshotSequence fences subsequent replay. PendingFrames are only for
 	// operations not included in completed transcript at this same snapshot.
 	SnapshotSequence         int64                    `json:"snapshot_sequence"`
