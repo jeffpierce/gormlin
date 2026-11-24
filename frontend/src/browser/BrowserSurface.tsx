@@ -60,7 +60,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const agentOwned = owner.state === 'agent';
   const transition = owner.state === 'transition';
   const closing = state.close !== null && state.close !== undefined;
-  const navigationDisabled = closing || !state.attached || state.target_id === null || state.generation === null || owner.state !== 'human';
+  const navigationDisabled = closing || owner.state !== 'human';
   const agentLabel = useBrowserAgentNames([owner.owner?.standing_agent_id ?? '', ...state.history.map((entry) => entry.standing_agent_id ?? '')]);
 
   useEffect(() => {

@@ -15,6 +15,7 @@ export interface BrowserShortcutHandlers {
 export interface BrowserShortcutProps extends BrowserShortcutHandlers {
   readonly state: BrowserViewState;
   readonly navigationDisabled: boolean;
+  readonly targetControlsDisabled: boolean;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
@@ -31,13 +32,13 @@ function typingTarget(target: EventTarget | null): boolean {
  * browser surface, so the chat composer never loses a key. On macOS
  * Option+Left/Right in a text field moves the caret by word, never the page.
  */
-export function useBrowserShortcuts({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory }: BrowserShortcutProps): void {
-  const latest = useRef({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory });
-  latest.current = { state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory };
+export function useBrowserShortcuts({ state, navigationDisabled, targetControlsDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory }: BrowserShortcutProps): void {
+  const latest = useRef({ state, navigationDisabled, targetControlsDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory });
+  latest.current = { state, navigationDisabled, targetControlsDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!browserHasFocus()) return;
-      const { state: s, navigationDisabled: disabled, onAction: act } = latest.current;
+      const { state: s, navigationDisabled: disabled, targetControlsDisabled, onAction: act } = latest.current;
       const key = event.key.toLowerCase();
       const commandKey = event.ctrlKey || event.metaKey;
       const tabSwitch = key === 'tab' || key === 'pagedown' || key === 'pageup';
@@ -48,7 +49,7 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       if (zoom !== null) { take(); act(`page_zoom_${zoom}`); return; }
       const tabIds = s.tabs.map((tab) => tab.id);
       const at = tabIds.indexOf(s.active_tab_id);
-      const select = (index: number): void => { if (!disabled && tabIds[index] !== undefined && tabIds[index] !== s.active_tab_id) act('switch_tab', undefined, { tab_id: tabIds[index] }); };
+      const select = (index: number): void => { if (!targetControlsDisabled && tabIds[index] !== undefined && tabIds[index] !== s.active_tab_id) act('switch_tab', undefined, { tab_id: tabIds[index] }); };
       if (!commandKey && event.altKey && !event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
         if (macKeyboard && typingTarget(event.target)) return;
         take(); if (!disabled) act(key === 'arrowleft' ? 'back' : 'forward'); return;
@@ -70,9 +71,9 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       if (!event.shiftKey && /^[1-9]$/.test(key)) { take(); select(key === '9' ? tabIds.length - 1 : Number(key) - 1); return; }
       if (key === 'r') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
       if (event.shiftKey) { if (key === 'o') { take(); latest.current.openBookmarks(); } return; }
-      if (key === 'f') { take(); if (!disabled) latest.current.openFind(); return; }
+      if (key === 'f') { take(); if (!targetControlsDisabled) latest.current.openFind(); return; }
       // As in Chrome, the bookmark key on a bookmarked page keeps the bookmark; only the lit star removes it.
-      if (key === 'd') { take(); if (!disabled && s.url !== undefined && s.url !== 'about:blank') act('bookmark_add'); return; }
+      if (key === 'd') { take(); if (!targetControlsDisabled && s.url !== undefined && s.url !== 'about:blank') act('bookmark_add'); return; }
       if (key === 'h') { take(); latest.current.showHistory(); return; }
       if (key === 'j') { take(); latest.current.openDownloads(); }
     };

@@ -11,7 +11,7 @@ const viewSourceChord = (event: KeyboardEvent): boolean => event.code === 'KeyU'
 
 export interface BrowserChromeKeysInput {
   readonly state: BrowserViewState; readonly answer: BrowserAnswerState | null | undefined; readonly answerSelected: boolean;
-  readonly navigationDisabled: boolean; readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly navigationDisabled: boolean; readonly targetControlsDisabled: boolean; readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
   readonly onDraftChange: (value: string) => void; readonly beginInputEditing: () => void; readonly markEditing: (value: boolean) => void;
 }
@@ -22,7 +22,7 @@ export interface BrowserChromeKeysInput {
  * View page source opens the shown page's source in a new tab, a secure one for a secure page; with focus in the
  * page itself the host takes the same chord (cmd/gormlin/browser_context_tab.go).
  */
-export function useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing }: BrowserChromeKeysInput): void {
+export function useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, targetControlsDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing }: BrowserChromeKeysInput): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (browserHasFocus() && !event.defaultPrevented && viewSourceChord(event)) {
@@ -41,7 +41,7 @@ export function useBrowserChromeKeys({ state, answer, answerSelected, navigation
       }
       if (key === 'w' && !event.shiftKey) {
         if (answerSelected && answer) { event.preventDefault(); event.stopPropagation(); answer.onCloseAnswer(answer.activeAnswerId ?? answer.answerId); return; }
-        if (!navigationDisabled && state.active_tab_id !== '') { event.preventDefault(); event.stopPropagation(); onAction('close_tab', undefined, { tab_id: state.active_tab_id }); }
+        if (!targetControlsDisabled && state.active_tab_id !== '') { event.preventDefault(); event.stopPropagation(); onAction('close_tab', undefined, { tab_id: state.active_tab_id }); }
         return;
       }
       if (navigationDisabled) return;
@@ -50,12 +50,12 @@ export function useBrowserChromeKeys({ state, answer, answerSelected, navigation
         if (answerSelected) answer?.onSelectAnswer('');
         onAction('new_secure_tab', 'about:blank'); return;
       }
-      if (key === 't') {
+      if (key === 't' && (!event.shiftKey || !targetControlsDisabled)) {
         event.preventDefault(); event.stopPropagation();
         if (answerSelected) answer?.onSelectAnswer('');
         onAction(event.shiftKey ? 'reopen_closed_tab' : 'new_tab', event.shiftKey ? undefined : 'about:blank');
       }
     };
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
-  }, [answer, answerSelected, navigationDisabled, onAction, state.active_tab_id, state.tabs, state.url, onDraftChange]);
+  }, [answer, answerSelected, navigationDisabled, targetControlsDisabled, onAction, state.active_tab_id, state.tabs, state.url, onDraftChange]);
 }

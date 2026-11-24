@@ -7,6 +7,7 @@ export interface BrowserTabMenuProps {
   readonly tab: { readonly id: string; readonly pinned: boolean };
   readonly openTabs: number;
   readonly disabled: boolean;
+  readonly navigationDisabled: boolean;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
   readonly onClose: () => void;
 }
@@ -14,7 +15,7 @@ export interface BrowserTabMenuProps {
 const MENU_WIDTH = 210;
 
 /** Right-click menu for one browser tab: pin, new tab, close, close others. */
-export function BrowserTabMenu({ anchor, tab, openTabs, disabled, onAction, onClose }: BrowserTabMenuProps): ReactElement {
+export function BrowserTabMenu({ anchor, tab, openTabs, disabled, navigationDisabled, onAction, onClose }: BrowserTabMenuProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -35,8 +36,8 @@ export function BrowserTabMenu({ anchor, tab, openTabs, disabled, onAction, onCl
       items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     }}>
     <button type="button" role="menuitem" disabled={disabled} onClick={() => run('set_tab_pinned', undefined, { tab_id: tab.id, pinned: !tab.pinned })}>{tab.pinned ? 'Unpin tab' : 'Pin tab'}</button>
-    <button type="button" role="menuitem" disabled={disabled} onClick={() => run('new_tab', 'about:blank')}>New tab</button>
-    <button type="button" role="menuitem" disabled={disabled} onClick={() => run('new_secure_tab', 'about:blank')}>New secure tab</button>
+    <button type="button" role="menuitem" disabled={navigationDisabled} onClick={() => run('new_tab', 'about:blank')}>New tab</button>
+    <button type="button" role="menuitem" disabled={navigationDisabled} onClick={() => run('new_secure_tab', 'about:blank')}>New secure tab</button>
     <button type="button" role="menuitem" disabled={disabled || tab.pinned} title={tab.pinned ? 'Unpin this tab before closing it' : undefined} onClick={() => run('close_tab', undefined, { tab_id: tab.id })}>Close tab</button>
     <button type="button" role="menuitem" disabled={disabled || openTabs < 2} title="Pinned tabs stay open" onClick={() => run('close_other_tabs', undefined, { tab_id: tab.id })}>Close other tabs</button>
   </div>;

@@ -45,14 +45,17 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	b.populateLibraryLocked(&result)
 	// A new tab acts on no tab, so it stays available when none is attached.
 	newTab := cmd.Action == bridge.BrowserActionNewTab || cmd.Action == bridge.BrowserActionNewSecureTab
+	currentToolbarTarget := bridge.BrowserToolbarCurrentTarget(cmd.Action)
 	closing := b.shuttingDown || b.workClosing
 	switchRecovery := false
 	if cmd.Action == bridge.BrowserActionSwitchTab && !closing {
 		tab := b.tabByIDLocked(cmd.TabID)
 		switchRecovery = tab != nil && tab.Key.Valid()
 	}
-	valid := cmd.Action == bridge.BrowserActionState || intervention || ((b.attached || newTab || dialogAnswer || nongrantingReply || switchRecovery) && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
-	if valid && !dialogAnswer && !nongrantingReply && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
+	targetAvailable := b.attached || newTab || dialogAnswer || nongrantingReply || switchRecovery
+	matchesTarget := currentToolbarTarget || (cmd.TargetID == b.targetID && cmd.Generation == b.generation)
+	valid := cmd.Action == bridge.BrowserActionState || intervention || (targetAvailable && matchesTarget)
+	if valid && !currentToolbarTarget && !dialogAnswer && !nongrantingReply && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
 		valid = false
 	}
 	targetCause := ""
@@ -65,11 +68,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		return b.controlPersistence(ctx, cmd, result), nil
 	}
 	if cmd.Action == "retry_close" {
-		if cmd.TargetID != result.TargetID || cmd.Generation != result.Generation {
-			result.Outcome = "rejected"
-			result.ErrorCode = "stale_target"
-			return result, nil
-		}
 		if b.adapter != nil && b.adapter.host != nil && b.adapter.host.RetryShutdown() {
 			result.Outcome = "accepted"
 		} else {
@@ -81,9 +79,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if !valid {
 		result.Outcome = "rejected"
 		result.ErrorCode = "invalid_target"
-		if newTab {
-			result.Error = "New tab refused: " + targetCause
-		}
 		b.logControlRefused(cmd, binding, owner, result.ErrorCode, targetCause)
 		return result, nil
 	}
@@ -128,17 +123,17 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	b.mu.Lock()
 	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
+	if currentToolbarTarget {
+		binding = browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	}
 	admissionErr := b.admitOrdinaryMutationLocked(ctx)
 	b.mu.Unlock()
 	if admissionErr != nil && !bridge.CloseSafeBrowserAction(cmd.Action) {
 		result.Outcome, result.ErrorCode, result.Error = "rejected", "browser_closing", admissionErr.Error()
 		return result, nil
 	}
-	if !unchanged {
+	if !currentToolbarTarget && !unchanged {
 		result.Outcome, result.ErrorCode = "rejected", "stale_target"
-		if newTab {
-			result.Error = "New tab refused: the active Browser tab changed while the request was checked"
-		}
 		b.logControlRefused(cmd, binding, owner, result.ErrorCode, "active_tab_changed_during_check")
 		return result, nil
 	}

@@ -32,3 +32,26 @@ func TestBrowserStopUsesInstalledOwnerBeforeReady(t *testing.T) {
 		t.Fatal("browser Stop waited for normal publication")
 	}
 }
+
+func TestBrowserToolbarRoutesWithoutPageCoordinates(t *testing.T) {
+	page := &startupPage{}
+	lanes := NewLanes(nil)
+	defer lanes.Close(context.Background())
+	gate := AttachStartup(page, StartupDeps{Lanes: lanes})
+	defer gate.Close()
+	deps := startupNormalDeps(lanes, &fakeAuthority{})
+	deps.BrowserControl = func(_ context.Context, cmd BrowserControlEvent) (BrowserControlResult, error) {
+		return BrowserControlResult{Action: cmd.Action, Outcome: seam.BrowserOutcomeIssued}, nil
+	}
+	if _, err := gate.Publish(deps); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []seam.BrowserControlAction{BrowserActionBack, BrowserActionForward, BrowserActionReload,
+		BrowserActionReloadHard, BrowserActionHome, BrowserActionNavigate, BrowserActionNewTab, BrowserActionNewSecureTab, "retry_close"} {
+		id := string(action)
+		page.invoke("command", rawEnvelope(t, SchemaBrowserControl, id, BrowserControlEvent{Action: action, URL: "about:blank"}))
+		if reply := waitReply(t, page, id); reply.Schema != SchemaBrowserControl || reply.Payload["action"] != id {
+			t.Fatalf("%s: %#v", action, reply)
+		}
+	}
+}

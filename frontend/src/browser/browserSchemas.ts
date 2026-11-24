@@ -2,6 +2,14 @@ import type { BrowserControlAction } from './browserClient';
 
 export type { BrowserControlAction };
 
+const currentTargetActions: ReadonlySet<BrowserControlAction> = new Set([
+  'back', 'forward', 'reload', 'reload_hard', 'home', 'navigate', 'new_tab', 'new_secure_tab', 'retry_close',
+]);
+
+export function usesCurrentBrowserTarget(action: BrowserControlAction): boolean {
+  return currentTargetActions.has(action);
+}
+
 export interface BrowserControlOptions {
   readonly request_revision?: number;
   readonly session_save_revision?: number;

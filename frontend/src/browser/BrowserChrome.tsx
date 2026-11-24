@@ -1,5 +1,5 @@
 import { type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
+import { usesCurrentBrowserTarget, type BrowserControlAction, type BrowserControlOptions } from './browserSchemas';
 import { BrowserOneFieldSuggestions, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
@@ -58,7 +58,8 @@ export function BrowserChrome({
   const retryFocus = useRef(false);
   const popupRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLFormElement>(null);
-  const inputDisabled = !state.attached || state.target_id === null || state.generation === null;
+  const targetPresent = state.target_id !== null && state.generation !== null;
+  const targetControlsDisabled = navigationDisabled || !state.attached || !targetPresent;
   const answerSelected = answer !== null && answer !== undefined && answer.activeAnswerId !== null;
   const nativeLoading = !answerSelected && state.loading;
   const lifecycle: BrowserControlAction = nativeLoading ? 'stop' : 'reload';
@@ -92,10 +93,10 @@ export function BrowserChrome({
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
     if (action === 'stop') { onAction(action); return; }
     if (action === 'back' && answerSelected) { leaveAnswer(); return; }
-    // A new tab acts on no tab: it goes to the host, which creates it or says why not.
-    const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
-    const recoverTab = action === 'switch_tab' && state.close == null && human && targeted && state.tabs.some((tab) => tab.id === options?.tab_id);
-    if (navigationDisabled && !(((action === 'new_tab' || action === 'new_secure_tab') && human && targeted) || recoverTab)) {
+    const human = state.input_owner.state === 'human';
+    const recoverTab = action === 'switch_tab' && !navigationDisabled && targetPresent && state.tabs.some((tab) => tab.id === options?.tab_id);
+    const disabled = usesCurrentBrowserTarget(action) ? navigationDisabled : targetControlsDisabled;
+    if (disabled && !recoverTab) {
       setNotice(!human ? INPUT_LOCKED : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
       return;
     }
@@ -107,9 +108,13 @@ export function BrowserChrome({
     if (next instanceof Node && (toolbarRef.current?.contains(next) || popupRef.current?.contains(next))) return;
     markEditing(false);
   };
-  const runCommand = (value: string): boolean => runBrowserCommand(value, state, dispatchNavigation, onAction);
+  const runCommand = (value: string): boolean => runBrowserCommand(value, state, dispatchNavigation, (action, url, options) => {
+    if (action === 'stop' || !targetControlsDisabled) onAction(action, url, options);
+    else setNotice(INPUT_LOCKED);
+  });
   // About the page: the question (or a summary request) with its address. Pageless: the typed question alone.
   const ask = (target: BrowserAskTarget, pageless: boolean): void => {
+    if (targetControlsDisabled) { setNotice(INPUT_LOCKED); return; }
     const page = pageless ? '' : askablePage(observedURL);
     const prompt = pageless ? questionFor(typed, target) : promptFor(typed, target);
     if (!onAsk) { setNotice('There is no agent to ask.'); return; }
@@ -126,10 +131,10 @@ export function BrowserChrome({
     if (document.activeElement === document.body || document.activeElement?.closest('.browser-one-field__retry')) inputRef.current?.focus();
   }, [busyActions, state.history_status?.revision]);
   useBrowserShortcutFocus(state, draft, inputRef, onDraftChange, markEditing);
-  useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing });
+  useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, targetControlsDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing });
   const panelHandlers = { openFind: () => { setFindOpen(true); setFindFocus((n) => n + 1); }, openDownloads: () => panels.show('downloads'), openBookmarks: () => panels.show('bookmarks'), showHistory: () => { if (trailCollapsed) onToggleTrail(); } };
   // The Back key on an answer leaves the answer, as the Back button does.
-  useBrowserShortcuts({ state, navigationDisabled, onAction: (action, url, options) => (action === 'back' && answerSelected ? leaveAnswer() : onAction(action, url, options)), ...panelHandlers });
+  useBrowserShortcuts({ state, navigationDisabled, targetControlsDisabled, onAction: (action, url, options) => (action === 'back' && answerSelected ? leaveAnswer() : onAction(action, url, options)), ...panelHandlers });
   useBrowserShortcutReceipts(state, panelHandlers);
   const closeFind = (): void => { setFindOpen(false); onAction('stop_find'); };
   useEffect(() => { setFindOpen(false); setTabMenu(null); setModeOverride(null); panels.hide('extensions'); }, [state.active_tab_id, state.observation?.document_revision]);
@@ -234,15 +239,14 @@ export function BrowserChrome({
           aria-controls={suggestionOpen ? listboxId : undefined}
           aria-activedescendant={suggestionOpen && suggestionIndex >= 0 ? `${listboxId}-${suggestionIndex}` : undefined}
           placeholder={mode === 'ask' ? (askablePage(observedURL) === '' ? 'Ask an agent' : 'Ask about this page') : mode === 'command' ? 'Type a browser command' : (state.url ?? 'Search or enter URL')}
-          spellCheck={false}
-          disabled={inputDisabled && mode !== 'command'} />
+          spellCheck={false} />
         <BrowserZoomBadge tabId={state.active_tab_id} percent={state.tabs.find((tab) => tab.id === state.active_tab_id)?.zoom_percent ?? 100} onReset={() => onAction('page_zoom_reset')} />
         {hint !== '' && <span className="browser-chrome__hint">{hint}</span>}
         <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || typed === '' || (!submittingStop && (navigationDisabled || navigationBusy))}>
         <SendIcon />
         </button>
         </div>
-        <BrowserToolbarActions state={state} navigationDisabled={navigationDisabled} panels={panels} onAction={onAction} onNavigate={dispatchNavigation} />
+        <BrowserToolbarActions state={state} navigationDisabled={targetControlsDisabled} panels={panels} onAction={onAction} onNavigate={dispatchNavigation} />
         </form>
         <BrowserPersistenceStatus state={state} activeSecure={activeSecure} busyActions={busyActions} onAction={onAction} />
         {suggestionOpen && <div ref={popupRef} className="browser-one-field__popup" data-browser-overlay="suggestions" data-browser-overlay-rect="suggestions" onBlur={handleFocusBoundaryBlur}>
@@ -256,12 +260,12 @@ export function BrowserChrome({
           onRetryHistory={() => { retryFocus.current = true; onAction('retry_history'); }}
           onActivate={activate} />
         </div>}{notice !== '' && <div className="browser-chrome__mode-notice" role="status">{notice}</div>}
-        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={panels.open === 'site_rules'} onRulesClose={() => panels.hide('site_rules')} activeTabId={state.active_tab_id} disabled={navigationDisabled} dismissDisabled={dismissDisabled} onAction={onAction} />
+        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={panels.open === 'site_rules'} onRulesClose={() => panels.hide('site_rules')} activeTabId={state.active_tab_id} disabled={targetControlsDisabled} dismissDisabled={dismissDisabled} onAction={onAction} />
         {panels.open === 'bookmarks' && <BrowserBookmarks bookmarks={state.bookmarks} disabled={navigationDisabled} onClose={() => panels.hide('bookmarks')} onAction={(action, url, options) => (action === 'navigate' ? dispatchNavigation(action, url, options) : onAction(action, url, options))} />}
-        {findOpen && <BrowserFindBar find={state.find ?? null} focusRequest={findFocus} disabled={navigationDisabled} onAction={onAction} onClose={closeFind} />}
-        {tabMenu !== null && state.tabs.some((tab) => tab.id === tabMenu.tabId) && <BrowserTabMenu anchor={tabMenu} tab={state.tabs.find((tab) => tab.id === tabMenu.tabId)!} openTabs={state.tabs.length} disabled={navigationDisabled} onAction={onAction} onClose={() => setTabMenu(null)} />}
+        {findOpen && <BrowserFindBar find={state.find ?? null} focusRequest={findFocus} disabled={targetControlsDisabled} onAction={onAction} onClose={closeFind} />}
+        {tabMenu !== null && state.tabs.some((tab) => tab.id === tabMenu.tabId) && <BrowserTabMenu anchor={tabMenu} tab={state.tabs.find((tab) => tab.id === tabMenu.tabId)!} openTabs={state.tabs.length} disabled={targetControlsDisabled} navigationDisabled={navigationDisabled} onAction={onAction} onClose={() => setTabMenu(null)} />}
       </div></div>
-    {answerSelected && answer && <BrowserAnswerPage answer={answer} progress={state.source_progress?.operation_id === answer.operationId ? state.source_progress : null} onOpenLink={(url) => dispatchNavigation('new_tab', url)} onFollowUp={followUp} followUpDisabled={navigationDisabled || onAsk === undefined || activeTarget === undefined} />}
+    {answerSelected && answer && <BrowserAnswerPage answer={answer} progress={state.source_progress?.operation_id === answer.operationId ? state.source_progress : null} onOpenLink={(url) => dispatchNavigation('new_tab', url)} onFollowUp={followUp} followUpDisabled={targetControlsDisabled || onAsk === undefined || activeTarget === undefined} />}
   </>;
 }
 

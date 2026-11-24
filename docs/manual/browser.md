@@ -59,6 +59,8 @@ One field does three jobs. The button at its left says which one is active: **Pa
 
 Press Ctrl+L to jump into the field; Escape puts the page's address back. The Back, Forward, **Reload** (it becomes **Stop loading** while a page loads), and **Home** buttons sit to its left. Home opens the Homepage set in [Admin](admin.md) under General, Browser. The search engine is set there too, as **Search engine URL prefix**.
 
+**Stop loading** cancels the selected page’s load even while an agent has browser input. It is also available in the Browser menu.
+
 A padlock appears in the field for https pages. For a secure tab it shows a **Secure** badge instead.
 
 If the Browser says "Browser input is unavailable until human ownership is observed," an agent is driving. See [Agent control](#agent-control-and-take-the-wheel).
