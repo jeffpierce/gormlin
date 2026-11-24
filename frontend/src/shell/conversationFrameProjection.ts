@@ -161,9 +161,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
       const running = partial[index].segments.some((segment) => segment.kind === 'tool-call'
         && segment.toolCall.kind === 'live-tool-call' && segment.toolCall.status === 'running');
       if (running) partial[index] = withLiveToolCallOutcome(partial[index], toolID, {
-        status: 'unobserved', note: turnEnded
-          ? 'Tool incomplete: no tool result was observed before the enclosing turn ended.'
-          : 'Saved tool start; current tool state has not been confirmed by this host.',
+        status: 'unobserved', note: turnEnded ? 'No tool result before the turn ended.' : undefined,
       });
     }
   }
