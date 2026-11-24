@@ -29,7 +29,7 @@ func (s *Store) reserveInterruptSubmission(ctx context.Context, cmd *seam.InboxS
 		if old.interrupt == nil || old.item.ConversationID != cmd.ConversationID || !bytes.Equal(old.requestIdentity, identity) {
 			return nil, false, inboxIdentityConflict()
 		}
-		return nil, false, admissionConflict("inbox_item_submitting", "This message is still being queued. Retry checks the same submission.")
+		return nil, false, journalError(seam.CodeConversationBusy, "inbox_item_submitting", "This message is still being queued.")
 	}
 	retry, retried := f.interruptRetries[id]
 	if f.rehomeAttempts[id] != nil || f.live[id] != nil || f.wakes[id] != nil {

@@ -165,6 +165,9 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 				}
 			}
 			assertLive(distinct, "other conversation after both conflicts")
+			if _, err := a.SubmitInbox(ctx, cmd); !errors.As(err, &typed) || typed.Code != seam.CodeConversationBusy || typed.UnderlyingCause.Type != "inbox_item_submitting" {
+				t.Fatalf("same-item retry while queueing must remain retryable: %v", err)
+			}
 			select {
 			case result := <-done:
 				t.Fatalf("queue write completed with writer still held: %+v", result)

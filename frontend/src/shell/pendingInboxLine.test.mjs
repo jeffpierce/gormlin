@@ -35,6 +35,7 @@ test('a missing reply allows retry but keeps the original message out of the dra
   assert.equal(submissionFailure('ERR-CONVERSATION-MISSING', false, true).restorable, false);
   assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).refused, true);
   assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).retryable, false);
+  assert.equal(submissionFailure('ERR-CONVERSATION-BUSY', false, true).retryable, true);
 });
 
 test('only the person\'s own waiting messages are drawn in the chat', () => {
