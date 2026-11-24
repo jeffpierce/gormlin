@@ -109,10 +109,35 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			}
 		}
 	}
-	// The envelope is the final placement anchor, never an intent ledger.
+	// The envelope is the final placement anchor, never an intent ledger. Going into the archive it is
+	// preceded by the archive stamp, so the envelope only ever lands beside a stamp of this very move.
 	if from != to {
+		if to == ArchiveFolder {
+			if err := s.writeArchiveStampLocked(id); err != nil {
+				return nil, fmt.Errorf("record when job %s was archived (sidecars moved, envelope kept; retry): %w", id, err)
+			}
+		}
 		if err := s.files.Move(from+"/"+id+".json", to+"/"+id+".json"); err != nil {
 			return nil, fmt.Errorf("move job %s envelope (sidecars preserved; retry): %w", id, err)
+		}
+	}
+	if to == Folder {
+		// Back in the active view: it is no longer archived, so its archive time goes. A failure here is
+		// harmless to the job (only an archived envelope's stamp is read) and the next archive overwrites it.
+		if err := s.removeArchiveStampLocked(id); err != nil {
+			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
+				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
+		}
+		// A person (or the sweep's own undo) put it back: the envelope's modification time is now, so the storage sweep, which
+		// leaves alone a job written since its age cutoff, does not archive it again for as long as the threshold.
+		abs, err := s.files.Path(Folder + "/" + id + ".json")
+		if err == nil {
+			now := s.nowLocked()
+			err = os.Chtimes(abs, now, now)
+		}
+		if err != nil {
+			s.log.Warn("job unarchived but its restore time was not recorded", "module", "jobs", "job_id", id, "cause", err.Error(),
+				"effect", "the storage sweep may archive it again by its age")
 		}
 	}
 	completed = true
@@ -121,15 +146,15 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 
 // Delete removes sidecars first from both homes, then the envelope. The
 // retained envelope makes any partial deletion discoverable and retryable.
-func (s *Store) Delete(id, by string) error { return s.deleteRetained(id, by, nil) }
+func (s *Store) Delete(id, by string) error { return s.deleteRetained(id, by, nil, nil) }
 
 // DeleteIfUnchanged removes the exact envelope verified by the kind owner.
 // The comparison and removal share the placement lock with every job write.
 func (s *Store) DeleteIfUnchanged(expected Job, by string) error {
-	return s.deleteRetained(expected.ID, by, &expected)
+	return s.deleteRetained(expected.ID, by, &expected, nil)
 }
 
-func (s *Store) deleteRetained(id, by string, expected *Job) error {
+func (s *Store) deleteRetained(id, by string, expected *Job, gate *archiveGate) error {
 	lease, err := s.BeginPlacement(id)
 	if err != nil {
 		return err
@@ -141,20 +166,20 @@ func (s *Store) deleteRetained(id, by string, expected *Job) error {
 			notify()
 		}
 	}()
-	err = s.deleteRetainedSlot(id, by, expected, &notify)
+	err = s.deleteRetainedSlot(id, by, expected, gate, &notify)
 	return err
 }
 
 // deleteRetainedDeferred returns the invalidation to its caller so an outer
 // identity fence can release its lock before invoking the state sink.
-func (s *Store) deleteRetainedDeferred(id, by string, expected *Job) (notify func(), result error) {
-	result = s.deleteRetainedSlot(id, by, expected, &notify)
+func (s *Store) deleteRetainedDeferred(id, by string, expected *Job, gate *archiveGate) (notify func(), result error) {
+	result = s.deleteRetainedSlot(id, by, expected, gate, &notify)
 	return notify, result
 }
 
 // deleteRetainedSlot publishes the notification into the caller's own slot
 // before I/O, so the direct Delete wrapper can flush it during panic unwind.
-func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func()) (result error) {
+func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGate, notify *func()) (result error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return err
@@ -187,6 +212,9 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func())
 	}
 	if expected != nil && !reflect.DeepEqual(job, *expected) {
 		return fmt.Errorf("job %s changed while its retained result was checked; retry deletion", id)
+	}
+	if err := gate.check(s, id, folder); err != nil { // decided here, under the lock that places the job
+		return err
 	}
 	if err := refuseLive(job, "deleted"); err != nil {
 		return err
@@ -227,6 +255,11 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, notify *func())
 	}
 	if err := s.files.Remove(folder + "/" + id + ".json"); err != nil {
 		return fmt.Errorf("delete job %s envelope (sidecars removed; retry): %w", id, err)
+	}
+	// The archive stamp goes last, so an envelope that could not be removed keeps the time its next delete is decided by.
+	// A stamp that cannot be removed is a 40-byte leftover of a job that is gone.
+	if err := s.removeArchiveStampLocked(id); err != nil {
+		s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in jobs/archive")
 	}
 	if s.retired == nil {
 		s.retired = make(map[string]struct{})

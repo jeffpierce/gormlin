@@ -60,7 +60,7 @@ func (s *Store) listRetained(ctx context.Context) (retainedListing, error) {
 }
 
 // visitRetained visits every listed entry in listing order, home by home.
-func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind string, visit func(RetainedEntry) error, counts *RetainedScanCounts) error {
+func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind string, withArchive bool, visit func(RetainedEntry) error, counts *RetainedScanCounts) error {
 	listed := make(map[string]struct{}, len(listing.placedIn))
 	for i, folder := range retainedHomes {
 		for _, entry := range listing.homes[i] {
@@ -68,6 +68,14 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 				return err
 			}
 			name := entry.Name()
+			if !withArchive && folder == ArchiveFolder {
+				// Named, not opened: what other scans kept of it stays kept.
+				if id, ok := strings.CutSuffix(name, ".json"); ok && validID.MatchString(id) && !entry.IsDir() {
+					counts.ArchivedSkipped++
+					listed[scanKey(folder, id)] = struct{}{}
+				}
+				continue
+			}
 			if !strings.HasSuffix(name, ".json") {
 				if strings.HasSuffix(strings.ToLower(name), ".json") {
 					if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is not canonical")}); err != nil {
@@ -85,7 +93,7 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 			}
 			counts.Listed++
 			listed[scanKey(folder, id)] = struct{}{}
-			item, ok := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, kind, counts)
+			item, ok := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, kind, withArchive, counts)
 			if !ok {
 				continue
 			}
@@ -113,8 +121,9 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 // apart. Nothing slow runs under it: the JSON is decoded after the lock is
 // released, and a file of another kind than the scan asked for is read only for
 // its envelope fields (the first few KB), however large its body is. ok is false
-// when the file is gone from both homes.
-func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
+// when the file is gone from both homes. A scan that does not read the archive (withArchive false) leaves a file that
+// moved into the archive after it was listed unopened and counts it in counts.ArchivedSkipped.
+func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, withArchive bool, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
 	var info fs.FileInfo
 	if !bothHomes {
 		info, _ = listed.Info()
@@ -128,14 +137,20 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 		}
 	}
 	since := s.scanSeq
-	raw := s.readRawEnvelopeLocked(folder, id, bothHomes, kind)
+	raw := s.readRawEnvelopeLocked(folder, id, bothHomes, kind, false)
 	if raw.gone && !bothHomes {
 		// Moved between homes since the listing: read it where it is now.
 		other := ArchiveFolder
 		if folder == ArchiveFolder {
 			other = Folder
 		}
-		if moved := s.readRawEnvelopeLocked(other, id, false, kind); !moved.gone {
+		if other == ArchiveFolder && !withArchive {
+			// It moved into the archive since the listing; this scan never opens archived envelopes.
+			s.mu.Unlock()
+			counts.ArchivedSkipped++
+			return RetainedEntry{ID: id}, false
+		}
+		if moved := s.readRawEnvelopeLocked(other, id, false, kind, false); !moved.gone {
 			raw, folder, info = moved, other, nil // the listing's identity belongs to the other home
 			counts.Moved++
 		}
@@ -158,6 +173,10 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 // headerRead is how much of a file is read first to learn its envelope fields.
 const headerRead = 16 << 10
 
+// ErrHeaderUnrecognized is why a strict read stopped: the file is larger than the header read and its first bytes
+// do not hold this job's id, kind and state, so it was not read whole.
+var ErrHeaderUnrecognized = errors.New("the file does not start with a job envelope header")
+
 // rawEnvelope is what was read of one file under the lock, before it is decoded.
 type rawEnvelope struct {
 	data       []byte // the whole file; empty when header is set
@@ -167,7 +186,9 @@ type rawEnvelope struct {
 	err        error // the file could not be opened or read
 }
 
-func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind string) (raw rawEnvelope) {
+// strictHeader refuses, instead of reading it whole, a file larger than the header read whose first bytes are not a job
+// envelope header: a caller that reads files it has no reason to trust (the archive) must not pay for the whole of one.
+func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind string, strictHeader bool) (raw rawEnvelope) {
 	if bothHomes {
 		return rawEnvelope{both: true}
 	}
@@ -189,9 +210,13 @@ func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind st
 		n, readErr := io.ReadFull(file, prefix)
 		prefix = prefix[:n]
 		if readErr == nil { // more follows: the file is larger than the prefix
-			if header, hErr := readEnvelopeHeader(bytes.NewReader(prefix)); hErr == nil &&
-				header.ID == id && header.State != "" && header.Kind != "" && header.Kind != kind {
+			header, hErr := readEnvelopeHeader(bytes.NewReader(prefix))
+			known := hErr == nil && header.ID == id && header.State != "" && header.Kind != ""
+			switch {
+			case known && header.Kind != kind:
 				return rawEnvelope{header: header, headerOnly: true}
+			case !known && strictHeader:
+				return rawEnvelope{err: fmt.Errorf("%s/%s.json: %w", folder, id, ErrHeaderUnrecognized)}
 			}
 		} else if readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
 			return rawEnvelope{err: readErr}

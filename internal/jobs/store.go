@@ -57,6 +57,8 @@ type Store struct {
 	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 
 	skipped sync.Map // job id to the last decode error logged for it
+
+	archived archivedQuiet // archived jobs known to need no delivery recovery (outbox_archived.go)
 }
 
 var _ seam.JobRepository = (*Store)(nil)

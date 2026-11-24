@@ -14,6 +14,8 @@ import "time"
 //     (jobcomposition.go);
 //   - the native toast, taskbar badge and Discord alert deliveries prime and start
 //     (alerts_start.go).
+//   - the storage cleanup's scheduled passes (first one a few minutes in, then hourly;
+//     storage_sweep.go).
 //
 // To add more, call w.afterPublishTask(name, fn): it tracks the goroutine with
 // the window's workers and logs how long it took, so the next boot's log says
@@ -44,6 +46,7 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		}()
 	}
 	w.afterPublishTask("alert_deliveries", func() { c.toastDelivery.startAfterPublish(w.ctx, w.log) })
+	w.startStorageSweep(c) // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
 }
 
 // afterPublishTask runs fn on its own goroutine, owned by the window's workers,

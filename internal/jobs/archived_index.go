@@ -1,0 +1,143 @@
+package jobs
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// archivedRecords returns the record of every archived command job, reading each one this process has not read yet
+// (outbox_archived.go keeps what it found). It is for callers that may wait: a DAG run's evidence (JobsForRun) and
+// the background warm-up (WarmArchived). The job list never calls it (archivedCached). It takes no Store lock while
+// it reads: callers merge it with the hot jobs they already hold, and a job that moved between the two reads
+// appears in both, never in neither (the hot list is read first), so callers drop duplicates by job id.
+func (s *Store) archivedRecords(ctx context.Context) (records []seam.JobRecord, read int, err error) {
+	ids, err := s.jobs.ArchivedIDs(ctx)
+	if err != nil {
+		return nil, 0, storeErr("list archived job files", err)
+	}
+	s.archived.fill.Lock()
+	defer s.archived.fill.Unlock()
+	present := make(map[string]struct{}, len(ids))
+	out := make([]seam.JobRecord, 0, len(ids))
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, read, err
+		}
+		present[id] = struct{}{}
+		record, known, skip := s.archivedKnown(id)
+		if skip {
+			continue
+		}
+		if !known {
+			read++
+			if _, command, ok := s.readArchived(id); !ok || !command {
+				continue
+			}
+			record, known, _ = s.archivedKnown(id)
+		}
+		if known {
+			out = append(out, record)
+		}
+	}
+	s.forgetArchivedExcept(present)
+	if read > 0 {
+		s.log.Debug("archived command jobs read for the job list", "module", "jobs", "archived", len(ids), "read", read, "command_jobs", len(out))
+	}
+	return out, read, nil
+}
+
+// archivedKnown is what is remembered of one archived id: its record if it is a command job already read, and skip
+// if it is known to be another kind or recently unreadable (so there is nothing to read for it).
+func (s *Store) archivedKnown(id string) (record seam.JobRecord, known, skip bool) {
+	s.archived.mu.Lock()
+	defer s.archived.mu.Unlock()
+	if _, foreign := s.archived.foreign[id]; foreign {
+		return record, false, true
+	}
+	if at, bad := s.archived.bad[id]; bad && time.Since(at) < archivedRetryAfter {
+		return record, false, true
+	}
+	record, known = s.archived.records[id]
+	return record, known, false
+}
+
+// archivedCached is the archived command jobs this process has already read and that are still in the archive. It
+// lists the archive by name and opens no file and takes no lock a reader could wait on, so a click on the Jobs
+// panel never pays for the archive. unread counts archived jobs not read yet; a caller that sees any starts the
+// background warm-up, and the list is complete once it finishes.
+func (s *Store) archivedCached(ctx context.Context) (records []seam.JobRecord, unread int, err error) {
+	ids, err := s.jobs.ArchivedIDs(ctx)
+	if err != nil {
+		return nil, 0, storeErr("list archived job files", err)
+	}
+	records = make([]seam.JobRecord, 0, len(ids))
+	for _, id := range ids {
+		record, known, skip := s.archivedKnown(id)
+		switch {
+		case skip:
+		case known:
+			records = append(records, record)
+		default:
+			unread++
+		}
+	}
+	return records, unread, nil
+}
+
+// WarmArchived reads the archived command jobs this process has not read yet, so the job list and DAG run evidence
+// find them in memory. Composition runs it in the background after boot has published; the job list starts it when
+// it finds unread archived jobs. One warm-up runs at a time, and it logs one INFO when it read anything.
+func (s *Store) WarmArchived(ctx context.Context) {
+	if !s.archived.warming.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.archived.warming.Store(false)
+	start := time.Now()
+	records, read, err := s.archivedRecords(ctx)
+	switch {
+	case err != nil:
+		s.log.Warn("archived command jobs could not be indexed", "module", "jobs", "read", read, "cause", err.Error(),
+			"effect", "the job list shows the archived jobs read so far; the next job list tries again")
+	case read > 0:
+		s.log.Info("archived command jobs indexed", "module", "jobs", "receipt", true, "read", read, "command_jobs", len(records), "elapsed_ms", time.Since(start).Milliseconds())
+	}
+}
+
+// withArchived adds the archived command jobs to hot, dropping any that is in both. It waits for the archive to
+// be read: only callers that may wait use it (JobsForRun).
+func (s *Store) withArchived(ctx context.Context, hot []seam.JobRecord) ([]seam.JobRecord, error) {
+	archived, _, err := s.archivedRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mergeArchived(hot, archived), nil
+}
+
+// withArchivedCached adds the archived command jobs read so far to hot and never waits for a read; if some archived
+// jobs are unread it starts the warm-up in the background.
+func (s *Store) withArchivedCached(ctx context.Context, hot []seam.JobRecord) ([]seam.JobRecord, error) {
+	archived, unread, err := s.archivedCached(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if unread > 0 {
+		s.log.Debug("job list is missing archived command jobs not read yet", "module", "jobs", "unread", unread, "shown", len(archived), "effect", "reading them in the background; the next list has them")
+		go s.WarmArchived(context.Background())
+	}
+	return mergeArchived(hot, archived), nil
+}
+
+func mergeArchived(hot, archived []seam.JobRecord) []seam.JobRecord {
+	have := make(map[seam.OpaqueID]struct{}, len(hot))
+	for _, r := range hot {
+		have[r.JobID] = struct{}{}
+	}
+	for _, r := range archived {
+		if _, dup := have[r.JobID]; !dup {
+			hot = append(hot, r)
+		}
+	}
+	return hot
+}

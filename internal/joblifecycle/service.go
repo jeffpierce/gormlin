@@ -1,8 +1,9 @@
 // Package joblifecycle is the one place a job is archived, unarchived or
 // deleted. jobfiles moves the files; this package then makes every in-process
 // copy of that job's state agree, by asking the owner of the job's declared
-// kind to drop or pick the job back up. Every action is an operator or agent
-// action; nothing archives or deletes a job on its own.
+// kind to drop or pick the job back up. Every action is an operator, agent or
+// storage-sweep action (the "by" of its log line says which); the sweep archives
+// by age and deletes only through DeleteArchived.
 package joblifecycle
 
 import (
@@ -158,12 +159,29 @@ func (s *Service) find(id string) (jobfiles.Job, bool, error) {
 
 // Archive moves an active job out of the active view.
 func (s *Service) Archive(id, by string) error {
-	return s.place(id, by, true)
+	return s.place(id, by, true, false, nil)
+}
+
+// ArchiveIf is Archive for a caller that decided from an earlier look (the storage sweep): still is run on the job as it
+// is under the placement lock, immediately before the move, so a restore or a write after that look wins
+// (ErrNoLongerEligible, nothing moved). still must only read.
+func (s *Service) ArchiveIf(id, by string, still func(jobfiles.Job) error) error {
+	if still == nil {
+		return fmt.Errorf("archive of job %s needs an eligibility rule", id)
+	}
+	return s.place(id, by, true, false, still)
+}
+
+// FinishArchive repeats the Archive of a job that is already in the archive, to finish what an earlier attempt left
+// (its owner's drop of its copy). Under the placement lock it refuses a job that is not archived right now with
+// jobfiles.ErrNotArchived, so a job a person restored in the meantime is never moved back.
+func (s *Service) FinishArchive(id, by string) error {
+	return s.place(id, by, true, true, nil)
 }
 
 // Unarchive returns an archived job to the active view.
 func (s *Service) Unarchive(id, by string) error {
-	return s.place(id, by, false)
+	return s.place(id, by, false, false, nil)
 }
 
 // MaxArchivedShown bounds one Archived view read; Total says how many exist.
