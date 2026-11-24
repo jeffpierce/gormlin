@@ -21,6 +21,17 @@ func indexLoadedInboxIdentities(state *transcriptFileState) {
 				return
 			}
 			state.noteLoadedInboxIdentity(entry.ItemID)
+		case line.Kind == "message" && line.Message != nil:
+			for _, item := range line.Message.InboxItems {
+				state.noteLoadedInboxIdentity(item.ItemID)
+			}
+			if line.Message.WorkingTurns != nil {
+				for _, turn := range line.Message.WorkingTurns.Turns {
+					for _, link := range turn.ControlLinks {
+						state.noteLoadedInboxIdentity(link.InboxItemID)
+					}
+				}
+			}
 		case line.Kind == "admission":
 			var entry struct {
 				InboxItems []struct {
@@ -58,7 +69,7 @@ func (state *transcriptFileState) checkLoadedInboxIdentity(id seam.OpaqueID) err
 	return nil
 }
 
-func (s *Store) checkRetainedInterruptIdentity(conversation, item seam.OpaqueID) error {
+func (s *Store) checkRetainedInboxIdentity(conversation, item seam.OpaqueID) error {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return err

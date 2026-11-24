@@ -118,6 +118,14 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			}
 			assertLive(running, "original after endpoint refusal")
 
+			plainReplay := cmd
+			plainReplay.ItemID, plainReplay.Mode = retainedID, "accumulate"
+			var typed seam.TypedError
+			if _, err := a.SubmitInbox(ctx, plainReplay); !errors.As(err, &typed) || typed.UnderlyingCause.Type != "inbox_item_identity_conflict" {
+				t.Fatalf("ordinary replay of a retained item was eligible for delivery: %v", err)
+			}
+			assertLive(running, "original after ordinary replay refusal")
+
 			writer, err := s.homes.ConversationLifecycle().Acquire(ctx, string(from.ConversationID))
 			if err != nil {
 				t.Fatal(err)
@@ -125,7 +133,6 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 			defer writer.Release()
 			retained := cmd
 			retained.ItemID = retainedID
-			var typed seam.TypedError
 			if _, err := a.SubmitInbox(ctx, retained); !errors.As(err, &typed) || typed.UnderlyingCause.Type != "inbox_item_identity_conflict" {
 				t.Fatalf("saved identity from an earlier host was eligible to signal: %v", err)
 			}

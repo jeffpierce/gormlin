@@ -102,10 +102,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 			return seam.InboxItem{}, err
 		}
 	}
-	if reserved != nil {
-		if err := s.checkRetainedInterruptIdentity(cmd.ConversationID, cmd.ItemID); err != nil {
-			return seam.InboxItem{}, err
-		}
+	var retainedErr error
+	if cmd.ExactTarget {
+		retainedErr = s.checkRetainedInboxIdentity(cmd.ConversationID, cmd.ItemID)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -125,6 +124,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 			return seam.InboxItem{}, admissionConflict("inbox_item_identity_conflict", "This message identity already has different or unverified retained work. Review the saved message before sending again.")
 		}
 		return s.finishInboxSubmission(ctx, f, pending)
+	}
+	if retainedErr != nil {
+		return seam.InboxItem{}, retainedErr
 	}
 	if reserved == nil && ((cmd.ExactTarget && cmd.Mode == "interrupt") || inboxIdentityTakenLocked(f, cmd.ItemID)) {
 		return seam.InboxItem{}, inboxIdentityConflict()
