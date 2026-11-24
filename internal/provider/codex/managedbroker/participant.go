@@ -3,6 +3,7 @@ package managedbroker
 import (
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/provider/codex/managedprocess"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -16,6 +17,17 @@ func (p *Participant) Failure() error {
 	p.broker.owner.mu.Lock()
 	defer p.broker.owner.mu.Unlock()
 	return p.failure
+}
+
+// SubscribeRetry observes sampling retries for this participant's bound turn.
+func (p *Participant) SubscribeRetry(turnID string) (<-chan appserver.RetryObservation, func()) {
+	b := p.broker
+	b.owner.mu.Lock()
+	defer b.owner.mu.Unlock()
+	if turnID == "" || p.turn != turnID || p.closing || p.released {
+		return nil, func() {}
+	}
+	return b.process.SubscribeRetry(turnID)
 }
 
 func (p *Participant) failLocked(err error) {

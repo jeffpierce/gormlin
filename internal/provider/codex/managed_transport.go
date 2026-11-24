@@ -144,6 +144,18 @@ func (t *managedTransport) Notifications() <-chan InboundMessage {
 	return t.events
 }
 
+// SubscribeRetry observes retries when the managed endpoint supports stderr observations.
+func (t *managedTransport) SubscribeRetry(turnID string) (<-chan appserver.RetryObservation, func()) {
+	if t != nil {
+		if source, ok := t.process.(interface {
+			SubscribeRetry(string) (<-chan appserver.RetryObservation, func())
+		}); ok {
+			return source.SubscribeRetry(turnID)
+		}
+	}
+	return nil, func() {}
+}
+
 func (t *managedTransport) Close() error {
 	if t == nil || t.process == nil {
 		return nil

@@ -81,7 +81,10 @@ func (c *Conn) drainStderr(r io.Reader) {
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue // Discard the overflow while continuing to drain the pipe.
 		}
-		c.stderrTail.add(string(line))
+		observedAt := time.Now()
+		text := string(line)
+		c.stderrTail.add(text)
+		c.observeStderrRetry(text, observedAt)
 		line = line[:0]
 		if err != nil {
 			if !errors.Is(err, io.EOF) {

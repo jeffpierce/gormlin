@@ -85,6 +85,7 @@ type Conn struct {
 	closeErr    error
 	stderrTail  stderrTail
 	stderrDone  chan struct{}
+	retries     retrySubscriptions
 
 	// Init is the initialize response populated by Dial.
 	Init InitializeResult

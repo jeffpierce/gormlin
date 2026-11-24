@@ -45,6 +45,16 @@ type Process struct {
 	// userAgent is the app-server's initialize userAgent; it names the Codex
 	// version that is answering (receipts quote only its version token).
 	userAgent string
+
+	subscribeRetry func(string) (<-chan appserver.RetryObservation, func())
+}
+
+// SubscribeRetry observes sampling retries on this process for the given turn.
+func (p *Process) SubscribeRetry(turnID string) (<-chan appserver.RetryObservation, func()) {
+	if p == nil || p.closed.Load() || p.subscribeRetry == nil {
+		return nil, func() {}
+	}
+	return p.subscribeRetry(turnID)
 }
 
 // UserAgent is the app-server's initialize userAgent.
