@@ -94,6 +94,12 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	if err := refuseLive(job, "moved"); err != nil {
 		return nil, err
 	}
+	if to == Folder && from == ArchiveFolder {
+		if err := s.writeRestoreStampLocked(id); err != nil {
+			s.log.Warn("job restore stamp write failed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "restore stopped before any files moved")
+			return nil, fmt.Errorf("restore job %s: %w: %w", id, ErrRestoreStampWrite, err)
+		}
+	}
 	// Partial progress is visible even on failure; invalidate every affected view.
 	changed, kind = true, job.Kind
 	s.noteFinalizationMutationLocked(id)
@@ -128,17 +134,8 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
 				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
 		}
-		// A person (or the sweep's own undo) put it back: the envelope's modification time is now, so the storage sweep, which
-		// leaves alone a job written since its age cutoff, does not archive it again for as long as the threshold.
-		abs, err := s.files.Path(Folder + "/" + id + ".json")
-		if err == nil {
-			now := s.nowLocked()
-			err = os.Chtimes(abs, now, now)
-		}
-		if err != nil {
-			s.log.Warn("job unarchived but its restore time was not recorded", "module", "jobs", "job_id", id, "cause", err.Error(),
-				"effect", "the storage sweep may archive it again by its age")
-		}
+	} else {
+		s.removeRestoreStampLocked(id, "archive")
 	}
 	completed = true
 	return nil, nil
@@ -261,6 +258,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	if err := s.removeArchiveStampLocked(id); err != nil {
 		s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in jobs/archive")
 	}
+	s.removeRestoreStampLocked(id, "delete")
 	if s.retired == nil {
 		s.retired = make(map[string]struct{})
 	}
