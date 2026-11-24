@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
-import type { ConversationMutationReply } from '../bridge/conversationClient';
 import type { WindowConversationStateCommand } from '../bridge/generated/conversationContinuity.gen';
 import { newController, sameAttachment, type ConversationController } from './conversationControllerState';
 import { applyPresentationUpdates } from './conversationPresentation';
@@ -11,7 +10,7 @@ import { typedErrorOf } from './transcriptModel';
 import { restoreTabs, type MembershipIntent } from './conversationTabRestore';
 import { openSavedTab } from './conversationTabOpen';
 import { attachEvent, markReady } from './attachTimeline';
-import { createConversationTabRecovery, type TabEffectGuard, type GuardedTabHydrate } from './conversationTabRecovery';
+import { createConversationTabRecovery, type TabEffectGuard, type GuardedTabHydrate, type TabOpenState } from './conversationTabRecovery';
 import type { RecoveryContext } from '../bridge/reconnectController';
 type Items = Record<string, ConversationController>;
 type Current = MutableRefObject<Items>;
@@ -98,7 +97,7 @@ export function useConversationWindowTabs(options: {
     }
     void openRef.current(id);
   }, [activateTab, client, current, readyRef, recovery, options.managedRecovery]);
-  const openMutation = useCallback(async (mutation: ConversationMutationReply, title: string,
+  const openMutation = useCallback(async (mutation: TabOpenState, title: string,
     activate: boolean | (() => boolean) = true, suppliedGuard?: TabEffectGuard) => {
     if (options.managedRecovery && (!suppliedGuard || !options.hydrateGuarded)) throw new Error('Managed tabs require a pre-request guard and guarded hydration.');
     const guard = suppliedGuard ?? recovery.capture(); guard.check();

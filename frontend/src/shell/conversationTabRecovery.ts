@@ -14,6 +14,7 @@ export type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: st
  * B09b owns cursor reset, hydration/frame scan/ack and visible-pane refresh. */
 export type GuardedTabHydrate = (id: string, guard: TabEffectGuard) => Promise<void>;
 type Ref<T> = MutableRefObject<T>;
+export type TabOpenState = Pick<ConversationMutationReply, 'conversation' | 'attachment' | 'presentation_updates' | 'presentation_revision' | 'muted'>;
 
 export function createConversationTabRecovery(refs: {
   client: HostClient; readyRef: Ref<HostReady | null>; alive: Ref<boolean>;
@@ -51,7 +52,7 @@ export function createConversationTabRecovery(refs: {
   return {
     snapshot, capture, isRecovering: () => recovering,
     async recover(next: RecoveryContext,
-      open: (mutation: ConversationMutationReply, title: string, activate: false, guard: TabEffectGuard) => Promise<void>,
+      open: (mutation: TabOpenState, title: string, activate: false, guard: TabEffectGuard) => Promise<void>,
       complete: (active: string | null) => void, activeRestored?: (id: string) => void): Promise<void> {
       if (next.signal.aborted || !next.isCurrent()) throw new ReconnectFailure('transient', 'Recovery attempt expired.');
       context = next; generation += 1;
@@ -61,7 +62,7 @@ export function createConversationTabRecovery(refs: {
       const ready = refs.readyRef.current, started = performance.now();
       markReady(ready);
       attachEvent(refs.client, ready, 'chat.restore.started', { path: 'managed' });
-      let listed = false;
+      let listed = false, usedReadyAttachment = false;
       const wanted = (ids: readonly string[], activeId: string | null) => activeId !== null && ids.includes(activeId) && !restored.has(activeId);
       try {
         for (;;) {
@@ -76,11 +77,21 @@ export function createConversationTabRecovery(refs: {
           if (id !== null) {
             const begun = performance.now();
             beginOpenTimings(id);
-            const mutation = await refs.client.conversationResume({ conversation_id: id });
+            const attachment = ready?.attachment;
+            const fromReady = !usedReadyAttachment && ready?.standing?.conversation_id === id
+              && attachment?.conversation_id === id && !!attachment.attachment_id && !attachment.closed
+              && Number.isSafeInteger(attachment.attachment_revision) && attachment.attachment_revision > 0
+              && !!ready.endpoint?.endpoint_id && ready.endpoint.endpoint_id === attachment.endpoint_id
+              && ready.endpoint.endpoint_id === refs.client.lastReady()?.endpoint?.endpoint_id;
+            if (fromReady) usedReadyAttachment = true;
+            const mutation: TabOpenState = fromReady ? { conversation: ready.standing, attachment }
+              : await refs.client.conversationResume({ conversation_id: id });
             guard.check();
             if (!refs.order.current.includes(id)) continue;
             const msResume = Math.round(performance.now() - begun);
-            attachEvent(refs.client, ready, 'chat.restore.active_resumed', { ms: Math.round(performance.now() - started) }, id);
+            attachEvent(refs.client, ready, 'chat.restore.active_resumed', {
+              ms: Math.round(performance.now() - started), source: fromReady ? 'host_ready' : 'resume',
+            }, id);
             if (!mutation.attachment) throw new ReconnectFailure('unknown', 'Resume returned no attachment.');
             // Membership can change during hydration: its guard also fences that tab.
             const memberGuard: TabEffectGuard = { ...guard,
