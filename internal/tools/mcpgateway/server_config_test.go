@@ -37,7 +37,7 @@ func (g statusFromConfig) Status(context.Context) ([]seam.MCPServerState, error)
 
 // add, update and remove go through the Admin config patch: each lands a new
 // revision, other rows keep their redacted URL and literal environment, and a
-// non-Prime caller is refused with a typed cause.
+// DAG worker using the Prime role can read status and is refused a write with a typed cause.
 func TestServerConfigAddUpdateRemove(t *testing.T) {
 	if schema := mcpgateway.Definition().InputSchema; !json.Valid(schema) || !strings.Contains(string(schema), `"remove"]`) {
 		t.Fatalf("mcp schema is not valid JSON with the config actions: %s", schema)
@@ -59,7 +59,11 @@ func TestServerConfigAddUpdateRemove(t *testing.T) {
 	}
 	defer authority.Close()
 	handler := mcpgateway.Handler(mcpgateway.Deps{Gateway: statusFromConfig{authority: authority}, Config: authority, Log: log})
-	prime := tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: seam.StandingAgentID})
+	primeOrigin := tools.WithOrigin(ctx, tools.Origin{Kind: "local-gui"})
+	prime := tools.WithExecutionContext(primeOrigin, tools.ExecutionContext{StandingAgentID: seam.StandingAgentID, OperationID: "op",
+		AcceptedOrigin:          &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "conversation", AttachmentID: "attachment"}},
+		IsDelegatedConversation: func(context.Context) (bool, error) { return false, nil },
+	})
 	run := func(ctx context.Context, args string) (map[string]any, tools.ToolResult, error) {
 		result, err := handler(ctx, tools.ToolCall{ID: "c", Name: "mcp", Arguments: json.RawMessage(args)})
 		var reply map[string]any
@@ -93,7 +97,12 @@ func TestServerConfigAddUpdateRemove(t *testing.T) {
 	if err != nil || reply["outcome"] != "applied" || reply["status"] != nil || reply["status_settled"] != true || len(authority.Current().Config.MCPServers) != 2 {
 		t.Fatalf("remove: %v %v", reply, err)
 	}
-	worker := tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: "agent:gormwright:main"})
+	worker := tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: seam.StandingAgentID,
+		AcceptedOrigin: &seam.AcceptedOrigin{Kind: "work", Work: &seam.AcceptedWorkOrigin{OriginKind: "child", Producer: seam.WorkProducerIdentity{Kind: seam.DAGRunWorkProducerKind}}},
+	})
+	if status, result, err := run(worker, `{"action":"status"}`); err != nil || result.IsError || status["servers"] == nil {
+		t.Fatalf("worker status: %v %v", status, err)
+	}
 	_, _, err = run(worker, `{"action":"remove","server_name":"local"}`)
 	var typed seam.TypedError
 	if err == nil || !strings.Contains(err.Error(), string(seam.CodeAgentProtected)) || len(authority.Current().Config.MCPServers) != 2 {

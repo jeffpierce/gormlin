@@ -22,7 +22,8 @@ func TestServerConfigToolFaceServingPrimeAllowed(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	handler := mcpgateway.Handler(mcpgateway.Deps{Gateway: struct{ seam.MCPGateway }{}, Log: log})
 	call := func(role string) error {
-		ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{StandingAgentID: seam.OpaqueID(role)})
+		ctx := tools.WithOrigin(context.Background(), tools.Origin{Kind: seam.FaceOriginKind, ID: "codex"})
+		ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentID: seam.OpaqueID(role), OperationID: "op"})
 		ctx = seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindToolFace, Principal: seam.FacePrincipal("codex"), FaceRole: role, OperationID: "op"})
 		_, err := handler(ctx, tools.ToolCall{ID: "c", Name: "mcp", Arguments: json.RawMessage(`{"action":"remove","server_name":"x"}`)})
 		return err

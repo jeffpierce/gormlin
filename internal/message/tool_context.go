@@ -54,7 +54,16 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		// an unavailable personal database must never become the global default.
 		personalDatabase = seam.AgentPersonalDatabaseName(cmd.StandingAgentID)
 	}
-	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{OperationID: job.op.operationID, ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier,
+	var isDelegatedConversation func(context.Context) (bool, error)
+	if reader, ok := a.store.(interface {
+		IsDelegatedConversation(context.Context, seam.OpaqueID) (bool, error)
+	}); ok {
+		conversationID := cmd.ConversationID
+		isDelegatedConversation = func(ctx context.Context) (bool, error) {
+			return reader.IsDelegatedConversation(ctx, conversationID)
+		}
+	}
+	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{IsDelegatedConversation: isDelegatedConversation, OperationID: job.op.operationID, ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier,
 		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleForTool(job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,

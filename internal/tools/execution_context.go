@@ -64,6 +64,9 @@ type ExecutionContext struct {
 	// was accepted. nil admits every tool (no list, or Prime). Registry.Run
 	// refuses anything outside it.
 	Admitted *AdmittedTools
+	// IsDelegatedConversation reads the accepted conversation's host-owned
+	// lineage when a protected write needs to distinguish an inbox turn.
+	IsDelegatedConversation func(context.Context) (bool, error)
 }
 type executionContextKey struct{}
 
