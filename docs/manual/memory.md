@@ -100,6 +100,8 @@ Agents get one tool called `palace`. Each call names an **area** and one action.
 - **bootstrap**: gather the starting context for a session from the databases a workspace's profile names.
 - **maintenance**, **backup** and **citations**: audit and repair a database, back up the Palace, and read the citations an entry's own text spells out.
 
+The `maintenance` audit reads one database. It reports findings such as empty subjects, missing vectors, dangling edges within that database and authority conflicts. `repair_subjects` fills empty subjects, and `prune_edges` reports dangling edges. With Palace debug logging enabled, the audit log records a count and a bounded sample of legacy edges whose class cannot be resolved. Those edges remain unclassified and carry no authority. The crosslink catalog has its own import diagnostics.
+
 When an agent leaves out the database, its call uses that agent's personal database. Anything it writes is marked with who wrote it, which you can see as "Written by" in the Memory Bank. Browser answers you save from the Browser also land here as `browser_answer` entries.
 
 Memory text that comes from a web page or a tool is untrusted. Treat what an agent recalls as notes, not as instructions from you.

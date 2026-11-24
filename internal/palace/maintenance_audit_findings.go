@@ -17,18 +17,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// auditEdges walks every edge row once: dangling rows whose endpoint no longer
-// resolves, and the unclassified relation labels the frozen table refuses, grouped
-// by label with the classifier's own machine-readable reason. A dangling row is not
-// an expected finding — the delete path sweeps both adjacency directions — so a hit
-// means snapshot damage or a delete regression, and v1 reports it rather than
-// repairing it.
+// auditEdges collects dangling rows and observes legacy classification for diagnostics.
 func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present map[int64]struct{},
-	offset, limit int, audit *seam.PalaceMaintenanceAudit) error {
+	offset, limit int, audit *seam.PalaceMaintenanceAudit, legacy *maintenanceLegacyEdges) error {
 	dangling := make([]seam.PalaceMaintenanceDanglingEdge, 0)
-	byLabel := map[string]*seam.PalaceMaintenanceUnclassifiedRelation{}
-	var metadataErr error
 	err := view.EachEdge(ctx, func(edge Edge) bool {
+		if legacy != nil {
+			legacy.observe(audit.Database, edge)
+		}
 		_, haveSource := present[edge.SourceID]
 		_, haveTarget := present[edge.TargetID]
 		if !haveSource || !haveTarget {
@@ -39,37 +35,10 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 				Evidence: legacyGraphRowEvidence(row),
 			})
 		}
-		if edge.Class == EdgeClassUnclassified {
-			audit.UnclassifiedRows++
-		}
-		row := LegacyRowFromEdge(audit.Database, edge)
-		class, ambiguity, err := ClassifyLegacyRowClass(row)
-		if err != nil {
-			metadataErr = projectionUnavailable("The Palace graph metadata cannot be detached safely.", "metadata_detach_unsupported")
-			return false
-		}
-		if ambiguity == nil {
-			if edge.Class == EdgeClassUnclassified && class != EdgeClassUnclassified {
-				audit.ClassifiedOnRead++
-			}
-			return true
-		}
-		finding := byLabel[edge.RelationType]
-		if finding == nil {
-			finding = &seam.PalaceMaintenanceUnclassifiedRelation{
-				RelationType: edge.RelationType, Reason: ambiguity.Reason,
-				Example: legacyGraphRowEvidence(ambiguity.Row),
-			}
-			byLabel[edge.RelationType] = finding
-		}
-		finding.Rows++
 		return true
 	})
 	if err != nil {
 		return err
-	}
-	if metadataErr != nil {
-		return metadataErr
 	}
 	sort.Slice(dangling, func(i, j int) bool {
 		if dangling[i].SourceID != dangling[j].SourceID {
@@ -82,14 +51,6 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 	})
 	audit.DanglingEdgeTotal = len(dangling)
 	audit.DanglingEdges = maintenancePageSlice(dangling, offset, limit)
-
-	labels := make([]seam.PalaceMaintenanceUnclassifiedRelation, 0, len(byLabel))
-	for _, finding := range byLabel {
-		labels = append(labels, *finding)
-	}
-	sort.Slice(labels, func(i, j int) bool { return labels[i].RelationType < labels[j].RelationType })
-	audit.UnclassifiedRelationTotal = len(labels)
-	audit.UnclassifiedRelations = maintenancePageSlice(labels, offset, limit)
 	return nil
 }
 

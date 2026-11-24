@@ -96,8 +96,6 @@ func TestAuditReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 		Cohorts:                   []seam.PalaceMaintenanceCohort{{Model: "nomic", Memories: 113}},
 		DanglingEdgeTotal:         1,
 		DanglingEdges:             []seam.PalaceMaintenanceDanglingEdge{{SourceID: 5, TargetID: 99, MissingTarget: true}},
-		UnclassifiedRelationTotal: 1,
-		UnclassifiedRelations:     []seam.PalaceMaintenanceUnclassifiedRelation{{RelationType: "vibes", Rows: 2}},
 		Authority:                 seam.PalaceMaintenanceAuthorityFindings{Claims: 4, Excluded: 1, Collapse: "ok"},
 		SimilarityDuplicatesOwner: "contracts/catalog/palace-similarity.v1.md",
 	}}

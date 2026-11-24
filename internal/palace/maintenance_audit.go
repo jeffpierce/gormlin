@@ -42,8 +42,7 @@ import (
 const maintenancePreviewRunes = 80
 
 // MaintenanceService is the audit read and the repair command on one service, as
-// the contract's consumer list requires: the Admin Memory Bank maintenance area,
-// the palace_maintenance tool and the later loopback face all drive these two.
+// the Palace maintenance tool and loopback face use.
 type MaintenanceService struct {
 	store       *Store
 	source      ProjectionSource
@@ -118,7 +117,11 @@ func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMain
 	if err != nil {
 		return seam.PalaceMaintenanceAudit{}, err
 	}
-	if err := m.auditEdges(ctx, view, present, offset, limit, &audit); err != nil {
+	var legacy *maintenanceLegacyEdges
+	if maintenanceAuditDebugEnabled(ctx, m.log) {
+		legacy = &maintenanceLegacyEdges{}
+	}
+	if err := m.auditEdges(ctx, view, present, offset, limit, &audit, legacy); err != nil {
 		return seam.PalaceMaintenanceAudit{}, err
 	}
 	if err := m.auditCoverage(ctx, view, &audit); err != nil {
@@ -131,7 +134,7 @@ func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMain
 	logFields := []any{"module", "palace", "op", "maintenance_audit",
 		"db", in.Database, "gen_seq", generation.Sequence, "digest", projectionDigestPrefix(generation.Digest),
 		"total", audit.Memories, "empty_subject", audit.EmptySubjectTotal,
-		"dangling_edges", audit.DanglingEdgeTotal, "unclassified_relations", audit.UnclassifiedRelationTotal,
+		"dangling_edges", audit.DanglingEdgeTotal,
 		"fork_heads", audit.Authority.ForkHeadTotal, "collapse", audit.Authority.Collapse,
 		"bundles", audit.Authority.ConflictTotal, "dur_ms", time.Since(started).Milliseconds(), "outcome", "ok"}
 	if audit.CoverageUnavailable != "" {
@@ -139,7 +142,18 @@ func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMain
 	} else {
 		logFields = append(logFields, "missing_vector", audit.MissingVector)
 	}
-	m.log.Debug("palace maintenance audit", logFields...)
+	if legacy != nil && (legacy.unclassified > 0 || legacy.ambiguous > 0) {
+		writer, _ := seam.WriterFrom(ctx)
+		operation := writer.OperationID
+		if operation == "" {
+			operation = string(seam.NewOpaqueID())
+		}
+		logFields = append(logFields, "operation_id", operation, "graph_revision", generation.GraphRevision,
+			"unclassified_rows", legacy.unclassified, "classified_on_read", legacy.classifiedOnRead,
+			"ambiguous_rows", legacy.ambiguous, "ambiguous_samples", legacy.samples,
+			"ambiguous_samples_omitted", legacy.ambiguous-len(legacy.samples))
+	}
+	m.log.DebugContext(ctx, "palace maintenance audit", logFields...)
 	return audit, nil
 }
 

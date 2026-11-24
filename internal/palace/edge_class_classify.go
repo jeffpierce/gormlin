@@ -24,9 +24,8 @@
 // than guesses: an unregistered relation, a gated relation, a creator/relation
 // conflict. Guessing a class for one of those would manufacture authority out of
 // nothing, which is the precise failure the whole class taxonomy exists to
-// prevent. They are counted and reported with their evidence and their reason,
-// and the citation drift report reads `not-observed` until
-// it consumes this report.
+// prevent. Per-database maintenance keeps evidence of these refusals in the
+// audit debug log. The crosslink catalog import has its own report.
 //
 // THE ORDER IS LOAD-BEARING. CreatedBy first, the relation registry second,
 // deliberately in that order, because the autolinker's "relates_to" is ALSO a
@@ -159,7 +158,7 @@ func LegacyRowFromEdge(database string, edge Edge) LegacyGraphRow {
 	}
 }
 
-// ClassifyLegacyRowClass is the one classifier every legacy-row reader calls. Its
+// ClassifyLegacyRowClass returns detached refusal evidence from the shared classifier. Its
 // order is CreatedBy first, then the frozen relation table - see this file's
 // header for why that order cannot be swapped. An ambiguous row whose metadata
 // cannot be detached safely returns an error rather than a partial report.

@@ -98,17 +98,6 @@ type PalaceMaintenanceDanglingEdge struct {
 	Evidence      string `json:"evidence"`
 }
 
-// PalaceMaintenanceUnclassifiedRelation is one relation label the frozen relation
-// table does not classify as active, with how many rows carry it and the
-// classifier's machine-readable refusal reason. An unclassified label is an audit
-// finding, never authority.
-type PalaceMaintenanceUnclassifiedRelation struct {
-	RelationType string `json:"relation_type"`
-	Reason       string `json:"reason"`
-	Rows         int    `json:"rows"`
-	Example      string `json:"example,omitempty"`
-}
-
 // PalaceMaintenanceCohort mirrors internal/palace.VectorCohort's public fields.
 type PalaceMaintenanceCohort struct {
 	Model       string `json:"model"`
@@ -172,11 +161,6 @@ type PalaceMaintenanceAudit struct {
 
 	DanglingEdgeTotal int                             `json:"dangling_edge_total"`
 	DanglingEdges     []PalaceMaintenanceDanglingEdge `json:"dangling_edges"`
-
-	UnclassifiedRelationTotal int                                     `json:"unclassified_relation_total"`
-	UnclassifiedRelations     []PalaceMaintenanceUnclassifiedRelation `json:"unclassified_relations"`
-	UnclassifiedRows          int                                     `json:"unclassified_rows"`
-	ClassifiedOnRead          int                                     `json:"classified_on_read"`
 
 	Authority PalaceMaintenanceAuthorityFindings `json:"authority"`
 
