@@ -13,6 +13,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+func TestDAGSummaryPublicationRefreshesTheDAGView(t *testing.T) {
+	s, _, _ := activeSetStore(t, nil)
+	writeSummaryJob(t, s, "run", 1, StateDone)
+	topics := &topicLog{}
+	s.SetStateChangeSink(topics)
+	ready := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady)
+	if len(ready.Runs) != 1 {
+		t.Fatalf("expected one run, got %+v", ready)
+	}
+	closeSummaryStore(t, s)
+	got := topics.take()
+	if len(got) != 1 || got[0] != seam.StateTopicDAG {
+		t.Fatalf("summary publication notified %v, want only the DAG view", got)
+	}
+}
+
 func TestDAGSummaryRestartsAndRepairsWithoutSharedIndex(t *testing.T) {
 	s, files, _ := activeSetStore(t, nil)
 	writeSummaryJob(t, s, "run-1", 1, StateDone)

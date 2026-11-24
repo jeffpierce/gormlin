@@ -119,6 +119,9 @@ func (s *Store) refreshDAGSummary(project dagSummaryProjector) {
 			"rows", len(rows), "files_listed", reads.listed,
 			"files_opened", reads.opened, "files_cached", reads.cached, "body_count", reads.bodyCount, "body_bytes", reads.bodyBytes,
 			"problems", reads.problems, "elapsed_ms", time.Since(start).Milliseconds())
+		s.publishState(func(sink seam.StateChangeSink) {
+			sink.Changed(seam.StateTopicDAG, seam.StateScopeGlobal, 0)
+		})
 		return
 	}
 }

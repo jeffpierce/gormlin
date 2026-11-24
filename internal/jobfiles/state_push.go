@@ -49,6 +49,10 @@ func (s *Store) SidecarChanged(kind string) {
 // the one place every job write passes through, which is why the topics derived from it are published here.
 func (s *Store) changed(kind string) {
 	s.rootAuthority.observers.notify(kind)
+	s.publishState(func(sink seam.StateChangeSink) { notifySink(sink, kind) })
+}
+
+func (s *Store) publishState(notify func(seam.StateChangeSink)) {
 	for _, slot := range s.rootAuthority.sinkSnapshot() {
 		finish, err := slot.owner.beginUse()
 		if err != nil {
@@ -58,7 +62,7 @@ func (s *Store) changed(kind string) {
 		func() {
 			defer finish()
 			if box != nil && box.sink != nil {
-				notifySink(box.sink, kind)
+				notify(box.sink)
 			}
 		}()
 	}

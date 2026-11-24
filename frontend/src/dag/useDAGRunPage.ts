@@ -8,8 +8,8 @@ import { jobsListReadFailed, startJobsListRequest, useJobsListPaint, useJobsPane
 
 type RunPage = { readonly snapshot: DAGRunSummariesPage; readonly before?: number; readonly beforeRunId?: string; readonly receipt: ListReceipt | null };
 
-// Publication does not send a push. Retry only loading, and only within
-// this read. After exhaustion, a new push, opening or refresh can try again.
+// A bounded retry handles publication during initial setup or an endpoint
+// reconnect. When a slower backfill settles, the DAG push refreshes the page.
 const readinessDelays = [100, 200, 400, 800, 1600, 2000];
 
 function waitForPublication(ms: number, signal: AbortSignal): Promise<void> {
