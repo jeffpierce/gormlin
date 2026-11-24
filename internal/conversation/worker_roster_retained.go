@@ -44,7 +44,11 @@ func (s *Store) workerRosterOrigins(ctx context.Context, trace *rosterTrace) ([]
 	next := make(map[seam.OpaqueID]uint64, len(checked))
 	envelopes := make(map[seam.OpaqueID]jobfiles.Job, len(origins))
 	started = time.Now()
-	stamp, counts, err := s.homes.Jobs.ScanRetainedKind(ctx, childJobKind, func(entry jobfiles.RetainedEntry) error {
+	// The roster shows only active assignments, so it reads the active home only. Scanning the archive too
+	// (10,826 files on Jeff's install) opened every archived job only to drop it below, fought the boot-time
+	// archived-jobs warm-up for the store lock, and made the first roster read take 96 s on 0.1.542
+	// (board.read.failed source=roster at every boot). An archived file is named, not opened.
+	stamp, counts, err := s.homes.Jobs.ScanRetainedHot(ctx, childJobKind, func(entry jobfiles.RetainedEntry) error {
 		id := seam.OpaqueID(entry.ID)
 		isPending := known[id] && checkPendingChildCaptureOrigin(root, id) != nil
 		if entry.Problem != "" {
