@@ -50,7 +50,6 @@ export interface ReconnectOptions {
   connect(attempt: ReconnectAttempt): Promise<ReconnectConnection>;
   client: HostClient;
   refreshViews(epoch: number, context: RecoveryContext): Promise<void>;
-  reconcileRequests(epoch: number, context: RecoveryContext): Promise<void>;
 }
 export interface ReconnectController {
   start(): void;
@@ -75,10 +74,8 @@ export interface ReconnectController {
  * Adapter/recovery errors should be ReconnectFailure with safe cause and original
  * evidence. Untyped throws remain available as opaque original, never logged.
  *
- * B09b restores attachments/views, retains drafts, resets cursors when requested;
- * B09c reconciles exact bookmarks without replay. Both must fence their own async
- * side effects with context.isCurrent()/signal, including after every await.
- * The controller checks between callbacks; cancellation is not mutation rollback.
+ * View refresh restores attachments, retains drafts and resets cursors when requested.
+ * It fences its async effects with context.isCurrent()/signal after every await.
  * stop/start is deliberate retry after sign-in/protocol/unknown failures.
  * stop removes connection subscriptions; UI subscriptions persist until their
  * returned disposer is called (so stop/start remains observable).
@@ -98,7 +95,8 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
     ? error : new ReconnectFailure('unknown', 'Unclassified connection or recovery failure', error);
   const publish = (next: ReconnectSnapshot): void => {
     state = Object.freeze(next);
-    console.info('bridge.reconnect', { epoch: next.epoch, cause: next.cause ?? next.phase });
+    console.info('bridge.reconnect', { epoch: next.epoch, phase: next.phase,
+      host_incarnation: next.hostIncarnation, cause: next.cause ?? next.phase });
     for (const listener of [...listeners]) {
       try { listener(); } catch {
         console.warn('bridge.reconnect', { epoch: next.epoch, cause: 'status observer threw' });
@@ -182,17 +180,13 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
         previousHostIncarnation: incarnation,
         resetProcessCursors: incarnation !== ready.hostIncarnation,
       });
-      // The host answered HostReady, so the connection is usable now: the UI goes to ready at once.
-      // Reading the views back and the in-flight requests runs behind it (recover below).
+      // The exact channel's HostReady makes the transport usable while required views refresh.
       failures = 0;
       publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: ready.hostIncarnation });
       void recover(attempt, context);
     } catch (error) { fail(attempt, error); }
   };
-  // Background recovery after ready. Views first (the request readback needs the restored tabs), then each
-  // unresolved request is read back; a request's late outcome lands on its own row when it arrives. A view
-  // read that fails drops the connection to offline and retries, exactly as before; a request readback that
-  // fails is logged and the connection stays up. Both steps log how long they took.
+  // A failed required refresh follows the existing connection failure and retry path.
   const recover = async (attempt: ReconnectAttempt, context: RecoveryContext): Promise<void> => {
     const began = performance.now();
     try {
@@ -208,14 +202,6 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
     // Commit the baseline once the views are read: a later reconnect resets process cursors against it.
     incarnation = context.hostIncarnation;
     console.info('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'refreshViews', outcome: 'done', elapsed_ms: Math.round(performance.now() - began) });
-    const reconcileBegan = performance.now();
-    try {
-      await options.reconcileRequests(attempt.epoch, context);
-      if (attempt.isCurrent()) console.info('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'reconcileRequests', outcome: 'done', elapsed_ms: Math.round(performance.now() - reconcileBegan) });
-    } catch (error) {
-      if (attempt.isCurrent()) console.warn('bridge.reconnect.recovery', { epoch: attempt.epoch, step: 'reconcileRequests', outcome: 'failed',
-        cause: error instanceof Error ? error.message : String(error), elapsed_ms: Math.round(performance.now() - reconcileBegan) });
-    }
   };
   return {
     start(): void {

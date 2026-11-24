@@ -88,15 +88,3 @@ export function mintId(): string {
 }
 
 export type { FlatEnvelope, Transport, OperationTracker };
-
-/** Identity-only snapshots. Submitted means local submission, not acceptance. */
-export type RequestObservation = Readonly<{
-  correlation_id: string; schema_version: string; epoch: number; kind: string;
-  delivery: 'unsent' | 'submitted' | 'uncertain' | 'accepted' | 'replied';
-  command_id?: string; message_id?: string; message_generation?: number;
-  conversation_id?: string; operation_id?: string; frame_cursor?: number;
-  host_incarnation?: string; failure_code?: string;
-}>;
-
-/** Evidence supplied by exact reconciliation or the pending request owner. */
-export type BookmarkOutcome = Readonly<{ delivery: 'unsent' | 'replied' } | { delivery: 'accepted'; operation_id: string }>;

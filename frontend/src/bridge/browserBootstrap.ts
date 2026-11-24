@@ -28,7 +28,6 @@ function emptyChannel(): SocketHostChannel {
 /** Construct once before rendering; install page client/transport before any component reads them. */
 export function createBrowserBootstrap(options: {
   refreshViews: RecoveryCallback;
-  reconcileRequests: RecoveryCallback;
 }): BrowserBootstrap {
   const url = new URL('/lan/ws', window.location.href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Browser view requires HTTP or HTTPS.');
@@ -38,7 +37,6 @@ export function createBrowserBootstrap(options: {
   let captured: CapturedReady | undefined;
 
   const controller = createReconnectController({ client, refreshViews: options.refreshViews,
-    reconcileRequests: options.reconcileRequests,
     async connect(attempt): Promise<ReconnectConnection> {
       const channel = createSocketChannel(url, { maxMessageBytes: 64 * 1024 * 1024,
         maxBufferedBytes: 64 * 1024 * 1024 }, attempt.epoch);

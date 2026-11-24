@@ -9,7 +9,7 @@ import { beginOpenTimings, takeOpenTimings } from './conversationOpenTimings';
 import { isFullReadyUpgrade } from './desktopHostReady';
 
 export type TabEffectGuard = Readonly<{ context?: RecoveryContext; selectionEpoch: number; isCurrent(): boolean; check(): void }>;
-export type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | null; selectionEpoch: number }>;
+type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | null; selectionEpoch: number }>;
 /** Must check guard after EVERY await and inside reducer writes; reject failed reads.
  * B09b owns cursor reset, hydration/frame scan/ack and visible-pane refresh. */
 export type GuardedTabHydrate = (id: string, guard: TabEffectGuard) => Promise<void>;
@@ -50,7 +50,7 @@ export function createConversationTabRecovery(refs: {
     guard.check();
   };
   return {
-    snapshot, capture, isRecovering: () => recovering,
+    capture, isRecovering: () => recovering,
     async recover(next: RecoveryContext,
       open: (mutation: TabOpenState, title: string, activate: false, guard: TabEffectGuard) => Promise<void>,
       complete: (active: string | null) => void, activeRestored?: (id: string) => void): Promise<void> {

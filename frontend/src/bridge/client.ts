@@ -1,7 +1,4 @@
-import { bindRequestBookmarks } from './requestBookmarks';
 import { createPendingRequests } from './pendingRequests';
-import type { RequestObservation } from './clientTypes';
-export type { RequestObservation } from './clientTypes';
 import { withOperationCleanup } from './operationCleanup';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
@@ -27,9 +24,6 @@ const defaultReplyTimeoutMs = 2_147_000_000;
 
 export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
-  subscribeRequestObservations(fn: (observation: RequestObservation) => void): () => void;
-  unresolvedRequests(): readonly RequestObservation[];
-  requestBookmarks: import('./requestBookmarks').BookmarkStore;
   lastReady(): HostReady | null;
   subscribeHostReady(listener: (ready: HostReadyIdentity) => void): () => void;
   hostState(): 'host' | 'no-host';
@@ -54,7 +48,6 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   let readyPromise: Promise<HostReady> | null = null;
   let resolveReady: ((value: HostReady) => void) | null = null;
   const pending = createPendingRequests(transport);
-  const requestBookmarks = bindRequestBookmarks(transport, pending);
   let rejectReady: ((reason: BridgeFailure) => void) | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   let epoch = transport.connection?.().epoch ?? 0;
@@ -76,12 +69,8 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     catch (cause: unknown) { return Promise.reject(cause); }
     requestedSchemas.add(schema_version);
     // A zero-deadline command waits for its actual reply, whatever its schema.
-    // Recovery bookkeeping is observational: a storage fault must not block the action.
-    try { requestBookmarks.reserve({ kind, schema_version, correlation_id, payload }, stringValue((readyState as unknown as JsonObject | null)?.host_incarnation)); }
-    catch (cause) { console.warn('bridge.bookmarks.reserve_failed', { schema_version, correlation_id, cause: cause instanceof Error ? cause.name : 'storage failure' }); }
     return pending.request({ kind, schema_version, correlation_id, payload }, schemas,
-      kind === 'command' && deadlineMs === 0 ? undefined : deadlineMs,
-      stringValue((readyState as unknown as JsonObject | null)?.host_incarnation));
+      kind === 'command' && deadlineMs === 0 ? undefined : deadlineMs);
   };
   const ingestEvent = (inbound: InboundEnvelope): void => {
     const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : undefined;
@@ -153,7 +142,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       resolve?.(readyState ?? ready);
       return;
     }
-    if (inbound.schema_version === Schema.MessageAccepted) { requestBookmarks.accepted(inbound.correlation_id as string, inbound.payload); pending.accepted(inbound.correlation_id as string, inbound.payload); }
+    if (inbound.schema_version === Schema.MessageAccepted) pending.accepted(inbound.correlation_id as string, inbound.payload);
     if (inbound.kind === 'event') {
       ingestEvent(inbound);
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
@@ -167,7 +156,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     }
     const current = pending.get(correlation_id);
     if (!current) return;
-    if (inbound.kind !== 'reply' && inbound.schema_version !== Schema.MessageAccepted) return;
+    if (inbound.kind !== 'reply') return;
     if (inbound.schema_version === Schema.BridgeError) {
       const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
       const code = stringValue(payload.code);
@@ -267,7 +256,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { subscribeRequestObservations: pending.subscribeRequestObservations, unresolvedRequests: requestBookmarks.snapshot, requestBookmarks, ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
+  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, subscribeHostReady: readySubscriptions.subscribe, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client

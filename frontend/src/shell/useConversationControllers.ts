@@ -269,7 +269,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     return operations.sendBrowserAnswer(preparation);
   }, [loadBrowserConversation, operations.sendBrowserAnswer]);
   const counts = globalCounts.counts;
-  return { refreshViews: connection.refreshViews, desiredTabs: tabs.desiredTabs, captureTabGuard, journal, client, ready, activeReady, bindings, catalog, route, workspaceTarget, ...modelCatalog,
+  return { refreshViews: connection.refreshViews, journal, client, ready, activeReady, bindings, catalog, route, workspaceTarget, ...modelCatalog,
     browserConversations: Object.values(controllers).map((item) => ({ conversationId: item.id,
       standingAgentId: item.coordinate.standing_agent_id, title: item.title, operations: item.operations,
       messages: item.messages, hydrated: item.hydrated })),

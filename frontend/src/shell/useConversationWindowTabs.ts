@@ -238,7 +238,7 @@ export function useConversationWindowTabs(options: {
     if (attachment) await client.conversationDetach({ attachment_id: attachment.attachment_id });
     guard.check(); forgetTab(id);
   }, [client, current, forgetTab, recovery, options.managedRecovery]);
-  return { recoverTabs, desiredTabs: recovery.snapshot, captureTabGuard: recovery.capture, activeId, activeID, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
+  return { recoverTabs, captureTabGuard: recovery.capture, activeId, activeID, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
     unavailableTabs: tabOrder.filter((id) => restoreFailures[id]).map((id) => ({
       id, title: current.current[id]?.title ?? `Conversation ${id.slice(0, 8)}`, reason: restoreFailures[id],
     })), stateError, retryRestore: restore };

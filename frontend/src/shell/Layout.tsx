@@ -1,6 +1,5 @@
 import { useLayoutToolCalls } from './useLayoutToolCalls';
 import { browserRuntime, isBrowserView, registerBrowserRecovery } from '../bridge/browserRuntime';
-import { createReconcileRequests } from '../bridge/reconcileRequests';
 import { RemotePaneRecoveryProvider, useBrowserPaneRecovery } from './useRemotePaneRecovery';
 import { AskUserDialog } from './AskUserDialog'; import { WebMCPConsentDialog } from './WebMCPConsentDialog';
 import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
@@ -70,19 +69,11 @@ function LayoutContent() {
   const browser = useBrowserControl();
   const host = useConversationControllers({ announce, browser: browser.state,
     managedRecovery: isBrowserView(), recoveryViews: remoteRecovery?.views });
-  const reconciliation = useMemo(() => createReconcileRequests({ client: host.client, journal: host.journal,
-    captureTabGuard: host.captureTabGuard, desiredTabs: host.desiredTabs,
-    report: notice => console.info('bridge.request.reconciled', { epoch: notice.epoch,
-      correlation_id: notice.request.correlation_id, cause: notice.cause, operation_id: notice.operationId }),
-  }), [host.client, host.journal, host.captureTabGuard, host.desiredTabs]);
-  const recoveryCallbacks = useRef({ refreshViews: host.refreshViews, reconcileRequests: reconciliation });
-  recoveryCallbacks.current = { refreshViews: host.refreshViews, reconcileRequests: reconciliation };
+  const refreshViews = useRef(host.refreshViews);
+  refreshViews.current = host.refreshViews;
   useEffect(() => {
     if (!isBrowserView()) return;
-    return registerBrowserRecovery({
-      refreshViews: (epoch, context) => recoveryCallbacks.current.refreshViews(epoch, context),
-      reconcileRequests: (epoch, context) => recoveryCallbacks.current.reconcileRequests(epoch, context),
-    });
+    return registerBrowserRecovery((epoch, context) => refreshViews.current(epoch, context));
   }, []);
   useShellZoom(host.client, host.ready, announce);
   useShellPointerClaim(host.client, host.ready);
