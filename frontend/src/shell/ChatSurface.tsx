@@ -20,6 +20,7 @@ import { useChatStateDiagnostics } from './useChatStateDiagnostics';
 import { useChatFirstPaint } from './useChatFirstPaint';
 import { Transcript } from './Transcript';
 import { TranscriptViewport } from './TranscriptViewport';
+import { olderTranscriptHistory } from './TranscriptOlderHistory';
 import { TranscriptLocalNotice } from './TranscriptLocalNotice';
 import { ProviderWaitNotice } from './ProviderWaitNotice';
 import { branchEmptyMessage } from './branchEmptyMessage';
@@ -116,6 +117,9 @@ export function ChatSurface({
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
     accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh, activeGoal.goal?.spec.objective ?? null);
   const chatTabs = host.tabs;
+  const history = host.active?.hydrated && host.active.history ? host.active.history : null;
+  const olderHistory = conversationId ? olderTranscriptHistory(history,
+    (signal) => host.journal.loadOlderHistory(conversationId, signal)) : undefined;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);
   useChatFirstPaint(host.client, host.ready, { activeId: host.activeId, hydrated: host.active?.hydrated === true, messages: host.messages.length,
@@ -207,7 +211,7 @@ export function ChatSurface({
         /> : null}
       <DetachedDraftRecovery host={host} />
       <div className="layout__transcript">
-        <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${linkError ?? ''}:${modelPicker.choiceError}:${effortMutation.error ?? ''}:${usage.stripProps.cacheSpike ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
+        <TranscriptViewport key={`${conversationId ?? 'no-active-conversation'}:${history?.attachment.attachment_id ?? ''}`} olderHistory={olderHistory} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${linkError ?? ''}:${modelPicker.choiceError}:${effortMutation.error ?? ''}:${usage.stripProps.cacheSpike ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
           <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
           <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>

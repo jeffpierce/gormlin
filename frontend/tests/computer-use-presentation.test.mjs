@@ -67,9 +67,10 @@ const finalResult = (outcome = 'completed', reference = ordinaryReference) => ({
   conversation_head_id: 'next-head', conversation_generation: 1,
   ...(outcome !== 'completed' ? { error: { code: 'ERR-STREAM-TERMINAL-LOST', message: 'Real terminal failure.' } } : {}) });
 const reopened = (frames, terminal, entry = {}) => hydrateController(controller(), { attachment,
-  transcript: { ...coordinate, head_id: 'next-head', generation: 1, messages: [{ MessageID: 'saved', OperationID: operation,
+  transcript: { ...coordinate, head_id: 'next-head', generation: 1 },
+  history: { items: [{ entry_id: 'saved', entries: [{ MessageID: 'saved', OperationID: operation,
     Input: working.turns[0].content, WorkingTurns: terminal.working_turns, Response: terminal.response, Outcome: terminal.outcome,
-    final_assistant_report: terminal.final_assistant_report, ...entry }] }, snapshot_sequence: frames.at(-1).conversation_sequence,
+    final_assistant_report: terminal.final_assistant_report, ...entry }] }] }, snapshot_sequence: frames.at(-1).conversation_sequence,
   pending_frames: frames, dispatches: [] });
 
 test('operator Stop keeps progress retained but exposes only qualified terminal report, controls and unrelated work', () => {

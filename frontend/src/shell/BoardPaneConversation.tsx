@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Transcript, type TranscriptToolCallContext, type TranscriptToolCallSegment } from './Transcript';
 import { TranscriptViewport } from './TranscriptViewport';
+import type { OlderTranscriptHistory } from './TranscriptOlderHistory';
 import { Composer } from './Composer';
 import { RunInBackgroundButton, RunInBackgroundNote } from './RunInBackground';
 import { PendingInbox, type InboxComposerControl } from './PendingInbox';
@@ -27,6 +28,7 @@ export interface BoardPaneConversationView {
   /** The conversation's standing agent id, e.g. agent:prime:main. */
   readonly agentId: string;
   readonly waitingReply: WaitingReply | null;
+  readonly olderHistory?: OlderTranscriptHistory;
 }
 
 export interface BoardPaneConversationProps {
@@ -62,7 +64,7 @@ export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onD
     </header>
     {view.note !== null ? <p className="boardPaneConversation__note" role="status">{view.note}</p> : <>
       <div className="boardPaneConversation__transcript">
-        <TranscriptViewport key={view.id} revision={revision}>
+        <TranscriptViewport key={view.id} olderHistory={view.olderHistory} revision={revision}>
           <Transcript messages={view.messages} renderToolCall={renderToolCall} parentConversationId={view.id} assistantLabel={view.agentId}
             onOpenLink={onOpenLink} pendingInbox={inbox} waitingReply={view.waitingReply} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true}
             localNotices={<PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />} />

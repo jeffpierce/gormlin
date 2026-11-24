@@ -12,7 +12,7 @@ const built = await build({
 });
 const outputs = Array.isArray(built) ? built : [built];
 const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
-const { newController, mergeControllerFrames, hydrateController } = await import(
+const { newController, mergeControllerFrames, hydrateController, prependControllerHistory } = await import(
   'data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
 const coordinate = { conversation_id: 'parent', standing_agent_id: 'agent', head_id: 'head', generation: 0 };
@@ -43,7 +43,7 @@ test('wake advances delivery ordering without creating a provider operation on l
 
 test('reopened queue-only hydration retains the frame and does not invent a held turn', () => {
   const controller = hydrateController(newController(coordinate, attachment, 'Parent', 'binding'), {
-    attachment, transcript: { ...coordinate, messages: [] }, snapshot_sequence: 1,
+    attachment, transcript: coordinate, history: { items: [] }, snapshot_sequence: 1,
     model_choice: { conversation_id: 'parent', route_model: null, effort: '', revision: 0, source: 'none' },
     pending_frames: [wake], dispatches: [], legacy_transcript_coverage: false,
   });
@@ -64,7 +64,7 @@ test('child result preserves delivery coverage without inventing a parent provid
   assert.deepEqual(live.operations, []);
   assert.deepEqual(live.messages, []);
   const reopened = hydrateController(newController(coordinate, attachment, 'Parent', 'binding'), {
-    attachment, transcript: { ...coordinate, messages: [] }, snapshot_sequence: 2,
+    attachment, transcript: coordinate, history: { items: [] }, snapshot_sequence: 2,
     model_choice: { conversation_id: 'parent', route_model: null, effort: '', revision: 0, source: 'none' },
     pending_frames: [wake, result], dispatches: [], legacy_transcript_coverage: false,
   });
@@ -105,15 +105,15 @@ test('hydration joins committed cancellation evidence to its saved entry and age
     payload: { outcome: 'cancelled', partial_committed: true, conversation_generation: 3,
       conversation_head_id: 'partial-head', error: { code: 'ERR-CANCELLED', message: 'Cancelled by operator.' } } };
   const restored = hydrateController(newController(coordinate, attachment, 'Parent'), {
-    attachment, transcript: { ...coordinate, head_id: 'latest-head', generation: 4, messages: [
-      { MessageID: 'partial-entry', OperationID: 'cancel-operation', ConversationGeneration: 3,
+    attachment, transcript: { ...coordinate, head_id: 'latest-head', generation: 4 }, history: { items: [
+      { entry_id: 'partial', entries: [{ MessageID: 'partial-entry', OperationID: 'cancel-operation', ConversationGeneration: 3,
         CreatedAt: '2026-10-15T00:25:00Z', Outcome: 'completed',
         Input: { blocks: [{ type: 'text', text: 'cancelled prompt' }] },
-        Response: { blocks: [{ type: 'text', text: 'saved partial answer' }] } },
-      { MessageID: 'latest-entry', OperationID: 'latest-operation', ConversationGeneration: 4,
+        Response: { blocks: [{ type: 'text', text: 'saved partial answer' }] } }] },
+      { entry_id: 'latest', entries: [{ MessageID: 'latest-entry', OperationID: 'latest-operation', ConversationGeneration: 4,
         CreatedAt: '2026-10-15T12:47:00Z', Outcome: 'completed',
         Input: { blocks: [{ type: 'text', text: 'latest question' }] },
-        Response: { blocks: [{ type: 'text', text: 'latest completed answer' }] } },
+        Response: { blocks: [{ type: 'text', text: 'latest completed answer' }] } }] },
     ] }, snapshot_sequence: 10,
     model_choice: { conversation_id: 'parent', route_model: null, effort: '', revision: 0, source: 'none' },
     pending_frames: [failedAccepted, failedResult, cancelledResult], dispatches: [], legacy_transcript_coverage: false,
@@ -130,4 +130,41 @@ test('hydration joins committed cancellation evidence to its saved entry and age
   assert.ok(failure);
   assert.equal(failure.segments[0].toolCall.historical, true);
   assert.ok(restored.messages.findIndex((row) => text(row) === 'older failed prompt') < latestIndex);
+});
+
+test('older history preserves current delivery, survives overlapping refresh, and resets on reattachment', () => {
+  const entry = (id, generation) => ({ entry_id: id, entries: [{ MessageID: id, ConversationGeneration: generation,
+    Outcome: 'completed', Input: { blocks: [{ type: 'text', text: id }] } }] });
+  const first = entry('first', 1), second = entry('second', 2);
+  const third = entry('third', 3), fourth = entry('fourth', 4);
+  const failed = { entry_id: 'first-failure', terminal_frames: [
+    { ...accepted, conversation_sequence: 0, frame_id: 'old-accepted', operation_id: 'old-failure',
+      payload: { state: 'accepted', input: { blocks: [{ type: 'text', text: 'old failed request' }] } } },
+    { ...accepted, conversation_sequence: 0, frame_id: 'old-result', operation_id: 'old-failure',
+      schema_version: 'gormlin.message.result.v1',
+      payload: { outcome: 'failed', error: { code: 'ERR-PROVIDER-REJECTED', message: 'old refusal' } } },
+  ] };
+  const reply = (history, generation, target = attachment) => ({ attachment: target,
+    transcript: { ...coordinate, generation }, history, snapshot_sequence: 1, pending_frames: [], dispatches: [] });
+  const newest = hydrateController(newController(coordinate, attachment, 'Parent'),
+    reply({ items: [second, third], older_cursor: 'before-second' }, 3));
+  const streaming = mergeControllerFrames(newest, [accepted]);
+  const full = prependControllerHistory(streaming, { items: [first, failed, second] });
+  const visibleText = (item) => item.messages.flatMap((row) => row.segments.filter((segment) => segment.kind === 'text')
+    .map((segment) => segment.text));
+  assert.deepEqual(visibleText(full), ['first', 'old failed request', 'second', 'third', 'actual request']);
+  assert.equal(full.messages.filter((row) => row.chronology?.operationId === 'old-failure').length, 2);
+  assert.equal(full.throughSequence, 2);
+  assert.equal(full.snapshotSequence, 1);
+  assert.strictEqual(full.coordinate, streaming.coordinate);
+  assert.strictEqual(full.frameLog, streaming.frameLog);
+  assert.equal(full.history.olderCursor, undefined);
+
+  const refreshed = hydrateController(full, reply({ items: [third, fourth], older_cursor: 'before-third' }, 4));
+  assert.deepEqual(visibleText(refreshed), ['first', 'old failed request', 'second', 'third', 'fourth', 'actual request']);
+  assert.equal(refreshed.history.olderCursor, undefined);
+  const reattached = hydrateController(refreshed,
+    reply({ items: [third, fourth], older_cursor: 'before-third' }, 4, { ...attachment, attachment_id: 'new-view' }));
+  assert.deepEqual(reattached.history.groups.map((group) => group.id), ['third', 'fourth']);
+  assert.equal(reattached.history.olderCursor, 'before-third');
 });

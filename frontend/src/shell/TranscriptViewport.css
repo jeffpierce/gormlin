@@ -25,6 +25,21 @@
 .transcriptViewport__scroller:has(> .layout__inlineReview) > .gormlinTranscript { min-height: 0; }
 .layout__inlineReview { max-width: 940px; width: 100%; margin: 0 auto; padding: 0 20px 18px; }
 
+.transcriptViewport__history {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-sm);
+}
+
+.transcriptViewport__history button {
+  padding: 0 var(--space-md);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-emphasis);
+  font: inherit;
+}
+
 .transcriptViewport__jump {
   position: absolute;
   inset-inline-end: var(--space-lg);
@@ -46,6 +61,7 @@
 .transcriptViewport__jump:hover { background: var(--color-surface-sunken); }
 
 @media (forced-colors: active) {
+  .transcriptViewport__history button,
   .transcriptViewport__jump {
     border-color: CanvasText;
     background: Canvas;

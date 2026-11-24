@@ -6,12 +6,12 @@ import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleClient';
 import {
   SchemaAgentConversationNew, SchemaConversationAck, SchemaConversationCatalog, SchemaConversationDetach,
-  SchemaConversationDuplicate, SchemaConversationFrames, SchemaConversationHydrate, SchemaConversationNew,
+  SchemaConversationDuplicate, SchemaConversationFrames, SchemaConversationHistory, SchemaConversationHydrate, SchemaConversationNew,
   SchemaConversationPromote, SchemaConversationRename, SchemaConversationResume, SchemaConversationTabPreference,
 } from './generated/conversation.gen';
 import type {
   ConversationAckReply, ConversationAckRequest, ConversationAttachment, ConversationCatalog, ConversationFramePage,
-  ConversationFramesRequest, ConversationHydrateRequest, ConversationHydrationReply, DetachConversationCommand,
+  ConversationFramesRequest, ConversationHistoryPage, ConversationHistoryRequest, ConversationHydrateRequest, ConversationHydrationReply, DetachConversationCommand,
   DuplicateConversationCommand, NewAgentConversationCommand, NewConversationCommand, PromoteConversationCommand,
   RenameConversationCommand, ResumeConversationCommand, ConversationTabPreferenceCommand,
 } from './generated/conversation.gen';
@@ -40,6 +40,13 @@ type Request = (kind: string, schema: string, payload: Record<string, unknown>, 
 
 const commandId = (value?: string): string => value ?? crypto.randomUUID();
 const clampLimit = (limit?: number): number => Math.max(1, Math.min(100, limit ?? 100));
+
+function checkHistory(page: ConversationHistoryPage, previousCursor?: string): void {
+  if (!Array.isArray(page?.items) || page.older_cursor !== undefined &&
+      (typeof page.older_cursor !== 'string' || page.older_cursor === '' || page.older_cursor === previousCursor)) {
+    throw new Error('The host returned a malformed conversation history page.');
+  }
+}
 
 // Replies come from Gormlin's own host and are typed by the generated wire layer.
 export function conversationRequests(request: Request) {
@@ -75,7 +82,16 @@ export function conversationRequests(request: Request) {
     conversationTabPreference: (payload: ConversationTabPreferenceRequest) => mutation(SchemaConversationTabPreference,
       { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id,
         ...(payload.pinned === undefined ? {} : { pinned: payload.pinned }), ...(payload.muted === undefined ? {} : { muted: payload.muted }) }),
-    conversationHydrate: (payload: ConversationHydrateRequest) => query<ConversationHydrationReply>(SchemaConversationHydrate, payload),
+    conversationHydrate: async (payload: ConversationHydrateRequest): Promise<ConversationHydrationReply> => {
+      const reply = await query<ConversationHydrationReply>(SchemaConversationHydrate, payload);
+      checkHistory(reply.history);
+      return reply;
+    },
+    conversationHistory: async (payload: ConversationHistoryRequest): Promise<ConversationHistoryPage> => {
+      const page = await query<ConversationHistoryPage>(SchemaConversationHistory, payload);
+      checkHistory(page, payload.older_cursor);
+      return page;
+    },
     conversationFrames: async (payload: Omit<ConversationFramesRequest, 'limit'> & { readonly limit?: number }): Promise<ConversationFramePage> => {
       const page = await query<ConversationFramePage>(SchemaConversationFrames, { ...payload, limit: clampLimit(payload.limit) });
       // A page that claims more frames without advancing would spin the replay loop forever.

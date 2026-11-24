@@ -260,7 +260,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
           <article
             key={message.id}
             className="gormlinTranscript__message"
-            data-role={message.role} data-msg-item="" tabIndex={-1}
+            data-role={message.role} data-msg-item="" data-transcript-row-id={message.id} tabIndex={-1}
             data-context-menu-message-id={message.chronology?.hostMessageId ?? message.id}
             data-context-menu-markdown={markdownText(message.segments)}
             data-context-menu-failed={message.failed ? 'true' : 'false'}

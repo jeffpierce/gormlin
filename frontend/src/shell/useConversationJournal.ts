@@ -4,24 +4,20 @@ import type { RecoveryContext } from '../bridge/reconnectController';
 import type { HostClient } from '../bridge/client';
 import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { typedErrorOf } from './transcriptModel';
-import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, type ConversationController } from './conversationControllerState';
+import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
-import { scopeOf } from './conversationControllerState';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { noteOpenTiming } from './conversationOpenTimings';
+import { useOlderConversationHistory } from './useOlderConversationHistory';
 
 /** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
 type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
 const ALL: Parts = { frames: true, choice: true, notices: true };
-
-/**
- * Keep a bounded wire-contract explanation when available. Other read failures retain the last observed
- * conversation and record the cause in `stale` for the diagnostic log; the next frames push reads every part again.
- */
+// Recognized wire faults retain bounded detail for diagnostics.
 function journalContractFault(error: unknown): string | null {
   if (typedErrorOf(error) || !(error instanceof Error)) return null;
   const message = error.message.replace(/\s+/g, ' ').trim();
-  return /^(?:The host returned (?:an incomplete|malformed) [a-z0-9 .-]+|Saved frame replay returned an invalid scan cursor)\.$/i.test(message)
+  return /^(?:The host returned (?:an incomplete|(?:a )?malformed) [a-z0-9 .-]+|Saved frame replay returned an invalid scan cursor)\.$/i.test(message)
     ? message.slice(0, 240) : null;
 }
 
@@ -50,6 +46,7 @@ export function useConversationJournal(client: HostClient,
   const mutate = useCallback((id: string, update: (item: ConversationController) => ConversationController) => {
     write((items) => items[id] === undefined ? items : { ...items, [id]: update(items[id]) });
   }, [write]);
+  const loadOlderHistory = useOlderConversationHistory(client, current, mutate, alive, epochs);
   const ingest = useCallback((id: string, frames: readonly ConversationFrame[]) => {
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
     mutate(id, (item) => {
@@ -272,7 +269,7 @@ export function useConversationJournal(client: HostClient,
     if (context.resetProcessCursors) {
       retainedNotices.current.clear();
       write(items => Object.fromEntries(Object.entries(items).map(([id, item]) => [id, { ...item,
-        frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0, hydrated: false }])));
+        history: null, frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0, hydrated: false }])));
     }
   }, [write]);
   const hydrateGuarded = useCallback(async (id: string, guard: TabEffectGuard) => {
@@ -285,7 +282,7 @@ export function useConversationJournal(client: HostClient,
   /** Takes a tab back to dormant: no attachment, nothing hydrated, nothing in flight for it. Its name stays in the strip. */
   const park = useCallback((id: string) => {
     opened.current.delete(id); wanted.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);
-    mutate(id, (item) => item.attachment === null && !item.hydrated ? item : { ...item, attachment: null, hydrated: false });
+    mutate(id, (item) => item.attachment === null && !item.hydrated ? item : { ...item, attachment: null, history: null, hydrated: false });
   }, [mutate]);
   const drainRecovery = useCallback(async (guard: TabEffectGuard) => {
     while (wanted.current.size) {
@@ -294,7 +291,7 @@ export function useConversationJournal(client: HostClient,
     }
   }, [readParts]);
   const finishRecovery = useCallback(() => { managedBusy.current = false; }, []);
-  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll };
+  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll, loadOlderHistory };
 }
 
 export type ConversationJournal = ReturnType<typeof useConversationJournal>;

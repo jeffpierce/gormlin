@@ -1,16 +1,15 @@
 import type { HostReady } from '../bridge/client';
-import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
+import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHistoryPage, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
 import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
-import { entryRows } from './transcriptCanonical';
+import { historyProjection, hydrateHistory, prependHistory, type ConversationHistoryWindow } from './conversationHistory';
 import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { isQualifiedModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { InboxItem } from '../bridge/conversationInboxClient';
 import { mergeLocalNotices } from './conversationNotices';
-import { computerUseFrameScopes } from './computerUsePresentation';
 
 export interface LocalOperation extends ComposerOperation { readonly messageId?: string }
 /** An outcome observed while the tab was inactive; cleared when it is selected. */
@@ -21,7 +20,7 @@ export interface ConversationController {
   readonly title: string;
   readonly coordinate: ConversationCoordinate;
   readonly attachment: ConversationAttachment | null;
-  readonly baseMessages: readonly ShellMessage[];
+  readonly history: ConversationHistoryWindow | null;
   readonly frameLog: readonly ConversationFrame[];
   /** Highest durable sequence the paged reader has scanned, including rows
    * intentionally filtered from the public frame projection. */
@@ -63,7 +62,7 @@ export function newController(coordinate: ConversationCoordinate, attachment: Co
   title: string): ConversationController {
   return { id: coordinate.conversation_id, title, coordinate, attachment,
 	  inbox: [],
-    baseMessages: [], frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0,
+    history: null, frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0,
     messages: [], notices: [], draft: '', images: [], operations: [], localOperations: [],
     dispatches: [], selectedRouteModel: null,
     modelChoiceSource: 'none', modelChoiceEffort: '',
@@ -168,7 +167,8 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
   }
   const visible = frameLog.filter((frame) => frame.conversation_sequence <= through);
   const activeHostOperations = new Set(item.liveOperations.map((operation) => operation.operation_id));
-  const projected = projectConversationFrames(item.baseMessages, visible, activeHostOperations);
+  const history = item.history && historyProjection(item.history, visible);
+  const projected = projectConversationFrames(history?.rows ?? [], history?.frames ?? visible, activeHostOperations);
   const byID = new Map(projected.operations.map((op) => [op.operationId, op]));
   const localOperations = item.localOperations.map((op) => {
     const observation = op.operationId === null ? undefined : byID.get(op.operationId);
@@ -194,25 +194,35 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
     stale: frameLog.some((frame) => frame.conversation_sequence > through) ? `Waiting for saved frame ${through + 1}.` : null };
 }
 
+// History pages only add presentation rows and move their own cursor.
+export function prependControllerHistory(item: ConversationController, page: ConversationHistoryPage): ConversationController {
+  if (!item.history) return item;
+  const history = prependHistory(item.history, page);
+  return { ...item, history, messages: mergeControllerFrames({ ...item, history }, []).messages };
+}
+
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
   const modelChoice = isQualifiedModelChoice(reply.model_choice, item.id) ? reply.model_choice : null;
   const applyChoice = refreshChoice && modelChoice !== null && modelChoice.revision >= item.modelChoiceRevision;
-  const entries = reply.transcript.messages ?? [];
-  const completed = new Set(entries.map((raw) => {
-    const entry = raw as unknown as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
-  }));
-  const localOperations = item.localOperations.map((op) => op.messageId && completed.has(op.messageId)
-    ? { ...op, state: 'completed' as const } : op);
+  const previous = item.history && sameAttachment(item.history.attachment, reply.attachment) ? item.history : null;
+  const history = hydrateHistory(reply.history, reply.attachment, reply.pending_frames, previous);
+  const completed = new Set(history.groups.flatMap((group) => group.completedMessageIds));
+  const terminals = new Map(history.groups.flatMap((group) => group.terminals).map((op) => [op.operationId, op.state]));
+  const localOperations = item.localOperations.map((op) => {
+    const terminal = op.operationId === null ? undefined : terminals.get(op.operationId);
+    if (terminal) return { ...op, state: terminal };
+    return op.messageId && completed.has(op.messageId) ? { ...op, state: 'completed' as const } : op;
+  });
   const currentFrames = item.frameLog.filter((frame) => frame.conversation_sequence > reply.snapshot_sequence);
   const base: ConversationController = { ...item,
     ...(applyChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
     modelChoiceInitialized: item.modelChoiceInitialized || applyChoice,
     modelChoiceProjectionInvalid: applyChoice ? false : refreshChoice ? true : item.modelChoiceProjectionInvalid,
     modelChoiceEpoch: refreshChoice && !applyChoice && !item.modelChoiceProjectionInvalid ? item.modelChoiceEpoch + 1 : item.modelChoiceEpoch,
-    baseMessages: entryRows(entries, computerUseFrameScopes(reply.pending_frames)), frameLog: reply.pending_frames,
+    history, frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
     snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,
-    attachment: reply.attachment, dispatches: reply.dispatches ?? [], localOperations, hydrated: true,
+    attachment: reply.attachment, dispatches: (reply.dispatches ?? []).filter((op) => !terminals.has(op.operation_id)), localOperations, hydrated: true,
     coordinate: { conversation_id: reply.transcript.conversation_id, standing_agent_id: reply.transcript.standing_agent_id,
       head_id: reply.transcript.head_id, generation: reply.transcript.generation } };
   return mergeControllerFrames(base, currentFrames);

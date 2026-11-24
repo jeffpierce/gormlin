@@ -5,6 +5,7 @@ import type { BoardPaneContextValue } from './boardPaneContext';
 import { useBoardPaneState, type BoardPaneReport } from './useBoardPaneState';
 import { useBoardPaneDrag } from './useBoardPaneDrag';
 import { BoardPaneConversation, type BoardPaneConversationProps } from './BoardPaneConversation';
+import { olderTranscriptHistory } from './TranscriptOlderHistory';
 import { waitingReplyFor } from './conversationWaitingReply';
 import { AUTO_LABEL } from './useAutoRouteOptions';
 import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
@@ -83,7 +84,8 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
     return <BoardPaneConversation key={id} inbox={inbox} noHost={host.hostState === 'no-host'} renderToolCall={renderToolCall} onOpenLink={openLink}
       view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: conversation?.draft ?? '', images: conversation?.images ?? [],
         modelLabel: modelLabel(route, modelOptions), selectedRouteModel: route, agentId: conversation?.coordinate.standing_agent_id ?? 'agent:prime:main',
-        waitingReply: open ? waitingReplyFor(conversation, conversation.operations, modelOptions) : null }}
+        waitingReply: open ? waitingReplyFor(conversation, conversation.operations, modelOptions) : null,
+        olderHistory: olderTranscriptHistory(open ? conversation.history : null, (signal) => host.journal.loadOlderHistory(id, signal)) }}
       onSend={send} onDraft={(text) => host.setDraftFor(id, text)} onRemoveImage={host.removeImage} onGiveBack={giveBack}
       onStop={() => { void host.inbox.stop('stop', id).catch((error: unknown) => announce('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.')); }} />;
   };

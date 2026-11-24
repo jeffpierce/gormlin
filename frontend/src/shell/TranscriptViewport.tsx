@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent,
 import '../primitives/target-size/target-size.css';
 import { observeTranscriptOverflow } from './transcriptOverflowDiagnostics';
 import { reportTranscriptScrollDecision } from './transcriptScrollDiagnostics';
+import { OlderHistoryControl, useTranscriptHistory, type OlderTranscriptHistory } from './TranscriptOlderHistory';
 import './TranscriptViewport.css';
 
 const BOTTOM_TOLERANCE_PX = 24;
@@ -9,6 +10,7 @@ const BOTTOM_TOLERANCE_PX = 24;
 export interface TranscriptViewportProps {
   readonly revision: string;
   readonly children: ReactNode;
+  readonly olderHistory?: OlderTranscriptHistory;
 }
 
 function isAtBottom(element: HTMLElement): boolean {
@@ -16,7 +18,7 @@ function isAtBottom(element: HTMLElement): boolean {
 }
 
 /** Owns chat scrolling so transcript rendering stays a pure content surface. */
-export function TranscriptViewport({ revision, children }: TranscriptViewportProps) {
+export function TranscriptViewport({ revision, children, olderHistory }: TranscriptViewportProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const followLatestRef = useRef(true);
@@ -31,6 +33,11 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
   const layoutScrollTopRef = useRef<number | null>(null);
   const geometryRef = useRef<{ top: number; height: number; viewport: number } | null>(null);
   const [newerCount, setNewerCount] = useState(0);
+  const older = useTranscriptHistory(olderHistory);
+  const loadOlder = (manual = false) => {
+    const viewport = viewportRef.current;
+    if (viewport && older.load(viewport, manual)) followLatestRef.current = false;
+  };
 
   function hasActiveScrollGesture(): boolean {
     return activeScrollKeysRef.current.size > 0 || scrollbarDragRef.current ||
@@ -62,7 +69,7 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
 
   function handleWheel(deltaY: number): void {
     layoutScrollTopRef.current = null;
-    if (deltaY < 0) followLatestRef.current = false;
+    if (deltaY < 0) { followLatestRef.current = false; loadOlder(); }
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current);
     wheelTimerRef.current = window.setTimeout(() => {
       wheelTimerRef.current = null;
@@ -81,7 +88,7 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
     if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return;
     layoutScrollTopRef.current = null;
     activeScrollKeysRef.current.add(event.key);
-    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) followLatestRef.current = false;
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) { followLatestRef.current = false; loadOlder(); }
   }
 
   function handleKeyUp(event: KeyboardEvent<HTMLDivElement>): void {
@@ -122,7 +129,7 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
     if (nextY === undefined || previousY === null || Math.abs(nextY - previousY) <= 2) return;
     layoutScrollTopRef.current = null;
     touchScrollRef.current = true;
-    if (nextY > previousY) followLatestRef.current = false;
+    if (nextY > previousY) { followLatestRef.current = false; loadOlder(); }
     touchStartYRef.current = nextY;
   }
 
@@ -140,16 +147,18 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
     const viewport = viewportRef.current;
     if (viewport === null) return;
     const changed = revision !== previousRevisionRef.current;
+    const prepended = older.restore(viewport, !followLatestRef.current);
+    if (prepended) { programmaticScrollTopRef.current = viewport.scrollTop; geometryRef.current = geometry(viewport); }
     if (!initializedRef.current) {
       scrollToLatest(viewport);
       initializedRef.current = true;
     } else if (followLatestRef.current) {
       scrollToLatest(viewport);
-    } else if (changed) {
+    } else if (changed && !prepended) {
       setNewerCount((count) => count + 1);
     }
     previousRevisionRef.current = revision;
-  }, [revision]);
+  }, [revision, olderHistory?.prependCount]);
 
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -241,6 +250,8 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
       reportTranscriptScrollDecision(gestureActive ? 'active_user_gesture' : 'unattributed_scroll', previous, current,
         followBefore, followLatestRef.current, gestureActive, layoutTop ?? -1);
     }
+    older.remember(viewport);
+    if (current.top < previous.top) loadOlder();
     if (followLatestRef.current && newerCount > 0) setNewerCount(0);
   }
 
@@ -259,6 +270,7 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
         onPointerDown={handlePointerDown}
         onTouchStart={handleTouchStart} onTouchMove={handleTouchMove}
         onTouchEnd={finishTouchScroll} onTouchCancel={finishTouchScroll}>
+        {olderHistory?.hasOlder && <OlderHistoryControl history={olderHistory} onLoad={() => loadOlder(true)} />}
         {children}
       </div>
       {newerCount > 0 ? (

@@ -34,9 +34,9 @@ const result = frame('settlement', 3, 'result', { operation_id: operation, recei
   partial_committed: true, conversation_head_id: 'partial-head', conversation_generation: 4,
   response: text('flat fallback should not replace working turns'), working_turns: working, error: failure });
 const controller = () => newController(coordinate, attachment, 'Parent');
-const snapshot = (pending_frames) => ({ attachment, transcript: { ...coordinate, head_id: 'partial-head', generation: 4,
-  messages: [{ MessageID: 'saved-message', OperationID: operation, ConversationGeneration: 4, Outcome: 'interrupted',
-    Input: text('original request'), Response: text('flat fallback should not replace working turns'), WorkingTurns: working }] },
+const snapshot = (pending_frames) => ({ attachment, transcript: { ...coordinate, head_id: 'partial-head', generation: 4 },
+  history: { items: [{ entry_id: 'partial-entry', entries: [{ MessageID: 'saved-message', OperationID: operation, ConversationGeneration: 4, Outcome: 'interrupted',
+    Input: text('original request'), Response: text('flat fallback should not replace working turns'), WorkingTurns: working }] }] },
   snapshot_sequence: pending_frames.at(-1).conversation_sequence, pending_frames, dispatches: [] });
 
 function checkRetained(controller) {
