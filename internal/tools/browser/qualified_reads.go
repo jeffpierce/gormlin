@@ -79,11 +79,6 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	if expected != nil && page.Context != *expected {
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "qualified page reader returned a mismatched context", nil)
 	}
-	var hostSnapshot *ReadHostSnapshot
-	if f.ReadHostSnapshot != nil {
-		observed := f.ReadHostSnapshot()
-		hostSnapshot = &observed
-	}
 	var content any = page.Text
 	contentScope := "readable_text"
 	if format == "elements" {
@@ -91,14 +86,12 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		contentScope = "semantic_elements_and_readable_text"
 	}
 	resultPayload := map[string]any{
-		"action": "read_page", "input_path": "dom-bridge", "format": format, "content": content,
-		"content_scope": contentScope, "readable_text": page.Text,
+		"action": "read_page", "format": format, "content": content,
 		"url": page.URL, "title": page.Title, "execution_context": page.Context,
 		"document_ready_state": page.DocumentReadyState,
 		"observed_at":          page.ObservedAt, "truncated": page.Truncated,
-		"truncation_reasons": append([]string{}, page.TruncationReasons...), "limits": page.Limits,
-		"read_consistency": "single_context_evaluation", "elapsed_ms": time.Since(start).Milliseconds(),
-		"form_values": page.FormValues,
+		"truncation_reasons": append([]string{}, page.TruncationReasons...),
+		"form_values":        page.FormValues,
 	}
 	if format == "text" {
 		// offset/next_offset/total_chars are UTF-16 character positions in the
@@ -112,11 +105,11 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 			resultPayload["total_chars"] = *page.TotalChars
 		}
 	}
+	if format == "elements" {
+		resultPayload["readable_text"] = page.Text
+	}
 	if page.Viewport != nil {
 		resultPayload["viewport"] = page.Viewport
-	}
-	if hostSnapshot != nil {
-		resultPayload["host_snapshot"] = hostSnapshot
 	}
 	result, err := tools.JSONResult(resultPayload)
 	if err != nil {
@@ -126,6 +119,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,
 		"config_revision", execution.ConfigRevision.String(),
 		"format", format, "browser_id", page.Context.BrowserID, "frame_id", page.Context.FrameID,
+		"input_path", "dom-bridge", "read_consistency", "single_context_evaluation", "elapsed_ms", time.Since(start).Milliseconds(),
 		"content_scope", contentScope, "readable_text_chars", len(page.Text), "offset", page.TextOffset, "more_remains", page.NextOffset != nil,
 		"next_offset", intPtrLog(page.NextOffset), "total_chars", intPtrLog(page.TotalChars), "viewport", page.Viewport,
 		"renderer_id", page.Context.RendererID, "context_id", page.Context.ContextID,
@@ -135,7 +129,8 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"root_candidate_scan_limited", page.Limits.RootCandidateScanLimited,
 		"form_values_read", page.FormValues.Read, "form_values_withheld", page.FormValues.Withheld,
 		"form_values_withheld_reasons", page.FormValues.WithheldReasons)
-	if hostSnapshot != nil {
+	if f.ReadHostSnapshot != nil && slog.Default().Enabled(ctx, slog.LevelInfo) {
+		hostSnapshot := f.ReadHostSnapshot()
 		slog.InfoContext(ctx, "browser page read host snapshot", "module", FamilyModule, "action", "read_page",
 			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,
 			"config_revision", execution.ConfigRevision.String(),
