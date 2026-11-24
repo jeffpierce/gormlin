@@ -17,6 +17,10 @@ func (s *Store) worktreeStart(ctx context.Context, run *runDoc, task *taskDoc) (
 	if task.MergeConflict != nil {
 		return s.resolvedWorktreeStart(ctx, run, task)
 	}
+	return s.freshWorktreeStart(ctx, run, task)
+}
+
+func (s *Store) freshWorktreeStart(ctx context.Context, run *runDoc, task *taskDoc) (string, []gitworktree.PredecessorStart, error) {
 	log := s.admissionLogger(ctx)
 	inputs, preds, err := predecessorStartInputs(run, task)
 	if err != nil {

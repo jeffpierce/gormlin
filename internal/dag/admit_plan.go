@@ -53,6 +53,9 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if task == nil {
 		return plan, invalid("task_missing", "The DAG task does not exist.")
 	}
+	if retry && task.MergeConflict != nil {
+		return plan, held("merge_conflict_owner_required", "The owning orchestrator handles this merge hold. If it has already resolved the hold, normal admission will continue.")
+	}
 	if !retry {
 		if task.Current != "" {
 			return plan, held("active_attempt", "DAG task already has an attempt")

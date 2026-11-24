@@ -10,19 +10,26 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type Config struct {
 	Lifetime          context.Context
-	Store             *conversation.Store
+	Store             acceptedCallerStore
 	Control           seam.DAGControl
 	Endpoint          seam.SurfaceEndpoint
 	ReadConfig        func(context.Context) (config.Snapshot, error)
 	Reports           seam.DAGWorkerReports
+	MergeConflicts    mergeConflictStore
+	MergeOwnerTargets seam.GoalTargetResolver
+	MergeOwnerGoals   mergeGoalReader
 	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+}
+
+type acceptedCallerStore interface {
+	ReadAcceptedToolCaller(context.Context, seam.LiveControlActor) (seam.Accepted, error)
+	ValidateDAGReplayActor(context.Context, seam.LiveControlActor, seam.SurfaceEndpoint) error
 }
 
 // holdRuler answers a worker's task_hold for the agent that submitted its run.
@@ -53,6 +60,8 @@ func Handler(cfg Config) tools.RichHandler {
 			reply, err = submit(ctx, cfg, call, p, actor, accepted)
 		case "status":
 			reply, err = status(ctx, cfg, p)
+		case "merge_conflict_read", "merge_conflict_refresh", "merge_conflict_resolve":
+			reply, err = mergeConflict(ctx, cfg, p, actor, accepted)
 		case "log_completed", "log_suggested":
 			if cfg.Reports == nil {
 				return tools.ToolResult{}, errors.New("Jobs system worker-report authority unavailable")

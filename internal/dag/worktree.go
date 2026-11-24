@@ -94,18 +94,19 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 
 // discardWorktree removes a worktree whose admission failed before any worker
 // ran in it, together with its empty branch, so the attempt can be admitted again.
-func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDoc, cause error) {
+func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDoc, cause error) error {
 	if wt == nil {
-		return
+		return nil
 	}
 	err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, wt.Path, wt.Branch, wt.start(run))
 	if err != nil {
 		s.admissionLogger(ctx).Warn("DAG worktree discard failed after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
 			"admission_cause", cause.Error(), "discard_error", err, "effect", "worktree cleanup incomplete or unconfirmed; inspect the original path and branch")
-		return
+		return err
 	}
 	s.admissionLogger(ctx).Info("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
 		"admission_cause", cause.Error(), "receipt", true)
+	return nil
 }
 
 // WorktreeOf reports the worktree an attempt edits in, or nil when it has none.

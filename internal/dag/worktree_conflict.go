@@ -49,7 +49,8 @@ func newMergeConflict(run *runDoc, task *taskDoc, inputs []MergeConflictPredeces
 		Predecessors  []MergeConflictPredecessor
 		Prefix        *gitworktree.ResolvedPrefix `json:",omitempty"`
 		StopSequence  int64                       `json:",omitempty"`
-	}{run.RunID, task.ID, *run.WorktreeBase, inputs, prefix, stop})
+		LastRefreshID seam.OpaqueID               `json:",omitempty"`
+	}{run.RunID, task.ID, *run.WorktreeBase, inputs, prefix, stop, task.LastMergeRefreshID})
 	if err != nil {
 		return nil, err
 	}

@@ -26,11 +26,11 @@ func Definition() tools.ToolDefinition {
 		"A task with reviews=<key>, also listing that key in depends_on, reviews that task and ends with log_verdict (decision accept or reject, text = the reasons). A reject on a route-pool task retries it one level up the pool, at most two levels; otherwise the reviewed task holds for the operator. Make tasks that need approved output depend on the reviewer. " +
 		"The agent that started a run, and every agent above it in the spawn chain up to Prime, may retry its tasks and rule on its holds with accept_anyway, retry_at (retry_choice from review_hold.retry_choices) or cancel_task, and answer a worker's task_hold with rule_hold; each takes run_id and task_id and optional text (the reason, or for rule_hold the answer the worker receives; over 4096 bytes it is cut). A worker cannot answer its own hold. Settle the holds you can and tell the operator about the rest; other callers are refused, and the operator can always rule in Board or Jobs. " +
 		"In a git workspace each worker edits in its own worktree and branch, with the repository's ignored CLAUDE.md and AGENTS.md copied in. A root starts at the run base commit; a dependent starts from its predecessor's branch tip, or with several predecessors from the base merged with each of their tips in depends_on order. Only committed code carries over. " +
-		"If predecessor branches conflict, the dependent holds as dependency_merge_conflict (files and commits named) until a resolution is committed on a predecessor branch or the run is stopped. " +
+		"If predecessor branches conflict, the dependent holds and the owning orchestrator is notified. Only that owner or its current committed successor may use merge_conflict_read, merge_conflict_refresh, or merge_conflict_resolve, each with run_id, task_id and hold_id from the notice. Read returns the exact pair and ordered inputs. Create and keep a local commit containing both pair commits, without moving predecessor branches, then resolve with into_commit, predecessor_tip and the full resolution_commit. The receipt reports start_ready (normal admission will continue) or next_conflict (use next_hold_id). If read or resolve reports moved refs or changed inputs, use merge_conflict_refresh on the exact hold. It checks every predecessor and either returns the new conflict or readies normal admission. Check status for the admitted attempt. " +
 		"At task end the branch is offered as one review changeset against the run base; landing it merges it onto the base branch. " +
 		"Background exec commands are separate; manage them with the jobs tool.",
 		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{
- "action":{"type":"string","enum":["spec_submit","status","cancel","retry","stop_run","accept_anyway","retry_at","cancel_task","rule_hold","log_completed","log_suggested","log_verdict"],"description":"log_verdict is for a reviewer task only"},
+ "action":{"type":"string","enum":["spec_submit","status","cancel","retry","stop_run","accept_anyway","retry_at","cancel_task","rule_hold","log_completed","log_suggested","log_verdict","merge_conflict_read","merge_conflict_refresh","merge_conflict_resolve"],"description":"log_verdict is for a reviewer task only"},
  "decision":{"type":"string","enum":["accept","reject"]},
  "retry_choice":{"type":"string","maxLength":64},
  "text":{"type":"string","description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling (optional); rule_hold: the answer the worker receives (optional); cut at 4096 bytes"},
@@ -39,7 +39,8 @@ func Definition() tools.ToolDefinition {
  "standing_agent_id":{"type":"string"},"model_binding_id":{"type":"string"},"route_model":%s,
  "instructions":{"type":"string"},"effort":{"type":"string","maxLength":128},"depends_on":{"type":"array","items":{"type":"string"}},"reviews":{"type":"string","maxLength":64}},
  "required":["key","standing_agent_id","instructions","depends_on"],"additionalProperties":false}},
- "run_id":{"type":"string"},"task_id":{"type":"string"},
+ "run_id":{"type":"string"},"task_id":{"type":"string"},"hold_id":{"type":"string"},
+ "into_commit":{"type":"string"},"predecessor_tip":{"type":"string"},"resolution_commit":{"type":"string"},
  "before_sequence":{"type":"integer","minimum":0},
  "limit":{"type":"integer","minimum":1,"maximum":100},"detail":{"type":"boolean","description":"status with run_id: return the full snapshot instead of the compact view"}
  },"required":["action"],"additionalProperties":false}`, routeSchema))}

@@ -69,6 +69,8 @@ type taskDoc struct {
 	// Retry is the book of automatic retries after transient provider failures (transient_retry.go).
 	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
+	// Salt the next hold with this receipt even if a refreshed fold was clean.
+	LastMergeRefreshID seam.OpaqueID `json:"last_merge_refresh_id,omitempty"`
 }
 
 type attemptDoc struct {

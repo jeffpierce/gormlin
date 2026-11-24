@@ -1,0 +1,203 @@
+package dag
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+var errMergeSuperseded = errors.New("DAG merge hold superseded before admission")
+
+func (s *Store) verifyResolvedAdmissionInputs(ctx context.Context, run *runDoc, task *taskDoc, wt *worktreeDoc, action *preparedAdmissionAction) error {
+	err := s.validateMergeInputs(ctx, run, task)
+	if err == nil {
+		return nil
+	}
+	if cleanupErr := s.discardWorktree(ctx, run, wt, err); cleanupErr != nil {
+		return errors.Join(cleanupErr, err)
+	}
+	action.handoffComplete() // The unreserved worktree was observably discarded.
+	if !replaceableMergeInputs(err) {
+		return err
+	}
+	_, err = s.supersedeMergeConflict(ctx, run, task, "", err, nil)
+	return mergeSupersessionResult(err)
+}
+
+func mergeSupersessionResult(err error) error {
+	if err != nil {
+		return err
+	}
+	return errMergeSuperseded
+}
+
+type MergeConflictRefreshReceipt struct {
+	MergeConflictKey
+	ID      seam.OpaqueID          `json:"id"`
+	Outcome string                 `json:"outcome"`
+	Start   string                 `json:"start_commit,omitempty"`
+	Next    *MergeConflictSnapshot `json:"next_conflict,omitempty"`
+}
+
+// RefreshMergeConflict checks one exact hold and folds a single fresh set of
+// inputs if they changed. Admission uses the same operation when a saved
+// resolution loses its input snapshot before the first attempt is reserved.
+func (s *Store) RefreshMergeConflict(ctx context.Context, key MergeConflictKey, operation seam.OpaqueID, qualify MergeConflictQualifier) (MergeConflictRefreshReceipt, error) {
+	if key.RunID == "" || key.TaskID == "" || key.HoldID == "" || operation == "" || qualify == nil {
+		return MergeConflictRefreshReceipt{}, invalid("merge_conflict_unqualified", "Run, task, hold and orchestrator qualification are required.")
+	}
+	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	ctx, notices := beginAdmissionNotices(ctx)
+	defer s.releaseAdmission(notices)
+	run, err := s.admissionCopyRun(ctx, key.RunID)
+	if err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	owner := mergeConflictOwner(run)
+	if err := qualify(ctx, owner); err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	task, err := currentMergeConflict(run, key)
+	if err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	inputErr := s.validateMergeInputs(ctx, run, task)
+	if inputErr == nil {
+		return MergeConflictRefreshReceipt{}, held("merge_conflict_inputs_unchanged", "The held inputs are current. Read the exact hold or, if it was resolved, observe admission in status.")
+	}
+	if !replaceableMergeInputs(inputErr) {
+		return MergeConflictRefreshReceipt{}, inputErr
+	}
+	return s.supersedeMergeConflict(ctx, run, task, operation, inputErr, qualify)
+}
+
+func (s *Store) checkActiveMergeConflict(ctx context.Context, key MergeConflictKey, owner MergeConflictOwner) error {
+	return s.admissionRead(ctx, key.RunID, func(r *runDoc) error {
+		_, err := qualifiedMergeConflict(r, key, owner)
+		return err
+	})
+}
+
+func currentMergeConflict(run *runDoc, key MergeConflictKey) (*taskDoc, error) {
+	if run.StopRequested {
+		return nil, held("run_stop_requested", "The run was stopped; this merge hold is closed.")
+	}
+	t := run.task(key.TaskID)
+	if t == nil || t.Current != "" || len(t.Attempts) != 0 || t.MergeConflict == nil || t.MergeConflict.ID != key.HoldID ||
+		(t.State != "held" || t.MergeConflict.Resolution != nil) && (t.State != "ready" || t.MergeConflict.Resolution == nil) {
+		return nil, held("merge_conflict_stale", "The task no longer has that merge hold.")
+	}
+	return t, nil
+}
+
+func replaceableMergeInputs(err error) bool {
+	switch mergeResolutionCause(err) {
+	case "start_predecessor_ref_moved", "start_predecessor_ref_missing", "merge_conflict_inputs_changed":
+		return true
+	default:
+		return false
+	}
+}
+
+func mergeSnapshot(key MergeConflictKey, owner MergeConflictOwner, c *mergeConflictDoc) MergeConflictSnapshot {
+	return MergeConflictSnapshot{MergeConflictKey: key, Owner: owner, Base: c.Base, Predecessors: c.Predecessors, Pair: c.heldStart()}
+}
+
+func (s *Store) supersedeMergeConflict(ctx context.Context, run *runDoc, task *taskDoc, operation seam.OpaqueID, cause error, qualify MergeConflictQualifier) (_ MergeConflictRefreshReceipt, err error) {
+	old := task.MergeConflict
+	key := MergeConflictKey{RunID: run.RunID, TaskID: task.ID, HoldID: old.ID}
+	log := s.admissionLogger(ctx).With("module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID,
+		"hold_id", old.ID, "operation_id", operation, "input_cause", mergeResolutionCause(cause),
+		"into_commit", old.Into, "predecessor_tip", old.Tip)
+	defer func() {
+		if err != nil {
+			log.Warn("DAG dependency merge refresh refused", "cause", mergeResolutionCause(err))
+		}
+	}()
+	// A fresh fold needs every current predecessor. A missing or unfinished
+	// input cannot silently turn into a no-op. Never carry a resolution over
+	// different inputs, even if the newly conflicting pair is identical.
+	if run.WorktreeBase == nil {
+		return MergeConflictRefreshReceipt{}, held("merge_conflict_inputs_changed", "The run base is unavailable.")
+	}
+	start, parents, err := s.freshWorktreeStart(ctx, run, task)
+	var next *mergeConflictRefusal
+	if err != nil && !errors.As(err, &next) {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	inputs, preds, err := predecessorStartInputs(run, task)
+	if err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	tips := make([]string, len(parents))
+	for i, p := range parents {
+		tips[i] = p.Tip
+		inputs[i].Tip = p.Tip
+	}
+	owner := mergeConflictOwner(run)
+	if qualify != nil {
+		if err := qualify(ctx, owner); err != nil {
+			return MergeConflictRefreshReceipt{}, err
+		}
+	}
+	if err := gitworktree.ValidateStartInputs(ctx, log, *run.WorktreeBase, preds, tips); err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	receipt := MergeConflictRefreshReceipt{MergeConflictKey: key, ID: seam.NewOpaqueID(), Start: start, Outcome: "start_ready"}
+	if next != nil {
+		// Identical inputs that returned while refreshing keep the original
+		// authority, including any resolution already accepted for them.
+		if old.Base == next.record.Base && slices.Equal(old.Predecessors, inputs) {
+			return MergeConflictRefreshReceipt{}, held("merge_conflict_inputs_unchanged", "The held inputs are current again. Use the existing hold.")
+		}
+		nextKey := key
+		nextKey.HoldID = next.record.ID
+		snapshot := mergeSnapshot(nextKey, owner, next.record)
+		receipt.Next, receipt.Outcome = &snapshot, "next_conflict"
+	}
+	observed := mergeConflictDoc{Base: *run.WorktreeBase, Predecessors: inputs}
+	var nextID string
+	if next != nil {
+		nextID = next.record.ID
+	}
+	if err := ctx.Err(); err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	if err := s.admissionMutate(ctx, run.RunID, func(r *runDoc) error {
+		t, err := currentMergeConflict(r, key)
+		if err != nil {
+			return err
+		}
+		if mergeConflictOwner(r) != owner {
+			return held("merge_conflict_owner_changed", "The run's orchestrator identity changed during refresh.")
+		}
+		if !observed.matchesRunInputs(r, t) {
+			return held("merge_conflict_inputs_changed", "The DAG predecessor attempts changed during refresh.")
+		}
+		t.LastMergeRefreshID = receipt.ID
+		if next == nil {
+			t.State, t.Reason, t.MergeConflict = "ready", "", nil
+		} else {
+			applyMergeConflict(r, t, next)
+		}
+		entry := r.appendLog("dependency_merge_superseded", string(task.ID), "",
+			fmt.Sprintf("hold_id=%s next_hold_id=%s input_cause=%s outcome=%s start_commit=%s", old.ID, nextID, mergeResolutionCause(cause), receipt.Outcome, start), "")
+		entry.CommandID, entry.ReceiptID = string(operation), string(receipt.ID)
+		refreshRunState(r)
+		r.touch()
+		return nil
+	}); err != nil {
+		return MergeConflictRefreshReceipt{}, err
+	}
+	if next != nil {
+		s.logMergeConflict(ctx, run.RunID, task.ID, next.record)
+	}
+	log.Info("DAG dependency merge superseded", "receipt_id", receipt.ID, "next_hold_id", nextID, "outcome", receipt.Outcome, "start_commit", start)
+	return receipt, nil
+}

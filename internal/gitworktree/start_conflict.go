@@ -17,11 +17,11 @@ type ResolvedPrefix struct {
 
 // HeldStart is the saved conflict to reproduce using the full ordered snapshot.
 type HeldStart struct {
-	Index  int
-	Into   string
-	Tip    string
-	Files  []string
-	Prefix *ResolvedPrefix
+	Index  int             `json:"index"`
+	Into   string          `json:"into_commit"`
+	Tip    string          `json:"predecessor_tip"`
+	Files  []string        `json:"files"`
+	Prefix *ResolvedPrefix `json:"resolved_prefix,omitempty"`
 }
 
 // ValidateStartInputs checks the branch names still designate the saved

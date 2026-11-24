@@ -60,8 +60,13 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	defer action.finish()
-	wt, err := s.provisionWorktree(ctx, run, run.task(taskID), plan.Ordinal, action)
+	task := run.task(taskID)
+	wt, err := s.provisionWorktree(ctx, run, task, plan.Ordinal, action)
 	if err != nil {
+		if !retry && task.MergeConflict != nil && task.MergeConflict.Resolution != nil && replaceableMergeInputs(err) {
+			_, err = s.supersedeMergeConflict(ctx, run, task, "", err, nil)
+			return seam.DAGAttemptSnapshot{}, mergeSupersessionResult(err)
+		}
 		var conflict *mergeConflictRefusal
 		if errors.As(err, &conflict) {
 			if saveErr := s.retainMergeConflict(ctx, runID, taskID, conflict); saveErr != nil {
@@ -78,8 +83,16 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		s.childRefused(ctx, run, taskID, plan, wt, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	// A ref can move while Git creates the worktree or while the child is
+	// prepared. Check again before reserving an attempt; the unused worktree
+	// goes through the existing prepared-action cleanup and recovery path.
+	if c := task.MergeConflict; c != nil && c.Resolution != nil {
+		if err = s.verifyResolvedAdmissionInputs(ctx, run, task, wt, action); err != nil {
+			return seam.DAGAttemptSnapshot{}, err
+		}
+	}
 	attemptID := plan.Command.Upstream.AttemptID
-	expected := run.task(taskID).Current
+	expected := task.Current
 	var retainedWorktree *worktreeDoc
 	if wt != nil {
 		value := *wt
@@ -95,6 +108,15 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		if err := reopenAtAdmission(ctx, r, taskID); err != nil {
 			return err
+		}
+		if c := task.MergeConflict; c != nil && c.Resolution != nil {
+			current, err := currentMergeConflict(r, MergeConflictKey{RunID: runID, TaskID: taskID, HoldID: c.ID})
+			if err != nil {
+				return err
+			}
+			if current.MergeConflict.Resolution == nil || current.MergeConflict.Resolution.ID != c.Resolution.ID || !c.matchesRunInputs(r, current) {
+				return held("merge_conflict_inputs_changed", "The resolution or DAG predecessor attempts changed before admission.")
+			}
 		}
 		added := retainedAdmissionAttempt(attemptID, retainedPlan, retainedWorktree)
 		if len(proof) > 0 {
@@ -121,7 +143,9 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		if disposition, ok := err.(*runWriteDispositionError); ok && disposition.RunID == runID && !disposition.AttemptedHere && !priorRunWriteUnconfirmed(disposition.Cause) {
 			action.noReservation()
 		}
-		s.failedReservationWorktree(ctx, run, taskID, attemptID, wt, err)
+		if s.failedReservationWorktree(ctx, run, taskID, attemptID, wt, err) && task.MergeConflict != nil {
+			action.handoffComplete()
+		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	owner := conversation.ChildAdmissionOwner{
@@ -167,7 +191,13 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		if t := r.task(taskID); t != nil && t.Reason == "admission_incomplete" {
 			t.Reason = ""
 		}
-		r.appendLog("attempt_admitted", string(taskID), string(attemptID), "", "")
+		entry := r.appendLog("attempt_admitted", string(taskID), string(attemptID), "", "")
+		if c := task.MergeConflict; c != nil && c.Resolution != nil {
+			entry.ReceiptID = string(c.Resolution.ID)
+			entry.Reason = "merge_hold_id=" + c.ID + " start_commit=" + c.Resolution.Start
+		} else if !retry && task.LastMergeRefreshID != "" && len(task.Attempts) == 0 {
+			entry.ReceiptID = string(task.LastMergeRefreshID)
+		}
 		r.touch()
 		return nil
 	}); err != nil {

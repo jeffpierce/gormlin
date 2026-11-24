@@ -50,9 +50,10 @@ func failedReservationDisposition(runID seam.OpaqueID, err error, discard, retai
 	retain()
 }
 
-func (s *Store) failedReservationWorktree(ctx context.Context, run *runDoc, taskID, attemptID seam.OpaqueID, wt *worktreeDoc, err error) {
+func (s *Store) failedReservationWorktree(ctx context.Context, run *runDoc, taskID, attemptID seam.OpaqueID, wt *worktreeDoc, err error) bool {
+	discarded := false
 	failedReservationDisposition(run.RunID, err, func() {
-		s.discardWorktree(ctx, run, wt, err)
+		discarded = s.discardWorktree(ctx, run, wt, err) == nil
 	}, func() {
 		if wt != nil {
 			s.admissionLogger(ctx).Warn("DAG reservation outcome unconfirmed", "module", "dag", "run_id", run.RunID, "task_id", taskID,
@@ -60,4 +61,5 @@ func (s *Store) failedReservationWorktree(ctx context.Context, run *runDoc, task
 				"effect", "worktree kept; check the saved run and inspect the worktree before retrying")
 		}
 	})
+	return discarded
 }

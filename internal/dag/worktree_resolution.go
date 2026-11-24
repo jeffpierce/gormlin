@@ -13,10 +13,10 @@ import (
 // The host uses this identity to qualify the accepted orchestrator or its
 // authorized successor. General DAG ruling authority is insufficient.
 type MergeConflictOwner struct {
-	Principal    string
-	Parent       seam.ConversationCoordinate
-	GoalID       seam.OpaqueID
-	GoalRevision uint64
+	Principal    string                      `json:"principal_id"`
+	Parent       seam.ConversationCoordinate `json:"submitting_conversation"`
+	GoalID       seam.OpaqueID               `json:"goal_id,omitempty"`
+	GoalRevision uint64                      `json:"goal_revision,omitempty"`
 }
 
 // MergeConflictQualifier must authenticate the caller against the supplied
@@ -24,17 +24,17 @@ type MergeConflictOwner struct {
 type MergeConflictQualifier func(context.Context, MergeConflictOwner) error
 
 type MergeConflictKey struct {
-	RunID  seam.OpaqueID
-	TaskID seam.OpaqueID
-	HoldID string
+	RunID  seam.OpaqueID `json:"run_id"`
+	TaskID seam.OpaqueID `json:"task_id"`
+	HoldID string        `json:"hold_id"`
 }
 
 type MergeConflictSnapshot struct {
 	MergeConflictKey
-	Owner        MergeConflictOwner
-	Base         gitworktree.Base
-	Predecessors []MergeConflictPredecessor
-	Pair         gitworktree.HeldStart
+	Owner        MergeConflictOwner         `json:"owner"`
+	Base         gitworktree.Base           `json:"base"`
+	Predecessors []MergeConflictPredecessor `json:"predecessors"`
+	Pair         gitworktree.HeldStart      `json:"pair"`
 }
 
 type MergeResolution struct {
@@ -46,7 +46,11 @@ type MergeResolution struct {
 }
 
 type MergeResolutionReceipt struct {
+	MergeConflictKey
 	ID         seam.OpaqueID `json:"id"`
+	Into       string        `json:"into_commit"`
+	Tip        string        `json:"predecessor_tip"`
+	Outcome    string        `json:"outcome"`
 	Commit     string        `json:"commit"`
 	Start      string        `json:"start,omitempty"`
 	NextHoldID string        `json:"next_hold_id,omitempty"`
@@ -65,12 +69,15 @@ func (s *Store) ReadMergeConflict(ctx context.Context, key MergeConflictKey, qua
 		return MergeConflictSnapshot{}, err
 	}
 	c := task.MergeConflict
-	snapshot := MergeConflictSnapshot{MergeConflictKey: key, Owner: owner, Base: c.Base, Predecessors: c.Predecessors, Pair: c.heldStart()}
+	snapshot := mergeSnapshot(key, owner, c)
 	_, replayErr := s.replayMergeConflict(ctx, run, task)
-	if err := s.admissionRead(ctx, key.RunID, func(r *runDoc) error {
-		_, err := qualifiedMergeConflict(r, key, owner)
-		return err
-	}); err != nil {
+	if err := qualify(ctx, owner); err != nil {
+		return MergeConflictSnapshot{}, err
+	}
+	if replayErr == nil {
+		replayErr = s.validateMergeInputs(ctx, run, task)
+	}
+	if err := s.checkActiveMergeConflict(ctx, key, owner); err != nil {
 		return MergeConflictSnapshot{}, err
 	}
 	if replayErr != nil {
@@ -118,8 +125,8 @@ func (s *Store) ResolveMergeConflict(ctx context.Context, req MergeResolution, q
 		return MergeResolutionReceipt{}, err
 	}
 	start, _, err := gitworktree.ContinueHeldStart(ctx, s.admissionLogger(ctx), c.Base, parents, c.heldStart(), req.Commit)
-	receipt := MergeResolutionReceipt{ID: seam.NewOpaqueID(), Commit: req.Commit, Start: start}
-	outcome := "start_ready"
+	receipt := MergeResolutionReceipt{MergeConflictKey: req.MergeConflictKey, ID: seam.NewOpaqueID(),
+		Into: c.Into, Tip: c.Tip, Commit: req.Commit, Start: start, Outcome: "start_ready"}
 	var next *mergeConflictRefusal
 	if err != nil {
 		var tail *gitworktree.StartConflictError
@@ -131,7 +138,13 @@ func (s *Store) ResolveMergeConflict(ctx context.Context, req MergeResolution, q
 		if err != nil {
 			return MergeResolutionReceipt{}, err
 		}
-		receipt.NextHoldID, outcome = next.record.ID, "next_conflict"
+		receipt.NextHoldID, receipt.Outcome = next.record.ID, "next_conflict"
+	}
+	if err := s.checkActiveMergeConflict(ctx, req.MergeConflictKey, owner); err != nil {
+		return MergeResolutionReceipt{}, err
+	}
+	if err := qualify(ctx, owner); err != nil {
+		return MergeResolutionReceipt{}, err
 	}
 	if err := s.validateMergeInputs(ctx, run, task); err != nil {
 		return MergeResolutionReceipt{}, err
@@ -151,7 +164,7 @@ func (s *Store) ResolveMergeConflict(ctx context.Context, req MergeResolution, q
 			t.MergeConflict.NotificationOwed = false
 			t.State, t.Reason = "ready", ""
 		}
-		detail := fmt.Sprintf("hold_id=%s resolution_commit=%s outcome=%s start_commit=%s next_hold_id=%s", c.ID, req.Commit, outcome, start, receipt.NextHoldID)
+		detail := fmt.Sprintf("hold_id=%s into_commit=%s predecessor_tip=%s resolution_commit=%s outcome=%s start_commit=%s next_hold_id=%s", c.ID, c.Into, c.Tip, req.Commit, receipt.Outcome, start, receipt.NextHoldID)
 		entry := r.appendLog("dependency_merge_resolved", string(req.TaskID), "", detail, "")
 		entry.CommandID, entry.ReceiptID = string(req.OperationID), string(receipt.ID)
 		refreshRunState(r)
@@ -164,7 +177,7 @@ func (s *Store) ResolveMergeConflict(ctx context.Context, req MergeResolution, q
 		s.logMergeConflict(ctx, req.RunID, req.TaskID, next.record)
 	}
 	queueAdmissionNotice(ctx, func() {
-		log.Info("DAG dependency merge resolution recorded", "receipt_id", receipt.ID, "outcome", outcome,
+		log.Info("DAG dependency merge resolution recorded", "receipt_id", receipt.ID, "outcome", receipt.Outcome,
 			"start_commit", receipt.Start, "next_hold_id", receipt.NextHoldID)
 	})
 	return receipt, nil
@@ -198,12 +211,11 @@ func qualifiedMergeConflict(run *runDoc, key MergeConflictKey, owner MergeConfli
 }
 
 func activeMergeConflict(run *runDoc, key MergeConflictKey) (*taskDoc, error) {
-	if run.StopRequested {
-		return nil, held("run_stop_requested", "The run was stopped; this merge hold cannot be resolved.")
+	t, err := currentMergeConflict(run, key)
+	if err != nil {
+		return nil, err
 	}
-	t := run.task(key.TaskID)
-	if t == nil || t.State != "held" || t.Current != "" || len(t.Attempts) != 0 ||
-		t.MergeConflict == nil || t.MergeConflict.ID != key.HoldID || t.MergeConflict.Resolution != nil {
+	if t.MergeConflict.Resolution != nil {
 		return nil, held("merge_conflict_stale", "The task no longer has that unresolved merge hold.")
 	}
 	if !t.MergeConflict.matchesRunInputs(run, t) {

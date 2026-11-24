@@ -70,9 +70,12 @@ predecessor's branch tip in `depends_on` order. Only committed work flows;
 a predecessor's uncommitted files do not. A predecessor with no commits adds
 nothing. A reviewer task (which depends on the task it reviews) therefore sees
 that task's code. If two predecessors' branches conflict, no worktree is made: the
-dependent is held with reason `dependency_merge_conflict` naming the files and
-both commits, and admission is tried again on later passes, so committing a
-resolution on a predecessor branch releases it (or stop the run). The repository's
+dependent is held with reason `dependency_merge_conflict`. The host notifies the
+owning orchestrator with the exact run, task and hold. The attributed goal's
+current target owns a goal-attributed conflict while the goal is active. For
+other runs the submitting
+conversation or its current committed successor owns it. The operator can
+observe the hold in Jobs and can still stop the run. The repository's
 `CLAUDE.md` and `AGENTS.md`, when the checkout has them and git ignores them,
 are copied into each new worktree. At task
 end the branch is offered as the task's one review changeset, against the run
@@ -83,6 +86,29 @@ commits the approved files to the task branch and merges that branch onto the
 base branch. A conflict is reported as `ERR-REVIEW-CONFLICT` naming the files,
 nothing is merged, and the worktree stays. The worktree is removed after a
 successful landing; the branch stays.
+
+## Resolving a fan-in hold
+
+1. Call `merge_conflict_read` with the notice's `run_id`, `task_id` and
+   `hold_id`. Use the returned repository, ordered predecessor snapshot,
+   `pair.into_commit`, `pair.predecessor_tip` and conflict files. The read
+   reconstructs a synthetic prefix when needed.
+2. Resolve the exact pair in an isolated checkout. Keep the full resolution
+   commit reachable locally on its own branch. Both pair commits must be its
+   ancestors. Leave predecessor refs in place.
+3. Call `merge_conflict_resolve` with the same IDs plus `into_commit`,
+   `predecessor_tip` and `resolution_commit`. An outcome of `start_ready`
+   records the start for normal admission. If it returns `next_conflict`,
+   read the `next_hold_id` and repeat for that pair. Use status to observe
+   the admitted attempt. Its `attempt_admitted` log names the resolution receipt.
+4. If read reports a `reconstruction_error` for a moved ref or resolve
+   reports moved or changed inputs, call `merge_conflict_refresh` with the
+   same IDs. This checks all current predecessor tips once. It either reports
+   `start_ready` or returns a fresh `next_conflict` with its own notice.
+   A missing predecessor with no recorded empty discard prevents a refresh.
+   Restore the intended ref before trying again. If refs move after a
+   resolution and before admission, the executor performs that same check and
+   supersedes the old hold. A run that was stopped cannot use its old hold.
 
 ## Reviewer tasks and escalation
 
