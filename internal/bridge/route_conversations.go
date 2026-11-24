@@ -200,7 +200,7 @@ func transcriptPage(t seam.Transcript) seam.TranscriptPage {
 }
 
 func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest, deps Deps, log *slog.Logger) (seam.ConversationHydrationReply, error) {
-	h, err := deps.Journal.HydrateConversation(ctx, q.AttachmentCoordinate)
+	h, err := deps.Journal.HydrateConversation(ctx, q)
 	if err != nil {
 		return seam.ConversationHydrationReply{}, err
 	}
@@ -228,7 +228,7 @@ func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest,
 	if err != nil {
 		return seam.ConversationHydrationReply{}, err
 	}
-	return seam.ConversationHydrationReply{Attachment: h.Attachment, Transcript: h.Transcript, History: h.History, SnapshotSequence: h.SnapshotSequence,
+	return seam.ConversationHydrationReply{Attachment: h.Attachment, Transcript: transcriptPage(h.Transcript), History: h.History, SnapshotSequence: h.SnapshotSequence,
 		PendingFrames: frames, Dispatches: h.Dispatches, LegacyTranscriptCoverage: h.LegacyTranscriptCoverage, ModelChoice: h.ModelChoice}, nil
 }
 

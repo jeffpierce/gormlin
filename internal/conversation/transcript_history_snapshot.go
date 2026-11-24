@@ -30,7 +30,7 @@ type historySnapshot struct {
 // captureHistory pins an append-only transcript prefix and takes references to
 // its selected immutable bodies. Convert and encode their payloads after
 // releasing this transcript's lock.
-func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.ConversationAttachment, cursor historyCursor, frames []seam.ConversationFrame) (historySnapshot, error) {
+func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.ConversationAttachment, cursor historyCursor, frames []seam.ConversationFrame, legacy bool) (historySnapshot, error) {
 	var out historySnapshot
 	if err := ctx.Err(); err != nil {
 		return out, err
@@ -67,18 +67,18 @@ func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.Co
 		head := fold.p.heads[len(fold.p.heads)-1]
 		out.coordinate = seam.ConversationCoordinate{ConversationID: attachment.ConversationID, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
 			HeadID: seam.OpaqueID(head.HeadID), Generation: int(head.Generation)}
-		out.pending, err = historyPendingFrames(frames, fold, summary)
+		out.pending, err = historyPendingFrames(frames, fold, summary, legacy)
 		if err != nil {
 			return out, err
 		}
 	}
-	out.groups, out.next, err = selectHistoryGroups(ctx, state.ordered, fold, summary, cursor)
+	out.groups, out.next, err = selectHistoryGroups(ctx, state.ordered, fold, summary, cursor, legacy)
 	return out, err
 }
 
 // Scan backwards from an exclusive line offset. The pair positions come
 // from the committed fold and the admission lookup uses the same prefix.
-func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *committedFold, summary *summaryFold, cursor historyCursor) ([]historyGroup, historyCursor, error) {
+func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *committedFold, summary *summaryFold, cursor historyCursor, legacy bool) ([]historyGroup, historyCursor, error) {
 	groups := make([]historyGroup, 0, conversationHistoryLimit)
 	pair := sort.SearchInts(fold.pairLines, cursor.BeforeLine) - 1
 	var next historyCursor
@@ -111,7 +111,7 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 		default:
 			continue
 		}
-		if len(groups) == conversationHistoryLimit {
+		if !legacy && len(groups) == conversationHistoryLimit {
 			next = cursor
 			break
 		}
@@ -122,11 +122,15 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 	return groups, next, nil
 }
 
-func historyPendingFrames(frames []seam.ConversationFrame, fold *committedFold, summary *summaryFold) ([]seam.ConversationFrame, error) {
+func historyPendingFrames(frames []seam.ConversationFrame, fold *committedFold, summary *summaryFold, legacy bool) ([]seam.ConversationFrame, error) {
 	var pending []seam.ConversationFrame
 	for _, frame := range frames {
 		operation := string(frame.OperationID)
-		if summary.closed[operation] || fold.pairByOp[operation] > 0 {
+		published := fold.pairByOp[operation]
+		if published > 0 && !legacyPartialEvidence(legacy, frame, fold, published) {
+			continue
+		}
+		if !legacy && summary.closed[operation] {
 			continue // Its durable outcome belongs to history, including older pages.
 		}
 		if frame.SchemaVersion == seam.SchemaHostPromptMetadata || frame.EventKey == "host-sent-keyframe" {
@@ -138,4 +142,15 @@ func historyPendingFrames(frames []seam.ConversationFrame, fold *committedFold, 
 		pending = append(pending, frame)
 	}
 	return pending, nil
+}
+
+// Older v1 clients use the in-process terminal frame to enrich a committed
+// partial. The pair already supplies the accepted input and partial response.
+func legacyPartialEvidence(legacy bool, frame seam.ConversationFrame, fold *committedFold, published int) bool {
+	if !legacy || (frame.EventKey != "result" && frame.EventKey != "error") {
+		return false
+	}
+	pair := sort.SearchInts(fold.pairLines, published)
+	outcome := fold.p.lines[2*pair+1].Message.Outcome
+	return outcome != "" && outcome != seam.OutcomeCompleted
 }

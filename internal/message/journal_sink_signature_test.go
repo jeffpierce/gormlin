@@ -30,7 +30,7 @@ func (*boundedFrameJournal) ReadFrames(context.Context, seam.AttachmentCoordinat
 func (*boundedFrameJournal) AcknowledgeFrames(context.Context, seam.AttachmentCoordinate, int64) error {
 	return nil
 }
-func (*boundedFrameJournal) HydrateConversation(context.Context, seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
+func (*boundedFrameJournal) HydrateConversation(context.Context, seam.ConversationHydrateRequest) (seam.ConversationHydration, error) {
 	return seam.ConversationHydration{}, nil
 }
 

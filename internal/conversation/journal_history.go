@@ -23,7 +23,7 @@ func (s *Store) ReadConversationHistory(ctx context.Context, request seam.Conver
 	if err != nil {
 		return seam.ConversationHistoryPage{}, err
 	}
-	snapshot, err := files.captureHistory(ctx, attachment, cursor, nil)
+	snapshot, err := files.captureHistory(ctx, attachment, cursor, nil, false)
 	if err != nil {
 		return seam.ConversationHistoryPage{}, err
 	}

@@ -27,6 +27,7 @@ const (
 // open attachment.
 type ConversationHydrateRequest struct {
 	AttachmentCoordinate
+	PagedHistory bool `json:"paged_history,omitempty"`
 }
 
 // ConversationFramesRequest reads the public frames after a sequence.
@@ -59,9 +60,9 @@ type TranscriptPage struct {
 
 // ConversationHydrationReply is the hydrate exchange reply.
 type ConversationHydrationReply struct {
-	Attachment ConversationAttachment  `json:"attachment"`
-	Transcript ConversationCoordinate  `json:"transcript"`
-	History    ConversationHistoryPage `json:"history"`
+	Attachment ConversationAttachment   `json:"attachment"`
+	Transcript TranscriptPage           `json:"transcript"`
+	History    *ConversationHistoryPage `json:"history,omitempty"`
 	// SnapshotSequence fences subsequent frame replay.
 	SnapshotSequence         int64                    `json:"snapshot_sequence"`
 	PendingFrames            []ConversationFrame      `json:"pending_frames"`

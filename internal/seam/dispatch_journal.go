@@ -42,9 +42,9 @@ type ConversationFramePage struct {
 }
 
 type ConversationHydration struct {
-	Attachment ConversationAttachment  `json:"attachment"`
-	Transcript ConversationCoordinate  `json:"transcript"`
-	History    ConversationHistoryPage `json:"history"`
+	Attachment ConversationAttachment   `json:"attachment"`
+	Transcript Transcript               `json:"transcript"`
+	History    *ConversationHistoryPage `json:"history,omitempty"`
 	// SnapshotSequence fences subsequent replay. PendingFrames are only for
 	// operations not included in completed transcript at this same snapshot.
 	SnapshotSequence         int64                    `json:"snapshot_sequence"`
@@ -62,7 +62,7 @@ type DispatchJournal interface {
 	AppendFrame(context.Context, ConversationFrame) (ConversationFrame, error)
 	ReadFrames(context.Context, AttachmentCoordinate, int64, int) (ConversationFramePage, error)
 	AcknowledgeFrames(context.Context, AttachmentCoordinate, int64) error
-	HydrateConversation(context.Context, AttachmentCoordinate) (ConversationHydration, error)
+	HydrateConversation(context.Context, ConversationHydrateRequest) (ConversationHydration, error)
 }
 
 // DispatchActivityReader answers liveness for one exact operation. An

@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: TranscriptLoadRequest, TranscriptPage, MessageCancelRequest, MessageCancelReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, CancelOutcome, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxBoundary, InboxChildResult, InboxChildResultKind, InboxItem, InboxOrigin, InboxState, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence } from './common.gen';
-export type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, CancelOutcome, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxBoundary, InboxChildResult, InboxChildResultKind, InboxItem, InboxOrigin, InboxState, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence };
+import type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, CancelOutcome, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxBoundary, InboxChildResult, InboxChildResultKind, InboxItem, InboxOrigin, InboxState, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptPage, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence } from './common.gen';
+export type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, CancelOutcome, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxBoundary, InboxChildResult, InboxChildResultKind, InboxItem, InboxOrigin, InboxState, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptPage, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence };
 
 export const SchemaTranscriptLoad = "gormlin.transcript.load.v1";
 export const SchemaMessageCancel = "gormlin.message.cancel.v1";
@@ -19,12 +19,4 @@ export interface MessageCancelRequest {
 
 export interface TranscriptLoadRequest {
   readonly conversation_id: string | null;
-}
-
-export interface TranscriptPage {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly messages: readonly TranscriptEntry[];
 }

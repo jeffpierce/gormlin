@@ -103,7 +103,7 @@ func (*startupJournalStub) ReadFrames(context.Context, seam.AttachmentCoordinate
 func (*startupJournalStub) AcknowledgeFrames(context.Context, seam.AttachmentCoordinate, int64) error {
 	return nil
 }
-func (*startupJournalStub) HydrateConversation(context.Context, seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
+func (*startupJournalStub) HydrateConversation(context.Context, seam.ConversationHydrateRequest) (seam.ConversationHydration, error) {
 	return seam.ConversationHydration{}, nil
 }
 

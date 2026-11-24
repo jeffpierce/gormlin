@@ -50,9 +50,15 @@ func logAttachServed(log *slog.Logger, reply seam.ConversationHydrationReply, pa
 	if !log.Enabled(context.Background(), slog.LevelInfo) {
 		return
 	}
-	messages := 0
-	for _, item := range reply.History.Items {
-		messages += len(item.Entries)
+	messages := len(reply.Transcript.Messages)
+	items := 0
+	hasOlder := false
+	if reply.History != nil {
+		items = len(reply.History.Items)
+		hasOlder = reply.History.OlderCursor != ""
+		for _, item := range reply.History.Items {
+			messages += len(item.Entries)
+		}
 	}
 	active := []string{}
 	for _, d := range reply.Dispatches {
@@ -65,7 +71,7 @@ func logAttachServed(log *slog.Logger, reply seam.ConversationHydrationReply, pa
 		"ms_since_host_ready", msSinceHostReady(), "ms_since_process_start", time.Since(attachClock.processStart).Milliseconds(),
 		"snapshot_sequence", reply.SnapshotSequence, "pending_frames", len(reply.PendingFrames),
 		"active_operation_ids", active, "transcript_messages", messages,
-		"history_items", len(reply.History.Items), "has_older", reply.History.OlderCursor != "",
+		"history_source", historySource(reply.History != nil), "history_items", items, "has_older", hasOlder,
 		"queue_ms", queue.Milliseconds(), "read_ms", read.Milliseconds(), "bytes", wireBytes(payload))
 }
 
@@ -75,7 +81,14 @@ func logAttachRefused(log *slog.Logger, env Envelope, err error, queue, read tim
 	var q seam.ConversationHydrateRequest
 	_ = json.Unmarshal(env.Payload, &q)
 	log.Warn("conversation attach refused", "module", string(seam.ModuleBridge),
-		"conversation_id", q.ConversationID, "attachment_id", q.AttachmentID,
+		"conversation_id", q.ConversationID, "attachment_id", q.AttachmentID, "history_source", historySource(q.PagedHistory),
 		"ms_since_host_ready", msSinceHostReady(), "cause", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error(),
 		"queue_ms", queue.Milliseconds(), "read_ms", read.Milliseconds())
+}
+
+func historySource(paged bool) string {
+	if paged {
+		return "paged"
+	}
+	return "legacy_v1"
 }
