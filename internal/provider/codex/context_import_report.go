@@ -22,8 +22,8 @@ type importAnnouncement struct {
 	threadID       string
 	// codexError is Codex's own answer when it refused the resume.
 	codexError string
-	// summaryBytes is the size of Gormlin's summary a new thread starts from
-	// (0 when the conversation had no history to summarize).
+	// summaryBytes is the size of the saved summary a new thread starts from
+	// (0 when no summary covers any of the conversation).
 	summaryBytes int
 }
 
@@ -65,20 +65,22 @@ func importReasonText(reason string) string {
 }
 
 // logContextImport is the decision record for one prepared request. A new
-// thread loses Codex's own history and compaction, so it warns.
+// thread does not continue the earlier Codex thread or its compaction, so it
+// warns, and says what the thread starts from instead.
 func logContextImport(log *slog.Logger, announcement importAnnouncement) {
 	r := announcement.report
 	attrs := []any{"conversation_id", announcement.conversationID, "thread_id", announcement.threadID,
 		"continuation_mode", announcement.mode, "continuation_reason", announcement.reason,
-		"summary_bytes", announcement.summaryBytes, "saved_history_sent", false,
+		"summary_bytes", announcement.summaryBytes, "saved_history_sent", r.HistoryEntriesSent > 0,
+		"history_entries_sent", r.HistoryEntriesSent, "history_image_notes", r.HistoryImageNotes,
 		"images_reencoded", r.ImagesReencoded, "request_bytes", r.RequestBytes}
 	if announcement.codexError != "" {
 		attrs = append(attrs, "codex_error", announcement.codexError)
 	}
 	switch {
 	case announcement.mode == seam.ContinuationImport:
-		log.Warn("codex: native thread not resumed; new thread starts from Gormlin's summary", append(attrs,
-			"effect", "the earlier Codex thread and its compaction are not continued; the saved transcript is not sent")...)
+		log.Warn("codex: native thread not resumed; new thread starts from Gormlin's prepared context", append(attrs,
+			"effect", "the earlier Codex thread and its compaction are not continued; the saved summary and the rows it does not cover are sent instead")...)
 	case r.ImagesReencoded > 0:
 		log.Warn("codex: images shrunk to fit the Codex transport frame", append(attrs, "effect", "image quality reduced")...)
 	default:
@@ -95,9 +97,9 @@ const hostNoticeItemPrefix = "gormlin-notice-codex-context-"
 func importNoticeText(announcement importAnnouncement) string {
 	r := announcement.report
 	lines := []string{}
-	if announcement.mode == seam.ContinuationImport && announcement.summaryBytes > 0 {
+	if announcement.mode == seam.ContinuationImport && (announcement.summaryBytes > 0 || r.HistoryEntriesSent > 0) {
 		lines = append(lines, "Codex started a new thread because "+importReasonText(announcement.reason)+
-			"; it starts from Gormlin's summary of the conversation.")
+			"; "+seedText(announcement.summaryBytes, r.HistoryEntriesSent)+".")
 	}
 	if r.ImagesReencoded > 0 {
 		lines = append(lines, fmt.Sprintf("%d image(s) were shrunk to fit Codex's %s request limit.", r.ImagesReencoded, megabytes(appserver.MaxRequestParamsBytes)))

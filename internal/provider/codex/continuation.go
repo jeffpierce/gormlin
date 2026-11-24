@@ -34,8 +34,8 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 // prepareSessionNoted opens the turn's thread: it resumes the decided thread
 // whatever its latest turn's state, and starts a new thread only when the
 // decision says so or Codex refused the resume. A new thread for a
-// conversation with history starts from Gormlin's summary; without it the
-// dispatch answers seam.NativeSummarySeedFailure before any turn starts.
+// conversation with history starts from Gormlin's prepared context; without it the
+// dispatch answers seam.NativeThreadSeedFailure before any turn starts.
 // refusal is Codex's own answer to a refused resume, for the record.
 func (a *Adapter) prepareSessionNoted(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation) (*seam.ProviderSession, string, *seam.TypedError, error) {
 	refusal := ""
@@ -81,8 +81,8 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 		return nil, standingInstructionValidationFailure(), nil
 	}
 	developerInstructions := params["developerInstructions"].(string)
-	if decision.Mode == seam.ContinuationImport && seam.NeedsNativeSummarySeed(req) {
-		return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+	if decision.Mode == seam.ContinuationImport && seam.NeedsNativeThreadSeed(req) {
+		return nil, seam.NativeThreadSeedFailure(decision.Reason), nil
 	}
 	var session *seam.ProviderSession
 	if decision.Mode == seam.ContinuationResume {
@@ -118,10 +118,10 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 				params["excludeTurns"] = true
 			}
 		} else {
-			if seam.NeedsNativeSummarySeed(req) {
-				a.log.Info("codex: earlier thread not continued; new thread waits for Gormlin's summary", "reason", decision.Reason,
-					"thread_id", session.ProviderSessionID, "effect", "no turn started; the request is prepared again with the summary")
-				return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+			if seam.NeedsNativeThreadSeed(req) {
+				a.log.Info("codex: earlier thread not continued; new thread waits for Gormlin's prepared context", "reason", decision.Reason,
+					"thread_id", session.ProviderSessionID, "effect", "no turn started; the request is prepared again as the new thread's starting context")
+				return nil, seam.NativeThreadSeedFailure(decision.Reason), nil
 			}
 			session = nil
 			params, standingState, err = paramsFor(decision.Mode)
@@ -158,11 +158,11 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			refused := session.ProviderSessionID
 			control.Decision, decision, session = effective, effective, nil
 			*refusal = answer
-			if seam.NeedsNativeSummarySeed(req) {
-				a.log.Warn("codex: Codex refused to resume the thread; new thread waits for Gormlin's summary", "conversation_id", req.Command.ConversationID,
+			if seam.NeedsNativeThreadSeed(req) {
+				a.log.Warn("codex: Codex refused to resume the thread; new thread waits for Gormlin's prepared context", "conversation_id", req.Command.ConversationID,
 					"thread_id", refused, "codex_error", answer, "reason", decision.Reason,
-					"effect", "no turn started; the request is prepared again with the summary")
-				return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+					"effect", "no turn started; the request is prepared again as the new thread's starting context")
+				return nil, seam.NativeThreadSeedFailure(decision.Reason), nil
 			}
 			params, standingState, err = paramsFor(decision.Mode)
 			if err != nil {
@@ -193,10 +193,10 @@ func (a *Adapter) openContinuedThread(ctx context.Context, req seam.DispatchRequ
 			return session, continuationObservationFailure("resume_thread_identity_changed"), nil
 		}
 		control.Decision, decision, session = effective, effective, nil
-		if seam.NeedsNativeSummarySeed(req) {
-			a.log.Warn("codex: resume answered for another thread; new thread waits for Gormlin's summary", "conversation_id", req.Command.ConversationID,
-				"reason", decision.Reason, "answered_thread_id", result.Thread.ID, "effect", "no turn started; the request is prepared again with the summary")
-			return nil, seam.NativeSummarySeedFailure(decision.Reason), nil
+		if seam.NeedsNativeThreadSeed(req) {
+			a.log.Warn("codex: resume answered for another thread; new thread waits for Gormlin's prepared context", "conversation_id", req.Command.ConversationID,
+				"reason", decision.Reason, "answered_thread_id", result.Thread.ID, "effect", "no turn started; the request is prepared again as the new thread's starting context")
+			return nil, seam.NativeThreadSeedFailure(decision.Reason), nil
 		}
 		params, standingState, err = paramsFor(decision.Mode)
 		if err != nil {

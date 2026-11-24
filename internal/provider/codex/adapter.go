@@ -201,7 +201,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	host.session = session
 	decision := req.Continuation.Decision
-	input, report, err := buildBoundedContextInputs(ctx, req.History, req.CurrentPromptInput(), codexFrameBytes)
+	input, report, err := buildBoundedContextInputs(ctx, req, codexFrameBytes)
 	if err != nil && ctx.Err() != nil {
 		log.Info("codex: request preparation stopped", "cause", ctx.Err().Error())
 		return seam.DispatchOutcome{ProviderSession: session}, ctx.Err()

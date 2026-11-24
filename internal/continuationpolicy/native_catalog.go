@@ -24,8 +24,8 @@ func decideCatalogRefresh(ev seam.ContinuationEvidence, d seam.ContinuationDecis
 		return fail()
 	}
 	// Codex loads its tools when it loads a thread, so a refreshed catalog
-	// needs a new thread; it starts from Gormlin's summary of the
-	// conversation (the saved transcript is never sent).
+	// needs a new thread; it starts from Gormlin's prepared context of the
+	// conversation (saved summary plus the rows it does not cover).
 	d.SourceReceipt = rec.ReceiptID
 	d.Mode, d.Reason = seam.ContinuationImport, "operator_refreshed_native_tools"
 	d.NativeCatalogRefresh = r

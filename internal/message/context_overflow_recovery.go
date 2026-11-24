@@ -61,7 +61,7 @@ func (a *Authority) dispatchRecoveringOverflow(ctx context.Context, job *dispatc
 	guard := &overflowGuardSink{down: wrapped}
 	job.rejectedSummary = nil
 	first, firstErr := a.dispatchWithHTTPRetry(ctx, job, adapter, req, guard, wrapped)
-	first, firstErr = a.redispatchForNativeSummarySeed(ctx, job, adapter, req, guard, wrapped, first, firstErr)
+	first, firstErr = a.redispatchForNativeThreadSeed(ctx, job, adapter, req, guard, wrapped, first, firstErr)
 	first, guard, firstErr = a.recoverImageRejection(ctx, job, adapter, req, wrapped, guard, first, firstErr)
 	first, guard, firstErr = a.recoverImageReplayRejection(ctx, job, adapter, req, wrapped, guard, first, firstErr)
 	overflow, overflowed := seam.ContextOverflowOf(first.Failure, firstErr)

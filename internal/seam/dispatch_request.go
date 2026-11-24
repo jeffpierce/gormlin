@@ -7,6 +7,12 @@ type DispatchRequest struct {
 	// CurrentPromptWorkingTurns project it once as conversation data. Adapters
 	// must not promote it to system text.
 	ContextSummary string
+	// NativeThreadSeedPrepared says the message authority prepared this
+	// request as the starting context of a new native-agent thread: the saved
+	// summary (if any) is applied and History.Entries are the committed rows it
+	// does not cover, sized to fit. A native adapter sends exactly that on a
+	// new thread. A resumed thread already holds its history and sends neither.
+	NativeThreadSeedPrepared bool `json:",omitempty"`
 	// Purpose suppresses executable tools for context preparation requests.
 	Purpose string
 	// ContextSummaryRetry marks the single bounded retry after a summary

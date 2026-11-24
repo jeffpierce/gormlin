@@ -9,9 +9,11 @@ import (
 )
 
 // buildContextInputs is the test view of the dispatch projection at the
-// transport frame limit. Production calls buildBoundedContextInputs directly.
+// transport frame limit for a request that is not a prepared new thread.
+// Production calls buildBoundedContextInputs directly.
 func buildContextInputs(history seam.Transcript, current seam.Content) ([]appserver.UserInput, error) {
-	inputs, _, err := buildBoundedContextInputs(context.Background(), history, current, appserver.MaxRequestParamsBytes)
+	req := seam.DispatchRequest{History: history, Command: seam.SendCommand{Input: current}}
+	inputs, _, err := buildBoundedContextInputs(context.Background(), req, appserver.MaxRequestParamsBytes)
 	return inputs, err
 }
 

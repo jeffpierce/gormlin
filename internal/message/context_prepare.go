@@ -22,8 +22,8 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (seam.DispatchRequest, error) {
 	req.ContextPreparationNoEffect = nil
 	if req.Purpose == "" && req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
-		if nativeThreadNeedsSummary(req) {
-			return a.prepareNativeSummarySeed(ctx, job, adapter, req, budgeted)
+		if nativeThreadNeedsSeed(req) {
+			return a.prepareNativeThreadSeed(ctx, job, adapter, req, budgeted)
 		}
 		return a.prepareNativeContext(ctx, job, adapter, req, budgeted)
 	}

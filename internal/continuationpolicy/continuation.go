@@ -12,7 +12,8 @@ import (
 // compaction. A new thread (Mode Import) is started only when no thread was
 // ever recorded for this account, another account or route answered since,
 // Codex refused the resume, or the person chose a fresh context; it starts
-// from Gormlin's summary of the conversation, never the saved transcript.
+// from Gormlin's prepared context: the saved summary and the rows it does not
+// cover, summarized further only when they do not fit.
 func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationDecision, *seam.TypedError) {
 	managed := !ev.NativeHome.IsZero()
 	if failure := validateSelectedHome(ev); failure != nil {
