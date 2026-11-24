@@ -20,9 +20,10 @@ type CheckInCandidate struct {
 	HostRestart            bool
 	InterruptedOperationID seam.OpaqueID
 	BootEpoch              seam.OpaqueID
+	// StartupResume is the exact operator receipt the published host must handle.
+	StartupResume *seam.GoalReceipt
 	// Crash marks a HostRestart candidate whose previous process crashed
 	// instead of shutting down: its one resume after a crash (crash_resume.go).
-	StartupResume    *seam.GoalReceipt
 	Crash            bool
 	CrashResumeCount int
 	// ProviderRetry marks a goal waiting out a transient model-provider

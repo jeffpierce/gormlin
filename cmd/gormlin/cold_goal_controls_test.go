@@ -76,6 +76,7 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 	siblingID := create(coordinate, caller)
 	coordinate = newChat.Conversation
 	resumeID := create(coordinate, caller)
+	supersededResumeID := create(coordinate, caller)
 	foreign := caller
 	foreign.PrincipalID = "different-principal"
 	coordinate.ConversationID = "foreign-conversation"
@@ -176,6 +177,9 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 	}
 	control(nil, seam.GoalPause, resumeID, seam.GoalPaused)
 	control(lan, seam.GoalResume, resumeID, seam.GoalActive)
+	control(lan, seam.GoalPause, supersededResumeID, seam.GoalPaused)
+	control(lan, seam.GoalResume, supersededResumeID, seam.GoalActive)
+	control(nil, seam.GoalPause, supersededResumeID, seam.GoalPaused)
 	checkRemoteSavedChat(t, sibling, siblingReady)
 	if desktop.Depth() != 0 {
 		t.Fatalf("early goal requests entered desktop startup backlog: %d", desktop.Depth())
@@ -213,7 +217,7 @@ func checkColdGoalControls(t *testing.T, w *windowStartup, chat, full bridge.Dep
 		var siblingDue bool
 		for _, candidate := range candidates {
 			switch candidate.GoalID {
-			case pauseID, stopID:
+			case pauseID, stopID, supersededResumeID:
 				t.Fatalf("controlled goal enrolled for recovery: %+v", candidate)
 			case siblingID:
 				siblingDue = candidate.HostRestart
