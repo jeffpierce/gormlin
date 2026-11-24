@@ -41,6 +41,12 @@ type ConversationFramePage struct {
 	HasMore         bool                   `json:"has_more"`
 }
 
+// ViewerFramePage is a pushed replay page starting after the named cursor.
+type ViewerFramePage struct {
+	AfterSequence int64                 `json:"after_sequence"`
+	Page          ConversationFramePage `json:"page"`
+}
+
 type ConversationHydration struct {
 	Attachment ConversationAttachment   `json:"attachment"`
 	Transcript Transcript               `json:"transcript"`

@@ -59,6 +59,21 @@ func (p *statePublisher) run() {
 // deliver reserves the attempt under the same gate as Stop. The run body's
 // WaitGroup retention outlives the unlocked PostToPage and its final receipt.
 func (p *statePublisher) deliver(key stateKey, value pendingState) bool {
+	if p.viewerFrames != nil && key.topic == seam.StateTopicConversationFrames {
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		if closed {
+			return false
+		}
+		handled, more := p.viewerFrames.deliver(key.scope)
+		if more {
+			p.TryChanged(key.topic, key.scope, value.revision)
+		}
+		if handled {
+			return false
+		}
+	}
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()

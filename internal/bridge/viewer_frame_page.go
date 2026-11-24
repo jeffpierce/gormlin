@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Match the journal's replay page bound, which applies to scanned frames before filtering.
-const viewerFramePageLimit = 100
+// Four scanned frames keep the batch within the LAN message bound even at the journal payload limit.
+const viewerFramePageLimit = 4
 
 // ReadViewerFramePage reads a projected journal page for a host-owned viewer
 // coordinate. The publisher owns the viewer lifetime and the decision to post

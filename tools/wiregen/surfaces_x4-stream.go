@@ -9,11 +9,11 @@ func init() {
 				"NewConversationCommand", "NewAgentConversationCommand", "RenameConversationCommand", "ResumeConversationCommand",
 				"PromoteConversationCommand", "DetachConversationCommand", "DuplicateConversationCommand", "ConversationTabPreferenceCommand",
 				"ConversationHydrateRequest", "ConversationHydrationReply", "ConversationHistoryRequest", "ConversationHistoryPage",
-				"ConversationFramesRequest", "ConversationFramePage",
+				"ConversationFramesRequest", "ConversationFramePage", "ViewerFramePage",
 				"ConversationAckRequest", "ConversationAckReply"},
 			Schemas: []string{"SchemaConversationCatalog", "SchemaConversationNew", "SchemaAgentConversationNew", "SchemaConversationRename",
 				"SchemaConversationResume", "SchemaConversationPromote", "SchemaConversationDetach", "SchemaConversationDuplicate",
-				"SchemaConversationTabPreference", "SchemaConversationHydrate", "SchemaConversationHistory", "SchemaConversationFrames", "SchemaConversationAck"},
+				"SchemaConversationTabPreference", "SchemaConversationHydrate", "SchemaConversationHistory", "SchemaConversationFrames", "SchemaViewerFramePage", "SchemaConversationAck"},
 			Open: []string{"OpaqueID"},
 		},
 		Surface{

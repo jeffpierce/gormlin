@@ -18,6 +18,7 @@ type Router struct {
 	// through lanesNow/setLanes, never the field, so a reply racing Publish is safe.
 	lanesRef atomic.Pointer[Lanes]
 
+	viewerFrames    *viewerFrameStream
 	stateOnce       sync.Once
 	state           *statePublisher
 	similarityOnce  sync.Once
@@ -31,7 +32,10 @@ type StateSource interface {
 
 // StateChanges returns the router's sink for pushed state topics.
 func (r *Router) StateChanges() seam.StateChangeSink {
-	r.stateOnce.Do(func() { r.state = newStatePublisher(r.ch, r.log) })
+	r.stateOnce.Do(func() {
+		r.state = newStatePublisher(r.ch, r.log)
+		r.state.viewerFrames = r.viewerFrames
+	})
 	return r.state
 }
 

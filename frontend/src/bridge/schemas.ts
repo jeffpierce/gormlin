@@ -6,6 +6,7 @@
  * in internal/seam. No React dependencies.
  */
 import type { CorrelationId } from './wireIds';
+import { SchemaViewerFramePage } from './generated/conversation.gen';
 import { SchemaStateChanged } from './generated/stateChanged.gen';
 import { SchemaJobsActions } from './generated/jobs.gen';
 import { SchemaBrowserExtensions } from './generated/browserExtensions.gen';
@@ -96,7 +97,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  SchemaStateChanged, SchemaBrowserExtensions,
+  SchemaStateChanged, SchemaViewerFramePage, SchemaBrowserExtensions,
   SchemaAskUserPending, SchemaAskUserAnswer, SchemaPermissionGrants, SchemaPermissionRevoke, SchemaPlanState, SchemaPlanDecide,
   SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget,
   Schema.ReviewQuery,

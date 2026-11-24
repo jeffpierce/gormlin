@@ -99,6 +99,9 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 	r.post(kind, payload, env.CorrelationID)
 	if reply, ok := body.(seam.ConversationHydrationReply); ok {
 		logAttachServed(log, reply, payload, queue, read)
+		if r.viewerFrames != nil && r.viewerFrames.watch(reply) {
+			r.StateChanges().Changed(seam.StateTopicConversationFrames, string(reply.Attachment.ConversationID), reply.SnapshotSequence)
+		}
 	} else if page, ok := body.(seam.ConversationHistoryPage); ok {
 		logConversationHistoryServed(log, env, deps, page, payload, queue, read)
 	}

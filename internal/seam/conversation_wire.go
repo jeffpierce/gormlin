@@ -14,6 +14,7 @@ const (
 	SchemaConversationHydrate       = "gormlin.conversation.hydrate.v1"
 	SchemaConversationHistory       = "gormlin.conversation.history.v1"
 	SchemaConversationFrames        = "gormlin.conversation.frames.v1"
+	SchemaViewerFramePage           = "gormlin.conversation.viewer-frame-page.v1"
 	SchemaConversationAck           = "gormlin.conversation.ack.v1"
 
 	SchemaInboxSubmit      = "gormlin.conversation.inbox.submit.v1"

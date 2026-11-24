@@ -3,6 +3,7 @@ import type { TabEffectGuard } from './conversationTabRecovery';
 import type { RecoveryContext } from '../bridge/reconnectController';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationFrame } from '../bridge/generated/conversation.gen';
+import { subscribeViewerFramePages } from './viewerFramePage';
 import { typedErrorOf } from './transcriptModel';
 import { journalContractFault } from './journalContractFault';
 import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
@@ -42,10 +43,11 @@ export function useConversationJournal(client: HostClient,
     write((items) => items[id] === undefined ? items : { ...items, [id]: update(items[id]) });
   }, [write]);
   const loadOlderHistory = useOlderConversationHistory(client, current, mutate, alive, epochs);
-  const ingest = useCallback((id: string, frames: readonly ConversationFrame[]) => {
+  const ingest = useCallback((id: string, frames: readonly ConversationFrame[], scannedThrough?: number) => {
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
     mutate(id, (item) => {
-      const next = mergeControllerFrames(item, frames);
+      const base = scannedThrough === undefined ? item : { ...item, scannedSequence: Math.max(item.scannedSequence, scannedThrough) };
+      const next = mergeControllerFrames(base, frames);
       if (next.coordinate.generation > item.coordinate.generation) advanced.coordinate = next.coordinate;
       return next;
     });
@@ -160,9 +162,7 @@ export function useConversationJournal(client: HostClient,
       }
       // Merge into the latest state. A live frame or hydration may have
       // arrived while the page request was in flight.
-      ingest(id, page.frames);
-      mutate(id, (latest) => sameAttachment(latest.attachment, a) ? mergeControllerFrames({ ...latest,
-        scannedSequence: Math.max(latest.scannedSequence, page.through_sequence) }, []) : latest);
+      ingest(id, page.frames, page.through_sequence);
       await acknowledge(id, guard);
       guard?.check();
       if (!isLive()) return;
@@ -173,7 +173,7 @@ export function useConversationJournal(client: HostClient,
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       }
     }
-  }, [acknowledge, client, hydrate, ingest, mutate]);
+  }, [acknowledge, client, hydrate, ingest]);
   const readNotices = useCallback(async (id: string, isLive: () => boolean) => {
     const item = current.current[id]; const scope = item && scopeOf(item);
     if (!item?.hydrated || !scope) return;
@@ -239,6 +239,8 @@ export function useConversationJournal(client: HostClient,
     alive.current = true;
     const unsubscribe = [
       client.subscribeHostReady(readStartupChoices),
+      subscribeViewerFramePages(client, (id) => opened.current.has(id) ? current.current[id] : undefined,
+        ingest, (id) => { void request(id, { frames: true }); }, acknowledge),
       // A conversation whose last read failed, or whose saved model choice could not be read, is read in full on its next push.
       subscribeStateTopic(client, 'conversation.frames', (scope) => {
         const item = current.current[scope];
@@ -251,7 +253,7 @@ export function useConversationJournal(client: HostClient,
       }),
     ];
     return () => { alive.current = false; for (const stop of unsubscribe) stop(); };
-  }, [client, request, readStartupChoices]);
+  }, [acknowledge, client, ingest, request, readStartupChoices]);
   // The one read a conversation gets when it is attached and not yet hydrated; pushes keep it current after that.
   // A failed first read is retried on the next state change, never on a timer.
   useEffect(() => {
@@ -295,5 +297,4 @@ export function useConversationJournal(client: HostClient,
   const finishRecovery = useCallback(() => { managedBusy.current = false; }, []);
   return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll, loadOlderHistory };
 }
-
 export type ConversationJournal = ReturnType<typeof useConversationJournal>;

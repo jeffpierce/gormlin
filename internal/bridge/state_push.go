@@ -38,8 +38,9 @@ type pendingState struct {
 // failed posts; it never polls state or overlaps transport calls. A successful
 // post is transport acceptance, not a renderer acknowledgement.
 type statePublisher struct {
-	ch  seam.PageChannel
-	log *slog.Logger
+	ch           seam.PageChannel
+	log          *slog.Logger
+	viewerFrames *viewerFrameStream
 
 	mu      sync.Mutex
 	pending map[stateKey]pendingState
