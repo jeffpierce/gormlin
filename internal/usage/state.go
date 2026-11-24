@@ -77,13 +77,13 @@ func views(states []attemptState) []seam.UsageAttemptView {
 	return out
 }
 
-// replay loads the request lines of the usage log into memory at startup.
+// replay fills a private book before NewStore shares it with readers.
 func (b *book) replay(log *usagelog.Log) (lines int, coverage usagelog.ReplayCoverage) {
 	coverage = log.ReplayWithCoverage(func(line usagelog.Line) {
 		if line.Kind != usagelog.KindRequest || line.Request == nil {
 			return
 		}
-		b.put(stateFromLine(line))
+		b.attempts[line.Attempt] = stateFromLine(line)
 		lines++
 	})
 	return lines, coverage

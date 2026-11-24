@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -59,9 +60,12 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	}
 	usageLog := l.Usage
 	s := &Store{usageLog: usageLog, log: log, attempts: newBook()}
+	replayStarted := time.Now()
 	lines, coverage := s.attempts.replay(usageLog)
+	seedStarted := time.Now()
 	s.seedBudget(coverage)
-	log.Info("usage: log loaded", "module", "usage", "path", "usage", "requests", lines)
+	log.Info("usage: log loaded", "module", "usage", "path", "usage", "requests", lines,
+		"replay_ms", seedStarted.Sub(replayStarted).Milliseconds(), "budget_seed_ms", time.Since(seedStarted).Milliseconds())
 	return s
 }
 

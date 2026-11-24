@@ -58,8 +58,25 @@ func (s *Store) seedBudget(coverage usagelog.ReplayCoverage) {
 	s.budget.replay = seam.UsageSessionReplayCoverage{Complete: coverage.Complete,
 		ReplayMonths: coverage.ReplayMonths, OmittedMonthFiles: coverage.OmittedMonthFiles,
 		UnreadableFiles: coverage.UnreadableFiles, UnreadableLines: coverage.UnreadableLines, ListingFailed: coverage.ListingFailed}
-	for _, st := range s.attempts.matching(func(*attemptState) bool { return true }) {
-		s.budget.addFinalized(st.view)
+	// The book is private during construction. Sort compact keys to keep
+	// the newest conversations if seeding reaches its cap.
+	type attemptOrder struct {
+		id seam.OpaqueID
+		at time.Time
+	}
+	ordered := make([]attemptOrder, 0, len(s.attempts.attempts))
+	for id, st := range s.attempts.attempts {
+		ordered = append(ordered, attemptOrder{id: id, at: st.view.Attribution.AdmittedAt})
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if !a.at.Equal(b.at) {
+			return a.at.After(b.at)
+		}
+		return a.id > b.id
+	})
+	for _, key := range ordered {
+		s.budget.addFinalized(s.attempts.attempts[key.id].view)
 	}
 	s.log.Info("usage: session evidence seeded", "module", "usage", "receipt", true,
 		"conversations", len(s.budget.conversations), "replay_complete", s.budget.replay.Complete,
