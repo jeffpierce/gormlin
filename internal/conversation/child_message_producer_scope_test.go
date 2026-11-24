@@ -48,6 +48,11 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 	later, laterOrigin := makeAccepted(parent, principal)
 	foreignParent, _ := makeAccepted(other, principal)
 	foreignPrincipal, _ := makeAccepted(parent, seam.NewOpaqueID())
+	unrelated, err := createRootWithTitleSource(ctx, parent.StandingAgentID, "Unrelated", "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelatedCaller, _ := makeAccepted(unrelated, principal)
 	rolloverID := seam.NewOpaqueID()
 	hub.mu.Lock()
 	hub.rollovers[rolloverID] = &rolloverRecord{view: seam.ContextRollover{CommandID: rolloverID, Phase: "committed", Predecessor: parent, Successor: &other, SessionMemoryRef: "session", HandoffMemoryRef: "handoff", Bootstrap: "fixture"}}
@@ -80,6 +85,42 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 	if err = s.saveChildOrigin(childOriginRecord{Admission: admission, Command: canonicalChildCommandFrom(command)}); err != nil {
 		t.Fatal(err)
 	}
+	for _, caller := range []seam.OpaqueID{later, foreignParent} {
+		status, readErr := s.ReadScopedChildStatus(ctx, caller, parent.StandingAgentID, originID)
+		if readErr != nil || status.Admission.Producer != identity || status.Archived {
+			t.Fatalf("status lacked the exact retained owner: %+v %v", status, readErr)
+		}
+	}
+	for _, caller := range []seam.OpaqueID{unrelatedCaller, foreignPrincipal} {
+		status, readErr := s.ReadScopedChildStatus(ctx, caller, parent.StandingAgentID, originID)
+		var typed seam.TypedError
+		if !errors.As(readErr, &typed) || typed.Code != seam.CodeConversationMissing || status.Admission.WorkOriginID != "" {
+			t.Fatalf("foreign status exposed assignment: %+v %v", status, readErr)
+		}
+	}
+
+	t.Run("status observes the actual current invocation", func(t *testing.T) {
+		op, _ := makeAccepted(child, principal)
+		journal.mu.Lock()
+		intent := journal.intents[string(op)]
+		intent.CommandJSON, intent.State, intent.Active = "{}", "accepted", true
+		accepted := intent.Accepted
+		journal.mu.Unlock()
+		invocation := seam.WorkInvocation{InvocationID: seam.NewOpaqueID(), WorkOriginID: originID, Sequence: 1,
+			Command: seam.WorkDispatchCommand{WorkOriginID: originID, Target: child}, Accepted: accepted}
+		recordWorkInvocation(workInvocationStored{Invocation: invocation, OperationID: string(op)})
+		t.Cleanup(func() {
+			work.mu.Lock()
+			delete(work.invocations, originID)
+			work.mu.Unlock()
+		})
+		status, readErr := s.ReadScopedChildStatus(ctx, later, parent.StandingAgentID, originID)
+		current := status.Execution.Invocation
+		if readErr != nil || current == nil || current.Accepted.OperationID != op || !current.Active {
+			t.Fatalf("status did not return the journal's current invocation: %+v %v", status, readErr)
+		}
+	})
+
 	producer, got, err := s.OpenChildMessageProducer(ctx, ctx, later, originID)
 	if err != nil || producer == nil || got != identity || producer.identity != identity {
 		t.Fatalf("same-parent later turn did not reopen exact producer: %+v %v", got, err)
@@ -192,8 +233,39 @@ func TestChildMessageProducerRequiresExactParentAndPrincipal(t *testing.T) {
 		t.Fatalf("cold missing original operation did not remain unavailable: %v", err)
 	}
 	reopened.settleChildJob(originID, "done", "")
+	job, _, err = reopenedHomes.Jobs.ReadRetained(string(originID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retained childOriginRecord
+	if err = json.Unmarshal(job.Body, &retained); err != nil {
+		t.Fatal(err)
+	}
+	retained.Results = []seam.ChildResultObservation{{
+		SchemaVersion: seam.ChildResultSchema, ResultID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), ResultSequence: 1,
+		ChildWorkOriginID: originID, Producer: identity, Child: child, Parent: parent,
+		Outcome: seam.OutcomeCompleted, Source: seam.ChildResultSource{
+			Kind: childSourceProvider, OperationID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
+		},
+	}}
+	job.Body, err = json.Marshal(retained)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopenedHomes.Jobs.Write(job); err != nil {
+		t.Fatal(err)
+	}
+	cold, err := reopened.ReadScopedChildStatus(ctx, later, parent.StandingAgentID, originID)
+	if err != nil || cold.Archived || cold.Execution.Invocation != nil || cold.RetainedResult == nil ||
+		cold.RetainedResult.ResultID != retained.Results[0].ResultID || len(cold.Sources.Sources) != 1 {
+		t.Fatalf("cold status did not read the retained result: %+v %v", cold, err)
+	}
 	if err = reopenedHomes.Jobs.Archive(string(originID)); err != nil {
 		t.Fatal(err)
+	}
+	archivedStatus, err := reopened.ReadScopedChildStatus(ctx, later, parent.StandingAgentID, originID)
+	if err != nil || !archivedStatus.Archived || archivedStatus.Execution.Invocation != nil || archivedStatus.RetainedResult == nil {
+		t.Fatalf("archived status did not retain read access: %+v %v", archivedStatus, err)
 	}
 	if _, _, err = reopened.OpenChildMessageProducer(ctx, ctx, later, originID); err == nil {
 		t.Fatal("archived child was silently treated as active")

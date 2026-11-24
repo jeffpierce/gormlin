@@ -38,11 +38,15 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
-	if d.WorkOriginID != w.command.WorkOriginID || d.Command.WorkOriginID != d.WorkOriginID || d.Command.CommandID != w.command.CommandID {
+	return matchWorkDecision(d, w.command)
+}
+
+func matchWorkDecision(d seam.WorkAdmissionDecision, command seam.WorkDispatchCommand) (*seam.WorkAdmissionDecision, error) {
+	if d.WorkOriginID != command.WorkOriginID || d.Command.WorkOriginID != d.WorkOriginID || d.Command.CommandID != command.CommandID {
 		return nil, admissionProtocol("work_decision_evidence", "The retained work decision has inconsistent identity.")
 	}
 	retained, retainedErr := json.Marshal(d.Command)
-	requested, requestedErr := json.Marshal(w.command)
+	requested, requestedErr := json.Marshal(command)
 	if retainedErr != nil || requestedErr != nil {
 		return nil, admissionProtocol("work_decision_evidence", "The retained work decision cannot be qualified for replay.")
 	}

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -27,5 +28,27 @@ func TestExecutionImageBlocksCarryReferencesAndGeneratedMetadata(t *testing.T) {
 	}
 	if blocks[0].Generated == nil || blocks[0].Generated.AccountID != "payer-account" || blocks[0].Generated.SourceOperationID != operationID {
 		t.Fatalf("generated image provenance was not preserved: %+v", blocks[0].Generated)
+	}
+}
+
+func TestExecutionReplyReadOnlyViewOfArchivedChild(t *testing.T) {
+	sequence := uint64(1)
+	coordinate := seam.ConversationCoordinate{ConversationID: "child", StandingAgentID: "worker"}
+	fullResponse := seam.TextContent("commentary")
+	report := seam.TextContent("saved final report")
+	status := conversation.ChildStatus{
+		Admission: seam.ChildAdmission{WorkOriginID: "origin", Child: coordinate},
+		Execution: seam.WorkExecutionSnapshot{CurrentTarget: coordinate},
+		Archived:  true, JobState: "done",
+		RetainedResult: &seam.ChildResultObservation{Child: coordinate, Outcome: seam.OutcomeCompleted,
+			Response: &fullResponse, FinalAssistantContent: &report,
+			FinalAssistantReport: &seam.AssistantReportReference{Kind: seam.AssistantReportWorkingTurn, WorkingTurnSequence: &sequence}},
+	}
+	view, _ := executionReply(status)
+	if !view.Archived || view.State != "completed" || view.Active || view.AcceptedOperationID != "" || view.ControlOperationID != "" {
+		t.Fatalf("archived child has incorrect state or a fabricated live authority: %+v", view)
+	}
+	if view.FinalReport != "saved final report" || view.FinalReportState != "completed" || view.Outcome != seam.OutcomeCompleted {
+		t.Fatalf("archived child lost its qualified report: %+v", view)
 	}
 }

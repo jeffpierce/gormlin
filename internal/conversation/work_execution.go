@@ -70,16 +70,8 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	if err != nil {
 		return out, err
 	}
-	if inv, e := readLatestWorkInvocation(ctx, origin); e == nil {
-		if err = readOriginalWorkResult(ctx, &inv); err != nil {
-			return out, err
-		}
-		out.Invocation = &inv.Invocation
-		if err = s.applyExecutionRollover(ctx, &out, inv); err != nil {
-			return out, err
-		}
-	} else if !isWorkInvocationMissing(e) {
-		return out, e
+	if err = s.readExecutionInvocation(ctx, origin, &out); err != nil {
+		return out, err
 	}
 	out.Plan, _, err = readExecutionPlan(ctx, origin)
 	if err != nil {
@@ -102,6 +94,22 @@ func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin s
 	return out, nil
 }
 
+// readExecutionInvocation observes only the process's latest invocation facts.
+func (s *Store) readExecutionInvocation(ctx context.Context, origin seam.OpaqueID, out *seam.WorkExecutionSnapshot) error {
+	inv, err := readLatestWorkInvocation(ctx, origin)
+	if isWorkInvocationMissing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = readOriginalWorkResult(ctx, &inv); err != nil {
+		return err
+	}
+	out.Invocation = &inv.Invocation
+	return s.applyExecutionRollover(ctx, out, inv)
+}
+
 // applyExecutionRollover folds the latest invocation's context rollover into
 // the snapshot: a pending handoff, or the committed successor as the target.
 func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecutionSnapshot, inv workInvocationStored) error {
@@ -118,7 +126,11 @@ func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecut
 	case "started", "handoff_ready":
 		out.RolloverPending = true
 	case "committed":
-		if rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != out.Enrollment.Target.StandingAgentID {
+		standing := out.Enrollment.Target.StandingAgentID
+		if standing == "" {
+			standing = out.CurrentTarget.StandingAgentID
+		}
+		if rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != standing {
 			return admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 		}
 		if workRolloverSettlementPending(rollover.CommandID) {

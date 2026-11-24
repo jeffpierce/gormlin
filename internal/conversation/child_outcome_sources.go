@@ -42,9 +42,25 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if stop, stopErr := s.childStop(origin); stopErr != nil {
 		return out, stopErr
 	} else if stop != nil {
-		candidates = append(candidates, seam.ChildOutcomeSource{Key: childSourceStop + ":" + string(stop.ReceiptID),
-			Source: seam.ChildResultSource{Kind: childSourceStop, OperationID: stop.OperationID, ReceiptID: stop.ReceiptID}})
+		candidates = append(candidates, childStopOutcomeSource(stop))
 	}
+	if err = producer.validFor(s); err != nil {
+		return out, err
+	}
+	refusals, err := s.originRefusals(origin)
+	if err != nil {
+		return out, err
+	}
+	return projectChildOutcomeSources(origin, afterKey, limit, candidates, refusals)
+}
+
+func childStopOutcomeSource(stop *seam.ChildStopReceipt) seam.ChildOutcomeSource {
+	return seam.ChildOutcomeSource{Key: childSourceStop + ":" + string(stop.ReceiptID),
+		Source: seam.ChildResultSource{Kind: childSourceStop, OperationID: stop.OperationID, ReceiptID: stop.ReceiptID}}
+}
+
+func projectChildOutcomeSources(origin seam.OpaqueID, afterKey string, limit int, candidates []seam.ChildOutcomeSource,
+	refusals []seam.ChildResultCaptureRefusal) (out seam.ChildOutcomeSourcePage, err error) {
 	sort.Slice(candidates, func(a, b int) bool { return candidates[a].Key < candidates[b].Key })
 	kept := candidates[:0]
 	for _, item := range candidates {
@@ -64,18 +80,11 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 			return out, err
 		}
 	}
-	if err = producer.validFor(s); err != nil {
-		return out, err
-	}
 	out.ThroughKey = afterKey
 	out.Sources = make([]seam.ChildOutcomeSource, 0, limit)
 	if len(candidates) > limit {
 		out.HasMore = true
 		candidates = candidates[:limit]
-	}
-	refusals, err := s.originRefusals(origin)
-	if err != nil {
-		return seam.ChildOutcomeSourcePage{}, err
 	}
 	for _, item := range candidates {
 		out.ThroughKey = item.Key

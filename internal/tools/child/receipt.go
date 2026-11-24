@@ -4,9 +4,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/childreport"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 type routeIDs struct {
@@ -103,78 +101,4 @@ func stopReply(reply seam.ChildStopReply) any {
 		view.ControlOperationID, view.AcceptedOperationID = reply.Invocation.Accepted.OperationID, reply.Invocation.Accepted.OperationID
 	}
 	return view
-}
-
-func executionReply(snapshot seam.WorkExecutionSnapshot, sources seam.ChildOutcomeSourcePage) any {
-	inv := snapshot.Invocation
-	view := struct {
-		WorkOriginID          seam.OpaqueID             `json:"work_origin_id"`
-		ChildConversationID   seam.OpaqueID             `json:"child_conversation_id"`
-		ChildAgentID          seam.OpaqueID             `json:"child_agent_id"`
-		AcceptedOperationID   seam.OpaqueID             `json:"accepted_operation_id,omitempty"`
-		InvocationID          seam.OpaqueID             `json:"invocation_id,omitempty"`
-		ControlOperationID    seam.OpaqueID             `json:"control_operation_id"`
-		Model                 *routeIDs                 `json:"model,omitempty"`
-		State                 string                    `json:"state"`
-		Active                bool                      `json:"active"`
-		CreatedAt             time.Time                 `json:"created_at"`
-		EffectStartedAt       *time.Time                `json:"effect_started_at,omitempty"`
-		TerminalAt            *time.Time                `json:"terminal_at,omitempty"`
-		Outcome               seam.Outcome              `json:"outcome,omitempty"`
-		Error                 *compactFailure           `json:"error,omitempty"`
-		FinalReport           string                    `json:"final_report,omitempty"`
-		FinalReportState      string                    `json:"final_report_state"`
-		FinalReportTruncated  bool                      `json:"final_report_truncated,omitempty"`
-		FullReportLocation    *reportLocation           `json:"full_report_location,omitempty"`
-		OutcomeSources        []seam.ChildOutcomeSource `json:"outcome_sources,omitempty"`
-		OutcomeSourcesHasMore bool                      `json:"outcome_sources_has_more,omitempty"`
-	}{WorkOriginID: snapshot.Enrollment.Command.WorkOriginID, ChildConversationID: snapshot.CurrentTarget.ConversationID,
-		ChildAgentID: snapshot.CurrentTarget.StandingAgentID, ControlOperationID: snapshot.Enrollment.Command.WorkOriginID,
-		State: "pending", Active: snapshot.Active, CreatedAt: snapshot.Enrollment.CreatedAt,
-		OutcomeSources: sources.Sources, OutcomeSourcesHasMore: sources.HasMore, FinalReportState: "absent"}
-	if inv != nil {
-		view.AcceptedOperationID, view.InvocationID = inv.Accepted.OperationID, inv.InvocationID
-		view.ControlOperationID, view.Model = inv.Accepted.OperationID, routeView(inv.Accepted.SelectedRouteModel)
-		view.State, view.Active, view.EffectStartedAt, view.TerminalAt = inv.State, inv.Active, inv.EffectStartedAt, inv.TerminalAt
-		if inv.Result != nil {
-			view.Outcome, view.Error = inv.Result.Outcome, failure(inv.Result.Error)
-			text, _ := childreport.FinalTextForResult(inv.Result)
-			if text != "" {
-				view.FinalReport, view.FinalReportTruncated = childreport.BoundUTF8(text, childreport.MaxReportBytes)
-				if view.FinalReportTruncated {
-					view.FullReportLocation = &reportLocation{snapshot.Enrollment.Command.WorkOriginID, snapshot.CurrentTarget.ConversationID}
-				}
-				if inv.Result.Outcome == seam.OutcomeCompleted {
-					view.FinalReportState = "completed"
-				} else {
-					view.FinalReportState = "partial"
-				}
-			}
-		}
-	} else if snapshot.Stop != nil {
-		view.State, view.Outcome, view.TerminalAt = "stopped", snapshot.Stop.Outcome, &snapshot.Stop.CreatedAt
-	} else if snapshot.Decision != nil {
-		view.State, view.Outcome, view.TerminalAt = "not_admitted", snapshot.Decision.Outcome, &snapshot.Decision.CreatedAt
-		view.Error = failure(snapshot.Decision.Observation.Error)
-	}
-	return view
-}
-
-// executionImageBlocks returns generated images as immutable object references
-// beside the JSON status result. The image bytes stay in objects.Store.
-func executionImageBlocks(snapshot seam.WorkExecutionSnapshot) []tools.Block {
-	if snapshot.Invocation == nil || snapshot.Invocation.Result == nil {
-		return nil
-	}
-	content, _ := childreport.FinalAssistantContentForResult(snapshot.Invocation.Result)
-	if content == nil {
-		return nil
-	}
-	images := childreport.ImageReferences(*content)
-	blocks := make([]tools.Block, 0, len(images))
-	for _, image := range images {
-		blocks = append(blocks, tools.Block{Type: tools.BlockTypeImage, MediaType: image.MediaType,
-			URI: image.URI, Filename: image.Filename, Size: image.Size, Generated: image.Generated})
-	}
-	return blocks
 }

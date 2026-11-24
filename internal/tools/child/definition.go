@@ -44,5 +44,5 @@ var (
 // SpawnText and StatusText are the model-facing text of the two mounts.
 const (
 	SpawnText  = "Start a subagent: an independent conversation with the standing agent standing_agent_id, given input as its task (optional title). For work with dependencies, fan-out or fan-in, use dag action=spec_submit instead. Omit route_model to use this conversation's account and model, or pass one from introspect action=list_models. The result identifies the spawn; follow it with jobs action=spawn_status. Once a spawn is accepted, check its status instead of spawning again."
-	StatusText = "spawn_status (work_origin_id) reads a subagent's state and result; once it has started it includes accepted_operation_id, which the worker_* actions take. spawn_cancel (work_origin_id) cancels a subagent that has not started yet, or with operation_id the running one. Both reach only this conversation's subagents."
+	StatusText = "spawn_status (work_origin_id) reads a subagent's current or retained state and result, including archived assignments. A current invocation includes accepted_operation_id for worker_* actions. spawn_cancel (work_origin_id) cancels a subagent that has not started yet, or with operation_id the running one. Both are scoped to this conversation's children, including those from its committed predecessors."
 )
