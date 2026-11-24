@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -62,9 +63,30 @@ func (s *Store) beginExactRunWrite(id seam.OpaqueID) (func(), error) {
 	return jobs.BeginOwnerOperation(context.Background(), string(id))
 }
 
-// persistExactRun never rewrites a moved or changed envelope. On uncertainty,
-// read back the one attempted envelope before publishing a successful fence.
+// persistExactRun compares and replaces the exact active envelope under the
+// caller's placement owner and runLock. Read back only after a failed write.
 func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]func()) (attempted bool, err error) {
+	started := time.Now()
+	outcome := "refused"
+	var write *runWriteAttempt
+	defer func() {
+		if write != nil {
+			*notices = append(*notices, write.pin.Close)
+			if write.notice != nil {
+				*notices = append(*notices, write.notice)
+			}
+		}
+		elapsed := time.Since(started).Milliseconds()
+		cause := ""
+		if err != nil {
+			cause = diagnosticCause(err)
+		}
+		*notices = append(*notices, func() {
+			s.log.Info("DAG exact run save", "module", "dag", "receipt", true, "run_id", expected.ID,
+				"outcome", outcome, "elapsed_ms", elapsed, "cause", cause)
+		})
+	}()
+
 	jobs, err := s.jobs()
 	if err != nil {
 		return false, err
@@ -77,36 +99,46 @@ func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]f
 	next.Body = body
 	next.State = envelopeState(run)
 	next.Cause = runCause(run, next.State)
-	next = jobfiles.PrepareActiveReplacement(next)
-	ctx := context.Background()
-	matched, written, notify, err := jobs.ReplaceActiveIfUnchangedDeferred(ctx, expected, next)
-	if notify != nil {
-		*notices = append(*notices, notify)
-	}
-	if matched {
-		return false, nil
-	}
-	if err == nil {
-		err = conflict("run_changed", "The active run changed before the fence could be saved.")
-	}
-	if written.ID == "" {
+
+	// The caller already obtained this preimage and qualified any live-only
+	// fields. Keep those fields in the caller's projection and let the
+	// pinned writer compare the envelope and placement in one operation.
+	pin, err := jobs.BeginFinalization(expected.ID)
+	if err != nil {
 		return false, err
 	}
+	write = &runWriteAttempt{store: jobs, pin: pin, expected: expected, prepared: jobfiles.PrepareActiveReplacement(next)}
+	ctx := context.Background()
+	outcome = "writer_panicked"
+	matched, entered, err := writePinnedRunAttempt(ctx, write)
+	if matched {
+		outcome = "saved"
+		return false, nil
+	}
+	if !entered {
+		outcome = "refused"
+		if err == nil || errors.Is(err, jobfiles.ErrFinalizationChanged) {
+			outcome = "changed"
+			return false, conflict("run_changed", "The active run changed before the fence could be saved.")
+		}
+		return false, err
+	}
+
 	observed, readErr := jobs.ReadActiveExact(expected.ID)
-	outcome := "unconfirmed"
+	outcome = "unconfirmed"
 	switch {
-	case readErr == nil && sameExactEnvelope(observed, next):
-		outcome = "landed"
+	case readErr == nil && sameExactEnvelope(observed, write.prepared):
+		// Check that this is still the original attempt, including across an
+		// intervening replacement that restored the same bytes.
+		release, pinErr := pin.TryCommit(ctx)
+		if pinErr == nil {
+			release()
+			outcome = "landed"
+			return false, nil
+		}
+		readErr = pinErr
 	case readErr == nil && sameExactEnvelope(observed, expected):
 		outcome = "not_landed"
-	}
-	writeErr := err
-	*notices = append(*notices, func() {
-		s.log.Info("DAG exact write read back", "module", "dag", "receipt", true, "run_id", expected.ID,
-			"outcome", outcome, "write_error", writeErr, "read_error", readErr)
-	})
-	if outcome == "landed" {
-		return false, nil
 	}
 	return outcome == "unconfirmed", errors.Join(err, readErr)
 }
