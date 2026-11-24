@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -55,4 +56,51 @@ func TestListRejectsIgnoredPathAndUsesDirectory(t *testing.T) {
 	if !ok || len(files) != 1 || files[0].(map[string]interface{})["path"] != filepath.Join(sub, "inside.txt") {
 		t.Fatalf("valid scoped list files = %v", decoded["files"])
 	}
+}
+
+func TestDispatchEditUsesOptionalHashAndExactAnchors(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "edit.txt")
+	original := []byte("first\nrepeat\nrepeat\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := workspace.WithRoot(context.Background(), workspace.Root{Path: root})
+	ctx = tools.WithOrigin(ctx, tools.Origin{Kind: "local-gui"})
+
+	call := func(args string) (tools.ToolResult, error) {
+		t.Helper()
+		return Dispatch(ctx, tools.AllowAllLocal{}, json.RawMessage(args))
+	}
+	assertContents := func(want string) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("file contents = %q, %v; want %q", got, err, want)
+		}
+	}
+
+	// Exact anchors preflight the whole batch even when no hash was supplied.
+	_, err := call(`{"action":"edit","path":"edit.txt","edits":[{"search":"first","replace":"second"},{"search":"repeat","replace":"once"}]}`)
+	if err == nil || !strings.Contains(err.Error(), "edit 2") {
+		t.Fatalf("duplicate anchor error = %v, want edit 2 refusal", err)
+	}
+	assertContents(string(original))
+
+	result, err := call(`{"action":"edit","path":"edit.txt","edits":[{"search":"first","replace":"second"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := "second\nrepeat\nrepeat\n"
+	assertContents(edited)
+	if got := resultMap(t, result.Content)["hash"]; got != sha256Hex([]byte(edited)) {
+		t.Fatalf("result hash = %v, want hash of edited bytes", got)
+	}
+
+	_, err = call(`{"action":"edit","path":"edit.txt","hash":"` + sha256Hex(original) + `","edits":[{"search":"second","replace":"third"}]}`)
+	var typed *Error
+	if !errors.As(err, &typed) || typed.Code != CodeHashMismatch {
+		t.Fatalf("stale hash error = %v, want %s", err, CodeHashMismatch)
+	}
+	assertContents(edited)
 }

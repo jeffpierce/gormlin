@@ -6,6 +6,8 @@
 
 A list of every tool the host advertises, each with its name and the first sentence of its description. **More** opens the rest of the description. The list comes from the running host, so it is what agents are actually offered. If it is empty the page says `No registered tools were advertised by the host.`
 
+The `fs` tool applies an edit when each search string matches exactly once. An agent can also supply the SHA-256 from a prior read or write to require that the file still has the same contents before editing.
+
 Which of these tools an agent may use freely, must ask about, or may not use is set in Security below.
 
 ## Workspace

@@ -70,7 +70,7 @@ func FamilyDefinition() tools.ToolDefinition {
 const fsDescription = "Filesystem actions; relative paths use the workspace root. " +
 	"read: path; offset (default 0) and limit (default 2000) count lines; returns hash, the SHA-256 of the whole file. Reads text files up to 10 MiB and the text of PDFs (optional pages such as 3 or 2-5; scanned PDFs without a text layer are refused). " +
 	"write: path, content (UTF-8); replaces or creates, creating missing parents. overwrite:false only creates; append:true appends or creates and takes no hash or overwrite; hash, if given, must match the current file. " +
-	"edit: path, the current hash from read/write, and edits[] of search and optional replace (omit to delete). Edits apply in order and each search must match exactly once; if one fails, nothing is written and the error names it. Edit keeps a UTF-16 BOM and byte order. The hash check covers this process's fs calls, not other programs writing the file. " +
+	"edit: path and edits[] of search and optional replace (omit to delete). Edits apply in order and each search must match exactly once; if one fails, nothing is written and the error names it. Edit keeps a UTF-16 BOM and byte order. Supply hash from a prior read or write to require matching file contents. This check is atomic for this process's fs calls. " +
 	"list: glob pattern, optional directory and limit (default 100); searches subdirectories, newest first. A basename pattern matches at any depth; * and ? stay within a path segment, ** crosses them, {a,b} expands. Narrow the pattern or raise limit for more. " +
 	"search: case-sensitive regular expression pattern, optional directory, glob file filter and limit (default 50 matches). " +
 	"delete: path; a directory needs recursive:true. move: source, destination; copy and overwrite default false. " +
@@ -86,7 +86,7 @@ const fsSchema = `{
     "limit":{"type":"number","description":"Read lines default 2000; list files default 100; search matches default 50. Nonpositive means no result cap."},
     "content":{"type":"string","description":"Write only: replacement or appended text; defaults to empty string."},
     "append":{"type":"boolean","description":"Write only: append or create; default false; cannot combine with hash or overwrite."},
-    "hash":{"type":"string","description":"The file's current SHA-256 from read/write. Required for edit; optional check for write; not used with append or overwrite:false."},
+    "hash":{"type":"string","description":"Optional SHA-256 check for edit or write, using the hash from read or write. Omit for append or overwrite:false."},
     "edits":{"type":"array","description":"Edit only: exact-text replacements applied in order; each search must match once, or nothing is written.","items":{"type":"object","additionalProperties":false,"required":["search"],"properties":{"search":{"type":"string","description":"Nonempty exact text to replace, matching once."},"replace":{"type":"string","description":"Replacement text; omitted means empty text (delete the match)."}}}},
     "pattern":{"type":"string","description":"Required for list (file glob) and search (regular expression)."},
     "directory":{"type":"string","description":"List/search only: root directory; defaults to workspace root."},

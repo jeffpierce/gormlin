@@ -14,11 +14,8 @@ const CodeHashMismatch = "ERR-TOOL-HASH-MISMATCH"
 
 type editOp struct{ search, replace string }
 
-// Edit ports the earlier implementation's read/guard/match/write path.
-// parseEdits below ports its source validator. The
-// action keeps the source's exactly-one-match rule and normalizes both the file
-// and every edit string before matching, while adding the clean-room typed hash
-// code.
+// Edit applies exact text replacements to one file snapshot. A caller can
+// supply a hash to require that the snapshot matches a prior read or write.
 func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -27,9 +24,12 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, err
 	}
-	expectedHash, err := requireString(params, "hash")
-	if err != nil {
-		return it.ToolResult{}, err
+	var expectedHash string
+	if _, supplied := params["hash"]; supplied {
+		expectedHash, err = requireString(params, "hash")
+		if err != nil {
+			return it.ToolResult{}, err
+		}
 	}
 	path, err := resolvePath(ctx, rawPath)
 	if err != nil {
@@ -60,13 +60,15 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		return it.ToolResult{}, mutationError(fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
 	data := before.data
-	actualHash := sha256Hex(data)
-	if !strings.EqualFold(actualHash, expectedHash) {
-		message := fmt.Sprintf("the file %q changed before fs.edit (expected hash %s, actual hash %s); re-read before editing", rawPath, expectedHash, actualHash)
-		slog.Default().InfoContext(ctx, "fs edit hash mismatch", "module", fsModule, "action", "edit", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
-		return it.ToolResult{}, newToolError(CodeHashMismatch, message, fmt.Errorf("expected hash %s, actual hash %s", expectedHash, actualHash))
+	if expectedHash != "" {
+		actualHash := sha256Hex(data)
+		if !strings.EqualFold(actualHash, expectedHash) {
+			message := fmt.Sprintf("the file %q changed before fs.edit (expected hash %s, actual hash %s); re-read before editing", rawPath, expectedHash, actualHash)
+			slog.Default().InfoContext(ctx, "fs edit hash mismatch", "module", fsModule, "action", "edit", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
+			return it.ToolResult{}, newToolError(CodeHashMismatch, message, fmt.Errorf("expected hash %s, actual hash %s", expectedHash, actualHash))
+		}
+		slog.Default().InfoContext(ctx, "fs edit hash guard passed", "module", fsModule, "action", "edit", "path", path, "hash", actualHash, "receipt", true)
 	}
-	slog.Default().InfoContext(ctx, "fs edit hash guard passed", "module", fsModule, "action", "edit", "path", path, "hash", actualHash, "receipt", true)
 
 	content, encoding, err := editableText(data)
 	if err != nil {

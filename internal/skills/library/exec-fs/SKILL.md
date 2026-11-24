@@ -1,13 +1,13 @@
 ---
 name: exec-fs
-description: "Use exec (foreground and background commands) and fs (read, write, edit, list, search, delete, move) correctly: hash-guarded edits, sandbox and egress refusals, background job receipts, and their typed errors. Load before shell or file work."
+description: "Use exec (foreground and background commands) and fs (read, write, edit, list, search, delete, move) correctly: optional file hash checks, sandbox and egress refusals, background job receipts, and their typed errors. Load before shell or file work."
 ---
 # exec and fs
 
 ## fs: one `action` per call
 `read`, `write`, `edit`, `list`, `search`, `delete`, `move`. Relative paths resolve against the workspace root.
 - `read` returns line ranges (`offset` default 0, `limit` default 2000) and the whole-file SHA-256 `hash`. Text up to 10 MiB, and PDF text (`pages`, e.g. `2-5`); scanned PDFs with no text layer are refused, other binaries fail `ERR-TOOL-BINARY`.
-- `edit` requires the current `hash` and `edits[]` of `search` / optional `replace`. Each search must match exactly once. A missing or repeated match names its edit number and writes nothing. After any write or edit use the new hash from the reply.
+- `edit` takes `path` and `edits[]` of `search` / optional `replace`. Each search must match exactly once. A missing or repeated match names its edit number and writes nothing. Supply `hash` to require the same contents as a prior read or write. A successful edit returns the new hash.
 - `write` replaces or creates; `overwrite:false` creates only; `append:true` appends. `hash` guards replacement. A stale hash fails `ERR-TOOL-HASH-MISMATCH`: re-read, never guess.
 - `list` needs `pattern` (glob), sorted newest first, no cursor. `search` needs a case-sensitive regex `pattern`. Both report examined / complete / omitted counts; read them before saying "none found".
 - `delete` of a directory needs `recursive:true`. `move` has `copy` and `overwrite` flags, both default false.
