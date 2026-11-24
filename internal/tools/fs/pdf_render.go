@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
 
 	it "github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -34,7 +36,11 @@ var pdfiumPool struct {
 func pdfiumInstance(ctx context.Context) (pdfium.Pdfium, error) {
 	pdfiumPool.once.Do(func() {
 		started := time.Now()
-		pdfiumPool.pool, pdfiumPool.err = webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1})
+		// The document goes in as bytes, so the module gets no filesystem (the
+		// library default mounts the whole disk). A windowed Windows process has
+		// no stdout or stderr handle, so the module's output goes to the log.
+		pdfiumPool.pool, pdfiumPool.err = webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 1,
+			FSConfig: wazero.NewFSConfig(), Stdout: pdfiumLog{stream: "stdout"}, Stderr: pdfiumLog{stream: "stderr"}})
 		slog.Default().Info("fs pdf renderer started", "module", fsModule, "receipt", true,
 			"elapsed_ms", time.Since(started).Milliseconds(), "error", pdfiumPool.err)
 	})
@@ -42,6 +48,14 @@ func pdfiumInstance(ctx context.Context) (pdfium.Pdfium, error) {
 		return nil, fmt.Errorf("the PDF page renderer could not start: %w", pdfiumPool.err)
 	}
 	return pdfiumPool.pool.GetInstanceWithContext(ctx)
+}
+
+// pdfiumLog carries the renderer's own output into the diagnostic log.
+type pdfiumLog struct{ stream string }
+
+func (l pdfiumLog) Write(p []byte) (int, error) {
+	slog.Default().Debug("fs pdf renderer output", "module", fsModule, "stream", l.stream, "text", strings.TrimSpace(string(p)))
+	return len(p), nil
 }
 
 // readPDFPages renders the selected pages (at most maxRenderedPages) as images.

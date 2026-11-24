@@ -15,12 +15,12 @@ require (
 	github.com/gen2brain/heic v0.7.2
 	github.com/jezek/xgb v1.1.1
 	github.com/klippa-app/go-pdfium v1.21.5
+	github.com/tetratelabs/wazero v1.12.0
 )
 
 require (
 	github.com/ebitengine/purego v0.10.1 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 )
 
 require (

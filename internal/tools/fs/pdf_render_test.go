@@ -62,6 +62,11 @@ func scannedPDF(t *testing.T, pages int) []byte {
 }
 
 func TestScannedPDFComesBackAsPageImages(t *testing.T) {
+	if out := os.Getenv("GORMLIN_WRITE_SCANNED_PDF"); out != "" { // a sample for reading on the live install
+		if err := os.WriteFile(out, scannedPDF(t, 3), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "scan.pdf")
 	if err := os.WriteFile(path, scannedPDF(t, 23), 0o600); err != nil {
