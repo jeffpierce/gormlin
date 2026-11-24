@@ -99,18 +99,15 @@ type HeartbeatScheduleCreate struct {
 	FirstDueAt             time.Time              `json:"first_due_at"` // ignored for cron and trigger schedules
 }
 
-// HeartbeatScheduleDelete removes one schedule. ExpectedRevision is the
-// revision the caller saw, so a schedule edited since is not deleted blind.
+// HeartbeatScheduleDelete removes the exact schedule in the caller's scope.
 type HeartbeatScheduleDelete struct {
-	CommandID        OpaqueID `json:"command_id"`
-	ScheduleID       OpaqueID `json:"schedule_id"`
-	ExpectedRevision int64    `json:"expected_revision"`
+	CommandID  OpaqueID `json:"command_id"`
+	ScheduleID OpaqueID `json:"schedule_id"`
 }
 
 type HeartbeatScheduleUpdate struct {
 	CommandID              OpaqueID               `json:"command_id"`
 	ScheduleID             OpaqueID               `json:"schedule_id"`
-	ExpectedRevision       int64                  `json:"expected_revision"`
 	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
 	Destination            ConversationCoordinate `json:"destination"`
 	Binding                WorkBindingIntent      `json:"binding,omitzero"`

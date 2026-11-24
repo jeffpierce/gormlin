@@ -162,7 +162,6 @@ export interface HeartbeatScheduleCreate {
 export interface HeartbeatScheduleDelete {
   readonly command_id: string;
   readonly schedule_id: string;
-  readonly expected_revision: number;
 }
 
 export interface HeartbeatSchedulePage {
@@ -174,7 +173,6 @@ export interface HeartbeatSchedulePage {
 export interface HeartbeatScheduleUpdate {
   readonly command_id: string;
   readonly schedule_id: string;
-  readonly expected_revision: number;
   readonly standing_agent_id: string;
   readonly destination: ConversationCoordinate;
   readonly binding?: WorkBindingIntent;

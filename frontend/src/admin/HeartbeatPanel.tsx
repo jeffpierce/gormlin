@@ -209,14 +209,13 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
         first_due_at: new Date(Date.now() + ('interval_seconds' in timing ? timing.interval_seconds * 1000 : 0)).toISOString() };
       if (editing) {
         const { first_due_at: _, ...update } = command;
-        await submit({ action: 'update', command: { ...update, schedule_id: editing.schedule_id, expected_revision: editing.revision } });
+        await submit({ action: 'update', command: { ...update, schedule_id: editing.schedule_id } });
       } else await submit({ action: 'create', command }, intentKey);
     } catch (e) { if (current()) setError(message(e)); }
     finally { if (current()) setBusy(false); }
   };
   const pause = (s: HeartbeatSchedule) => {
-    void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id,
-      expected_revision: s.revision, enabled: false } });
+    void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id, enabled: false } });
   };
   const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setTrigger(triggerDraftOf(s)); setIntervalMinutes(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
   const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => {

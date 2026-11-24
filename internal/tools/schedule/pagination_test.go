@@ -14,10 +14,12 @@ import (
 
 type inventoryControl struct {
 	seam.HeartbeatControl
-	readError error
-	updated   seam.HeartbeatScheduleUpdate
-	deleted   seam.HeartbeatScheduleDelete
-	listCalls int
+	readError   error
+	deleteError error
+	readCalls   int
+	updated     seam.HeartbeatScheduleUpdate
+	deleted     seam.HeartbeatScheduleDelete
+	listCalls   int
 }
 
 func (c *inventoryControl) List(_ context.Context, _ seam.SurfaceEndpoint, cursor string, limit int) (seam.HeartbeatSchedulePage, error) {
@@ -41,6 +43,7 @@ func (c *inventoryControl) List(_ context.Context, _ seam.SurfaceEndpoint, curso
 	return out, nil
 }
 func (c *inventoryControl) Read(_ context.Context, _ seam.SurfaceEndpoint, id seam.OpaqueID) (seam.HeartbeatSchedule, error) {
+	c.readCalls++
 	if c.readError != nil {
 		return seam.HeartbeatSchedule{}, c.readError
 	}
@@ -55,7 +58,7 @@ func (c *inventoryControl) Update(_ context.Context, _ seam.SurfaceEndpoint, cmd
 }
 func (c *inventoryControl) Delete(_ context.Context, _ seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleDelete) error {
 	c.deleted = cmd
-	return nil
+	return c.deleteError
 }
 func TestInventoryScheduleReachability(t *testing.T) {
 	ctx := context.Background()
@@ -101,23 +104,22 @@ func TestInventoryScheduleReachability(t *testing.T) {
 			t.Fatalf("mutation: %v %s", err, result.Content)
 		}
 	}
-	if c.listCalls != calls || c.updated.ExpectedRevision != 17 || c.deleted.ExpectedRevision != 17 || c.updated.Enabled || c.updated.IntervalSeconds != 60 || c.updated.StandingAgentID != "owner" {
-		t.Fatalf("exact read/revision lost: %+v %+v", c.updated, c.deleted)
+	if c.listCalls != calls || c.readCalls != 1 || c.updated.ScheduleID != "schedule-204" || c.deleted.ScheduleID != "schedule-204" ||
+		c.updated.Enabled || c.updated.IntervalSeconds != 60 || c.updated.StandingAgentID != "owner" {
+		t.Fatalf("wrong edit or delete: reads=%d, update=%+v, delete=%+v", c.readCalls, c.updated, c.deleted)
 	}
 	c.readError = errors.New("lookup unavailable")
 	c.updated = seam.HeartbeatScheduleUpdate{}
-	c.deleted = seam.HeartbeatScheduleDelete{}
-	for _, action := range []string{"update", "delete"} {
-		raw, _ := json.Marshal(request{Action: action, ScheduleID: "schedule-204"})
-		result, _ := handler(ctx, tools.ToolCall{Arguments: raw})
-		if !result.IsError {
-			t.Fatal("lookup error hidden")
-		}
+	result, _ := handler(ctx, tools.ToolCall{Arguments: json.RawMessage(`{"action":"update","schedule_id":"schedule-204"}`)})
+	if !result.IsError || c.updated.ScheduleID != "" {
+		t.Fatal("update should refuse a lookup failure")
 	}
-	if c.updated.ScheduleID != "" || c.deleted.ScheduleID != "" {
-		t.Fatal("mutated after lookup failure")
+	c.deleteError = errors.New("delete authority unavailable")
+	result, _ = handler(ctx, tools.ToolCall{Arguments: json.RawMessage(`{"action":"delete","schedule_id":"schedule-204"}`)})
+	if !result.IsError || result.Content != c.deleteError.Error() || c.readCalls != 2 {
+		t.Fatalf("delete must reach its authority without another read: reads=%d response=%+v", c.readCalls, result)
 	}
-	result, _ := handler(ctx, tools.ToolCall{Arguments: json.RawMessage(`{"action":"list","cursor":"invalid"}`)})
+	result, _ = handler(ctx, tools.ToolCall{Arguments: json.RawMessage(`{"action":"list","cursor":"invalid"}`)})
 	if !result.IsError {
 		t.Fatal("cursor error hidden")
 	}

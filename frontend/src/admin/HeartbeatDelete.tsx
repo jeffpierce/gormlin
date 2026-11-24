@@ -12,7 +12,7 @@ export function HeartbeatDelete({ client, schedule, disabled, onDeleted }: { rea
   const [failure, setFailure] = useState<string | null>(null);
   const remove = async () => {
     setBusy(true); setFailure(null);
-    try { await client.heartbeatDelete({ command_id: crypto.randomUUID(), schedule_id: schedule.schedule_id, expected_revision: schedule.revision }); setConfirming(false); onDeleted(); }
+    try { await client.heartbeatDelete({ command_id: crypto.randomUUID(), schedule_id: schedule.schedule_id }); setConfirming(false); onDeleted(); }
     catch (cause) { setFailure(`Delete failed: ${adminErrorText(cause, 'The host did not answer.')}`); }
     finally { setBusy(false); }
   };

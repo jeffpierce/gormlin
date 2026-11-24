@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// Control includes exact-ID reads so mutations never depend on list page size.
+// Control includes exact-ID reads for building a patch from the saved schedule.
 type Control interface {
 	seam.HeartbeatControl
 	Read(context.Context, seam.SurfaceEndpoint, seam.OpaqueID) (seam.HeartbeatSchedule, error)
@@ -160,14 +160,11 @@ func remove(ctx context.Context, cfg Config, p request) (any, error) {
 	if p.ScheduleID == "" {
 		return nil, errors.New("delete needs schedule_id")
 	}
-	s, err := cfg.Control.Read(ctx, cfg.Endpoint, seam.OpaqueID(p.ScheduleID))
-	if err != nil {
+	id := seam.OpaqueID(p.ScheduleID)
+	if err := cfg.Control.Delete(ctx, cfg.Endpoint, seam.HeartbeatScheduleDelete{CommandID: seam.NewOpaqueID(), ScheduleID: id}); err != nil {
 		return nil, err
 	}
-	if err := cfg.Control.Delete(ctx, cfg.Endpoint, seam.HeartbeatScheduleDelete{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision}); err != nil {
-		return nil, err
-	}
-	return map[string]any{"deleted": s.ScheduleID}, nil
+	return map[string]any{"deleted": id}, nil
 }
 
 func update(ctx context.Context, cfg Config, p request) (any, error) {
@@ -178,7 +175,7 @@ func update(ctx context.Context, cfg Config, p request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision,
+	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID,
 		StandingAgentID: s.StandingAgentID, Destination: s.Destination, Binding: s.Binding, RouteModel: s.RouteModel,
 		ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Trigger: s.Trigger, Prompt: s.Prompt, Enabled: s.Enabled}
 	if p.triggerGiven() {

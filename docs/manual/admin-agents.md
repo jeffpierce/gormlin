@@ -63,7 +63,7 @@ Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Save
 - **Pause new occurrences**: stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
 - **Edit heartbeat**: loads it into the form below.
 - **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). When an occurrence is stuck and releasable, **Release occurrence N** frees that exact occurrence so the next one can proceed.
-- **Delete heartbeat**: asks **Confirm delete heartbeat**; **Keep heartbeat** backs out. Work already queued is unchanged.
+- Select **Delete heartbeat**, then **Confirm delete heartbeat**. **Keep heartbeat** closes the confirmation. A heartbeat can fire while confirmation is open. Confirming still deletes that schedule, and work already queued is unchanged.
 
 The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel edit**):
 
@@ -74,7 +74,7 @@ The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel
 - **Enable recurring work when saved**: leave it off to save the schedule paused.
 - **Save heartbeat** (or **Save heartbeat changes**).
 
-After a save, Gormlin says whether the heartbeat is enabled or paused and at which revision. If the host did not confirm a save, it tells you the save may have completed and reuses the same request if you press **Save** again with the same draft, so you do not get a duplicate.
+After a save, Gormlin says whether the heartbeat is enabled or paused. If the host did not confirm a save, it tells you the save may have completed and reuses the same request if you press **Save** again with the same draft, so you do not get a duplicate.
 
 ## Team channels
 

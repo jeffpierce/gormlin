@@ -56,13 +56,12 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 }
 
 func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
-	var request seam.HeartbeatControlRequest
-	if err := continuityDecode(env, &request); err != nil {
+	request, err := decodeHeartbeatRequest(env)
+	if err != nil {
 		return nil, err
 	}
 	body := &seam.HeartbeatControlReply{SchemaVersion: seam.HeartbeatControlSchema, Action: request.Action}
 	endpoint := *deps.Endpoint
-	var err error
 	if env.Kind == KindQuery {
 		switch request.Action {
 		case seam.HeartbeatActionPrepare:
@@ -120,4 +119,32 @@ func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error)
 	}
 	body.Schedule = &schedule
 	return body, err
+}
+
+// An already-open Admin page may still echo a schedule revision after the
+// host restarts. Accept just that old field and keep the strict decoder for
+// the rest of the request.
+func decodeHeartbeatRequest(env Envelope) (seam.HeartbeatControlRequest, error) {
+	var wire struct {
+		seam.HeartbeatControlRequest
+		Update *struct {
+			seam.HeartbeatScheduleUpdate
+			LegacyRevision int64 `json:"expected_revision"`
+		} `json:"update,omitempty"`
+		Delete *struct {
+			seam.HeartbeatScheduleDelete
+			LegacyRevision int64 `json:"expected_revision"`
+		} `json:"delete,omitempty"`
+	}
+	if err := continuityDecode(env, &wire); err != nil {
+		return seam.HeartbeatControlRequest{}, err
+	}
+	request := wire.HeartbeatControlRequest
+	if wire.Update != nil {
+		request.Update = &wire.Update.HeartbeatScheduleUpdate
+	}
+	if wire.Delete != nil {
+		request.Delete = &wire.Delete.HeartbeatScheduleDelete
+	}
+	return request, nil
 }

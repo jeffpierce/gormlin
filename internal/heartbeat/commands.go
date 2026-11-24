@@ -3,7 +3,6 @@ package heartbeat
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -76,15 +75,12 @@ func (s *Store) Delete(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if err != nil {
 		return err
 	}
-	if item.Revision != cmd.ExpectedRevision {
-		return fmt.Errorf("heartbeat: schedule %q is at revision %d, not the %d you saw", cmd.ScheduleID, item.Revision, cmd.ExpectedRevision)
-	}
 	delete(s.schedules, string(cmd.ScheduleID))
 	if err = s.persistLocked(); err != nil {
 		s.schedules[string(cmd.ScheduleID)] = item
 		return err
 	}
-	s.log.Info("heartbeat.schedule_deleted", "schedule_id", cmd.ScheduleID, "revision", item.Revision, "command_id", cmd.CommandID)
+	s.log.Info("heartbeat.schedule_deleted", "receipt", true, "schedule_id", cmd.ScheduleID, "principal_id", principal, "revision", item.Revision, "command_id", cmd.CommandID)
 	return nil
 }
 
