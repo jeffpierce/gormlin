@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolprogress"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -93,7 +94,7 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 
 			// Model and route ride the dispatch context (usage.go set them from
 			// the admitted attempt); WithCallWriter completes the writer stamp.
-			callCtx = tools.WithCallWriter(callCtx, tools.ExecutionContextFrom(dispatchCtx), usageAttemptID, string(call.ID), "", "")
+			callCtx = tools.WithCallWriter(toolprogress.Forward(callCtx, adapterCtx), tools.ExecutionContextFrom(dispatchCtx), usageAttemptID, string(call.ID), "", "")
 			toolCall := tools.ToolCall{
 				ID:        string(call.ID),
 				IDSource:  call.IDSource,

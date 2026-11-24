@@ -164,6 +164,8 @@ func (h *hostDispatch) admit(a *Adapter, callID, tool string, rawArgs json.RawMe
 		attrs = append(attrs, "transport_request_key", requestKey)
 	}
 	h.log.Info("codex: host tool queued", attrs...)
-	go h.execute(call, requestCtx)
+	progress := &hostCallProgress{requestCtx: requestCtx}
+	h.progress[callID] = progress
+	go h.execute(call, requestCtx, &progress.mailbox)
 	return nil
 }

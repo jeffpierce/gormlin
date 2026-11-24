@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolprogress"
 )
 
 // Transport buffering is backpressure, never an execution/admission limit.
@@ -43,6 +45,7 @@ type hostDispatch struct {
 	log         *slog.Logger
 	allowed     map[string]bool
 	calls       map[string]*hostCallState
+	progress    map[string]*hostCallProgress
 	closed      chan struct{}
 	done        chan hostCallDone
 	mcpCalls    chan hostMCPCall
@@ -53,7 +56,7 @@ type hostDispatch struct {
 
 func newHostDispatch(ctx context.Context, req seam.DispatchRequest, session *seam.ProviderSession, log *slog.Logger) *hostDispatch {
 	ctx, cancel := context.WithCancel(ctx)
-	h := &hostDispatch{ctx: ctx, cancel: cancel, control: req.HostTools, session: session, log: log, allowed: map[string]bool{}, calls: map[string]*hostCallState{}, closed: make(chan struct{}), done: make(chan hostCallDone, hostDispatchBuffer), mcpCalls: make(chan hostMCPCall, hostDispatchBuffer), mcpIntents: newHostMCPIntentQueue(), ownMCPItems: map[string]bool{}}
+	h := &hostDispatch{ctx: ctx, cancel: cancel, control: req.HostTools, session: session, log: log, allowed: map[string]bool{}, calls: map[string]*hostCallState{}, progress: map[string]*hostCallProgress{}, closed: make(chan struct{}), done: make(chan hostCallDone, hostDispatchBuffer), mcpCalls: make(chan hostMCPCall, hostDispatchBuffer), mcpIntents: newHostMCPIntentQueue(), ownMCPItems: map[string]bool{}}
 	if req.HostTools != nil {
 		for _, d := range req.HostTools.Definitions {
 			h.allowed[d.Name] = true
@@ -61,7 +64,7 @@ func newHostDispatch(ctx context.Context, req seam.DispatchRequest, session *sea
 	}
 	return h
 }
-func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
+func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context, mailbox *toolprogress.Mailbox) {
 	done := hostCallDone{id: string(call.ID)}
 	started := time.Now()
 	defer func() {
@@ -86,7 +89,11 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 			cancelBase()
 		}
 	}
-	defer func() { stopRequest(); cancelBase() }()
+	defer func() {
+		mailbox.Close()
+		stopRequest()
+		cancelBase()
+	}()
 	// Only the accepted operation and actual caller own cancellation.
 	hostDeadline := false
 	if ctx.Err() != nil {
@@ -94,7 +101,7 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 		done.cause = hostCallCauseWithRequest(h.ctx, requestCtx, ctx, hostDeadline)
 		return
 	}
-	done.result, done.err = h.control.Execute(ctx, call)
+	done.result, done.err = h.control.Execute(toolprogress.Bind(ctx, mailbox), call)
 	done.cause = observedHostCallCauseWithRequest(done, h.ctx, requestCtx, ctx, hostDeadline)
 }
 
@@ -161,6 +168,7 @@ func (h *hostDispatch) complete(a *Adapter, done hostCallDone, sink seam.StreamS
 		done.result.Content = seam.TextContent(message)
 		done.result.IsError = true
 	}
+	delete(h.progress, done.id)
 	canonical, canonicalErr := json.Marshal(done.result)
 	if canonicalErr != nil || len(canonical) > 4*1024*1024 {
 		done.result.Content = seam.TextContent("Host tool finished, but its result exceeded the 4 MiB native result limit. Output is unavailable; effects may have occurred, so do not repeat the call blindly.")

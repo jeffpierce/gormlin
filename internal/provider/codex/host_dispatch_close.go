@@ -14,6 +14,7 @@ func (h *hostDispatch) close() {
 		close(h.closed)
 	}
 	h.cancel()
+	h.closeProgress()
 	h.cancelPendingMCPIntents(fmt.Errorf("host turn closed"))
 	for {
 		select {

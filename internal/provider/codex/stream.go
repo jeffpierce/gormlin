@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolprogress"
 )
 
 func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.StreamSink, req seam.DispatchRequest,
@@ -58,6 +60,9 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	quietTicker := time.NewTicker(quietTickCadence)
 	defer quietTicker.Stop()
 	quietTick := quietTicker.C
+	progressTicker := time.NewTicker(toolprogress.Interval)
+	defer progressTicker.Stop()
+	progressTick := progressTicker.C
 	// Codex's own retry line for this turn, read from app-server stderr. It
 	// names the cause and the Retry-After wait Codex does not notify about.
 	retries, cancelRetries := turn.subscribeRetries()
@@ -77,6 +82,11 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			// Time spent running a host tool is not the model being quiet.
 			if err := signals.quiet.progressed(turn, time.Now()); err != nil {
 				exit := turn.exit(fmt.Errorf("codex: emit quiet status: %w", err))
+				return exit.out, exit.err
+			}
+		case <-progressTick:
+			if err := host.emitProgress(a, sink, &seq, messageID); err != nil {
+				exit := turn.exit(err)
 				return exit.out, exit.err
 			}
 		case now := <-quietTick:
@@ -102,6 +112,9 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			// The operator stopped the turn: stop counting quiet time while the
 			// interrupt settles; turn/completed closes the card via settle.
 			quietTick = nil
+			progressTicker.Stop()
+			progressTick = nil
+			host.closeProgress()
 			retries = nil
 			interruptErr := host.interruptTurn(a)
 			if interruptErr != nil {

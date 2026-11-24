@@ -168,7 +168,7 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			// One completion point: the call's usage attempt, tool call id and the
 			// admitted attempt's model and route become the Palace writer stamp.
 			callCtx = tools.WithCallWriter(callCtx, tools.ExecutionContextFrom(callCtx), outcome.UsageAttemptID, call.ID, outcome.Model, outcome.Route)
-			result, runErr := p.runCall(callCtx, call, iteration)
+			result, runErr := p.runCallWithProgress(callCtx, call, iteration, log)
 			cancel()
 			if runErr != nil {
 				// Registry.Run's own contract never returns a non-nil error
