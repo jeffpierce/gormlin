@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -12,19 +13,23 @@ import (
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
 )
 
-// execRuntimeCache stores immutable derived tables by their canonical config
-// revision. Config snapshots remain the only desired-state authority.
+// execRuntimeCache stores observations by config revision and reuses discovery
+// across consecutive revisions with identical runtime overrides.
 type execRuntimeCache struct {
 	config *config.Authority
 	log    *slog.Logger
 	mu     sync.RWMutex
 	build  sync.Mutex
 	byRev  map[uint64]execRuntimeEntry
+
+	latestRevision uint64            // guarded by build
+	latestDesired  map[string]string // guarded by build
 }
 
 type execRuntimeEntry struct {
-	table toolsexec.Table
-	state seam.ExecRuntimeSnapshot
+	table             toolsexec.Table
+	state             seam.ExecRuntimeSnapshot
+	discoveryRevision uint64
 }
 
 func newExecRuntimeCache(authority *config.Authority, log *slog.Logger) *execRuntimeCache {
@@ -94,6 +99,16 @@ func (c *execRuntimeCache) ensure(ctx context.Context, snapshot config.Snapshot)
 		return entry, nil
 	}
 	desired := snapshot.Config.Tools.ExecRuntimes
+	if snapshot.Revision > c.latestRevision && c.latestRevision != 0 && maps.Equal(desired, c.latestDesired) {
+		entry, _ := c.cached(c.latestRevision)
+		entry.state.ConfigRevision = snapshot.Revision
+		c.remember(snapshot, entry)
+		c.log.InfoContext(ctx, "exec runtime discovery reused", "module", string(seam.ModuleTools), "receipt", true,
+			"config_revision", snapshot.Revision, "discovery_revision", entry.discoveryRevision)
+		return entry, nil
+	}
+
+	start := time.Now()
 	overrides := make(map[toolsexec.ID]string, len(desired))
 	for id, path := range desired {
 		overrides[toolsexec.ID(id)] = path
@@ -109,11 +124,23 @@ func (c *execRuntimeCache) ensure(ctx context.Context, snapshot config.Snapshot)
 			"config_revision", snapshot.Revision, "runtime", runtime.RuntimeID, "state", runtime.State,
 			"executable", runtime.Executable, "source", runtime.Source, "cause", runtime.Cause)
 	}
-	entry := execRuntimeEntry{table: table, state: state}
+	entry := execRuntimeEntry{table: table, state: state, discoveryRevision: snapshot.Revision}
+	c.remember(snapshot, entry)
+	c.log.InfoContext(ctx, "exec runtime discovery complete", "module", string(seam.ModuleTools), "receipt", true,
+		"config_revision", snapshot.Revision, "elapsed_ms", time.Since(start).Milliseconds())
+	return entry, nil
+}
+
+// remember is called with build held. An older read cannot displace the
+// latest inputs used for discovery reuse.
+func (c *execRuntimeCache) remember(snapshot config.Snapshot, entry execRuntimeEntry) {
+	if snapshot.Revision > c.latestRevision {
+		c.latestRevision = snapshot.Revision
+		c.latestDesired = maps.Clone(snapshot.Config.Tools.ExecRuntimes)
+	}
 	c.mu.Lock()
 	c.byRev[snapshot.Revision] = entry
 	c.mu.Unlock()
-	return entry, nil
 }
 
 func cloneExecRuntimeSnapshot(state seam.ExecRuntimeSnapshot) seam.ExecRuntimeSnapshot {

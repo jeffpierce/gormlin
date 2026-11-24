@@ -11,7 +11,7 @@ import (
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
 )
 
-func TestExecRuntimeCacheReprobesAfterClearAndRestore(t *testing.T) {
+func TestExecRuntimeCacheReusesDiscoveryUntilOverridesChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bash")
 	cache := newExecRuntimeCache(nil, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	first, err := cache.ensure(context.Background(), config.Snapshot{Revision: 1, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{"bash": path}}}})
@@ -24,10 +24,20 @@ func TestExecRuntimeCacheReprobesAfterClearAndRestore(t *testing.T) {
 	if err := os.WriteFile(path, []byte("shell"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cache.ensure(context.Background(), config.Snapshot{Revision: 2, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{}}}}); err != nil {
+	unchanged, err := cache.ensure(context.Background(), config.Snapshot{Revision: 2, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{"bash": path}}}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	restored, err := cache.ensure(context.Background(), config.Snapshot{Revision: 3, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{"bash": path}}}})
+	if unchanged.state.ConfigRevision != 2 || unchanged.discoveryRevision != 1 || !unchanged.state.ObservedAt.Equal(first.state.ObservedAt) {
+		t.Fatalf("revision 2 lost discovery provenance: %#v", unchanged.state)
+	}
+	if _, err := unchanged.table.Get(toolsexec.Bash); err == nil {
+		t.Fatal("unchanged override was unexpectedly probed again")
+	}
+	if _, err := cache.ensure(context.Background(), config.Snapshot{Revision: 3, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{}}}}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := cache.ensure(context.Background(), config.Snapshot{Revision: 4, Config: config.Config{Tools: config.ToolsConfig{ExecRuntimes: map[string]string{"bash": path}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
