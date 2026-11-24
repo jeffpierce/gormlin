@@ -28,8 +28,8 @@ func (r *Router) runGoalControl(ctx context.Context, env Envelope, deps Deps, lo
 }
 
 // applyGoalCommand hands the command to the goal owner as the operator's own and answers the page with
-// what the owner did. A command saved with a failing follow-up (a Resume that started no turn) is a
-// reply with the saved receipt and the follow-up's cause, not a refusal.
+// what the owner did. A saved Resume can succeed while work is already running or waiting.
+// A failed or blocked follow-up comes with the saved receipt and the cause.
 func (r *Router) applyGoalCommand(ctx context.Context, env Envelope, deps Deps, log *slog.Logger, endpoint seam.SurfaceEndpoint, req seam.GoalsRequest, command seam.GoalCommand) {
 	started := time.Now()
 	commandContext := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: endpoint.PrincipalID, SourceConversationID: req.ConversationID, DirectHumanRequest: true}
@@ -48,5 +48,5 @@ func (r *Router) applyGoalCommand(ctx context.Context, env Envelope, deps Deps, 
 	kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.NewGoalCommandOutcome(out, err))
 	r.post(kind, payload, env.CorrelationID)
 	log.Info("goal command answered", "module", "goals", "receipt", true, "goal_id", out.GoalID, "command_id", out.CommandID, "action", command.Action,
-		"state", out.State, "follow_up_failed", err != nil, "elapsed_ms", time.Since(started).Milliseconds())
+		"receipt_id", out.ReceiptID, "state", out.State, "follow_up_failed", err != nil, "elapsed_ms", time.Since(started).Milliseconds())
 }

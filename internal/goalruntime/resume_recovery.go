@@ -98,7 +98,7 @@ func resumeAlreadyRunning(receipt seam.GoalReceipt, d seam.GoalContinuationDecis
 		running = d.Admission.OperationID
 	}
 	slog.Default().Info("goal resume continuation already running", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
-		"resume_revision", receipt.Revision, "decision_id", d.DecisionID, "running_operation_id", running, "detail", detail,
+		"resume_revision", receipt.Revision, "receipt_id", receipt.ReceiptID, "decision_id", d.DecisionID, "running_operation_id", running, "detail", detail,
 		"effect", "resume saved and the goal is active; no second continuation started; the running turn decides the next step when it ends")
 	return ResumeNotStarted{Cause: "a continuation is already running"}
 }

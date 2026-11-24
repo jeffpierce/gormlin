@@ -44,7 +44,8 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
   }, [confirming]);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
-  const stateText = row.note ? `${row.state.word}: ${row.note}` : row.state.word;
+  const stateWord = row.goal?.state === 'active' ? 'active' : row.state.word;
+  const stateText = row.note ? `${stateWord}: ${row.note}` : stateWord;
   const label = `${row.name}, ${KIND_LABEL[row.kind]}, ${stateText}`;
   const open = async () => {
     if (!row.conversationId || opening) return;
@@ -67,13 +68,15 @@ export function BoardWorkRow({ row, now, recent = false, pending, stopError, fil
       copy_command: () => copyFromRowMenu(row.task, 'command', 'board') }));
   return <li className={`boardWork__row${recent ? ' boardWork__row--recent' : ''}${selected ? ' boardWork__row--selected' : ''}`} aria-label={label} {...menu.rowProps}>
     <div className="boardWork__line">
-      <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />
+      {row.goal
+        ? <span className="boardWork__glyph" aria-hidden="true"><StatusIndicator state={row.state} showWord={false} /></span>
+        : <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />}
       <div className="boardWork__name">
         {row.runId && row.kind === 'dag-run'
           ? <button type="button" className="boardWork__nameLink" onClick={() => onSelectRun(row.runId!)} aria-label={`Show run details for ${row.name}`} aria-pressed={selected} title={KIND_LABEL[row.kind]} {...menu.triggerProps}>{row.name}</button>
           : <RowMenuName menu={menu} label={`Actions for ${row.name}`}><strong title={KIND_LABEL[row.kind]}>{row.name}</strong></RowMenuName>}
       </div>
-      <span className="boardWork__state" style={{ color: row.state.textColorToken }} title={row.note ? `${row.state.word}: ${row.note}` : undefined}>{row.state.word}{row.note && <small>{row.note}</small>}</span>
+      <span className="boardWork__state" style={{ color: row.state.textColorToken }} title={row.note ? stateText : undefined} role={row.goal ? 'status' : undefined}>{stateWord}{row.note && <small>{row.note}</small>}</span>
       <span className="boardWork__task" title={row.task}>{row.task}</span>
       <span className="boardWork__progress" {...(row.progress ? { 'aria-label': `Progress ${row.progress.done} of ${row.progress.total}` } : {})}>
         {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%`, background: row.state.colorToken }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : null}

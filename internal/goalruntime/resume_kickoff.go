@@ -2,7 +2,6 @@ package goalruntime
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -21,14 +20,23 @@ var _ GoalContinuationSelection = func(context.Context, seam.GoalTarget) (seam.R
 	return seam.RouteModelCoordinate{}, 0, nil
 }
 
-// ResumeNotStarted is the plain answer to a saved Resume that started no turn
-// for a reason that is not a fault: the goal is active again but waits, or the
-// owner moved it straight back to blocked. The Resume stays saved and the goal
-// keeps the state the owner gave it; the cause reaches the operator as the
-// command's follow-up notice and is not recorded as a failed kickoff.
+// ResumeNotStarted describes a successful Resume with no new turn to admit.
+// The control receipt records why, and the caller receives the saved Resume.
 type ResumeNotStarted struct{ Cause string }
 
 func (e ResumeNotStarted) Error() string { return e.Cause }
+
+// resumeStateChanged reports a saved Resume whose goal could not proceed in
+// the state selected by the command. The goal owner's state and cause stand.
+type resumeStateChanged struct{ cause string }
+
+func (e resumeStateChanged) Error() string { return e.cause }
+
+func (e resumeStateChanged) Unwrap() error {
+	return seam.TypedError{Code: seam.CodeJobConflict, Phase: seam.PhaseValidation, Retryability: seam.RetryNever,
+		Fallback: seam.FallbackNotApplicable, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+		Message: e.cause, UnderlyingCause: seam.UnderlyingCause{Source: "internal/goalruntime", Type: "resume_state_changed"}}
+}
 
 // admitCapture keeps the wake the boundary admitted, so the receipt can name
 // the operation that will run the turn.
@@ -47,26 +55,25 @@ func (c *admitCapture) AdmitWake(ctx context.Context, producer *conversation.Wor
 
 // ResumeKickoff is what the host does after the owner saved a Resume: restore a
 // saved unclaimed wake, or bind a fresh continuation in the goal's current
-// conversation, and report the one outcome. Every way it can fail to start a
-// turn is logged at WARN as "goal resume refused" with its stage and cause, and
-// returned so the operator sees it; none ends silently. A continuation that is
-// already running is not a refusal: it returns ResumeNotStarted at INFO.
+// conversation, and report the one outcome. A legitimate wait or an existing
+// continuation returns ResumeNotStarted. A kickoff fault carries its stage and
+// cause, and an immediate change in goal state carries the owner's disposition.
 func (r *Runtime) ResumeKickoff(ctx, lifetime context.Context, store resumeKickoffStore, receipt seam.GoalReceipt,
 	caller seam.GoalCommandContext, selectRoute GoalContinuationSelection) error {
 	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: caller.PrincipalID, Limit: 1})
 	if err != nil {
 		return resumeFailed(receipt, "goal_read", err)
 	}
-	if len(page.Goals) != 1 || page.Goals[0].State != seam.GoalActive {
-		slog.Default().Info("goal resume continuation skipped", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
-			"command_id", receipt.CommandID, "goal_revision", receipt.Revision, "cause", "goal_not_active_after_resume")
-		return nil
+	if len(page.Goals) != 1 {
+		return resumeFailed(receipt, "goal_read", fmt.Errorf("the saved goal could not be found"))
 	}
 	view := page.Goals[0]
+	if view.State != seam.GoalActive {
+		return resumeChanged(receipt, view, nil)
+	}
 	handled, err := r.ReconcileResumeContinuation(ctx, store, receipt, caller.PrincipalID, view.Target)
-	var notStarted ResumeNotStarted
-	if errors.As(err, &notStarted) {
-		return notStarted // a continuation already runs; already logged at INFO, and the goal is not blocked
+	if _, waiting := err.(ResumeNotStarted); waiting {
+		return err
 	}
 	if err != nil {
 		return resumeFailed(receipt, "reconcile_previous_continuation", err)
@@ -90,18 +97,11 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 	if err != nil {
 		return resumeFailed(receipt, "outcome_read", err)
 	}
-	if d == nil {
-		slog.Default().Info("goal resume continuation skipped", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
-			"command_id", receipt.CommandID, "goal_revision", receipt.Revision, "cause", "goal_changed_before_boundary_decision")
-		return nil
+	if d == nil || (d.Outcome == seam.GoalBoundaryContinueReady && wake == nil) {
+		return r.resumeUnboundOutcome(ctx, receipt, view.Target.PrincipalID, d)
 	}
 	switch d.Outcome {
 	case seam.GoalBoundaryContinueReady:
-		if wake == nil {
-			slog.Default().Info("goal resume continuation skipped", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
-				"command_id", receipt.CommandID, "goal_revision", receipt.Revision, "decision_id", d.DecisionID, "cause", "goal_changed_before_wake_bound")
-			return nil
-		}
 		slog.Default().Info("goal resume continuation bound", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
 			"command_id", receipt.CommandID, "goal_revision", receipt.Revision, "decision_id", d.DecisionID, "continuation_command_id", d.ContinuationCommand,
 			"operation_id", wake.OperationID, "work_origin_id", wake.WorkOriginID, "conversation_id", wake.Destination.ConversationID,
@@ -121,26 +121,67 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 	case seam.GoalBoundaryJoinInbox:
 		return resumeWaiting(receipt, d, "joined_queued_input", fmt.Sprintf("No new turn was queued: the conversation already has %d queued item(s) that carry the goal forward when delivered.", len(d.ExistingInboxItems)))
 	}
-	page, readErr := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: view.Target.PrincipalID, Limit: 1})
-	state, why := "not active", d.Reason
-	if readErr == nil && len(page.Goals) == 1 {
-		state = string(page.Goals[0].State)
-		if b := page.Goals[0].Blocker; b != nil && b.Cause != "" {
-			why = b.Cause
-		}
+	return r.resumeUnboundOutcome(ctx, receipt, view.Target.PrincipalID, d)
+}
+
+// When admission was overtaken or the exact decision prevented a turn, report
+// the latest goal state separately from the saved Resume receipt.
+func (r *Runtime) resumeUnboundOutcome(ctx context.Context, receipt seam.GoalReceipt, principal seam.OpaqueID, d *seam.GoalContinuationDecision) error {
+	page, err := r.store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: principal, Limit: 1, Projection: seam.GoalReadCurrent})
+	if err == nil && len(page.Goals) != 1 {
+		err = fmt.Errorf("the saved goal could not be found")
 	}
-	return resumeWaiting(receipt, d, "goal_moved_to_"+state, fmt.Sprintf("No turn started: right after Resume the goal went back to %s (%s).", state, why))
+	materialDecision := d != nil && d.Outcome != seam.GoalBoundaryContinueReady
+	if err != nil {
+		if materialDecision {
+			return resumeStateChanged{cause: fmt.Sprintf("No turn started (%s). Could not read the goal's current state: %v", d.Reason, err)}
+		}
+		return resumeFailed(receipt, "outcome_read", err)
+	}
+	view := page.Goals[0]
+	if view.State != seam.GoalActive || materialDecision {
+		return resumeChanged(receipt, view, d)
+	}
+	if d == nil {
+		return ResumeNotStarted{Cause: "The goal changed before the continuation was decided."}
+	}
+	slog.Default().Info("goal resume continuation skipped", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
+		"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision,
+		"decision_id", d.DecisionID, "cause", "goal_changed_before_wake_bound")
+	return ResumeNotStarted{Cause: "The goal changed before the continuation could be queued."}
+}
+
+func resumeChanged(receipt seam.GoalReceipt, view seam.GoalView, d *seam.GoalContinuationDecision) error {
+	state := string(view.State)
+	if view.State == seam.GoalBudgetExhausted {
+		state = "out of budget"
+	}
+	cause := fmt.Sprintf("No turn was queued. The goal is now %s.", state)
+	var decisionID seam.OpaqueID
+	var reason string
+	if d != nil {
+		decisionID, reason = d.DecisionID, d.Reason
+	}
+	if view.Blocker != nil && view.Blocker.Cause != "" {
+		cause += " " + view.Blocker.Cause
+	} else if reason != "" && reason != string(view.State) {
+		cause += fmt.Sprintf(" The continuation decision reported %s.", reason)
+	}
+	slog.Default().Info("goal resume continuation state changed", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
+		"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "resume_revision", receipt.Revision,
+		"goal_revision", view.Revision, "state", view.State, "decision_id", decisionID, "cause", cause)
+	return resumeStateChanged{cause: cause}
 }
 
 func resumeWaiting(receipt seam.GoalReceipt, d *seam.GoalContinuationDecision, code, cause string) error {
-	slog.Default().Warn("goal resume refused", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
-		"goal_revision", receipt.Revision, "decision_id", d.DecisionID, "stage", "continuation_outcome", "cause", cause, "cause_code", code,
+	slog.Default().Info("goal resume continuation waiting", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
+		"receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision, "decision_id", d.DecisionID, "stage", "continuation_outcome", "cause", cause, "cause_code", code,
 		"outcome", d.Outcome, "effect", "resume saved; no turn queued")
 	return ResumeNotStarted{Cause: cause}
 }
 
 func resumeFailed(receipt seam.GoalReceipt, stage string, err error) error {
 	slog.Default().Warn("goal resume refused", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
-		"goal_revision", receipt.Revision, "stage", stage, "cause", err.Error(), "effect", "resume saved; the goal is blocked until the operator resumes it again")
-	return fmt.Errorf("Resume saved, but no turn could start (%s): %w", stage, err)
+		"receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision, "stage", stage, "cause", err.Error(), "effect", "resume saved; the continuation failed")
+	return fmt.Errorf("No turn could start (%s): %w", stage, err)
 }

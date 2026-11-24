@@ -211,7 +211,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       const outcome = await client.applyGoal(row.goal.scope, goalCommand(action, row.goal));
       const followUpFailure = outcome.follow_up_failure;
       if (followUpFailure) setStopErrors((current) => ({ ...current,
-        [row.key]: `${action === 'pause' ? 'Paused' : 'Resumed'} ${row.name}; follow-up failed: ${followUpFailure.cause}` }));
+        [row.key]: `${action === 'pause' ? 'Pause' : 'Resume'} saved for ${row.name}. ${followUpFailure.cause}` }));
       await read();
     } catch (cause) {
       setStopErrors((current) => ({ ...current, [row.key]: `${action === 'pause' ? 'Pause' : 'Resume'} failed: ${messageOf(cause, 'it did not go through')}` }));

@@ -115,6 +115,10 @@ export function describeGoalToolResult(action: string, rawResult: string): strin
   const saved = `Goal ${done} · ${state} · revision ${revision}`;
   const failure = object(result.follow_up_failure);
   if (!failure) return saved;
+  if (result.action === 'resume') {
+    const cause = boundedText(failure.cause, 200);
+    return cause ? `Resume saved. ${cause}` : 'Resume saved. The continuation needs attention.';
+  }
   const code = boundedText(failure.code, 32);
   const cause = boundedText(failure.cause, 64);
   const detail = [code, cause].filter(Boolean).join(': ');

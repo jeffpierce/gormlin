@@ -20,12 +20,12 @@ func logControlArrived(command seam.GoalCommand, caller seam.GoalCommandContext)
 }
 
 // logControlEffect is the effect line after a saved create or resume tried to start the goal's next
-// turn: started, not started for a plain reason (a continuation already runs, the goal waits), or failed.
+// turn or found that the goal had already moved to another state.
 func logControlEffect(receipt seam.GoalReceipt, disposition, cause string, arrived time.Time) {
 	level := slog.LevelInfo
 	if disposition == "failed" {
 		level = slog.LevelWarn
 	}
-	slog.Default().Log(context.Background(), level, "goal control effect", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
+	slog.Default().Log(context.Background(), level, "goal control effect", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID,
 		"action", receipt.Action, "goal_revision", receipt.Revision, "disposition", disposition, "cause", cause, "elapsed_ms", time.Since(arrived).Milliseconds())
 }
