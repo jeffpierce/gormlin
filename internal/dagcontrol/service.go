@@ -136,13 +136,16 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 	// selected unless it is a receipt, which is how these lines went missing for agent tool calls.
 	s.cfg.Logger.Info("DAG control arrived", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 		"from_agent", c.FromAgent, "expected_attempt_id", c.ExpectedAttemptID)
-	if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
+	stopping := c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel
+	var decision dag.StopDecision
+	var err error
+	if stopping {
 		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
 		onQualified := func() {}
 		if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
 			onQualified = func() { s.mergeWakeStops.mark(c.RunID, 1) }
 		}
-		if err := s.actFirst(ctx, c, arrived, onQualified); err != nil {
+		if decision, err = s.actFirst(ctx, c, arrived, onQualified); err != nil {
 			s.cfg.Logger.Info("DAG control refused before acting", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action,
 				"command_id", c.CommandID, "cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "nothing was stopped")
 			return seam.DAGMutation{}, err
@@ -156,12 +159,17 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 			}
 		}()
 	}
-	out, err := s.cfg.Store.ControlDAG(ctx, c)
+	var out seam.DAGMutation
+	if stopping {
+		out, err = s.cfg.Store.RecordStop(ctx, decision)
+	} else {
+		out, err = s.cfg.Store.ControlDAG(ctx, c)
+	}
 	if err == nil {
 		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "receipt", true, "run_id", out.RunID, "task_id", out.TaskID, "attempt_id", out.AttemptID, "action", c.Action, "command_id", c.CommandID,
 			"disposition", out.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
 		s.notify()
-	} else if c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel {
+	} else if stopping {
 		s.cfg.Logger.Warn("DAG control stops were sent but the record was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the live children were asked to stop; repeating the control saves the record")
 		s.notify()

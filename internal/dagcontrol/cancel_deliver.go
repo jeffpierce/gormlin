@@ -82,16 +82,16 @@ func captureCommandID(attempt seam.OpaqueID) seam.OpaqueID {
 // actFirst is the first step of stop_run and cancel: qualify the caller, then ask
 // every live attempt to stop, waiting at most actFirstWait. A refusal here is the
 // refusal ControlDAG would give, and nothing was stopped.
-func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time, onQualified func()) error {
-	targets, err := s.cfg.Store.StopTargets(ctx, c)
+func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time, onQualified func()) (dag.StopDecision, error) {
+	decision, targets, err := s.cfg.Store.PrepareStop(ctx, c)
 	if err != nil {
-		return err
+		return dag.StopDecision{}, err
 	}
 	onQualified()
 	s.cfg.Logger.Info("DAG stop acting first", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
 		"live_attempts", len(targets), "decided_ms", time.Since(arrived).Milliseconds(), "effect", "live children are asked to stop before the fence is saved")
 	if len(targets) == 0 {
-		return nil
+		return decision, nil
 	}
 	var wg sync.WaitGroup
 	for _, w := range targets {
@@ -114,7 +114,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 			"effect", "the stops keep running; the background sweep records their responses")
 	case <-ctx.Done():
 	}
-	return nil
+	return decision, nil
 }
 
 // deliverStop asks one attempt's child to stop, and a running operation to cancel. It
@@ -154,7 +154,7 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 		s.cfg.Logger.Info("DAG stop delivered to attempt", append(attrs, "effect", "the child was asked to stop")...)
 		s.cancelRecoverFailing.Recover(s.cfg.Logger, key, "DAG stop delivered to attempt after earlier failures")
 	}()
-	producer, _, err := s.cfg.Store.OpenWorkProducer(ctx, s.ctx, w.RunID)
+	producer, _, err := s.cfg.Store.OpenStopProducer(ctx, s.ctx, w.RunID)
 	if err != nil {
 		return "", err
 	}
