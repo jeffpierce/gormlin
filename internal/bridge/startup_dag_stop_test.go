@@ -19,7 +19,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
+func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -49,6 +49,7 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 	for _, id := range []string{"stop-run", "cancel-run", "sibling-run"} {
 		seedStartupDAGRun(t, h.Jobs, native, coordinate, id)
 	}
+	seedStartupDAGRetry(t, h.Jobs, native, coordinate)
 	log := slog.New(slog.NewTextHandler(startupDAGTestLog{t}, nil))
 	lanes := NewLanes(log)
 	defer lanes.Close(ctx)
@@ -85,7 +86,7 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 	send := func(page *startupPage, command, action, run string) replyView {
 		t.Helper()
 		payload := map[string]any{"command_id": command, "action": action, "run_id": run}
-		if action == "cancel" {
+		if action == "cancel" || action == "retry" {
 			payload["task_id"] = "task"
 		}
 		started := time.Now()
@@ -146,8 +147,49 @@ func TestStartupDAGStopAndCancelReachRetainedOwner(t *testing.T) {
 		}
 		t.Logf("independent read %s: envelope=%s stop=%t attempt=%s cancel=%t", id, job.State, saved.StopRequested, attempt.ID, attempt.CancelRequested)
 	}
+	retry := send(&lanPage.startupPage, "lan-retry", "retry", "retry-run")
+	if retry.Schema != seam.DAGMutationSchema || retry.Payload["disposition"] != "retry_queued" ||
+		retry.Payload["receipt_id"] == nil || retry.Payload["attempt_id"] == nil {
+		t.Fatalf("Retry was not accepted before publication: %#v", retry)
+	}
+	saved, err := h.Jobs.ReadActiveExact("retry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retained struct {
+		Tasks []struct {
+			Current string `json:"current_attempt"`
+			Queued  *struct {
+				CommandID string `json:"command_id"`
+				AttemptID string `json:"attempt_id"`
+			} `json:"queued_retry"`
+		} `json:"tasks"`
+	}
+	if json.Unmarshal(saved.Body, &retained) != nil || len(retained.Tasks) != 1 ||
+		retained.Tasks[0].Current != "attempt" || retained.Tasks[0].Queued == nil ||
+		retained.Tasks[0].Queued.CommandID != "lan-retry" || retained.Tasks[0].Queued.AttemptID != retry.Payload["attempt_id"] {
+		t.Fatalf("Retry was not retained behind the execution owner: %s", saved.Body)
+	}
 	if gate.Depth() != 0 || viewer.ingress.Load().phase != viewerEarly {
 		t.Fatal("controls depended on full publication")
+	}
+}
+
+func seedStartupDAGRetry(t *testing.T, jobs *jobfiles.Store, endpoint seam.SurfaceEndpoint, parent seam.ConversationCoordinate) {
+	t.Helper()
+	at := time.Now().UTC()
+	body, err := json.Marshal(map[string]any{
+		"run_id": "retry-run", "title": "retry-run", "state": "failed", "revision": 1, "created_at": at,
+		"principal": endpoint.PrincipalID, "endpoint": endpoint, "sequence": at.UnixNano(), "parent": parent,
+		"tasks": []any{map[string]any{"id": "task", "key": "task", "state": "failed", "current_attempt": "attempt",
+			"attempts": []any{map[string]any{"id": "attempt", "state": "failed", "created_at": at, "config_revision": 1}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.Write(jobfiles.Job{ID: "retry-run", Kind: dag.KindDAG, Title: "retry-run", State: jobfiles.StateFailed, CreatedAt: at,
+		Owner: jobfiles.Owner{ConversationID: string(parent.ConversationID), StandingAgentID: string(parent.StandingAgentID)}, Body: body}); err != nil {
+		t.Fatal(err)
 	}
 }
 

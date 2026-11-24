@@ -34,7 +34,7 @@ type QueuedRetryKey struct {
 
 // PlainRetry selects public Retry commands without unknown-outcome recovery fields.
 func PlainRetry(cmd seam.DAGTaskCommand) bool {
-	return cmd.Action == seam.DAGActionRetry && cmd.Recovery == nil && !nativeRetryFields(cmd) && !ordinaryRetryFields(cmd)
+	return cmd.PlainRetry()
 }
 
 // QueuePlainRetry acknowledges the durable request. Admission is owned by a

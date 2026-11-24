@@ -60,6 +60,13 @@ func (s *Service) startQueuedRetry(key dag.QueuedRetryKey) {
 	}
 	go func() {
 		defer s.queuedRetries.finish(key)
+		if s.cfg.Ready != nil {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-s.cfg.Ready:
+			}
+		}
 		s.runQueuedRetry(key)
 	}()
 }

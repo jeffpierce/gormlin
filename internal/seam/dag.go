@@ -78,6 +78,13 @@ type DAGTaskCommand struct {
 	// ruling or retry from it is accepted only from an agent that may rule on the run (the one that started it, or one above it in the spawn chain up to Prime). Set by the host, never decoded.
 	FromAgent bool `json:"-"`
 }
+
+// PlainRetry applies to the current attempt and can be saved before execution is ready.
+func (c DAGTaskCommand) PlainRetry() bool {
+	return c.Action == DAGActionRetry && c.Recovery == nil && !c.AcknowledgeUnknownOutcome &&
+		c.NativeAbandonReceiptID == "" && c.OrphanReleaseReceiptID == "" && c.ExpectedSourceOperationID == ""
+}
+
 type DAGQuery struct {
 	HoldsAfterSequence  int64           `json:"holds_after_sequence,omitempty"`
 	HoldLimit           int             `json:"hold_limit,omitempty"`

@@ -11,16 +11,16 @@ func startupDAGRequest(env Envelope) bool {
 	if env.Kind == KindQuery {
 		return env.SchemaVersion == seam.DAGRunSummariesQuerySchema || env.SchemaVersion == seam.DAGQuerySchema
 	}
-	return startupDAGStopRequest(env)
+	return startupDAGControlRequest(env)
 }
 
-func startupDAGStopRequest(env Envelope) bool {
+func startupDAGControlRequest(env Envelope) bool {
 	if env.Kind != KindCommand || env.SchemaVersion != seam.DAGControlSchema {
 		return false
 	}
-	var action struct{ Action seam.DAGTaskAction }
-	return json.Unmarshal(env.Payload, &action) == nil &&
-		(action.Action == seam.DAGActionStopRun || action.Action == seam.DAGActionCancel)
+	var command seam.DAGTaskCommand
+	return json.Unmarshal(env.Payload, &command) == nil &&
+		(command.Action == seam.DAGActionStopRun || command.Action == seam.DAGActionCancel || command.PlainRetry())
 }
 
 func (r *Router) routeStartupDAG(env Envelope, deps Deps, phase string, arrived time.Time) {
@@ -28,15 +28,15 @@ func (r *Router) routeStartupDAG(env Envelope, deps Deps, phase string, arrived 
 		deps.DAG = deps.StartupDAG()
 	}
 	log := newRouteLogger(r.log, string(seam.ModuleBridge), env.CorrelationID).With(
-		"owner", "dag_stop", "phase", phase, "schema_version", env.SchemaVersion,
+		"owner", "retained_dag", "phase", phase, "schema_version", env.SchemaVersion,
 		"elapsed_ms", time.Since(arrived).Milliseconds())
 	if deps.DAG == nil || deps.Endpoint == nil || deps.Lanes == nil {
-		log.Info("startup DAG stop", "receipt", true, "outcome", "refused", "cause", "dag_stop_owner_unavailable")
+		log.Info("startup DAG request", "receipt", true, "outcome", "refused", "cause", "dag_owner_unavailable")
 		r.replyErrorCause(env, seam.CodeRouteUnavailable, "Retained DAG jobs are unavailable while their owner starts.", seam.RefusalStartupIncomplete, log)
 		return
 	}
 	if env.Kind == KindCommand {
-		log.Info("startup DAG stop", "receipt", true, "outcome", "routed", "actor_endpoint_id", deps.Endpoint.EndpointID, "lane", seam.LaneCancel)
+		log.Info("startup DAG control", "receipt", true, "outcome", "routed", "actor_endpoint_id", deps.Endpoint.EndpointID)
 	}
 	r.handleEnvelope(env, deps)
 }
