@@ -76,7 +76,7 @@ func (s *Store) commandJobTitle(goalID, jobID seam.OpaqueID) string {
 	if err != nil {
 		return ""
 	}
-	job, err := jobs.Read(string(jobID))
+	job, _, err := jobs.ReadRetained(string(jobID))
 	switch {
 	case err == nil && job.Kind == seam.GoalJobKindCommand:
 		return job.Title
