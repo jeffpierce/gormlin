@@ -61,20 +61,7 @@ func TestRealSendWorkPendingStopAndAdmissionFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, producer, dispatch, _, _ := workStopFixture(t)
 			adapter := &stopWitnessAdapter{}
-			runtime := providerruntime.New(providerruntime.Options{})
-			t.Cleanup(runtime.Close)
-			binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}
-			candidate, err := runtime.Prepare(1, []providerruntime.PreparedBinding{{Binding: binding, Metadata: seam.UsageBindingMetadata{VendorID: "synthetic", BillingLaneID: "payer", IntendedClass: "metered-api"}, CredentialReference: "credential", CredentialGeneration: 1, ExpectedAuthClass: seam.AuthClassAPIKey, Credential: stopWitnessCredential{}, Adapter: adapter}}, []providerruntime.ResourceOwner{{Key: providerruntime.ResourceKey{RouteInstanceID: binding.RouteInstanceID, Generation: 1}, Close: func(context.Context) error { return nil }}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = runtime.Activate(context.Background(), 0, candidate, func(context.Context, providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
-				return providerruntime.Committed, nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			authority := message.New(message.Config{Runtime: runtime, Store: s, Journal: s, UsageStore: stopWitnessUsage{}, Classifier: stopWitnessClassifier{}, ConfigRevision: seam.ConfigRevisionInt(1)})
-			t.Cleanup(authority.Close)
+			authority := messageStopWitnessAuthority(t, s, adapter)
 			barrier := &appendBarrier{Context: context.Background(), entered: make(chan struct{}), release: make(chan struct{})}
 			if fail {
 				barrier.failure = errors.New("synthetic append failure")
@@ -145,4 +132,23 @@ func TestRealSendWorkPendingStopAndAdmissionFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func messageStopWitnessAuthority(t *testing.T, s *Store, adapter seam.ProviderAdapter) *message.Authority {
+	t.Helper()
+	providerRuntime := providerruntime.New(providerruntime.Options{})
+	t.Cleanup(providerRuntime.Close)
+	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}
+	candidate, err := providerRuntime.Prepare(1, []providerruntime.PreparedBinding{{Binding: binding, Metadata: seam.UsageBindingMetadata{VendorID: "synthetic", BillingLaneID: "payer", IntendedClass: "metered-api"}, CredentialReference: "credential", CredentialGeneration: 1, ExpectedAuthClass: seam.AuthClassAPIKey, Credential: stopWitnessCredential{}, Adapter: adapter}}, []providerruntime.ResourceOwner{{Key: providerruntime.ResourceKey{RouteInstanceID: binding.RouteInstanceID, Generation: 1}, Close: func(context.Context) error { return nil }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = providerRuntime.Activate(context.Background(), 0, candidate, func(context.Context, providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
+		return providerruntime.Committed, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	authority := message.New(message.Config{Runtime: providerRuntime, Store: s, Journal: s, UsageStore: stopWitnessUsage{}, Classifier: stopWitnessClassifier{}, ConfigRevision: seam.ConfigRevisionInt(1)})
+	t.Cleanup(authority.Close)
+	return authority
 }

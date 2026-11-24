@@ -148,15 +148,19 @@ func detachQualifiedPendingWorkAdmission(origin, operation seam.OpaqueID, produc
 // so it counts as present; a failed admission is settled at its failure point
 // (settleFailedWorkAdmission) and never lingers here.
 func (s *Store) WorkInvocationPresence(origin seam.OpaqueID) (bool, error) {
+	return workInvocationPresent(origin), nil
+}
+
+func workInvocationPresent(origin seam.OpaqueID) bool {
 	b := workAdmissionBoundaryFor(origin)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pending != nil {
-		return true, nil
+		return true
 	}
 	work.mu.Lock()
 	defer work.mu.Unlock()
-	return len(work.invocations[origin]) != 0, nil
+	return len(work.invocations[origin]) != 0
 }
 
 func commitUnadmittedStop(ctx context.Context, st *childState, producer *WorkProducer, receipt seam.ChildStopReceipt, guard ChildControlGuard) (seam.ChildStopReply, bool, error) {
@@ -192,7 +196,7 @@ func commitUnadmittedStop(ctx context.Context, st *childState, producer *WorkPro
 		}
 		return seam.ChildStopReply{}, false, unsettledWorkAdmission(b.pending.operation, errors.New("the child admission is still settling"))
 	}
-	prior, err := readChildStop(ctx, producer, origin)
+	prior, err := readQualifiedChildStopReceipt(ctx, st, producer.identity, origin)
 	if err != nil {
 		return seam.ChildStopReply{}, false, err
 	}

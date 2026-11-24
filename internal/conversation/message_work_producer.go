@@ -67,17 +67,21 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 // in the SAME parent conversation and principal; it restores the child's
 // original producer resource, never the new calling operation as owner.
 func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOperation, originID seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, error) {
-	_, caller, _, err := s.openQualifiedChildCaller(ctx, lifetime, callerOperation)
-	if err != nil {
-		return nil, seam.WorkProducerIdentity{}, err
-	}
 	if !boundedIdentity(string(originID), 512) {
 		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_origin_identity")
 	}
 	if s.homes == nil || s.homes.Jobs == nil {
 		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_assignment_unavailable")
 	}
-	if _, err := s.children(); err != nil {
+	st, err := s.childStateEntry()
+	if err != nil {
+		return nil, seam.WorkProducerIdentity{}, err
+	}
+	if admission, live := s.liveChildStopAdmission(st, originID); live {
+		return s.openLiveChildMessageProducer(ctx, lifetime, callerOperation, admission)
+	}
+	_, caller, _, err := s.openQualifiedChildCaller(ctx, lifetime, callerOperation)
+	if err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
 	job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
@@ -97,13 +101,11 @@ func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOp
 	if err = validateRetainedChildRefusals(record); err != nil {
 		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("validate retained child failure facts: %w", err)
 	}
-	wanted, kind, err := readWorkOriginProducer(ctx, originID)
-	if err != nil {
-		return nil, wanted, err
+	wanted := record.Admission.Producer
+	if known, kind, readErr := readWorkOriginProducer(ctx, originID); readErr == nil && (kind != "child" || known != wanted) {
+		return nil, wanted, producerUnavailable("child_original_producer_changed")
 	}
-	if kind != "child" || wanted != record.Admission.Producer || wanted.Kind != MessageWorkProducerKind ||
-		wanted.ConversationID != caller.ConversationID || wanted.StandingAgentID != caller.StandingAgentID || wanted.PrincipalID != caller.PrincipalID ||
-		record.Admission.Source.ConversationID != caller.ConversationID || record.Admission.Source.StandingAgentID != caller.StandingAgentID {
+	if !childMessageCallerMatches(caller, record.Admission) {
 		return nil, wanted, producerUnavailable("child_parent_scope")
 	}
 	producer, reopened, _, err := s.openQualifiedChildCaller(ctx, lifetime, wanted.ResourceID)
@@ -127,24 +129,31 @@ func (s *Store) openQualifiedChildCaller(ctx, lifetime context.Context, operatio
 	if err != nil {
 		return nil, identity, accepted, err
 	}
+	if err := qualifyChildMessageAcceptance(accepted, actual, origin, identity); err != nil {
+		return nil, identity, accepted, err
+	}
+	return producer, identity, actual, nil
+}
+
+func qualifyChildMessageAcceptance(accepted, actual seam.Accepted, origin seam.AcceptedOrigin, identity seam.WorkProducerIdentity) error {
 	if accepted.SchemaVersion != actual.SchemaVersion || accepted.State != actual.State || accepted.OperationID != actual.OperationID ||
 		accepted.CommandID != actual.CommandID || accepted.ReceiptID != actual.ReceiptID || accepted.MessageID != actual.MessageID ||
 		accepted.ConversationID != actual.ConversationID || accepted.StandingAgentID != actual.StandingAgentID || accepted.ConversationHeadID != actual.ConversationHeadID ||
 		accepted.ExpectedConversationGeneration != actual.ExpectedConversationGeneration ||
 		actual.ConversationID != identity.ConversationID || actual.StandingAgentID != identity.StandingAgentID {
-		return nil, identity, accepted, producerUnavailable("child_caller_acceptance_changed")
+		return producerUnavailable("child_caller_acceptance_changed")
 	}
 	principal := origin.Endpoint.PrincipalID
 	if origin.Kind == "work" && origin.Work != nil {
 		principal = origin.Work.Producer.PrincipalID
 		if origin.Endpoint.PrincipalID != "" && origin.Endpoint.PrincipalID != principal {
-			return nil, identity, accepted, producerUnavailable("child_caller_principal")
+			return producerUnavailable("child_caller_principal")
 		}
 	}
 	if principal == "" || principal != identity.PrincipalID {
-		return nil, identity, accepted, producerUnavailable("child_caller_principal")
+		return producerUnavailable("child_caller_principal")
 	}
-	return producer, identity, actual, nil
+	return nil
 }
 
 // ReadMessageWorkOrigin returns the exact accepted work origin attached to a

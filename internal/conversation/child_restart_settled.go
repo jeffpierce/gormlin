@@ -124,16 +124,3 @@ func (s *Store) childLoadedAtStart(origin seam.OpaqueID) bool {
 	_, boot := st.bootOrigins[origin]
 	return boot
 }
-
-// childFinishedAtStart reports a child loaded at start whose job had already
-// ended. Nothing of it runs in this process, so there is nothing to stop.
-func (s *Store) childFinishedAtStart(origin seam.OpaqueID) (string, bool) {
-	if !s.childLoadedAtStart(origin) {
-		return "", false
-	}
-	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
-	if err != nil || archived || job.Kind != childJobKind {
-		return "", false
-	}
-	return job.State, childJobStateFinished(job.State)
-}

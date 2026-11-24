@@ -6,93 +6,64 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// beginChildStopOperation holds the exact assignment stable through the Stop
-// decision and settlement. Archive can win before this registration, but may
-// not move the job while a registered Stop is using its active projection.
-func (s *Store) beginChildStopOperation(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (func(), error) {
-	if p == nil {
-		return nil, producerUnavailable("producer_capability_invalid")
-	}
-	if err := p.validFor(s); err != nil {
-		return nil, err
-	}
-	if s == nil || s.homes == nil || s.homes.Jobs == nil {
-		return nil, producerUnavailable("child_assignment_unavailable")
-	}
-	root, err := s.childCapturePendingRoot()
-	if err != nil {
-		return nil, err
-	}
-	finishControl, err := beginPendingSensitiveChildControl(root, origin)
-	if err != nil {
-		return nil, err
-	}
-	registered := false
-	var finish func()
-	defer func() {
-		if !registered {
-			defer finishControl()
-			if finish != nil {
-				finish()
-			}
-		}
-	}()
-	finish, err = s.homes.Jobs.BeginOwnerOperation(ctx, string(origin))
-	if err != nil {
-		return nil, err
-	}
-	if err = s.validateChildStopAssignment(p, origin); err != nil {
-		return nil, err
-	}
-	registered = true
-	return func() { defer finishControl(); finish() }, nil
+type childStopAssignment struct {
+	admission      seam.ChildAdmission
+	state          string
+	boot, archived bool
 }
 
-func (s *Store) validateChildStopAssignment(p *WorkProducer, origin seam.OpaqueID) error {
-	root, err := s.childCapturePendingRoot()
-	if err != nil {
-		return err
-	}
-	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
-		return err
+// readChildStopAssignment qualifies one retained assignment against this
+// Store's projection, when present. Cold control does not adopt result bodies.
+func (s *Store) readChildStopAssignment(st *childState, origin seam.OpaqueID) (childStopAssignment, error) {
+	var out childStopAssignment
+	if err := checkPendingChildCaptureOrigin(st.root, origin); err != nil {
+		return out, err
 	}
 	job, archived, err := s.homes.Jobs.ReadRetained(string(origin))
 	if err != nil {
-		return fmt.Errorf("read retained child assignment for Stop: %w", err)
+		return out, fmt.Errorf("read retained child assignment for Stop: %w", err)
 	}
 	var retained childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || retained.Admission.WorkOriginID != origin {
-		return admissionConflict("child_stop_assignment_unavailable", "The retained child assignment is unreadable or has a different identity.")
-	}
-	if retained.Admission.Producer != p.identity {
-		return admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
-	}
-	st, err := s.children()
-	if err != nil {
-		return err
+	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || retained.Admission.WorkOriginID != origin || retained.Admission.ProducerRevision <= 0 {
+		return out, admissionConflict("child_stop_assignment_unavailable", "The retained child assignment is unreadable or has a different identity.")
 	}
 	st.mu.Lock()
 	projected, found := st.origins[origin]
-	recovered, recoveredFound := st.recoveredOrigins[origin]
-	stop, stopped := st.stops[origin]
-	st.mu.Unlock()
-	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
-		return err
+	full := found
+	_, boot := st.bootOrigins[origin]
+	loaded := st.loaded
+	if !found {
+		projected, found = st.light[origin]
+		boot = found
 	}
 	if archived {
-		// Preserve the existing exact archived Stop replay; a new Stop needs
-		// the active assignment and must not mutate an archived projection.
-		if !recoveredFound || !stopped || stop.Producer != p.identity || job.State != jobfiles.StateCancelled {
-			return admissionConflict("child_archived_recovery", "The retained child assignment is archived. Unarchive it before requesting new child control.")
-		}
-		projected, found = recovered, true
+		projected, found = st.recoveredOrigins[origin]
+		full = found
 	}
-	if !found || !reflect.DeepEqual(projected.Admission, retained.Admission) || !sameChildCommand(projected, retained) {
-		return admissionConflict("child_stop_assignment_changed", "The retained child assignment differs from its loaded owner. Refresh and retry.")
+	st.mu.Unlock()
+	if err := checkPendingChildCaptureOrigin(st.root, origin); err != nil {
+		return out, err
 	}
-	return nil
+	if (found && (!reflect.DeepEqual(projected.Admission, retained.Admission) || (full && !sameChildCommand(projected, retained)))) || (!archived && loaded && !found) {
+		return out, admissionConflict("child_stop_assignment_changed", "The retained child assignment differs from its loaded owner. Refresh and retry.")
+	}
+	return childStopAssignment{admission: retained.Admission, state: job.State, boot: boot || !found, archived: archived}, nil
+}
+
+// beginChildStopOperation holds placement stable for a retained Stop. Live
+// cancellation uses the invocation's process-local owner instead.
+func (s *Store) beginChildStopOperation(ctx context.Context, st *childState, origin seam.OpaqueID) (func(), error) {
+	finishControl, err := beginPendingSensitiveChildControl(st.root, origin)
+	if err != nil {
+		return nil, err
+	}
+	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(origin))
+	if err != nil {
+		finishControl()
+		return nil, err
+	}
+	return func() { defer finishControl(); finish() }, nil
 }

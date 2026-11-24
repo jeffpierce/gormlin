@@ -53,11 +53,20 @@ func workOriginStopRefusal() error {
 			Source: "internal/conversation", Type: "work_origin_operator_stop"}}
 }
 
-func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (seam.WorkOperatorStopReceipt, seam.WorkInvocation, error) {
+func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, admission seam.ChildAdmission) (seam.WorkOperatorStopReceipt, seam.WorkInvocation, error) {
+	origin := admission.WorkOriginID
 	var zero seam.WorkOperatorStopReceipt
 	var invocation seam.WorkInvocation
 	if err := p.validFor(s); err != nil {
 		return zero, invocation, err
+	}
+	registered, err := loadOriginForIdentity(ctx, p.identity, origin)
+	if err != nil {
+		return zero, invocation, err
+	}
+	revision, known := workOriginRevision(origin)
+	if !known || revision != admission.ProducerRevision || registered.kind != "child" || registered.operationID != admission.OperationID {
+		return zero, invocation, admissionProtocol("child_stop_admission_identity", "The live work origin does not match the child assignment.")
 	}
 	if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
 		return zero, invocation, readErr
@@ -71,19 +80,11 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		}
 		return *saved, latest.Invocation, nil
 	}
-	evidence, err := s.readChildOriginEvidence(ctx, p, origin)
-	if err != nil {
-		return zero, invocation, err
-	}
-	revision, known := workOriginRevision(origin)
-	if !known {
-		return zero, invocation, conversationMissing("work_origin_missing")
-	}
-	if err = qualifyChildStopProducer(ctx, p, revision); err != nil {
+	if err := qualifyChildStopProducer(ctx, p, admission.ProducerRevision); err != nil {
 		return zero, invocation, err
 	}
 	requestID := seam.NewOpaqueID()
-	if err = checkChildResultCommandCollision(ctx, requestID); err != nil {
+	if err := checkChildResultCommandCollision(ctx, requestID); err != nil {
 		return zero, invocation, err
 	}
 	receipt, latest, err := func() (seam.WorkOperatorStopReceipt, seam.WorkInvocation, error) {
@@ -109,7 +110,14 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		if e = readOriginalWorkResult(ctx, &latest); e != nil {
 			return zero, invocation, e
 		}
+		if latest.Invocation.WorkOriginID != origin || latest.Invocation.Accepted.OperationID == "" ||
+			latest.Invocation.Accepted.OperationID != seam.OpaqueID(latest.OperationID) {
+			return zero, invocation, admissionProtocol("work_operator_stop_latest", "The latest invocation does not match the requested child.")
+		}
 		if latest.Invocation.Result != nil {
+			if latest.Invocation.Result.OperationID != latest.Invocation.Accepted.OperationID || !validChildOutcome(latest.Invocation.Result.Outcome) {
+				return zero, invocation, admissionProtocol("work_operator_stop_result", "The latest result does not match the requested child.")
+			}
 			if latest.Invocation.Result.Outcome != seam.OutcomeCompleted {
 				return zero, latest.Invocation, nil
 			}
@@ -129,7 +137,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 			}
 		}
 		receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,
-			WorkOriginID: origin, Producer: p.identity, Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination,
+			WorkOriginID: origin, Producer: p.identity, Child: admission.Child, Parent: admission.Destination,
 			LatestOperationID: seam.OpaqueID(latest.OperationID), InvocationSequence: latest.Invocation.Sequence, CreatedAt: time.Now().UTC()}
 		work.mu.Lock()
 		work.stops[origin] = workStopEntry{receipt: receipt}

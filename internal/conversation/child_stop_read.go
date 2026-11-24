@@ -25,12 +25,16 @@ func (s *Store) childStop(origin seam.OpaqueID) (*seam.ChildStopReceipt, error) 
 	if err != nil {
 		return nil, err
 	}
+	return st.childStopReceipt(origin), nil
+}
+
+func (st *childState) childStopReceipt(origin seam.OpaqueID) *seam.ChildStopReceipt {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if stop, ok := st.stops[origin]; ok {
-		return &stop, nil
+		return &stop
 	}
-	return nil, nil
+	return nil
 }
 
 func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
@@ -53,7 +57,6 @@ func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkP
 	if !found {
 		rec, found = st.recoveredOrigins[origin]
 	}
-	stop, stopped := st.stops[origin]
 	st.mu.Unlock()
 	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
 		return nil, err
@@ -61,11 +64,19 @@ func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkP
 	if !found {
 		return nil, conversationMissing("work_origin_missing")
 	}
-	if rec.Admission.Producer != identity || (stopped && stop.Producer != identity) {
+	if rec.Admission.Producer != identity {
 		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
 	}
-	if !stopped {
+	return readQualifiedChildStopReceipt(ctx, st, identity, origin)
+}
+
+func readQualifiedChildStopReceipt(ctx context.Context, st *childState, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
+	stop := st.childStopReceipt(origin)
+	if stop == nil {
 		return nil, nil
+	}
+	if stop.Producer != identity {
+		return nil, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
 	}
 	_, invocationErr := readWorkInvocation(ctx, origin)
 	if invocationErr == nil {
@@ -74,5 +85,5 @@ func readChildStopForIdentity(ctx context.Context, s *Store, identity seam.WorkP
 	if !isWorkInvocationMissing(invocationErr) {
 		return nil, invocationErr
 	}
-	return &stop, nil
+	return stop, nil
 }

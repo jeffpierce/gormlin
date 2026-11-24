@@ -17,7 +17,18 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 	if operation == "" {
 		return nil, admissionProtocol("child_control_guard_missing", "The exact child control authority is unavailable.")
 	}
-	finish, err := s.beginChildStopOperation(ctx, producer, origin)
+	st, err := s.childStateEntry()
+	if err != nil {
+		return nil, err
+	}
+	admission, live := s.liveChildStopAdmission(st, origin)
+	if !live || admission.WorkOriginID != origin || admission.Producer != producer.identity {
+		return nil, admissionConflict("child_control_latest_changed", "The requested operation is not the exact latest child invocation.")
+	}
+	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
+		return nil, err
+	}
+	finish, err := beginPendingSensitiveChildControl(st.root, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -27,9 +38,6 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 			finish()
 		}
 	}()
-	if _, err := loadOriginForIdentity(ctx, producer.identity, origin); err != nil {
-		return nil, err
-	}
 	check, releaseScope, err := acquireChildControlGuard(ctx, guard)
 	if err != nil {
 		if releaseScope != nil {

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,47 +20,44 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 	if s == nil || s.homes == nil || s.homes.Jobs == nil {
 		return out, producerUnavailable("worker_roster_jobs_unavailable")
 	}
-	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(originID))
+	st, err := s.childStateEntry()
 	if err != nil {
 		return out, err
 	}
-	defer finish()
-	rec, found, err := s.childOrigin(originID)
-	if err != nil {
-		return out, err
+	admission, live := s.liveChildStopAdmission(st, originID)
+	var assignment childStopAssignment
+	if !live {
+		assignment, err = s.readChildStopAssignment(st, originID)
+		if err != nil {
+			return out, err
+		}
+		if assignment.archived {
+			return out, admissionConflict("worker_roster_child_archived", "This worker assignment is archived. Unarchive it before requesting Stop.")
+		}
+		admission = assignment.admission
 	}
-	if !found {
-		return out, conversationMissing("worker_roster_origin_missing")
-	}
-	identity, revision := rec.Admission.Producer, rec.Admission.ProducerRevision
+	identity, revision := admission.Producer, admission.ProducerRevision
 	if identity.PrincipalID == "" {
 		return out, admissionProtocol("worker_roster_principal_unknown", "This retained worker has no saved principal. Inspect its assignment before stopping it.")
 	}
 	if identity.PrincipalID != principal {
 		return out, conversationMissing("worker_roster_origin_missing")
 	}
-	if !validWorkerRosterAdmission(rec.Admission) || rec.Admission.WorkOriginID != originID {
+	if !validWorkerRosterAdmission(admission) || admission.WorkOriginID != originID {
 		return out, admissionProtocol("worker_roster_producer_identity", "This worker's saved producer identity is incomplete or inconsistent.")
 	}
-	job, archived, err := s.homes.Jobs.ReadRetained(string(originID))
-	if err != nil {
-		return out, fmt.Errorf("read retained worker assignment: %w", err)
-	}
-	if archived {
-		return out, admissionConflict("worker_roster_child_archived", "This worker assignment is archived. Unarchive it before requesting Stop.")
-	}
-	var retained childOriginRecord
-	if job.Kind != childJobKind || json.Unmarshal(job.Body, &retained) != nil || !reflect.DeepEqual(retained.Admission, rec.Admission) {
-		return out, admissionProtocol("worker_roster_retained_identity", "This worker's retained assignment differs from its loaded identity. Refresh and inspect it before stopping.")
-	}
-	// A child of an earlier run whose job had ended has nothing running to
-	// stop; its record keeps how it ended.
-	if state, finished := s.childFinishedAtStart(originID); finished {
-		childLog(s).Info("conversation.child.stop_already_finished", "module", "conversation", "child_work_origin_id", originID, "job_state", state,
+	// Earlier terminal children have no operation in this process.
+	if !live && assignment.boot && childJobStateFinished(assignment.state) {
+		childLog(s).Info("conversation.child.stop_already_finished", "module", "conversation", "child_work_origin_id", originID, "job_state", assignment.state,
 			"effect", "nothing stopped; the child's record is unchanged")
 		return seam.WorkerRosterStopReply{Disposition: "already_finished"}, nil
 	}
-	producer, err := s.openWorkerRosterProducer(ctx, identity)
+	var producer *WorkProducer
+	if live && identity.Kind == MessageWorkProducerKind {
+		producer, _, err = s.openLiveChildMessageProducer(ctx, ctx, identity.ResourceID, admission)
+	} else {
+		producer, err = s.openWorkerRosterProducer(ctx, identity)
+	}
 	if err != nil {
 		return out, err
 	}
