@@ -31,7 +31,7 @@ func (p ToolLoopParams) runCallWithProgress(ctx context.Context, call tools.Tool
 		finished.result, finished.err = p.runCall(toolprogress.Bind(ctx, &mailbox), call, iteration)
 	}()
 
-	ticker := time.NewTicker(toolprogress.Interval)
+	ticker := time.NewTicker(toolprogress.SampleInterval)
 	defer ticker.Stop()
 	ticks, stopped := ticker.C, ctx.Done()
 	for {

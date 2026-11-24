@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	Interval     = time.Second
-	maxNoteBytes = 256
+	// Sample without waiting a full display interval for the first note.
+	SampleInterval = 100 * time.Millisecond
+	Interval       = time.Second
+	maxNoteBytes   = 256
 )
 
 type mailboxKey struct{}

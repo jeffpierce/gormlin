@@ -60,7 +60,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	quietTicker := time.NewTicker(quietTickCadence)
 	defer quietTicker.Stop()
 	quietTick := quietTicker.C
-	progressTicker := time.NewTicker(toolprogress.Interval)
+	progressTicker := time.NewTicker(toolprogress.SampleInterval)
 	defer progressTicker.Stop()
 	progressTick := progressTicker.C
 	// Codex's own retry line for this turn, read from app-server stderr. It
