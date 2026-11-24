@@ -161,7 +161,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
         op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
-      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The host did not answer, so the forwarded answer may or may not have arrived. Look at the prime conversation before forwarding it again.', causeTypeOf(error) ?? typed?.causeType);
+      notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The forwarded answer may already be on its way.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
       throw error;
     }

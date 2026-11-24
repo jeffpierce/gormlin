@@ -31,7 +31,7 @@ export function DetachedDraftRecovery({ host }: { host: Host }) {
     setError('Text copied to the current composer. Nothing was sent.');
   };
   return <details className="detachedDraftRecovery"><summary>Messages and drafts in other conversations ({locals.length + host.recoverableDrafts.length})</summary>
-    <p>These local copies are available while this window remains open. A submission may already have been received.</p>
+    <p>These local copies are available while this window remains open. Open the original conversation for message actions.</p>
     {host.recoverableDrafts.map((draft) => <section key={`draft:${draft.id}`} aria-label={`Draft in ${draft.title}`}>
       <p>Unsent draft in {draft.title}</p>{draft.draft && <><pre>{draft.draft}</pre><button type="button" onClick={() => copy(draft.draft)}>Copy text to current composer</button></>}
       <FileRecovery images={draft.images} /><button type="button" onClick={() => open(draft.id)}>Open conversation</button>
@@ -39,8 +39,8 @@ export function DetachedDraftRecovery({ host }: { host: Host }) {
     {locals.map(({ chip, images, saved }) => {
       const text = chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
       return <section key={chip.item.item_id} aria-label={`Message in conversation ${chip.item.conversation_id}`}>
-        <p>{saved ? 'Message saved in a continued conversation.' : 'Message submission is pending or unconfirmed.'}</p>
-        {text && <><pre>{text}</pre><button type="button" onClick={() => copy(text)}>Copy text to current composer</button></>}
+        <p>{saved ? 'Message saved in a continued conversation.' : chip.error ?? 'Message pending.'}</p>
+        {text && <pre>{text}</pre>}
         <FileRecovery images={images} /><button type="button" onClick={() => open(chip.item.conversation_id)}>Open conversation</button>
       </section>;
     })}

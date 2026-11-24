@@ -218,7 +218,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   if (segment.kind === 'inbox') {
     return <aside className="gormlinTranscript__inbox" data-context-menu-message-id={segment.itemIDs[0] ?? segment.id}
       data-context-menu-message-content=""
-      data-context-menu-markdown={segment.text} data-context-menu-failed={failed || segment.deliveryState === 'failed' ? 'true' : 'false'} aria-label={segment.origin === 'operator'
+      data-context-menu-markdown={segment.text} data-context-menu-failed={failed && segment.deliveryState === 'delivered' ? 'true' : 'false'} aria-label={segment.origin === 'operator'
       ? `Your message, ${segment.deliveryState === 'delivered' ? 'delivered while the reply was in progress' : 'delivery unconfirmed'}: ${segment.text}` : `${segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}${segment.editedBy ? ' · edited by operator' : ''}`}>
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">Delivery unconfirmed</strong>}

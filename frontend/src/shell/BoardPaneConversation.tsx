@@ -56,7 +56,7 @@ export function BoardPaneConversation({ view, inbox, noHost, starting, onSend, o
   const displayDefaults = useDisplayDefaults();
   const represented = useMemo(() => representedInboxIDs(view.messages), [view.messages]);
   const agentName = view.agentId.split(':')[1] || 'prime';
-  const revision = `${transcriptRevision(view.messages)}:${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${view.waitingReply?.operationId ?? ''}`;
+  const revision = `${transcriptRevision(view.messages)}:${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.retryable}:${chip.error}`).join(',')}:${view.waitingReply?.operationId ?? ''}`;
   return <section className="boardPaneConversation" aria-label={`${view.title}, on the Board`} data-context-menu-pane={view.id} data-board-pane-conversation={view.id}>
     <header className="boardPaneConversation__header">
       <h3 className="boardPaneConversation__title" title={view.title}>{view.title}</h3>

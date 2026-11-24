@@ -31,11 +31,11 @@ export function conversationInboxRequests(request: Request) {
     request(kind, schema, payload, [schema], deadlineMs) as Promise<R>;
   return {
     // Send now (interrupt) is a control press: bounded wait, one retry under the same item identity, then plain text.
-    // A plain send keeps its unlimited wait and the page's own saved-state timers.
+    // Ordinary sends can retry the original item after a missing receipt.
     conversationInboxSubmit: async (conversationID: string, itemID: string, content: Content, mode: 'accumulate' | 'interrupt', routeModel?: RouteModelChoice, onMiss?: (miss: ControlMiss) => void): Promise<InboxItem> => {
       const payload = { conversation_id: conversationID, item_id: itemID, content, mode, route_model: routeModel } satisfies InboxSubmitRequest;
       const send = (deadlineMs?: number) => invoke<InboxItemReply>('command', SchemaInboxSubmit, payload, deadlineMs);
-      return (mode === 'interrupt' ? await runControl(send, 'Send now did not reach Gormlin. Your message is kept; press Send now again.', onMiss) : await send()).item;
+      return (mode === 'interrupt' ? await runControl(send, 'Your message is pending. You can retry this message.', onMiss) : await send(15_000)).item;
     },
     conversationInboxList: async (scope: ConversationScope): Promise<readonly InboxItem[]> =>
       (await invoke<InboxListReply>('query', SchemaInboxList, attachment(scope))).items,

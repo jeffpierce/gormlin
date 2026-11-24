@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // Node strips the module's types itself; it has no runtime imports.
-import { queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT } from './pendingInboxLine.ts';
+import { submissionFailure, queuedFirstLine, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord, QUEUED_LINE_LIMIT } from './pendingInboxLine.ts';
 
 const WAITING_CAUSES = [undefined, 'rollover_settlement_pending', 'rollover_io_unknown'];
 
@@ -22,6 +22,17 @@ test('a failed item keeps its failure text and never says Delivery uncertain', (
     assert.equal(queuedGlyphState({ state: 'failed', cause }), 'cancelled');
   }
   assert.equal(queuedStateWord({ state: 'removed', cause: 'x' }), 'Removed');
+});
+
+test('a missing reply allows retry but keeps the original message out of the draft', () => {
+  assert.deepEqual(submissionFailure('reply-timeout', false), {
+    refused: false, replyMissing: true, restorable: false, retryable: true,
+  });
+  assert.equal(submissionFailure('no-host', true).restorable, true);
+  assert.equal(submissionFailure('no-host', true, true).restorable, false);
+  assert.equal(submissionFailure('ERR-ATTACHMENT-STALE', false, true).restorable, false);
+  assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).refused, true);
+  assert.equal(submissionFailure('ERR-CONVERSATION-ACTION-CONFLICT', false).retryable, false);
 });
 
 test('only the person\'s own waiting messages are drawn in the chat', () => {

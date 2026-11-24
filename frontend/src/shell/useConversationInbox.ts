@@ -13,21 +13,15 @@ import type { SendAgainIntent } from './messageActions';
 import { BUSY_SEND_HOLD_MS, sendHoldFor } from './sendHoldTiming';
 import { reportControlMiss } from './controlMiss';
 import { removeInboxItem } from './inboxRemove';
+import { inboxDeliveryUncertain, submissionFailure } from './pendingInboxLine';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
+  readonly retryable?: boolean; readonly restorable?: boolean; readonly refused?: boolean;
 }
-type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed' | 'relocated'; inFlight?: boolean; removed?: boolean; mode: 'accumulate' | 'interrupt'; route?: RouteModelChoice; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
+type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'waiting' | 'relocated'; inFlight?: boolean; removed?: boolean; replyMissing?: boolean; mode: 'accumulate' | 'interrupt'; route?: RouteModelChoice; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout> };
 type Announce = (level: 'polite' | 'assertive', message: string, clearIfCurrent?: string) => void;
-const WAITING_FOR_DELIVERY = 'Message saved, waiting for delivery.';
-const NOT_CONFIRMED = 'Not confirmed by Gormlin yet';
-
-function clearAcknowledgementTimers(local: Held): void {
-  if (local.noAckTimer !== undefined) clearTimeout(local.noAckTimer);
-  if (local.unconfirmedTimer !== undefined) clearTimeout(local.unconfirmedTimer);
-  local.noAckTimer = undefined;
-  local.unconfirmedTimer = undefined;
-}
+const WAITING_FOR_DELIVERY = 'Message queued for delivery.';
 
 function observeSendAgainItem(intents: Map<string, SendAgainIntent>, item: InboxItem): void {
   const intent = intents.get(item.item_id);
@@ -108,7 +102,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     }
     if (local.timer !== undefined) clearTimeout(local.timer);
     local.timer = undefined;
-    local.inFlight = true; local.phase = 'submitting'; local.chip = { ...local.chip, submitting: true, error: undefined }; changed();
+    local.inFlight = true; local.phase = 'submitting'; local.chip = { ...local.chip, submitting: true, restorable: false, retryable: false }; changed();
     const submittedAt = Date.now();
     local.noAckTimer = setTimeout(() => {
       if (held.current.get(itemID) !== local || local.phase !== 'submitting') return;
@@ -116,14 +110,11 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
         operation_id: itemID, conversation_id: id,
         fields: { identity_kind: 'inbox_item_id', elapsed_ms: Date.now() - submittedAt, decision: 'no_ack' } }).catch(() => undefined);
     }, 5_000);
-    local.unconfirmedTimer = setTimeout(() => {
-      if (held.current.get(itemID) !== local || local.phase !== 'submitting') return;
-      local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: true, error: NOT_CONFIRMED }; changed();
-    }, 10_000);
     try {
       const item = await client.conversationInboxSubmit(id, itemID, local.chip.item.content, local.mode, local.route,
-        (miss) => reportControlMiss(client, id, 'conversation.inbox.submit.v1', miss));
-      if (item.item_id !== itemID || item.conversation_id !== id) throw new Error('The host returned a different submission identity.');
+        (miss) => { local.replyMissing = true; reportControlMiss(client, id, 'conversation.inbox.submit.v1', miss); });
+      if (item.item_id !== itemID || item.conversation_id !== id) throw { code: 'submission-reply-mismatch' };
+      clearTimeout(local.noAckTimer);
       // The person removed it while the host was taking it: remove what landed.
       if (held.current.get(itemID) !== local) {
         local.inFlight = false;
@@ -132,7 +123,6 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
         }).finally(() => refresh(id));
         return;
       }
-      clearAcknowledgementTimers(local);
       observeSendAgainItem(sendAgainIntents.current, item);
       if (item.state === 'delivered' && item.operation_id) awaiting.current.add(item.operation_id);
       const destination = item.conversation_id;
@@ -146,17 +136,29 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
       void refresh(destination); void poll(destination);
     } catch (error) {
-      if (held.current.get(itemID) !== local) { local.inFlight = false; if (local.removed) void refresh(id); return; }
-      clearAcknowledgementTimers(local);
-      failSendAgain(sendAgainIntents.current, itemID);
+      clearTimeout(local.noAckTimer);
+      local.inFlight = false;
       const typed = typedErrorOf(error);
-      const message = typed?.code === 'reply-timeout' || Date.now() - submittedAt >= 9_500 ? NOT_CONFIRMED
-        : typed?.message || 'Submission was not confirmed. Retry checks the same saved message identity.';
-      local.inFlight = false; local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: false, error: message };
-      changed(); announce?.('assertive', local.chip.error!); void refresh(id);
+      const code = typed?.code ?? 'unclassified';
+      const receipt = error as { delivery?: string; correlation_id?: string } | null; const unsent = receipt?.delivery === 'unsent';
+      const outcome = submissionFailure(code, unsent, local.replyMissing);
+      const { refused, restorable, retryable, replyMissing } = outcome;
+      void client.uiEvent({ level: 'warn', event: 'conversation.send.reply_failed', surface: 'chat',
+        operation_id: itemID, conversation_id: id, cause: code,
+        fields: { identity_kind: 'inbox_item_id', correlation_id: receipt?.correlation_id ?? '', cause_type: typed?.causeType ?? '',
+          elapsed_ms: Date.now() - submittedAt, decision: refused ? 'refused' : unsent ? 'unsent' : 'pending' } }).catch(() => undefined);
+      if (held.current.get(itemID) !== local) { if (local.removed) void refresh(id); return; }
+      local.replyMissing = replyMissing;
+      if (refused && !replyMissing) failSendAgain(sendAgainIntents.current, itemID);
+      const message = refused ? typed?.message || 'Gormlin refused this send.'
+        : unsent && !replyMissing ? 'The message could not be sent. It is kept here.' : undefined;
+      local.phase = 'waiting';
+      local.chip = { ...local.chip, submitting: false, error: message, restorable, retryable, refused };
+      changed();
+      announce?.(message ? 'assertive' : 'polite', message ?? 'Message pending. You can retry this message.');
+      void refresh(id);
     }
   }, [announce, client, current, mutate, poll, refresh]);
-
   const composerBusy = (controller: ConversationController | null | undefined): boolean => hasComposerBusy(controller,
     controller !== undefined && controller !== null && [...held.current.values()].some((local) =>
       local.chip.item.conversation_id === controller.id && local.phase === 'submitting'), awaiting.current);
@@ -194,7 +196,6 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     else void submit(id, itemID, interrupt ? 'interrupt' : 'accumulate');
     changed(); return itemID;
   }, [activeID, announce, client, current, holdMS, mutate, submit]);
-
   const stop = useCallback(async (intent: 'stop' | 'interrupt' = 'stop', target?: string) => {
     // Stop is addressed by conversation alone: no attachment scope, no hydrated controller, nothing to wait for.
     const id = target ?? activeID.current; if (!id) return;
@@ -205,7 +206,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     // The interrupt is on the wire first; held messages are submitted beside it, never before it, and a failed
     // submit does not hold the interrupt back.
     const stopped = stop('interrupt', id);
-    const submits = [...held.current].filter(([, local]) => local.chip.item.conversation_id === id).map(([key]) => submit(id, key, 'accumulate'));
+    const submits = [...held.current].filter(([, local]) => local.chip.item.conversation_id === id && local.phase === 'held').map(([key]) => submit(id, key, 'accumulate'));
     const [stopResult] = await Promise.allSettled([stopped, ...submits]);
     if (stopResult.status === 'rejected') throw stopResult.reason;
   }, [activeID, stop, submit]);
@@ -227,12 +228,11 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     void stop('stop', id).catch((error) => announce?.('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.'));
     return true;
   }, [activeID, announce, client, current, mutate, stop]);
-
   const edit = useCallback(async (chip: PendingInboxChip, text: string) => {
     const item = chip.item; const local = held.current.get(item.item_id);
     const content: InboxItem['content'] = { blocks: [...(text.trim() ? [{ type: 'text' as const, text }] : []), ...item.content.blocks.filter((block) => block.type !== 'text')] };
     if (local) {
-      if (local.phase !== 'held') throw new Error('This message is being submitted; its content is frozen until the host confirms its state.');
+      if (local.phase !== 'held') throw new Error('This message is already being sent. Your edits are still here.');
       local.chip = { ...local.chip, item: { ...item, content } }; changed(); await submit(item.conversation_id, item.item_id, 'accumulate'); return;
     }
     const controller = current.current[item.conversation_id]; const scope = controller && scopeOf(controller);
@@ -242,8 +242,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   }, [client, current, refresh, submit]);
   const remove = useCallback(async (chip: PendingInboxChip) => {
     const item = chip.item; const local = held.current.get(item.item_id);
-    // The person can always take their own message back: held, being submitted, or unconfirmed.
-    if (local) { clearTimeout(local.timer); clearAcknowledgementTimers(local); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
+    // The person can always take their own message back: held, in flight, or waiting for delivery.
+    if (local) { clearTimeout(local.timer); clearTimeout(local.noAckTimer); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
     if (local?.phase === 'held') return;
     if (local) local.removed = true;
     try { await removeInboxItem(client, item); }
@@ -252,7 +252,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       if (local) {
         local.removed = false;
         if (!local.inFlight) {
-          local.phase = 'unconfirmed';
+          local.phase = 'waiting';
           local.chip = { ...local.chip, submitting: false };
         }
         held.current.set(item.item_id, local); changed();
@@ -270,7 +270,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const restore = async (chip: PendingInboxChip, editedText?: string) => {
     const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return;
     const local = held.current.get(chip.item.item_id);
-    if (chip.item.state === 'failed' || (local && local.phase !== 'held')) await remove(chip);
+    if (inboxDeliveryUncertain(chip.item) || (local && local.phase !== 'held' && !local.chip.restorable)) throw new Error('This message may already be on its way.');
+    if (chip.item.state === 'failed' || local || editedText !== undefined) await remove(chip);
     const text = editedText ?? chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
     const restored = restoredInboxImages(chip.item, controller);
     mutate(id, (latest) => ({ ...latest, draft: [latest.draft, text].filter(Boolean).join('\n'), images: [...latest.images, ...restored.filter((image) => !latest.images.some((old) => old.canonical?.uri === image.canonical?.uri))] }));
@@ -279,9 +280,11 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const hasLocal = (id: string) => [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
   const detached = (active: string | null) => [...held.current.values()].filter((local) => active === null || local.chip.item.conversation_id !== active || !current.current[active]?.attachment).map((local) => ({ chip: local.chip, images: local.images, saved: local.phase === 'relocated' }));
   return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, hasLocal, detached,
-    retry: (chip: PendingInboxChip) => submit(chip.item.conversation_id, chip.item.item_id, held.current.get(chip.item.item_id)?.mode ?? 'accumulate') };
+    retry: async (chip: PendingInboxChip) => {
+      const local = held.current.get(chip.item.item_id);
+      if (local?.chip.retryable) await submit(chip.item.conversation_id, chip.item.item_id, local.mode);
+    } };
 }
-
 function restoredInboxImages(item: InboxItem, controller: ConversationJournal['current']['current'][string]): ComposerImage[] {
   return item.content.blocks.filter((block) => block.type === 'image' || block.type === 'document').map((block) => {
     const canonical = block as unknown as NonNullable<ComposerImage['canonical']>;

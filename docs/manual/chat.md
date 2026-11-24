@@ -36,7 +36,7 @@ The send button changes with the state of the conversation. It reads "Send messa
 When you send while the agent is still working, the message does not vanish into the transcript. It appears as a pending message with a status word: **Queued**, **Sending**, **Stopped** or **Delivery failed**.
 
 - For about 1.5 seconds after you press Enter (the default; the host configuration holds the value) the message is held. Press Escape in that window and it goes back into the composer, text and attachments, with "Send cancelled. Message and attachments restored."
-- Open a pending message's status to **Edit** it, **Remove** it, **Restore to composer**, or **Dismiss** a failed one. If the host could not confirm a submission, **Check saved submission** asks it again.
+- Open a message's status for available actions such as **Edit**, **Remove**, **Restore to composer**, or **Dismiss**. When **Retry** appears on a queued message, it retries that same message with its original text and attachments. If the message may already have reached the model, its status explains the delivery risk.
 - Ctrl or Cmd+Enter skips the hold and interrupts the running reply.
 
 ### Chips under the box

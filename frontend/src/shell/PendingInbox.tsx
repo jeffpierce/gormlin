@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { PendingInboxChip } from './useConversationInbox';
+import { typedErrorOf } from './transcriptModel';
 import { reviewFeedbackText } from './reviewFeedbackInput';
-import { queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord } from './pendingInboxLine';
+import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord } from './pendingInboxLine';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './PendingInbox.css';
@@ -22,16 +23,16 @@ export interface InboxComposerControl {
 }
 
 const textOf = (chip: PendingInboxChip) => chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
-const deliveryUncertain = (chip: PendingInboxChip) => ['host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'].includes(chip.item.cause ?? '');
+const deliveryUncertain = (chip: PendingInboxChip) => inboxDeliveryUncertain(chip.item);
 const moving = (chip: PendingInboxChip) => ['rollover_settlement_pending', 'rollover_io_unknown'].includes(chip.item.cause ?? '');
 const saveUnknown = (chip: PendingInboxChip) => chip.item.cause === 'rollover_io_unknown';
 // Still waiting to be delivered: its row says "Queued" and explains nothing of the host's checks.
 const waiting = (chip: PendingInboxChip) => !['failed', 'removed', 'cancelled'].includes(chip.item.state);
 // The person can always take their own waiting message back, whatever the host is saving about it; if the model already has it, the host says so in its reply.
-const removable = (chip: PendingInboxChip) => !moving(chip) && (chip.held || chip.item.state === 'pending' || Boolean(chip.submitting) || Boolean(chip.error));
-const editable = (chip: PendingInboxChip) => removable(chip) && !chip.submitting && !chip.error;
+const removable = (chip: PendingInboxChip) => !moving(chip) && (chip.held || chip.item.state === 'pending');
+const editable = (chip: PendingInboxChip) => removable(chip) && !chip.submitting && !chip.retryable && !chip.error;
 // Opens a menu only when the menu has a control in it.
-const actionable = (chip: PendingInboxChip) => removable(chip) || !waiting(chip) || Boolean(chip.error);
+const actionable = (chip: PendingInboxChip) => removable(chip) || !waiting(chip) || deliveryUncertain(chip) || saveUnknown(chip) || Boolean(chip.error);
 
 /** A shared batch heading needs one copy of an identical passive status.
  * Every actionable item keeps its own controls and original inbox identity. */
@@ -54,29 +55,29 @@ export function PendingInboxStatus({ chip, control, subject }: { chip: PendingIn
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const canEdit = editable(chip);
-  const word = queuedStateWord(chip.item);
-  const glyph = <StatusIndicator state={stateFor(queuedGlyphState(chip.item))} showWord={false} />;
+  const word = chip.refused ? 'Send refused' : chip.error ? 'Send failed' : queuedStateWord(chip.item);
+  const glyph = <StatusIndicator state={stateFor(chip.error ? 'failed' : queuedGlyphState(chip.item))} showWord={false} />;
   const act = async (action: Promise<void>) => {
     setBusy(true);
     try { await action; setError(''); setEditing(false); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'The pending message could not be changed.'); }
+    catch (failure) { setError(typedErrorOf(failure)?.message || (failure instanceof Error ? failure.message : 'The pending message could not be changed.')); }
     finally { setBusy(false); }
   };
-  if (!actionable(chip)) return <span className="pendingInbox__status" role="status" aria-label={subject ? `${word}, ${subject}` : undefined}>{glyph}{word}</span>;
+  if (!actionable(chip) && !editing) return <span className="pendingInbox__status" role="status" aria-label={subject ? `${word}, ${subject}` : undefined}>{glyph}{word}</span>;
   return <details className="pendingInbox__actions">
     <summary className="target-size" aria-label={subject ? `${word}, ${subject}, options` : undefined}><span className="pendingInbox__state">{glyph}{word}</span></summary>
     <div className="pendingInbox__actionBody">
-      {chip.item.cause && !waiting(chip) && <span>{deliveryUncertain(chip) ? 'This message may already have reached the model, so it is not sent again automatically.' : saveUnknown(chip) ? 'The saved outcome is unknown. Review this conversation before trying again; this message is held.' : chip.item.cause}</span>}
+      {chip.item.cause && !waiting(chip) && <span>{deliveryUncertain(chip) ? 'This message may already have reached the model. Sending another copy could duplicate it.' : saveUnknown(chip) ? 'This message may already be on its way.' : chip.item.cause}</span>}
       {editing ? <><textarea aria-label="Edit pending message" value={draft} onChange={(event) => setDraft(event.target.value)} />
         <button type="button" disabled={busy || !canEdit} onClick={() => void act(control.edit(chip, draft))}>Save</button>
         <button type="button" disabled={busy} onClick={() => { control.cancelEdit(chip); setEditing(false); }}>Cancel edit</button>
-        {!canEdit && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip, draft))}>Copy edits to composer</button>}
+        {!canEdit && chip.restorable && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip, draft))}>Copy edits to composer</button>}
       </> : canEdit && <button type="button" disabled={busy} onClick={() => { control.pauseEdit(chip); setDraft(textOf(chip)); setEditing(true); }}>Edit</button>}
       {removable(chip) && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Remove</button>}
-      {removable(chip) && !canEdit && !editing && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Move back to composer to edit</button>}
-      {(chip.item.state === 'failed' || chip.item.state === 'removed') && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Restore to composer</button>}
+      {chip.restorable && !chip.submitting && !editing && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Move back to composer to edit</button>}
+      {(chip.item.state === 'failed' || chip.item.state === 'removed') && !deliveryUncertain(chip) && !saveUnknown(chip) && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Restore to composer</button>}
       {chip.item.state === 'failed' && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Dismiss</button>}
-      {chip.error && <button type="button" disabled={busy || chip.submitting} onClick={() => void act(control.retry(chip))}>Check saved submission</button>}
+      {chip.retryable && <button type="button" disabled={busy || chip.submitting} onClick={() => void act(control.retry(chip))}>Retry</button>}
       {(error || chip.error) && <span role="alert">{error || chip.error}</span>}
     </div>
   </details>;
@@ -91,7 +92,7 @@ function PendingInboxLine({ chip, control }: { chip: PendingInboxChip; control: 
   const preview = queuedPreview(text, blocks.filter((block) => block.type === 'image').length, blocks.filter((block) => block.type === 'document').length);
   return <div className="pendingInbox__line" data-inbox-item={chip.item.item_id}
     data-context-menu-message-id={chip.item.item_id} data-context-menu-markdown={text}
-    data-context-menu-failed={chip.item.state === 'failed' ? 'true' : 'false'}>
+    data-context-menu-failed={chip.item.state === 'failed' && !deliveryUncertain(chip) && !saveUnknown(chip) ? 'true' : 'false'}>
     <span className="pendingInbox__from">You</span>
     {preview !== '' && <span className="pendingInbox__text" title={preview}>{preview}</span>}
     <PendingInboxStatus chip={chip} control={control} subject={preview === '' ? 'You' : `You, ${preview}`} />
@@ -106,7 +107,7 @@ function PendingInboxLine({ chip, control }: { chip: PendingInboxChip; control: 
 }
 
 // A message still waiting its turn (held in the composer's hold, or queued on the host) can jump the queue.
-const sendNowable = (chip: PendingInboxChip) => !chip.error && !chip.submitting && (chip.held || chip.item.state === 'pending');
+const sendNowable = (chip: PendingInboxChip) => !chip.error && !chip.submitting && !chip.retryable && (chip.held || chip.item.state === 'pending');
 
 /** The chat's queued list: the person's own waiting messages only. Input from
  * a worker, another agent, a job, a goal or a wake is not drawn here while it
@@ -116,7 +117,7 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
   // A message that was not delivered does not stay as a row: its text goes
   // back into the composer, unsent, once, and the row is gone.
   const returned = useRef(new Set<string>());
-  const undelivered = mine.filter((chip) => chip.item.state === 'failed' && !returned.current.has(chip.item.item_id));
+  const undelivered = mine.filter((chip) => chip.item.state === 'failed' && !deliveryUncertain(chip) && !saveUnknown(chip) && !returned.current.has(chip.item.item_id));
   useEffect(() => {
     if (!control) return;
     for (const chip of undelivered) {
@@ -128,7 +129,7 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
         fields: { item_id: chip.item.item_id } }));
     }
   });
-  const chips = mine.filter((chip) => waiting(chip) || Boolean(chip.error));
+  const chips = mine.filter((chip) => waiting(chip) || deliveryUncertain(chip) || saveUnknown(chip) || Boolean(chip.error));
   if (!control || chips.length === 0) return null;
   return <div className="pendingInbox" role="group" aria-label="Queued messages">
     {chips.map((chip) => <PendingInboxLine key={chip.item.item_id} chip={chip} control={control} />)}

@@ -170,7 +170,7 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 		sink := NewPageSink(r.ch, env.CorrelationID, r.log)
 		if _, err := deps.Authority.Send(ctx, cmd, sink); err != nil {
 			code, message, cause, reason := sendFailurePresentation(err)
-			log.Warn("bridge: send authority error", "error_type", fmt.Sprintf("%T", err), "code", code, "reason", reason)
+			log.Warn("bridge: send authority error", "error_type", fmt.Sprintf("%T", err), "code", code, "reason", reason, "correlation_id", env.CorrelationID)
 			r.replyErrorCause(env, code, message, cause, log)
 		}
 	})

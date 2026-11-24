@@ -11,6 +11,19 @@ export const QUEUED_LINE_LIMIT = 120;
 
 interface ItemState { readonly state: string; readonly cause?: string }
 
+export function inboxDeliveryUncertain(item: ItemState): boolean {
+  return ['host_interrupted_delivery_unknown', 'provider_handoff_unconfirmed'].includes(item.cause ?? '');
+}
+
+// Bridge error codes describe host replies. Transport errors leave the row
+// queued unless the transport knows it never posted the request.
+export function submissionFailure(code: string, unsent: boolean, earlierReplyMissing = false) {
+  const refused = code.startsWith('ERR-') && !['ERR-ROUTE-UNAVAILABLE', 'ERR-UNSAFE-RETRY', 'ERR-CONVERSATION-BUSY'].includes(code);
+  const replyMissing = earlierReplyMissing || (!unsent && !refused);
+  const restorable = !replyMissing && (unsent || ['ERR-PROTOCOL-UNQUALIFIED', 'ERR-ATTACHMENT-STALE'].includes(code));
+  return { refused, replyMissing, restorable, retryable: !refused };
+}
+
 /** "Queued" for as long as the item waits to be delivered, whatever the host
  * is checking about it; a failed item keeps its failure text. */
 export function queuedStateWord(item: ItemState): string {

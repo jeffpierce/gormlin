@@ -92,7 +92,16 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 		} else if env.SchemaVersion == SchemaConversationHistory {
 			logConversationHistoryRefused(log, env, deps, err, queue, read)
 		}
-		r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+		message := err.Error()
+		if env.SchemaVersion == SchemaInboxSubmit {
+			switch sendTypedError(err).UnderlyingCause.Type {
+			case "inbox_item_identity_conflict":
+				message = "Gormlin refused this send because it conflicts with a saved message."
+			case "inbox_rehome_io_unknown", "inbox_rehome_pending":
+				message = "This message is pending."
+			}
+		}
+		r.replyTypedError(env, err, seam.CodeRouteUnavailable, message, log)
 		return
 	}
 	kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)

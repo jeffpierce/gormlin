@@ -25,14 +25,15 @@ func TestRouterSendGUIGuardErrorPresentation(t *testing.T) {
 		contains string
 		cause    seam.RefusalCause
 	}{
-		{"identity", journal(seam.CodeConversationActionConflict, "command_identity_conflict"), seam.CodeConversationActionConflict, "different request", seam.RefusalRevisionConflict},
-		{"admitted", journal(seam.CodeConversationActionConflict, "command_already_admitted"), seam.CodeConversationActionConflict, "already sent", seam.RefusalRevisionConflict},
-		{"uncertain", journal(seam.CodeRouteUnavailable, "command_effect_uncertain"), seam.CodeRouteUnavailable, "already sent", seam.RefusalRevisionConflict},
+		{"identity", journal(seam.CodeConversationActionConflict, "command_identity_conflict"), seam.CodeConversationActionConflict, "conflicts with a saved request", seam.RefusalRevisionConflict},
+		{"reconcile identity", journal(seam.CodeConversationActionConflict, "command_reconcile_identity"), seam.CodeConversationActionConflict, "conflicts with a saved request", seam.RefusalRevisionConflict},
+		{"admitted", journal(seam.CodeConversationActionConflict, "command_already_admitted"), seam.CodeConversationActionConflict, "already accepted", seam.RefusalRevisionConflict},
+		{"uncertain", journal(seam.CodeRouteUnavailable, "command_effect_uncertain"), seam.CodeRouteUnavailable, "may already be on its way", seam.RefusalRevisionConflict},
 		{"in progress", journal(seam.CodeRouteUnavailable, "command_in_progress"), seam.CodeRouteUnavailable, "still being sent", seam.RefusalRevisionConflict},
-		{"ambiguous", journal(seam.CodeRouteUnavailable, "command_ownership_ambiguous"), seam.CodeRouteUnavailable, "more than one action", seam.RefusalRevisionConflict},
-		{"unsettled", &seam.WorkAdmissionUnsettledError{OperationID: "operation-1", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "operation-1", seam.RefusalUnclassified},
-		{"unsettled unsafe identity", &seam.WorkAdmissionUnsettledError{OperationID: "sk-proj-abcdefghijklmnop", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "did not finish", seam.RefusalUnclassified},
-		{"untyped", errors.New("TOKEN=private-value"), seam.CodeRouteUnavailable, "could not confirm", seam.RefusalUnclassified},
+		{"ambiguous", journal(seam.CodeRouteUnavailable, "command_ownership_ambiguous"), seam.CodeRouteUnavailable, "unclear whether", seam.RefusalRevisionConflict},
+		{"unsettled", &seam.WorkAdmissionUnsettledError{OperationID: "operation-1", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "unclear whether", seam.RefusalUnclassified},
+		{"unsettled unsafe identity", &seam.WorkAdmissionUnsettledError{OperationID: "sk-proj-abcdefghijklmnop", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "unclear whether", seam.RefusalUnclassified},
+		{"untyped", errors.New("TOKEN=private-value"), seam.CodeRouteUnavailable, "unclear whether", seam.RefusalUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			channel := &fakePageChannel{}
@@ -54,6 +55,9 @@ func TestRouterSendGUIGuardErrorPresentation(t *testing.T) {
 			reply, ok := channel.snapshot()[0].payload.(errorPayload)
 			if !ok || reply.Payload.Code != tc.code || !strings.Contains(reply.Payload.Message, tc.contains) || reply.Payload.CauseType != tc.cause {
 				t.Fatalf("wrong bridge refusal: %+v", reply)
+			}
+			if kind := sendTypedError(tc.err).UnderlyingCause.Type; kind != "" && !strings.Contains(logs.String(), "reason="+kind) {
+				t.Fatalf("missing send diagnostic for %s: %s", kind, logs.String())
 			}
 			if len([]rune(reply.Payload.Message)) > 240 || strings.Contains(reply.Payload.Message, "private-value") || strings.Contains(logs.String(), "private-value") || strings.Contains(reply.Payload.Message, "sk-proj-abcdefghijklmnop") || strings.Contains(logs.String(), "sk-proj-abcdefghijklmnop") {
 				t.Fatalf("unbounded or unsafe reply/log: %+v %s", reply.Payload, logs.String())
