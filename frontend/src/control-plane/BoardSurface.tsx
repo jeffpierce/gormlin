@@ -13,6 +13,7 @@ import { ageText, dateText, indicator, runStateLabel, taskShownState } from './D
 import { stateFor, type StateKind } from '../state-vocab';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
+import { hasQueuedRetry } from './taskControls';
 import { usePolicyParks } from './usePolicyParks';
 import { BoardSummaryCards } from './BoardSummaryCards';
 import { PolicyParkCards } from './PolicyParkCard';
@@ -76,6 +77,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const runEnded = Boolean(run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.state));
   // Stop is withheld only for a run that is over: not for a failed read, a Stop already sent or one waiting for its reply.
   const stopDisabled = !run || runEnded;
+  const retryQueued = run?.tasks.some(hasQueuedRetry);
   const completion = progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : undefined;
   const tally: readonly (readonly [string, number, StateKind])[] = progress ? ([
     ['Active', progress.active, 'running'], ['Held', progress.held, 'holding'],
@@ -107,7 +109,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
           {progress && <strong className="boardSurface__count">{`${progress.completed}/${progress.total}`}</strong>}{runAge && <span className="boardSurface__age">{runAge === 'now' ? 'just now' : `${runAge} ago`}</span>}
           {tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}><StatusIndicator state={stateFor(state)} showWord={false} />{label} {value}</span>)}</div>
           {!runEnded && run.stop_requested !== undefined && <button type="button" className="boardSurface__stop" onClick={plane.stopRun} disabled={stopDisabled}
-            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Stopping…' : run.stop_requested ? 'Stopping' : 'Stop all'}</button>}</>}
+            aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Stopping…' : run.stop_requested && !retryQueued ? 'Stopping' : 'Stop all'}</button>}</>}
         {!run && runPicker}
       </div>
       <div className="boardSurface__runTools">{run && runPicker}{plane.beforeSequence !== undefined && <button type="button" disabled={plane.loading} onClick={() => plane.changePage()}>Newest runs</button>}

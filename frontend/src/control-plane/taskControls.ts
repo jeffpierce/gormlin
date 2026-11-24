@@ -25,13 +25,16 @@ export interface LocalRetry {
 
 const finishedTaskStates = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 
+export const hasQueuedRetry = (task: DAGTaskSnapshot | undefined): boolean =>
+  task?.reason === 'retry_queued' || task?.reason === 'retry_worktree_unconfirmed';
+
 /**
  * True while there is something left to cancel: the current attempt is unfinished and the task has not ended. It is
  * not false because a cancel or a run Stop was already requested, a hold is open, or the last read failed: the host
  * acts on the current attempt at once and a repeat answers lready_cancelling.
  */
 export function attemptCancelable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
-  return attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !finishedTaskStates.has(task.state);
+  return hasQueuedRetry(task) || (attempt !== undefined && ['pending', 'ready', 'running', 'held'].includes(attempt.state) && !finishedTaskStates.has(task.state));
 }
 
 /** Task reasons of a Stop, or of a cancel of a held task, that settled the task with nothing running. */
@@ -44,7 +47,7 @@ const settledWithNothingRunning = new Set(['run_stopped_after_interruption', 'ru
  * its outcome was observed is retried through its receipt instead.
  */
 export function attemptRetryable(task: DAGTaskSnapshot, attempt: DAGAttemptSnapshot | undefined): boolean {
-  if (attempt === undefined || isLocalAbandonment(attempt) !== undefined) return false;
+  if (hasQueuedRetry(task) || attempt === undefined || isLocalAbandonment(attempt) !== undefined) return false;
   return ['failed', 'cancelled', 'interrupted'].includes(attempt.state) || (task.state === 'cancelled' && settledWithNothingRunning.has(task.reason ?? ''));
 }
 
@@ -57,7 +60,7 @@ export function taskControls({ task }: TaskControlFacts) {
   const abandonment = isLocalAbandonment(current);
   const canCancel = attemptCancelable(task, current);
   const canRetry = attemptRetryable(task, current);
-  const localRetry: LocalRetry | undefined = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
+  const localRetry: LocalRetry | undefined = !hasQueuedRetry(task) && current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;
   return { current, abandonment, canCancel, canRetry, localRetry };
 }
 

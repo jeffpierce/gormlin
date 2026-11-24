@@ -10,6 +10,7 @@ const WORDS: Readonly<Record<string, string>> = {
   already_terminal: 'Already stopped',
   already_ended: 'Already stopped',
   already_ruled: 'Already ruled on',
+  retry_queued: 'Retry queued',
   retried: 'Retry started',
   created: 'Run created',
 };

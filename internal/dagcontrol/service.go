@@ -56,6 +56,7 @@ type Service struct {
 	settled              map[seam.OpaqueID]int64 // finished runs passed at this revision
 	evidenceDone         <-chan struct{}
 	evidenceWake         chan struct{}
+	queuedRetries        queuedRetryFlights
 	waiters              rulingWaiters   // workers waiting for a ruling, woken on a run write (worker_hold.go)
 	scanFailing          diag.Transition // the current discovery failure episode
 	cancelRecoverFailing diag.Transition
@@ -105,6 +106,7 @@ func (s *Service) Close() {
 			s.cfg.Store.SetDispatchStallWake(nil)
 			s.cancel()
 			<-s.done
+			s.queuedRetries.closeAndWait()
 			if s.evidenceDone != nil {
 				<-s.evidenceDone
 			}
@@ -162,12 +164,17 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 	var out seam.DAGMutation
 	if stopping {
 		out, err = s.cfg.Store.RecordStop(ctx, decision)
+	} else if dag.PlainRetry(c) {
+		out, err = s.cfg.Store.QueuePlainRetry(ctx, c)
 	} else {
 		out, err = s.cfg.Store.ControlDAG(ctx, c)
 	}
 	if err == nil {
 		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "receipt", true, "run_id", out.RunID, "task_id", out.TaskID, "attempt_id", out.AttemptID, "action", c.Action, "command_id", c.CommandID,
 			"disposition", out.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
+		if out.Disposition == "retry_queued" {
+			s.startQueuedRetry(dag.QueuedRetryKey{RunID: out.RunID, TaskID: out.TaskID, CommandID: out.CommandID})
+		}
 		s.notify()
 	} else if stopping {
 		s.cfg.Logger.Warn("DAG control stops were sent but the record was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,

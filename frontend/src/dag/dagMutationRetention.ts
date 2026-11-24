@@ -1,7 +1,7 @@
 import type { DAGCreateCommand } from '../bridge/generated/dag.gen';
 
 // Only a create is kept: the host dedupes it by command id, so sending the same payload again cannot make a second
-// run. Stop, cancel and retry are never kept; they act at once and a repeat press is a success.
+// run. Stop and Cancel are repeatable. Retry saves its own request and status shows when it starts.
 export type RetainedDAGMutation = { contextKey: string; kind: 'create'; payload: DAGCreateCommand };
 
 // Admin conditionally unmounts the panel; this page-session state keeps an

@@ -1,24 +1,34 @@
 package dag
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // PendingRetryKeys reads one exact active run without loading the DAG registry.
 func (s *Store) PendingRetryKeys(runID seam.OpaqueID) ([]QueuedRetryKey, error) {
 	run, _, err := s.exactRun(runID)
 	if err != nil {
+		var typed seam.TypedError
+		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "run_missing" {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return queuedRetryKeys(run), nil
 }
 
-// PublishedRetryKeys reads the committed registry projection during discovery.
-// Execution requalifies the exact active envelope before acting on these keys.
-func (s *Store) PublishedRetryKeys(runID seam.OpaqueID) (keys []QueuedRetryKey, err error) {
-	err = s.read(runID, func(run *runDoc) error {
-		keys = queuedRetryKeys(run)
+// PublishedRetryKeys follows an already loaded run scan. Execution checks
+// the exact envelope again, and a run removed since the scan has no keys.
+func (s *Store) PublishedRetryKeys(runID seam.OpaqueID) []QueuedRetryKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.reg.runs[runID]
+	if run == nil {
 		return nil
-	})
-	return keys, err
+	}
+	return queuedRetryKeys(run)
 }
 
 func queuedRetryKeys(run *runDoc) []QueuedRetryKey {

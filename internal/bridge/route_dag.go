@@ -30,11 +30,9 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	arrived := time.Now()
-	// Keys: a query has none (immediate). A create has no run yet, so it is ordered per conversation (two
-	// creates from one conversation reach the store in the order sent). A retry or retry_at admits a child
-	// task, so it is ordered per run: two rulings on one run apply in order and never wait for another run's.
-	// Stop, cancel, accept-anyway, cancel-task and the hold rulings are the operator taking control
-	// (gormlin:152): no key, each runs at once on the control lane, whatever else the run is doing.
+	// Queries and Retry reach their store owners directly. Creates run in
+	// conversation order, and retry_at runs in run order. Stop, Cancel and
+	// hold rulings use the immediate control lane.
 	lane := seam.LaneDiagnostic
 	key := ""
 	action := struct{ Action string }{}
@@ -51,7 +49,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		key = RunKey(peekLaneKey(env).RunID)
 		switch {
 		case action.Action == string(seam.DAGActionRetry):
-			key = "" // Retry owns admission for its exact run in the DAG store.
+			key = "" // The store saves Retry for its exact task before ordinary admission.
 		case action.Action == "cancel" || action.Action == "stop_run" || action.Action == string(seam.DAGActionAcceptAnyway) || action.Action == string(seam.DAGActionCancelTask) || env.SchemaVersion == seam.DAGHoldRulingSchema:
 			lane = seam.LaneCancel
 			key = ""

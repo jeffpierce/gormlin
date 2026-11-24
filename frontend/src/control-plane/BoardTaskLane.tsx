@@ -11,6 +11,7 @@ import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
 import { controlDispositionText } from './controlDisposition';
+import { hasQueuedRetry } from './taskControls';
 import { indicator, taskShownState } from './DAGJobsShared';
 import { useNow } from './useNow';
 import { useRowMenu } from '../primitives/menu';
@@ -127,8 +128,9 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, conversatio
   const dismissBusy = dismissal.dismissing(agent.standing_agent_id);
   const stopScopeMatches = taskActions.scope?.run_id === runId && taskActions.scope?.task_id === task?.task_id;
   // Stop stays offered while the attempt is unfinished, whatever was already requested or read: a repeat is a success.
-  const canStop = Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state);
-  const stopRequested = attempt?.cancel_requested === true || runStopRequested;
+  const retryQueued = hasQueuedRetry(task);
+  const canStop = retryQueued || (Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state));
+  const stopRequested = !retryQueued && (attempt?.cancel_requested === true || runStopRequested);
   const stopLabel = stopScopeMatches && taskActions.pending ? 'Stopping…' : stopRequested ? 'Stopping' : 'Stop';
   const stopTask = () => {
     if (!task || !canStop) return;

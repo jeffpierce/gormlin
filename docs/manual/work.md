@@ -130,10 +130,10 @@ Opening a task in the table expands it with **Rule on it** (when it has an open 
 
 Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task), the instructions, and then:
 
-- **Cancel current attempt** (while the attempt is pending, ready, running or held) sends a cancel request at once. It stays available after a cancel or a run Stop was already requested (a repeat answers "Already stopping"). Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
-- **Start fresh retry** appears for a failed or cancelled attempt and creates a new attempt of the same task. For an interrupted attempt the button reads **Retry interrupted attempt**; clicking it accepts that the cut-off attempt's outcome is unknown.
+- **Cancel task** sends a cancel request at once while the attempt is pending, ready, running or held, or while a Retry is queued. It stays available after a cancel or a run Stop was already requested (a repeat answers "Already stopping"). Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
+- **Start fresh retry** queues a new attempt of the same task after a failure or cancellation. You can cancel the queued retry while it prepares. For an interrupted attempt, **Retry interrupted attempt** accepts that the previous attempt's outcome is unknown.
 - **Rule on it** appears when the task has an open hold and takes you to the Board.
-- Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, **Retry as new task** is offered after you tick "I acknowledge the remote outcome remains unobserved." That confirms you know the first attempt may have partly run.
+- Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, click **Retry as new task** to confirm you accept that the first attempt may have partly run.
 
 Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)), worker controls for a live attempt, and **Attempts, results, and dependency evidence (N)**. Each attempt lists its state, child conversation (**Open child conversation**), worktree and changeset, **Worker reports** (kinds "Completed" and "Suggested next") and its results.
 
@@ -204,7 +204,7 @@ If older control history is unreadable, a Stop or Detach receipt can say that pr
 There is no single Restart button. What exists:
 
 - **Start fresh retry** on a failed or cancelled task attempt, and **Retry interrupted attempt** on an interrupted one. The earlier attempts stay in the task's history.
-- **Retry as new task** for an abandoned attempt (see Task details), after you acknowledge the unobserved outcome.
+- **Retry as new task** for an abandoned attempt whose remote outcome remains unknown.
 - **Resume** on a paused, blocked or out-of-budget goal.
 - **Unarchive** to bring an archived job back to Recent jobs.
 

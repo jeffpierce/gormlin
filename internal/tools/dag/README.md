@@ -40,11 +40,11 @@ alone, with no revision. `cancel` and `stop_run` act at once: the live workers a
 asked to stop first (log `DAG stop acting first`, then `DAG stop delivered to
 attempt` per attempt) and the saved record follows. A repeat is a success with the
 disposition `already_stopping`, `already_cancelling` or `already_terminal`. A retry
-creates a separate attempt after a failed, cancelled or interrupted outcome, or
-when the attempt's child never started (the retry cancels that child); it is
-refused only while the task's current attempt is still running or its child is
-still being admitted. A retry of a task of a stopped run reopens the run; a
-stopped run starts nothing by itself. Retry and every ruling are open to the agent
+queues a fresh attempt after failure, cancellation, interruption or a child that
+never started. `retry_queued` confirms the saved request. Use `status` to see the
+attempt start, or `cancel` or `stop_run` to stop it while it prepares. Retrying a
+task in a stopped run reopens it when the host reserves the new attempt. Retry and every
+ruling are open to the agent
 that submitted the run, to every agent above it in the spawn chain up to Prime,
 and to the operator; a worker cannot rule on its own hold. Inspect status after
 requesting Stop; a request receipt alone is not an observed cancellation outcome.

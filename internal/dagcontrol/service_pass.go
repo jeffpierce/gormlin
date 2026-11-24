@@ -37,6 +37,9 @@ func (s *Service) tick() {
 		if s.ctx.Err() != nil {
 			return
 		}
+		if run.State == "running" {
+			s.startQueuedRetries(run.RunID)
+		}
 		if s.settledRun(run) {
 			continue
 		}
