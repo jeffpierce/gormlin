@@ -20,6 +20,7 @@ type wakeRecord struct {
 	command               seam.WakeCreateCommand
 	queueSequence         int64
 	stop                  *seam.WakeStopReceipt
+	stopping              *wakeStopWrite
 	mergeQualifier        MergeWakeQualifier
 	mergeFollowSuccessors bool
 }

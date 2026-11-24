@@ -117,8 +117,8 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	if r == nil {
 		return out, conversationMissing("wake_pending_missing")
 	}
-	if r.mutating {
-		return out, inboxClaimInProgress()
+	if w.stopping != nil {
+		return s.settleWakeStop(ctx, f, w, r.item, flushNotifications)
 	}
 	if r.rehome != nil {
 		return out, inboxRehomeStatus(r.rehome)
@@ -136,14 +136,16 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	}
 	receipt := seam.WakeStopReceipt{SchemaVersion: seam.WakeStopSchema, StopID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
 		Command: command, Producer: producer.identity, Destination: w.admission.Destination, Outcome: seam.OutcomeCancelled, CreatedAt: time.Now().UTC()}
-	if err = s.supersedeGoalWake(ctx, item); err != nil {
-		return out, err
-	}
-	if err = s.supersedeJobWake(ctx, item); err != nil {
-		return out, err
-	}
+	// Publish against the exact record. An edit or pre-exposure claim already
+	// writing must recheck its original item before publishing its result.
 	r.item.State, r.item.Cause, r.item.Revision = "removed", "source_withdrawn", r.item.Revision+1
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(r.item.ConversationID), 0)
+	s.log.Info("conversation.wake.withdrawn", "module", "conversation", "work_origin_id", item.ItemID,
+		"conversation_id", item.ConversationID, "stop_id", receipt.StopID, "from_state", item.State, "during_mutation", r.mutating)
+	if item.Origin == "goal" || item.Origin == "job" {
+		w.stopping = &wakeStopWrite{receipt: receipt}
+		return s.settleWakeStop(ctx, f, w, item, flushNotifications)
+	}
 	w.stop = &receipt
 	s.log.Info("conversation.wake.stopped", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "from_state", item.State, "stop_id", receipt.StopID)
 	return seam.WakeStopReply{Disposition: "stopped", Stop: &receipt}, nil
