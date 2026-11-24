@@ -50,6 +50,10 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   // Live goals are the current ones, by the same rule the in-chat card uses; completed and stopped goals are earlier ones.
   const liveGoals = visibleGoals.filter(goalIsLive);
   const earlierGoals = visibleGoals.filter((goal) => !goalIsLive(goal));
+  // Unfinished goals of this agent that live in another chat (or one that was archived): each can be moved here.
+  const elsewhereGoals = scope ? goals.filter((goal) => goalIsLive(goal) && goal.target.standing_agent_id === scope.standing_agent_id
+    && !goalBelongsToConversation(goal, scope.conversation_id)) : [];
+  const [elsewhereOpen, setElsewhereOpen] = useState(false);
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
     const epoch = currentScope.current.epoch;
@@ -164,10 +168,17 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     void apply(scope, scopeKey, { schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action, goal_id: goal.goal_id });
   };
 
-  const renderCard = (goal: GoalView) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
+  const moveHere = (goal: GoalView) => {
+    if (!scope) return;
+    void apply(scope, scopeKey, { schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action: 'move',
+      goal_id: goal.goal_id, move_to_conversation_id: scope.conversation_id });
+  };
+
+  const renderCard = (goal: GoalView, elsewhere = false) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
     onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
     onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}
-    onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act} />;
+    onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act}
+    {...(elsewhere ? { onMoveHere: moveHere } : {})} />;
 
   return <>
     <button ref={trigger} type="button" className="goals__trigger target-size" aria-expanded={open} aria-controls="goals-panel"
@@ -197,11 +208,16 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
             </div>
             {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}
             {liveGoals.length === 0 && earlierGoals.length > 0 && <p className="goals__hint">No current goals.</p>}
-            {liveGoals.map(renderCard)}
+            {liveGoals.map((goal) => renderCard(goal))}
+            {elsewhereGoals.length > 0 && <section className="goals__earlier">
+              <button type="button" className="goals__button goals__earlier-toggle" aria-expanded={elsewhereOpen} aria-controls="goals-elsewhere-list"
+                onClick={() => setElsewhereOpen((value) => !value)}><span aria-hidden="true">{elsewhereOpen ? '▾' : '▸'} </span>Goals in other chats ({elsewhereGoals.length})</button>
+              <div id="goals-elsewhere-list" hidden={!elsewhereOpen}>{elsewhereOpen && elsewhereGoals.map((goal) => renderCard(goal, true))}</div>
+            </section>}
             {earlierGoals.length > 0 && <section className="goals__earlier">
               <button type="button" className="goals__button goals__earlier-toggle" aria-expanded={earlierOpen} aria-controls="goals-earlier-list"
                 onClick={() => setEarlierOpen((value) => !value)}><span aria-hidden="true">{earlierOpen ? '▾' : '▸'} </span>Earlier goals ({earlierGoals.length})</button>
-              <div id="goals-earlier-list" hidden={!earlierOpen}>{earlierOpen && earlierGoals.map(renderCard)}</div>
+              <div id="goals-earlier-list" hidden={!earlierOpen}>{earlierOpen && earlierGoals.map((goal) => renderCard(goal))}</div>
             </section>}
           </>}
     </div>, document.body)}

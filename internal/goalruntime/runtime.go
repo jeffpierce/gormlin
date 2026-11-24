@@ -186,6 +186,9 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 			err = errors.Join(err, endErr)
 		}
 	}
+	if receipt.Action == seam.GoalMove {
+		return receipt, errors.Join(err, r.continueMovedGoal(ctx, receipt, caller))
+	}
 	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive && !r.creatingOperationObserves(ctx, receipt, caller) {
 		switch kickoff := r.kickoff(ctx, receipt, caller).(type) {
 		case ResumeNotStarted:

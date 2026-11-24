@@ -93,6 +93,9 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		} else {
 			target.ChainState = "unavailable"
 			target.ChainReason = "conversation successor chain could not be observed exactly"
+			if e != nil {
+				target.ChainReason = "the goal's chat could not be read: " + e.Error()
+			}
 		}
 	} else {
 		target.ChainState = "unavailable"

@@ -64,6 +64,11 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		if command.GoalID == "" {
 			return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: goal id is required")
 		}
+		if command.Action == seam.GoalMove {
+			// A move checks the destination chat against every goal, so it takes turns with creates (same lock order).
+			s.cross.create.Lock()
+			defer s.cross.create.Unlock()
+		}
 		// Only this goal's own writers can make this wait: a pause, stop or resume never queues behind another goal.
 		unlock, wait := s.lockGoalTimed(command.GoalID, "apply_"+string(command.Action))
 		defer unlock()
@@ -87,7 +92,11 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 				}
 			}
 		}
-		if err = s.applyToExisting(g, command, caller); err != nil {
+		if command.Action == seam.GoalMove {
+			if err = s.applyMove(ctx, g, &command, caller); err != nil {
+				return seam.GoalReceipt{}, err
+			}
+		} else if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}
 	}

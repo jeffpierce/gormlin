@@ -36,7 +36,7 @@ export interface GoalAccountingView {
   readonly efficiency: GoalEfficiencyAccounting;
 }
 
-export type GoalAction = 'create' | 'revise' | 'progress' | 'block' | 'complete' | 'pause' | 'stop' | 'resume' | 'boundary_observation';
+export type GoalAction = 'create' | 'revise' | 'progress' | 'block' | 'complete' | 'pause' | 'stop' | 'resume' | 'boundary_observation' | 'move';
 
 export interface GoalAgentAuthority {
   readonly standing_agent_id: string;
@@ -135,6 +135,7 @@ export interface GoalCommand {
   readonly blocker?: GoalBlocker;
   readonly completion?: GoalCompletion;
   readonly reason?: string;
+  readonly move_to_conversation_id?: string;
 }
 
 export interface GoalCommandOutcome {

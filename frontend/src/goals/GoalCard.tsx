@@ -12,6 +12,8 @@ interface Props {
   readonly onReopen: (goal: GoalView) => void;
   readonly onEfficiency: (goal: GoalView) => void;
   readonly onAction: (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => void;
+  /** Set for a goal that lives in another chat: attaches it to the open one. */
+  readonly onMoveHere?: (goal: GoalView) => void;
 }
 
 /** Who set the goal, in plain words; null when no create receipt was kept. */
@@ -23,7 +25,7 @@ function setByText(goal: GoalView): string | null {
   return by.set_by_agent_tool ? `Set by the agent${agent}` : `Set by the agent${agent} at your request`;
 }
 
-export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction }: Props) {
+export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction, onMoveHere }: Props) {
   const latestProgress = goal.progress.length ? goal.progress[goal.progress.length - 1] : undefined;
   const completion = [...goal.receipts].reverse().find((receipt) => receipt.completion)?.completion;
   const finished = !goalIsLive(goal);
@@ -37,6 +39,7 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
     {completion && <p className="goals__completion">Completion: {completion.summary}</p>}
     <p>Budget: {budgetSummary(goal)}</p>
     <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} />
+    {onMoveHere && <p className="goals__setby">{goal.target.chain_state === 'unavailable' ? 'Its chat is closed or archived.' : 'In another chat.'}</p>}
     {goal.state === 'blocked' && goal.blocker?.cause && <p className="goals__cause">{goal.blocker.cause}</p>}
     {goal.state === 'blocked' && goal.blocker?.needs && <p className="goals__cause">Needs from you: {goal.blocker.needs}</p>}
     <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />
@@ -46,6 +49,8 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
         ? <><button type="button" className="goals__button goals__button--primary" onClick={() => onReopen(goal)} disabled={busy}>Reopen as new goal</button>
           <button type="button" className="goals__button" onClick={() => onEfficiency(goal)} disabled={busy}>Efficiency comparison</button></>
         : <button type="button" className="goals__button" onClick={() => onEdit(goal)} disabled={busy}>Edit</button>}
+      {onMoveHere && <button type="button" className="goals__button goals__button--primary" onClick={() => onMoveHere(goal)} disabled={busy}
+        title="Attaches the goal to this chat; an active goal continues here">Move to this chat</button>}
       {goal.state === 'active' && <button type="button" className="goals__button" onClick={() => onAction(goal, 'pause')} title="Pauses the goal; running work finishes, nothing new starts">Pause</button>}
       {['paused', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="goals__button" onClick={() => onAction(goal, 'resume')} title={resumeHint(goal)} aria-label={resumeLabel(goal)}>Resume</button>}
       {!['stopped', 'completed'].includes(goal.state) && <button type="button" className="goals__button goals__stop" onClick={() => onAction(goal, 'stop')}

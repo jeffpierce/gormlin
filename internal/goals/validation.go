@@ -26,6 +26,9 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if caller.Actor == seam.GoalActorPrimaryAgent && isLifecycleControl(c.Action) && caller.StandingAgentID == "" {
 		return refuse(seam.CodeJobInvalid, "goals: an agent's pause, stop or resume needs the agent's own identity")
 	}
+	if c.Action == seam.GoalMove && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest {
+		return refuse(seam.CodeJobInvalid, "goals: moving a goal to another chat needs the operator's request in the current message")
+	}
 	if caller.Actor == seam.GoalActorPrimaryAgent && caller.DirectHumanRequest && caller.SourceHumanMessageID == "" {
 		return refuse(seam.CodeJobInvalid, "goals: direct human command needs host message provenance")
 	}
@@ -61,8 +64,12 @@ func validatePayload(c seam.GoalCommand) error {
 			return refuse(seam.CodeJobInvalid, "goals: complete accepts only a result summary")
 		}
 	case seam.GoalPause, seam.GoalStop, seam.GoalResume:
-		if c.Spec != nil || c.Progress != nil || c.Blocker != nil || c.Completion != nil {
+		if c.Spec != nil || c.Progress != nil || c.Blocker != nil || c.Completion != nil || c.MoveTo != "" {
 			return refuse(seam.CodeJobInvalid, "goals: lifecycle action does not accept narrative payload")
+		}
+	case seam.GoalMove:
+		if c.MoveTo == "" || c.Spec != nil || c.Progress != nil || c.Blocker != nil || c.Completion != nil {
+			return refuse(seam.CodeJobInvalid, "goals: move needs the conversation to move the goal to, and nothing else")
 		}
 	default:
 		return refuse(seam.CodeJobInvalid, "goals: unsupported command action %q", c.Action)
@@ -192,6 +199,11 @@ func applyState(c seam.GoalCommand, state seam.GoalState, blocker string) (seam.
 			return state, blocker, refuse(seam.CodeJobConflict, "goals: goal is not resumable from state %q", state)
 		}
 		return seam.GoalActive, "", nil
+	case seam.GoalMove:
+		if state == seam.GoalCompleted || state == seam.GoalStopped {
+			return state, blocker, refuse(seam.CodeJobConflict, "goals: a %s goal is finished and cannot be moved; reopen it as a new goal in that chat", state)
+		}
+		return state, blocker, nil
 	default:
 		return state, blocker, refuse(seam.CodeJobInvalid, "goals: unsupported command action %q", c.Action)
 	}

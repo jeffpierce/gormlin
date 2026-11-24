@@ -126,7 +126,8 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	}
 	if target.ConversationID != command.ConversationID {
 		successorStore, ok := store.(commandBoundaryStore)
-		if !ok || !goalTargetIncludes(view.Target, command.ConversationID) {
+		// The next turn moves to another chat along a compaction chain, or because the person moved the goal.
+		if !ok || (!goalTargetIncludes(view.Target, command.ConversationID) && !r.store.GoalMovedFrom(snapshot.GoalID, command.ConversationID)) {
 			return fmt.Errorf("goal continuation successor is not in the recorded target chain")
 		}
 		producer, identity, err = successorStore.OpenGoalCommandWorkProducer(ctx, lifetime, snapshot.PrincipalID, target, decision.ContinuationCommand)

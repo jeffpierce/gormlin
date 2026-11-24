@@ -33,7 +33,7 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 	}
 	resolved, err := s.resolver.ResolveGoalTarget(ctx, target.PrincipalID, target.StandingAgentID, target.Original)
 	if err != nil {
-		target.ChainState, target.ChainReason = "unavailable", "conversation successor chain could not be observed"
+		target.ChainState, target.ChainReason = "unavailable", "the goal's chat could not be read: "+err.Error()
 	} else if resolved.StandingAgentID != target.StandingAgentID || resolved.Original != target.Original {
 		target.ChainState, target.ChainReason = "unavailable", "conversation successor reader returned a different original target"
 	} else {

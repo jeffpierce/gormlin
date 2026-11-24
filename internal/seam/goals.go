@@ -33,6 +33,9 @@ const (
 	GoalStop           GoalAction = "stop"
 	GoalResume         GoalAction = "resume"
 	GoalBoundaryAction GoalAction = "boundary_observation"
+	// GoalMove attaches the goal to another conversation of the same agent;
+	// its turns, wakes and Jobs follow it there.
+	GoalMove GoalAction = "move"
 )
 
 type GoalActor string
@@ -87,6 +90,8 @@ type GoalCommand struct {
 	// Reason says why a stop was issued when the host, not the operator's own
 	// click, issued it (a superseding plan). It is kept on the receipt.
 	Reason string `json:"reason,omitempty"`
+	// MoveTo is the conversation a move attaches the goal to.
+	MoveTo OpaqueID `json:"move_to_conversation_id,omitempty"`
 }
 
 // GoalCommandContext is created by host ingress; payloads cannot assert it.

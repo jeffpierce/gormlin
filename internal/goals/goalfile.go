@@ -24,6 +24,9 @@ type goalBody struct {
 	PrincipalID       seam.OpaqueID               `json:"principal_id"`
 	StandingAgentID   seam.OpaqueID               `json:"standing_agent_id"`
 	Original          seam.ConversationCoordinate `json:"original_target"`
+	// MovedFrom lists the chats the goal was moved away from (move.go): a turn
+	// still running in one of them hands the goal's next turn to its new chat.
+	MovedFrom []seam.OpaqueID `json:"moved_from,omitempty"`
 	AcceptedWorkStart seam.OpaqueID               `json:"accepted_work_start,omitempty"`
 	Spec              seam.GoalSpec               `json:"spec"`
 	State             seam.GoalState              `json:"state"`

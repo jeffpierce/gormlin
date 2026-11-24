@@ -25,12 +25,22 @@ func (r targetResolver) ResolveGoalTarget(ctx context.Context, principal, standi
 	if r.reader == nil {
 		return seam.GoalTarget{}, fmt.Errorf("goal target resolver is unavailable")
 	}
+	var archived func(context.Context, seam.OpaqueID) bool
+	if historical, ok := r.reader.(interface {
+		ReadHistoricalConversationCoordinate(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)
+	}); ok {
+		archived = func(ctx context.Context, id seam.OpaqueID) bool {
+			_, err := historical.ReadHistoricalConversationCoordinate(ctx, id)
+			return err == nil
+		}
+	}
 	return resolveGoalTarget(ctx, principal, standing, original,
-		r.reader.ReadContextSuccessor, r.reader.ReadConversationCoordinate)
+		r.reader.ReadContextSuccessor, r.reader.ReadConversationCoordinate, archived)
 }
 
 func resolveGoalTarget(ctx context.Context, principal, standing seam.OpaqueID, original seam.ConversationCoordinate,
-	readSuccessor func(context.Context, seam.OpaqueID) (seam.ContextRollover, error), readCoordinate func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.GoalTarget, error) {
+	readSuccessor func(context.Context, seam.OpaqueID) (seam.ContextRollover, error), readCoordinate func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error),
+	archived func(context.Context, seam.OpaqueID) bool) (seam.GoalTarget, error) {
 	if standing == "" || original.ConversationID == "" || original.StandingAgentID != standing {
 		return seam.GoalTarget{}, fmt.Errorf("goal target identity is incomplete")
 	}
@@ -56,6 +66,9 @@ func resolveGoalTarget(ctx context.Context, principal, standing seam.OpaqueID, o
 	}
 	latest, err := readCoordinate(ctx, current.ConversationID)
 	if err != nil {
+		if archived != nil && archived(ctx, current.ConversationID) {
+			return seam.GoalTarget{}, fmt.Errorf("the goal's chat %s was archived; move the goal to an open chat (Goals, Move to this chat) or unarchive it", current.ConversationID)
+		}
 		return seam.GoalTarget{}, fmt.Errorf("read current goal target: %w", err)
 	}
 	if latest.ConversationID != current.ConversationID || latest.StandingAgentID != standing {

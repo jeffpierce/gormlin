@@ -37,13 +37,14 @@ const schemaTemplate = `{
   "properties": {
     "action": {
       "type": "string",
-      "enum": ["read", "create", "revise", "progress", "block", "complete", "pause", "stop", "resume", "tag"],
+      "enum": ["read", "create", "revise", "progress", "block", "complete", "pause", "stop", "resume", "tag", "move"],
       "description": "read lists or reads goals; create starts one (no goal_id); tag adds a running job to an active goal (goal_id and job_id); every other action changes one goal and takes goal_id. goal_revision is optional on any of them."
     },
     "goal_id": {
       "type": "string",
       "description": "Required for every action except create: the exact ID from the goal context or a returned goal view."
     },
+    "move_to_conversation_id": {"type": "string", "description": "move only: the chat to attach the goal to; omit for this conversation. It must be a chat of the same agent with no other unfinished goal."},
     "job_id": {"type": "string", "description": "tag only: the job_id of a running command job or the run_id of a running Jobs run. The goal then waits for that job and continues on its result, as for work it started itself; stopping the goal cancels it."},
     "goal_revision": {
       "type": "integer",
@@ -116,6 +117,7 @@ type params struct {
 	Scope        string                     `json:"scope"`
 	History      *seam.GoalHistoryReadQuery `json:"history"`
 	JobID        seam.OpaqueID              `json:"job_id"`
+	MoveTo       seam.OpaqueID              `json:"move_to_conversation_id"`
 }
 
 func Definition() tools.ToolDefinition {
@@ -125,7 +127,7 @@ func Definition() tools.ToolDefinition {
 		"You may pause or stop your own goal, and resume a pause you made yourself. Resuming a pause the operator made, resuming a blocked or budget-exhausted goal, and revising anything other than steps need a clear request from the operator in the current input. The operator can pause, resume or stop any goal, and a stopped goal stays stopped (stop cancels the goal's running work at once). " +
 		"A saved Resume succeeds when a continuation is already running or is waiting to continue. If a saved command's follow-up needs attention, the receipt includes follow_up_failure with the cause. Read the goal for its current state. " +
 		"Create omits goal_id. Every other action takes the exact goal_id from the goal context or a returned goal view; read only if you don't have it. goal_revision is optional and only recorded: commands apply to the latest state in order. " +
-		"progress takes a summary, optional step_updates and evidence_refs; block takes blocker_kind, blocker_cause and blocker_needs (what you need from the operator); complete takes a result summary and at least one evidence_refs entry. tag (goal_id, job_id) adds an already-running command job or Jobs run to the goal. " +
+		"progress takes a summary, optional step_updates and evidence_refs; block takes blocker_kind, blocker_cause and blocker_needs (what you need from the operator); complete takes a result summary and at least one evidence_refs entry. tag (goal_id, job_id) adds an already-running command job or Jobs run to the goal. move (goal_id, optional move_to_conversation_id, default this conversation) attaches the goal to another chat of the same agent when the operator asks in the current input; an active goal continues there, the same way Resume works. " +
 		"read returns this conversation's goals. For saved history use view=detail with goal_id and follow history.next_cursor (passed as history.cursor) until complete; the outer next_cursor pages the goal list. A large record arrives as JSON fragments with offsets and a SHA-256; if record_changed is true, drop the earlier fragments and restart at offset 0."}
 }
 
@@ -213,7 +215,7 @@ func handlerWith(defs func() []tools.ToolDefinition) tools.RichHandler {
 }
 
 func buildCommand(exec tools.ExecutionContext, callID string, principal seam.OpaqueID, p params) (seam.GoalCommand, seam.GoalCommandContext, error) {
-	actions := map[string]seam.GoalAction{"create": seam.GoalCreate, "revise": seam.GoalRevise, "progress": seam.GoalProgressAction, "block": seam.GoalBlockAction, "complete": seam.GoalComplete, "pause": seam.GoalPause, "stop": seam.GoalStop, "resume": seam.GoalResume}
+	actions := map[string]seam.GoalAction{"create": seam.GoalCreate, "revise": seam.GoalRevise, "progress": seam.GoalProgressAction, "block": seam.GoalBlockAction, "complete": seam.GoalComplete, "pause": seam.GoalPause, "stop": seam.GoalStop, "resume": seam.GoalResume, "move": seam.GoalMove}
 	action, ok := actions[p.Action]
 	if !ok {
 		return seam.GoalCommand{}, seam.GoalCommandContext{}, errors.New("unknown goal action")
@@ -238,6 +240,11 @@ func buildCommand(exec tools.ExecutionContext, callID string, principal seam.Opa
 		command.Blocker = &seam.GoalBlocker{Kind: p.BlockerKind, Cause: p.BlockerCause, Needs: p.BlockerNeeds}
 	case seam.GoalComplete:
 		command.Completion = &seam.GoalCompletion{Summary: p.Summary, EvidenceRefs: append([]seam.OpaqueID(nil), p.Evidence...)}
+	case seam.GoalMove:
+		command.MoveTo = p.MoveTo
+		if command.MoveTo == "" {
+			command.MoveTo = exec.ConversationTarget.ConversationID
+		}
 	}
 	humanSource := exec.HumanSourceMessageID
 	if exec.LatestHumanInput != nil {
