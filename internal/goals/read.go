@@ -115,12 +115,27 @@ func (s *Store) readSelectionFiles(q seam.GoalReadQuery) ([]*goal, error) {
 
 func (s *Store) readGoalSelection(ctx context.Context, q seam.GoalReadQuery, coreOnly bool) (reply seam.GoalReadReply, resultErr error) {
 	started, scanned := time.Now(), 0
+	var listMS, resolveMS int64
+	var slowest struct {
+		goal  seam.OpaqueID
+		ms    int64
+		chain string
+	}
 	defer func() {
-		s.log.Debug("goal projected read observed", "module", "goals", "projection", q.Projection,
+		took := time.Since(started)
+		attrs := []any{"module", "goals", "projection", q.Projection,
 			"goal_id", q.GoalID, "conversation_id", q.ConversationID, "exclude_completed", q.ExcludeCompleted,
 			"candidate_rows", scanned, "returned_goals", len(reply.Goals), "has_next_page", reply.NextCursor != "",
 			"history_omitted", q.Projection == seam.GoalReadCurrent, "failed", resultErr != nil,
-			"selection_only", coreOnly, "duration_ms", time.Since(started).Milliseconds())
+			"selection_only", coreOnly, "list_ms", listMS, "target_resolve_ms", resolveMS,
+			"slowest_target_goal_id", slowest.goal, "slowest_target_ms", slowest.ms, "slowest_target_chain", slowest.chain,
+			"duration_ms", took.Milliseconds()}
+		// A read that takes this long is news: it says whether the goal list or a goal's chat lookup cost it.
+		if took >= slowGoalOp {
+			s.log.Info("goal read slow", attrs...)
+			return
+		}
+		s.log.Debug("goal projected read observed", attrs...)
 	}()
 	if q.GoalID == "" && q.StandingAgentID == "" {
 		return seam.GoalReadReply{}, fmt.Errorf("goals: list scope is required")
@@ -136,7 +151,9 @@ func (s *Store) readGoalSelection(ctx context.Context, q seam.GoalReadQuery, cor
 	if err != nil {
 		return seam.GoalReadReply{}, err
 	}
+	listStarted := time.Now()
 	candidates, err := s.readGoalCandidates(q, afterStamp, afterID)
+	listMS = time.Since(listStarted).Milliseconds()
 	if err != nil {
 		return seam.GoalReadReply{}, err
 	}
@@ -145,7 +162,12 @@ func (s *Store) readGoalSelection(ctx context.Context, q seam.GoalReadQuery, cor
 	var selected []*goal
 	var targets []seam.GoalTarget
 	for _, g := range candidates {
+		resolveStarted := time.Now()
 		target := s.projectGoalTarget(ctx, g.coreView().Target)
+		if ms := time.Since(resolveStarted).Milliseconds(); ms >= slowest.ms {
+			slowest.goal, slowest.ms, slowest.chain = g.id(), ms, target.ChainState
+		}
+		resolveMS += time.Since(resolveStarted).Milliseconds()
 		if q.ConversationID != "" && (target.ChainState == "unavailable" || target.Current.ConversationID != q.ConversationID) {
 			continue
 		}
