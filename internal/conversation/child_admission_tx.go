@@ -75,13 +75,26 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err = producer.lifetime.Err(); err != nil {
 		return out, producerUnavailable("producer_capability_ended")
 	}
-	if err = validateProducerParent(ctx, producer.identity, cmd); err != nil {
+	parent, err := validateProducerParent(ctx, producer.identity, cmd)
+	if err != nil {
 		return out, err
+	}
+	var accepted canonicalChildCommand
+	if err = json.Unmarshal(acceptedJSON, &accepted); err != nil {
+		return out, admissionProtocol("command_encoding", "The accepted child command could not be read back.")
+	}
+	claim, err := reserveOwnedCommand(commandOwnerChild, cmd.CommandID, accepted)
+	if err != nil {
+		return out, err
+	}
+	// The child creation owner and retained job carry any possible effect.
+	defer claim.finish(true)
+	origin := childAdmissionOrigin(cmd.CommandID)
+	prior, err := s.replayChildAdmission(ctx, producer.identity, origin, accepted, parentBinding, parentRouteModel)
+	if err != nil || prior.WorkOriginID != "" {
+		return prior, err
 	}
 	if err = validateStandingAgent(ctx, cmd.ChildStandingAgentID); err != nil {
-		return out, err
-	}
-	if _, err = s.children(); err != nil {
 		return out, err
 	}
 	if cmd.ParentWorkOriginID != nil {
@@ -119,6 +132,16 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err != nil {
 		return out, err
 	}
+	// The request remains canonical for replay. The receipt and lineage record
+	// the observed parent, as result publication uses that exact owner's inbox.
+	if parent != cmd.Source {
+		childLog(s).InfoContext(ctx, "conversation.child.parent_advanced", "module", "conversation",
+			"command_id", cmd.CommandID, "work_origin_id", origin, "producer_kind", producer.identity.Kind, "producer_resource_id", producer.identity.ResourceID,
+			"parent_conversation_id", parent.ConversationID, "parent_standing_agent_id", parent.StandingAgentID,
+			"requested_head_id", cmd.Source.HeadID, "requested_generation", cmd.Source.Generation,
+			"observed_head_id", parent.HeadID, "observed_generation", parent.Generation,
+			"cause", "same parent owner advanced", "effect", "use the observed parent for the child admission and result provenance")
+	}
 	title := strings.TrimSpace(cmd.Title)
 	source := "explicit"
 	if title == "" {
@@ -150,7 +173,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 			return out, err
 		}
 	}
-	if err = joinSetChildLineage(ctx, child.ConversationID, rootID, cmd.Source.ConversationID, cmd.Source.HeadID); err != nil {
+	if err = joinSetChildLineage(ctx, child.ConversationID, rootID, parent.ConversationID, parent.HeadID); err != nil {
 		return out, err
 	}
 	var childAttachment *seam.ConversationAttachment
@@ -162,10 +185,10 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		childAttachment = &a
 	}
 	created := time.Now().UTC()
-	out = seam.ChildAdmission{SchemaVersion: seam.ChildAdmissionSchema, WorkOriginID: seam.NewOpaqueID(),
+	out = seam.ChildAdmission{SchemaVersion: seam.ChildAdmissionSchema, WorkOriginID: origin,
 		CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
 		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID,
-		Source: cmd.Source, Destination: cmd.Destination, Child: child, RootConversationID: rootID,
+		Source: parent, Destination: parent, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,
 		Upstream: cmd.Upstream, CreatedAt: created}
 	ctx = armFreshWorkOrigin(ctx, out.WorkOriginID, out.OperationID)
@@ -175,10 +198,6 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		return out, err
 	}
 	finishAfterStateNotifications(ctx, finishChild)
-	var accepted canonicalChildCommand
-	if err = json.Unmarshal(acceptedJSON, &accepted); err != nil {
-		return out, admissionProtocol("command_encoding", "The accepted child command could not be read back.")
-	}
 	if prepared.owner != nil {
 		if err = creation.markPossible(out); err != nil {
 			return out, err

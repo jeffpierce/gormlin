@@ -17,6 +17,7 @@ const (
 	commandOwnerDecision = "work-decision"
 	commandOwnerOrphan   = "orphan-release"
 	commandOwnerNative   = "native-abandon"
+	commandOwnerChild    = "child-admission"
 	maxPendingCommands   = 4096
 	// Identity wrappers include bounded host provenance as well as the command;
 	// do not shrink the command owner's existing 8 MiB request limit.

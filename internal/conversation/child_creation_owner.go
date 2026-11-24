@@ -89,6 +89,12 @@ func childCreationPending(h *homes.Homes, id seam.OpaqueID) bool {
 	return childCreations.byKey[childCreationKey{h, id}] != nil
 }
 
+func (s *Store) childCreationOriginPending(origin seam.OpaqueID) bool {
+	childCreations.Lock()
+	defer childCreations.Unlock()
+	return childCreations.byOrigin[childCreationKey{s.homes, origin}] != nil
+}
+
 func qualifyChildCreationRecovery(h *homes.Homes, admission seam.ChildAdmission) error {
 	childCreations.Lock()
 	defer childCreations.Unlock()

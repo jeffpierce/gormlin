@@ -26,8 +26,8 @@ func validateArchiveChildRecord(job jobfiles.Job, rec childOriginRecord) error {
 		!boundedIdentity(string(a.OperationID), 512) || !boundedIdentity(string(a.ReceiptID), 512) ||
 		!validProducerIdentity(a.Producer) || !archiveChildCoordinateValid(a.Source) || !archiveChildCoordinateValid(a.Destination) ||
 		!archiveChildCoordinateValid(a.Child) || a.Source != a.Destination ||
-		a.Producer.ConversationID != a.Source.ConversationID || a.Producer.StandingAgentID != a.Source.StandingAgentID ||
-		cmd.CommandID != a.CommandID || cmd.Source != a.Source || cmd.Destination != a.Destination ||
+		!childParentMatches(a.Producer, a.Source) ||
+		cmd.CommandID != a.CommandID || !archiveChildCoordinateValid(cmd.Source) || cmd.Source != cmd.Destination || !childParentMatches(a.Producer, cmd.Source) ||
 		cmd.ProducerRevision != a.ProducerRevision || job.Owner.ConversationID != string(a.Source.ConversationID) {
 		return fmt.Errorf("admission identity or parent coordinates are inconsistent")
 	}

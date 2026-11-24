@@ -80,7 +80,10 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return err
 	}
-	if child.Producer != producer.identity || child.CommandID != cmd.CommandID || child.ProducerRevision != cmd.ProducerRevision || child.WorkOriginID == "" || child.Child.ConversationID == "" || !reflect.DeepEqual(child.Upstream, cmd.Upstream) {
+	if child.Producer != producer.identity || child.CommandID != cmd.CommandID || child.ProducerRevision != cmd.ProducerRevision ||
+		child.WorkOriginID == "" || child.Child.ConversationID == "" || !reflect.DeepEqual(child.Upstream, cmd.Upstream) ||
+		cmd.Source != cmd.Destination || !childParentMatches(producer.identity, cmd.Source) ||
+		child.Source != child.Destination || !childParentMatches(producer.identity, child.Source) {
 		return admissionProtocol("retained_child_identity", "The retained child does not match its owning command.")
 	}
 	if err := qualifyChildCreationRecovery(s.homes, child); err != nil {

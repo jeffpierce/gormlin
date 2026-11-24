@@ -7,15 +7,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func validateProducerParent(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.ChildCreateCommand) error {
+func validateProducerParent(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.ChildCreateCommand) (seam.ConversationCoordinate, error) {
+	if cmd.Source != cmd.Destination || !childParentMatches(identity, cmd.Source) {
+		return seam.ConversationCoordinate{}, admissionProtocol("child_parent_scope", "The child command names a different parent conversation or owner.")
+	}
 	current, err := readCoordinate(ctx, identity.ConversationID)
 	if err != nil {
-		return err
+		return current, err
 	}
-	if identity.StandingAgentID != current.StandingAgentID || cmd.Source != current || cmd.Destination != current || cmd.Source != cmd.Destination {
-		return generationStale("parent_coordinate_stale")
+	if !childParentMatches(identity, current) {
+		return current, conversationMissing("parent_standing_changed")
 	}
-	return nil
+	return current, nil
+}
+
+func childParentMatches(identity seam.WorkProducerIdentity, parent seam.ConversationCoordinate) bool {
+	return parent.ConversationID == identity.ConversationID && parent.StandingAgentID == identity.StandingAgentID
 }
 
 func validateStandingAgent(ctx context.Context, id seam.OpaqueID) error {
