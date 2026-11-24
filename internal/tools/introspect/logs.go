@@ -3,6 +3,7 @@ package introspect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -26,15 +27,34 @@ type logWindow struct {
 	enabled      bool
 }
 
-func runLogs(ctx context.Context, req familyRequest, source LogSource) (result tools.ToolResult, runErr error) {
+func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.ToolResult, runErr error) {
+	started := time.Now()
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
 	matched, truncated := 0, false
+	var stats scanStats
 	decision, cause := "rejected", "invalid_request"
 	defer func() {
 		exec := tools.ExecutionContextFrom(ctx)
-		slog.InfoContext(ctx, "introspect.logs", "receipt", true, "module", "introspect", "operation_id", exec.OperationID,
-			"decision", decision, "cause", cause, "mode", mode, "filter_length", utf8.RuneCountInString(req.Filter),
-			"matches", matched, "truncated", truncated)
+		var attrs []any
+		if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
+			decision, cause = "cancelled", "context_cancelled"
+			if errors.Is(runErr, context.DeadlineExceeded) {
+				cause = "deadline_exceeded"
+			}
+			if reason := context.Cause(ctx); reason != nil {
+				safe, _ := diag.RedactText(reason.Error())
+				attrs = append(attrs, "cancellation_cause", safe)
+			}
+		} else if runErr != nil {
+			safe, _ := diag.RedactText(runErr.Error())
+			attrs = append(attrs, "error", safe)
+		}
+		attrs = append(attrs, "receipt", true, "module", "introspect", "operation_id", exec.OperationID,
+			"tool_call_id", exec.ToolCallID, "decision", decision, "cause", cause, "mode", mode,
+			"filter_length", utf8.RuneCountInString(req.Filter), "matches", matched, "truncated", truncated,
+			"elapsed_ms", time.Since(started).Milliseconds(), "scan_files_opened", stats.opened,
+			"scan_files_unavailable", stats.unavailable)
+		slog.InfoContext(ctx, "introspect.logs", attrs...)
 	}()
 	if mode != "where" && mode != "search" && mode != "tail" {
 		return tools.ToolResult{}, fmt.Errorf("logs mode must be where, search, or tail")
@@ -60,10 +80,16 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 		cause = "source_unavailable"
 		return tools.ToolResult{}, fmt.Errorf("Gormlin log location is unavailable")
 	}
+	if err := ctx.Err(); err != nil {
+		return tools.ToolResult{}, err
+	}
 	info, err := source(ctx)
 	if err != nil {
 		cause = "source_failed"
 		return tools.ToolResult{}, fmt.Errorf("read Gormlin log location: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return tools.ToolResult{}, err
 	}
 	files, err := logFiles(info)
 	if err != nil {
@@ -85,7 +111,6 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 			return tools.ToolResult{}, fmt.Errorf("logs filter must be a valid regular expression")
 		}
 		var lines []string
-		var stats scanStats
 		lines, stats, err = scanLogs(ctx, files, limit, filter, window)
 		matched = stats.matches
 		truncated = stats.matches > limit
@@ -96,7 +121,6 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 		}
 	case "tail":
 		var lines []string
-		var stats scanStats
 		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{})
 		matched = stats.matches
 		truncated = stats.matches > len(lines)
@@ -118,7 +142,11 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	truncated = truncated || wasTruncated
 	if truncated {
 		payload["truncated"] = true
-		body, _ = json.Marshal(payload)
+		body, err = json.Marshal(payload)
+		if err != nil {
+			cause = "encode_failed"
+			return tools.ToolResult{}, fmt.Errorf("encode truncated Gormlin log response: %w", err)
+		}
 	}
 	decision, cause = "returned", "mode_"+mode
 	return tools.ToolResult{Content: string(body)}, nil
@@ -160,7 +188,7 @@ func optionalTime(value time.Time, raw string) any {
 	if raw == "" || value.IsZero() {
 		return nil
 	}
-	return value.Format(time.RFC3339)
+	return value.Format(time.RFC3339Nano)
 }
 
 func stringsToAny(values []string) []any {
@@ -200,6 +228,9 @@ func renderLogWhere(ctx context.Context, info diag.RetentionInfo, files []logFil
 	segments := make([]any, 0, min(segmentLimit, len(files)-1))
 	missingSegments, segmentCount := 0, 0
 	for _, file := range files[1:] {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
 		if _, ok, err := regularFileSize(file.path); err != nil {
 			return nil, 0, err
 		} else if !ok {

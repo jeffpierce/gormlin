@@ -21,6 +21,7 @@ type scanStats struct {
 	malformed   int
 	unknownTime int
 	unavailable int
+	opened      int
 }
 
 func scanLogs(ctx context.Context, files []logFile, limit int, filter interface{ MatchString(string) bool }, window logWindow) ([]string, scanStats, error) {
@@ -32,13 +33,14 @@ func scanLogs(ctx context.Context, files []logFile, limit int, filter interface{
 		}
 		keep := limit - len(lines)
 		found, stats, err := scanOneLog(ctx, file, keep, filter, window)
-		if err != nil {
-			return nil, total, err
-		}
 		total.matches += stats.matches
 		total.malformed += stats.malformed
 		total.unknownTime += stats.unknownTime
 		total.unavailable += stats.unavailable
+		total.opened += stats.opened
+		if err != nil {
+			return nil, total, err
+		}
 		for _, line := range found {
 			if len(lines) == limit {
 				break
@@ -46,22 +48,28 @@ func scanLogs(ctx context.Context, files []logFile, limit int, filter interface{
 			lines = append(lines, line)
 		}
 	}
-	return lines, total, nil
+	return lines, total, ctx.Err()
 }
 
-func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ MatchString(string) bool }, window logWindow) ([]string, scanStats, error) {
-	reader, err := openLog(item)
+func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ MatchString(string) bool }, window logWindow) (_ []string, stats scanStats, scanErr error) {
+	reader, opened, err := openLog(ctx, item)
+	if opened {
+		stats.opened = 1
+	}
 	if reader == nil && err == nil {
 		return nil, scanStats{unavailable: 1}, nil
 	}
 	if err != nil {
-		return nil, scanStats{}, err
+		return nil, stats, err
 	}
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			scanErr = errors.Join(scanErr, fmt.Errorf("close Gormlin log: %w", err))
+		}
+	}()
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
 	selected := make([]string, 0, keep)
-	var stats scanStats
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return nil, stats, err
@@ -107,23 +115,38 @@ func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ M
 	return selected, stats, nil
 }
 
-func openLog(item logFile) (io.ReadCloser, error) {
+func openLog(ctx context.Context, item logFile) (io.ReadCloser, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	file, _, err := openRegular(item.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil // rotation or pruning may win the race with this read
+		return nil, false, nil // rotation or pruning may win the race with this read
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	raw := cancelLogReader{ctx: ctx, Reader: file}
 	if !item.compressed {
-		return file, nil
+		return &joinedReadCloser{Reader: raw, closers: []io.Closer{file}}, true, nil
 	}
-	reader, err := gzip.NewReader(file)
+	reader, err := gzip.NewReader(raw)
 	if err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("open compressed Gormlin log segment: %w", err)
+		return nil, true, fmt.Errorf("open compressed Gormlin log segment: %w", errors.Join(err, file.Close()))
 	}
-	return &joinedReadCloser{Reader: reader, closers: []io.Closer{reader, file}}, nil
+	return &joinedReadCloser{Reader: reader, closers: []io.Closer{reader, file}}, true, nil
+}
+
+type cancelLogReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r cancelLogReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
 }
 
 func openRegular(path string) (*os.File, os.FileInfo, error) {
@@ -210,15 +233,19 @@ func logTimestamp(line string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func legacyTimeRange(ctx context.Context, item logFile) (time.Time, time.Time, bool, error) {
-	reader, err := openLog(item)
+func legacyTimeRange(ctx context.Context, item logFile) (_ time.Time, _ time.Time, _ bool, scanErr error) {
+	reader, _, err := openLog(ctx, item)
 	if reader == nil && err == nil {
 		return time.Time{}, time.Time{}, false, fmt.Errorf("legacy segment rotated or was pruned during range inspection")
 	}
 	if err != nil {
 		return time.Time{}, time.Time{}, false, err
 	}
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			scanErr = errors.Join(scanErr, fmt.Errorf("close legacy Gormlin log: %w", err))
+		}
+	}()
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
 	var first, last time.Time
