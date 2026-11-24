@@ -50,6 +50,8 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 		lane = seam.LaneCommand
 		key = RunKey(peekLaneKey(env).RunID)
 		switch {
+		case action.Action == string(seam.DAGActionRetry):
+			key = "" // Retry owns admission for its exact run in the DAG store.
 		case action.Action == "cancel" || action.Action == "stop_run" || action.Action == string(seam.DAGActionAcceptAnyway) || action.Action == string(seam.DAGActionCancelTask) || env.SchemaVersion == seam.DAGHoldRulingSchema:
 			lane = seam.LaneCancel
 			key = ""

@@ -175,7 +175,7 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.D
 		s.notify()
 	} else {
 		s.cfg.Logger.Info("DAG control not recorded", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "the control was refused; nothing changed")
+			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds())
 	}
 	return out, err
 }
