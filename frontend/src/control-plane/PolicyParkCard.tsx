@@ -145,13 +145,11 @@ function PolicyParkCard({ park, controller, focused, onFocused, onOpenConversati
       })}
     </div>}
     <div className="policyParkCard__actions">
-      {(unpriced === undefined || candidates.length > 0) && <button type="button" onClick={raise} disabled={locked || !canRule(park.state) || !validRaise}>{candidates.length > 1 ? 'Raise ceilings' : 'Raise the ceiling'}</button>}
+      {candidates.length > 0 && <button type="button" onClick={raise} disabled={locked || !canRule(park.state) || !validRaise}>{candidates.length > 1 ? 'Raise ceilings' : 'Raise the ceiling'}</button>}
       <button type="button" onClick={() => rule('send_once')} disabled={locked || !canRule(park.state)}>Send once</button>
       <button type="button" onClick={() => rule('cancel')} disabled={locked || !canCancel(park.state)}>Cancel</button>
     </div>
-    {/* Ids stay on the card's menu (Copy ruling ID); the details hold only the reason and the ceilings' windows. */}
-    <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p>
-      {fields.map(({ item, key }) => <p key={key}>{item.label} · {item.rule.window_start} to {item.rule.window_end}</p>)}</details>
+    {/* The ceiling lines above already say what was measured and its window; the reason code and ids stay in the log and the card's menu (Copy ruling ID). */}
     {menu.element}
   </article>;
 }

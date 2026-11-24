@@ -19,9 +19,6 @@
 .policyParkCard__actions button:first-child:not(:disabled) { border: 0; color: oklch(0.15 0.02 80); background: oklch(0.82 0.14 80); font-weight: 700; }
 .policyParkCard__actions button:nth-child(2) { border-color: oklch(0.42 0.06 80); color: oklch(0.93 0.06 80); }
 .policyParkCard__actions button:nth-child(3) { border-color: oklch(0.34 0.12 25); color: oklch(0.82 0.16 25); }
-.policyParkCard__details { margin-top: 8px; color: var(--color-text-secondary); font-size: 11.5px; }
-.policyParkCard__details summary { min-height: 28px; cursor: pointer; }
-.policyParkCard__details p { margin: 4px 0; overflow-wrap: anywhere; font-family: 'JetBrains Mono', monospace; }
 .policyParkInbox__more { border-radius: 7px; }
 @container board-pane (max-width: 600px) {
   .policyParkCard__actions { display: grid; grid-template-columns: 1fr; }
