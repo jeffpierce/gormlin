@@ -128,6 +128,17 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
 				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
 		}
+		// A person (or the sweep's own undo) put it back: the envelope's modification time is now, so the storage sweep, which
+		// leaves alone a job written since its age cutoff, does not archive it again for as long as the threshold.
+		abs, err := s.files.Path(Folder + "/" + id + ".json")
+		if err == nil {
+			now := s.nowLocked()
+			err = os.Chtimes(abs, now, now)
+		}
+		if err != nil {
+			s.log.Warn("job unarchived but its restore time was not recorded", "module", "jobs", "job_id", id, "cause", err.Error(),
+				"effect", "the storage sweep may archive it again by its age")
+		}
 	}
 	completed = true
 	return nil, nil

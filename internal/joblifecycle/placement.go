@@ -24,7 +24,10 @@ func restoreJob(sy Syncer, job jobfiles.Job) (func(), error) {
 	return nil, sy.JobRestored(job)
 }
 
-func (s *Service) place(id, by string, archive bool) error {
+// place moves one job into (archive) or out of the archive. requireArchived refuses, under the same lock that
+// places the job, a job that is not in the archive right now (jobfiles.ErrNotArchived): it is how FinishArchive
+// avoids moving something a person restored.
+func (s *Service) place(id, by string, archive, requireArchived bool) error {
 	action := "unarchive"
 	if archive {
 		action = "archive"
@@ -93,6 +96,9 @@ func (s *Service) place(id, by string, archive bool) error {
 	job, inArchive, err := s.find(id)
 	if err != nil {
 		return fail(action, id, by, err)
+	}
+	if requireArchived && !inArchive {
+		return jobfiles.ErrNotArchived
 	}
 	if inArchive == archive {
 		// An earlier attempt moved the envelope and stopped. Moving is idempotent: what is left moves now and the

@@ -6,18 +6,17 @@ export interface StorageFieldSpec {
   readonly key: StorageKey;
   readonly label: string;
   readonly unit: 'hours' | 'days';
-  readonly group: 'archive' | 'delete';
   readonly help: string;
 }
 
-/** Every threshold, in the words the page shows. The label matches what the host says when it refuses a value. */
+/**
+ * The thresholds the cleanup pass acts on, in the words the page shows. The label matches what the host says when it
+ * refuses a value. Only the command-job archive threshold does anything in this release; the host keeps the other
+ * saved thresholds (work-job archive, conversation archive, every delete) and the page sends them back unchanged, but a
+ * control with no effect is not shown.
+ */
 export const STORAGE_FIELDS: readonly StorageFieldSpec[] = [
-  { key: 'archive_command_jobs_after_hours', label: 'Archive command jobs after', unit: 'hours', group: 'archive', help: 'Each command an agent ran, counted from when it finished.' },
-  { key: 'archive_work_jobs_after_days', label: 'Archive child, DAG and goal jobs after', unit: 'days', group: 'archive', help: 'Counted from when the job finished.' },
-  { key: 'archive_transcripts_after_days', label: 'Archive conversations after', unit: 'days', group: 'archive', help: 'Counted from the last message. A conversation that is open, running or waiting on work is never archived.' },
-  { key: 'delete_archived_command_jobs_after_days', label: 'Delete archived command jobs after', unit: 'days', group: 'delete', help: 'Counted from when the job was archived. One archived before archive times were recorded is never deleted by this; archive it again to start its clock.' },
-  { key: 'delete_archived_work_jobs_after_days', label: 'Delete archived child, DAG and goal jobs after', unit: 'days', group: 'delete', help: 'Counted from when the job was archived.' },
-  { key: 'delete_archived_transcripts_after_days', label: 'Delete archived conversations after', unit: 'days', group: 'delete', help: 'Counted from when the conversation was archived. One archived before conversations were compressed is never deleted by this.' },
+  { key: 'archive_command_jobs_after_hours', label: 'Archive command jobs after', unit: 'hours', help: 'Each command an agent ran, counted from when it finished.' },
 ];
 
 export const KIND_WORDS: Readonly<Record<string, string>> = {

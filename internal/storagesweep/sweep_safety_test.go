@@ -12,14 +12,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// stalePicks is the hot job index as the pass reads it, with a person's (or the app's) write landing right after
-// the listing: what the pass listed is then older than the file.
-type stalePicks struct {
+// staleList is the hot job index as the pass reads it, with a write landing right after the listing: what the
+// pass listed is then older than the file.
+type staleList struct {
 	Jobs
 	after func(kind string)
 }
 
-func (s stalePicks) ListEnvelopes(kind string) ([]jobfiles.Job, error) {
+func (s staleList) ListEnvelopes(kind string) ([]jobfiles.Job, error) {
 	listed, err := s.Jobs.ListEnvelopes(kind)
 	if s.after != nil {
 		s.after(kind)
@@ -27,95 +27,148 @@ func (s stalePicks) ListEnvelopes(kind string) ([]jobfiles.Job, error) {
 	return listed, err
 }
 
-func (e *env) withJobs(j Jobs) {
-	e.t.Helper()
-	sw, err := New(Config{Context: context.Background(), Jobs: j, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Children: e.children, Transcripts: e.ts, Settings: e.settings,
-		Log: e.sw.cfg.Log, Now: func() time.Time { return e.now }})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	e.sw = sw
-}
-
-// A DAG run is reopened (a retry) after the pass listed it as finished: the file is read again right before the
-// move, so the run, and a child it now holds, stay where they are.
+// A command job is started again after the pass listed it as finished: the file is read again right before the
+// move, so it stays where it is.
 func TestAJobWrittenAfterTheListingIsReadAgainAndLeftAlone(t *testing.T) {
 	e := newEnv(t)
-	e.write("run", "dag", jobfiles.StateDone, dagDoc("", "completed"))
-	e.write("run2", "dag", jobfiles.StateDone, dagDoc("", "completed"))
-	e.write("kid", "child", jobfiles.StateDone, map[string]any{})
 	e.write("later", "command", jobfiles.StateDone, e.commandBody("later", nil, nil))
 	e.advance(30 * day)
-	e.withJobs(stalePicks{Jobs: e.jobs, after: func(kind string) {
-		switch kind {
-		case "command":
-			e.write("later", "command", jobfiles.StateRunning, e.commandBody("later", nil, nil)) // started again after it was listed as finished
-		case "child":
-			e.write("run", "dag", jobfiles.StateRunning, dagDoc("", "running", "kid")) // reopened, and it holds the child
-		case "dag":
-			e.write("run2", "dag", jobfiles.StateRunning, dagDoc("", "running")) // reopened after it was listed as finished
-		}
-	}})
-	r := e.sweep()
-	if got := skipped(kindRow(t, r, "command"), seam.StorageSkipRunning); got != 1 {
-		t.Fatalf("a command job started again after the listing was not left alone: %+v", kindRow(t, r, "command"))
-	}
-	if !e.hot("run") || !e.hot("run2") || !e.hot("kid") || !e.hot("later") {
-		t.Fatalf("a job written after the listing was moved: run hot=%v run2 hot=%v kid hot=%v later hot=%v", e.hot("run"), e.hot("run2"), e.hot("kid"), e.hot("later"))
-	}
-	if got := skipped(kindRow(t, r, "child"), seam.StorageSkipParentNotTerminal); got != 1 {
-		t.Fatalf("the child held by the reopened run was not counted as held: %+v", kindRow(t, r, "child"))
-	}
-}
-
-// A DAG run file that cannot be read could be the run that holds a child: no child is archived while any is unreadable.
-func TestAnUnreadableRunBlocksArchivingChildren(t *testing.T) {
-	e := newEnv(t)
-	e.write("kid", "child", jobfiles.StateDone, map[string]any{})
-	if err := os.WriteFile(filepath.Join(e.root, "jobs", "broken.json"), []byte("{not json"), 0o600); err != nil {
+	sw, err := New(Config{Context: context.Background(), Jobs: staleList{Jobs: e.jobs, after: func(string) {
+		e.write("later", "command", jobfiles.StateRunning, e.commandBody("later", nil, nil))
+	}}, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Settings: e.settings, Log: e.sw.cfg.Log, Now: func() time.Time { return e.now }})
+	if err != nil {
 		t.Fatal(err)
 	}
-	e.advance(30 * day)
+	e.sw = sw
 	r := e.sweep()
-	row := kindRow(t, r, "child")
-	if !e.hot("kid") || row.Archived != 0 || row.Failed != 1 || !strings.Contains(e.logs.String(), "cannot be read") {
-		t.Fatalf("a child was archived while a run file was unreadable: %+v\n%s", row, e.logs.String())
+	if got := skipped(kindRow(t, r, "command"), seam.StorageSkipRunning); got != 1 || !e.hot("later") {
+		t.Fatalf("a command job started again after the listing was not left alone: %+v hot=%v", kindRow(t, r, "command"), e.hot("later"))
 	}
 }
 
-func TestAFinishedRunOfAnActiveGoalStaysAndOneOfAStoppedGoalGoes(t *testing.T) {
-	e := newEnv(t)
-	e.write("activegoal", "goal", jobfiles.StateRunning, map[string]any{})
-	e.write("stoppedgoal", "goal", jobfiles.StateCancelled, map[string]any{})
-	e.write("a", "dag", jobfiles.StateDone, dagDoc("activegoal", "completed"))
-	e.write("b", "dag", jobfiles.StateDone, dagDoc("stoppedgoal", "completed"))
-	e.write("c", "dag", jobfiles.StateDone, dagDoc("", "interrupted")) // the body says it is not at rest even though the envelope says done
-	e.advance(30 * day)
+// halfDone leaves a command job in the state a failed drop leaves it in: the envelope is in the archive and the
+// sweep remembers it.
+func (e *env) halfDone(id string) {
+	e.t.Helper()
+	e.command.fails = 1
+	e.write(id, "command", jobfiles.StateDone, e.commandBody(id, nil, nil))
+	e.advance(25 * time.Hour)
 	r := e.sweep()
-	dag := kindRow(t, r, "dag")
-	if !e.hot("a") || !e.archived("b") || !e.hot("c") || skipped(dag, seam.StorageSkipActiveGoal) != 1 || skipped(dag, seam.StorageSkipRunNotTerminal) != 1 {
-		t.Fatalf("dag row: %+v", dag)
+	if row := kindRow(e.t, r, "command"); row.Archived != 0 || row.Failed != 1 || !e.archived(id) {
+		e.t.Fatalf("setup: the first pass should leave %s half done: %+v archived=%v", id, row, e.archived(id))
+	}
+	if _, ok := e.sw.unfinished[id]; !ok {
+		e.t.Fatalf("setup: the half-done archive was not remembered: %v", e.sw.unfinished)
 	}
 }
 
-// The job file moved but its owner could not drop its copy: the job leaves the hot list, so only a memory of it makes the next
-// pass finish the archive (a repeat of Archive finishes what is left).
+// The job file moved but its owner could not drop its copy: the job leaves the hot list, so only a memory of it makes
+// the next pass finish the archive (a repeat of the archive finishes what is left).
 func TestAnArchiveLeftHalfDoneIsFinishedByTheNextPass(t *testing.T) {
 	e := newEnv(t)
-	e.child.fails = 1
-	e.write("half", "child", jobfiles.StateDone, map[string]any{})
-	e.advance(8 * day)
+	e.halfDone("half")
+	e.logs.Reset()
 	r := e.sweep()
-	if row := kindRow(t, r, "child"); row.Archived != 0 || row.Failed != 1 || !e.archived("half") {
-		t.Fatalf("first pass: %+v archived=%v", row, e.archived("half"))
+	if len(e.sw.unfinished) != 0 || kindRow(t, r, "command").Failed != 0 || e.life.calls("finish half") != 1 ||
+		!strings.Contains(e.logs.String(), "finished an archive an earlier pass left half done") {
+		t.Fatalf("the next pass did not finish it: unfinished=%v %+v\n%s", e.sw.unfinished, r, e.logs.String())
 	}
-	if len(e.sw.unfinished) != 1 {
-		t.Fatalf("the half-done archive was not remembered: %v", e.sw.unfinished)
+}
+
+// A person restored the half-done job before the next pass: nothing moves it again, whether or not automatic
+// archiving is on (not the finisher, and not the ordinary pass either, until it has been back for the threshold).
+func TestARestoredHalfDoneJobIsNeverFinishedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings seam.StorageSettings
+	}{
+		{"auto-archive on", seam.StorageSettings{ArchiveCommandJobsAfterHours: 24}},
+		{"auto-archive off", seam.StorageSettings{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.halfDone("restored")
+			if err := e.life.Service.Unarchive("restored", "person"); err != nil {
+				t.Fatal(err)
+			}
+			e.settings.set(tc.settings)
+			e.logs.Reset()
+			e.sweep()
+			if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 0 {
+				t.Fatalf("the finisher touched a restored job or kept remembering it: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+			}
+			// The restore time (the envelope's modification time) keeps the ordinary pass off it too, for the whole threshold.
+			if !e.hot("restored") || e.life.calls("archive restored") != 1 {
+				t.Fatalf("the restored job was moved again: hot=%v calls=%v", e.hot("restored"), e.life.log)
+			}
+			if tc.settings.ArchiveCommandJobsAfterHours > 0 {
+				e.advance(25 * time.Hour) // back for longer than the threshold: it is old again and may go
+				if e.sweep(); !e.archived("restored") {
+					t.Fatalf("a restored job that stayed for the whole threshold was never archived again: calls=%v", e.life.log)
+				}
+			}
+			if !strings.Contains(e.logs.String(), "half-finished archive dropped") {
+				t.Fatalf("the decision to stop was not logged:\n%s", e.logs.String())
+			}
+		})
+	}
+}
+
+// With auto-archive off the half-done job is left as it is (it can be finished once the person turns it on).
+func TestAHalfDoneJobIsNotFinishedWhileAutoArchiveIsOff(t *testing.T) {
+	e := newEnv(t)
+	e.halfDone("half")
+	e.settings.set(seam.StorageSettings{})
+	e.sweep()
+	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 {
+		t.Fatalf("finished with auto-archive off: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+	}
+	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
+	e.sweep()
+	if e.life.calls("finish half") != 1 || len(e.sw.unfinished) != 0 {
+		t.Fatalf("not finished once auto-archive was on: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+	}
+}
+
+// A person archived a job while its result was owed (the sweep never does); the finisher applies the same
+// never-touch list and leaves it alone until the result is delivered.
+func TestAHalfDoneJobWhoseResultIsOwedIsNotFinished(t *testing.T) {
+	e := newEnv(t)
+	transferred := &seam.JobWaiter{State: seam.JobWaiterTerminal, TransferCommandID: "cmd-id"}
+	e.committed.set(false, nil)
+	e.write("owes", "command", jobfiles.StateDone, e.commandBody("owes", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultEnrolled}))
+	if err := e.life.Service.Archive("owes", "person"); err != nil {
+		t.Fatal(err)
+	}
+	e.sw.unfinished["owes"] = struct{}{}
+	e.advance(25 * time.Hour)
+	e.sweep()
+	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 {
+		t.Fatalf("finished an archive whose result is owed: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+	}
+	e.committed.set(true, nil) // the parent's transcript now shows the result
+	e.sweep()
+	if e.life.calls("finish owes") != 1 || len(e.sw.unfinished) != 0 {
+		t.Fatalf("not finished once the result was delivered: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
+	}
+}
+
+// A restore that lands between the finisher's check and its call is refused by the lifecycle under the placement lock.
+func TestARestoreRightBeforeTheFinishMovesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.halfDone("raced")
+	e.life.beforeFinish = func(id string) {
+		if err := e.life.Service.Unarchive(id, "person"); err != nil {
+			t.Error(err)
+		}
 	}
 	e.logs.Reset()
-	r = e.sweep()
-	if len(e.sw.unfinished) != 0 || kindRow(t, r, "child").Failed != 0 || !strings.Contains(e.logs.String(), "finished an archive an earlier pass left half done") {
-		t.Fatalf("the next pass did not finish it: unfinished=%v %+v\n%s", e.sw.unfinished, r, e.logs.String())
+	r := e.sweep()
+	if !e.hot("raced") || e.archived("raced") || len(e.sw.unfinished) != 0 || kindRow(t, r, "command").Failed != 0 {
+		t.Fatalf("the finisher moved a job a person had just restored: hot=%v unfinished=%v %+v", e.hot("raced"), e.sw.unfinished, r)
+	}
+	if !strings.Contains(e.logs.String(), "restored since it was checked") {
+		t.Fatalf("no log of the refusal:\n%s", e.logs.String())
 	}
 }
 

@@ -12,17 +12,16 @@ import (
 
 // Skip reasons this package adds to the ones seam.StorageSkip* names.
 const (
-	skipInterrupted   = "interrupted"     // stopped by a restart; it may still be resumed, so it is not archived
-	skipAgeUnknown    = "age_unknown"     // the job file carries no time, so its age cannot be told
-	skipKeptForReplay = "kept_for_replay" // a DAG command record is idempotency evidence with no archive owner
+	skipInterrupted = "interrupted" // stopped by a restart; it may still be resumed, so it is not archived
+	skipAgeUnknown  = "age_unknown" // the job file carries no time, so its age cannot be told
 )
 
 // tally is what one pass did to one kind of file.
 type tally struct {
-	kind                      string
-	archived, deleted, failed int
-	before, after, moved      int64 // disk bytes the touched items took before and after; moved = bytes renamed into the archive
-	skipped                   map[string]int
+	kind                 string
+	archived, failed     int
+	before, after, moved int64 // disk bytes the touched items took before and after; moved = bytes renamed into the archive
+	skipped              map[string]int
 }
 
 func (t *tally) skip(reason string) {
@@ -61,13 +60,6 @@ type pass struct {
 	settings seam.StorageSettings
 	tallies  map[string]*tally
 	order    []string
-
-	runsChecked bool // the DAG runs were confirmed readable this pass
-	runsErr     error
-
-	dctx   context.Context // the prepared delete context and when and how often it was used (jobs_delete.go)
-	dBuilt time.Time
-	dCount int
 }
 
 func (p *pass) tally(kind string) *tally {
@@ -81,7 +73,6 @@ func (p *pass) tally(kind string) *tally {
 }
 
 func hours(n int) time.Duration { return time.Duration(n) * time.Hour }
-func days(n int) time.Duration  { return time.Duration(n) * 24 * time.Hour }
 
 func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepReply, error) {
 	started := s.cfg.Now()
@@ -90,37 +81,25 @@ func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepRe
 		return seam.StorageSweepReply{}, fmt.Errorf("read the storage settings: %w", err)
 	}
 	p := &pass{s: s, ctx: ctx, now: started, trigger: trigger, settings: settings, tallies: map[string]*tally{}}
-	s.cfg.Log.Debug("storage sweep started", "module", "storage", "trigger", trigger,
-		"archive_command_jobs_after_hours", settings.ArchiveCommandJobsAfterHours, "archive_work_jobs_after_days", settings.ArchiveWorkJobsAfterDays,
-		"archive_transcripts_after_days", settings.ArchiveTranscriptsAfterDays, "delete_archived_command_jobs_after_days", settings.DeleteArchivedCommandJobsAfterDays,
-		"delete_archived_work_jobs_after_days", settings.DeleteArchivedWorkJobsAfterDays, "delete_archived_transcripts_after_days", settings.DeleteArchivedTranscriptsAfterDays)
-	p.finishUnfinished()
-	p.archiveJobs(seam.StorageKindCommand, hours(settings.ArchiveCommandJobsAfterHours))
-	for _, kind := range []string{seam.StorageKindChild, seam.StorageKindDAG, seam.StorageKindGoal} {
-		p.archiveJobs(kind, days(settings.ArchiveWorkJobsAfterDays))
-	}
-	p.countReplayRecords(days(settings.ArchiveWorkJobsAfterDays))
-	p.deleteArchivedJobs()
-	p.transcripts()
-	p.deleteTranscripts()
+	after := hours(settings.ArchiveCommandJobsAfterHours)
+	s.cfg.Log.Debug("storage sweep started", "module", "storage", "trigger", trigger, "archive_command_jobs_after_hours", settings.ArchiveCommandJobsAfterHours)
+	p.finishUnfinished(after)
+	p.archiveCommandJobs(after)
 	p.removeLeftoverTemps()
 	reply := p.reply(started)
 	p.logFinished(reply)
 	return reply, ctx.Err()
 }
 
-var kindOrder = []string{seam.StorageKindCommand, seam.StorageKindChild, seam.StorageKindDAG, seam.StorageKindGoal, seam.StorageKindDAGCommand,
-	seam.StorageKindTranscript, seam.StorageKindArchivedCmd}
-
 func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 	out := seam.StorageSweepReply{Kinds: []seam.StorageSweepKind{}}
 	skipped := 0
-	for _, kind := range kindOrder {
-		t, ok := p.tallies[kind]
-		if !ok || t.archived+t.deleted+t.failed+t.skippedTotal() == 0 {
+	for _, kind := range p.order {
+		t := p.tallies[kind]
+		if t.archived+t.failed+t.skippedTotal() == 0 {
 			continue // nothing to say about this kind
 		}
-		row := seam.StorageSweepKind{Kind: kind, Archived: t.archived, Deleted: t.deleted, Failed: t.failed, BytesBefore: t.before, BytesAfter: t.after, Skipped: []seam.StorageSkipReason{}}
+		row := seam.StorageSweepKind{Kind: kind, Archived: t.archived, Failed: t.failed, BytesBefore: t.before, BytesAfter: t.after, Skipped: []seam.StorageSkipReason{}}
 		reasons := make([]string, 0, len(t.skipped))
 		for r := range t.skipped {
 			reasons = append(reasons, r)
@@ -131,7 +110,6 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 		}
 		out.Kinds = append(out.Kinds, row)
 		out.Archived += t.archived
-		out.Deleted += t.deleted
 		out.Failed += t.failed
 		out.BytesBefore += t.before
 		out.BytesAfter += t.after
@@ -139,12 +117,12 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 	}
 	out.ElapsedMS = p.s.cfg.Now().Sub(started).Milliseconds()
 	switch {
-	case out.Archived+out.Deleted+out.Failed == 0 && skipped == 0:
+	case out.Archived+out.Failed == 0 && skipped == 0:
 		out.Message = "Nothing was old enough to clean up."
-	case out.Archived+out.Deleted+out.Failed == 0:
+	case out.Archived+out.Failed == 0:
 		out.Message = fmt.Sprintf("Nothing could be cleaned up right now. %d old items were left alone because they are still in use or waiting on something.", skipped)
 	default:
-		out.Message = fmt.Sprintf("Archived %d and deleted %d.", out.Archived, out.Deleted)
+		out.Message = fmt.Sprintf("Archived %d.", out.Archived)
 		if out.Failed > 0 {
 			out.Message += fmt.Sprintf(" %d could not be changed and will be tried again next pass.", out.Failed)
 		}
@@ -157,18 +135,18 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 
 // logFinished writes one INFO line per kind the pass changed or failed on; a pass that did nothing is silent.
 func (p *pass) logFinished(reply seam.StorageSweepReply) {
-	for _, kind := range kindOrder {
-		t, ok := p.tallies[kind]
-		if !ok || t.archived+t.deleted+t.failed == 0 {
+	for _, kind := range p.order {
+		t := p.tallies[kind]
+		if t.archived+t.failed == 0 {
 			continue
 		}
-		p.s.cfg.Log.Info("storage sweep finished", "module", "storage", "receipt", true, "trigger", p.trigger, "kind", kind, "archived", t.archived, "deleted", t.deleted,
+		p.s.cfg.Log.Info("storage sweep finished", "module", "storage", "receipt", true, "trigger", p.trigger, "kind", kind, "archived", t.archived,
 			"failed", t.failed, "bytes_before", t.before, "bytes_after", t.after, "moved_bytes", t.moved, "skipped_by_reason", t.skippedText(), "elapsed_ms", reply.ElapsedMS)
 	}
 }
 
 // itemFailed is the WARN for one item that could not be changed. The same refusal on the next pass is
-// logged at DEBUG, so a job that can never be deleted does not repeat a WARN every hour.
+// logged at DEBUG, so a job that can never be moved does not repeat a WARN every hour.
 func (p *pass) itemFailed(t *tally, what, id string, err error) {
 	t.failed++
 	key := t.kind + "/" + what + "/" + id

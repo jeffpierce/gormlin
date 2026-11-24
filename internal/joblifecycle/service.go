@@ -159,12 +159,19 @@ func (s *Service) find(id string) (jobfiles.Job, bool, error) {
 
 // Archive moves an active job out of the active view.
 func (s *Service) Archive(id, by string) error {
-	return s.place(id, by, true)
+	return s.place(id, by, true, false)
+}
+
+// FinishArchive repeats the Archive of a job that is already in the archive, to finish what an earlier attempt left
+// (its owner's drop of its copy). Under the placement lock it refuses a job that is not archived right now with
+// jobfiles.ErrNotArchived, so a job a person restored in the meantime is never moved back.
+func (s *Service) FinishArchive(id, by string) error {
+	return s.place(id, by, true, true)
 }
 
 // Unarchive returns an archived job to the active view.
 func (s *Service) Unarchive(id, by string) error {
-	return s.place(id, by, false)
+	return s.place(id, by, false, false)
 }
 
 // MaxArchivedShown bounds one Archived view read; Total says how many exist.

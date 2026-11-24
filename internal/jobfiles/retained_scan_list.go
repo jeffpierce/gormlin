@@ -93,7 +93,7 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 			}
 			counts.Listed++
 			listed[scanKey(folder, id)] = struct{}{}
-			item, ok := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, kind, counts)
+			item, ok := s.resolveRetained(folder, id, entry, listing.placedIn[strings.ToLower(id)] > 1, kind, withArchive, counts)
 			if !ok {
 				continue
 			}
@@ -121,8 +121,9 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 // apart. Nothing slow runs under it: the JSON is decoded after the lock is
 // released, and a file of another kind than the scan asked for is read only for
 // its envelope fields (the first few KB), however large its body is. ok is false
-// when the file is gone from both homes.
-func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
+// when the file is gone from both homes. A scan that does not read the archive (withArchive false) leaves a file that
+// moved into the archive after it was listed unopened and counts it in counts.ArchivedSkipped.
+func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, withArchive bool, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
 	var info fs.FileInfo
 	if !bothHomes {
 		info, _ = listed.Info()
@@ -142,6 +143,12 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 		other := ArchiveFolder
 		if folder == ArchiveFolder {
 			other = Folder
+		}
+		if other == ArchiveFolder && !withArchive {
+			// It moved into the archive since the listing; this scan never opens archived envelopes.
+			s.mu.Unlock()
+			counts.ArchivedSkipped++
+			return RetainedEntry{ID: id}, false
 		}
 		if moved := s.readRawEnvelopeLocked(other, id, false, kind); !moved.gone {
 			raw, folder, info = moved, other, nil // the listing's identity belongs to the other home

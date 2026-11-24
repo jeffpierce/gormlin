@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
@@ -37,23 +36,19 @@ type env struct {
 	jobs      *jobfiles.Store
 	cmd       *jobs.Store
 	life      *failingLifecycle
-	children  *fakeChildren
-	ts        *fakeTranscripts
 	settings  *fakeSettings
 	committed *committed
 	logs      *safeBuf
 	now       time.Time
 	sw        *Sweeper
-	child     *flakyOwner
-	prepared  int // how many times the sweep read the delete context (goals.BuildCommandChildren)
+	command   *flakyOwner
 }
 
 var kinds = []string{"command", "child", "dag", "goal", "dag_command"}
 
 // newEnv composes the real homes, the real jobfiles store, the real joblifecycle service and the real command
 // job store (for ResultOwed) on a temp data root, with the production guard and fence of command jobs
-// registered. Only the child delivery review, the transcripts and the settings are fakes; the guards of the other
-// kinds are permissive here because their owners are tested in their own packages. The clock is a field the test
+// registered. Only the settings are a fake. The command owner can be told to fail its drop of an archived job. The clock is a field the test
 // moves forward, and the jobs store's archive stamp reads it.
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -64,51 +59,29 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { _ = h.Close() })
 	svc := joblifecycle.New(h.Jobs, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
-	child := &flakyOwner{}
+	command := &flakyOwner{} // the command owner can be told to fail its drop of an archived job
 	for _, kind := range kinds {
 		var owner joblifecycle.Syncer = joblifecycle.Uncached{}
-		if kind == "child" {
-			owner = child // the child owner can be told to fail its drop of an archived job
+		if kind == "command" {
+			owner = command
 		}
 		if err := svc.Register(kind, owner); err != nil {
 			t.Fatal(err)
 		}
-		if kind == "command" {
-			continue
-		}
-		if err := svc.RegisterDeleteGuard(kind, func(context.Context, jobfiles.Job) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
 	}
-	if err := svc.RegisterDeleteGuard("command", func(ctx context.Context, job jobfiles.Job) error {
-		return goals.VerifyCommandJobDisposition(ctx, h.Jobs, job)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.SetDeleteFence("command", func(ctx context.Context, job jobfiles.Job) (func(), error) {
-		return nil, jobs.VerifyDeleteResult(ctx, job, nil) // the production fallback fence: no result to preserve passes, a transferred one is refused
-	}); err != nil {
-		t.Fatal(err)
-	}
-	e := &env{t: t, root: root, homes: h, child: child, jobs: h.Jobs, cmd: jobs.NewStore(h, nil), life: &failingLifecycle{Service: svc, fail: map[string]error{}},
-		children: &fakeChildren{owed: map[string]string{}}, ts: &fakeTranscripts{results: map[seam.OpaqueID]error{}, deleteErr: map[seam.OpaqueID]error{}},
+	e := &env{t: t, root: root, homes: h, command: command, jobs: h.Jobs, cmd: jobs.NewStore(h, nil), life: &failingLifecycle{Service: svc, fail: map[string]error{}},
 		settings: &fakeSettings{}, committed: &committed{}, logs: &safeBuf{}, now: time.Now()}
 	e.jobs.UseClock(func() time.Time { return e.now })
 	if err := e.cmd.InstallResultObserver(e.committed.check); err != nil {
 		t.Fatal(err)
 	}
-	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7, DeleteArchivedCommandJobsAfterDays: 30})
+	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7, DeleteArchivedCommandJobsAfterDays: 30}) // the other settings are kept by config and ignored by this pass
 	e.build()
 	return e
 }
 
 func (e *env) build() {
-	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Children: e.children, Transcripts: e.ts, Settings: e.settings,
-		PrepareDelete: func(ctx context.Context) (context.Context, error) {
-			e.prepared++
-			children, err := goals.BuildCommandChildren(ctx, e.jobs)
-			return goals.WithCommandChildren(ctx, children), err
-		},
+	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Settings: e.settings,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), Now: func() time.Time { return e.now }})
 	if err != nil {
 		e.t.Fatal(err)
@@ -130,9 +103,6 @@ func (e *env) sweep() seam.StorageSweepReply {
 
 func (e *env) write(id, kind, state string, body any) {
 	e.t.Helper()
-	if doc, ok := body.(map[string]any); ok && kind == "dag" {
-		doc["run_id"] = id // a run's body names the run it belongs to
-	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		e.t.Fatal(err)
@@ -168,9 +138,6 @@ func (e *env) commandBody(id string, waiter *seam.JobWaiter, delivery *seam.JobR
 func (e *env) hot(id string) bool { return exists(filepath.Join(e.root, "jobs", id+".json")) }
 func (e *env) archived(id string) bool {
 	return exists(filepath.Join(e.root, "jobs", "archive", id+".json"))
-}
-func (e *env) stamped(id string) bool {
-	return exists(filepath.Join(e.root, "jobs", "archive", id+jobfiles.ArchiveStampExt))
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }

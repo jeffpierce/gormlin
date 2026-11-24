@@ -11,53 +11,58 @@ import (
 
 const day = 24 * time.Hour
 
-func TestThresholdsPerKindAndZeroMeansNever(t *testing.T) {
+// Only finished command jobs are archived; every other kind stays where it is however old it is, and nothing is
+// ever deleted by the pass, even with every delete threshold set.
+func TestOnlyCommandJobsAreArchivedAndNothingIsDeleted(t *testing.T) {
 	e := newEnv(t)
+	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 1, ArchiveTranscriptsAfterDays: 1,
+		DeleteArchivedCommandJobsAfterDays: 1, DeleteArchivedWorkJobsAfterDays: 1, DeleteArchivedTranscriptsAfterDays: 1})
 	e.write("cmd", "command", jobfiles.StateDone, e.commandBody("cmd", nil, nil))
 	e.write("kid", "child", jobfiles.StateDone, map[string]any{})
-	e.write("run", "dag", jobfiles.StateDone, dagDoc("", "completed"))
+	e.write("run", "dag", jobfiles.StateDone, map[string]any{"run_id": "run", "state": "completed"})
 	e.write("goal1", "goal", jobfiles.StateCancelled, map[string]any{})
 	e.writeRaw("replay", "dag_command", jobfiles.StateDone) // the store only creates these through the DAG owner
 
-	e.advance(25 * time.Hour) // past the command threshold (24 h), short of the work threshold (7 d)
+	e.advance(400 * day)
 	r := e.sweep()
 	if e.hot("cmd") || !e.archived("cmd") {
-		t.Fatal("a command job finished 25 h ago was not archived")
+		t.Fatal("a command job finished 400 days ago was not archived")
 	}
 	for _, id := range []string{"kid", "run", "goal1", "replay"} {
-		if !e.hot(id) {
-			t.Fatalf("%s moved before the work-job threshold", id)
+		if !e.hot(id) || e.archived(id) {
+			t.Fatalf("%s is not a command job and must not be touched", id)
 		}
 	}
-	if row := kindRow(t, r, "command"); row.Archived != 1 {
-		t.Fatalf("command row: %+v", row)
+	if len(r.Kinds) != 1 || r.Kinds[0].Kind != "command" || r.Archived != 1 || r.Deleted != 0 {
+		t.Fatalf("reply: %+v", r)
+	}
+	// Another pass a year later: the archived job is still there, and nothing else moved.
+	e.advance(400 * day)
+	e.sweep()
+	if !e.archived("cmd") || e.life.calls("archive ") != 1 {
+		t.Fatalf("an archived job was deleted or touched again (calls: %v)", e.life.log)
+	}
+}
+
+func TestThresholdInHoursAndZeroMeansNever(t *testing.T) {
+	e := newEnv(t)
+	e.write("a", "command", jobfiles.StateDone, e.commandBody("a", nil, nil))
+	e.advance(23 * time.Hour)
+	if e.sweep(); e.archived("a") {
+		t.Fatal("archived before the 24 hour threshold")
+	}
+	e.advance(2 * time.Hour)
+	r := e.sweep()
+	if !e.archived("a") || kindRow(t, r, "command").Archived != 1 {
+		t.Fatalf("not archived after 25 hours: %+v", r)
 	}
 
-	e.advance(7 * day)
-	r = e.sweep()
-	for _, id := range []string{"kid", "run", "goal1"} {
-		if !e.archived(id) {
-			t.Fatalf("%s was not archived after 7 days", id)
-		}
-	}
-	if !e.hot("replay") {
-		t.Fatal("a DAG command record has no archive owner and must stay")
-	}
-	if row := kindRow(t, r, "dag_command"); skipped(row, skipKeptForReplay) != 1 {
-		t.Fatalf("the replay record is not reported: %+v", row)
-	}
-
-	// 0 is never, for every archive threshold.
-	e.settings.set(seam.StorageSettings{})
-	e.write("cmd2", "command", jobfiles.StateDone, e.commandBody("cmd2", nil, nil))
-	e.write("kid2", "child", jobfiles.StateDone, map[string]any{})
+	e.settings.set(seam.StorageSettings{}) // 0 is never
+	e.write("b", "command", jobfiles.StateDone, e.commandBody("b", nil, nil))
 	e.advance(400 * day)
 	r = e.sweep()
-	if !e.hot("cmd2") || !e.hot("kid2") || r.Archived != 0 || r.Deleted != 0 {
-		t.Fatalf("a threshold of 0 still moved or deleted something: %+v", r)
-	}
-	if r.Message != "Nothing was old enough to clean up." {
-		t.Fatalf("message: %q", r.Message)
+	if !e.hot("b") || r.Archived != 0 || r.Message != "Nothing was old enough to clean up." {
+		t.Fatalf("a threshold of 0 still moved something: %+v", r)
 	}
 }
 
@@ -78,24 +83,10 @@ func TestEveryNeverTouchCaseIsSkippedWithItsReason(t *testing.T) {
 	// This owes nothing: the caller received the result in line.
 	e.write("inline", "command", jobfiles.StateDone, e.commandBody("inline", inLine, nil))
 
-	e.write("goalrun", "goal", jobfiles.StateRunning, map[string]any{})
-	e.write("goalheld", "goal", jobfiles.StateHeld, map[string]any{})
-	e.write("goalactive", "goal", jobfiles.StateRunning, map[string]any{})
-	e.write("dagrun", "dag", jobfiles.StateRunning, dagDoc("", "running", "child-of-running"))
-	e.write("dagheld", "dag", jobfiles.StateHeld, dagDoc("", "held"))
-	e.write("dagheldtask", "dag", jobfiles.StateFailed, dagDoc("", "failed", "", "held"))
-	e.write("daggoal", "dag", jobfiles.StateDone, dagDoc("goalactive", "completed"))
-	e.write("child-of-running", "child", jobfiles.StateDone, map[string]any{})
-	e.write("childrun", "child", jobfiles.StateRunning, map[string]any{})
-	e.write("childint", "child", jobfiles.StateInterrupted, map[string]any{})
-	e.write("childowes", "child", jobfiles.StateDone, map[string]any{})
-	e.children.owed["childowes"] = "A retained child result is awaiting delivery."
-
 	e.advance(30 * day)
 	r := e.sweep()
 
-	for _, id := range []string{"running", "held", "interrupted", "enrolledearlier", "attached", "owes", "heldresult", "pendingresult", "goalrun", "goalheld", "goalactive", "dagrun", "dagheld",
-		"dagheldtask", "daggoal", "child-of-running", "childrun", "childint", "childowes"} {
+	for _, id := range []string{"running", "held", "interrupted", "enrolledearlier", "attached", "owes", "heldresult", "pendingresult"} {
 		if !e.hot(id) || e.archived(id) {
 			t.Errorf("%s was touched but is on the never-touch list", id)
 		}
@@ -108,17 +99,6 @@ func TestEveryNeverTouchCaseIsSkippedWithItsReason(t *testing.T) {
 		if got := skipped(cmd, reason); got != want {
 			t.Errorf("command skipped %s = %d, want %d (%+v)", reason, got, want, cmd.Skipped)
 		}
-	}
-	if got := skipped(kindRow(t, r, "goal"), seam.StorageSkipGoalNotFinished); got != 3 {
-		t.Errorf("goal not finished = %d", got)
-	}
-	dag := kindRow(t, r, "dag")
-	if skipped(dag, seam.StorageSkipRunNotTerminal) != 1 || skipped(dag, seam.StorageSkipHeldTask) != 2 || skipped(dag, seam.StorageSkipActiveGoal) != 1 {
-		t.Errorf("dag skips: %+v", dag.Skipped)
-	}
-	child := kindRow(t, r, "child")
-	if skipped(child, seam.StorageSkipParentNotTerminal) != 1 || skipped(child, seam.StorageSkipRunning) != 1 || skipped(child, skipInterrupted) != 1 || skipped(child, seam.StorageSkipUndeliveredResult) != 1 {
-		t.Errorf("child skips: %+v", child.Skipped)
 	}
 }
 
@@ -162,11 +142,11 @@ func TestFinishedLineAndRunNowReply(t *testing.T) {
 	}
 	e.advance(25 * time.Hour)
 	r := e.sweep()
-	if r.Archived != 1 || r.Deleted != 0 || r.Failed != 0 || r.BytesBefore == 0 || r.BytesBefore != r.BytesAfter || r.Message != "Archived 1 and deleted 0." {
+	if r.Archived != 1 || r.Deleted != 0 || r.Failed != 0 || r.BytesBefore == 0 || r.BytesBefore != r.BytesAfter || r.Message != "Archived 1." {
 		t.Fatalf("reply: %+v", r)
 	}
 	line := e.logs.String()
-	for _, want := range []string{"msg=\"storage sweep finished\"", "kind=command", "archived=1", "deleted=0", "bytes_before=", "bytes_after=", "skipped_by_reason=", "elapsed_ms=", "trigger=run_now"} {
+	for _, want := range []string{"msg=\"storage sweep finished\"", "kind=command", "archived=1", "failed=0", "bytes_before=", "bytes_after=", "skipped_by_reason=", "elapsed_ms=", "trigger=run_now"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("finished line lacks %s:\n%s", want, line)
 		}

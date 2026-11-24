@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -32,53 +31,6 @@ func TestSweepNowJoinsARunningPassAndGivesUpWithItsContext(t *testing.T) {
 	<-second
 	if n := strings.Count(e.logs.String(), "storage sweep started"); n != 1 {
 		t.Fatalf("%d passes ran, want 1 shared pass:\n%s", n, e.logs.String())
-	}
-}
-
-func TestTranscriptsGoThroughTheStoresOwnArchive(t *testing.T) {
-	e := newEnv(t)
-	e.ts.candidates = []conversation.ArchiveCandidate{
-		{ConversationID: "idle"}, {ConversationID: "tab", OpenInTab: true}, {ConversationID: "inbox", QueuedInbox: true},
-		{ConversationID: "raced"}, {ConversationID: "broken"}, {ConversationID: "unchecked", CheckErr: errBoom}, {ConversationID: "unverified", Unverified: true},
-	}
-	e.ts.results["raced"] = &conversation.ArchiveBusyError{ConversationID: "raced", Reasons: []string{"running"}}
-	e.ts.results["broken"] = errBoom
-	r := e.sweep()
-	row := kindRow(t, r, "transcript")
-	if row.Archived != 1 || row.Failed != 2 || skipped(row, "unverified") != 1 || row.BytesBefore != 1000 || row.BytesAfter != 100 ||
-		skipped(row, seam.StorageSkipOpenInTab) != 1 || skipped(row, seam.StorageSkipQueuedMessage) != 1 || skipped(row, "running") != 1 {
-		t.Fatalf("transcript row: %+v", row)
-	}
-	if len(e.ts.archived) != 1 || e.ts.archived[0] != "idle" {
-		t.Fatalf("archived: %v", e.ts.archived)
-	}
-	if want := e.now.Add(-7 * day); !e.ts.idleBefore.Equal(want) || !e.ts.passedIdle.Equal(want) {
-		t.Fatalf("idle cutoff %v (archive call got %v), want %v", e.ts.idleBefore, e.ts.passedIdle, want)
-	}
-	// One conversation that could not be checked is a WARN for that one and the list went on past it.
-	if logs := e.logs.String(); !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "id=unchecked") {
-		t.Fatalf("no WARN for the conversation that could not be checked:\n%s", logs)
-	}
-}
-
-func TestArchivedConversationsAreDeletedOnlyAfterTheirArchiveAgeAndOnlyWhenAThresholdIsSet(t *testing.T) {
-	e := newEnv(t)
-	e.ts.stored = []conversation.ArchivedTranscript{
-		{ConversationID: "old", ArchivedAt: e.now.Add(-40 * day)}, {ConversationID: "recent", ArchivedAt: e.now.Add(-5 * day)},
-		{ConversationID: "legacy"}, {ConversationID: "refused", ArchivedAt: e.now.Add(-90 * day)},
-	}
-	e.ts.deleteErr["refused"] = errBoom
-	if r := e.sweep(); r.Deleted != 0 || len(e.ts.deleted) != 0 {
-		t.Fatalf("a delete threshold of 0 deleted a conversation: %+v", r)
-	}
-	e.settings.set(seam.StorageSettings{DeleteArchivedTranscriptsAfterDays: 30})
-	r := e.sweep()
-	row := kindRow(t, r, "transcript")
-	if len(e.ts.deleted) != 1 || e.ts.deleted[0] != "old" || row.Deleted != 1 || row.Failed != 1 || skipped(row, skipArchiveAgeUnknown) != 1 {
-		t.Fatalf("deleted %v: %+v", e.ts.deleted, row)
-	}
-	if want := e.now.Add(-30 * day); !e.ts.deleteCut.Equal(want) {
-		t.Fatalf("delete cutoff %v, want %v", e.ts.deleteCut, want)
 	}
 }
 
@@ -117,7 +69,7 @@ func TestRunDoesAScheduledPassAndStopsWithItsContext(t *testing.T) {
 	e := newEnv(t)
 	e.write("a", "command", jobfiles.StateDone, e.commandBody("a", nil, nil))
 	e.advance(25 * time.Hour)
-	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Children: e.children, Transcripts: e.ts,
+	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd,
 		Settings: e.settings, Log: slog.New(slog.NewTextHandler(e.logs, nil)), Now: func() time.Time { return e.now }, FirstDelay: 20 * time.Millisecond, Every: time.Hour})
 	if err != nil {
 		t.Fatal(err)

@@ -34,15 +34,15 @@ function SweepResult({ reply }: { readonly reply: StorageReply }) {
   const sweep = reply.sweep;
   if (!sweep) return reply.message ? <p role="status" className="storage__result">{reply.message}</p> : null;
   return <div role="status" className="storage__result">
-    <p>{sweep.message || `Archived ${sweep.archived}, deleted ${sweep.deleted}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
+    <p>{sweep.message || `Archived ${sweep.archived}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
     <p className="storage__help">Took {(sweep.elapsed_ms / 1000).toFixed(1)} s. Hot storage went from {formatBytes(sweep.bytes_before)} to {formatBytes(sweep.bytes_after)}.</p>
     {sweep.kinds.length > 0 && <ul>{sweep.kinds.map((kind) => <li key={kind.kind}>
-      <strong>{kindWord(kind.kind)}</strong>: archived {kind.archived}, deleted {kind.deleted}{kind.failed ? `, failed ${kind.failed}` : ''}
+      <strong>{kindWord(kind.kind)}</strong>: archived {kind.archived}{kind.failed ? `, failed ${kind.failed}` : ''}
       {kind.skipped.length > 0 && <> — left alone: {kind.skipped.map((skip) => `${skip.count} ${skipWord(skip.reason)}`).join(', ')}</>}</li>)}</ul>}
   </div>;
 }
 
-/** Admin > Storage: when old jobs and conversations are archived or deleted, how much room each area takes, and a Run now button. */
+/** Admin > Storage: when finished command jobs are archived, how much room each area takes, and a Run now button. */
 export function StoragePanel({ client }: { readonly client: HostClient }) {
   const [reply, setReply] = useState<StorageReply | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
@@ -66,7 +66,8 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
   }, [client, readSizes]);
   const save = async () => {
     if (!drafts || !reply) return;
-    const local: Partial<Record<StorageKey, string>> = {}; const values: Partial<Record<StorageKey, number>> = {};
+    // The host keeps the saved thresholds this page does not show; they go back unchanged with the one that is shown.
+    const local: Partial<Record<StorageKey, string>> = {}; const values: Record<string, number> = { ...reply.settings };
     for (const field of STORAGE_FIELDS) {
       const whole = parseWhole(drafts[field.key]);
       if (whole === undefined) local[field.key] = `${field.label}: enter a whole number of ${field.unit}, or 0 for never.`; else values[field.key] = whole;
@@ -75,7 +76,7 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
     if (Object.keys(local).length > 0) return;
     setBusy('save');
     try {
-      const next = await client.storageSave(values as StorageSettings);
+      const next = await client.storageSave(values as unknown as StorageSettings);
       if (!mounted.current) return;
       setReply(next); setDrafts(draftsOf(next.settings));
       setProblems(Object.fromEntries(next.problems.map((problem) => [problem.field, problem.message])) as Problems);
@@ -90,24 +91,19 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
     finally { if (mounted.current) setBusy(null); }
   };
   const dirty = Boolean(reply && drafts && STORAGE_FIELDS.some((field) => drafts[field.key].trim() !== String(reply.settings[field.key])));
-  const renderGroup = (group: 'archive' | 'delete') => reply && drafts && STORAGE_FIELDS.filter((field) => field.group === group).map((field) =>
+  const renderFields = () => reply && drafts && STORAGE_FIELDS.map((field) =>
     <Field key={field.key} spec={field} value={drafts[field.key]} problem={problems[field.key]} saved={reply.settings[field.key]} defaultValue={reply.defaults[field.key]}
       disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
   return <section className="adminView__section storage" aria-labelledby="admin-storage-heading">
     <header className="adminView__pageHeader"><h1 id="admin-storage-heading">Storage</h1>
-      <p>Old jobs and conversations are archived: finished jobs are moved out of the way as they are, conversations are compressed, and both stay readable. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
+      <p>Finished command jobs are archived: moved out of the way as they are, and they stay readable and listed. A change here takes effect at the next cleanup pass; no restart needed. Other kinds and deletion come in a later release.</p></header>
     {error && <p role="alert" className="storage__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="storage__help">{status}</p>}
     {!reply || !drafts ? <p className="storage__help">Reading storage settings.</p> : <>
       <div className="adminRuntime__card storage__card">
         <h2>Archive</h2>
-        {renderGroup('archive')}
+        {renderFields()}
       </div>
-      <fieldset className="adminRuntime__card storage__card storage__delete">
-        <legend>Delete</legend>
-        <p className="storage__warning">Deleting is permanent and cannot be undone. Archiving is not deleting: an archived item is kept and still opens. Only archived items are ever deleted, and 0 keeps them forever.</p>
-        {renderGroup('delete')}
-      </fieldset>
       <div className="storage__actions">
         <button type="button" className="storage__primary" disabled={busy !== null || !dirty} onClick={() => void save()}>{busy === 'save' ? 'Saving' : 'Save'}</button>
         {dirty && <button type="button" disabled={busy !== null} onClick={() => { setDrafts(draftsOf(reply.settings)); setProblems({}); }}>Discard changes</button>}

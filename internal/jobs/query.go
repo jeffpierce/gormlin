@@ -7,9 +7,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// List pages one principal's jobs, newest first. Every call reads the job
-// folder; each reply is bounded by the requested page size.
-func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, error) {
+// List pages one principal's jobs, newest first: the jobs folder and the archived command jobs (a job the storage
+// sweep archived is still a job the person ran). Every call reads the job folder; each reply is bounded by the
+// requested page size.
+func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList, error) {
 	limit := query.Limit
 	if limit == 0 {
 		limit = 50
@@ -23,9 +24,16 @@ func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, 
 	if err != nil {
 		return seam.JobList{}, err
 	}
-	scoped := make([]seam.JobRecord, 0, len(all))
+	records := make([]seam.JobRecord, 0, len(all))
 	for _, b := range all {
-		r := b.Record
+		records = append(records, b.Record)
+	}
+	records, err = s.withArchived(ctx, records)
+	if err != nil {
+		return seam.JobList{}, err
+	}
+	scoped := make([]seam.JobRecord, 0, len(records))
+	for _, r := range records {
 		if (query.HostID != "" && r.Producer.HostID == query.HostID) || (query.OwnerMachineID != "" && r.Owner.MachineID == query.OwnerMachineID) {
 			scoped = append(scoped, r)
 		}
@@ -81,20 +89,34 @@ func (s *Store) Active(context.Context) ([]seam.JobRecord, error) {
 	return jobs, nil
 }
 
-// JobsForRun returns the jobs started by a DAG run, oldest first.
-func (s *Store) JobsForRun(_ context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
+// JobsForRun returns the jobs started by a DAG run, oldest first, including those the storage sweep archived: the
+// run's evidence and history list them.
+func (s *Store) JobsForRun(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	all, err := s.all()
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	records := make([]seam.JobRecord, 0, len(all))
+	for _, b := range all {
+		records = append(records, b.Record)
+	}
+	records, err = s.withArchived(ctx, records)
 	if err != nil {
 		return nil, err
 	}
 	jobs := make([]seam.JobRecord, 0)
-	for _, b := range all {
-		r := b.Record
+	for _, r := range records {
 		if r.Producer.Upstream != nil && r.Producer.Upstream.RunID == run {
 			jobs = append(jobs, r)
 		}
 	}
+	sort.SliceStable(jobs, func(i, j int) bool {
+		if !jobs[i].CreatedAt.Equal(jobs[j].CreatedAt) {
+			return jobs[i].CreatedAt.Before(jobs[j].CreatedAt)
+		}
+		return jobs[i].JobID < jobs[j].JobID
+	})
 	return jobs, nil
 }
