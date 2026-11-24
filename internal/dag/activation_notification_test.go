@@ -77,7 +77,7 @@ func TestDAGActivationNotificationsReenter(t *testing.T) {
 					if action == "stop" {
 						_, err = s.stopRun(context.Background(), seam.DAGTaskCommand{RunID: "first", CommandID: "outer"})
 					} else {
-						_, err = s.requestCancel(context.Background(), seam.DAGTaskCommand{RunID: "first", TaskID: "task", ExpectedAttemptID: "attempt", CommandID: "outer"})
+						_, err = s.recordCancel(seam.DAGTaskCommand{RunID: "first", TaskID: "task", ExpectedAttemptID: "attempt", CommandID: "outer"}, "")
 					}
 					done <- err
 				}()

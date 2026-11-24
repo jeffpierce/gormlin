@@ -1,0 +1,150 @@
+package dag
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// exactRun reads the same active file for target selection, stop producer
+// authority, and the saved fence. Callers ordering a write hold runLock.
+func (s *Store) exactRun(id seam.OpaqueID) (*runDoc, jobfiles.Job, error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, jobfiles.Job{}, err
+	}
+	job, err := jobs.ReadActiveExact(string(id))
+	if jobfiles.IsMissing(err) || err == nil && job.Kind != kindDAG {
+		return nil, jobfiles.Job{}, invalid("run_missing", "The DAG run does not exist.")
+	}
+	if err != nil {
+		return nil, jobfiles.Job{}, err
+	}
+	run, err := decodeRun(job)
+	return run, job, err
+}
+
+func decodeRun(job jobfiles.Job) (*runDoc, error) {
+	var run runDoc
+	if err := json.Unmarshal(job.Body, &run); err != nil {
+		return nil, fmt.Errorf("decode DAG run %s: %w", job.ID, err)
+	}
+	if run.RunID == "" || string(run.RunID) != job.ID || string(run.Parent.ConversationID) != job.Owner.ConversationID ||
+		string(run.Parent.StandingAgentID) != job.Owner.StandingAgentID {
+		return nil, fmt.Errorf("DAG run %s does not match its envelope identity", job.ID)
+	}
+	for _, task := range run.Tasks {
+		if task == nil {
+			return nil, fmt.Errorf("DAG run %s has a missing task", job.ID)
+		}
+		for _, attempt := range task.Attempts {
+			if attempt == nil {
+				return nil, fmt.Errorf("DAG run %s has a missing attempt", job.ID)
+			}
+		}
+	}
+	return &run, nil
+}
+
+// beginExactRunWrite must precede runLock: an in-flight placement can call
+// back into the DAG owner to publish its projection under that lock.
+func (s *Store) beginExactRunWrite(id seam.OpaqueID) (func(), error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, err
+	}
+	return jobs.BeginOwnerOperation(context.Background(), string(id))
+}
+
+// persistExactRun never rewrites a moved or changed envelope. On uncertainty,
+// read back the one attempted envelope before publishing a successful fence.
+func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]func()) (attempted bool, err error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return false, err
+	}
+	body, err := json.Marshal(run)
+	if err != nil {
+		return false, err
+	}
+	next := expected
+	next.Body = body
+	next.State = envelopeState(run)
+	next.Cause = runCause(run, next.State)
+	next = jobfiles.PrepareActiveReplacement(next)
+	ctx := context.Background()
+	matched, written, notify, err := jobs.ReplaceActiveIfUnchangedDeferred(ctx, expected, next)
+	if notify != nil {
+		*notices = append(*notices, notify)
+	}
+	if matched {
+		return false, nil
+	}
+	if err == nil {
+		err = conflict("run_changed", "The active run changed before the fence could be saved.")
+	}
+	if written.ID == "" {
+		return false, err
+	}
+	observed, readErr := jobs.ReadActiveExact(expected.ID)
+	outcome := "unconfirmed"
+	switch {
+	case readErr == nil && sameExactEnvelope(observed, next):
+		outcome = "landed"
+	case readErr == nil && sameExactEnvelope(observed, expected):
+		outcome = "not_landed"
+	}
+	writeErr := err
+	*notices = append(*notices, func() {
+		s.log.Info("DAG exact write read back", "module", "dag", "receipt", true, "run_id", expected.ID,
+			"outcome", outcome, "write_error", writeErr, "read_error", readErr)
+	})
+	if outcome == "landed" {
+		return false, nil
+	}
+	return outcome == "unconfirmed", errors.Join(err, readErr)
+}
+
+func sameExactEnvelope(observed, expected jobfiles.Job) bool {
+	var body bytes.Buffer
+	if json.Compact(&body, observed.Body) != nil {
+		return false
+	}
+	var want bytes.Buffer
+	if json.Compact(&want, expected.Body) != nil || !bytes.Equal(body.Bytes(), want.Bytes()) {
+		return false
+	}
+	observed.Body, expected.Body = nil, nil
+	return reflect.DeepEqual(observed, expected)
+}
+
+// Keep live-only admission and recovery fields when the registry and exact
+// file represent the same document. A divergent file cannot prove how those
+// fields should be carried over.
+func (s *Store) exactRunForWrite(id seam.OpaqueID, cached *runDoc) (*runDoc, jobfiles.Job, error) {
+	run, job, err := s.exactRun(id)
+	if err != nil || cached == nil {
+		return run, job, err
+	}
+	saved, err := json.Marshal(run)
+	if err != nil {
+		return nil, jobfiles.Job{}, err
+	}
+	projected, err := json.Marshal(cached)
+	if err != nil {
+		return nil, jobfiles.Job{}, err
+	}
+	if string(saved) == string(projected) {
+		return cached, job, nil
+	}
+	if hasUnretainedRunFields(reflect.ValueOf(cached), make(map[uintptr]bool)) {
+		return nil, jobfiles.Job{}, conflict("run_projection_changed", "The active run differs from its live admission record.")
+	}
+	return run, job, nil
+}

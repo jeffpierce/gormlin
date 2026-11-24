@@ -3,6 +3,8 @@ package dag
 import (
 	"sort"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
 // settleStoppedAtLoad applies the Stop rule to a run saved before the rule
@@ -10,7 +12,7 @@ import (
 // held or waiting with no live attempt ends at load instead of reading as
 // stopping forever. It returns the run the registry keeps and whether that run
 // was saved here; a saved run's envelope already follows its doc.
-func (s *Store) settleStoppedAtLoad(r *runDoc, notices *[]func()) (*runDoc, bool) {
+func (s *Store) settleStoppedAtLoad(r *runDoc, expected jobfiles.Job, notices *[]func()) (*runDoc, bool) {
 	if !r.StopRequested || terminalGoalDAGRun(r.State) {
 		return r, false
 	}
@@ -29,7 +31,7 @@ func (s *Store) settleStoppedAtLoad(r *runDoc, notices *[]func()) (*runDoc, bool
 		return r, false
 	}
 	c.touch()
-	if err := s.persistDeferred(c, notices); err != nil {
+	if _, err := s.persistExactRun(expected, c, notices); err != nil {
 		cause := err.Error()
 		*notices = append(*notices, func() {
 			s.log.Warn("dag stopped run not settled at load", "module", "dag", "run_id", r.RunID, "error", cause,

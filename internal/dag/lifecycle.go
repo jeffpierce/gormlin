@@ -1,9 +1,6 @@
 package dag
 
 import (
-	"encoding/json"
-	"fmt"
-
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,6 +26,12 @@ func (s *Store) JobDroppedDeferred(id string, _ bool) (func(), error) {
 	defer rl.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.reg.loaded {
+		if s.reg.dropped == nil {
+			s.reg.dropped = make(map[seam.OpaqueID]bool)
+		}
+		s.reg.dropped[seam.OpaqueID(id)] = true
+	}
 	if _, ok := s.reg.runs[seam.OpaqueID(id)]; !ok {
 		return nil, nil
 	}
@@ -37,8 +40,7 @@ func (s *Store) JobDroppedDeferred(id string, _ bool) (func(), error) {
 	return func() { s.log.Info("dag run dropped from registry", "module", "dag", "run_id", id) }, nil
 }
 
-// JobRestored picks an unarchived run back up. Before the registry's first
-// load there is nothing to add: the load reads the jobs home itself.
+// JobRestored puts an unarchived run in the projection, including during a bulk load.
 func (s *Store) JobRestored(job jobfiles.Job) error {
 	notify, err := s.JobRestoredDeferred(job)
 	if notify != nil {
@@ -52,17 +54,13 @@ func (s *Store) JobRestoredDeferred(job jobfiles.Job) (func(), error) {
 	rl := s.runLock(seam.OpaqueID(job.ID))
 	rl.Lock()
 	defer rl.Unlock()
+	r, err := decodeRun(job)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.reg.loaded {
-		return nil, nil
-	}
-	var r runDoc
-	if err := json.Unmarshal(job.Body, &r); err != nil || r.RunID == "" {
-		return nil, fmt.Errorf("run file %s is unreadable: %v", job.ID, err)
-	}
-	s.reg.runs[r.RunID] = &r
-	s.reg.catalog++
+	s.putRunLocked(r.RunID, r)
+	s.mu.Unlock()
 	return func() {
 		s.log.Info("dag run restored to registry", "module", "dag", "run_id", r.RunID, "state", r.State)
 	}, nil

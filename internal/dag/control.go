@@ -56,9 +56,7 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 			s.log.Info("DAG control refused", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID, "cause", diagnosticCause(err))
 		}
 	}()
-	if cmd.Action == "stop_run" {
-		return s.stopRun(ctx, cmd)
-	}
+
 	if isReviewHoldAction(cmd.Action) {
 		return s.reviewHoldControl(ctx, cmd)
 	}
@@ -68,9 +66,7 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 	if err = validateOrdinaryRetryShape(cmd); err != nil {
 		return out, err
 	}
-	if cmd.Action == "cancel" {
-		return s.requestCancel(ctx, cmd)
-	}
+
 	return s.retryAttempt(ctx, cmd)
 }
 
@@ -94,11 +90,24 @@ func (s *Store) controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *at
 	return t, a, nil
 }
 
-func (s *Store) requestCancel(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+func (s *Store) recordCancel(cmd seam.DAGTaskCommand, pinned seam.OpaqueID) (seam.DAGMutation, error) {
 	var notices []func()
 	defer s.flushControlNotices(&notices)
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: "cancel_requested"}
-	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
+	err := s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
+		if cmd.Endpoint.PrincipalID != "" {
+			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
+				return err
+			}
+		}
+		if pinned != "" && (r.task(cmd.TaskID) == nil || r.task(cmd.TaskID).Current != pinned) {
+			out.AttemptID, out.Disposition = pinned, "already_terminal"
+			notices = append(notices, func() {
+				s.log.Info("DAG cancel kept its original attempt", "module", "dag", "receipt", true, "run_id", cmd.RunID,
+					"task_id", cmd.TaskID, "attempt_id", pinned, "command_id", cmd.CommandID, "cause", "attempt_superseded")
+			})
+			return errNoChange
+		}
 		t, a, err := s.controlTarget(r, cmd)
 		if err != nil {
 			return err

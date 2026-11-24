@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -42,13 +43,14 @@ func (s *Store) mutate(id seam.OpaqueID, fn func(*runDoc) error) (result error) 
 // the file write all happen outside it, so a slow write to one run never makes
 // a read, a Stop of another run or a new run wait.
 func (s *Store) mutateWithNotices(id seam.OpaqueID, fn func(*runDoc) error, deferred *[]func()) (result error) {
+	return s.mutateRun(id, false, fn, deferred)
+}
+
+func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, deferred *[]func()) (result error) {
 	var notices []func()
 	var attemptedHere bool
-	rl := s.runLock(id)
-	rl.Lock()
 	defer func() {
 		original := recover()
-		rl.Unlock()
 		if original == nil && result != nil {
 			result = &runWriteDispositionError{RunID: id, AttemptedHere: attemptedHere, Cause: result}
 		}
@@ -63,14 +65,32 @@ func (s *Store) mutateWithNotices(id seam.OpaqueID, fn func(*runDoc) error, defe
 			flushRunNotices(&notices)
 		}
 	}()
-	s.mu.Lock()
-	loadErr := s.loadLocked(&notices)
-	r, ok := s.reg.runs[id]
-	s.mu.Unlock()
-	if loadErr != nil {
-		return loadErr
+	// A bulk reader may repair this run. Never await it while holding runLock.
+	if exact {
+		finish, err := s.beginExactRunWrite(id)
+		if err != nil {
+			return err
+		}
+		defer finish()
+	} else if err := s.loadRegistry(&notices); err != nil {
+		return err
 	}
-	if !ok {
+	rl := s.runLock(id)
+	rl.Lock()
+	defer rl.Unlock()
+
+	s.mu.Lock()
+	r := s.reg.runs[id]
+	s.mu.Unlock()
+	var expected jobfiles.Job
+	if exact {
+		var err error
+		r, expected, err = s.exactRunForWrite(id, r)
+		if err != nil {
+			return err
+		}
+	}
+	if r == nil {
 		return invalid("run_missing", "The DAG run does not exist.")
 	}
 	c, err := cloneRun(r)
@@ -88,12 +108,16 @@ func (s *Store) mutateWithNotices(id seam.OpaqueID, fn func(*runDoc) error, defe
 			marker.Result.Revision = s.catalogRevision() + 1
 		}
 	}
-	attempted, adopted, err := s.persistRunFile(c, r, &notices)
-	attemptedHere = attempted
+	var adopted *runDoc
+	if exact {
+		attemptedHere, err = s.persistExactRun(expected, c, &notices)
+	} else {
+		attemptedHere, adopted, err = s.persistRunFile(c, r, &notices)
+	}
 	if err != nil {
 		cause := err.Error()
 		effect := "the saved run is unchanged"
-		if attempted {
+		if attemptedHere {
 			effect = "write outcome could not be read back"
 		}
 		notices = append(notices, func() {
@@ -108,8 +132,7 @@ func (s *Store) mutateWithNotices(id seam.OpaqueID, fn func(*runDoc) error, defe
 		return err
 	}
 	s.mu.Lock()
-	s.reg.runs[id] = c
-	s.reg.catalog++
+	s.putRunLocked(id, c)
 	s.mu.Unlock()
 	return nil
 }

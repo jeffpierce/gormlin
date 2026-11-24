@@ -112,9 +112,28 @@ func conflict(typ, msg string) error {
 func held(typ, msg string) error { return typed(seam.CodeDAGHeld, seam.PhaseValidation, typ, msg) }
 
 func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
+	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead)
+}
+
+// OpenStopProducer uses the active run directly for both producer identity and
+// validation. It delegates child authority to the same conversation store.
+func (s *Store) OpenStopProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
+	return s.openWorkProducer(ctx, lifetime, runID, func(ctx context.Context, id seam.OpaqueID, fn func(*runDoc) error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		run, _, err := s.exactRun(id)
+		if err != nil {
+			return err
+		}
+		return fn(run)
+	})
+}
+
+func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
 	var id seam.WorkProducerIdentity
 	var principal, agent, conv, def string
-	if err := s.admissionRead(ctx, runID, func(r *runDoc) error {
+	if err := read(ctx, runID, func(r *runDoc) error {
 		principal, agent, conv, def = r.Principal, string(r.Parent.StandingAgentID), string(r.Parent.ConversationID), r.DefinitionDigest
 		return nil
 	}); err != nil {
@@ -132,7 +151,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 		if rev != producerRevision || got != id {
 			return invalid("producer_revision", "DAG producer revision is immutable")
 		}
-		return s.admissionRead(ctx, runID, func(r *runDoc) error {
+		return read(ctx, runID, func(r *runDoc) error {
 			if r.DefinitionDigest != def ||
 				r.Parent.StandingAgentID != got.StandingAgentID || r.Parent.ConversationID != got.ConversationID {
 				return invalid("producer_identity", "DAG run producer identity changed")

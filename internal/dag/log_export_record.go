@@ -94,13 +94,8 @@ func (s *Store) findLogExport(ctx context.Context, run, command seam.OpaqueID) (
 // A retry after an uncertain append returns the exact retained receipt.
 func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExportReceipt, error) {
 	var notices []func()
-	rl := s.runLock(receipt.RunID) // a run write in flight finishes first; this path writes the run file under the registry lock
-	rl.Lock()
-	defer rl.Unlock()
-	s.mu.Lock()
 	defer func() {
 		original := recover()
-		s.mu.Unlock()
 		defer func() {
 			if original != nil {
 				panic(original)
@@ -108,10 +103,15 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 		}()
 		flushRunNotices(&notices)
 	}()
-	if err := s.loadLocked(&notices); err != nil {
+	if err := s.loadRegistry(&notices); err != nil {
 		return seam.DAGLogExportReceipt{}, err
 	}
+	rl := s.runLock(receipt.RunID)
+	rl.Lock()
+	defer rl.Unlock()
+	s.mu.Lock()
 	r := s.reg.runs[receipt.RunID]
+	s.mu.Unlock()
 	if r == nil {
 		return seam.DAGLogExportReceipt{}, invalid("run_missing", "The DAG run does not exist.")
 	}
@@ -134,13 +134,17 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 		if err = s.persistDeferred(updated, &notices); err != nil {
 			return seam.DAGLogExportReceipt{}, err
 		}
+		s.mu.Lock()
 		s.reg.runs[receipt.RunID] = updated
+		s.mu.Unlock()
 		r = updated
 	}
 	if err = s.withLogExportIndex(receipt.RunID, func(path string) error { return appendLogExport(path, receipt) }); err != nil {
 		return seam.DAGLogExportReceipt{}, err
 	}
+	s.mu.Lock()
 	s.reg.catalog++
+	s.mu.Unlock()
 	if jobs, err := s.jobs(); err == nil {
 		notices = append(notices, func() { jobs.SidecarChanged(kindDAG) })
 	}

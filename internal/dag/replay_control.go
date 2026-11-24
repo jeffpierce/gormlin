@@ -56,7 +56,11 @@ func (s *Store) qualifyControlTarget(cmd seam.DAGTaskCommand) error {
 		}
 		return err
 	}
-	if principal == "" || principal != string(cmd.Endpoint.PrincipalID) {
+	return qualifyRunPrincipal(principal, cmd.Endpoint.PrincipalID)
+}
+
+func qualifyRunPrincipal(runPrincipal string, principal seam.OpaqueID) error {
+	if runPrincipal == "" || runPrincipal != string(principal) {
 		return preEffectControlRefusal{invalid("run_missing", "The DAG run does not exist.").(seam.TypedError)}
 	}
 	return nil
@@ -101,6 +105,13 @@ func (s *Store) validateControlCaller(ctx context.Context, cmd seam.DAGTaskComma
 // is a success with a disposition. Only retry, which starts paid work, keeps
 // command-id dedupe, as a keyed lookup of one retained record (findOrBeginReplay).
 func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
+	if cmd.Action == seam.DAGActionStopRun || cmd.Action == seam.DAGActionCancel {
+		decision, _, err := s.PrepareStop(ctx, cmd)
+		if err != nil {
+			return seam.DAGMutation{}, err
+		}
+		return s.RecordStop(ctx, decision)
+	}
 	if err := s.validateControlCaller(ctx, cmd); err != nil {
 		return seam.DAGMutation{}, err
 	}

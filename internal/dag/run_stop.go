@@ -25,7 +25,12 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: receiptID, RunID: cmd.RunID, Disposition: "stop_requested"}
 	var cancelled int
 	var runState string
-	err := s.mutateWithNotices(cmd.RunID, func(r *runDoc) error {
+	err := s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
+		if cmd.Endpoint.PrincipalID != "" {
+			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
+				return err
+			}
+		}
 		runState = r.State
 		nonterminal := 0
 		for _, t := range r.Tasks {

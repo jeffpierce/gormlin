@@ -3,9 +3,7 @@ package dag
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -22,6 +20,8 @@ const kindDAG = "dag"
 // it; nothing outside this file touches the files directly.
 type registry struct {
 	loaded  bool
+	loading chan struct{}
+	dropped map[seam.OpaqueID]bool // lifecycle removals while the registry is cold
 	runs    map[seam.OpaqueID]*runDoc
 	catalog int64 // in-process change counter for snapshots; resets at exit
 	lastSeq int64 // last run sequence handed out by insert, so two inserts at once get distinct ones
@@ -35,62 +35,6 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 	return s.homes.Jobs, nil
 }
 
-// loadLocked reads every dag job file once. A file that cannot be decoded is
-// logged with its cause and left out; it never hides the other runs.
-func (s *Store) loadLocked(notices *[]func()) (err error) {
-	if s.reg.loaded {
-		return nil
-	}
-	started := time.Now()
-	var files, runs int
-	var bodyBytes int64
-	var listDuration time.Duration
-	defer func() {
-		if err == nil && !s.reg.loaded {
-			return // an interrupted load never counts as a completed sample
-		}
-		elapsed := time.Since(started)
-		*notices = append(*notices, func() {
-			fields := []any{"module", "dag", "receipt", true, "files", files, "runs", runs, "body_bytes", bodyBytes,
-				"list_ms", listDuration.Milliseconds(), "elapsed_ms", elapsed.Milliseconds()}
-			if err != nil {
-				s.log.Warn("dag runs load failed", append(fields, "cause", err)...)
-				return
-			}
-			s.log.Info("dag runs loaded", fields...)
-		})
-	}()
-	jobs, err := s.jobs()
-	if err != nil {
-		return err
-	}
-	list, err := jobs.List(kindDAG)
-	listDuration = time.Since(started)
-	if err != nil {
-		return err
-	}
-	files = len(list)
-	s.reg.runs = make(map[seam.OpaqueID]*runDoc, files)
-	for _, j := range list {
-		bodyBytes += int64(len(j.Body))
-		var r runDoc
-		if err := json.Unmarshal(j.Body, &r); err != nil || r.RunID == "" {
-			id, cause := j.ID, fmt.Sprint(err)
-			*notices = append(*notices, func() {
-				s.log.Error("dag run file unreadable", "module", "dag", "job_id", id, "error", cause, "effect", "run skipped at load")
-			})
-			continue
-		}
-		run, saved := s.settleStoppedAtLoad(&r, notices)
-		s.reg.runs[r.RunID] = run
-		if !saved {
-			s.matchEnvelope(run, j, notices)
-		}
-	}
-	s.reg.loaded = true
-	runs = len(s.reg.runs)
-	return nil
-}
 func envelopeState(r *runDoc) string {
 	switch r.State {
 	case "completed":

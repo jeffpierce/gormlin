@@ -105,7 +105,7 @@ func TestStopSettlesTasksWithNoLiveAttempt(t *testing.T) {
 	}
 
 	s, h = stopSettleStore(t, false)
-	out, err := s.requestCancel(ctx, seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "cancel"})
+	out, err := s.recordCancel(seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "cancel"}, "")
 	if err != nil || out.Disposition != "cancelled" {
 		t.Fatalf("a cancel of a held task settles it: %+v %v", out, err)
 	}
@@ -117,7 +117,7 @@ func TestStopSettlesTasksWithNoLiveAttempt(t *testing.T) {
 		t.Fatalf("the cancelled held task must stay cancelled after its held result is read again: %+v %+v", held, run.Cancels)
 	}
 	// A repeat is a success, not a refusal: the task is already over.
-	if again, err := s.requestCancel(ctx, seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "again"}); err != nil || again.Disposition != "already_terminal" {
+	if again, err := s.recordCancel(seam.DAGTaskCommand{RunID: "run", TaskID: "held", ExpectedAttemptID: "a-held", CommandID: "again"}, ""); err != nil || again.Disposition != "already_terminal" {
 		t.Fatalf("a second cancel of a cancelled task must succeed as already_terminal: %+v %v", again, err)
 	}
 }
