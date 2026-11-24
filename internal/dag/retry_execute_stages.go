@@ -138,9 +138,9 @@ func (e *queuedExecution) reservation(r *runDoc) (*attemptDoc, error) {
 	return a, nil
 }
 
-// The per-run writer orders final publication against the saved Stop and
-// Cancel. Child creation, Git and producer/config validation run outside it.
-// The owned conversation publication defers observers to the outer scope.
+// The writer orders publication against saved controls. The enrollment gate
+// also orders the final in-memory publish against controls whose durable
+// write is still pending. Preparation and observers run outside both gates.
 func (s *Store) activateQueuedChild(ctx context.Context, e *queuedExecution, publish func() error) error {
 	lock := s.runLock(e.key.RunID)
 	if err := lockAdmission(ctx, lock); err != nil {
@@ -161,6 +161,12 @@ func (s *Store) activateQueuedChild(ctx context.Context, e *queuedExecution, pub
 	if a.Admission == nil || a.WorkOriginID == "" || a.Admission.CommandID != e.queued.ChildCommandID {
 		return held("retry_child_unconfirmed", "The exact child must be retained before executable enrollment.")
 	}
+	locks := s.locksForRun(e.key.RunID)
+	locks.enrollment.Lock()
+	defer locks.enrollment.Unlock()
+	if locks.queuedEnrollmentFenced(e.queued.AttemptID) {
+		return queuedEnrollmentStopped()
+	}
 	return publish()
 }
 
@@ -168,30 +174,33 @@ func queuedEnrollmentStopped() error {
 	return held("admission_stopped", "The retained Retry was stopped before executable enrollment.")
 }
 
-type queuedStopKey struct {
-	run, attempt seam.OpaqueID
-}
-
-// Fence publication during act-first delivery. The caller owns runLock and
-// RecordStop releases the fence after its write. StopTargets is a pure read.
-func (s *Store) fenceQueuedEnrollment(runID, attemptID seam.OpaqueID) func() {
-	key := queuedStopKey{runID, attemptID}
-	value, _ := s.retryStops.LoadOrStore(key, new(int))
-	n := value.(*int)
-	(*n)++
+// The caller holds enrollment from selection through registration.
+// RecordStop releases the fence after its write.
+func (l *runLocks) fenceQueuedEnrollment(attempt seam.OpaqueID) func() {
+	if l.stopping == nil {
+		l.stopping = make(map[seam.OpaqueID]int)
+	}
+	l.stopping[attempt]++
 	return sync.OnceFunc(func() {
-		lock := s.runLock(runID)
-		lock.Lock()
-		defer lock.Unlock()
-		(*n)--
-		if *n == 0 {
-			s.retryStops.Delete(key)
+		l.enrollment.Lock()
+		defer l.enrollment.Unlock()
+		l.stopping[attempt]--
+		if l.stopping[attempt] == 0 {
+			delete(l.stopping, attempt)
+		}
+		if len(l.stopping) == 0 {
+			l.stopping = nil
 		}
 	})
 }
 
+func (l *runLocks) queuedEnrollmentFenced(attempt seam.OpaqueID) bool {
+	return l.stopping[""] > 0 || l.stopping[attempt] > 0
+}
+
 func (s *Store) queuedEnrollmentFenced(e *queuedExecution) bool {
-	_, stop := s.retryStops.Load(queuedStopKey{run: e.key.RunID})
-	_, cancel := s.retryStops.Load(queuedStopKey{run: e.key.RunID, attempt: e.queued.AttemptID})
-	return stop || cancel
+	locks := s.locksForRun(e.key.RunID)
+	locks.enrollment.Lock()
+	defer locks.enrollment.Unlock()
+	return locks.queuedEnrollmentFenced(e.queued.AttemptID)
 }

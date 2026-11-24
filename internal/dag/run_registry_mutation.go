@@ -21,11 +21,21 @@ func (s *Store) flushControlNotices(notices *[]func()) {
 	flushRunNotices(notices)
 }
 
+type runLocks struct {
+	writer     sync.Mutex
+	enrollment sync.Mutex
+	stopping   map[seam.OpaqueID]int // empty attempt fences the whole run
+}
+
+func (s *Store) locksForRun(id seam.OpaqueID) *runLocks {
+	l, _ := s.runLocks.LoadOrStore(id, &runLocks{})
+	return l.(*runLocks)
+}
+
 // runLock is the run's own write lock. It is taken before the registry lock
 // and never while holding it.
 func (s *Store) runLock(id seam.OpaqueID) *sync.Mutex {
-	l, _ := s.runLocks.LoadOrStore(id, &sync.Mutex{})
-	return l.(*sync.Mutex)
+	return &s.locksForRun(id).writer
 }
 
 // mutate runs fn on a private copy of the run. Only if fn returns nil is the

@@ -154,7 +154,7 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 		s.cfg.Logger.Info("DAG stop delivered to attempt", append(attrs, "effect", "the child was asked to stop")...)
 		s.cancelRecoverFailing.Recover(s.cfg.Logger, key, "DAG stop delivered to attempt after earlier failures")
 	}()
-	producer, _, err := s.cfg.Store.OpenStopProducer(ctx, s.ctx, w.RunID)
+	producer, err := s.cfg.Store.OpenStopTargetProducer(ctx, s.ctx, w)
 	if err != nil {
 		return "", err
 	}

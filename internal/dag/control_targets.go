@@ -17,9 +17,9 @@ type StopDecision struct {
 	finish        func()
 }
 
-// PrepareStop qualifies the caller and selects live children under the run's
-// writer lock. Callers send the stops after this returns, then call RecordStop
-// with the same decision. Conversation calls run outside the run lock.
+// PrepareStop qualifies the caller and selects live children from one active
+// envelope. Callers send the stops after this returns, then call RecordStop
+// with the same decision. Neither selection nor delivery owns the run writer.
 func (s *Store) PrepareStop(ctx context.Context, cmd seam.DAGTaskCommand) (StopDecision, []CancelWork, error) {
 	return s.prepareStop(ctx, cmd, true)
 }
@@ -54,14 +54,15 @@ func (s *Store) prepareStop(ctx context.Context, cmd seam.DAGTaskCommand, fence 
 	}
 	s.log.Info("DAG stop targets resolved from active run", "module", "dag", "receipt", true, "run_id", cmd.RunID,
 		"task_id", cmd.TaskID, "attempt_id", decision.attempt, "queued_command_id", decision.queuedCommand, "expected_attempt_id", cmd.ExpectedAttemptID,
-		"action", cmd.Action, "command_id", cmd.CommandID, "live_attempts", len(targets), "elapsed_ms", time.Since(started).Milliseconds())
+		"action", cmd.Action, "command_id", cmd.CommandID, "live_attempts", len(targets),
+		"selection", "exact_active_without_writer", "elapsed_ms", time.Since(started).Milliseconds())
 	return decision, targets, nil
 }
 
 func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision, []CancelWork, error) {
-	rl := s.runLock(cmd.RunID)
-	rl.Lock()
-	defer rl.Unlock()
+	locks := s.locksForRun(cmd.RunID)
+	locks.enrollment.Lock()
+	defer locks.enrollment.Unlock()
 	run, _, err := s.exactRun(cmd.RunID)
 	if err != nil {
 		return StopDecision{}, nil, err
@@ -76,7 +77,7 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision,
 		if task := run.task(cmd.TaskID); task != nil && task.QueuedRetry != nil {
 			decision.attempt, decision.queuedCommand = task.QueuedRetry.AttemptID, task.QueuedRetry.CommandID
 			if fence {
-				decision.finish = s.fenceQueuedEnrollment(cmd.RunID, decision.attempt)
+				decision.finish = locks.fenceQueuedEnrollment(decision.attempt)
 			}
 			return decision, nil, nil
 		}
@@ -86,18 +87,18 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision,
 		}
 		decision.attempt = attempt.ID
 		if fence && attempt.QueuedRetryCommandID != "" && attempt.AdmissionPending != nil {
-			decision.finish = s.fenceQueuedEnrollment(cmd.RunID, decision.attempt)
+			decision.finish = locks.fenceQueuedEnrollment(decision.attempt)
 		}
-		if target, ok := liveStopTarget(run, task, attempt, cmd.CommandID); ok {
+		if target, ok := s.liveStopTarget(run, task, attempt, cmd.CommandID); ok {
 			targets = append(targets, target)
 		}
 		return decision, targets, nil
 	}
 	if fence {
-		decision.finish = s.fenceQueuedEnrollment(cmd.RunID, "")
+		decision.finish = locks.fenceQueuedEnrollment("")
 	}
 	for _, task := range run.Tasks {
-		if target, ok := liveStopTarget(run, task, run.currentAttempt(task), cmd.CommandID); ok {
+		if target, ok := s.liveStopTarget(run, task, run.currentAttempt(task), cmd.CommandID); ok {
 			targets = append(targets, target)
 		}
 	}
@@ -130,9 +131,16 @@ func (s *Store) StopTargets(ctx context.Context, cmd seam.DAGTaskCommand) ([]Can
 	return targets, err
 }
 
-func liveStopTarget(r *runDoc, t *taskDoc, a *attemptDoc, command seam.OpaqueID) (CancelWork, bool) {
+func (s *Store) liveStopTarget(r *runDoc, t *taskDoc, a *attemptDoc, command seam.OpaqueID) (CancelWork, bool) {
 	if a == nil || a.WorkOriginID == "" || terminalAttempt(a.State) || heldWithoutWork(r, a) {
 		return CancelWork{}, false
 	}
-	return CancelWork{CommandID: command, RunID: r.RunID, TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID}, true
+	target := CancelWork{CommandID: command, RunID: r.RunID, TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID}
+	proof := producerIdentityForRun(r)
+	if child := a.Admission; child != nil && child.Producer == proof.identity && child.ProducerRevision == producerRevision &&
+		child.WorkOriginID == target.WorkOriginID && child.Upstream != nil &&
+		child.Upstream.RunID == target.RunID && child.Upstream.TaskID == target.TaskID && child.Upstream.AttemptID == target.AttemptID {
+		target.stopProducer = &stopTargetProducer{store: s, producer: proof, target: target}
+	}
+	return target, true
 }

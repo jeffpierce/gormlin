@@ -49,7 +49,7 @@ type Store struct {
 	pools             PoolSource
 	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
 	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
-	runLocks          sync.Map                                                                                             // run id -> *sync.Mutex: one writer per run, so a write to one run never blocks another run or any read
+	runLocks          sync.Map                                                                                             // run id -> *runLocks: physical writes and final enrollment have separate gates
 	reg               registry
 	deletionGuardUses deletionGuardUseBook
 	admissionUses     deletionGuardUseBook
@@ -59,7 +59,6 @@ type Store struct {
 	activation        sync.Mutex // Stop and executable publication only; never workspace/provisioning
 	admit             sync.Mutex // shared gate for background admission and related operations
 	admittingRuns     sync.Map   // exact run IDs with an active admission owner
-	retryStops        sync.Map   // qualified Stop/Cancel deliveries, ordered by runLock
 	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
 	offerer           seam.WorktreeOfferer
 	stall             stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
@@ -79,6 +78,7 @@ type CancelWork struct {
 	TaskID       seam.OpaqueID
 	AttemptID    seam.OpaqueID
 	WorkOriginID seam.OpaqueID
+	stopProducer *stopTargetProducer
 }
 
 func NewStore(c StoreConfig) (*Store, error) {
@@ -117,45 +117,46 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead)
 }
 
-// OpenStopProducer uses the active run directly for both producer identity and
-// validation. It delegates child authority to the same conversation store.
-func (s *Store) OpenStopProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	return s.openWorkProducer(ctx, lifetime, runID, func(ctx context.Context, id seam.OpaqueID, fn func(*runDoc) error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		run, _, err := s.exactRun(id)
-		if err != nil {
-			return err
-		}
-		return fn(run)
-	})
-}
-
 func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	var id seam.WorkProducerIdentity
-	var principal, agent, conv, def string
+	var proof runProducerIdentity
 	if err := read(ctx, runID, func(r *runDoc) error {
-		principal, agent, conv, def = r.Principal, string(r.Parent.StandingAgentID), string(r.Parent.ConversationID), r.DefinitionDigest
+		proof = producerIdentityForRun(r)
 		return nil
 	}); err != nil {
-		return nil, id, err
+		return nil, seam.WorkProducerIdentity{}, err
 	}
-	live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, seam.OpaqueID(conv))
+	p, err := s.newWorkProducer(ctx, lifetime, proof, read)
+	return p, proof.identity, err
+}
+
+type runProducerIdentity struct {
+	identity   seam.WorkProducerIdentity
+	definition string
+}
+
+func producerIdentityForRun(r *runDoc) runProducerIdentity {
+	return runProducerIdentity{
+		identity: seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(r.Principal),
+			StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID},
+		definition: r.DefinitionDigest,
+	}
+}
+
+func (s *Store) newWorkProducer(ctx, lifetime context.Context, proof runProducerIdentity, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error) (*conversation.WorkProducer, error) {
+	id := proof.identity
+	live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
 	if err != nil {
-		return nil, id, err
+		return nil, err
 	}
-	if string(live.StandingAgentID) != agent {
-		return nil, id, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
+	if live.StandingAgentID != id.StandingAgentID {
+		return nil, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
 	}
-	id = seam.WorkProducerIdentity{Kind: producerKind, ResourceID: runID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: seam.OpaqueID(agent), ConversationID: seam.OpaqueID(conv)}
 	validator := func(ctx context.Context, got seam.WorkProducerIdentity, rev int64) error {
 		if rev != producerRevision || got != id {
 			return invalid("producer_revision", "DAG producer revision is immutable")
 		}
-		return read(ctx, runID, func(r *runDoc) error {
-			if r.DefinitionDigest != def ||
-				r.Parent.StandingAgentID != got.StandingAgentID || r.Parent.ConversationID != got.ConversationID {
+		return read(ctx, id.ResourceID, func(r *runDoc) error {
+			if producerIdentityForRun(r) != proof {
 				return invalid("producer_identity", "DAG run producer identity changed")
 			}
 			return nil
@@ -164,8 +165,7 @@ func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	if lifetime == nil {
 		lifetime = s.lifetime
 	}
-	p, err := s.conversations.NewWorkProducer(lifetime, id, validator)
-	return p, id, err
+	return s.conversations.NewWorkProducer(lifetime, id, validator)
 }
 
 var _ seam.DAGControl = (*Store)(nil)

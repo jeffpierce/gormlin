@@ -48,9 +48,8 @@ func TestStopDecisionReadsExactRunAndKeepsSelectedAttempt(t *testing.T) {
 		err      error
 	}
 	qualified := make(chan result, 1)
-	other := s.runLock("unrelated")
-	other.Lock()
-	defer other.Unlock()
+	writer := s.runLock(f.run)
+	writer.Lock()
 	s.mu.Lock()
 	go func() {
 		d, targets, err := s.PrepareStop(f.ctx, cmd)
@@ -63,9 +62,11 @@ func TestStopDecisionReadsExactRunAndKeepsSelectedAttempt(t *testing.T) {
 	select {
 	case got = <-qualified:
 		s.mu.Unlock()
+		writer.Unlock()
 	case <-time.After(3 * time.Second):
 		s.mu.Unlock()
-		t.Fatal("Stop decision or producer read waited on the registry")
+		writer.Unlock()
+		t.Fatal("Stop decision or producer read waited on the same run writer or registry")
 	}
 	if got.err != nil || len(got.targets) != 1 || got.targets[0].AttemptID != "first" || got.targets[0].WorkOriginID != "first-child" {
 		t.Fatalf("selection = %+v, %v", got.targets, got.err)
@@ -88,6 +89,10 @@ func TestStopDecisionReadsExactRunAndKeepsSelectedAttempt(t *testing.T) {
 	run, _, err := s.exactRun(f.run)
 	if err != nil || run.currentAttempt(run.task("task")).CancelRequested || len(run.Cancels) != 0 {
 		t.Fatalf("replacement was affected by the first decision: %+v, %v", run, err)
+	}
+	next, err := s.StopTargets(f.ctx, cmd)
+	if err != nil || len(next) != 1 || next[0].AttemptID != "second" || next[0].WorkOriginID != "second-child" {
+		t.Fatalf("new Cancel selected %+v, %v after Retry", next, err)
 	}
 }
 
