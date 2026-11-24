@@ -174,11 +174,13 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// interrupted-work settle, the usage store, the transcript store with standing
 	// main. Beside them run the window prelude (assets and the native window,
 	// window_prelude.go) and the login-shell capture (boot_environment_wait.go).
-	// Each stage logs its own 'boot stage timing' line; stores-ready is the join.
+	// Windowed startup takes the chat stores first. The full join belongs to the live owners.
 	prelude := startBootWindowPrelude(ctx, flags, gate, authority, log)
 	environment, lateEnvironment, environmentStarted := startBootEnvironment(ctx, log)
-	stores, stageErr := runBootStores(realBootStoreStages(ctx, l, authority, profile, instance.Primary() && !flags.noWindow, previousExit, log), log)
-	bootClock.mark("stores-ready")
+	storesCtx, cancelStores := context.WithCancel(ctx)
+	defer cancelStores()
+	stages := realBootStoreStages(storesCtx, l, authority, profile, instance.Primary() && !flags.noWindow, previousExit, log)
+	stores, handoff, drainStores, stageErr := bootStoresForLaunch(storesCtx, cancelStores, stages, flags.dumpTranscript || flags.noWindow, log)
 	if stageErr != nil {
 		if stageErr.stage == "standing-main" {
 			stopConfig()
@@ -188,10 +190,12 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	usageStore, transcripts, st := stores.usage, stores.transcripts, stores.standing
 	if err := registerBootDiagnostics(diagnostics, sessionID, bootStarted, cfg, sources, gate, l, logsDir); err != nil {
+		drainStores()
 		abandonBootWindowPrelude(prelude, log)
 		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
 	if err := registerDurabilityDiagnostics(diagnostics, l, transcripts, authority); err != nil {
+		drainStores()
 		abandonBootWindowPrelude(prelude, log)
 		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
@@ -219,6 +223,8 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 			cause = &ErrBrowserEngineMissing{Code: ErrCodeBrowserEngineMissing,
 				ReleaseDir: gate.ReleaseDir, Reason: gate.Reason}
 		}
+		drainStores()
+		abandonBootWindowPrelude(prelude, log)
 		return failBoot(ctx, log, "cef-gate", cause, l, fileSink, stderrSink, flags)
 	}
 
@@ -261,6 +267,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		gate:               gate,
 		homes:              l,
 		usage:              usageStore,
+		bootStores:         handoff,
 		store:              transcripts,
 		standing: seam.Conversation{
 			ConversationID:  seam.OpaqueID(st.ConversationID),
@@ -272,6 +279,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		activation:   activation,
 		autorunStage: flags.autorunStage,
 	}, flags.exitAfterSeconds)
+	drainStores()
 	timedTeardown(log, "config", stopConfig)
 	if err != nil {
 		// The request reason is separate from cleanup. A joined deadline error

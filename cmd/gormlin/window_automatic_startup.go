@@ -41,6 +41,17 @@ func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
 		return "closing", err
 	}
 	defer finish()
+	if w.d.bootStores != nil && w.d.usage == nil {
+		stores, err := w.d.bootStores.waitAll(ctx)
+		if err != nil {
+			return "boot_stores", err
+		}
+		if err := configureWindowUsage(w.store, stores.usage); err != nil {
+			return "window_usage", err
+		}
+		w.d.usage = stores.usage
+		w.startRecoveryObservers()
+	}
 	w.mu.RLock()
 	providers, options := w.providers, w.bootstrapOptions
 	w.mu.RUnlock()

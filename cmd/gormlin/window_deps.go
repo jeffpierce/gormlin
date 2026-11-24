@@ -27,16 +27,17 @@ type windowDeps struct {
 	environmentStarted time.Time
 	// prelude is the window the boot started beside the store stages (window_prelude.go).
 	// runWindow adopts it; it is always set for a windowed launch.
-	prelude  *windowPrelude
-	flags    cliFlags
-	cfg      config.Config
-	rev      config.Snapshot
-	gate     Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
-	homes    *homes.Homes
-	usage    *usage.Store // the process's one usage store (usagecomposition.go); resolved before runWindow runs
-	store    *conversation.Store
-	standing seam.Conversation
-	log      *slog.Logger
+	prelude    *windowPrelude
+	flags      cliFlags
+	cfg        config.Config
+	rev        config.Snapshot
+	gate       Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
+	homes      *homes.Homes
+	usage      *usage.Store // resolved before provider startup
+	bootStores *bootStoreHandoff
+	store      *conversation.Store
+	standing   seam.Conversation
+	log        *slog.Logger
 	// activation carries an OS notification activation to the alerts authority
 	// once composition has built one (activation.go). Nil is a valid, unwired
 	// state: the host runs and receives no clicks.

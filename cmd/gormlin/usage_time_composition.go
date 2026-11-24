@@ -17,8 +17,8 @@ func configureUsageActivity(store *conversation.Store, usageStore *usage.Store, 
 
 // configureWindowUsage installs, once per process, the conversation-owned
 // guards the windowed usage store requires before any request is admitted. It
-// runs in runWindow, not in the retryable composeNormal: the admission
-// authority is install-once and the store outlives a failed composition.
+// runs before provider startup and full publication: the install-once
+// admission authority belongs to the single boot usage store.
 func configureWindowUsage(store *conversation.Store, usageStore *usage.Store) error {
 	if usageStore == nil {
 		return errors.New("boot usage store is not initialized")

@@ -82,8 +82,10 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	store.SetHostProcessObserver(hostprocess.Observe)
 	store.SetCommandJobActivityReader(commandJobs)
 	commandJobs.Sources = store
-	if err := configureWindowUsage(store, d.usage); err != nil {
-		return "", preSurfaceFailure("window-usage", err)
+	if d.bootStores == nil {
+		if err := configureWindowUsage(store, d.usage); err != nil {
+			return "", preSurfaceFailure("window-usage", err)
+		}
 	}
 	surface, err := openConversationSurface(ctx, store, d.cfg.SessionMode)
 	if err != nil {
@@ -202,7 +204,9 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	w.repost()
 	// Providers open only once the login environment capture has had its bounded wait (boot_environment_wait.go).
 	w.startAutomaticStartupAfterEnvironment()
-	w.startRecoveryObservers()
+	if d.bootStores == nil {
+		w.startRecoveryObservers()
+	}
 	w.startGoalCheckIns()
 	return w.runWindowLifetime(quitContext, host, exitAfterSeconds, recovery.Lost(), d.activation.restart)
 }
