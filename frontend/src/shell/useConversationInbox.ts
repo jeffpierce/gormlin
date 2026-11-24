@@ -22,7 +22,6 @@ export interface PendingInboxChip {
 type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'waiting' | 'relocated'; inFlight?: boolean; removed?: boolean; replyMissing?: boolean; mode: 'accumulate' | 'interrupt'; route?: RouteModelChoice; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout> };
 type Announce = (level: 'polite' | 'assertive', message: string, clearIfCurrent?: string) => void;
 const WAITING_FOR_DELIVERY = 'Message queued for delivery.';
-
 function observeSendAgainItem(intents: Map<string, SendAgainIntent>, item: InboxItem): void {
   const intent = intents.get(item.item_id);
   if (!intent) return;
@@ -270,6 +269,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const restore = async (chip: PendingInboxChip, editedText?: string) => {
     const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return;
     const local = held.current.get(chip.item.item_id);
+    if ((chip.held || chip.restorable) && !local) throw new Error('This message is no longer an unsent draft.');
     if (inboxDeliveryUncertain(chip.item) || (local && local.phase !== 'held' && !local.chip.restorable)) throw new Error('This message may already be on its way.');
     if (chip.item.state === 'failed' || local || editedText !== undefined) await remove(chip);
     const text = editedText ?? chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
