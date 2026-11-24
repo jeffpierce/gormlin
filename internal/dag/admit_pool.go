@@ -17,8 +17,12 @@ const autoTaskRefusal = "Auto without a named pool routes chat messages only. Na
 
 // PoolSource resolves a pool reference named by a DAG task, and asks the
 // local decision model (routing.Pools) which level the task's prompt needs.
-type PoolSource interface {
+type PoolReader interface {
 	Get(ctx context.Context, id string) (routing.Pool, bool, error)
+}
+
+type PoolSource interface {
+	PoolReader
 	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
 }
 

@@ -16,7 +16,7 @@ func (w *windowStartup) prepareStartupDAG() error {
 	d := w.d
 	store, err := dag.NewStore(dag.StoreConfig{
 		Homes: d.homes, Conversations: w.store, Configuration: d.configAuthority,
-		Lifetime: w.ctx, Logger: w.log, Objects: w.objects,
+		Lifetime: w.ctx, Logger: w.log, Objects: w.objects, ReviewPools: composeRoutePools(d, w.log),
 		WorkerWaiting: func(operation seam.OpaqueID, call string) bool {
 			a := w.dagMessages.Load()
 			return a != nil && a.IsOperatorWaiting(operation, call)

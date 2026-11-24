@@ -35,6 +35,7 @@ type StoreConfig struct {
 	Objects          *objects.Store
 	ResolveWorkspace WorkspaceResolver
 	Pools            PoolSource // route pools a task may name; nil refuses pool tasks
+	ReviewPools      PoolReader // saved pool choices available before the executor is ready
 }
 
 type Store struct {
@@ -48,6 +49,7 @@ type Store struct {
 	resolveWorkspace  WorkspaceResolver
 	routePoolsMu      sync.RWMutex
 	pools             PoolSource
+	savedReviewPools  PoolReader
 	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
 	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
 	runLocks          sync.Map                                                                                             // run id -> *runLocks: physical writes and final enrollment have separate gates
@@ -97,7 +99,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools}, nil
+	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools}, nil
 }
 
 // BindRoutePools installs the full runtime's route pools. A retained Jobs
@@ -112,6 +114,13 @@ func (s *Store) routePools() PoolSource {
 	s.routePoolsMu.RLock()
 	defer s.routePoolsMu.RUnlock()
 	return s.pools
+}
+
+func (s *Store) reviewPools() PoolReader {
+	if s.savedReviewPools != nil {
+		return s.savedReviewPools
+	}
+	return s.routePools()
 }
 
 func rawDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }

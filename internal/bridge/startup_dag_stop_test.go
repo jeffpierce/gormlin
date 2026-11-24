@@ -54,8 +54,9 @@ func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(startupDAGTestLog{t}, nil))
 	lanes := NewLanes(log)
 	defer lanes.Close(ctx)
+	reviewPools, poolID := startupReviewPools(t, h)
 	store, err := dag.NewStore(dag.StoreConfig{Homes: h, Conversations: conversations,
-		Configuration: config.NewAuthority(config.Config{}, nil), Logger: log})
+		Configuration: config.NewAuthority(config.Config{}, nil), Logger: log, ReviewPools: reviewPools})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 		ruled.Holds[0].State != "ruled" || ruled.Holds[0].Ruling.ReceiptID != ruling.Payload["receipt_id"] {
 		t.Fatalf("hold ruling did not reach the saved run: %s", job.Body)
 	}
-	checkStartupReviewRulings(t, h.Jobs, native, coordinate, desktopPage, &lanPage.startupPage)
+	checkStartupReviewRulings(t, h.Jobs, native, coordinate, desktopPage, &lanPage.startupPage, poolID)
 	if gate.Depth() != 0 || viewer.ingress.Load().phase != viewerEarly {
 		t.Fatal("controls depended on full publication")
 	}

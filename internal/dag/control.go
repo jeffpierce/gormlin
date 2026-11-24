@@ -48,7 +48,7 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 			return out, recoveryErr
 		}
 	}
-	if cmd.RetainedReviewRuling() {
+	if cmd.RetainedReviewRuling() && (cmd.Action != seam.DAGActionRetryAt || cmd.RetryChoice == "pinned" || s.savedReviewPools != nil) {
 		ctx = context.WithValue(ctx, retainedReviewRulingKey{}, cmd.RunID)
 	}
 	if err = s.qualifyControlTarget(ctx, cmd); err != nil {

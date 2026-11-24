@@ -46,7 +46,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	defer flushNotifications()
 	// accept_anyway and cancel_task only edit the saved run, so they act at once
 	// and wait for no admission. retry_at orders a new attempt, which does admit.
-	if cmd.Action == seam.DAGActionRetryAt && !cmd.RetainedReviewRuling() {
+	if cmd.Action == seam.DAGActionRetryAt && !useExactAdmissionRun(ctx, cmd.RunID) {
 		release, err := s.tryRunAdmission(ctx, cmd.RunID, true)
 		if err != nil {
 			return seam.DAGMutation{}, controlNotStarted{err}
@@ -100,7 +100,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		s.log.Info("DAG review ruling found no hold", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID,
 			"effect", "nothing changed; the task has no reviewer hold now (already ruled, or never held)")
 	}
-	if !cmd.RetainedReviewRuling() {
+	if !useExactAdmissionRun(ctx, cmd.RunID) {
 		_ = s.read(cmd.RunID, func(r *runDoc) error {
 			if t := r.task(cmd.TaskID); t != nil && out.AttemptID == "" {
 				out.AttemptID = t.Current
@@ -110,7 +110,7 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	}
 	if marker := controlReplayFromContext(ctx); marker != nil && marker.Result.Revision != 0 {
 		out = marker.Result
-	} else if !cmd.RetainedReviewRuling() {
+	} else if !useExactAdmissionRun(ctx, cmd.RunID) {
 		out.Revision = s.catalogRevision()
 	}
 	if err == nil && out.Disposition != "no_review_hold" {

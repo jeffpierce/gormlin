@@ -39,10 +39,11 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 	}
 	minLevel := 0
 	if member != nil {
-		if s.pools == nil {
+		pools := s.reviewPools()
+		if pools == nil {
 			return out, invalid("retry_choice", "Route pools are unavailable.")
 		}
-		pool, found, perr := s.pools.Get(ctx, ref.PoolID)
+		pool, found, perr := pools.Get(ctx, ref.PoolID)
 		if admissionNeedsReconciliation(perr) {
 			return out, perr
 		}
@@ -52,12 +53,12 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		minLevel = max(pool.Members[*member].LevelOf(), 0)
 	}
 	err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
-		if cmd.RetainedReviewRuling() {
+		if useExactAdmissionRun(ctx, cmd.RunID) {
 			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
 				return err
 			}
 		}
-		if cmd.RetainedReviewRuling() {
+		if useExactAdmissionRun(ctx, cmd.RunID) {
 			out.Revision = r.Revision
 			if task := r.task(cmd.TaskID); task != nil {
 				out.AttemptID = task.Current
@@ -67,8 +68,10 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		if err != nil {
 			return err
 		}
-		if pinned && x.Binding.RouteModel != nil && x.Binding.RouteModel.IsPool() {
-			return invalid("retry_choice", "The current task uses a pool. Choose one of its current members.")
+		current := x.Binding.RouteModel
+		switch {
+		case pinned && current != nil && current.IsPool(), member != nil && (current == nil || current.PoolID != ref.PoolID):
+			return invalid("retry_choice", "The task route changed. Choose a retry for its current route.")
 		}
 		if err = reopenAtAdmission(ctx, r, x.ID); err != nil {
 			return err
@@ -93,7 +96,7 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		r.appendLog("operator_retry", string(x.ID), string(a.ID), "by "+rulerLabel(by.Actor)+": retry at "+cmd.RetryChoice+", ladder bound bypassed"+rulingNote(by), "")
 		refreshRunState(r)
 		r.touch()
-		if cmd.RetainedReviewRuling() {
+		if useExactAdmissionRun(ctx, cmd.RunID) {
 			out.AttemptID, out.Revision = a.ID, r.Revision
 		}
 		attachControlReplayMarker(ctx, r, out)

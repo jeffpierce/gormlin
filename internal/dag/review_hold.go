@@ -116,7 +116,7 @@ func (s *Store) retryChoices(ctx context.Context, t *taskDoc) []seam.DAGRetryCho
 		}
 		return []seam.DAGRetryChoice{{ID: "pinned", Label: label}}
 	}
-	pools := s.routePools()
+	pools := s.reviewPools()
 	if pools == nil {
 		return nil
 	}
