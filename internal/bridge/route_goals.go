@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -66,7 +67,12 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 			r.runGoalControl(ctx, env, deps, log, endpoint, req)
 			return
 		}
+		targetStarted := time.Now()
 		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)
+		if took := time.Since(targetStarted); took >= 250*time.Millisecond {
+			log.Info("goal request conversation lookup slow", "module", "goals", "correlation_id", env.CorrelationID,
+				"conversation_id", req.ConversationID, "took_ms", took.Milliseconds(), "effect", "the goal request waited for its chat's head")
+		}
 		if err != nil {
 			if req.Command != nil {
 				logGoalCommandRefused(log, logged, "conversation_target", goalCommandCause(err, "The selected conversation is not available for this goal."), err)

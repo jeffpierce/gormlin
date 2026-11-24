@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,15 +23,25 @@ func (r *Runtime) attachRuns(ctx context.Context, page *seam.GoalReadReply) {
 		}
 		id := page.Goals[i].GoalID
 		all, more := []seam.GoalRunRef{}, false
+		started := time.Now()
+		var runsTook, jobsTook time.Duration
 		if r.runs != nil {
 			runs, runsMore, err := r.runs.ListGoalRuns(ctx, id, seam.MaxGoalRuns)
+			runsTook = time.Since(started)
 			if err != nil {
 				slog.Warn("goal runs not listed", "module", "goals", "goal_id", id, "cause", err.Error(), "effect", "goal shown without its Jobs runs")
 			} else {
 				all, more = append(all, runs...), runsMore
 			}
 		}
+		jobsStarted := time.Now()
 		jobs, jobsMore, err := r.store.ChildJobRuns(ctx, id, seam.MaxGoalRuns)
+		jobsTook = time.Since(jobsStarted)
+		// A goal read that waits here says which list cost it (Board goal reads held ~850 ms on 0.1.545).
+		if total := time.Since(started); total >= 250*time.Millisecond {
+			slog.Info("goal runs attach slow", "module", "goals", "goal_id", id, "dag_runs_ms", runsTook.Milliseconds(),
+				"command_jobs_ms", jobsTook.Milliseconds(), "total_ms", total.Milliseconds(), "effect", "the goal read waited for its Jobs list")
+		}
 		if err != nil {
 			slog.Warn("goal command jobs not listed", "module", "goals", "goal_id", id, "cause", err.Error(), "effect", "goal shown without its command jobs")
 		} else {
