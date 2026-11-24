@@ -167,4 +167,12 @@ test('older history preserves current delivery, survives overlapping refresh, an
     reply({ items: [third, fourth], older_cursor: 'before-third' }, 4, { ...attachment, attachment_id: 'new-view' }));
   assert.deepEqual(reattached.history.groups.map((group) => group.id), ['third', 'fourth']);
   assert.equal(reattached.history.olderCursor, 'before-third');
+
+  const expired = { ...full, draft: 'keep editing this', history: { ...full.history,
+    olderCursor: 'expired', olderFailure: 'refresh' } };
+  const repaired = hydrateController(expired, reply({ items: [third, fourth], older_cursor: 'before-third' }, 4));
+  assert.deepEqual(repaired.history.groups.map((group) => group.id), ['third', 'fourth']);
+  assert.equal(repaired.history.olderCursor, 'before-third');
+  assert.equal(repaired.history.olderFailure, null);
+  assert.equal(repaired.draft, expired.draft);
 });

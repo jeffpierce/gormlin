@@ -29,6 +29,7 @@ export interface BoardPaneConversationView {
   readonly agentId: string;
   readonly waitingReply: WaitingReply | null;
   readonly olderHistory?: OlderTranscriptHistory;
+  readonly historyRepairOnly?: boolean;
 }
 
 export interface BoardPaneConversationProps {
@@ -70,11 +71,11 @@ export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onD
             localNotices={<PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />} />
         </TranscriptViewport>
       </div>
-      <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
+      {!view.historyRepairOnly && <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
         besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
         effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost}
         selectedRouteModel={view.selectedRouteModel} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
-        placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />
+        placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />}
     </>}
   </section>;
 }

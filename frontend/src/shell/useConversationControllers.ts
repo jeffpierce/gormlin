@@ -223,13 +223,23 @@ export function useConversationControllers(options: UseConversationControllersOp
     return true;
   }, [activeID, current, mutate]);
   const { selectRouteModel, setConversationEffort, setConversationWindow } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => createRef.current());
+  const reopenTranscript = useCallback(async (id: string) => {
+    const guard = captureTabGuard(); guard.check();
+    const mutation = await client.conversationResume({ conversation_id: id });
+    await openMutation(mutation, current.current[id]?.title || 'Conversation', false, guard);
+  }, [captureTabGuard, client, current, openMutation]);
   const refreshTranscript = useCallback(async (requestedID?: string) => {
-    const refreshID = requestedID ?? activeID.current;
-    if (refreshID !== null && refreshID !== undefined) { const id = refreshID;
-      const guard = captureTabGuard(); guard.check();
-      const mutation = await client.conversationResume({ conversation_id: id }); await openMutation(mutation, current.current[id]?.title || 'Conversation', false, guard); }
+    const id = requestedID ?? activeID.current;
+    if (id != null) await reopenTranscript(id);
     await refresh();
-  }, [captureTabGuard, client, current, openMutation, refresh]);
+  }, [activeID, reopenTranscript, refresh]);
+  const refreshHistory = useCallback(async (id: string) => {
+    await reopenTranscript(id);
+    const item = current.current[id];
+    if (!item?.hydrated || !item.history || item.history.olderFailure === 'refresh') {
+      throw new Error('Saved history could not be refreshed.');
+    }
+  }, [current, reopenTranscript]);
   const active = activeId === null ? null : controllers[activeId] ?? null;
   const bindings = ready?.bindings ?? [];
   const activeReady = activeReadyFor(ready, active);
@@ -281,5 +291,5 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelChoiceInheritedEffort: active?.modelChoiceInheritedEffort ?? '',
     modelChoiceInheritedSource: active?.modelChoiceInheritedSource ?? 'admin',
     modelChoiceRevision: active?.modelChoiceRevision ?? 0, modelChoiceWindow: active?.modelChoiceWindow ?? '', selectRouteModel, setConversationEffort, setConversationWindow,
-    operations: activeOperations, counts, refreshTranscript };
+    operations: activeOperations, counts, refreshTranscript, refreshHistory };
 }

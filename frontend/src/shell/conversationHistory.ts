@@ -19,7 +19,7 @@ export interface ConversationHistoryWindow {
   readonly olderCursor?: string;
   readonly prependCount: number;
   readonly loadingOlder: boolean;
-  readonly olderFailed: boolean;
+  readonly olderFailure: 'retry' | 'refresh' | null;
 }
 
 function projectHistory(page: ConversationHistoryPage, pending: readonly ConversationFrame[] = []): HistoryGroup[] {
@@ -47,20 +47,21 @@ export function hydrateHistory(page: ConversationHistoryPage, attachment: Conver
   const newest = projectHistory(page, pending);
   // A shared boundary proves the old prefix leads into this snapshot. A
   // disjoint newest page gets its own cursor so we cannot leave a hidden gap.
-  const overlap = previous?.groups.findIndex((group) => group.id === newest[0]?.id) ?? -1;
+  const overlap = previous?.olderFailure === 'refresh' ? -1
+    : previous?.groups.findIndex((group) => group.id === newest[0]?.id) ?? -1;
   if (previous && overlap >= 0) return {
     attachment, groups: [...previous.groups.slice(0, overlap), ...newest], olderCursor: previous.olderCursor,
-    prependCount: previous.prependCount, loadingOlder: false, olderFailed: false,
+    prependCount: previous.prependCount, loadingOlder: false, olderFailure: null,
   };
   return { attachment, groups: newest, olderCursor: page.older_cursor,
-    prependCount: previous?.prependCount ?? 0, loadingOlder: false, olderFailed: false };
+    prependCount: previous?.prependCount ?? 0, loadingOlder: false, olderFailure: null };
 }
 
 export function prependHistory(history: ConversationHistoryWindow, page: ConversationHistoryPage): ConversationHistoryWindow {
   const known = new Set(history.groups.map((group) => group.id));
   const older = projectHistory(page).filter((group) => !known.has(group.id));
   return { ...history, groups: [...older, ...history.groups], olderCursor: page.older_cursor,
-    prependCount: history.prependCount + (older.length > 0 ? 1 : 0), loadingOlder: false, olderFailed: false };
+    prependCount: history.prependCount + (older.length > 0 ? 1 : 0), loadingOlder: false, olderFailure: null };
 }
 
 export function historyProjection(history: ConversationHistoryWindow, visible: readonly ConversationFrame[]) {

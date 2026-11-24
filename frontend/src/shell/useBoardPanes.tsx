@@ -68,7 +68,8 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
   const renderConversation = (id: string, giveBack: () => void) => {
     const conversation = host.conversations[id];
     const open = conversation !== undefined && conversation.attachment !== null && conversation.hydrated;
-    const note = open ? null : host.tabsSettled && conversation?.attachment == null ? 'This conversation could not be opened.' : 'Opening the conversation…';
+    const historyRepair = conversation?.history?.olderFailure === 'refresh';
+    const note = open || historyRepair ? null : host.tabsSettled && conversation?.attachment == null ? 'This conversation could not be opened.' : 'Opening the conversation…';
     const route = conversation?.selectedRouteModel ?? null;
     const inbox = { ...host.inbox, chips: host.inbox.chips(id).filter((chip) => chip.item.state !== 'removed'), busy: host.inbox.busy(conversation),
       interrupt: () => host.inbox.interrupt(id), escape: () => host.inbox.escape(id) };
@@ -85,7 +86,9 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
       view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: conversation?.draft ?? '', images: conversation?.images ?? [],
         modelLabel: modelLabel(route, modelOptions), selectedRouteModel: route, agentId: conversation?.coordinate.standing_agent_id ?? 'agent:prime:main',
         waitingReply: open ? waitingReplyFor(conversation, conversation.operations, modelOptions) : null,
-        olderHistory: olderTranscriptHistory(open ? conversation.history : null, (signal) => host.journal.loadOlderHistory(id, signal)) }}
+        historyRepairOnly: !open && historyRepair,
+        olderHistory: olderTranscriptHistory(open || historyRepair ? conversation?.history ?? null : null,
+          (signal) => host.journal.loadOlderHistory(id, signal), () => host.refreshHistory(id)) }}
       onSend={send} onDraft={(text) => host.setDraftFor(id, text)} onRemoveImage={host.removeImage} onGiveBack={giveBack}
       onStop={() => { void host.inbox.stop('stop', id).catch((error: unknown) => announce('assertive', typedErrorOf(error)?.message ?? 'Stop was not confirmed.')); }} />;
   };

@@ -117,9 +117,10 @@ export function ChatSurface({
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
     accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh, activeGoal.goal?.spec.objective ?? null);
   const chatTabs = host.tabs;
-  const history = host.active?.hydrated && host.active.history ? host.active.history : null;
+  const savedHistory = host.active?.history ?? null;
+  const history = host.active?.hydrated || savedHistory?.olderFailure === 'refresh' ? savedHistory : null;
   const olderHistory = conversationId ? olderTranscriptHistory(history,
-    (signal) => host.journal.loadOlderHistory(conversationId, signal)) : undefined;
+    (signal) => host.journal.loadOlderHistory(conversationId, signal), () => host.refreshHistory(conversationId)) : undefined;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);
   useChatFirstPaint(host.client, host.ready, { activeId: host.activeId, hydrated: host.active?.hydrated === true, messages: host.messages.length,

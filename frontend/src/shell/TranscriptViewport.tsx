@@ -270,7 +270,7 @@ export function TranscriptViewport({ revision, children, olderHistory }: Transcr
         onPointerDown={handlePointerDown}
         onTouchStart={handleTouchStart} onTouchMove={handleTouchMove}
         onTouchEnd={finishTouchScroll} onTouchCancel={finishTouchScroll}>
-        {olderHistory?.hasOlder && <OlderHistoryControl history={olderHistory} onLoad={() => loadOlder(true)} />}
+        {olderHistory?.hasOlder && <OlderHistoryControl label={older.label} loading={older.loading} onLoad={() => loadOlder(true)} />}
         {children}
       </div>
       {newerCount > 0 ? (

@@ -1,18 +1,19 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ConversationHistoryWindow } from './conversationHistory';
 
 export interface OlderTranscriptHistory {
   readonly hasOlder: boolean;
   readonly loading: boolean;
-  readonly failed: boolean;
+  readonly failure: ConversationHistoryWindow['olderFailure'];
   readonly prependCount: number;
   readonly load: (signal: AbortSignal) => Promise<void>;
+  readonly refresh: () => Promise<void>;
 }
 
 export function olderTranscriptHistory(history: ConversationHistoryWindow | null,
-  load: OlderTranscriptHistory['load']): OlderTranscriptHistory | undefined {
+  load: OlderTranscriptHistory['load'], refresh: OlderTranscriptHistory['refresh']): OlderTranscriptHistory | undefined {
   return history === null ? undefined : { hasOlder: history.olderCursor !== undefined, loading: history.loadingOlder,
-    failed: history.olderFailed, prependCount: history.prependCount, load };
+    failure: history.olderFailure, prependCount: history.prependCount, load, refresh };
 }
 
 interface Anchor { readonly id: string; readonly offset: number }
@@ -36,15 +37,22 @@ export function useTranscriptHistory(history: OlderTranscriptHistory | undefined
   const request = useRef<AbortController | null>(null);
   const anchor = useRef<Anchor | null>(null);
   const prepends = useRef(history?.prependCount ?? 0);
+  const [refreshStatus, setRefreshStatus] = useState<'idle' | 'loading' | 'failed'>('idle');
   useLayoutEffect(() => () => { request.current?.abort(); }, []);
 
   function load(viewport: HTMLElement, manual: boolean): boolean {
     if (!history?.hasOlder || history.loading || request.current !== null ||
-        (!manual && (history.failed || viewport.scrollTop > 120))) return false;
+        (!manual && (history.failure !== null || viewport.scrollTop > 120))) return false;
     const controller = new AbortController();
     request.current = controller;
     anchor.current = visibleAnchor(viewport);
-    void history.load(controller.signal).finally(() => {
+    const refreshing = history.failure === 'refresh';
+    setRefreshStatus(refreshing ? 'loading' : 'idle');
+    const read = refreshing ? history.refresh().then(
+      () => { if (!controller.signal.aborted) setRefreshStatus('idle'); },
+      () => { if (!controller.signal.aborted) setRefreshStatus('failed'); },
+    ) : history.load(controller.signal);
+    void read.finally(() => {
       if (request.current === controller) request.current = null;
     });
     return true;
@@ -68,16 +76,19 @@ export function useTranscriptHistory(history: OlderTranscriptHistory | undefined
     return true;
   }
 
-  return { load, remember, restore };
+  const label = refreshStatus === 'loading' ? 'Refreshing saved history…'
+    : history?.loading ? 'Loading older messages…'
+      : history?.failure === 'refresh' ? (refreshStatus === 'failed' ? 'Retry refreshing saved history' : 'Refresh saved history')
+        : history?.failure === 'retry' ? 'Retry loading older messages' : 'Load older messages';
+  return { load, remember, restore, label, loading: history?.loading || refreshStatus === 'loading' };
 }
 
-export function OlderHistoryControl({ history, onLoad }: {
-  readonly history: OlderTranscriptHistory;
+export function OlderHistoryControl({ label, loading, onLoad }: {
+  readonly label: string;
+  readonly loading: boolean;
   readonly onLoad: () => void;
 }) {
   return <div className="transcriptViewport__history">
-    <button type="button" className="target-size" aria-disabled={history.loading} aria-live="polite" onClick={onLoad}>
-      {history.loading ? 'Loading older messages…' : history.failed ? 'Retry loading older messages' : 'Load older messages'}
-    </button>
+    <button type="button" className="target-size" aria-disabled={loading} aria-live="polite" onClick={onLoad}>{label}</button>
   </div>;
 }

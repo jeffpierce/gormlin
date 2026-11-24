@@ -17,7 +17,7 @@ export function useOlderConversationHistory(
     const history = before?.history;
     const cursor = history?.olderCursor;
     if (!alive.current || signal.aborted || !before?.hydrated || !attachment ||
-        !history || !sameAttachment(history.attachment, attachment) || !cursor || history.loadingOlder) return;
+        !history || !sameAttachment(history.attachment, attachment) || !cursor || history.loadingOlder || history.olderFailure === 'refresh') return;
 
     const epoch = epochs.current.get(id);
     const update = (apply: (item: ConversationController, window: ConversationHistoryWindow) => ConversationController) => {
@@ -25,7 +25,7 @@ export function useOlderConversationHistory(
       mutate(id, (item) => item.history?.olderCursor === cursor && sameAttachment(item.attachment, attachment)
         ? apply(item, item.history) : item);
     };
-    update((item, window) => ({ ...item, history: { ...window, loadingOlder: true, olderFailed: false } }));
+    update((item, window) => ({ ...item, history: { ...window, loadingOlder: true, olderFailure: null } }));
     const cancel = () => update((item, window) => ({ ...item, history: { ...window, loadingOlder: false } }));
     signal.addEventListener('abort', cancel, { once: true });
     try {
@@ -33,9 +33,12 @@ export function useOlderConversationHistory(
       if (!signal.aborted) update((item) => prependControllerHistory(item, page));
     } catch (error) {
       if (!signal.aborted) update((item, window) => {
+        const code = typedErrorOf(error)?.code;
+        const needsFreshHistory = code === 'ERR-ATTACHMENT-STALE' || code === 'ERR-PROTOCOL-UNQUALIFIED';
         void client.uiEvent({ level: 'warn', event: 'chat.history.older_failed', surface: 'chat',
-          conversation_id: id, cause: typedErrorOf(error)?.code ?? 'history_read_failed' }).catch(() => undefined);
-        return { ...item, history: { ...window, loadingOlder: false, olderFailed: true } };
+          conversation_id: id, cause: code ?? 'history_read_failed', fields: { recovery: needsFreshHistory ? 'refresh' : 'retry' } })
+          .catch(() => undefined);
+        return { ...item, history: { ...window, loadingOlder: false, olderFailure: needsFreshHistory ? 'refresh' : 'retry' } };
       });
     } finally {
       signal.removeEventListener('abort', cancel);
