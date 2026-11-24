@@ -43,6 +43,14 @@ type ArchiveCandidate struct {
 	// AgentMain: it is the conversation a standing agent currently works in (its Main); archiving it
 	// would start a new Main for the agent.
 	AgentMain bool
+	// AppendedRecently: its transcript was appended to after the idle cutoff the sweep asked for (set by the
+	// check made under the archive locks; the listing only returns conversations that are idle by construction).
+	AppendedRecently bool
+	// Unverified: its transcript summary could not be read or made, so its queued messages and open holds
+	// are unknown and it is left alone.
+	Unverified bool
+	// CheckErr is why this one conversation could not be checked; the rest of the list is still good.
+	CheckErr error
 }
 
 // BusyReasons names every true flag, in a fixed order; empty means the conversation is idle.
@@ -52,7 +60,8 @@ func (c ArchiveCandidate) BusyReasons() []string {
 		on   bool
 		name string
 	}{{c.OpenInTab, "open_in_tab"}, {c.Running, "running"}, {c.LiveWorker, "live_worker"}, {c.QueuedInbox, "queued_inbox"},
-		{c.ActiveGoal, "active_goal"}, {c.RunningChildOrDAG, "running_child_or_dag"}, {c.OpenHold, "open_hold"}, {c.AgentMain, "agent_main"}} {
+		{c.ActiveGoal, "active_goal"}, {c.RunningChildOrDAG, "running_child_or_dag"}, {c.OpenHold, "open_hold"}, {c.AgentMain, "agent_main"},
+		{c.AppendedRecently, "appended_recently"}, {c.Unverified, "unverified"}} {
 		if r.on {
 			out = append(out, r.name)
 		}
@@ -181,6 +190,7 @@ func (s *Store) archiveCandidate(ctx context.Context, c ArchiveCandidate, sum *t
 		c.QueuedInbox = c.QueuedInbox || len(sum.WaitingInbox) > 0
 		c.OpenHold = len(sum.OpenHolds) > 0
 	}
+	c.Unverified = sum == nil || sum.Unreadable != "" // no summary means the queue and holds are unknown, not empty
 	f := s.flight()
 	f.mu.Lock()
 	for _, record := range f.inbox {

@@ -59,6 +59,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		OnboardingWorkspace:    c.normal.workspaceChooser,
 	}
 	w.composeBrowserExtensions(d, c.normal.browser, &c.normal.deps)
+	c.installStorageSweeper()
 	return nil
 }
 

@@ -117,16 +117,36 @@ func shadowedArchiveCopy(dir, plainName string) bool {
 // it and renames it over dst, so dst is whole or absent. It returns the bytes read from src and written to
 // the temporary file. The temporary name starts with a dot, so no listing mistakes it for a transcript.
 func copyThroughTemp(src, dst string, transform func(w io.Writer, r io.Reader) (int64, error)) (read, written int64, err error) {
+	temp, read, written, err := writeTemp(src, dst, transform)
+	if err != nil {
+		return read, written, err
+	}
+	if err = archiveStepFails("temp_written"); err == nil {
+		err = os.Rename(temp, dst)
+	}
+	if err != nil {
+		if archiveCrashHook == nil {
+			_ = os.Remove(temp)
+		}
+		return read, written, err
+	}
+	return read, written, nil
+}
+
+// writeTemp is the first half of copyThroughTemp: it writes the transform's output to a synced temporary
+// file beside dst and returns its name, leaving dst alone. It takes no lock; the caller decides when, and
+// whether, to rename the file into place. A failure removes the temporary file.
+func writeTemp(src, dst string, transform func(w io.Writer, r io.Reader) (int64, error)) (temp string, read, written int64, err error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return 0, 0, err
+		return "", 0, 0, err
 	}
 	defer in.Close()
 	out, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".*.tmp")
 	if err != nil {
-		return 0, 0, err
+		return "", 0, 0, err
 	}
-	temp := out.Name()
+	temp = out.Name()
 	counter := &countingWriter{w: out}
 	read, err = transform(counter, in)
 	if err == nil {
@@ -135,18 +155,13 @@ func copyThroughTemp(src, dst string, transform func(w io.Writer, r io.Reader) (
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil {
-		if err = archiveStepFails("temp_written"); err == nil {
-			err = os.Rename(temp, dst)
-		}
-	}
 	if err != nil {
 		if archiveCrashHook == nil {
 			_ = os.Remove(temp)
 		}
-		return read, counter.n, err
+		return "", read, counter.n, err
 	}
-	return read, counter.n, nil
+	return temp, read, counter.n, nil
 }
 
 type countingWriter struct {

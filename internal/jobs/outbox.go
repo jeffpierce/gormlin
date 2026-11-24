@@ -63,7 +63,7 @@ func (s *Store) ReadJobResultSource(_ context.Context, resultID seam.OpaqueID) (
 	return record, b.Record.Producer, b.SourceQualified, nil
 }
 
-func (s *Store) ReadJobResult(_ context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
+func (s *Store) ReadJobResult(ctx context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
 	if resultID == "" {
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobInvalid, "job result identity is invalid")
 	}
@@ -77,7 +77,7 @@ func (s *Store) ReadJobResult(_ context.Context, resultID seam.OpaqueID) (seam.J
 		return current, err
 	}
 	s.mu.Unlock()
-	all, err := s.retainedDeliveryBodies()
+	all, err := s.retainedDeliveryBodies(ctx)
 	if err != nil {
 		return seam.JobResultOutboxRecord{}, err
 	}
