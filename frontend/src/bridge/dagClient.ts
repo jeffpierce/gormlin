@@ -7,11 +7,11 @@ import type {
   DAGRunStopCommand, DAGSnapshot, DAGTaskCommand,
 } from './generated/dag.gen';
 
-type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
+import type { ClientRequest } from './clientRequests';
 
 export interface DAGClient {
   readonly stopDAGRun: (command: DAGRunStopCommand) => Promise<DAGMutation>;
-  readonly queryDAG: (query: DAGQuery) => Promise<DAGSnapshot>;
+  readonly queryDAG: (query: DAGQuery, observeCorrelation?: (id: string) => void) => Promise<DAGSnapshot>;
   readonly createDAG: (command: DAGCreateCommand) => Promise<DAGMutation>;
   readonly controlDAG: (command: DAGTaskCommand) => Promise<DAGMutation>;
   readonly ruleDAGHold: (command: DAGHoldRulingCommand) => Promise<DAGHoldMutation>;
@@ -33,14 +33,14 @@ function checkTaskCommand(command: DAGTaskCommand): void {
   if (hasOrdinary && !command.orphan_release_receipt_id) throw new Error('Ordinary owner-loss retry requires its exact release receipt.');
 }
 
-export function dagRequests(request: Request): DAGClient {
+export function dagRequests(request: ClientRequest): DAGClient {
   return {
     async stopDAGRun(command) {
       // Stop acts on the run by id alone: no revision to match, and pressing it again is a success.
       if (command.action !== 'stop_run' || !command.command_id || !command.run_id) throw new Error('Run Stop needs a command id and a run.');
       return (await request('command', DAGControlSchema, { ...command }, [DAGMutationSchema], 30_000)) as DAGMutation;
     },
-    async queryDAG(query) { return (await request('query', DAGQuerySchema, { ...query }, [DAGSnapshotSchema], 30_000)) as DAGSnapshot; },
+    async queryDAG(query, observeCorrelation) { return (await request('query', DAGQuerySchema, { ...query }, [DAGSnapshotSchema], 30_000, observeCorrelation)) as DAGSnapshot; },
     async createDAG(command) { return (await request('command', DAGCreateSchema, { ...command }, [DAGMutationSchema], 30_000)) as DAGMutation; },
     async controlDAG(command) {
       checkTaskCommand(command);

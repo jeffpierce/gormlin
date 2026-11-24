@@ -14,6 +14,7 @@ import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator'
 import { stateFor, type PresentationState } from '../state-vocab';
 import { reasonText } from '../control-plane/reasonText';
 import { beginObservation, createLatestWorkQueue, currentObservation, emptyObservation, failedObservation, observationMessage, observationTime, type LatestWorkQueue, type ObservationStatus, type ObservationState, unavailableObservation } from './jobsObservation';
+import { jobsListReadFailed, observeJobsDetail, startJobsListRequest, useJobsListPaint, useJobsPanelOpen, type ListReceipt } from './jobsListTiming';
 import './jobs.css';
 
 const MAX_RENDERED_CHARS = 256 * 1024;
@@ -44,13 +45,14 @@ function producerValue(job: JobRecord, name: keyof JobRecord['producer']): strin
 
 type ListRead = { readonly cursor: string | undefined; readonly history: readonly (string | undefined)[]; readonly identity: string; readonly revision: number };
 type OutputRead = 'next' | 'reload';
-type DetailRead = { readonly target: JobTarget; readonly generation: number; readonly status: boolean; readonly outputs: readonly OutputRead[]; readonly statusRevision: number };
+type DetailRead = { readonly target: JobTarget; readonly generation: number; readonly status: boolean; readonly outputs: readonly OutputRead[]; readonly statusRevision: number; readonly listReceipt?: ListReceipt };
 
 function mergeDetailReads(pending: DetailRead, incoming: DetailRead): DetailRead {
   if (targetKey(pending.target) !== targetKey(incoming.target) || pending.generation !== incoming.generation) return incoming;
   const outputs = [...pending.outputs, ...incoming.outputs].filter((mode, index, all) => index === 0 || mode !== all[index - 1]);
   return { ...incoming, status: pending.status || incoming.status, outputs,
-    statusRevision: incoming.status ? incoming.statusRevision : pending.statusRevision };
+    statusRevision: incoming.status ? incoming.statusRevision : pending.statusRevision,
+    listReceipt: incoming.status ? incoming.listReceipt : pending.listReceipt };
 }
 
 function observationIndicator(state: ObservationState): PresentationState {
@@ -78,7 +80,10 @@ export interface JobsPanelProps { readonly client: HostClient | undefined; }
 /** The command reader and its exact action state are owned by the shell, so the
  * Admin-only view can unmount while another stage is open without dropping a
  * selected attempt, output cursor, pending cancellation, or retained receipt. */
-export function useJobsPanel(client: HostClient | undefined): ReactElement {
+export function useJobsPanel(client: HostClient | undefined, visible = true): ReactElement {
+  const open = useJobsPanelOpen('command_jobs', visible);
+  const [listReceipt, setListReceipt] = useState<ListReceipt | null>(null);
+  const painted = useJobsListPaint(open, listReceipt);
   const [jobs, setJobs] = useState<readonly JobRecord[]>([]); const [selected, setSelected] = useState<JobTarget | null>(null); const [status, setStatus] = useState<JobStatus | null>(null); const [output, setOutput] = useState<JobOutputPage | null>(null);
   const [sourceText, setSourceText] = useState<SourceText>({}); const [outputCoverage, setOutputCoverage] = useState<JobOutputCoverage | null>(null); const [outputHasMore, setOutputHasMore] = useState(false); const [outputClipped, setOutputClipped] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | undefined>(); const [pageCursor, setPageCursor] = useState<string | undefined>(); const [pageHistory, setPageHistory] = useState<readonly (string | undefined)[]>([]);
@@ -98,17 +103,25 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     setSelected(target); setStatus(null); setDetailObservation(emptyObservation(identity)); setOutputObservation(emptyObservation(identity)); setNotice(null); setCancelError(null); resetOutput();
   }, [resetOutput]);
 
+  const listOpenRef = useRef(open); listOpenRef.current = open;
   const performList = useCallback(async (read: ListRead): Promise<void> => {
+    const request = open && startJobsListRequest(open, read.cursor);
+    const current = () => mountedRef.current && clientRef.current === client &&
+      listOpenRef.current === open && read.revision === listRevisionRef.current;
     try {
       if (client === undefined) throw new Error('The native host client is unavailable.');
-      const page = await client.jobsList({ limit: 50, ...(read.cursor === undefined ? {} : { cursor: read.cursor }) });
-      if (!mountedRef.current || clientRef.current !== client || read.revision !== listRevisionRef.current) return;
+      const page = await client.jobsList({ limit: 50, ...(read.cursor === undefined ? {} : { cursor: read.cursor }) }, request?.observeCorrelation);
+      if (!current()) return;
+      if (request) setListReceipt({ request, receivedAt: performance.now(), rows: page.jobs.length });
       pageCursorRef.current = read.cursor; pageHistoryRef.current = read.history; listClientRef.current = client; setPageCursor(read.cursor); setPageHistory(read.history); setJobs(page.jobs); setNextCursor(page.next_cursor || undefined); setListObservation(currentObservation(read.identity));
       if (selectedRef.current === null && page.jobs[0]) selectTarget(page.jobs[0]);
     } catch (cause: unknown) {
-      if (mountedRef.current && clientRef.current === client && read.revision === listRevisionRef.current) setListObservation((previous) => failedObservation(previous, read.identity, messageOf(cause)));
+      if (current()) {
+        if (request) jobsListReadFailed(request, cause, listClientRef.current !== undefined);
+        setListObservation((previous) => failedObservation(previous, read.identity, messageOf(cause)));
+      }
     }
-  }, [client, selectTarget]);
+  }, [client, open, selectTarget]);
   listRunnerRef.current = performList;
   const requestList = useCallback((cursor: string | undefined, history: readonly (string | undefined)[]): Promise<void> => {
     const identity = cursor === undefined ? 'first jobs page' : `jobs page after cursor ${cursor}`; requestedListRef.current = { cursor, history };
@@ -138,7 +151,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     if (!isCurrent(read.target, read.generation) || client === undefined || clientRef.current !== client) return;
     if (read.status) {
       try {
-        const nextStatus = await client.jobsStatus(read.target);
+        const nextStatus = await client.jobsStatus(read.target, read.listReceipt && observeJobsDetail(read.listReceipt, identity));
         if (!isCurrent(read.target, read.generation) || clientRef.current !== client || read.statusRevision !== statusRevisionRef.current) return;
         statusRef.current = nextStatus; statusTargetRef.current = identity; statusClientRef.current = client; setStatus(nextStatus); setDetailObservation(currentObservation(identity));
         if (nextStatus.output_unavailable) setOutputObservation((previous) => unavailableObservation(previous, identity, nextStatus.output_error || 'The host reports retained output as unavailable.'));
@@ -170,7 +183,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     }
   }, [client, fetchOutput, isCurrent, resetOutput]);
   detailRunnerRef.current = performDetail;
-  const requestDetail = useCallback((target: JobTarget, generation: number, readStatus: boolean, outputs: readonly OutputRead[] = ['next']): Promise<void> => {
+  const requestDetail = useCallback((target: JobTarget, generation: number, readStatus: boolean, outputs: readonly OutputRead[] = ['next'], receipt?: ListReceipt): Promise<void> => {
     if (!isCurrent(target, generation)) return Promise.resolve();
     const identity = targetKey(target); const statusRevision = readStatus ? ++statusRevisionRef.current : statusRevisionRef.current;
     const scheduledOutputs: readonly OutputRead[] = outputs.length > 0 && client !== undefined && outputClientRef.current !== client ? ['reload'] : outputs;
@@ -181,17 +194,11 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
       if (scheduledOutputs.length) setOutputObservation((previous) => failedObservation(previous, identity, 'The native host client is unavailable.'));
       return Promise.resolve();
     }
-    return detailQueueRef.current?.request({ target, generation, status: readStatus, outputs: scheduledOutputs, statusRevision }) ?? Promise.resolve();
+    return detailQueueRef.current?.request({ target, generation, status: readStatus, outputs: scheduledOutputs, statusRevision, listReceipt: receipt }) ?? Promise.resolve();
   }, [client, isCurrent]);
   const loadOutput = useCallback((mode: OutputRead): Promise<void> => {
     const target = selectedRef.current; return target === null ? Promise.resolve() : requestDetail(target, generationRef.current, false, [mode]);
   }, [requestDetail]);
-  const refreshObservation = useCallback(async (): Promise<void> => {
-    const generation = generationRef.current; const hadSelection = selectedRef.current !== null;
-    await refreshList(); const target = selectedRef.current;
-    if (hadSelection && target !== null && generation === generationRef.current) await requestDetail(target, generation, true);
-  }, [refreshList, requestDetail]);
-
   useEffect(() => {
     mountedRef.current = true;
     if (client !== undefined && listClientRef.current !== client) {
@@ -201,17 +208,21 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     const listQueue = createLatestWorkQueue<ListRead>((read) => listRunnerRef.current(read), (_pending, incoming) => incoming, setListBusy);
     const detailQueue = createLatestWorkQueue((read) => detailRunnerRef.current(read), mergeDetailReads, setBusy);
     listQueueRef.current = listQueue; detailQueueRef.current = detailQueue;
-    if (client === undefined) { setBusy(false); void requestList(requestedListRef.current.cursor, requestedListRef.current.history); }
-    const stopPush = client === undefined ? undefined : subscribePushedRead(client, 'jobs', async () => {
-      await refreshObservation();
-    }, { minGapMs: 500 });
+    if (client === undefined) setBusy(false);
     return () => {
-      mountedRef.current = false; generationRef.current += 1; listRevisionRef.current += 1; stopPush?.(); listQueue.stop(); detailQueue.stop();
+      mountedRef.current = false; generationRef.current += 1; listRevisionRef.current += 1; listQueue.stop(); detailQueue.stop();
       if (listQueueRef.current === listQueue) listQueueRef.current = null;
       if (detailQueueRef.current === detailQueue) detailQueueRef.current = null;
     };
-  }, [client, refreshObservation, requestList]);
-  useEffect(() => { if (selected !== null) void requestDetail(selected, generationRef.current, true); }, [client, requestDetail, selected]);
+  }, [client]);
+  useEffect(() => {
+    if (!open) return;
+    if (client === undefined) { void refreshList(); return; }
+    return subscribePushedRead(client, 'jobs', refreshList, { minGapMs: 500 });
+  }, [client, open, refreshList]);
+  useEffect(() => {
+    if (painted && selected !== null) void requestDetail(selected, generationRef.current, true, ['next'], painted);
+  }, [client, painted, requestDetail, selected]);
 
   // A stop is never gated on a fresh status read, a revision or an earlier stop: it names the job and the host acts at once.
   // Pressing it again is safe (the host answers already-stopping or already-ended).
@@ -253,7 +264,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   const listObserved = listObservation.identity !== null; const emptyList = listObserved && jobs.length === 0 && shownJob === undefined;
   return <div className="jobs" aria-labelledby="jobs-heading"><header className="jobs__header"><div><h1 id="jobs-heading">Command jobs</h1></div></header>
     {notice ? <div className="jobs__notice" role="status">{notice}</div> : null}{cancelError ? <div className="jobs__notice jobs__notice--error" role="alert">Cancellation was not confirmed: {cancelError}</div> : null}
-    <div className={`jobs__observation jobs__observation--${listState}`} role="status" aria-live="polite"><StatusIndicator state={observationIndicator(listState)} /><span>{listMessage}</span><button type="button" className="jobs__load-more" disabled={client === undefined} onClick={() => void refreshObservation()}>Refresh jobs</button></div>
+    <div className={`jobs__observation jobs__observation--${listState}`} role="status" aria-live="polite"><StatusIndicator state={observationIndicator(listState)} /><span>{listMessage}</span><button type="button" className="jobs__load-more" disabled={client === undefined} onClick={() => void refreshList()}>Refresh jobs</button>{requestedListRef.current.cursor !== undefined && (listState === 'stale' || listState === 'unavailable') && <button type="button" className="jobs__load-more" disabled={client === undefined} onClick={() => void requestList(undefined, [])}>Newest jobs</button>}</div>
     {emptyList ? <p className="jobs__empty">{listState === 'current' ? 'No command jobs were observed on this page.' : 'The last successful jobs page was empty.'}</p> : null}
     {!listObserved && listObservation.state === 'unavailable' ? <p className="jobs__empty">No command jobs could be read yet.</p> : null}
     {listObserved && !emptyList ? <div className="jobs__body">

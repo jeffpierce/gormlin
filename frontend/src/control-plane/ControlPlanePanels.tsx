@@ -14,7 +14,6 @@ import { DAGJobsRunEvidence, DAGJobsRunWork } from './DAGJobsRunEvidence';
 import { useDAGJobsArtifacts } from './useDAGJobsArtifacts';
 import { useDAGJobsReviews } from './useDAGJobsReviews';
 import { useDAGJobsRunListObservation } from './useDAGJobsRunListObservation';
-import { DAGJobsRunListObservationView } from './DAGJobsRunListObservation';
 import { TeamsSurface } from './TeamsSurface';
 import { useDAGTaskActions } from './useDAGTaskActions';
 import { RulingBanner } from './RulingBanner';
@@ -39,14 +38,14 @@ import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
   selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
-  boardWork?: { readonly operations?: readonly ActiveWorkItem[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number; readonly waitingCount?: number; readonly runningCount?: number }) {
+  boardWork?: { readonly operations?: readonly ActiveWorkItem[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number; readonly waitingCount?: number; readonly runningCount?: number }, commandJobsVisible = false) {
   const plane = useControlPlane(client, enabled && ready, activeSurface === 'board' || activeSurface === 'jobs');
   const runList = useDAGJobsRunListObservation(plane);
   const dismissal = useBoardLaneDismissal(client, plane);
   // The shell owns the command reader and the Jobs/Board inspection controllers
   // so navigation and disclosure switches cannot strand an exact action.
   const taskActions = useDAGTaskActions(client, plane.refresh);
-  const commandJobs = useJobsPanel(client);
+  const commandJobs = useJobsPanel(client, commandJobsVisible);
   const onOpenJobs = () => { onSelectSurface('jobs'); };
   const onOpenBoard = () => { onSelectSurface('board'); };
   const onOpenRun = useCallback((runId: string) => { plane.selectRun(runId); onSelectSurface('jobs'); }, [onSelectSurface, plane.selectRun]);
@@ -98,7 +97,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
       content: <ReviewPane model={review} embedded projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />,
     } : null,
     onOpenAlertRun, onOpenRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
-    runListObservation: <DAGJobsRunListObservationView plane={plane} observation={runList} />,
+    runListObservation: runList,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,
     board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} runWork={runWork} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} spendToday={boardWork?.spendToday} waitingCount={boardWork?.waitingCount} runningCount={boardWork?.runningCount} /></div>} /></>,

@@ -67,7 +67,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const panels = useControlPlanePanels(host.client, (enabled || activeSurface === 'chat' || adminReadsRuns) && setup.phase !== 'setup', Boolean(host.ready), onOpenConversation,
     onSelectSurface, activeSurface, host.selectedRouteModel, onOpenChat, policyParkFocusId,
     { operations: host.counts?.operations, catalog: host.catalog, spendToday: usage.stripProps.todayCost, runningCount: host.counts?.running,
-      waitingCount: alerts.stale || alerts.view?.badge.observed !== true ? undefined : alerts.view.badge.waiting_count });
+      waitingCount: alerts.stale || alerts.view?.badge.observed !== true ? undefined : alerts.view.badge.waiting_count }, activeSurface === 'admin' && adminSection === 'runs');
   const onOpenPolicyPark = (parkId: string) => {
     setPolicyParkFocusId(undefined);
     requestAnimationFrame(() => setPolicyParkFocusId(parkId));

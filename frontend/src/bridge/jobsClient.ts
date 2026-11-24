@@ -1,14 +1,14 @@
 import { SchemaJobsActions, SchemaJobsCancel, SchemaJobsResolveResources, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
 import type { GoalJobTagReceipt, JobActionPage, JobActionPageQuery, JobAdmission, JobResolveResourcesCommand, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
 
-type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
+import type { ClientRequest } from './clientRequests';
 
 export interface JobListQuery { readonly limit?: number; readonly cursor?: string }
 export interface JobOutputQuery extends JobTarget { readonly cursor?: number; readonly max_bytes?: number }
 
 export interface JobsClient {
-  readonly jobsList: (query?: JobListQuery) => Promise<JobList>;
-  readonly jobsStatus: (target: JobTarget) => Promise<JobStatus>;
+  readonly jobsList: (query?: JobListQuery, observeCorrelation?: (id: string) => void) => Promise<JobList>;
+  readonly jobsStatus: (target: JobTarget, observeCorrelation?: (id: string) => void) => Promise<JobStatus>;
   readonly jobsActions: (query: JobActionPageQuery) => Promise<JobActionPage>;
   readonly jobsOutput: (query: JobOutputQuery) => Promise<JobOutputPage>;
   readonly jobsCancel: (command: JobCancelCommand) => Promise<JobCancelAdmission>;
@@ -25,17 +25,17 @@ export function newJobCommandId(): string {
 // Replies come from Gormlin's own host and are typed by the generated wire layer
 // (go run ./tools/wiregen), so they are not re-validated here. The page applies
 // the same defaults and bounds the host enforces so a bad request fails at once.
-export function jobsRequests(request: Request): JobsClient {
+export function jobsRequests(request: ClientRequest): JobsClient {
   return {
-    async jobsList(query = {}) {
+    async jobsList(query = {}, observeCorrelation) {
       const limit = query.limit ?? 50;
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Jobs list limit must be between 1 and 100.');
       const payload: Record<string, unknown> = { limit };
       if (query.cursor !== undefined) payload.cursor = query.cursor;
-      return (await request('query', SchemaJobsList, payload, [SchemaJobsList], 30_000)) as JobList;
+      return (await request('query', SchemaJobsList, payload, [SchemaJobsList], 30_000, observeCorrelation)) as JobList;
     },
-    async jobsStatus(target) {
-      return (await request('query', SchemaJobsStatus, { job_id: target.job_id, job_attempt_id: target.job_attempt_id }, [SchemaJobsStatus], 30_000)) as JobStatus;
+    async jobsStatus(target, observeCorrelation) {
+      return (await request('query', SchemaJobsStatus, { job_id: target.job_id, job_attempt_id: target.job_attempt_id }, [SchemaJobsStatus], 30_000, observeCorrelation)) as JobStatus;
     },
     async jobsActions(query) {
       const limit = query.limit ?? 50;

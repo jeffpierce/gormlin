@@ -37,20 +37,42 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 
 // loadLocked reads every dag job file once. A file that cannot be decoded is
 // logged with its cause and left out; it never hides the other runs.
-func (s *Store) loadLocked(notices *[]func()) error {
+func (s *Store) loadLocked(notices *[]func()) (err error) {
 	if s.reg.loaded {
 		return nil
 	}
+	started := time.Now()
+	var files, runs int
+	var bodyBytes int64
+	var listDuration time.Duration
+	defer func() {
+		if err == nil && !s.reg.loaded {
+			return // an interrupted load never counts as a completed sample
+		}
+		elapsed := time.Since(started)
+		*notices = append(*notices, func() {
+			fields := []any{"module", "dag", "receipt", true, "files", files, "runs", runs, "body_bytes", bodyBytes,
+				"list_ms", listDuration.Milliseconds(), "elapsed_ms", elapsed.Milliseconds()}
+			if err != nil {
+				s.log.Warn("dag runs load failed", append(fields, "cause", err)...)
+				return
+			}
+			s.log.Info("dag runs loaded", fields...)
+		})
+	}()
 	jobs, err := s.jobs()
 	if err != nil {
 		return err
 	}
 	list, err := jobs.List(kindDAG)
+	listDuration = time.Since(started)
 	if err != nil {
 		return err
 	}
-	s.reg.runs = make(map[seam.OpaqueID]*runDoc, len(list))
+	files = len(list)
+	s.reg.runs = make(map[seam.OpaqueID]*runDoc, files)
 	for _, j := range list {
+		bodyBytes += int64(len(j.Body))
 		var r runDoc
 		if err := json.Unmarshal(j.Body, &r); err != nil || r.RunID == "" {
 			id, cause := j.ID, fmt.Sprint(err)
@@ -66,8 +88,7 @@ func (s *Store) loadLocked(notices *[]func()) error {
 		}
 	}
 	s.reg.loaded = true
-	count := len(s.reg.runs)
-	*notices = append(*notices, func() { s.log.Info("dag runs loaded", "module", "dag", "runs", count) })
+	runs = len(s.reg.runs)
 	return nil
 }
 func envelopeState(r *runDoc) string {
@@ -190,5 +211,3 @@ func (r *runDoc) appendLog(event, task, attempt, reason string, outcome seam.Out
 	}
 	return &r.Logs[len(r.Logs)-1]
 }
-
-var _ = time.Now

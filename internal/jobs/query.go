@@ -3,15 +3,16 @@ package jobs
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // List pages one principal's jobs, newest first: the jobs folder and the archived command jobs (a job the storage
-// sweep archived is still a job the person ran). Every call reads the job folder; each reply is bounded by the
-// requested page size. The archived command jobs come from memory only (archivedCached): a click on the Jobs panel never
+// sweep archived is still a job the person ran). Each call decodes all command bodies in the active-folder index
+// before paging. The archived command jobs come from memory only (archivedCached): a click on the Jobs panel never
 // waits for the archive to be read. Until the background warm-up has read them all, the list lacks the unread ones.
-func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList, error) {
+func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.JobList, err error) {
 	limit := query.Limit
 	if limit == 0 {
 		limit = 50
@@ -19,12 +20,29 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList
 	if limit < 1 || limit > 100 {
 		return seam.JobList{}, jobErr(seam.CodeJobInvalid, "job list limit is outside the bounded range")
 	}
+	started := time.Now()
+	var lockWait, scan time.Duration
+	var decoded, candidates int
+	defer func() {
+		fields := []any{"module", "jobs", "limit", limit, "cursor", query.BeforeJobID, "decoded", decoded, "candidates", candidates,
+			"rows", len(page.Jobs), "has_more", page.NextCursor != "", "lock_wait_ms", lockWait.Milliseconds(),
+			"scan_ms", scan.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds()}
+		if err != nil {
+			s.log.Debug("command jobs list read failed", append(fields, "cause", err)...)
+			return
+		}
+		s.log.Debug("command jobs list read", fields...)
+	}()
 	s.mu.Lock()
+	scanStarted := time.Now()
+	lockWait = scanStarted.Sub(started)
 	all, err := s.all()
+	scan = time.Since(scanStarted)
 	s.mu.Unlock()
 	if err != nil {
 		return seam.JobList{}, err
 	}
+	decoded = len(all)
 	records := make([]seam.JobRecord, 0, len(all))
 	for _, b := range all {
 		records = append(records, b.Record)
@@ -39,6 +57,7 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList
 			scoped = append(scoped, r)
 		}
 	}
+	candidates = len(scoped)
 	sort.Slice(scoped, func(i, j int) bool {
 		if !scoped[i].CreatedAt.Equal(scoped[j].CreatedAt) {
 			return scoped[i].CreatedAt.After(scoped[j].CreatedAt)

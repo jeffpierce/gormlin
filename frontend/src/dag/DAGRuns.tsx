@@ -1,6 +1,8 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { subscribePushedRead } from '../bridge/stateTopic';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useAdminRunDetail, useAdminRunPage } from './useAdminRunReads';
+import type { DAGJobsRunListObservation } from '../control-plane/useDAGJobsRunListObservation';
+import { DAGJobsRunListObservationView } from '../control-plane/DAGJobsRunListObservation';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
 import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
@@ -65,55 +67,45 @@ const revealInNearestScrollOwner = (target: HTMLElement): void => {
   }
 };
 
-export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: ReactNode; /** Held by the caller, the disclosure is shown as it was left when Admin is opened again. */ readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void }
+export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: DAGJobsRunListObservation; /** Held by the caller, the disclosure is shown as it was left when Admin is opened again. */ readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void }
 
 export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {
-  const [expanded, setExpanded] = useDisclosureOpen(client, 'job_runs', 'admin', false, open, onOpenChange); const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null); const [config, setConfig] = useState<ConfigView | null>(null);
+  const [expanded, setExpanded] = useDisclosureOpen(client, 'job_runs', 'admin', false, open, onOpenChange); const [config, setConfig] = useState<ConfigView | null>(null);
   const [localRunId, setLocalRunId] = useState(''); const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined);
   // Automatic page choices belong to Admin; only an operator choice pins the
   // shared Board/Jobs selection. Older pages must not clear the Board's choice.
-  const selectedRunId = beforeSequence === undefined ? (sharedRunId || localRunId) : localRunId;
+  const runs = useAdminRunPage(client, expanded, beforeSequence);
+  const snapshot = runs.page;
+  const automaticRun = runs.pageMatches && snapshot ? newestRun(snapshot.runs)?.run_id : undefined;
+  const selectedRunId = (beforeSequence === undefined ? sharedRunId || localRunId : localRunId) || automaticRun || '';
   const setSelectedRunId = (id: string) => { setLocalRunId(id); onSelectRun?.(id); };
+  const detail = useAdminRunDetail(client, selectedRunId, runs.painted);
+  const currentRun = expanded && (runs.painted || runs.error) ? detail?.run : undefined;
+  useEffect(() => {
+    if (expanded && !localRunId && (beforeSequence !== undefined || !sharedRunId) && automaticRun) setLocalRunId(automaticRun);
+  }, [expanded, beforeSequence, localRunId, sharedRunId, automaticRun]);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
-  const [busy, setBusy] = useState<Busy>(null); const [queryBusy, setQueryBusy] = useState(false); const [configBusy, setConfigBusy] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null); const [configBusy, setConfigBusy] = useState(false);
   const [choiceOptions, setChoiceOptions] = useState<readonly ChoiceOption[]>([]); const [choiceBusy, setChoiceBusy] = useState(false); const [choiceError, setChoiceError] = useState<string | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const retained = useSyncExternalStore(subscribeRetainedForPage, readRetainedForPage, readRetainedForPage); const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [childOpenId, setChildOpenId] = useState<string | null>(null); const [childOpenError, setChildOpenError] = useState<string | null>(null);
-  const mounted = useRef(true); const querySequence = useRef(0); const mutationSequence = useRef(0); const configSequence = useRef(0);
-  const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const loadConfigRef = useRef<() => void>(() => undefined);
-  const attachment = ready?.attachment; const queryKey = [selectedRunId, beforeSequence ?? 0].join(':'); const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0].join(':');
-  queryContextRef.current = queryKey; mutationContextRef.current = mutationKey;
-  const query = useMemo(() => ({ ...(selectedRunId ? { run_id: selectedRunId } : {}), ...(beforeSequence === undefined ? {} : { before_sequence: beforeSequence }), limit: 32 }), [beforeSequence, selectedRunId]);
-  const currentRun = snapshot?.run;
-  // While collapsed the summary still reads the run list, so its chip agrees with the Board.
-  const [peek, setPeek] = useState<DAGSnapshot | null>(null);
-  useEffect(() => {
-    if (expanded) return;
-    let live = true;
-    const read = async () => { try { const next = await client.queryDAG({ limit: 32 }); if (live) setPeek(next); } catch { /* the summary stays unread; the bridge logged the cause */ } };
-    void read();
-    const stop = subscribePushedRead(client, 'dag', async () => { await read(); });
-    return () => { live = false; stop(); };
-  }, [client, expanded]);
-  const peekRun = peek ? newestRun(peek.runs) : undefined;
+  const mounted = useRef(true); const mutationSequence = useRef(0); const configSequence = useRef(0);
+  const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null);
+  const attachment = ready?.attachment; const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0].join(':');
+  mutationContextRef.current = mutationKey;
+  const peekRun = snapshot ? newestRun(snapshot.runs) : undefined;
   useEffect(() => { if (!focusRunId || currentRun?.run_id !== focusRunId || !runDetailRef.current) return; runDetailRef.current.focus({ preventScroll: true }); revealInNearestScrollOwner(runDetailRef.current); setFocusRunId(null); }, [currentRun, focusRunId]);
-  const ownsQuery = useCallback((key: string, token: number) => mounted.current && queryContextRef.current === key && querySequence.current === token, []);
-  const ownsMutation = useCallback((token: number) => mounted.current && mutationSequence.current === token, []);
-  const ownsConfig = useCallback((key: string, token: number) => mounted.current && queryContextRef.current === key && configSequence.current === token, []);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; querySequence.current += 1; mutationSequence.current += 1; configSequence.current += 1; }; }, []);
+  const ownsMutation = useCallback((version: number) => mounted.current && mutationSequence.current === version, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; mutationSequence.current += 1; configSequence.current += 1; }; }, []);
 
-  const inspect = useCallback(async () => {
-    if (!expanded || queryInFlight.current || mutationInFlight.current) return; const key = queryKey; const token = ++querySequence.current; queryInFlight.current = true; setQueryBusy(true);
-    try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); const newest = selectedRunId ? undefined : newestRun(next.runs); if (newest) setLocalRunId(newest.run_id); } }
-    catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
-    finally { queryInFlight.current = false; if (mounted.current && querySequence.current === token) setQueryBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
-  }, [client, expanded, ownsQuery, query, queryKey, selectedRunId]);
   const loadConfig = useCallback(async () => {
-    if (mutationInFlight.current || configInFlight.current) return; const key = queryKey; const token = ++configSequence.current; configInFlight.current = true; setConfigBusy(true);
-    try { const next = await client.readConfig(); if (ownsConfig(key, token)) setConfig(next); }
-    catch (cause) { if (ownsConfig(key, token)) setQueryError(errorText(cause)); }
-    finally { configInFlight.current = false; if (mounted.current && configSequence.current === token) setConfigBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) loadConfigRef.current(); }
-  }, [client, expanded, ownsConfig, queryKey]);
+    if (mutationInFlight.current || configInFlight.current) return;
+    const version = ++configSequence.current; configInFlight.current = true; setConfigBusy(true); setQueryError(null);
+    const current = () => mounted.current && configSequence.current === version;
+    try { const next = await client.readConfig(); if (current()) setConfig(next); }
+    catch (cause) { if (current()) setQueryError(errorText(cause)); }
+    finally { configInFlight.current = false; if (current()) setConfigBusy(false); }
+  }, [client]);
   const loadChoices = useCallback(async () => {
     if (mutationInFlight.current) { choiceRefreshRequested.current = true; return; }
     if (choiceInFlight.current) { choiceRefreshRequested.current = true; return; }
@@ -136,10 +128,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
     if (!expanded) return;
     return subscribeProviderModelInvalidation(() => { void loadChoices(); });
   }, [expanded, loadChoices]);
-  inspectRef.current = () => { void inspect(); };
-  loadConfigRef.current = () => { void loadConfig(); };
-  useEffect(() => { if (!expanded) return; setQueryError(null); loadConfigRef.current(); void loadChoices(); const stop = subscribePushedRead(client, 'dag', async () => { inspectRef.current(); }); return stop; }, [client, expanded, loadChoices, queryKey]);
-  useEffect(() => { if (expanded) setSnapshot(null); }, [queryKey, expanded]);
+  useEffect(() => { if (expanded) { void loadConfig(); void loadChoices(); } }, [expanded, loadConfig, loadChoices]);
 
   const validate = useCallback((): string | null => {
     if (!ready?.attachment || ready.attachment.closed) return 'An open attached parent conversation is required.';
@@ -171,21 +160,21 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
       const reply: DAGMutation = await client.createDAG(payload);
       if (ownsMutation(token)) {
         setRetainedForPage(null); setMutationError(null); mutationInFlight.current = false; setBusy(null);
-        if (mutationContextRef.current === key) { setStatus(`${controlDispositionText(reply.disposition)}.`); setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); setSnapshot(null); }
+        if (mutationContextRef.current === key) { setStatus(`${controlDispositionText(reply.disposition)}.`); setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); runs.refresh(); }
       }
     } catch (cause) {
       // A definite refusal settles the request; anything else leaves it to be sent again with the same command id.
       if (ownsMutation(token)) { if (classifyDAGMutationFailure(cause) === 'settled') setRetainedForPage(null); setMutationError(errorText(cause)); }
     } finally { mutationInFlight.current = false; if (ownsMutation(token)) setBusy(null); if (choiceRefreshRequested.current && expanded) { choiceRefreshRequested.current = false; window.setTimeout(() => { void loadChoices(); }, 0); } }
-  }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained]);
+  }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained, runs.refresh]);
   const runControl = useCallback(async (payload: DAGTaskCommand) => {
     setMutationError(null);
     try {
       const reply: DAGMutation = await client.controlDAG(payload);
       if (!mounted.current) return;
-      setStatus(`${controlDispositionText(reply.disposition)}.`); inspectRef.current();
+      setStatus(`${controlDispositionText(reply.disposition)}.`); runs.refresh();
     } catch (cause) { if (mounted.current) setMutationError(errorText(cause)); }
-  }, [client]);
+  }, [client, runs.refresh]);
   const submit = useCallback(() => {
     const reason = validate(); if (reason) { setQueryError(reason); return; } if (!config || !ready?.attachment) return;
     const definition: DAGDefinition = { title: draft.title.trim(), tasks: draft.tasks.map((task): DAGTaskSpec => ({ key: task.key, title: task.title, instructions: task.instructions, standing_agent_id: task.standing_agent_id, route_model: task.route_model!, depends_on: task.reviews && !task.depends_on.includes(task.reviews) ? [...task.depends_on, task.reviews] : task.depends_on, ...(task.reviews ? { reviews: task.reviews } : {}) })) };
@@ -206,16 +195,23 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   }, [childOpenId, onResumeConversation]);
   const updateTask = (index: number, patch: Partial<DraftTask>) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.map((task, item) => item === index ? { ...task, ...patch } : task) }));
   const removeTask = (index: number) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.filter((_, item) => item !== index).map((task) => ({ ...task, depends_on: task.depends_on.filter((dep) => dep !== previous.tasks[index]?.key), reviews: task.reviews === previous.tasks[index]?.key ? '' : task.reviews })) }));
-  const older = useCallback(() => { if (snapshot?.has_more && snapshot.next_before_sequence !== undefined) { setFocusRunId(null); setLocalRunId(''); setBeforeSequence(snapshot.next_before_sequence); setSnapshot(null); } }, [snapshot]);
-  const newest = useCallback(() => { if (beforeSequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(undefined); setSnapshot(null); } }, [beforeSequence]);
-  const error = mutationError ?? queryError; const state = currentRun?.state ? indicatorFor(currentRun.state) : error ? stateFor('failed') : queryBusy ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : peek ? stateFor('empty') : stateFor('no-data');
+  const older = () => {
+    if (!runs.pageMatches || snapshot?.next_before_sequence === undefined) return;
+    setFocusRunId(null); setLocalRunId(''); setBeforeSequence(snapshot.next_before_sequence);
+  };
+  const newest = () => { setFocusRunId(null); setLocalRunId(''); setBeforeSequence(undefined); };
+  const state = currentRun?.state ? indicatorFor(currentRun.state) : runs.error ? stateFor('failed') : runs.loading ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : snapshot ? stateFor('empty') : stateFor('no-data');
+  const retainedSelection = selectedRunId && !snapshot?.runs.some(run => run.run_id === selectedRunId);
+  const error = mutationError ?? queryError;
   return <details className="dagRuns" open={expanded} onToggle={(event) => { const next = event.currentTarget.open; setExpanded(next); if (!next) setFocusRunId(null); }}>
-    <summary className="dagRuns__summary"><span>Job runs</span>{!currentRun && peek && <span className="dagRuns__peek">{peekRun ? `${peek.runs.length}${peek.has_more ? '+' : ''} on this page · newest` : 'none yet'}</span>}<StatusIndicator state={state} showWord={peek === null || currentRun !== undefined || peekRun !== undefined} /></summary>
+    <summary className="dagRuns__summary"><span>Job runs</span>{!currentRun && snapshot && <span className="dagRuns__peek">{peekRun ? `${snapshot.runs.length}${snapshot.has_more ? '+' : ''} on this page` : 'none yet'}</span>}<StatusIndicator state={state} showWord={!snapshot || currentRun !== undefined || peekRun !== undefined} /></summary>
     <div className="dagRuns__body">
-      {runListObservation}
       {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}{childOpenError && <p className="dagRuns__error" role="alert"><CodedMessage text={childOpenError} /></p>}{status && <p className="dagRuns__status" role="status">{status}</p>}
-      <div className="dagRuns__toolbar"><button type="button" onClick={() => { inspectRef.current(); loadConfigRef.current(); }} disabled={queryBusy || busy !== null}>Refresh runs</button><button type="button" onClick={newest} disabled={queryBusy || busy !== null || beforeSequence === undefined}>Newest runs</button><button type="button" onClick={older} disabled={queryBusy || busy !== null || !snapshot?.has_more}>Older runs</button><label>Run<select value={selectedRunId} onChange={(event) => { setFocusRunId(null); setSelectedRunId(event.target.value); }} disabled={busy !== null || !snapshot}><option value="">Choose a run</option>{snapshot?.runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.title || run.run_id} · {run.state}</option>)}</select></label></div>
-      {!snapshot ? <p className="dagRuns__empty">{queryBusy ? 'Reading durable job runs…' : 'No job snapshot read yet.'}</p> : snapshot.runs.length === 0 ? <p className="dagRuns__empty">No job runs observed for this operator.</p> : currentRun === undefined ? <p className="dagRuns__empty">Choose a run to inspect its tasks.</p> : <RunDetail client={client} run={currentRun} focusRef={runDetailRef} onControl={control} onOpenChild={openChild} childOpenId={childOpenId} childOpenAvailable={onResumeConversation !== undefined} />}
+      <div className="dagRuns__toolbar"><button type="button" onClick={() => { runs.refresh(); void loadConfig(); }} disabled={runs.loading || busy !== null}>Refresh runs</button><button type="button" onClick={newest} disabled={runs.loading || busy !== null || beforeSequence === undefined}>Newest runs</button><button type="button" onClick={older} disabled={runs.loading || busy !== null || !runs.pageMatches || !snapshot?.has_more}>Older runs</button><label>Run<select value={selectedRunId} onChange={(event) => { setFocusRunId(null); setSelectedRunId(event.target.value); }} disabled={busy !== null || !snapshot || !runs.pageMatches}><option value="">Choose a run</option>{retainedSelection && <option value={selectedRunId}>{currentRun?.title || 'Selected run'} (outside this page)</option>}{snapshot?.runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.title || run.run_id} · {run.state}</option>)}</select></label></div>
+      {runs.error ? <p className="dagRuns__error" role="status">{snapshot ? 'Showing the last job runs page. ' : 'Job runs are unavailable. '}<CodedMessage text={runs.error} /> Use Refresh runs to try again.</p> : (runs.loading || !runs.pageMatches) && <p className="dagRuns__empty" role="status">{snapshot ? 'Refreshing job runs. Showing the last page.' : 'Reading job runs…'}</p>}
+      <DAGJobsRunListObservationView snapshot={snapshot} observation={runListObservation} before={runs.observedBefore} selected={selectedRunId} disabled={busy !== null || !runs.pageMatches} onSelect={(id) => { setFocusRunId(null); setSelectedRunId(id); }} />
+      {detail?.error && <p className="dagRuns__error" role="status">{currentRun ? 'Showing the last details for this run. ' : 'The selected run is unavailable. '}<CodedMessage text={detail.error} /> Choose another run or use Refresh runs to try again.</p>}
+      {currentRun ? <RunDetail client={client} run={currentRun} focusRef={runDetailRef} onControl={control} onOpenChild={openChild} childOpenId={childOpenId} childOpenAvailable={onResumeConversation !== undefined} /> : selectedRunId && runs.painted && !detail?.error && <p className="dagRuns__empty" role="status">Reading the selected run…</p>}
       <CreateForm draft={draft} config={config} choices={choiceOptions} choiceBusy={choiceBusy} choiceError={choiceError} ready={ready} busy={busy} configBusy={configBusy} retained={retained} contextKey={mutationKey} onRefreshChoices={() => void loadChoices()} onChange={setDraft} onTask={updateTask} onRemove={removeTask} onSubmit={submit} onRetry={retry} />
     </div>
   </details>;

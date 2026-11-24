@@ -70,6 +70,9 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			if errors.As(err, &typed) && typed.Message != "" {
 				msg = typed.Message
 			}
+			if env.SchemaVersion == seam.DAGQuerySchema {
+				logJobsRead(log, env, arrived, started, 0, 0, "read_failed", err)
+			}
 			logRefusalContext(log, "DAG request refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, msg, log)
 			return
@@ -79,7 +82,9 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			schema = seam.DAGHoldMutationSchema
 		}
 		if env.SchemaVersion == seam.DAGQuerySchema {
-			schema = seam.DAGSnapshotSchema
+			snapshot := body.(seam.DAGSnapshot)
+			r.replyJobsRead(env, log, arrived, started, seam.DAGSnapshotSchema, snapshot, len(snapshot.Runs), 16<<20)
+			return
 		}
 		raw, err := json.Marshal(body)
 		if err != nil || len(raw) > 16<<20 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -33,6 +34,7 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Command jobs are unavailable.", log)
 		return
 	}
+	arrived := time.Now()
 	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == SchemaJobsCancel || env.SchemaVersion == seam.SchemaJobsGoalTag || env.SchemaVersion == seam.SchemaJobsResolveResources {
 		lane = seam.LaneCancel
@@ -44,9 +46,22 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 	ok, rejection := deps.Lanes.SubmitKeyedRequest(lane, "", env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		started := time.Now()
 		body, err := jobsRequest(ctx, env, deps)
+		measured := env.SchemaVersion == SchemaJobsList || env.SchemaVersion == SchemaJobsStatus
 		if err != nil {
+			if measured {
+				logJobsRead(log, env, arrived, started, 0, 0, "read_failed", err)
+			}
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+			return
+		}
+		if measured {
+			rows := 1
+			if page, ok := body.(seam.JobList); ok {
+				rows = len(page.Jobs)
+			}
+			r.replyJobsRead(env, log, arrived, started, env.SchemaVersion, body, rows, 0)
 			return
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)

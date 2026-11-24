@@ -12,6 +12,7 @@ import { StandingAgentsPanel } from './StandingAgentsPanel';
 import type { StandingAgentDefinition } from '../bridge/configClient';
 import './requestPolicy.css';
 import { DAGRuns } from '../dag/DAGRuns';
+import type { DAGJobsRunListObservation } from '../control-plane/useDAGJobsRunListObservation';
 import { DAGHolds } from '../dag/DAGHolds';
 import './adminSections.css';
 import './adminControls.css';
@@ -72,7 +73,7 @@ export interface AdminViewProps {
   readonly onNewAgentConversation?: (definition: StandingAgentDefinition) => Promise<void> | void;
   readonly onResumeConversation?: (conversationId: string) => Promise<void>;
   readonly commandJobs?: ReactNode;
-  readonly runListObservation?: ReactNode;
+  readonly runListObservation?: DAGJobsRunListObservation;
   readonly teamsChannels?: ReactNode;
   readonly selectedRunId?: string;
   readonly onSelectRun?: (runId: string) => void;
