@@ -83,13 +83,13 @@ func TestZeroBindingRouteDiscoveryIsExactAndSurvivesRevision(t *testing.T) {
 	if _, err = r.Activate(ctx, 0, candidate, func(context.Context, ActivationProposal) (CommitState, error) { return Committed, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.AcquireRoute(ctx, 1, key, "other-account", resource.RouteType, "cred-a"); err == nil {
+	if _, err = r.AcquireRoute(ctx, key, "other-account", resource.RouteType, "cred-a"); err == nil {
 		t.Fatal("another account leased route")
 	}
-	if _, err = r.AcquireRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "other-credential"); err == nil {
+	if _, err = r.AcquireRoute(ctx, key, resource.AccountID, resource.RouteType, "other-credential"); err == nil {
 		t.Fatal("another credential leased route")
 	}
-	lease, err := r.AcquireRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a")
+	lease, err := r.AcquireRoute(ctx, key, resource.AccountID, resource.RouteType, "cred-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,10 +125,10 @@ func TestZeroBindingRouteDiscoveryIsExactAndSurvivesRevision(t *testing.T) {
 	if _, err = r.Activate(ctx, 1, next, func(context.Context, ActivationProposal) (CommitState, error) { return Committed, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.AcquireRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a"); err == nil {
-		t.Fatal("stale revision leased route")
+	if _, err = r.AcquireActiveRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a"); err == nil {
+		t.Fatal("activation reused a route from the wrong revision")
 	}
-	lease, err = r.AcquireRoute(ctx, 2, key, resource.AccountID, resource.RouteType, "cred-a")
+	lease, err = r.AcquireRoute(ctx, key, resource.AccountID, resource.RouteType, "cred-a")
 	if err != nil {
 		t.Fatal(err)
 	}

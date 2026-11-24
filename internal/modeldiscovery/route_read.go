@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
 
-// ReadRoute never contacts a provider. It verifies the exact route at the active
-// runtime revision, then reads retained observations no newer than the request.
+// ReadRoute verifies the exact route in the active runtime, then reads
+// retained observations no newer than the request.
 // A failed lease leaves historical evidence visible but stale.
 func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteCoordinate) (RouteSnapshot, error) {
 	out := RouteSnapshot{RequestedRoute: route, RequestedConfigurationRevision: revision, Stale: true}
@@ -22,12 +22,8 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 	}
 	diagnostic := a.runtime.Diagnostics()
 	out.ObservedConfigurationRevision = diagnostic.ActiveRevision
-	leaseRevision := revision
-	if diagnostic.ActiveRevision > revision {
-		leaseRevision = diagnostic.ActiveRevision
-	}
 	var credentialGeneration int64
-	lease, err := a.runtime.AcquireRoute(ctx, leaseRevision,
+	lease, err := a.runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: route.RouteInstanceID, Generation: route.RouteGeneration},
 		route.AccountID, route.RouteTypeID, route.CredentialReference)
 	if err == nil && lease != nil {

@@ -33,7 +33,7 @@ func (a *Authority) nativeCatalogSnapshotForQuery(ctx context.Context, query sea
 	if numeric == 0 || choice.RouteGeneration <= 0 || choice.CredentialReference == "" {
 		return seam.NativeCatalogSnapshot{}, nativeCatalogError("The current native route coordinate is unavailable.")
 	}
-	lease, err := a.runtime.AcquireRoute(ctx, numeric,
+	lease, err := a.runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: choice.RouteInstanceID, Generation: choice.RouteGeneration},
 		choice.AccountID, choice.RouteTypeID, choice.CredentialReference)
 	if err != nil {

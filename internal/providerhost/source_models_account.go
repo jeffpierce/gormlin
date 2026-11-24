@@ -181,7 +181,7 @@ func (c *SourceModelsCommand) listRuntimeAccount(ctx context.Context, request se
 		}
 		return observed.Models, observed.CredentialGeneration, ""
 	}
-	lease, err := c.runtime.AcquireRoute(ctx, route.ConfigRevision,
+	lease, err := c.runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: seam.OpaqueID(route.RouteInstanceID), Generation: route.RouteGeneration},
 		seam.OpaqueID(route.AccountID), seam.OpaqueID(route.RouteTypeID), seam.CredentialReferenceID(route.CredentialReferenceID))
 	if err != nil || lease == nil {

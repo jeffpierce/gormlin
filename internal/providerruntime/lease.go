@@ -45,13 +45,13 @@ func (r *Registry) Acquire(ctx context.Context, expectedRevision uint64, binding
 // The caller supplies the account, route type and generation observed in the
 // configuration authority; the runtime checks all of them before exposing the
 // route's credential or discovery capability.
-func (r *Registry) AcquireRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
+func (r *Registry) AcquireRoute(ctx context.Context, key ResourceKey,
 	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
 	ctx = contextOrBackground(ctx)
 	if err := r.recoverUnavailable(ctx, key.RouteInstanceID, accountID, routeType); err != nil {
 		return nil, err
 	}
-	return r.acquireActiveRoute(ctx, expectedRevision, key, accountID, routeType, credentialReference)
+	return r.acquireActiveRoute(ctx, nil, key, accountID, routeType, credentialReference)
 }
 
 // AcquireActiveRoute leases an already active route without invoking source
@@ -59,10 +59,10 @@ func (r *Registry) AcquireRoute(ctx context.Context, expectedRevision uint64, ke
 // into a new configuration revision.
 func (r *Registry) AcquireActiveRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
 	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
-	return r.acquireActiveRoute(contextOrBackground(ctx), expectedRevision, key, accountID, routeType, credentialReference)
+	return r.acquireActiveRoute(contextOrBackground(ctx), &expectedRevision, key, accountID, routeType, credentialReference)
 }
 
-func (r *Registry) acquireActiveRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
+func (r *Registry) acquireActiveRoute(ctx context.Context, activationRevision *uint64, key ResourceKey,
 	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
 	if err := r.takeGate(ctx); err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func (r *Registry) acquireActiveRoute(ctx context.Context, expectedRevision uint
 	if r.pending != nil {
 		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "Gormlin is checking which provider settings were saved. Try again shortly.")
 	}
-	if expectedRevision == 0 || expectedRevision != r.activeRevision {
+	if activationRevision != nil && (*activationRevision == 0 || *activationRevision != r.activeRevision) {
 		return nil, runtimeError("ERR-RUNTIME-REVISION-STALE", "requested revision is not active")
 	}
 	state := r.activeResources[key]

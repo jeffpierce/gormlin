@@ -32,7 +32,7 @@ func (a *Authority) selectRouteModelProvider(ctx context.Context, revision seam.
 	if numeric == 0 {
 		return routeModelRefusal("route_model_revision_mismatch")
 	}
-	lease, err := a.runtime.AcquireRoute(ctx, numeric,
+	lease, err := a.runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: choice.RouteInstanceID, Generation: choice.RouteGeneration},
 		choice.AccountID, choice.RouteTypeID, choice.CredentialReference)
 	if err != nil {

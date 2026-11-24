@@ -55,7 +55,7 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 	if rerr != nil {
 		return plan, accountError(seam.CodeRouteUnavailable, "account_probe_route_unavailable")
 	}
-	lease, err := a.resources.Runtime.AcquireRoute(ctx, resolved.ConfigRevision,
+	lease, err := a.resources.Runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: seam.OpaqueID(route.ID), Generation: resolved.RouteGeneration},
 		seam.OpaqueID(route.AccountID), seam.OpaqueID(route.TypeID), seam.CredentialReferenceID(resolved.CredentialReferenceID))
 	if err != nil || lease == nil {

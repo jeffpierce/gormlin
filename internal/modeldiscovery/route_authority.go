@@ -17,7 +17,7 @@ func (a *Authority) refreshRoute(ctx context.Context, revision uint64, route Rou
 	defer cancel()
 	o := RouteObservation{ID: id, StartedAt: time.Now().UTC(), ConfigurationRevision: revision,
 		Route: route, Outcome: Unavailable, Cause: "refresh_interrupted"}
-	lease, acquireErr := a.runtime.AcquireRoute(requestCtx, revision,
+	lease, acquireErr := a.runtime.AcquireRoute(requestCtx,
 		providerruntime.ResourceKey{RouteInstanceID: route.RouteInstanceID, Generation: route.RouteGeneration},
 		route.AccountID, route.RouteTypeID, route.CredentialReference)
 	if lease != nil {
