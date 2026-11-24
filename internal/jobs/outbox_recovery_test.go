@@ -87,12 +87,13 @@ func TestDetachedResultRecoveryRefillsAndRetries(t *testing.T) {
 	if err != nil || archived.Delivery != nil || done["j0001"] {
 		t.Fatalf("archived job unexpectedly entered recovery: %v", err)
 	}
+	delete(done, "j0000") // The parent still lacks the result on restart.
 	restarted := NewStore(h, log)
 	if _, err := restarted.RebuildOutbox(ctx, observe); err != nil {
 		t.Fatal(err)
 	}
 	expected := resultIdentity(seam.JobTerminalResult{Source: seam.JobTarget{JobID: "j0000", JobAttemptID: "attempt"}, SourceReceiptID: "receipt", WaiterID: "waiter"})
-	held, err := restarted.ReadJobResult(ctx, expected)
+	held, _, _, err := restarted.ReadJobResultSource(ctx, expected)
 	if err != nil || held.ResultID != expected {
 		t.Fatalf("stable result identity lost: %v", err)
 	}

@@ -63,32 +63,6 @@ func (s *Store) ReadJobResultSource(_ context.Context, resultID seam.OpaqueID) (
 	return record, b.Record.Producer, b.SourceQualified, nil
 }
 
-func (s *Store) ReadJobResult(ctx context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
-	if resultID == "" {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobInvalid, "job result identity is invalid")
-	}
-	s.mu.Lock()
-	if record, err := s.outboxRecord(resultID); err == nil {
-		_, current, err := s.retainedOutboxRow(record)
-		if err == nil {
-			*s.outbox[resultID] = current
-		}
-		s.mu.Unlock()
-		return current, err
-	}
-	s.mu.Unlock()
-	all, err := s.retainedDeliveryBodies(ctx)
-	if err != nil {
-		return seam.JobResultOutboxRecord{}, err
-	}
-	for _, b := range all {
-		if b.Delivery != nil && b.Delivery.ResultID == resultID {
-			return *b.Delivery, nil
-		}
-	}
-	return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobMissing, "job result was not found")
-}
-
 func (s *Store) PendingJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, error) {
 	if limit == 0 {
 		limit = 50

@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"reflect"
-	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -210,26 +209,4 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 	s.log.Debug("job result recovery pass", "module", "jobs", "examined", examined, "retained", len(all), "queued", n, "unreadable", unreadable,
 		"queue_depth", active, "cursor", cursor, "effect", "remaining sources are revisited on later scans")
 	return n, unreadable, active >= maxRebuildQueued, nil
-}
-
-// Delivery remains independent of quota recovery: an unrelated orphan log or
-// damaged job cannot suppress readable parents' owed notifications.
-func (s *Store) retainedDeliveryBodies(ctx context.Context) ([]body, error) {
-	out, err := s.all()
-	if err != nil {
-		return nil, err
-	}
-	seen := map[seam.OpaqueID]bool{}
-	for _, b := range out {
-		seen[b.Record.JobID] = true
-	}
-	// Archived jobs are listed by name and read only when they could still owe a delivery; one this process
-	// has read and found settled is not read again (outbox_archived.go).
-	archived, err := s.archivedDeliveryBodies(ctx, seen)
-	if err != nil {
-		return nil, err
-	}
-	out = append(out, archived...)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Record.CreatedAt.Before(out[j].Record.CreatedAt) })
-	return out, nil
 }
