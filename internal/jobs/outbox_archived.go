@@ -27,7 +27,9 @@ type archivedQuiet struct {
 	foreign map[string]struct{}
 	bad     map[string]time.Time // archived files that could not be read, and when: not opened again for archivedRetryAfter
 	fill    sync.Mutex           // one caller at a time reads what the cache lacks; the next finds it warm
-	warming atomic.Bool          // a WarmArchived run is in progress
+	warmMu  sync.Mutex
+	rerun   context.Context
+	warming atomic.Bool // a WarmArchived run is in progress
 }
 
 // archivedRetryAfter is how long a file that could not be read is left alone before it is tried again.

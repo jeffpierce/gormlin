@@ -49,7 +49,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 	if committed == nil {
 		return 0, 0, false, nil
 	}
-	all, err := s.retainedDeliveryBodies(ctx)
+	all, err := s.all()
 	s.mu.Lock()
 	active := 0
 	for _, row := range s.outbox {
@@ -152,7 +152,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 				defer func() { notices = append(notices, s.detachMutation(finish)...) }()
 				// The callback ran unlocked. Re-read the exact retained job so a
 				// deletion, replacement or simultaneous delivery cannot be revived.
-				fresh, err := s.loadRetained(r.JobTarget)
+				fresh, err := s.load(r.JobTarget)
 				loadErr = err
 				_, queued = s.outboxByJob[r.JobTarget]
 				active = 0

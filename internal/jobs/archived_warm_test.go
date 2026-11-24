@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,32 +73,31 @@ func TestJobListNeverWaitsForTheArchive(t *testing.T) {
 	}
 }
 
-// One recovery pass opens a bounded number of archived files; the next continues where it stopped, and a
-// cancelled context stops it before it opens anything.
-func TestArchivedRecoveryReadsAreBoundedPerPassAndStopWithTheContext(t *testing.T) {
-	old := maxArchivedReadsPerPass
-	maxArchivedReadsPerPass = 3
-	t.Cleanup(func() { maxArchivedReadsPerPass = old })
+type warmSink struct {
+	s       *Store
+	pushes  int
+	warming bool
+}
+
+func (sink *warmSink) Changed(topic seam.StateTopic, _ string, _ int64) {
+	if topic == seam.StateTopicJobs {
+		sink.pushes++
+		sink.warming = sink.s.archived.warming.Load()
+	}
+}
+
+func TestWarmPublishesAfterRelease(t *testing.T) {
 	r := newArchiveRig(t)
-	for i := 0; i < 7; i++ {
-		id := fmt.Sprintf("j%d", i)
-		r.command(id, "", i)
-		if err := r.h.Jobs.Archive(id); err != nil {
-			t.Fatal(err)
-		}
+	r.command("cold", "", 0)
+	if err := r.h.Jobs.Archive("cold"); err != nil {
+		t.Fatal(err)
 	}
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := r.s.archivedDeliveryBodies(cancelled, map[seam.OpaqueID]bool{}); err == nil || len(r.s.archived.records) != 0 {
-		t.Fatalf("a cancelled recovery pass must stop before opening anything: err=%v read=%d", err, len(r.s.archived.records))
-	}
-	for pass, want := range []int{3, 6, 7} {
-		if _, err := r.s.archivedDeliveryBodies(context.Background(), map[seam.OpaqueID]bool{}); err != nil {
-			t.Fatal(err)
-		}
-		if got := len(r.s.archived.records); got != want {
-			t.Fatalf("after pass %d %d archived jobs were read, want %d", pass+1, got, want)
-		}
+	sink := &warmSink{s: r.s}
+	r.h.Jobs.SetStateChangeSink(sink)
+	r.s.WarmArchived(context.Background())
+	r.s.WarmArchived(context.Background())
+	if sink.pushes != 1 || sink.warming {
+		t.Fatalf("pushes=%d warming at push=%v", sink.pushes, sink.warming)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestAnUnrecognisedArchivedFileIsNotReadWholeAndNotRetried(t *testing.T) {
 	}
 	r.logs.Reset()
 	for i := 0; i < 3; i++ {
-		if _, err := r.s.archivedDeliveryBodies(ctx, map[seam.OpaqueID]bool{}); err != nil {
+		if _, _, err := r.s.archivedRecords(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,5 +125,40 @@ func TestAnUnrecognisedArchivedFileIsNotReadWholeAndNotRetried(t *testing.T) {
 	}
 	if !strings.Contains(r.logs.String(), "job envelope header") {
 		t.Fatalf("the WARN carries no cause:\n%s", r.logs.String())
+	}
+}
+
+type afterIndexed struct {
+	slog.Handler
+	onRead func()
+}
+
+func (h *afterIndexed) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == "archived command jobs indexed" && h.onRead != nil {
+		f := h.onRead
+		h.onRead = nil
+		f()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func TestWarmRequestAfterSnapshotIndexesNextJob(t *testing.T) {
+	r := newArchiveRig(t)
+	ctx := context.Background()
+	r.command("first", "", 1)
+	r.command("second", "", 2)
+	if err := r.h.Jobs.Archive("first"); err != nil {
+		t.Fatal(err)
+	}
+	r.s.log = slog.New(&afterIndexed{Handler: r.s.log.Handler(), onRead: func() {
+		if err := r.h.Jobs.Archive("second"); err != nil {
+			t.Fatal(err)
+		}
+		r.s.WarmArchived(ctx)
+	}})
+	r.s.WarmArchived(ctx)
+	records, unread, err := r.s.archivedCached(ctx)
+	if err != nil || unread != 0 || len(records) != 2 {
+		t.Fatalf("indexed=%d unread=%d err=%v", len(records), unread, err)
 	}
 }

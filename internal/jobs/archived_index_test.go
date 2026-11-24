@@ -128,9 +128,9 @@ func TestArchivedJobsAreOpenedOncePerProcess(t *testing.T) {
 	}
 }
 
-// Recovery must not open the body of an archived job of another kind: a goal or DAG file can be 16 MB. Here the
+// The list index must not open the body of an archived job of another kind: a goal or DAG file can be 16 MB. Here the
 // archived child file is cut off after its header, so any attempt to decode the whole envelope would fail and log.
-func TestOutboxRecoveryDoesNotOpenArchivedJobsOfOtherKinds(t *testing.T) {
+func TestArchiveIndexDoesNotOpenBodiesOfOtherKinds(t *testing.T) {
 	r := newArchiveRig(t)
 	ctx := context.Background()
 	for _, id := range []string{"kid1", "kid2"} {
@@ -150,18 +150,18 @@ func TestOutboxRecoveryDoesNotOpenArchivedJobsOfOtherKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.logs.Reset()
-	found, err := r.s.archivedDeliveryBodies(ctx, map[seam.OpaqueID]bool{})
-	if err != nil || len(found) != 0 {
-		t.Fatalf("archived settled jobs need no recovery: %d %v", len(found), err)
+	found, _, err := r.s.archivedRecords(ctx)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("expected just the archived command job: %d %v", len(found), err)
 	}
 	if strings.Contains(r.logs.String(), "unreadable") {
 		t.Fatalf("an archived job of another kind was decoded:\n%s", r.logs.String())
 	}
 	if _, cached := r.s.archived.foreign["kid1"]; !cached {
-		t.Fatalf("the other kind was not remembered (it would be opened again by every recovery pass): %v", r.s.archived.foreign)
+		t.Fatalf("the other kind was not remembered (it would be opened again by every index pass): %v", r.s.archived.foreign)
 	}
 	r.logs.Reset()
-	if _, err := r.s.archivedDeliveryBodies(ctx, map[seam.OpaqueID]bool{}); err != nil || strings.Contains(r.logs.String(), "read=") {
+	if _, _, err := r.s.archivedRecords(ctx); err != nil || strings.Contains(r.logs.String(), "read=") {
 		t.Fatalf("the second pass opened something again:\n%s", r.logs.String())
 	}
 }
