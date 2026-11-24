@@ -1,11 +1,12 @@
 // Package storagesweep is the background cleanup that keeps old finished command jobs out of the hot jobs
 // directory (gormlin:166, ruling gormlin:168 option C). It decides which job is old enough and safe to touch, then
-// calls the code that already archives: joblifecycle's Archive moves a job's envelope and sidecars into
+// calls the code that already archives: joblifecycle's ArchiveIf moves a job's envelope and sidecars into
 // jobs/archive/ by rename (nothing is compressed) and records when. This package never moves a file itself.
 //
-// This release archives finished command jobs and removes day-old orphan temporary files in the archive folders.
-// It archives no other kind of job (child, DAG, goal, DAG command record), compresses no transcript and deletes
-// nothing; those come in a later release (the lifecycle's DeleteArchived and the archive stamp are kept for it).
+// This release archives finished command jobs, and (only while auto-archive is on) removes day-old orphan
+// temporary files in jobs/archive/. It archives no other kind of job (child, DAG, goal, DAG command record),
+// touches no transcript or transcript folder and deletes no job; those come in a later release (the
+// lifecycle's DeleteArchived and the archive stamp are kept for it).
 package storagesweep
 
 import (
@@ -35,11 +36,12 @@ type Files interface {
 	Root() string
 }
 
-// Lifecycle is joblifecycle.Service: the one authority that archives a job. FinishArchive repeats the archive of a
+// Lifecycle is joblifecycle.Service: the one authority that archives a job. ArchiveIf moves a hot job only if the
+// sweep's rule still holds under the lock that places it. FinishArchive repeats the archive of a
 // job that is already archived and refuses (jobfiles.ErrNotArchived), under the lock that places the job, one that
 // is not.
 type Lifecycle interface {
-	Archive(id, by string) error
+	ArchiveIf(id, by string, still func(jobfiles.Job) error) error
 	FinishArchive(id, by string) error
 }
 

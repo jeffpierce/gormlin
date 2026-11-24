@@ -13,19 +13,16 @@ import (
 // progress is seconds old, so anything a day old is what a crash or an antivirus lock left behind.
 const leftoverTempAge = 24 * time.Hour
 
-// removeLeftoverTemps removes the temporary files an interrupted write left in the archive folders: a hidden
-// name (leading dot) ending in .tmp, older than a day, in jobs/archive/, transcripts/archive/ or its expanded/
-// folder. It looks at those three folders and nothing else, never at a name without both marks, and logs one INFO
-// with the count when it removed any.
+// removeLeftoverTemps removes the temporary files an interrupted write left in jobs/archive/, the folder this pass
+// moves command jobs into (the archive time stamp is written there by the same kind of write): a hidden name
+// (leading dot) ending in .tmp, older than a day. It looks at that one folder and nothing else, never at a name
+// without both marks, and logs one INFO with the count when it removed any. The pass calls it only while
+// auto-archive is on; transcript folders are not touched.
 func (p *pass) removeLeftoverTemps() {
 	root := p.s.cfg.Files.Root()
 	removed, failed := 0, 0
 	var firstErr error
-	for _, dir := range []string{
-		filepath.Join(root, filepath.FromSlash(jobfiles.ArchiveFolder)),
-		filepath.Join(root, "transcripts", "archive"),
-		filepath.Join(root, "transcripts", "archive", "expanded"),
-	} {
+	for _, dir := range []string{filepath.Join(root, filepath.FromSlash(jobfiles.ArchiveFolder))} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue // a folder that is not there has nothing to clean

@@ -49,7 +49,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 	if committed == nil {
 		return 0, 0, false, nil
 	}
-	all, err := s.retainedDeliveryBodies()
+	all, err := s.retainedDeliveryBodies(ctx)
 	s.mu.Lock()
 	active := 0
 	for _, row := range s.outbox {
@@ -214,7 +214,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 
 // Delivery remains independent of quota recovery: an unrelated orphan log or
 // damaged job cannot suppress readable parents' owed notifications.
-func (s *Store) retainedDeliveryBodies() ([]body, error) {
+func (s *Store) retainedDeliveryBodies(ctx context.Context) ([]body, error) {
 	out, err := s.all()
 	if err != nil {
 		return nil, err
@@ -225,7 +225,7 @@ func (s *Store) retainedDeliveryBodies() ([]body, error) {
 	}
 	// Archived jobs are listed by name and read only when they could still owe a delivery; one this process
 	// has read and found settled is not read again (outbox_archived.go).
-	archived, err := s.archivedDeliveryBodies(context.Background(), seen)
+	archived, err := s.archivedDeliveryBodies(ctx, seen)
 	if err != nil {
 		return nil, err
 	}

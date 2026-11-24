@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -53,6 +54,17 @@ func (f *failingLifecycle) Archive(id, by string) error {
 		return err
 	}
 	return f.Service.Archive(id, by)
+}
+
+func (f *failingLifecycle) ArchiveIf(id, by string, still func(jobfiles.Job) error) error {
+	f.mu.Lock()
+	err := f.fail[id]
+	f.log = append(f.log, "archive "+id)
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return f.Service.ArchiveIf(id, by, still)
 }
 
 func (f *failingLifecycle) FinishArchive(id, by string) error {

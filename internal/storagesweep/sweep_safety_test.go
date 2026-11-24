@@ -172,7 +172,7 @@ func TestARestoreRightBeforeTheFinishMovesNothing(t *testing.T) {
 	}
 }
 
-func TestLeftoverTempFilesInTheArchiveFoldersAreRemovedAfterADay(t *testing.T) {
+func TestLeftoverTempFilesInTheJobArchiveAreRemovedAfterADayOnlyWhileAutoArchiveIsOn(t *testing.T) {
 	e := newEnv(t)
 	put := func(rel string, age time.Duration) string {
 		path := filepath.Join(e.root, filepath.FromSlash(rel))
@@ -189,23 +189,33 @@ func TestLeftoverTempFilesInTheArchiveFoldersAreRemovedAfterADay(t *testing.T) {
 		return path
 	}
 	old1 := put("jobs/archive/.job.json.123.tmp", 48*time.Hour)
-	old2 := put("transcripts/archive/.gen-aa.jsonl.gz.9.tmp", 48*time.Hour)
-	old3 := put("transcripts/archive/expanded/.gen-aa.jsonl.5.tmp", 48*time.Hour)
-	fresh := put("transcripts/archive/.gen-bb.jsonl.gz.7.tmp", time.Hour)
+	fresh := put("jobs/archive/.job.json.456.tmp", time.Hour)
 	plain := put("jobs/archive/real.json", 48*time.Hour)
-	hot := put("jobs/.job.json.1.tmp", 48*time.Hour) // not an archive folder: not this cleanup's business
+	hot := put("jobs/.job.json.1.tmp", 48*time.Hour) // not the archive folder: not this cleanup's business
+	// Transcript folders are out of this release's scope: a day-old temp there is left for the person's own archive path.
+	tx1 := put("transcripts/archive/.gen-aa.jsonl.gz.9.tmp", 48*time.Hour)
+	tx2 := put("transcripts/archive/expanded/.gen-aa.jsonl.5.tmp", 48*time.Hour)
+
+	// With auto-archive off (0 = never) the pass removes nothing at all.
+	e.settings.set(seam.StorageSettings{})
 	e.sweep()
-	for _, gone := range []string{old1, old2, old3} {
-		if exists(gone) {
-			t.Errorf("%s is a day-old leftover and should be removed", gone)
+	for _, kept := range []string{old1, fresh, plain, hot, tx1, tx2} {
+		if !exists(kept) {
+			t.Errorf("%s was removed while auto-archive is off", kept)
 		}
 	}
-	for _, kept := range []string{fresh, plain, hot} {
+
+	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
+	e.sweep()
+	if exists(old1) {
+		t.Errorf("%s is a day-old leftover in jobs/archive and should be removed", old1)
+	}
+	for _, kept := range []string{fresh, plain, hot, tx1, tx2} {
 		if !exists(kept) {
 			t.Errorf("%s must be kept", kept)
 		}
 	}
-	if !strings.Contains(e.logs.String(), "storage sweep removed leftover temporary files") || !strings.Contains(e.logs.String(), "removed=3") {
+	if !strings.Contains(e.logs.String(), "storage sweep removed leftover temporary files") || !strings.Contains(e.logs.String(), "removed=1") {
 		t.Fatalf("no INFO with the count:\n%s", e.logs.String())
 	}
 }

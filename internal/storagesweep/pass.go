@@ -12,8 +12,9 @@ import (
 
 // Skip reasons this package adds to the ones seam.StorageSkip* names.
 const (
-	skipInterrupted = "interrupted" // stopped by a restart; it may still be resumed, so it is not archived
-	skipAgeUnknown  = "age_unknown" // the job file carries no time, so its age cannot be told
+	skipInterrupted = "interrupted"         // stopped by a restart; it may still be resumed, so it is not archived
+	skipAgeUnknown  = "age_unknown"         // the job file carries no time, so its age cannot be told
+	skipChanged     = "changed_since_check" // restored or written after the pass looked at it; the placement-time recheck refused it
 )
 
 // tally is what one pass did to one kind of file.
@@ -85,7 +86,9 @@ func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepRe
 	s.cfg.Log.Debug("storage sweep started", "module", "storage", "trigger", trigger, "archive_command_jobs_after_hours", settings.ArchiveCommandJobsAfterHours)
 	p.finishUnfinished(after)
 	p.archiveCommandJobs(after)
-	p.removeLeftoverTemps()
+	if after > 0 {
+		p.removeLeftoverTemps() // part of the same cleanup: with auto-archive off (0 = never) the pass removes nothing
+	}
 	reply := p.reply(started)
 	p.logFinished(reply)
 	return reply, ctx.Err()

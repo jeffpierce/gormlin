@@ -52,6 +52,25 @@ func jobTime(job jobfiles.Job) time.Time {
 	return job.UpdatedAt
 }
 
+// stillDue is the eligibility rule the lifecycle runs under the placement lock, right before the move: a command job,
+// finished, not written after the cutoff by its own time or its file's (a restore sets the file's). It only
+// reads, as the lifecycle requires.
+func (p *pass) stillDue(cutoff time.Time) func(jobfiles.Job) error {
+	return func(job jobfiles.Job) error {
+		switch {
+		case job.Kind != seam.StorageKindCommand:
+			return fmt.Errorf("it is a %s job", job.Kind)
+		case !finished(job.State):
+			return fmt.Errorf("it is %s now", job.State)
+		case jobTime(job).After(cutoff):
+			return fmt.Errorf("it was written at %s, after the age cutoff", jobTime(job).Format(time.RFC3339))
+		case p.writtenSince(job.ID, cutoff):
+			return fmt.Errorf("its file was written or restored after the age cutoff")
+		}
+		return nil
+	}
+}
+
 // commandResultGuard keeps a command job that still owes its result to a parent conversation. The evidence is the
 // job's own file (jobs.Store.ResultOwed): the delivery is written in the same write that ends the waiter, so no
 // queue that is capped, late or lost can hide it, and a wake enrolled by an earlier run counts only once the

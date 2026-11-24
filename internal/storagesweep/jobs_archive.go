@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +25,7 @@ func notFinishedReason(state string) string {
 }
 
 // archiveCommandJobs moves every hot command job that finished more than after ago into jobs/archive/, through the
-// lifecycle's Archive. after 0 means never. Each job is read again from its file and checked against the
+// lifecycle's ArchiveIf. after 0 means never. Each job is read again from its file and checked against the
 // never-touch list immediately before it moves (guardFresh). One job that cannot be moved is logged and left for
 // the next pass; the others go on.
 func (p *pass) archiveCommandJobs(after time.Duration) {
@@ -70,7 +71,15 @@ func (p *pass) archiveCommandJobs(after time.Duration) {
 			continue
 		}
 		size := p.itemBytes(jobfiles.Folder, fresh.ID)
-		if err := p.s.cfg.Lifecycle.Archive(fresh.ID, By); err != nil {
+		// The checks above ran outside the placement lock and the owed-result one can take a while; ArchiveIf runs the
+		// age and write-time rule again under the lock, so a job a person restored after them is left alone.
+		err = p.s.cfg.Lifecycle.ArchiveIf(fresh.ID, By, p.stillDue(cutoff))
+		if errors.Is(err, joblifecycle.ErrNoLongerEligible) {
+			t.skip(skipChanged)
+			p.s.cfg.Log.Info("storage sweep: command job left, it changed after it was checked", "module", "storage", "job_id", fresh.ID, "cause", err.Error(), "effect", "not moved; looked at again next pass")
+			continue
+		}
+		if err != nil {
 			p.noteUnfinished(fresh)
 			p.itemFailed(t, "archive", fresh.ID, err)
 			continue

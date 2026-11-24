@@ -9,7 +9,8 @@ import (
 
 // List pages one principal's jobs, newest first: the jobs folder and the archived command jobs (a job the storage
 // sweep archived is still a job the person ran). Every call reads the job folder; each reply is bounded by the
-// requested page size.
+// requested page size. The archived command jobs come from memory only (archivedCached): a click on the Jobs panel never
+// waits for the archive to be read. Until the background warm-up has read them all, the list lacks the unread ones.
 func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList, error) {
 	limit := query.Limit
 	if limit == 0 {
@@ -28,7 +29,7 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (seam.JobList
 	for _, b := range all {
 		records = append(records, b.Record)
 	}
-	records, err = s.withArchived(ctx, records)
+	records, err = s.withArchivedCached(ctx, records)
 	if err != nil {
 		return seam.JobList{}, err
 	}
