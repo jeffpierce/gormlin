@@ -255,6 +255,62 @@ scenarios['goal-move'] = async (ctx) => {
   await sleep(500);
 };
 
+// Phone-sized remote view: every top-bar control is on screen and can be pressed.
+scenarios['phone-topbar'] = async (ctx) => {
+  const { page } = ctx;
+  const before = page.viewportSize();
+  const t0 = Date.now();
+  const result = {};
+  for (const [w, h] of [[390, 844], [360, 740], [320, 640]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(800);
+    await ctx.shot(`phone-topbar-${w}`);
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('.gormlinTopBar > *, .gormlinTopBar button')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { name: el.getAttribute('aria-label') || el.className, x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) };
+    }).filter((b) => b.name));
+    const goals = boxes.find((b) => /^Goals/.test(b.name));
+    result[`w${w}_goals`] = goals ? `x=${goals.x} w=${goals.w} right=${goals.right} visible=${goals.w > 0 && goals.right <= w}` : 'not rendered';
+    result[`w${w}_offscreen`] = boxes.filter((b) => b.w === 0 || b.right > w).map((b) => `${b.name}(${b.x},${b.w})`).join(' ') || 'none';
+    // The one test that matters on a phone: tapping where the flag is drawn opens Goals.
+    const trigger = page.getByRole('button', { name: /^Goals/ }).first();
+    const opened = await trigger.click({ timeout: 3000 }).then(() => page.getByRole('dialog', { name: 'Persistent goals' }).isVisible()).catch((e) => `click failed: ${e.message.split('\n')[0]}`);
+    result[`w${w}_tap_opens_goals`] = opened;
+    await page.getByRole('button', { name: 'Close goals' }).click({ timeout: 2000 }).catch(() => {});
+  }
+  await page.setViewportSize(before);
+  report(ctx, 'phone-topbar', t0, result);
+};
+
+// A phone on slow Wi-Fi attaches a photo while a reply is streaming: the upload finishes and the
+// remote session stays connected (it used to drop on a 10 s write deadline and lose the upload).
+scenarios['phone-attach'] = async (ctx) => {
+  const { page } = ctx;
+  const before = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 150_000, uploadThroughput: 60_000 });
+  const t0 = Date.now();
+  await sendPrompt(ctx, 'witness phoneattach WITNESS_SLOW 25');
+  await sleep(1500);
+  const photo = path.join(path.dirname(ctx.mockLog), 'phone-photo.png');
+  fs.copyFileSync(fs.readdirSync(path.dirname(ctx.mockLog)).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(path.dirname(ctx.mockLog), f)).pop(), photo);
+  const chooser = page.waitForEvent('filechooser', { timeout: 10000 });
+  await page.getByRole('button', { name: /^Attach file/ }).first().click();
+  await (await chooser).setFiles(photo);
+  let ready = null;
+  await untilTrue(() => (ready = ctx.log.since(t0).find((r) => r.msg === 'image import reply' && r.state === 'ready') || null) !== null, 90000, 'upload ready').catch(() => {});
+  const dropped = ctx.log.since(t0).filter((r) => r.msg === 'remote viewer ended');
+  await ctx.shot('phone-attach-after');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await page.setViewportSize(before);
+  report(ctx, 'phone-attach', t0, {
+    upload: ready ? `${ready.msg} after ${Date.parse(ready.time) - t0} ms` : 'no ready receipt within 90 s',
+    remote_sessions_dropped: dropped.length ? dropped.map((r) => r.cause).join(' | ').slice(0, 300) : 0,
+  });
+};
+
 // A goal card's Resume carries a longer accessible name, so match on the visible word.
 const goalButton = (page, word) => page.locator('button:visible', { hasText: new RegExp(`^${word}$`) }).first();
 

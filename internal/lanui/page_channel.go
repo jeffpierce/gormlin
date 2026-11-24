@@ -16,7 +16,11 @@ const (
 	pageMessageLimit = int64(64 << 20)
 	pageQueueLimit   = int64(128 << 20)
 	pageQueueCount   = 64
-	pageWriteTimeout = 10 * time.Second
+	// One frame may be a multi-megabyte chat snapshot going to a phone on Wi-Fi
+	// that is also uploading an image: 10 s cut those sessions off mid-upload
+	// (Jeff, Tue 2026-11-24 13:21). A dead peer is still found by the pong
+	// timeout below; this only bounds one write that is making progress.
+	pageWriteTimeout = 90 * time.Second
 	pagePingInterval = 15 * time.Second
 	pagePongTimeout  = 45 * time.Second
 )

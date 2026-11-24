@@ -37,7 +37,10 @@
 }
 
 /* Goals sits immediately left of search and Help; it takes the bar's right-aligning auto margin so search no longer needs it. */
-.gormlinTopBar__goals { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
+/* It never shrinks: on a phone it shrank to nothing and search covered it. The conversation picker gives up width instead (its title truncates). */
+.gormlinTopBar__goals { flex: 0 0 auto; margin-inline-start: auto; }
+@media (max-width: 420px) { .gormlinTopBar { gap: 6px; padding-inline: 6px; } .gormlinTopBar .conversationWorkflowControls, .gormlinTopBar .conversationWorkflowControls__summary { min-width: 56px; } .gormlinTopBar .conversationWorkflowControls__summary { gap: 6px; padding-inline: 8px !important; } .gormlinTopBar__goals .goals__trigger, .gormlinTopBar__search, .gormlinTopBar__help { flex: 0 0 30px; width: 30px; min-width: 30px; padding: 0; justify-content: center; } }
+@media (max-width: 340px) { .gormlinTopBar { gap: 2px; padding-inline: 2px; } }
 .gormlinTopBar__goals ~ .gormlinTopBar__search { margin-inline-start: 0; }
 /* The Goals trigger shares Help's declaration block above (height, padding, font, radius, colours; min-height: 0 cancels GoalsPanel.css's 44px
  * stand-alone minimum, which is what made it taller than its neighbours). Same narrow-window rule as search: words go, name and live count stay. */
