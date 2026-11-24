@@ -23,8 +23,8 @@ function statusText(value: ContextStatusReply | null): string {
   // The host records a cause on a started or handoff_ready rollover that could not go on; it never sets phase
   // 'failed' today. Show the cause, or the tab says 'being prepared' forever.
   if (rollover && rollover.phase !== 'committed' && rollover.cause) return `Handoff could not finish: ${rollover.cause}`;
-  if (rollover?.phase === 'started') return 'Handoff requested. The current conversation is finishing its closeout.';
-  if (rollover?.phase === 'handoff_ready') return 'Closeout saved. The successor conversation is being prepared.';
+  if (rollover?.phase === 'started') return 'Handoff requested. The agent is finishing its closeout.';
+  if (rollover?.phase === 'handoff_ready') return 'Closeout saved. This chat continues from the handoff in a moment.';
   if (rollover?.phase === 'committed') return 'Handoff complete. The successor conversation is ready.';
   if (rollover?.phase === 'failed') return `Handoff could not finish${rollover.cause ? `: ${rollover.cause}` : '.'}`;
   if (value?.native_checkpoint && (!value.checkpoint || value.native_checkpoint.observed_at > value.checkpoint.created_at)) return 'The provider confirmed native context compaction. Token occupancy refreshes with the next provider usage observation.';
@@ -133,6 +133,10 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     if (pendingAction.mode === 'summarize' && pendingAction.baselineReady && checkpointID !== null && checkpointID !== pendingAction.baseline) {
       updateAction(conversation.id, { actionNote: 'Context summary saved. The checkpoint metadata above shows the covered conversation and token estimate.', pendingAction: null }); return;
     }
+    // A chat's handoff finishes in place: its rollover is gone and its new starting point is a checkpoint.
+    if (pendingAction.mode === 'handoff' && !status?.rollover && pendingAction.baselineReady && checkpointID !== null && checkpointID !== pendingAction.baseline) {
+      updateAction(conversation.id, { actionNote: 'Handoff saved. This chat continues from it.', pendingAction: null }); return;
+    }
     if (pendingAction.mode === 'handoff' && status?.rollover) {
       updateAction(conversation.id, { actionNote: statusText(status),
         ...(['committed', 'failed'].includes(status.rollover.phase) ? { pendingAction: null } : {}) });
@@ -195,7 +199,7 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
         </div>}
         <div className="contextStatus__actions" aria-label="Context compaction choices">
           <button type="button" className="target-size" disabled={!conversation?.attachment || !conversation.hydrated || busy || pendingAction !== null}
-            onClick={() => send('/compact', 'Fresh conversation with handoff')}>Fresh conversation with handoff <span>(preferred)</span></button>
+            onClick={() => send('/compact', 'Hand off and continue')}>Hand off and continue in this chat <span>(preferred)</span></button>
           <button type="button" className="target-size" disabled={!conversation?.attachment || !conversation.hydrated || busy || pendingAction !== null}
             onClick={() => send('/compact summarize', 'Summarize context')}>Summarize context</button>
         </div>

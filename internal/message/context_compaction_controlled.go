@@ -49,7 +49,7 @@ func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam
 	a.mu.Lock()
 	card := op.compaction
 	a.mu.Unlock()
-	card.phase("handoff recorded; the fresh conversation opens as soon as this turn ends")
+	card.phase("handoff recorded; this chat continues from it as soon as this turn ends")
 	a.log.Info("message: controlled compaction handoff recorded", "module", "message", "receipt", true,
 		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
 		"command_id", commandID, "waited_ms", waitedMS(card))
@@ -63,7 +63,7 @@ func (a *Authority) closeControlledCompactionCard(op *opState, stopped bool) {
 		return
 	}
 	if recorded {
-		card.finish("handoff recorded; opening the fresh conversation")
+		card.finish("handoff recorded; this chat continues from it")
 	} else if stopped {
 		card.finish("stopped; the conversation is unchanged")
 		a.noteCompactionStopped(op, card)
@@ -85,8 +85,9 @@ func waitedMS(card *compactionCard) int64 {
 	return time.Since(card.started).Milliseconds()
 }
 
-// logControlledCompactionFinished is the receipt of the host's own handoff,
-// new-conversation and bootstrap step, which runs after the operation ends.
+// logControlledCompactionFinished is the receipt of the host's own handoff
+// step, which runs after the operation ends: the chat continuing in place, or
+// a work invocation's successor conversation.
 func (a *Authority) logControlledCompactionFinished(op *opState, started time.Time, results []seam.ContextRollover, err error) {
 	for _, r := range results {
 		successor := ""
@@ -95,8 +96,8 @@ func (a *Authority) logControlledCompactionFinished(op *opState, started time.Ti
 		}
 		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,
 			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
-			"command_id", r.CommandID, "phase", r.Phase, "successor_conversation_id", successor,
-			"outcome", fmt.Sprintf("%t", successor != ""), "cause", r.Cause, "duration_ms", time.Since(started).Milliseconds())
+			"command_id", r.CommandID, "phase", r.Phase, "in_place", successor == "", "successor_conversation_id", successor,
+			"outcome", fmt.Sprintf("%t", r.Phase == "committed"), "cause", r.Cause, "duration_ms", time.Since(started).Milliseconds())
 	}
 	if len(results) == 0 && err == nil {
 		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,

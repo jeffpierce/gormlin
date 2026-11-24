@@ -22,6 +22,9 @@ func readContinuation(ctx context.Context, files *TranscriptFiles, conversationI
 	if found {
 		out.Receipt, out.ThreadSource = native.continuationReceipt(conversationID), source
 	}
+	if out.ContextHandoff, err = readContextHandoffMark(ctx, files, conversationID, generation, source, found); err != nil {
+		return nil, err
+	}
 	out.Pending = pendingProviderAttempts(seam.OpaqueID(conversationID))
 	out.Recovery, err = readRecoveryGrant(ctx, conversationID)
 	if err != nil {
@@ -29,6 +32,28 @@ func readContinuation(ctx context.Context, files *TranscriptFiles, conversationI
 	}
 	out.NativeAbandon, err = readNativeAbandonContext(ctx, conversationID, headID, int(generation))
 	return out, err
+}
+
+// readContextHandoffMark returns the chat's newest controlled handoff when it
+// covers the head whose native line the next turn would continue from: that
+// thread still holds the context the handoff replaced. A thread started after
+// the handoff is newer than it and is continued as usual.
+func readContextHandoffMark(ctx context.Context, files *TranscriptFiles, conversationID string, generation int64,
+	source *seam.ContinuationThreadSource, threadFound bool) (*seam.ContextHandoffMark, error) {
+	var fact contextHandoffFact
+	found, err := files.ReadFact(ctx, conversationID, factContextHandoff, &fact)
+	if err != nil || !found {
+		return nil, err
+	}
+	threadGeneration := int(generation)
+	if source != nil {
+		threadGeneration = source.Generation
+	}
+	if threadFound && fact.CoveredGeneration < threadGeneration {
+		return nil, nil
+	}
+	return &seam.ContextHandoffMark{CommandID: fact.CommandID, CheckpointID: fact.CheckpointID,
+		CoveredHeadID: fact.CoveredHeadID, CoveredGeneration: fact.CoveredGeneration}, nil
 }
 
 // pendingProviderAttempts lists the conversation's pending attempts oldest first.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,10 +46,31 @@ func (a *Authority) retainPalaceHandoff(ctx context.Context, item seam.ContextRo
 	return commit, nil
 }
 
+// closeoutSubject is the first line of what the agent wrote, so the bootstrap
+// stubs a later session reads say what happened rather than an identifier.
+func closeoutSubject(body string, conversation seam.OpaqueID) string {
+	line := strings.TrimSpace(body)
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	}
+	line = strings.TrimSpace(strings.TrimLeft(line, "#*- "))
+	if len(line) > 240 {
+		cut := 240
+		for cut > 0 && !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		line = strings.TrimSpace(line[:cut]) + "..."
+	}
+	if line == "" {
+		return "Controlled closeout of " + string(conversation)
+	}
+	return line
+}
+
 func (a *Authority) saveCloseoutMemory(ctx context.Context, item seam.ContextRollover, database, kind, body string) (seam.PalaceMemoryReceipt, error) {
 	receipt, err := a.Palace.MutateMemory(ctx, seam.PalaceMemoryMutation{
 		CommandID: "context-closeout:" + string(item.CommandID) + ":" + kind, Database: database, Action: "save",
-		Memory: seam.PalaceMemory{MemoryType: kind, Subject: "Controlled closeout of " + string(item.Predecessor.ConversationID),
+		Memory: seam.PalaceMemory{MemoryType: kind, Subject: closeoutSubject(body, item.Predecessor.ConversationID),
 			Content: body, Tags: []string{"controlled_compaction"}, Keywords: []string{string(item.CommandID)}}})
 	if err != nil {
 		return receipt, fmt.Errorf("retain controlled-compaction %s: %w", kind, err)

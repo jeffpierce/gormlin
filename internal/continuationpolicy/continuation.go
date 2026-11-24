@@ -11,7 +11,8 @@ import (
 // a compaction Codex was asked for was left in: Codex owns its thread and its
 // compaction. A new thread (Mode Import) is started only when no thread was
 // ever recorded for this account, another account or route answered since,
-// Codex refused the resume, or the person chose a fresh context; it starts
+// Codex refused the resume, the person chose a fresh context, or the chat
+// continues from a controlled compaction's handoff; it starts
 // from Gormlin's prepared context: the saved summary and the rows it does not
 // cover, summarized further only when they do not fit.
 func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationDecision, *seam.TypedError) {
@@ -65,6 +66,11 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 	}
 	if reason := laterTurnsLeaveThread(ev, snapshot.ThreadSource); reason != "" {
 		return importDecision(ev, reason, d.CredentialSource), nil
+	}
+	// The chat continues from a controlled handoff that replaced the history
+	// this thread holds: start a new thread from the handoff.
+	if snapshot.ContextHandoff != nil {
+		return importDecision(ev, "context_handoff_fresh_thread", d.CredentialSource), nil
 	}
 	d.SourceReceipt = rec.ReceiptID
 	if managed {

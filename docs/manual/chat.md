@@ -94,7 +94,7 @@ Type `/` as the first character in the composer and a list called "Slash command
 | Command | What it does |
 | --- | --- |
 | `/new` | Start a new conversation. Handled by the app and never sent to the agent. |
-| `/compact` | Compact the context (controlled): the agent writes a handoff and a fresh conversation opens. |
+| `/compact` | Compact the context (controlled): the agent writes a handoff and this chat continues from it. |
 | `/compact controlled` | Same as `/compact`. |
 | `/compact summarize` | Compact the context by summarizing it. |
 
@@ -105,18 +105,20 @@ The `/compact` commands are sent as a normal message and recognized by the host.
 <!-- recheck: compact-rules -->
 A model can only read so much at once. Compaction shrinks a long conversation so work can go on. Gormlin offers two kinds, and one that happens by itself.
 
-**Compaction is lossy by design.** What carries forward is a narrative written by a model. It is not a copy of the old messages. Gormlin never re-attaches old exact text, placeholders or recall tools to each request. The exact history stays in the durable transcript on disk (see [Where conversations are stored](#where-conversations-are-stored)) and in the conversation you compacted from. If an exact value matters, say so in your next message or open the earlier conversation.
+**Compaction is lossy by design.** What carries forward is a narrative written by a model. It is not a copy of the old messages. Gormlin never re-attaches old exact text, placeholders or recall tools to each request. The exact history stays in the durable transcript on disk (see [Where conversations are stored](#where-conversations-are-stored)) and on screen in the same chat. If an exact value matters, say so in your next message.
 
-### Fresh conversation with handoff (`/compact`)
+### Hand off and continue in this chat (`/compact`)
 
 This is the preferred kind. When you send `/compact`:
 
 1. A live card titled "Compacting context (agent handoff)" appears and says "the agent is writing its session summary and handoff".
-2. The agent writes a session summary and a handoff note (each up to 64 KiB) and asks the host to record them. The card then says "handoff recorded; the fresh conversation opens as soon as this turn ends".
+2. The agent writes a session summary and a handoff note (each up to 64 KiB) and asks the host to record them. The card then says "handoff recorded; this chat continues from it as soon as this turn ends".
 3. The host saves the summary and the handoff into the memory palace under the roles it was told to use (the sessions and handoff databases), reads the handoff back to check it, and builds an orientation from the palace. See [Memory](memory.md).
-4. A new conversation opens and Gormlin switches to it. The handoff, with that orientation, is written once as the first entry of the new conversation's transcript, so the agent reads it as ordinary history. It is not added to every request. A later compaction summarizes it like any other turn. The new conversation keeps the old one's model choice and workspace.
+4. The same chat continues. The handoff, with that orientation, becomes the chat's new starting context: in what the model sees, it replaces every message up to and including the turn that wrote it. The tab, its title, the goal, queued messages, the model choice and the workspace stay as they are, and no new conversation is created. On a native-agent model (Codex) the next turn starts a new provider thread from the handoff. A later compaction summarizes it like any other history.
 
-What is kept: whatever the agent put in the summary and handoff, plus whatever the palace orientation returns. What is dropped: every other message of the old conversation as far as the model's view goes. The old conversation stays saved and you can open it.
+What is kept: whatever the agent put in the summary and handoff, plus whatever the palace orientation returns. What is dropped: every earlier message as far as the model's view goes. Those messages stay on screen and in the saved transcript.
+
+An agent's worker conversation (a job's task, not a chat you have open) still continues in a new worker conversation, because the job follows it there.
 
 If the agent ends its turn without asking for the handoff, the card says "the agent ended its turn without requesting the handoff; nothing was compacted". If you press Stop, it says "stopped; the conversation is unchanged". The handoff needs a palace scope that has both sessions and handoff databases; without one, the request is refused and the agent is told why. If the host stops partway, it finishes the handoff on restart.
 
@@ -139,7 +141,7 @@ If the provider rejects a request as too large, Gormlin compacts and retries. If
 
 ### Where to start a compaction by clicking
 
-Usage detail, then its **Context** section, shows the saved context status and two buttons: **Fresh conversation with handoff (preferred)** and **Summarize context**. These send `/compact` and `/compact summarize` for you. The section reads, for example, "No saved context checkpoint is recorded for this conversation." or "Saved checkpoint covers generation N and working sequence N; historical estimated input A → B tokens." After a handoff it shows **Open successor**, **Open previous conversation** and, in the new conversation, **Open predecessor**. For native-agent models it may say "The provider confirmed native context compaction."
+Usage detail, then its **Context** section, shows the saved context status and two buttons: **Hand off and continue in this chat (preferred)** and **Summarize context**. These send `/compact` and `/compact summarize` for you. The section reads, for example, "No saved context checkpoint is recorded for this conversation." or "Saved checkpoint covers generation N and working sequence N; historical estimated input A → B tokens." After a handoff it says "Handoff saved. This chat continues from it." Conversations continued before this change still show **Open successor**, **Open previous conversation** and, in the later one, **Open predecessor**. For native-agent models it may say "The provider confirmed native context compaction."
 
 Saved checkpoint estimates describe the operation that created the checkpoint; the next request is measured separately. An older retained-source checkpoint can contribute its narrative when eligible without putting its old envelope into a request. If a saved format cannot be used, the status says so; Gormlin tries an older eligible summary or retains the full history.
 
@@ -164,7 +166,7 @@ Two actions create a new conversation beside the one you are in. Neither changes
 
 - **Branch from here** appears on a saved answer. It copies the exchanges up to that answer into a new conversation titled "Branch of ..." and opens it. The new tab says how many exchanges and about how much history were copied and which model it runs on. If the source had a context summary, it was not carried over, so the first message sends the whole copied history; use Summarize context first if it is long.
 - **Edit and resend** appears on a message you sent. It opens a new conversation that stops just before that message with its text in the composer. Nothing is sent until you press Send. Only the text comes back: images and other parts of the original are listed in the new tab as not carried over, and you attach them again if needed.
-- **Branch (empty, no history)** on a tab's right-click menu is different. It opens an empty conversation with that tab's agent, model and workspace and copies no messages. Use "Fresh conversation with handoff" if you want to carry context forward.
+- **Branch (empty, no history)** on a tab's right-click menu is different. It opens an empty conversation with that tab's agent, model and workspace and copies no messages. To carry context forward, keep working in the source chat and use "Hand off and continue in this chat".
 
 ## Links in replies
 

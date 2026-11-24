@@ -45,7 +45,8 @@ func (s *Store) RetainContextRolloverHandoff(ctx context.Context, in seam.Contex
 	return *view, nil
 }
 
-// CommitContextRollover mints one clean successor and rehomes only
+// CommitContextRollover continues a chat in place (context_handoff_inplace.go).
+// For a work invocation it mints one clean successor and rehomes only
 // still-pending inbox items. The transcript and all uncertain/delivered items
 // stay on the predecessor; no message or dispatch is invented here.
 func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.OpaqueID) (seam.ContextRollover, error) {
@@ -54,6 +55,9 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	// operation through the existing liveness owner first.
 	if err := s.reconcileRolloverSource(ctx, commandID); err != nil {
 		return seam.ContextRollover{}, err
+	}
+	if rolloverContinuesInPlace(commandID) {
+		return s.commitContextRolloverInPlace(ctx, commandID)
 	}
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()

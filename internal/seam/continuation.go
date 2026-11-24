@@ -9,12 +9,24 @@ import "context"
 // then says which). It is never the latest provider receipt by wall-clock
 // time. Pending names unresolved paid attempts.
 type ContinuationSnapshot struct {
+	// ContextHandoff is set when a controlled compaction's handoff replaced
+	// the history up to and including the turn Receipt names: that thread
+	// holds the old context, so the next native turn starts a new one.
+	ContextHandoff          *ContextHandoffMark
 	NativeContextCheckpoint *NativeContextCheckpoint
 	Receipt                 *Receipt
 	ThreadSource            *ContinuationThreadSource
 	Pending                 []OpaqueID
 	Recovery                *RecoveryGrant
 	NativeAbandon           *NativeAbandonContext
+}
+
+// ContextHandoffMark names the handoff checkpoint a chat continues from.
+type ContextHandoffMark struct {
+	CommandID         OpaqueID
+	CheckpointID      OpaqueID
+	CoveredHeadID     OpaqueID
+	CoveredGeneration int
 }
 
 // ContinuationThreadSource says that Receipt came from an earlier head's line,

@@ -58,6 +58,10 @@ func (a *Authority) finishControlledContext(op *opState) {
 	}
 	for _, result := range results {
 		if result.Successor == nil {
+			// Continued in place: the same chat drains what arrived meanwhile.
+			if result.Phase == "committed" {
+				a.scheduleInbox(result.Predecessor.ConversationID)
+			}
 			continue
 		}
 		a.mu.Lock()

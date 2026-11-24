@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -49,7 +50,12 @@ func (s *Store) prepareRolloverFact(ctx context.Context, commandID seam.OpaqueID
 		candidate.StandingAgentID = current.StandingAgentID
 		committed := view
 		committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &candidate, current, time.Now().UTC()
-		fact = rolloverFact{View: committed, Start: start, Title: facts.Title + " (continued)", TitleSource: facts.TitleSource}
+		// One suffix, however many times the conversation continued.
+		base := facts.Title
+		for strings.HasSuffix(base, " (continued)") {
+			base = strings.TrimSuffix(base, " (continued)")
+		}
+		fact = rolloverFact{View: committed, Start: start, Title: base + " (continued)", TitleSource: facts.TitleSource}
 		hub.mu.Lock()
 		record.pendingFact = &fact
 		hub.mu.Unlock()

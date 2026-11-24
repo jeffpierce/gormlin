@@ -15,5 +15,5 @@ export function branchEmptyMessage(conversationId: string | undefined, catalog: 
   const title = catalog.find((row) => row.conversation_id === source)?.title ?? tabs.find((tab) => tab.id === source)?.title;
   const named = title ? `“${title.replace(/ · Main$/, '')}”` : `conversation ${source.slice(0, 8)}…`;
   return `Branched from ${named}. Earlier messages were not copied: this conversation starts empty with the same agent, model and workspace. `
-    + 'To carry context forward instead, use “Fresh conversation with handoff” in the source conversation’s Context panel.';
+    + 'To carry context forward instead, keep working in the source conversation: “Hand off and continue in this chat” in its Context panel compacts it without leaving it.';
 }
