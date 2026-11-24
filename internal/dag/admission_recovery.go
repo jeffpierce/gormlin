@@ -17,11 +17,12 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 	defer flushNotifications()
 	// A live owner will finish or leave the retained join for the next scan.
 	// Never let a skipped recovery look like a completed reconciliation.
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, runID, true)
+	if err != nil {
 		return err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
 		return err

@@ -117,11 +117,12 @@ func loggedFor(r *runDoc, event string, attempt seam.OpaqueID) bool {
 func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkProducer, runID seam.OpaqueID) error {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, runID, true)
+	if err != nil {
 		return err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	type step struct {
 		task    seam.OpaqueID
 		reviews bool

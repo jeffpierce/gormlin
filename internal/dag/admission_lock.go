@@ -9,19 +9,35 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Admission can call out to owners which synchronously reenter the DAG. A
-// nonblocking acquisition makes that reentry a no-effect retry, even when the
-// nested call names a different run in this Store.
-func tryTaskAdmission(ctx context.Context, lock *sync.Mutex) error {
+// These operations still share the background admission gate. Public Retry
+// uses only run ownership, which every admission and admission recovery must
+// hold from source qualification through its final write. Both acquisitions
+// are nonblocking because callbacks can synchronously reenter the DAG.
+func (s *Store) tryRunAdmission(ctx context.Context, runID seam.OpaqueID, backgroundGate bool) (func(), error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	if lock.TryLock() {
-		return nil
+	if backgroundGate && !s.admit.TryLock() {
+		return nil, admissionBusy("Another DAG admission is in progress. Retry after it settles.")
 	}
+	if _, busy := s.admittingRuns.LoadOrStore(runID, struct{}{}); busy {
+		if backgroundGate {
+			s.admit.Unlock()
+		}
+		return nil, admissionBusy("This DAG run has an admission in progress. Retry after it settles.")
+	}
+	return func() {
+		s.admittingRuns.Delete(runID)
+		if backgroundGate {
+			s.admit.Unlock()
+		}
+	}, nil
+}
+
+func admissionBusy(message string) error {
 	return seam.TypedError{Code: seam.CodeDAGHeld, Phase: seam.PhaseValidation, Retryability: seam.RetrySafeAfterBackoff,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
-		Message: "Another DAG admission is in progress. Retry after it settles.", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "admission_busy"}}
+		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "admission_busy"}}
 }
 
 func taskAdmissionBusy(err error) bool {

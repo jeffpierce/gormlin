@@ -12,23 +12,24 @@ type runAdmission struct {
 	Parent seam.ConversationCoordinate
 }
 
-// admitTask admits one task's child and records the new attempt. One
-// admission runs at a time, so the DAG state the plan computed is still true
+// admitTask admits one task's child and records the new attempt. Admission
+// owns this run, so the DAG state the plan computed is still true
 // when the child is created. The conversation store observes the live parent
 // after provisioning, while the reservation keeps the original command.
 // A retry replaces the task's current attempt.
 func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool) (seam.DAGAttemptSnapshot, error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, runID, true)
+	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	return s.admitTaskLocked(ctx, producer, runID, taskID, retry)
 }
 
-// Caller owns s.admit, including source qualification for every retry path.
+// Caller owns admission for runID, including source qualification for retry.
 func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool, proof ...seam.DAGTaskCommand) (seam.DAGAttemptSnapshot, error) {
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {

@@ -57,7 +57,8 @@ type Store struct {
 	goalExecutions    GoalExecutionReader
 	goalStates        GoalStateReader
 	activation        sync.Mutex // Stop and executable publication only; never workspace/provisioning
-	admit             sync.Mutex // one child admission at a time
+	admit             sync.Mutex // shared gate for background admission and related operations
+	admittingRuns     sync.Map   // exact run IDs with an active admission owner
 	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
 	offerer           seam.WorktreeOfferer
 	stall             stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)

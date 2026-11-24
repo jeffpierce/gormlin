@@ -162,11 +162,12 @@ func (s *Store) recordCancel(cmd seam.DAGTaskCommand, pinned seam.OpaqueID) (sea
 func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, cmd.RunID, autoRetryFrom(ctx))
+	if err != nil {
 		return seam.DAGMutation{}, controlNotStarted{err}
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	var out seam.DAGMutation
 	// Freeze the original recovery authority before callbacks and before any
 	// new admission. The returned receipt must not share its mutable graph

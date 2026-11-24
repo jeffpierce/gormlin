@@ -126,7 +126,7 @@ func TestAdmissionNoticesPreservePanicAndLaterEvents(t *testing.T) {
 		}()
 		s.admit.Lock()
 		ctx, batch := beginAdmissionNotices(context.Background())
-		defer s.releaseAdmission(batch)
+		defer releaseAdmission(s.admit.Unlock, batch)
 		queueAdmissionNotice(ctx, func() { panic("observer") })
 		queueAdmissionNotice(ctx, func() { later = true })
 		panic("original")

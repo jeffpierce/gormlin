@@ -41,12 +41,12 @@ func queueAdmissionNotices(ctx context.Context, notices []func()) {
 }
 
 // releaseAdmission releases the owner before any observer, on all exits.
-func (s *Store) releaseAdmission(batch *admissionNotices) {
+func releaseAdmission(release func(), batch *admissionNotices) {
 	prior := recover()
 	if prior != nil {
 		defer func() { panic(prior) }()
 	}
-	s.admit.Unlock()
+	release()
 	batch.mu.Lock()
 	batch.closed = true
 	rows := batch.rows

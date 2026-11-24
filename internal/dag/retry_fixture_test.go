@@ -53,7 +53,6 @@ func newRetryFixture(t *testing.T) *retryFixture {
 	}
 	t.Cleanup(func() { f.auth.Close() })
 	f.auth.SetStandingAgentEntries(noStandingAgents{})
-	f.endpoint = seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()}
 	f.open()
 	parent, err := f.s.conversations.NewConversation(f.ctx, seam.NewConversationCommand{CatalogActionOwner: seam.CatalogActionOwner{CommandID: seam.NewOpaqueID(), Endpoint: f.endpoint}})
 	if err != nil {
@@ -86,6 +85,14 @@ func (f *retryFixture) open() {
 		f.t.Fatal(err)
 	}
 	c.SetStandingAgentAuthority(f.auth)
+	if f.endpoint.EndpointID == "" {
+		endpoint, err := c.OpenEndpoint(f.ctx, seam.NewOpaqueID())
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.endpoint = endpoint
+		f.t.Cleanup(func() { _ = c.CloseEndpoint(f.ctx, endpoint) })
+	}
 	c.SetCurrentEndpoint(f.endpoint)
 	s, err := NewStore(StoreConfig{Homes: f.h, Conversations: c, Configuration: f.auth, Logger: slog.New(slog.NewTextHandler(f.logs, nil))})
 	if err != nil {

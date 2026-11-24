@@ -49,11 +49,8 @@ func replayMutationOutcome(m *seam.DAGMutation) dagReplayOutcome {
 // findOrBeginReplay is the command-id dedupe for create and retry: one keyed
 // read of the retained record this command id names, and if there is none, one
 // write of the intent. It never scans the retained jobs. If the history cannot
-// be read or written (an unreadable job file, a failed write) the command
-// fails OPEN: it runs with no record (begin.Job.ID is empty and finishReplay
-// does nothing), and the WARN "DAG command history unavailable; running without
-// dedupe" says why. A command id reused for a different request is the one
-// refusal kept: that is a real duplicate-or-conflict, not a storage fault.
+// be read or written, Retry returns the storage cause before admission. Create
+// keeps its existing fail-open behavior.
 func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayRequest) (jobfiles.DAGReplayBegin, error) {
 	var begin jobfiles.DAGReplayBegin
 	jobs, err := s.jobs()
@@ -70,6 +67,11 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 		return jobfiles.DAGReplayBegin{}, ctx.Err()
 	}
 	c := classifyReplayError(err)
+	if req.Operation == string(seam.DAGActionRetry) {
+		s.replayLog().Warn("DAG retry replay unavailable", "module", "dag", "command_id", req.CommandID, "run_id", req.RunID, "operation", req.Operation,
+			"cause", c.typ, "detail", boundedDetail(err), "effect", "no new attempt admitted")
+		return jobfiles.DAGReplayBegin{}, errors.Join(held(c.typ, "Retry could not confirm its saved command record. Retry with the same command ID after storage is available."), err)
+	}
 	s.replayLog().Warn("DAG command history unavailable; running without dedupe", "module", "dag", "command_id", req.CommandID, "run_id", req.RunID, "operation", req.Operation,
 		"cause", c.typ, "detail", boundedDetail(err), "effect", "the command runs once now; a repeat of this exact command id is not recognised")
 	return jobfiles.DAGReplayBegin{Created: true, Record: jobfiles.DAGReplayRecord{RunID: req.RunID, Operation: req.Operation}}, nil

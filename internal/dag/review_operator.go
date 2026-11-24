@@ -47,12 +47,13 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 	// accept_anyway and cancel_task only edit the saved run, so they act at once
 	// and wait for no admission. retry_at orders a new attempt, which does admit.
 	if cmd.Action == seam.DAGActionRetryAt {
-		if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+		release, err := s.tryRunAdmission(ctx, cmd.RunID, true)
+		if err != nil {
 			return seam.DAGMutation{}, controlNotStarted{err}
 		}
 		var notices *admissionNotices
 		ctx, notices = beginAdmissionNotices(ctx)
-		defer s.releaseAdmission(notices)
+		defer releaseAdmission(release, notices)
 	}
 	by, err := s.reviewRuler(ctx, cmd)
 	if err != nil {

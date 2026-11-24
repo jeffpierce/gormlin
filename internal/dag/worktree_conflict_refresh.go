@@ -50,11 +50,12 @@ func (s *Store) RefreshMergeConflict(ctx context.Context, key MergeConflictKey, 
 	if key.RunID == "" || key.TaskID == "" || key.HoldID == "" || operation == "" || qualify == nil {
 		return MergeConflictRefreshReceipt{}, invalid("merge_conflict_unqualified", "Run, task, hold and orchestrator qualification are required.")
 	}
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, key.RunID, true)
+	if err != nil {
 		return MergeConflictRefreshReceipt{}, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	run, err := s.admissionCopyRun(ctx, key.RunID)
 	if err != nil {
 		return MergeConflictRefreshReceipt{}, err

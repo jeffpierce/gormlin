@@ -59,11 +59,12 @@ type MergeResolutionReceipt struct {
 // ReadMergeConflict returns the saved pair and recreates any pruned synthetic
 // prefix locally. A replay failure returns the qualified snapshot and the cause.
 func (s *Store) ReadMergeConflict(ctx context.Context, key MergeConflictKey, qualify MergeConflictQualifier) (MergeConflictSnapshot, error) {
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, key.RunID, true)
+	if err != nil {
 		return MergeConflictSnapshot{}, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	run, task, owner, err := s.loadMergeConflict(ctx, key, qualify)
 	if err != nil {
 		return MergeConflictSnapshot{}, err
@@ -104,11 +105,12 @@ func (s *Store) ResolveMergeConflict(ctx context.Context, req MergeResolution, q
 		return MergeResolutionReceipt{}, invalid("merge_resolution_incomplete", "A full local commit ID and accepted operation ID are required.")
 	}
 	log = log.With("resolution_commit", req.Commit)
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, req.RunID, true)
+	if err != nil {
 		return MergeResolutionReceipt{}, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	run, task, owner, err := s.loadMergeConflict(ctx, req.MergeConflictKey, qualify)
 	if err != nil {
 		return MergeResolutionReceipt{}, err

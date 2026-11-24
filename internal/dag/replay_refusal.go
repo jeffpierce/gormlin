@@ -31,8 +31,7 @@ func replayIdentOfJob(job jobfiles.Job, stage string) replayIdent {
 	return replayIdent{CommandID: r.CommandID, RunID: r.RunID, Operation: r.Operation, Stage: stage}
 }
 
-// replayCause is the classified reason the command history could not be used,
-// in plain words. It is only ever logged: the command runs without dedupe.
+// replayCause classifies why the command history could not be used.
 type replayCause struct {
 	typ, what, clears string
 	level             slog.Level

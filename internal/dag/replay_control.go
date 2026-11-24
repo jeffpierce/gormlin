@@ -152,7 +152,8 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 			if releaseErr != nil {
 				id := replayIdentOfJob(begin.Job, "release_unstarted")
 				s.replayLog().Warn("DAG command record not released", "module", "dag", "command_id", id.CommandID, "run_id", id.RunID, "operation", id.Operation,
-					"cause", boundedDetail(releaseErr), "effect", "the command did not start; this id will not run again, send a new command id")
+					"cause", boundedDetail(releaseErr), "effect", "no attempt admitted; release of the command record is unconfirmed")
+				return seam.DAGMutation{}, errors.Join(err, releaseErr)
 			}
 			return seam.DAGMutation{}, err
 		}
@@ -170,7 +171,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 // repeat gets the same answer. A refusal that cannot be saved is only logged.
 func (s *Store) finishControlRefusal(ctx context.Context, job jobfiles.Job, original error) {
 	if job.ID == "" {
-		return // no ledger was kept for this command (findOrBeginReplay failed open)
+		return
 	}
 	var typed seam.TypedError
 	if !errors.As(original, &typed) {
@@ -186,6 +187,12 @@ func (s *Store) reconcileControlReplay(ctx context.Context, begin jobfiles.DAGRe
 		return seam.DAGMutation{}, err
 	}
 	job, _, err := jobs.ReadRetained(begin.Record.RunID)
+	if err != nil && !jobfiles.IsMissing(err) {
+		refusal := held("command_already_started", "This command ID already started. Retry with the same command ID once the saved run can be read.")
+		s.replayLog().Warn("DAG retry run read failed", "module", "dag", "command_id", begin.Record.CommandID, "run_id", begin.Record.RunID,
+			"cause", boundedDetail(err), "effect", "no new attempt admitted")
+		return seam.DAGMutation{}, errors.Join(refusal, err)
+	}
 	if err != nil || job.Kind != kindDAG || job.ID != begin.Record.RunID {
 		return seam.DAGMutation{}, s.commandAlreadyStarted(begin.Record, "the run has no record that it finished")
 	}

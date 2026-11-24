@@ -113,11 +113,12 @@ func (s *Store) ReleaseGoalHeld(ctx context.Context, runID seam.OpaqueID) (int, 
 func (s *Store) releaseGoalHeldTask(ctx context.Context, producer *conversation.WorkProducer, runID, taskID, goalID seam.OpaqueID) (bool, error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
-	if err := tryTaskAdmission(ctx, &s.admit); err != nil {
+	release, err := s.tryRunAdmission(ctx, runID, true)
+	if err != nil {
 		return false, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
-	defer s.releaseAdmission(notices)
+	defer releaseAdmission(release, notices)
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
 		return false, err
