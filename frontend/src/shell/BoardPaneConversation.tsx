@@ -71,6 +71,8 @@ export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onD
             localNotices={<PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />} />
         </TranscriptViewport>
       </div>
+      {view.historyRepairOnly && inbox.busy && <button type="button" className="target-size" disabled={noHost}
+        aria-label="Stop current chat" onClick={onStop}>Stop</button>}
       {!view.historyRepairOnly && <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
         besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
         effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost}

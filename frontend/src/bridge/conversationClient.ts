@@ -4,7 +4,6 @@ import { conversationNoticeRequests } from './conversationNoticeClient';
 import { conversationBranchRequests } from './conversationBranchClient';
 import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleClient';
-import type { TranscriptPage } from './generated/wireDetail.gen';
 import {
   SchemaAgentConversationNew, SchemaConversationAck, SchemaConversationCatalog, SchemaConversationDetach,
   SchemaConversationDuplicate, SchemaConversationFrames, SchemaConversationHistory, SchemaConversationHydrate, SchemaConversationNew,
@@ -45,12 +44,6 @@ const clampLimit = (limit?: number): number => Math.max(1, Math.min(100, limit ?
 export type ConversationHydrationReply = Omit<ConversationHydrationWire, 'transcript' | 'history'> & {
   readonly transcript: ConversationCoordinate;
   readonly history: ConversationHistoryPage;
-};
-
-// An already-running page can reconnect to a host on either side of an update.
-type LegacyHydrationReply = Omit<ConversationHydrationWire, 'transcript' | 'history'> & {
-  readonly transcript: TranscriptPage;
-  readonly history?: undefined;
 };
 
 function checkHistory(page: ConversationHistoryPage, previousCursor?: string): void {
@@ -95,14 +88,14 @@ export function conversationRequests(request: Request) {
       { command_id: commandId(payload.command_id), conversation_id: payload.conversation_id,
         ...(payload.pinned === undefined ? {} : { pinned: payload.pinned }), ...(payload.muted === undefined ? {} : { muted: payload.muted }) }),
     conversationHydrate: async (payload: ConversationHydrateRequest): Promise<ConversationHydrationReply> => {
-      const reply = await query<ConversationHydrationWire | LegacyHydrationReply>(SchemaConversationHydrate, { ...payload, paged_history: true });
+      const reply = await query<ConversationHydrationWire>(SchemaConversationHydrate, { ...payload, paged_history: true });
       if (reply.history !== undefined) {
         checkHistory(reply.history);
         return { ...reply, history: reply.history };
       }
 
       // A phone can keep this bundle open if the operator rolls the host back.
-      const { messages, ...coordinate } = reply.transcript as TranscriptPage;
+      const { messages, ...coordinate } = reply.transcript;
       if (!Array.isArray(messages)) throw new Error('The host returned an incomplete conversation transcript.');
       return { ...reply, transcript: coordinate, history: {
         items: messages.map((entry) => ({ entry_id: entry.MessageID, entries: [entry] })),
