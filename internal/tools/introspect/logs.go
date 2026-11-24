@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/toolprogress"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -96,6 +97,9 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		cause = "source_invalid"
 		return tools.ToolResult{}, err
 	}
+	progress := func(processed, total int, stats scanStats) {
+		toolprogress.Report(ctx, fmt.Sprintf("Log files checked: %d of %d. Skipped: %d.", processed, total, stats.skipped))
+	}
 	var payload map[string]any
 	switch mode {
 	case "where":
@@ -111,7 +115,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 			return tools.ToolResult{}, fmt.Errorf("logs filter must be a valid regular expression")
 		}
 		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, filter, window, nil)
+		lines, stats, err = scanLogs(ctx, files, limit, filter, window, progress)
 		matched = stats.matches
 		truncated = stats.matches > limit
 		payload = map[string]any{"mode": mode, "filter_length": utf8.RuneCountInString(req.Filter), "since": optionalTime(window.since, req.Since), "until": optionalTime(window.until, req.Until), "limit": limit, "matches": stats.matches, "lines": stringsToAny(lines), "truncated": truncated}
@@ -121,7 +125,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		}
 	case "tail":
 		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{}, nil)
+		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{}, progress)
 		matched = stats.matches
 		truncated = stats.matches > len(lines)
 		for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
