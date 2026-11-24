@@ -154,7 +154,7 @@ func (s *Store) WithLogPath(id string, read func(string) error) error {
 func (s *Store) indexAfterMoveLocked(id, kind, to string, completed bool) {
 	if !completed {
 		if kind == TrackedDAGKind {
-			s.dagSummaryUncertainLocked("job move partially completed")
+			s.dagSummaryUncertainLocked(id, "job move partially completed")
 		}
 		s.dropIndexLocked("job move partially completed")
 		return
@@ -166,7 +166,7 @@ func (s *Store) indexAfterMoveLocked(id, kind, to string, completed bool) {
 	var job Job
 	if err := s.files.ReadJSON(Folder+"/"+id+".json", &job); err != nil {
 		if kind == TrackedDAGKind {
-			s.dagSummaryUncertainLocked("unarchived run could not be read")
+			s.dagSummaryUncertainLocked(id, "unarchived run could not be read")
 		}
 		s.dropIndexLocked("unarchived job could not be read: " + err.Error())
 		return

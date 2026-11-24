@@ -190,7 +190,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 				s.indexRemoveLocked(id, kind)
 			} else {
 				if kind == TrackedDAGKind {
-					s.dagSummaryUncertainLocked("job delete partially completed")
+					s.dagSummaryUncertainLocked(id, "job delete partially completed")
 				}
 				s.dropIndexLocked("job delete partially completed")
 			}

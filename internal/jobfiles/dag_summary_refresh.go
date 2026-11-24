@@ -14,12 +14,13 @@ import (
 const (
 	dagSummaryFile    = "jobs-index/dag-summary.json"
 	dagSummaryMarker  = "jobs-index/dag-summary.pending"
-	dagSummaryVersion = 1
+	dagSummaryVersion = 2
 )
 
 type dagSummaryDoc struct {
-	Version int                  `json:"version"`
-	Rows    []seam.DAGRunSummary `json:"rows"`
+	Version   int                  `json:"version"`
+	Inventory string               `json:"inventory"`
+	Rows      []seam.DAGRunSummary `json:"rows"`
 }
 
 type dagSummaryWork struct {
@@ -32,6 +33,14 @@ type dagSummaryReads struct {
 	listed, opened, cached, bodyCount, problems int
 	bodyBytes                                   int64
 }
+
+type dagSummaryInputError struct {
+	id    string
+	cause error
+}
+
+func (e *dagSummaryInputError) Error() string { return fmt.Sprintf("job %q: %v", e.id, e.cause) }
+func (e *dagSummaryInputError) Unwrap() error { return e.cause }
 
 func (s *Store) refreshDAGSummary(project dagSummaryProjector) {
 	d := &s.dagSummary
@@ -50,52 +59,64 @@ func (s *Store) refreshDAGSummary(project dagSummaryProjector) {
 		s.mu.Unlock()
 
 		start := time.Now()
-		rows, source, cause, reads, err := s.buildDAGSummary(work, project)
+		// Capture the inventory before projecting. Even if a write supersedes
+		// the save on disk, restart compares the earlier inventory to the files.
+		inventory, inventoryErr := s.dagSummaryInventory()
+		inventoryMS := time.Since(start).Milliseconds()
+		rows, source, cause, reads, err := s.buildDAGSummary(work, project, inventory)
 		var saveErr, markerErr error
-		if err == nil && source != "disk" {
+		if err == nil && inventoryErr == nil && source != "disk" {
 			s.mu.Lock()
 			if d.generation != work.generation {
 				s.mu.Unlock()
 				s.logDAGSummarySuperseded(source, reads, start)
 				continue
 			}
-			// Establish the marker even on a first backfill. A write that
-			// supersedes this save can then leave the marker in place.
-			markerErr = s.ensureDAGSummaryMarkerLocked()
 			s.mu.Unlock()
-			if markerErr == nil {
-				saveErr = s.files.WriteJSON(dagSummaryFile, dagSummaryDoc{Version: dagSummaryVersion, Rows: rows})
+			saveErr = s.files.WriteJSON(dagSummaryFile, dagSummaryDoc{Version: dagSummaryVersion, Inventory: inventory, Rows: rows})
+			if saveErr == nil && source == "backfill" {
+				// Retire the old marker after migration. Its presence cannot
+				// authorize or invalidate a version 2 snapshot.
+				markerErr = s.files.Remove(dagSummaryMarker)
 			}
 		}
 
 		s.mu.Lock()
 		if d.generation != work.generation {
 			s.mu.Unlock()
+			if saveErr != nil || markerErr != nil {
+				s.log.Warn("superseded dag summary persistence failed", "module", "dag", "source", source,
+					"save_error", saveErr, "legacy_marker_remove_error", markerErr)
+			}
 			s.logDAGSummarySuperseded(source, reads, start)
 			continue
 		}
+		var failedID string
 		if err == nil {
-			if source != "disk" && saveErr == nil && markerErr == nil && d.marker {
-				markerErr = s.files.Remove(dagSummaryMarker)
-				d.marker = markerErr != nil
-			}
 			view := &dagSummaryView{state: DAGSummaryReady, rows: rows}
 			d.base, d.changes = view, nil
 			d.published.Store(view)
 		} else {
 			d.base, d.changes = nil, nil
-			d.retryAt.Store(time.Now().Add(time.Second).UnixNano())
+			var input *dagSummaryInputError
+			if errors.As(err, &input) {
+				failedID = input.id
+			}
+			d.failedID = failedID
+			d.blocked.Store(true)
 			d.published.Store(&dagSummaryView{state: DAGSummaryIncomplete, cause: err.Error()})
 		}
 		d.running.Store(false)
 		s.mu.Unlock()
 
 		log := s.log.Info
-		if err != nil || saveErr != nil || markerErr != nil {
+		if err != nil || saveErr != nil || markerErr != nil || inventoryErr != nil {
 			log = s.log.Warn
 		}
 		log("dag summary refresh", "module", "dag", "source", source, "cause", cause,
-			"error", err, "save_error", saveErr, "marker_error", markerErr, "rows", len(rows), "files_listed", reads.listed,
+			"error", err, "save_error", saveErr, "inventory_error", inventoryErr, "legacy_marker_remove_error", markerErr,
+			"retry_on_run_change_or_reopen", err != nil, "failed_job_id", failedID, "inventory_ms", inventoryMS,
+			"rows", len(rows), "files_listed", reads.listed,
 			"files_opened", reads.opened, "files_cached", reads.cached, "body_count", reads.bodyCount, "body_bytes", reads.bodyBytes,
 			"problems", reads.problems, "elapsed_ms", time.Since(start).Milliseconds())
 		return
@@ -116,14 +137,14 @@ func (s *Store) dagWritesInFlightLocked() bool {
 	return false
 }
 
-func (s *Store) buildDAGSummary(work dagSummaryWork, project dagSummaryProjector) ([]seam.DAGRunSummary, string, string, dagSummaryReads, error) {
+func (s *Store) buildDAGSummary(work dagSummaryWork, project dagSummaryProjector, inventory string) ([]seam.DAGRunSummary, string, string, dagSummaryReads, error) {
 	cause := "run_changed"
 	if work.base != nil {
 		rows, err := applyDAGSummaryChanges(work.base.rows, work.changes, project)
 		return rows, "committed_changes", cause, dagSummaryReads{}, err
 	}
 	if work.generation == 0 {
-		rows, err := s.loadDAGSummary()
+		rows, err := s.loadDAGSummary(inventory)
 		if err == nil {
 			return rows, "disk", "", dagSummaryReads{}, nil
 		}
@@ -133,19 +154,12 @@ func (s *Store) buildDAGSummary(work dagSummaryWork, project dagSummaryProjector
 	return rows, "backfill", cause, reads, err
 }
 
-func (s *Store) loadDAGSummary() ([]seam.DAGRunSummary, error) {
-	marker, err := s.files.Path(dagSummaryMarker)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			err = errors.New("pending_marker")
-		}
-		return nil, err
+func (s *Store) loadDAGSummary(inventory string) ([]seam.DAGRunSummary, error) {
+	if inventory == "" {
+		return nil, errors.New("projection_inventory_unavailable")
 	}
 	var doc dagSummaryDoc
-	if err = s.files.ReadJSON(dagSummaryFile, &doc); err != nil {
+	if err := s.files.ReadJSON(dagSummaryFile, &doc); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			err = errors.New("projection_missing")
 		}
@@ -153,6 +167,9 @@ func (s *Store) loadDAGSummary() ([]seam.DAGRunSummary, error) {
 	}
 	if doc.Version != dagSummaryVersion || doc.Rows == nil {
 		return nil, errors.New("projection_version_or_rows_invalid")
+	}
+	if doc.Inventory != inventory {
+		return nil, errors.New("projection_inventory_changed")
 	}
 	return doc.Rows, orderDAGSummary(doc.Rows)
 }
@@ -165,7 +182,7 @@ func (s *Store) backfillDAGSummary(project dagSummaryProjector) ([]seam.DAGRunSu
 		if entry.Problem != "" {
 			reads.problems++
 			if firstProblem == nil {
-				firstProblem = fmt.Errorf("job %q: %s: %w", entry.ID, entry.Problem, entry.Err)
+				firstProblem = &dagSummaryInputError{id: entry.ID, cause: fmt.Errorf("%s: %w", entry.Problem, entry.Err)}
 			}
 		} else if !entry.Archived && entry.Job.Kind == TrackedDAGKind {
 			reads.bodyCount++
@@ -174,7 +191,7 @@ func (s *Store) backfillDAGSummary(project dagSummaryProjector) ([]seam.DAGRunSu
 			if err != nil {
 				reads.problems++
 				if firstProblem == nil {
-					firstProblem = fmt.Errorf("run %s: %w", entry.Job.ID, err)
+					firstProblem = &dagSummaryInputError{id: entry.Job.ID, cause: err}
 				}
 			} else {
 				rows = append(rows, row)
@@ -208,7 +225,7 @@ func applyDAGSummaryChanges(base []seam.DAGRunSummary, changes map[string]Job, p
 		}
 		row, err := project(job)
 		if err != nil {
-			return nil, fmt.Errorf("run %s: %w", id, err)
+			return nil, &dagSummaryInputError{id: id, cause: err}
 		}
 		rows = append(rows, row)
 	}
@@ -216,14 +233,16 @@ func applyDAGSummaryChanges(base []seam.DAGRunSummary, changes map[string]Job, p
 }
 
 func orderDAGSummary(rows []seam.DAGRunSummary) error {
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Sequence > rows[j].Sequence })
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Sequence != rows[j].Sequence {
+			return rows[i].Sequence > rows[j].Sequence
+		}
+		return rows[i].RunID > rows[j].RunID
+	})
 	ids := make(map[seam.OpaqueID]struct{}, len(rows))
-	for i, row := range rows {
+	for _, row := range rows {
 		if !validID.MatchString(string(row.RunID)) || row.Sequence <= 0 || row.State == "" || row.Progress == nil {
 			return fmt.Errorf("invalid summary for run %q", row.RunID)
-		}
-		if i > 0 && row.Sequence == rows[i-1].Sequence {
-			return fmt.Errorf("duplicate run sequence %d", row.Sequence)
 		}
 		if _, exists := ids[row.RunID]; exists {
 			return fmt.Errorf("duplicate run id %q", row.RunID)

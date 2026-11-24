@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestDAGSummaryRestartsAndRepairsWithoutSharedIndex(t *testing.T) {
 	indexWasCold := s.active == nil && s.build == nil && s.scanned == nil
 	s.mu.Unlock()
 	if !indexWasCold {
-		t.Fatal("opening a current summary accessed the file inventory or shared index")
+		t.Fatal("opening a current summary accessed the retained scan cache or shared index")
 	}
 	closeSummaryStore(t, s)
 	if line := logs.logLine(t, "dag summary refresh"); line == nil || line["source"] != "disk" {
@@ -40,7 +41,7 @@ func TestDAGSummaryRestartsAndRepairsWithoutSharedIndex(t *testing.T) {
 	// flush its projection. The earlier compact file still exists.
 	s, _, _ = activeSetStore(t, files)
 	writeSummaryJob(t, s, "run-2", 2, StateDone)
-	if _, err := os.Stat(mustPath(t, files, dagSummaryMarker)); err != nil {
+	if err := s.writePendingMarker(dagSummaryMarker); err != nil {
 		t.Fatal(err)
 	}
 	closeSummaryStore(t, s)
@@ -73,7 +74,7 @@ func TestDAGSummaryRestartsAndRepairsWithoutSharedIndex(t *testing.T) {
 	closeSummaryStore(t, s)
 }
 
-func TestDAGSummaryUsesObservedFileAfterUncertainWriteAndRefusesSequenceCollision(t *testing.T) {
+func TestDAGSummaryUsesObservedFileAfterUncertainWrite(t *testing.T) {
 	s, files, _ := activeSetStore(t, nil)
 	writeSummaryJob(t, s, "old", 1, StateDone)
 	waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady)
@@ -91,18 +92,98 @@ func TestDAGSummaryUsesObservedFileAfterUncertainWriteAndRefusesSequenceCollisio
 	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 1 || page.Runs[0].State != StateFailed {
 		t.Fatalf("uncertain replacement repair: %+v", page)
 	}
-	writeSummaryJob(t, s, "new", 1, StateDone)
-	page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete)
-	if page.Cause != "duplicate run sequence 1" {
-		t.Fatalf("sequence collision: %+v", page)
-	}
-	if err := s.Delete("new", "test"); err != nil {
+	closeSummaryStore(t, s)
+}
+
+func TestDAGSummaryRejectsUnmarkedReplacementAndPlacement(t *testing.T) {
+	s, files, _ := activeSetStore(t, nil)
+	writeSummaryJob(t, s, "run", 1, StateDone)
+	waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady)
+	closeSummaryStore(t, s)
+
+	// Use the physical operations the older executable uses, without a
+	// Store to maintain projection state or a pending marker.
+	rel := Folder + "/run.json"
+	path := mustPath(t, files, rel)
+	old, err := os.Stat(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 1 || page.Runs[0].RunID != "old" {
-		t.Fatalf("after sequence collision was removed: %+v", page)
+	var job Job
+	if err := files.ReadJSON(rel, &job); err != nil {
+		t.Fatal(err)
+	}
+	job.Body = json.RawMessage("2")
+	if err := files.WriteJSON(rel, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	now, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now.Size() != old.Size() || !now.ModTime().Equal(old.ModTime()) {
+		t.Fatalf("replacement fixture did not preserve mtime and size: %v vs %v", old, now)
+	}
+	if _, err := os.Stat(mustPath(t, files, dagSummaryMarker)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected marker after unmediated replacement: %v", err)
+	}
+	s, _, logs := activeSetStore(t, files)
+	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 1 || page.Runs[0].Sequence != 2 {
+		t.Fatalf("replacement recovery: %+v", page)
 	}
 	closeSummaryStore(t, s)
+	if line := logs.logLine(t, "dag summary refresh"); line["source"] != "backfill" || line["cause"] != "projection_inventory_changed" {
+		t.Fatalf("missing replacement cause: %v", line)
+	}
+
+	archived := ArchiveFolder + "/run.json"
+	if err := files.Move(rel, archived); err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ = activeSetStore(t, files)
+	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 0 {
+		t.Fatalf("archive recovery: %+v", page)
+	}
+	closeSummaryStore(t, s)
+	if err := files.Move(archived, rel); err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ = activeSetStore(t, files)
+	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 1 || page.Runs[0].Sequence != 2 {
+		t.Fatalf("restore recovery: %+v", page)
+	}
+	closeSummaryStore(t, s)
+}
+
+func TestDAGSummaryAmbiguousPlacementWaitsForAffectedRun(t *testing.T) {
+	s, files, logs := activeSetStore(t, nil)
+	writeSummaryJob(t, s, "conflict", 1, StateDone)
+	job := Job{ID: "conflict", Kind: TrackedDAGKind, State: StateDone, Body: json.RawMessage("1")}
+	if err := files.WriteJSON(ArchiveFolder+"/conflict.json", job); err != nil {
+		t.Fatal(err)
+	}
+	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete); !strings.Contains(page.Cause, "ambiguous_placement") {
+		t.Fatalf("ambiguous placement: %+v", page)
+	}
+	time.Sleep(1100 * time.Millisecond) // past the previous unconditional retry delay
+	waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete)
+	writeSummaryJob(t, s, "unrelated", 2, StateDone)
+	waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete)
+
+	if err := files.Remove(ArchiveFolder + "/conflict.json"); err != nil {
+		t.Fatal(err)
+	}
+	writeSummaryJob(t, s, "conflict", 1, StateFailed)
+	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryReady); len(page.Runs) != 2 {
+		t.Fatalf("affected write did not rearm backfill: %+v", page)
+	}
+	closeSummaryStore(t, s)
+	if got := logs.count("dag summary refresh"); got != 2 {
+		t.Fatalf("expected one conflict and one recovery across polls and writes, got %d refreshes", got)
+	}
 }
 
 func projectSummaryJob(job Job) (seam.DAGRunSummary, error) {
@@ -121,11 +202,11 @@ func waitDAGSummary(t *testing.T, s *Store, project dagSummaryProjector, want DA
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		page, err := s.ReadDAGSummaryPage(context.Background(), 0, project)
+		page, err := s.ReadDAGSummaryPage(context.Background(), 0, "", project)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.State != DAGSummaryReady && (page.HasMore || page.NextBeforeSequence != 0 || len(page.Runs) != 0) {
+		if page.State != DAGSummaryReady && (page.HasMore || page.NextBeforeSequence != 0 || page.NextBeforeRunID != "" || len(page.Runs) != 0) {
 			t.Fatalf("a partial catalog issued a cursor: %+v", page)
 		}
 		if page.State == want {

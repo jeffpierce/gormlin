@@ -10,18 +10,19 @@ import (
 )
 
 // QueryRunSummaries pages the active run catalog without loading the DAG
-// registry. Pass zero for the first page and NextBeforeSequence for the next.
-// On loading or incomplete, retry the same cursor. Exact detail and control
-// continue to use the run records.
-func (s *Store) QueryRunSummaries(ctx context.Context, beforeSequence int64) (jobfiles.DAGSummaryPage, error) {
-	if beforeSequence < 0 {
+// registry. Start with (0, "") and pass both next-cursor fields to continue.
+// An empty run ID requests an exclusive sequence boundary. Loading can be
+// polled with the same cursor. A failed refresh waits for a relevant mutation
+// or reopen. Exact detail and control use the run records.
+func (s *Store) QueryRunSummaries(ctx context.Context, beforeSequence int64, beforeRunID seam.OpaqueID) (jobfiles.DAGSummaryPage, error) {
+	if beforeSequence < 0 || (beforeSequence == 0 && beforeRunID != "") {
 		return jobfiles.DAGSummaryPage{}, invalid("query_bounds", "The DAG run cursor is invalid.")
 	}
 	jobs, err := s.jobs()
 	if err != nil {
 		return jobfiles.DAGSummaryPage{}, err
 	}
-	return jobs.ReadDAGSummaryPage(ctx, beforeSequence, projectRunSummary)
+	return jobs.ReadDAGSummaryPage(ctx, beforeSequence, beforeRunID, projectRunSummary)
 }
 
 func projectRunSummary(job jobfiles.Job) (seam.DAGRunSummary, error) {

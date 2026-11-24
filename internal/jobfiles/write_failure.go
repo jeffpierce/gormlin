@@ -50,7 +50,7 @@ func (s *Store) failEnvelopeWriteLocked(entry *envelopeWrite, cause error) {
 	}
 	if f.kind == TrackedDAGKind {
 		if f.gen != 0 {
-			s.dagSummaryUncertainLocked("run write outcome uncertain")
+			s.dagSummaryUncertainLocked(id, "run write outcome uncertain")
 		} else {
 			s.kickDAGSummary(s.dagSummary.project)
 		}
