@@ -36,6 +36,7 @@ export interface ComposerProps {
   readonly accessError?: string | null;
   /** No host disables the field and send action. */
   readonly noHost: boolean;
+  readonly starting?: boolean;
   /** Capture chooser scope before opening the native picker. */
   readonly onAttach?: () => ImageChooserCapture | null;
   /** Attaches the files; returns the visible reason the whole batch was refused, or null. */

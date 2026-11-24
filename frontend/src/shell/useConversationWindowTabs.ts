@@ -6,6 +6,7 @@ import type { WindowConversationStateCommand } from '../bridge/generated/convers
 import { newController, sameAttachment, type ConversationController } from './conversationControllerState';
 import { applyPresentationUpdates } from './conversationPresentation';
 import { waitForHostReady } from './waitForHostReady';
+import { isFullReadyUpgrade } from './desktopHostReady';
 import { typedErrorOf } from './transcriptModel';
 import { restoreTabs, type MembershipIntent } from './conversationTabRestore';
 import { openSavedTab } from './conversationTabOpen';
@@ -163,17 +164,25 @@ export function useConversationWindowTabs(options: {
     alive.current = true;
     if (options.managedRecovery) return () => { alive.current = false; };
     const waiting = new AbortController();
+    const install = (value: HostReady) => { readyRef.current = value; setReady(value); markReady(value); };
+    const update = () => {
+      const latest = client.lastReady();
+      if (isFullReadyUpgrade(readyRef.current, latest)) install(latest);
+    };
+    const stopReady = client.subscribeHostReady(update);
     void waitForHostReady(client, waiting.signal).then(async (value) => {
       if (disposed) return;
       const endpointKey = value.endpoint?.endpoint_id ?? '';
-      if (bootstrappedEndpoint.current === endpointKey) return;
+      if (bootstrappedEndpoint.current === endpointKey) { update(); return; }
       bootstrappedEndpoint.current = endpointKey;
-      readyRef.current = value; setReady(value); markReady(value);
+      // Both events can arrive before the first ready promise resumes.
+      const latest = client.lastReady();
+      install(isFullReadyUpgrade(value, latest) ? latest : value);
       await restore();
     }).catch((error) => {
       if (!disposed && !waiting.signal.aborted) console.warn('conversation.boot.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversations not restored');
     });
-    return () => { disposed = true; alive.current = false; waiting.abort(); };
+    return () => { disposed = true; alive.current = false; stopReady(); waiting.abort(); };
   }, [client, readyRef, restore, setReady, options.managedRecovery]);
   const retrySavedTab = useCallback(async (id: string) => {
     const guard = recovery.capture();

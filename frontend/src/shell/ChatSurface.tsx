@@ -256,6 +256,7 @@ export function ChatSurface({
         onAccessTierChange={host.ready && host.activeId ? (tier) => accessMutation.apply(tier, accessTier) : undefined}
         accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
+        starting={host.ready?.chat_only === true}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
         onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}

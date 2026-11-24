@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabEffectGuard } from './conversationTabRecovery';
 import type { RecoveryContext } from '../bridge/reconnectController';
-import type { HostClient } from '../bridge/client';
+import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { typedErrorOf } from './transcriptModel';
+import { journalContractFault } from './journalContractFault';
 import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { noteOpenTiming } from './conversationOpenTimings';
 import { useOlderConversationHistory } from './useOlderConversationHistory';
+import { readDeferredStartupChoices } from './desktopHostReady';
 
 /** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
 type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
 const ALL: Parts = { frames: true, choice: true, notices: true };
-// Recognized wire faults retain bounded detail for diagnostics.
-function journalContractFault(error: unknown): string | null {
-  if (typedErrorOf(error) || !(error instanceof Error)) return null;
-  const message = error.message.replace(/\s+/g, ' ').trim();
-  return /^(?:The host returned (?:an incomplete|(?:a )?malformed) [a-z0-9 .-]+|Saved frame replay returned an invalid scan cursor)\.$/i.test(message)
-    ? message.slice(0, 240) : null;
-}
 
 export function useConversationJournal(client: HostClient,
   onCommittedHeadAdvanced?: (conversationId: string, headId: string, generation: number) => void, managedRecovery = false) {
@@ -32,10 +27,10 @@ export function useConversationJournal(client: HostClient,
   const running = useRef(new Map<string, Promise<void>>());
   const requested = useRef(new Set<string>());
   const hydrating = useRef(new Set<string>());
+  const startupChoices = useRef(new Map<string, HostReady>());
   // A transcript loads only for a conversation somebody opened: hydrate() is the open, park() undoes it. An attached controller alone is not read.
   const opened = useRef(new Set<string>()); const skipped = useRef(new Set<string>());
   const alive = useRef(true);
-
   const retainedNotices = useRef(new Set<string>());
   const write = useCallback((update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => {
     if (!alive.current) return;
@@ -75,7 +70,7 @@ export function useConversationJournal(client: HostClient,
     if (!alive.current || a == null || (!guard && hydrating.current.has(id))) return;
     hydrating.current.add(id); opened.current.add(id);
     const epoch = (epochs.current.get(id) ?? 0) + 1; epochs.current.set(id, epoch);
-    const began = performance.now();
+    const began = performance.now(), ready = client.lastReady();
     try {
       const reply = await client.conversationHydrate({ conversation_id: id,
         attachment_id: a.attachment_id, attachment_revision: a.attachment_revision });
@@ -86,9 +81,11 @@ export function useConversationJournal(client: HostClient,
       mutate(id, (item) => {
         guard?.check();
         if (!sameAttachment(item.attachment, a)) return item;
-        const hydrated = hydrateController(item, reply, sameModelChoiceObservation(item, before));
+        const deferred = ready?.chat_only === true && reply.model_choice === null;
+        if (deferred) startupChoices.current.set(id, ready);
+        const hydrated = hydrateController(item, reply, !deferred && sameModelChoiceObservation(item, before));
         if (hydrated.coordinate.generation > item.coordinate.generation) advanced.coordinate = hydrated.coordinate;
-        invalidChoiceProjection = hydrated.modelChoiceProjectionInvalid;
+        invalidChoiceProjection = !deferred && hydrated.modelChoiceProjectionInvalid;
         return hydrated;
       });
       if (advanced.coordinate) onCommittedHeadAdvanced?.(id, advanced.coordinate.head_id, advanced.coordinate.generation);
@@ -106,7 +103,7 @@ export function useConversationJournal(client: HostClient,
   const refreshChoice = useCallback(async (id: string, guard?: TabEffectGuard) => {
     guard?.check();
     const before = current.current[id]; const a = before?.attachment;
-    if (!alive.current || !before?.hydrated || a == null) return;
+    if (!alive.current || !before?.hydrated || a == null || client.lastReady()?.chat_only === true) return;
     try {
       const choice = await client.conversationModelChoiceRead({ conversation_id: id });
       guard?.check();
@@ -235,9 +232,13 @@ export function useConversationJournal(client: HostClient,
     return run;
   }, [readParts, managedRecovery]);
   const poll = useCallback((id: string) => request(id, ALL), [request]);
+  const readStartupChoices = useCallback(() => {
+    readDeferredStartupChoices(client.lastReady(), startupChoices.current, (id) => { void request(id, { choice: true }); });
+  }, [client, request]);
   useEffect(() => {
     alive.current = true;
     const unsubscribe = [
+      client.subscribeHostReady(readStartupChoices),
       // A conversation whose last read failed, or whose saved model choice could not be read, is read in full on its next push.
       subscribeStateTopic(client, 'conversation.frames', (scope) => {
         const item = current.current[scope];
@@ -250,11 +251,12 @@ export function useConversationJournal(client: HostClient,
       }),
     ];
     return () => { alive.current = false; for (const stop of unsubscribe) stop(); };
-  }, [client, request]);
+  }, [client, request, readStartupChoices]);
   // The one read a conversation gets when it is attached and not yet hydrated; pushes keep it current after that.
   // A failed first read is retried on the next state change, never on a timer.
   useEffect(() => {
     if (managedRecovery) return;
+    readStartupChoices(); // Also handles an early hydration reply arriving after the full ready event.
     for (const [id, item] of Object.entries(controllers)) {
       const a = item.attachment; if (a == null || item.hydrated || !opened.current.has(id)) continue;
       const key = id + ':' + a.attachment_id + ':' + a.attachment_revision;
@@ -262,7 +264,7 @@ export function useConversationJournal(client: HostClient,
       requested.current.add(key);
       void request(id, ALL).finally(() => { if (current.current[id]?.hydrated !== true) requested.current.delete(key); });
     }
-  }, [controllers, request, managedRecovery]);
+  }, [controllers, request, managedRecovery, readStartupChoices]);
   const prepareRecovery = useCallback((context: RecoveryContext) => {
     recoveryContext.current = context; managedBusy.current = true;
     epochs.current.forEach((value, id) => epochs.current.set(id, value + 1));
@@ -281,7 +283,7 @@ export function useConversationJournal(client: HostClient,
   }, [hydrate, readParts]);
   /** Takes a tab back to dormant: no attachment, nothing hydrated, nothing in flight for it. Its name stays in the strip. */
   const park = useCallback((id: string) => {
-    opened.current.delete(id); wanted.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);
+    opened.current.delete(id); wanted.current.delete(id); startupChoices.current.delete(id); epochs.current.set(id, (epochs.current.get(id) ?? 0) + 1);
     mutate(id, (item) => item.attachment === null && !item.hydrated ? item : { ...item, attachment: null, history: null, hydrated: false });
   }, [mutate]);
   const drainRecovery = useCallback(async (guard: TabEffectGuard) => {

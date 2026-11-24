@@ -36,6 +36,7 @@ export interface BoardPaneConversationProps {
   readonly view: BoardPaneConversationView;
   readonly inbox: InboxComposerControl;
   readonly noHost: boolean;
+  readonly starting: boolean;
   readonly onSend: (text: string, interrupt: boolean) => void;
   readonly onStop: () => void;
   readonly onDraft: (text: string) => void;
@@ -51,7 +52,7 @@ export interface BoardPaneConversationProps {
  * sends to it. Model, thinking and access are chosen in Chat; the pane names
  * the model the next message goes to. Files are attached from Chat.
  */
-export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onDraft, onRemoveImage, onGiveBack, renderToolCall, onOpenLink }: BoardPaneConversationProps) {
+export function BoardPaneConversation({ view, inbox, noHost, starting, onSend, onStop, onDraft, onRemoveImage, onGiveBack, renderToolCall, onOpenLink }: BoardPaneConversationProps) {
   const displayDefaults = useDisplayDefaults();
   const represented = useMemo(() => representedInboxIDs(view.messages), [view.messages]);
   const agentName = view.agentId.split(':')[1] || 'prime';
@@ -75,7 +76,7 @@ export function BoardPaneConversation({ view, inbox, noHost, onSend, onStop, onD
         aria-label="Stop current chat" onClick={onStop}>Stop</button>}
       {!view.historyRepairOnly && <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
         besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
-        effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost}
+        effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost} starting={starting}
         selectedRouteModel={view.selectedRouteModel} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
         placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />}
     </>}

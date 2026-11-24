@@ -161,6 +161,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       local.chip.item.conversation_id === controller.id && local.phase === 'submitting'), awaiting.current);
   // `target` names a conversation shown outside Chat (a Board pane); without it the active tab is meant.
   const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent, target?: string): string | null => {
+    if (client.lastReady()?.chat_only === true) { announce?.('polite', 'Gormlin is starting. Try sending again in a moment.'); return null; }
     const id = sendAgain?.conversationId ?? target ?? activeID.current; const controller = id === null ? undefined : current.current[id];
     const busy = composerBusy(controller);
     // Send now while a turn runs acts at once: the host resolves the model from the running turn and the saved

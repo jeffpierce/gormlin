@@ -24,6 +24,7 @@ import type { TranscriptBranchRequest } from './TranscriptMessageActions';
 import { branchNoticeText } from './branchNotice';
 import { branchTitle } from './branchEmptyMessage';
 import { useHostConnection, type HostViewRecovery } from './useHostConnection';
+import { isFullReadyUpgrade } from './desktopHostReady';
 import type { RecoveryContext } from '../bridge/reconnectController';
 export type { ConversationController } from './conversationControllerState';
 export interface UseConversationControllersOptions { readonly managedRecovery?: boolean; readonly recoveryViews?: HostViewRecovery; readonly announce?: (level: 'polite' | 'assertive', text: string, clearIfCurrent?: string) => void; readonly browser?: BrowserViewState; }
@@ -35,7 +36,8 @@ export function useConversationControllers(options: UseConversationControllersOp
   const readyRef = useRef<HostReady | null>(null);
   const managedRecovery = useRef(options.managedRecovery === true).current;
   if (managedRecovery !== (options.managedRecovery === true)) throw new Error('Recovery mode must remain stable.');
-  if (!managedRecovery) readyRef.current = ready;
+  // A render started before the desktop upgrade cannot reset the ref to chat-only.
+  if (!managedRecovery && !isFullReadyUpgrade(ready, readyRef.current)) readyRef.current = ready;
   const modelCatalog = useChatModelCatalog(client, ready, setReady);
   const [route, setRoute] = useState<StandingRoute | null>(null);
   const [catalog, setCatalog] = useState<readonly ConversationCatalogEntry[]>([]);

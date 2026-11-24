@@ -6,6 +6,7 @@ import type { ConversationMutationReply } from '../bridge/conversationClient';
 import type { ConversationController } from './conversationControllerState';
 import { attachEvent, markReady } from './attachTimeline';
 import { beginOpenTimings, takeOpenTimings } from './conversationOpenTimings';
+import { isFullReadyUpgrade } from './desktopHostReady';
 
 export type TabEffectGuard = Readonly<{ context?: RecoveryContext; selectionEpoch: number; isCurrent(): boolean; check(): void }>;
 export type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | null; selectionEpoch: number }>;
@@ -29,7 +30,8 @@ export function createConversationTabRecovery(refs: {
   const capture = (): TabEffectGuard => {
     const version = generation, attempt = context, ready = refs.readyRef.current;
     const endpoint = refs.client.lastReady()?.endpoint?.endpoint_id;
-    const isCurrent = () => refs.alive.current && generation === version && ready === refs.readyRef.current
+    const isCurrent = () => refs.alive.current && generation === version
+      && (ready === refs.readyRef.current || (!attempt && isFullReadyUpgrade(ready, refs.readyRef.current)))
       && endpoint === refs.client.lastReady()?.endpoint?.endpoint_id
       && (!attempt || (!attempt.signal.aborted && attempt.isCurrent()));
     return { context: attempt, selectionEpoch: refs.selectionEpoch.current, isCurrent, check() {

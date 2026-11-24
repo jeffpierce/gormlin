@@ -51,6 +51,7 @@ export function Composer({
   accessBusy = false,
   accessError = null,
   noHost,
+  starting = false,
   onAttach,
   onImageFiles,
   onImagePasteFeedback,
@@ -95,10 +96,11 @@ export function Composer({
   const hasBlockedImage = images.some((image) => image.state !== 'ready' || image.canonical === undefined);
   const hasFailedImage = images.some((image) => image.state === 'failed' || image.state === 'aborted');
   const stopAction = inbox?.busy === true && !hasText && images.length === 0 && onStop !== undefined;
-  const sendDisabled = stopAction ? noHost : noHost || (!selectedRouteModel && !inbox?.busy) || (!hasText && !hasReadyImage) || hasBlockedImage;
+  const sendDisabled = stopAction ? noHost : noHost || starting || (!selectedRouteModel && !inbox?.busy) || (!hasText && !hasReadyImage) || hasBlockedImage;
   const fieldState = noHost ? 'disabled' : hasText ? 'typed' : 'empty';
   const sendReason = stopAction ? undefined : noHost
     ? 'Send unavailable: no agent host is connected.'
+    : starting ? 'Gormlin is starting. You can keep typing.'
     : !selectedRouteModel && !inbox?.busy ? 'Send unavailable: choose a provider model.'
     : hasBlockedImage
         ? hasFailedImage ? 'Remove the failed attachment to send.' : 'Send unavailable: wait for attached files to finish, or remove them.'
@@ -113,7 +115,7 @@ export function Composer({
   const imageNotes = imageInputNotes(imageInput);
   const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
   const interruptHint = inbox?.busy === true && !stopAction;
-  const hintText = [interruptHint ? INTERRUPT_HINT : '', structure === null ? '' : STRUCTURE_HINT[structure]].filter(Boolean).join(' ');
+  const hintText = starting ? '' : [interruptHint ? INTERRUPT_HINT : '', structure === null ? '' : STRUCTURE_HINT[structure]].filter(Boolean).join(' ');
   const hintId = `${idPrefix}-hint`;
   const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, hintText === '' ? '' : hintId].filter(Boolean).join(' ') || undefined;
 
@@ -165,7 +167,7 @@ export function Composer({
 
   const handlePaste = (event: ClipboardEvent): boolean => pasteImages(event, { field: fieldRef.current, attachDisabled, onAttach, onImageFiles, onImagePasteFeedback });
 
-  const composerSettings = <>
+  const composerSettings = starting ? <ComposerChipView name="Model" label="Starting…" /> : <>
           {bindings.length > 0 || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onSetDefault={onSetModelDefault} onOpenAdmin={onOpenProviderAdmin} onSetUpAuto={onSetUpAuto} prefs={pickerPrefs} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
           <EffortChipSelect level={effortOverride} effective={effortLevel} source={effortSource} options={effortOptions} disabled={noHost || onEffortChange === undefined || effortBusy} errorId={effortError !== null ? effortErrorId : undefined} onChange={onEffortChange} />
           <AccessChip permission={accessTier} defaultTier={accessDefaultTier} disabled={noHost || accessBusy || onAccessTierChange === undefined}
