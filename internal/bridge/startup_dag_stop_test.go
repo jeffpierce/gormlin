@@ -50,6 +50,7 @@ func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 		seedStartupDAGRun(t, h.Jobs, native, coordinate, id)
 	}
 	seedStartupDAGRetry(t, h.Jobs, native, coordinate)
+	seedStartupDAGRun(t, h.Jobs, native, coordinate, "hold-run")
 	log := slog.New(slog.NewTextHandler(startupDAGTestLog{t}, nil))
 	lanes := NewLanes(log)
 	defer lanes.Close(ctx)
@@ -170,6 +171,31 @@ func TestStartupDAGControlsReachRetainedOwner(t *testing.T) {
 		retained.Tasks[0].Queued.CommandID != "lan-retry" || retained.Tasks[0].Queued.AttemptID != retry.Payload["attempt_id"] {
 		t.Fatalf("Retry was not retained behind the execution owner: %s", saved.Body)
 	}
+	lanPage.startupPage.invoke("command", rawEnvelope(t, seam.DAGHoldRulingSchema, "lan-ruling", map[string]any{
+		"command_id": "lan-ruling", "trace_id": "lan-ruling", "run_id": "hold-run", "task_id": "task",
+		"action": "reply", "reply": "Continue with the saved assignment.",
+	}))
+	ruling := waitReply(t, &lanPage.startupPage, "lan-ruling")
+	if ruling.Schema != seam.DAGHoldMutationSchema || ruling.Payload["disposition"] != "ruling_recorded" ||
+		ruling.Payload["receipt_id"] == nil || ruling.Payload["ruling_id"] == nil {
+		t.Fatalf("hold ruling was not accepted before publication: %#v", ruling)
+	}
+	job, err := h.Jobs.ReadActiveExact("hold-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ruled struct {
+		Holds []struct {
+			State  string `json:"state"`
+			Ruling struct {
+				ReceiptID string `json:"receipt_id"`
+			} `json:"ruling"`
+		} `json:"holds"`
+	}
+	if json.Unmarshal(job.Body, &ruled) != nil || len(ruled.Holds) != 1 ||
+		ruled.Holds[0].State != "ruled" || ruled.Holds[0].Ruling.ReceiptID != ruling.Payload["receipt_id"] {
+		t.Fatalf("hold ruling did not reach the saved run: %s", job.Body)
+	}
 	if gate.Depth() != 0 || viewer.ingress.Load().phase != viewerEarly {
 		t.Fatal("controls depended on full publication")
 	}
@@ -247,14 +273,20 @@ func (w startupDAGTestLog) Write(p []byte) (int, error) {
 func seedStartupDAGRun(t *testing.T, jobs *jobfiles.Store, e seam.SurfaceEndpoint, parent seam.ConversationCoordinate, id string) {
 	t.Helper()
 	at := time.Now().UTC()
-	body, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"run_id": id, "title": id, "state": "running", "revision": 1, "created_at": at,
 		"principal": e.PrincipalID, "endpoint": e, "sequence": at.UnixNano(),
 		"parent": parent,
 		"tasks": []any{map[string]any{"id": "task", "key": "task", "state": "pending", "current_attempt": "attempt",
 			"attempts": []any{map[string]any{"id": "attempt", "state": "pending", "created_at": at, "config_revision": 1,
 				"admission_pending": seam.ChildCreateCommand{CommandID: seam.OpaqueID(id + "-reserve")}}}}},
-	})
+	}
+	if id == "hold-run" {
+		fields["holds"] = []any{map[string]any{"id": "worker-hold", "sequence": 1, "task_id": "task", "attempt_id": "attempt",
+			"operation_id": "previous-operation", "tool_call_id": "hold-tool", "state": "open", "generation": 1,
+			"question": "May I continue?", "created_at": at, "updated_at": at}}
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
 	}

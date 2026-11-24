@@ -11,7 +11,7 @@ func startupDAGRequest(env Envelope) bool {
 	if env.Kind == KindQuery {
 		return env.SchemaVersion == seam.DAGRunSummariesQuerySchema || env.SchemaVersion == seam.DAGQuerySchema
 	}
-	return startupDAGControlRequest(env)
+	return env.Kind == KindCommand && (env.SchemaVersion == seam.DAGHoldRulingSchema || startupDAGControlRequest(env))
 }
 
 func startupDAGControlRequest(env Envelope) bool {
@@ -26,6 +26,7 @@ func startupDAGControlRequest(env Envelope) bool {
 func (r *Router) routeStartupDAG(env Envelope, deps Deps, phase string, arrived time.Time) {
 	if deps.StartupDAG != nil {
 		deps.DAG = deps.StartupDAG()
+		deps.DAGHolds, _ = deps.DAG.(seam.DAGHoldControl)
 	}
 	log := newRouteLogger(r.log, string(seam.ModuleBridge), env.CorrelationID).With(
 		"owner", "retained_dag", "phase", phase, "schema_version", env.SchemaVersion,

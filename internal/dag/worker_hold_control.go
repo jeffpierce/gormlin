@@ -106,7 +106,12 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 	}
 	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID}
 	notWaiting := false
-	err := s.mutate(cmd.RunID, func(r *runDoc) error {
+	err := s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
+		if cmd.Endpoint.PrincipalID != "" {
+			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
+				return err
+			}
+		}
 		m.Revision = r.Revision
 		t := r.task(cmd.TaskID)
 		if t == nil {
@@ -168,7 +173,7 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		m.Revision = r.Revision
 		r.appendLog("worker_hold_ruled", string(snap.TaskID), string(snap.AttemptID), "ruling_recorded; ruled by "+rulerLabel(by), "")
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
@@ -179,7 +184,7 @@ func (s *Store) ruleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand, by 
 		s.log.Info("worker hold ruling recorded with no worker waiting", "module", "dag", "run_id", m.RunID, "hold_id", m.HoldID, "attempt_id", m.AttemptID,
 			"effect", "the ruling is saved; the worker reads it if it is still or again waiting")
 	}
-	s.log.Info("worker hold command", "module", "dag", "run_id", cmd.RunID, "hold_id", m.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition, "ruled_by", by)
+	s.log.Info("worker hold command", "module", "dag", "receipt", true, "command_id", cmd.CommandID, "receipt_id", m.ReceiptID, "run_id", cmd.RunID, "hold_id", m.HoldID, "action", cmd.Action, "applied", m.Applied, "disposition", m.Disposition, "ruled_by", by)
 	return m, nil
 }
 
