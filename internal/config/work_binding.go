@@ -8,21 +8,22 @@ import (
 )
 
 // ValidateWorkBinding qualifies one explicit desired binding against the
-// revision named by the caller, which must be the live revision.
+// current provider configuration.
 //
 // This is metadata qualification only. It does not resolve credentials,
 // authenticate, activate a route, or contact a provider.
-func (a *Authority) ValidateWorkBinding(_ context.Context, expectedRevision uint64, intent seam.WorkBindingIntent) error {
+func (a *Authority) ValidateWorkBinding(_ context.Context, _ uint64, intent seam.WorkBindingIntent) error {
 	if a == nil || a.homes == nil {
 		return workBindingMismatch("binding_authority_unavailable")
 	}
-	if err := a.checkRevision(expectedRevision); err != nil {
-		return err
-	}
-	snapshot, err := a.revisionSnapshot(expectedRevision)
+	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return err
 	}
+	return validateWorkBinding(snapshot, intent)
+}
+
+func validateWorkBinding(snapshot Snapshot, intent seam.WorkBindingIntent) error {
 	if snapshot.Config.Providers == nil {
 		return workBindingMismatch("normalized_provider_state_missing")
 	}

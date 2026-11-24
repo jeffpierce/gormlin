@@ -2,26 +2,24 @@ package config
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/credentialclass"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ValidateWorkDispatch qualifies the provider coordinates captured by a
-// trusted work acceptance against the same active configuration revision and
-// desired binding used by admission. It is metadata-only: no credential
-// source, provider, filesystem, or runtime work is performed here.
-func (a *Authority) ValidateWorkDispatch(ctx context.Context, expectedRevision uint64, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
-	if ctx == nil {
-		ctx = context.Background()
+// trusted work acceptance against one live provider snapshot. The accepted
+// revision identifies the original admission and remains part of its receipt.
+func (a *Authority) ValidateWorkDispatch(_ context.Context, expectedRevision uint64, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
+	if a == nil || a.homes == nil {
+		return workBindingMismatch("binding_authority_unavailable")
 	}
-	if err := a.ValidateWorkBinding(ctx, expectedRevision, intent); err != nil {
+	snapshot, err := a.activeSnapshot()
+	if err != nil {
 		return err
 	}
-	canonicalRevision := strconv.FormatUint(expectedRevision, 10)
-	if expectedRevision == 0 || accepted.ConfigRevision.String() != canonicalRevision {
-		return workBindingMismatch("dispatch_config_revision")
+	if err := validateWorkBinding(snapshot, intent); err != nil {
+		return err
 	}
 	if accepted.State != seam.AcceptanceAccepted {
 		return workBindingMismatch("dispatch_acceptance_state")
@@ -31,10 +29,6 @@ func (a *Authority) ValidateWorkDispatch(ctx context.Context, expectedRevision u
 	}
 	if accepted.SelectedBinding.RouteGeneration <= 0 {
 		return workBindingMismatch("dispatch_route_generation")
-	}
-	snapshot, err := a.revisionSnapshot(expectedRevision)
-	if err != nil {
-		return err
 	}
 	metadata, err := BindingMetadata(snapshot.Config, accepted.SelectedBinding)
 	if err != nil {
@@ -57,9 +51,11 @@ func (a *Authority) ValidateWorkDispatch(ctx context.Context, expectedRevision u
 	if !known || provider.EffectiveAuthClass != qualification.ExpectedAuthClass {
 		return workBindingMismatch("dispatch_auth_class")
 	}
-	if a != nil && a.log != nil {
+	if a.log != nil {
 		a.log.Debug("config: work dispatch qualified", "module", "config", "receipt", true,
-			"config_revision", expectedRevision, "model_binding_id", accepted.SelectedBinding.ModelBindingID,
+			"operation_id", accepted.OperationID, "planned_config_revision", expectedRevision,
+			"accepted_config_revision", accepted.ConfigRevision.String(), "current_config_revision", snapshot.Revision,
+			"model_binding_id", accepted.SelectedBinding.ModelBindingID,
 			"route_instance_id", accepted.SelectedBinding.RouteInstanceID, "route_generation", accepted.SelectedBinding.RouteGeneration,
 			"credential_reference_id", provider.CredentialReferenceID, "credential_generation", provider.CredentialGeneration,
 			"outcome", "qualified")

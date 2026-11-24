@@ -36,9 +36,9 @@ func (a *Authority) ValidateWorkRouteModel(_ context.Context, revision uint64, c
 	return nil
 }
 
-func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, revision uint64, choice seam.RouteModelCoordinate, accepted seam.Accepted) error {
-	if err := a.ValidateWorkRouteModel(ctx, revision, choice); err != nil {
-		return err
+func (a *Authority) ValidateWorkRouteModelDispatch(_ context.Context, _ uint64, choice seam.RouteModelCoordinate, accepted seam.Accepted) error {
+	if a == nil || a.homes == nil || !choice.ProvenanceValid() {
+		return workRouteModelMismatch("work_route_model_shape")
 	}
 	snapshot, err := a.activeSnapshot()
 	if err != nil {
@@ -53,16 +53,21 @@ func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, revision
 		return workRouteModelMismatch("work_route_model_metadata")
 	}
 	selected := accepted.SelectedRouteModel
-	if accepted.State != seam.AcceptanceAccepted || accepted.ConfigRevision.String() != strconv.FormatUint(snapshot.Revision, 10) ||
-		selected == nil || !selected.RouteModelIntent.Complete() || !selected.ProvenanceValid() ||
+	if accepted.State != seam.AcceptanceAccepted || selected == nil || !selected.RouteModelIntent.Complete() || !selected.ProvenanceValid() ||
+		accepted.ConfigRevision.String() != strconv.FormatUint(selected.ConfigurationRevision, 10) ||
 		!seam.SameRouteModelSelection(selected.RouteModelIntent, current) ||
-		selected.ConfigurationRevision != snapshot.Revision || selected.RouteGeneration != current.RouteGeneration ||
+		selected.RouteGeneration != current.RouteGeneration ||
 		selected.CredentialReference != current.CredentialReference ||
 		accepted.SelectedBinding != selected.BindingProjection() || accepted.ProviderSnapshot == nil ||
 		!sameRequestMetadata(snapshot.Config, string(current.RouteInstanceID), metadata, accepted.ProviderSnapshot.Metadata) ||
 		accepted.ProviderSnapshot.CredentialReferenceID != selected.CredentialReference ||
 		accepted.ProviderSnapshot.CredentialGeneration != selected.CredentialGeneration {
 		return workRouteModelMismatch("work_route_model_dispatch")
+	}
+	if a.log != nil {
+		a.log.Debug("config: work route dispatch qualified", "module", "config",
+			"operation_id", accepted.OperationID, "route_instance_id", current.RouteInstanceID, "route_generation", current.RouteGeneration,
+			"accepted_config_revision", selected.ConfigurationRevision, "current_config_revision", snapshot.Revision)
 	}
 	return nil
 }
