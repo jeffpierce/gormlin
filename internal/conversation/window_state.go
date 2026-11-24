@@ -43,9 +43,17 @@ func (h *contextHub) writeWindowLocked(entry windowEntry) error {
 	if err = hs.Settings.Write(sectionWindow, entry); err != nil {
 		return fmt.Errorf("conversation: persist saved window tabs: %w", err)
 	}
+	h.capturePrimaryWindowActiveLocked(entry)
 	h.log.Info("conversation: window tabs saved", "module", "conversation", "window_id", entry.WindowID,
 		"revision", entry.Revision, "tabs", len(entry.Tabs))
 	return nil
+}
+
+func (h *contextHub) capturePrimaryWindowActiveLocked(entry windowEntry) {
+	h.primaryWindowActive = ""
+	if entry.Active != nil {
+		h.primaryWindowActive = seam.OpaqueID(*entry.Active)
+	}
 }
 
 func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (state seam.WindowConversationState, err error) {
@@ -76,6 +84,7 @@ func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
+	hub.capturePrimaryWindowActiveLocked(entry)
 	live.primaryWindowEndpoint = endpoint.EndpointID
 	return projectWindowState(entry), nil
 }
@@ -94,6 +103,9 @@ func readWindowState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.W
 	entry, err := windowForEndpointLocked(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationState{}, err
+	}
+	if live.primaryWindowEndpoint == endpoint.EndpointID {
+		hub.capturePrimaryWindowActiveLocked(entry)
 	}
 	return projectWindowState(entry), nil
 }

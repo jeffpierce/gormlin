@@ -62,6 +62,10 @@ func (f *TranscriptFiles) parsedCoordinate(conversationID string) (Head, string,
 	if err != nil {
 		return Head{}, "", err
 	}
+	return coordinateFromState(conversationID, state)
+}
+
+func coordinateFromState(conversationID string, state *transcriptFileState) (Head, string, error) {
 	var head Head
 	found, err := readStateFact(conversationID, state, factHead, &head)
 	if err != nil {

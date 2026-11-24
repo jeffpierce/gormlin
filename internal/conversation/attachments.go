@@ -20,8 +20,7 @@ func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversati
 			return *a, nil
 		}
 	}
-	a := &seam.ConversationAttachment{AttachmentID: seam.NewOpaqueID(), Revision: 1, EndpointID: endpoint.EndpointID,
-		ConversationID: conversationID}
+	a := newAttachmentLocked(endpoint.EndpointID, conversationID)
 	if registered := live.endpoints[endpoint.EndpointID]; registered != nil && (registered.closed || registered.closing) {
 		a.Closed = registered.closed
 		slog.Debug("attachment opened on a closing endpoint", "module", "conversation", "endpoint_id", endpoint.EndpointID,
@@ -30,6 +29,14 @@ func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversati
 	}
 	live.attachments[a.AttachmentID] = a
 	return *a, nil
+}
+
+func newAttachmentLocked(endpointID, conversationID seam.OpaqueID) *seam.ConversationAttachment {
+	id := seam.NewOpaqueID()
+	for live.attachments[id] != nil {
+		id = seam.NewOpaqueID()
+	}
+	return &seam.ConversationAttachment{AttachmentID: id, Revision: 1, EndpointID: endpointID, ConversationID: conversationID}
 }
 
 // validateAttachment looks up the live attachment by id.

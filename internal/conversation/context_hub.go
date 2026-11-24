@@ -44,6 +44,8 @@ type contextHub struct {
 	catalogRev   int64
 	routes       map[string]*hubRoute
 	routesLoaded bool
+	// Last primary-window target observed in settings or committed by a window write.
+	primaryWindowActive seam.OpaqueID
 
 	windowEndpoints map[endpointKey]struct{}
 	workspaceRev    map[seam.OpaqueID]int64
@@ -72,6 +74,7 @@ func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.dataHomes, h.log = l, log
 	h.catalogRev = 1
 	h.routes, h.routesLoaded = map[string]*hubRoute{}, false
+	h.primaryWindowActive = ""
 	h.windowEndpoints = map[endpointKey]struct{}{}
 	h.workspaceRev = map[seam.OpaqueID]int64{}
 	h.presence = map[seam.OpaqueID]seam.AgentPresenceView{}
