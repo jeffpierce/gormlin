@@ -320,6 +320,43 @@ scenarios['phone-attach'] = async (ctx) => {
 const goalButton = (page, word) => page.locator('button:visible', { hasText: new RegExp(`^${word}$`) }).first();
 
 // Goals: create a goal whose turn runs a long exec, then Pause, Resume and Stop goal from the panel.
+// A goal turn's command moved to the background: the goal waits for that job
+// instead of starting another turn at once, and continues when the job ends
+// (gormlin_bugs:254, ruling gormlin:184).
+scenarios['goal-background-wait'] = async (ctx) => {
+  const { page } = ctx;
+  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await page.getByRole('button', { name: 'New goal' }).click();
+  await page.getByLabel('Objective').fill('witness wait WITNESS_GOAL 93');
+  await page.getByLabel('Completion criteria').fill('the sleep ends');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await page.getByRole('button', { name: 'Close goals' }).click().catch(() => {});
+  await untilTrue(() => alive(93) > 0, 15000, 'goal sleep 93 started');
+  await rowBackground(ctx).waitFor({ state: 'visible', timeout: 30000 });
+  const t0 = Date.now();
+  await rowBackground(ctx).click();
+  const linked = await recordLine(ctx, t0, /^moved job linked to its goal$/, 8000);
+  const held = await recordLine(ctx, t0, /^goal continuation boundary observed$/, 20000);
+  await sleep(6000); // a goal that does not wait starts its next turn (another `sleep 93`) within a second or two
+  const sleepsWhileWaiting = alive(93);
+  const readyWhileWaiting = ctx.log.since(t0).filter((r) => r.msg === 'goal continuation boundary observed' && r.outcome === 'continuation_ready').length;
+  await ctx.shot('goal-bg-waiting');
+  const t1 = Date.now();
+  reap(93); // the job ends: the goal should now continue, and its next turn runs `sleep 93` again
+  const resumed = await untilTrue(() => alive(93) > 0, 30000, 'the goal continued after its job ended').catch(() => null);
+  await ctx.shot('goal-bg-continued');
+  report(ctx, 'goal-background-wait', t0, {
+    moved_job_linked: linked ? `${linked.goal_id} job=${linked.job_id}` : 'NO moved-job link line within 8s',
+    boundary_after_move: held ? `${held.outcome}${held.outcome_reason ? ' ' + held.reason : ''} children=${held.outstanding_child_count}` : 'no boundary within 20s',
+    sleeps_while_waiting: sleepsWhileWaiting,
+    continuation_ready_while_waiting: readyWhileWaiting,
+    continued_after_job_end_ms: resumed ? resumed - t1 : 'NO continuation within 30s of the job ending',
+  });
+  await page.getByRole('button', { name: /^Stop .*goal/ }).first().click().catch(() => {});
+  await sleep(1000);
+  reap(93);
+};
+
 scenarios['goal-pause-resume'] = async (ctx) => {
   const { page } = ctx;
   await page.getByRole('button', { name: 'Goals', exact: true }).first().click();

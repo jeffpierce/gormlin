@@ -18,6 +18,35 @@ type AdmissionLink func(context.Context, seam.JobRecord) error
 // own goroutine, which Close waits for; it must bound its own work.
 type TerminalObserver func(seam.JobRecord)
 
+// MovedLink runs once a foreground job has been moved to the background (the
+// operator's Background button, or a worker detach). The job is already
+// running, so the link cannot refuse it: an error is logged and the move stands.
+// It gives a moved job the provenance a job started in the background gets from
+// AdmissionLink (its goal), so the goal waits for it instead of continuing.
+type MovedLink func(context.Context, seam.JobRecord) error
+
+// SetMovedLink installs the moved-job link; nil removes it.
+func (a *Authority) SetMovedLink(link MovedLink) {
+	if link == nil {
+		a.moved.Store(nil)
+		return
+	}
+	a.moved.Store(&link)
+}
+
+// linkMoved runs the moved-job link after a transfer was recorded.
+func (a *Authority) linkMoved(ctx context.Context, job seam.JobRecord) {
+	link := a.moved.Load()
+	if link == nil {
+		return
+	}
+	if err := (*link)(context.WithoutCancel(ctx), job); err != nil {
+		a.Logger.Warn("moved job not linked to its goal", "receipt", true, "job_id", job.JobID, "job_attempt_id", job.JobAttemptID,
+			"operation_id", job.Producer.OperationID, "cause", err.Error(),
+			"effect", "the job keeps running in the background; its goal does not wait for it")
+	}
+}
+
 // SetAdmissionLink installs the background-job admission link; nil removes it.
 func (a *Authority) SetAdmissionLink(link AdmissionLink) {
 	if link == nil {

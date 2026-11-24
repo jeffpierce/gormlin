@@ -181,6 +181,7 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 		if e != nil && e.transferred != nil {
 			e.transferOnce.Do(func() { close(e.transferred) })
 		}
+		a.linkMoved(ctx, admission.Job)
 	} else if e != nil && admission.Waiter.State != seam.JobWaiterTransferred {
 		e.moving.Store(false)
 	}
