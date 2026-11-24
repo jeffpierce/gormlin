@@ -3,6 +3,7 @@ package introspect
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 	"unicode/utf8"
 )
 
@@ -60,4 +61,19 @@ func reportLogOmissions(payload map[string]any) {
 	if total > len(lines) {
 		payload["omitted_older_lines"] = total - len(lines)
 	}
+}
+
+func optionalTime(value time.Time, raw string) any {
+	if raw == "" || value.IsZero() {
+		return nil
+	}
+	return value.Format(time.RFC3339Nano)
+}
+
+func stringsToAny(values []string) []any {
+	out := make([]any, len(values))
+	for i := range values {
+		out[i] = values[i]
+	}
+	return out
 }

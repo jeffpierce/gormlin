@@ -53,7 +53,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 			"tool_call_id", exec.ToolCallID, "decision", decision, "cause", cause, "mode", mode,
 			"filter_length", utf8.RuneCountInString(req.Filter), "matches", matched, "truncated", truncated,
 			"elapsed_ms", time.Since(started).Milliseconds(), "scan_files_opened", stats.opened,
-			"scan_files_unavailable", stats.unavailable)
+			"scan_files_skipped", stats.skipped, "scan_files_unavailable", stats.unavailable)
 		slog.InfoContext(ctx, "introspect.logs", attrs...)
 	}()
 	if mode != "where" && mode != "search" && mode != "tail" {
@@ -111,7 +111,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 			return tools.ToolResult{}, fmt.Errorf("logs filter must be a valid regular expression")
 		}
 		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, filter, window)
+		lines, stats, err = scanLogs(ctx, files, limit, filter, window, nil)
 		matched = stats.matches
 		truncated = stats.matches > limit
 		payload = map[string]any{"mode": mode, "filter_length": utf8.RuneCountInString(req.Filter), "since": optionalTime(window.since, req.Since), "until": optionalTime(window.until, req.Until), "limit": limit, "matches": stats.matches, "lines": stringsToAny(lines), "truncated": truncated}
@@ -121,7 +121,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		}
 	case "tail":
 		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{})
+		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{}, nil)
 		matched = stats.matches
 		truncated = stats.matches > len(lines)
 		for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
@@ -182,21 +182,6 @@ func parseLogWindow(since, until string) (logWindow, error) {
 		return logWindow{}, fmt.Errorf("since must be earlier than or equal to until")
 	}
 	return window, nil
-}
-
-func optionalTime(value time.Time, raw string) any {
-	if raw == "" || value.IsZero() {
-		return nil
-	}
-	return value.Format(time.RFC3339Nano)
-}
-
-func stringsToAny(values []string) []any {
-	out := make([]any, len(values))
-	for i := range values {
-		out[i] = values[i]
-	}
-	return out
 }
 
 func addScanNote(payload map[string]any, stats scanStats) {

@@ -1,13 +1,17 @@
 package introspect
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 )
@@ -19,6 +23,7 @@ type LogSource func(context.Context) (diag.RetentionInfo, error)
 type logFile struct {
 	path       string
 	compressed bool
+	closed     bool
 	start      int64
 	end        int64
 	legacy     int
@@ -39,7 +44,7 @@ func logFiles(info diag.RetentionInfo) ([]logFile, error) {
 			return nil, fmt.Errorf("retention source returned a log segment outside its log directory")
 		}
 		name := filepath.Base(segment.Path)
-		item := logFile{path: segment.Path, compressed: segment.Compressed}
+		item := logFile{path: segment.Path, compressed: segment.Compressed, closed: true}
 		if !segment.Start.IsZero() {
 			item.start = segment.Start.UnixNano()
 		}
@@ -114,4 +119,46 @@ func sortLogFiles(files []logFile) {
 		}
 		return a.path > b.path
 	})
+}
+
+func legacyTimeRange(ctx context.Context, item logFile) (_ time.Time, _ time.Time, _ bool, scanErr error) {
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	file, _, err := openRegular(item.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, time.Time{}, false, fmt.Errorf("legacy segment rotated or was pruned during range inspection")
+	}
+	if err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	reader, err := openLogReader(ctx, file, item.compressed)
+	if err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	defer func() {
+		if err := reader.Close(); err != nil {
+			scanErr = errors.Join(scanErr, fmt.Errorf("close legacy Gormlin log: %w", err))
+		}
+	}()
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
+	var first, last time.Time
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return time.Time{}, time.Time{}, false, err
+		}
+		stamp, ok := logTimestamp(scanner.Text())
+		if !ok {
+			continue
+		}
+		if first.IsZero() {
+			first = stamp
+		}
+		last = stamp
+	}
+	if err := scanner.Err(); err != nil {
+		return time.Time{}, time.Time{}, false, fmt.Errorf("scan legacy log time range: %w", err)
+	}
+	return first, last, !first.IsZero(), nil
 }
