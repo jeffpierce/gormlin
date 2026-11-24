@@ -22,19 +22,6 @@ const hostClient = () => {
   return { sent, reply: (i, payload) => receive({ kind: 'reply', schema_version: sent[i].schema_version, correlation_id: sent[i].correlation_id, payload }),
     make: (timeoutMs) => createHostClient({ transport, timeoutMs }) };
 };
-// The lane bound is exported by readAdmission.ts; the client test below sends one more than that.
-const lane = 24;
-
-test('simultaneous reads below the lane bound are all sent at once', async () => {
-  const host = hostClient();
-  const client = host.make(1000);
-  const pending = Array.from({ length: 8 }, () => client.loadTranscript(null));
-  await tick();
-  assert.equal(host.sent.length, 8, 'no read waits for another read');
-  for (let index = 0; index < 8; index += 1) host.reply(index, transcript);
-  assert.equal((await Promise.all(pending)).length, 8);
-});
-
 test('a one-shot default read is sent while other foreground reads are outstanding', async () => {
   const host = hostClient();
   const client = host.make(1000);
@@ -50,26 +37,23 @@ test('a one-shot default read is sent while other foreground reads are outstandi
   await Promise.all([first, second]);
 });
 
-test('a read burst past the lane bound waits for a slot in its own lane and is then answered', async () => {
+test('a read burst is sent immediately and each reply settles its own read', async () => {
   const host = hostClient();
   const client = host.make(5000);
   const pending = Array.from({ length: 80 }, () => client.loadTranscript(null));
-  await tick();
-  assert.equal(host.sent.length, lane, 'only the lane bound is in flight');
-  for (let index = 0; index < 80; index += 1) {
-    host.reply(index, transcript);
-    await tick();
-    assert.equal(host.sent.length, Math.min(80, lane + index + 1), 'each answered read frees one slot');
+  assert.equal(host.sent.length, pending.length);
+  for (let index = pending.length - 1; index >= 0; index -= 1) {
+    host.reply(index, { ...transcript, conversation_id: `fixture-${index}` });
   }
-  assert.equal((await Promise.all(pending)).length, 80, 'every read of the burst resolves');
+  assert.deepEqual((await Promise.all(pending)).map((reply) => reply.conversation_id),
+    pending.map((_, index) => `fixture-${index}`));
 });
 
-test('a read still waiting for a slot when its deadline passes fails as a timeout and is never sent', async () => {
+test('an unanswered read still respects its reply deadline', async () => {
   const host = hostClient();
   const client = host.make(150);
   const outcomes = await Promise.allSettled(Array.from({ length: 40 }, () => client.loadTranscript(null)));
   const transcripts = host.sent.filter((e) => e.schema_version === 'gormlin.transcript.load.v1');
-  assert.equal(transcripts.length, lane, 'the 16 reads past the lane bound were never dispatched');
+  assert.equal(transcripts.length, outcomes.length);
   assert.ok(outcomes.every((o) => o.status === 'rejected' && o.reason.code === 'reply-timeout'));
-  assert.ok(outcomes.every((o) => o.reason.code !== 'ERR-ADMISSION-QUEUE-FULL'), 'the page no longer invents a queue-full refusal');
 });

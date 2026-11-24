@@ -31,7 +31,6 @@ type shellChannelBinding struct {
 	handle     Handle
 	cb         func(string)
 	activation *shellActivationObserver
-	queue      chan string
 	diag       chan int
 	stop       chan struct{}
 	once       sync.Once
@@ -47,6 +46,7 @@ var shellBindingState struct {
 // to ShellURL so the native V8 channel exists before compiled app JavaScript.
 // Reloads retain the binding; every message checks current frame
 // and renderer generation. Close/host shutdown retires it.
+// Inbound callbacks run off the CEF thread. The bridge orders writes.
 func (h *Host) BindShellChannel(handle Handle,
 	onMessage func(string)) error {
 	if h == nil || onMessage == nil {
@@ -58,7 +58,7 @@ func (h *Host) BindShellChannel(handle Handle,
 			handle, readback, err)
 	}
 	binding := &shellChannelBinding{host: h, handle: handle, cb: onMessage,
-		queue: make(chan string, 64), diag: make(chan int, 64), stop: make(chan struct{})}
+		diag: make(chan int, 64), stop: make(chan struct{})}
 	shellBindingState.Lock()
 	if shellBindingState.current != nil {
 		shellBindingState.Unlock()
@@ -75,7 +75,6 @@ func (h *Host) BindShellChannel(handle Handle,
 		retireShellBinding(binding)
 		return err
 	}
-	go binding.deliver()
 	go binding.diagnostics()
 	return nil
 }
@@ -135,23 +134,6 @@ func retireHostShellBinding(host *Host) {
 		retireShellBinding(binding)
 	}
 }
-func (b *shellChannelBinding) deliver() {
-	for {
-		select {
-		case message := <-b.queue:
-			select {
-			case <-b.stop:
-				return
-			default:
-			}
-			b.cb(message)
-		case <-b.stop:
-			return
-		case <-b.host.doneCh:
-			return
-		}
-	}
-}
 func (b *shellChannelBinding) diagnostics() {
 	for {
 		select {
@@ -182,8 +164,6 @@ func shellRejection(reason int) string {
 		return "malformed_shared_wire"
 	case 5:
 		return "message_exceeds_bridge_limit"
-	case 6:
-		return "inbound_queue_full"
 	default:
 		return rawCode("shell_rejection", reason)
 	}
@@ -206,18 +186,20 @@ func goCefShellInbound(handle C.int, body *C.ushort, length C.int) {
 	}
 	shellBindingState.Lock()
 	binding := shellBindingState.current
+	shellBindingState.Unlock()
 	if binding == nil || binding.handle != Handle(handle) {
-		shellBindingState.Unlock()
 		return
 	}
-	select {
-	case binding.queue <- message:
-		shellBindingState.Unlock()
-	default:
-		shellBindingState.Unlock()
-		// The queue is full. A command is never dropped (shell_overflow.go).
-		binding.inboundOverflow(message)
-	}
+	// The CEF thread has copied the validated wire into message. Give each
+	// request its own handoff so a burst cannot drop reads or delay Stop.
+	go func() {
+		select {
+		case <-binding.stop:
+		case <-binding.host.doneCh:
+		default:
+			binding.cb(message)
+		}
+	}()
 }
 
 //export goCefShellRejected

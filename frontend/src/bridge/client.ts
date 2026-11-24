@@ -7,8 +7,6 @@ import { createTransport, type FlatEnvelope, type Transport } from './transport'
 import { readReady } from './clientReady';
 import { createReadySubscriptions, freezeReadyIdentity } from './clientReadySubscription';
 import type { HostReadyIdentity } from './clientReadySubscription';
-import { createReadAdmission, isPollingRead, NO_LIMIT_MS } from './readAdmission';
-import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
 import { createUnparsedReporter } from './unparsedReport';
 import { uiEventRequests } from './uiEventClient';
 import { asRefusalCause } from './refusalCause';
@@ -23,6 +21,10 @@ import { Schema, isListedInboundSchema, parseInbound, type InboundEnvelope } fro
 import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
 import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';
 export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, SchemaEvent, Accepted, BridgeErrorReply, BridgeFailure, CancelReply, HostClientOptions, HostReady, SendInput, TranscriptReply };
+
+// Wait for the host unless a caller supplied a deadline. The default fits setTimeout.
+const defaultReplyTimeoutMs = 2_147_000_000;
+
 export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
   subscribeRequestObservations(fn: (observation: RequestObservation) => void): () => void;
@@ -43,8 +45,7 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   subscribeEvents(fn: (event: SchemaEvent) => void): () => void;
 };
 export function createHostClient(options: HostClientOptions = {}): HostClient {
-  // A request waits for the host's reply; it has no deadline unless a caller sets one.
-  const timeoutMs = options.timeoutMs ?? NO_LIMIT_MS;
+  const timeoutMs = options.timeoutMs ?? defaultReplyTimeoutMs;
   const transport = options.transport ?? createTransport();
   const tracker = options.tracker ?? createOperationTracker();
   const readySubscriptions = createReadySubscriptions();
@@ -69,16 +70,10 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     coordinates = next;
   };
   const hostState = (): 'host' | 'no-host' => (transport.state().state === 'no-host' ? 'no-host' : 'host');
-  const observeAdmission = createReadAdmissionDiagnostics((event) => {
-    void uiEventRequests(request).uiEvent(event).catch(() => undefined);
-  }, hostState);
-  // Reads only: commands (stop, cancel, send, every control action) never enter a lane. Each lane holds at most
-  // MAX_INFLIGHT_PER_LANE reads in flight (the shell's inbound queue is 64 slots and drops a read that finds it full);
-  // below that a read is sent at once and never waits for another read.
-  const available = (): boolean => hostState() !== 'no-host';
-  const readAdmission = createReadAdmission({ failure, available, onEvent: (event) => observeAdmission('background', event) });
-  const directAdmission = createReadAdmission({ failure, available, onEvent: (event) => observeAdmission('foreground', event) });
-  const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
+  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => {
+    let correlation_id: string;
+    try { correlation_id = mintId(); observeCorrelation?.(correlation_id); }
+    catch (cause: unknown) { return Promise.reject(cause); }
     requestedSchemas.add(schema_version);
     // A zero-deadline command waits for its actual reply, whatever its schema.
     // Recovery bookkeeping is observational: a storage fault must not block the action.
@@ -87,13 +82,6 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     return pending.request({ kind, schema_version, correlation_id, payload }, schemas,
       kind === 'command' && deadlineMs === 0 ? undefined : deadlineMs,
       stringValue((readyState as unknown as JsonObject | null)?.host_incarnation));
-  };
-  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => { let correlation_id: string;
-    try { correlation_id = mintId(); observeCorrelation?.(correlation_id); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload);
-    if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
-    return (polling ? readAdmission : directAdmission).submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
-      front: !polling && schema_version === Schema.ConversationHydrate,
-      dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
   };
   const ingestEvent = (inbound: InboundEnvelope): void => {
     const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : undefined;
@@ -204,7 +192,6 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     clearTimeout(readyTimer); readyTimer = undefined;
     rejectReady?.(failure('disconnected', Schema.HostReady, null, cause));
     resolveReady = null; rejectReady = null; readyPromise = null;
-    directAdmission.wake(); readAdmission.wake();
   });
   transport.subscribe((env) => handleInbound(env));
   const ready = (): Promise<HostReady> => {

@@ -38,8 +38,8 @@ type ChildResultLabelReader interface {
 }
 
 // ChildResultLabelsSchema reads many results' labels in one request. A
-// transcript with many worker-result cards names them all at once; one read per
-// card would flood the bridge's bounded read admission on open.
+// transcript with many worker-result cards names them all at once to avoid
+// a separate bridge request for each card when the conversation opens.
 const ChildResultLabelsSchema = "gormlin.conversation.child-result-labels.v1"
 
 // ChildResultLabelsMax bounds one batch; a page asks again for the remainder.

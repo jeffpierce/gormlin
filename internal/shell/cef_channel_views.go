@@ -15,9 +15,7 @@ func (s *Shell) AttachCEFPageChannel() error {
 	if !ok {
 		return fmt.Errorf("shell: CEF PageChannel requires an attached shell browser")
 	}
-	if err := host.BindShellChannel(handle, func(raw string) {
-		go s.deliverPageMessage(raw)
-	}); err != nil {
+	if err := host.BindShellChannel(handle, s.deliverPageMessage); err != nil {
 		return fmt.Errorf("shell: bind CEF PageChannel: %w", err)
 	}
 	s.logReceipt("shell.cef.page_channel.bound", "handle", handle)
