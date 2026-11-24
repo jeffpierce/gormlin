@@ -88,7 +88,7 @@ func classifyStartup(env Envelope) startupClass {
 		if json.Unmarshal(env.Payload, &p) == nil && p.Action == seam.WorkerRosterActionStop {
 			return startupClass{decision: startupNothingRunning, control: true, reason: "control_nothing_running"}
 		}
-	case seam.DAGControlSchema, seam.DAGHoldRulingSchema, SchemaRecoveryStop:
+	case seam.DAGControlSchema, seam.DAGHoldRulingSchema:
 		return startupClass{decision: startupQueue, control: true, reason: "control_needs_owner"}
 	case SchemaGoalsApply:
 		var p seam.GoalsRequest

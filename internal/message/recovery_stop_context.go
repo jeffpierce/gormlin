@@ -10,14 +10,6 @@ func (a *Authority) stopContext(ctx context.Context, request seam.RecoveryStopRe
 	fail := func(reason string) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderRecoveryInspector, *seam.TypedError) {
 		return c, seam.SavedProviderAttempt{}, nil, nil, recoveryFailure(reason, reason)
 	}
-	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
-	if err != nil {
-		return fail("stop_conversation_unavailable")
-	}
-	c = durable
-	if a.recoveryBusy(c.ConversationID) {
-		return fail("conversation_operation_active")
-	}
 	store, err := a.recoveryStore()
 	if err != nil {
 		return fail("stop_store_unavailable")
@@ -27,11 +19,14 @@ func (a *Authority) stopContext(ctx context.Context, request seam.RecoveryStopRe
 		return fail("stop_attempt_unavailable")
 	}
 	attempt := attempts[0]
+	// Use the accepted coordinates for the pre-effect record. The current
+	// transcript coordinates are read for the result after the provider call.
+	c.HeadID = attempt.AcceptedHead
+	if attempt.Command != nil {
+		c.Generation = attempt.Command.ExpectedConversationGeneration
+	}
 	if attempt.State != "pending" || attempt.Authority == nil {
 		return fail("stop_saved_authority_unavailable")
-	}
-	if attempt.AcceptedHead != c.HeadID {
-		return fail("stop_original_head_changed")
 	}
 	if savedManagedAttempt(attempt) {
 		resolved, failure := a.resolveManagedRecovery(ctx, attempt)

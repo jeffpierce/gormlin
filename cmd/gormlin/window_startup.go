@@ -37,7 +37,7 @@ type windowStartup struct {
 	jobFiles          *joblifecycle.Service
 	dagStore          *dag.Store
 	startupDAG        *dagcontrol.Service
-	dagMessages       atomic.Pointer[message.Authority]
+	messageOwner      atomic.Pointer[message.Authority]
 	registry          *tools.Registry
 	store             *conversation.Store
 	surface           conversationSurface
@@ -67,6 +67,14 @@ type windowStartup struct {
 	workers           sync.WaitGroup
 	reposts           sync.WaitGroup
 	retireOnce        sync.Once
+}
+
+// The Stop route uses the same process-local attempt owner before and after Ready.
+func (w *windowStartup) startupRecoveryStopOwner() seam.RecoveryStopAuthority {
+	if owner := w.messageOwner.Load(); owner != nil {
+		return owner
+	}
+	return nil
 }
 
 // The early reader always observes the current owner graph. Failed Open never

@@ -12,8 +12,8 @@ import (
 
 // NewStartupViewerSession constructs a saved-chat viewer. The host supplies its
 // registered endpoint and saved-chat owners and keeps them alive through Retire.
-// Start sends ChatOnly Ready. Saved chat, retained goal and DAG controls, and
-// command-job Cancel run immediately when their owners are present.
+// Start sends ChatOnly Ready. Saved chat, retained goal and DAG controls,
+// command-job Cancel and provider Recovery Stop run before full publication.
 // Other known requests get route-unavailable/startup-incomplete. Retry background
 // reads after full Ready. A refused command must be submitted again explicitly.
 func NewStartupViewerSession(ch seam.PageChannel, early Deps, ready hostwire.HostReady) (*ViewerSession, error) {
@@ -120,6 +120,10 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 	env, err := Decode(kind, raw)
 	if err != nil || !KnownSchema(env.Kind, env.SchemaVersion) {
 		s.router.handle(kind, raw, deps)
+		return
+	}
+	if env.Kind == KindCommand && env.SchemaVersion == SchemaRecoveryStop {
+		s.router.routeStartupRecoveryStop(deps.Lanes.captureRequestFrom(env, epoch), deps.StartupRecoveryStop, deps.Lanes, "viewer_early", arrived)
 		return
 	}
 	if startupDAGRequest(env) {

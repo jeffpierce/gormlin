@@ -157,6 +157,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		ProviderAdmin: w, HostDiagnostics: d.diagnostics,
 		WindowControl: windowControlHandler(sh), ShellFocusObservation: shellFocusObservation(sh),
 		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority), Lanes: lanes, Log: log,
+		StartupRecoveryStop: w.startupRecoveryStopOwner,
 	})
 	sh.OnNavigationCompleted(func(string) { go w.repost() })
 	recovery := newShellRecovery(log, sh.NavigateCEFShellURL, func() bool {

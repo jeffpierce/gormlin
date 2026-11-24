@@ -28,7 +28,7 @@ function terminalSignature(operations: readonly ComposerOperation[]): string {
 }
 
 function semanticSnapshot(ready: HostReady | null, operations: readonly ComposerOperation[]): SemanticSnapshot | null {
-  if (ready === null) return null;
+  if (ready === null || ready.chat_only === true) return null;
   const endpoint = ready.endpoint;
   const attachment = ready.attachment;
   const key = [
@@ -43,8 +43,6 @@ function semanticSnapshot(ready: HostReady | null, operations: readonly Composer
 function inspectPayload(snapshot: SemanticSnapshot, attemptOperationId?: string) {
   return {
     conversation_id: snapshot.ready.conversation_id,
-    expected_head_id: snapshot.ready.conversation_head_id,
-    expected_generation: snapshot.ready.conversation_generation,
     ...(attemptOperationId === undefined ? {} : { attempt_operation_id: attemptOperationId }),
   };
 }
@@ -62,6 +60,7 @@ export function useRecoveryInspection({ ready, operations, recovery, pauseAuto }
   const pendingRef = useRef<SemanticSnapshot | null>(null);
   const lastTriggerRef = useRef<string | null>(null);
   const requestRef = useRef(0);
+  const invalidationRef = useRef(0);
   const pauseRef = useRef(pauseAuto);
   const recoveryRef = useRef(recovery);
   const startAutoRef = useRef<(snapshot: SemanticSnapshot) => void>(() => undefined);
@@ -69,8 +68,10 @@ export function useRecoveryInspection({ ready, operations, recovery, pauseAuto }
   pauseRef.current = pauseAuto;
   recoveryRef.current = recovery;
 
-  const setReply = useCallback((next: RecoveryInspectReply | null) => {
-    setReplyState(next);
+  const discardPendingInspections = useCallback(() => {
+    invalidationRef.current += 1;
+    requestRef.current += 1;
+    pendingRef.current = null;
   }, []);
 
   const issue = useCallback(async (target: SemanticSnapshot, attemptOperationId: string | undefined, lifetime: number) => {
@@ -163,11 +164,12 @@ export function useRecoveryInspection({ ready, operations, recovery, pauseAuto }
     const target = snapshotRef.current;
     if (target === null) return null;
     const lifetime = lifetimeRef.current;
+    const invalidation = invalidationRef.current;
     pendingRef.current = null;
     while (activeRef.current !== null) await activeRef.current;
     const current = snapshotRef.current;
     if (!mountedRef.current || current === null || current.key !== target.key
-      || lifetimeRef.current !== lifetime) return null;
+      || lifetimeRef.current !== lifetime || invalidationRef.current !== invalidation) return null;
     return await ownRequest(issue(current, attemptOperationId, lifetime));
   }, [issue, ownRequest]);
 
@@ -184,7 +186,7 @@ export function useRecoveryInspection({ ready, operations, recovery, pauseAuto }
       && lifetimeRef.current === context.lifetime, []);
 
   return {
-    reply, setReply, error, setError, inspect, waitForIdle,
+    reply, setReply: setReplyState, error, setError, inspect, waitForIdle, discardPendingInspections,
     coordinateKey: snapshot?.key ?? null, captureContext, isCurrentContext,
   };
 }

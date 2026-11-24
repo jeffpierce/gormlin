@@ -47,7 +47,7 @@ func init() {
 			Pkg:  seamPkg,
 			Roots: []string{
 				"RecoveryInspectRequest", "RecoveryInspectReply", "RecoveryContinueRequest", "RecoveryContinueReply",
-				"RecoveryPreviewReply", "RecoveryAdoptRequest", "RecoveryAdoptReply", "RecoveryStopRequest", "RecoveryStopReply",
+				"RecoveryPreviewRequest", "RecoveryPreviewReply", "RecoveryAdoptRequest", "RecoveryAdoptReply", "RecoveryStopRequest", "RecoveryStopReply",
 			},
 			Schemas: []string{"SchemaRecoveryInspect", "SchemaRecoveryContinue", "SchemaRecoveryPreview", "SchemaRecoveryAdopt", "SchemaRecoveryStop"},
 			Open:    []string{"OpaqueID", "CredentialReferenceID"},

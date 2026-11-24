@@ -1,5 +1,5 @@
 import type {
-  RecoveryAdoptRequest, RecoveryContinueRequest, RecoveryInspectRequest, RecoveryStopRequest,
+  RecoveryAdoptRequest, RecoveryContinueRequest, RecoveryInspectRequest, RecoveryPreviewRequest, RecoveryStopRequest,
 } from '../bridge/generated/recovery.gen';
 
 export {
@@ -12,7 +12,6 @@ export type {
 
 export type RecoveryInspectPayload = RecoveryInspectRequest;
 export type RecoveryContinuePayload = RecoveryContinueRequest;
-/** A preview names the exact attempt. */
-export type RecoveryPreviewPayload = RecoveryInspectRequest & { readonly attempt_operation_id: string };
+export type RecoveryPreviewPayload = RecoveryPreviewRequest;
 export type RecoveryAdoptPayload = RecoveryAdoptRequest;
 export type RecoveryStopPayload = RecoveryStopRequest;

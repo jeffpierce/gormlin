@@ -21,10 +21,6 @@ func (a *Authority) InspectRecovery(ctx context.Context, request seam.RecoveryIn
 	}
 	c := durable
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
-	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
-		reply.Error = recoveryFailure("recovery_head_stale", "Saved conversation changed; refresh before inspecting recovery.")
-		return reply, nil
-	}
 	attempts, err := store.LoadRecoveryAttempts(ctx, c.ConversationID, request.AttemptOperationID)
 	if err != nil {
 		return reply, err

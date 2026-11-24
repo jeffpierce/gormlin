@@ -22,6 +22,7 @@ type StartupDeps struct {
 	// first-paint callback while the rest of the host is still composing.
 	Chat                   *Deps
 	StartupDAG             func() seam.DAGControl
+	StartupRecoveryStop    func() seam.RecoveryStopAuthority
 	CommandJobs            seam.CommandJobs // already-owned jobs, exposed only through Cancel
 	ProviderAdmin          seam.ProviderAdminReader
 	ComputerUse            *computeruse.Service
@@ -213,6 +214,11 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	if ready {
 		s.mu.Unlock()
 		s.router.handleEnvelope(env, normal)
+		return
+	}
+	if env.Kind == KindCommand && env.SchemaVersion == SchemaRecoveryStop {
+		s.mu.Unlock()
+		s.router.routeStartupRecoveryStop(env, s.deps.StartupRecoveryStop, s.deps.Lanes, "native_startup", arrived)
 		return
 	}
 	if startupDAGRequest(env) {

@@ -34,13 +34,16 @@ func (s *Store) LoadRecoveryStop(_ context.Context, commandID seam.OpaqueID) (*s
 }
 
 func (s *Store) BeginRecoveryStop(ctx context.Context, intent seam.RecoveryStopIntent) (seam.RecoveryStopIntent, error) {
-	r := intent.Request
-	if err := validateStopTarget(ctx, s, intent); err != nil {
+	if err := ctx.Err(); err != nil {
 		return intent, err
 	}
+	r := intent.Request
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.validateStopTarget(intent); err != nil {
+		return intent, err
+	}
 	if _, used := f.stops[r.CommandID]; used {
 		return intent, errors.New("stop requires a new recovery command identity")
 	}
@@ -59,26 +62,24 @@ func (s *Store) BeginRecoveryStop(ctx context.Context, intent seam.RecoveryStopI
 	return intent, nil
 }
 
-// Recheck coordinates immediately before the interrupt. A repeat stop of the
+// Recheck the exact provider attempt immediately before the interrupt. A repeat stop of the
 // same attempt is a success: the first interrupt may not have been confirmed, and
 // stopping an already stopping turn is harmless, so the interrupt is sent again.
 func (s *Store) ReserveRecoveryInterrupt(ctx context.Context, commandID seam.OpaqueID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f := s.flight()
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	stop := f.stops[commandID]
-	var intent seam.RecoveryStopIntent
-	if stop != nil {
-		intent = *stop
-	}
-	f.mu.Unlock()
 	if stop == nil {
 		return conversationMissing("recovery_stop_missing")
 	}
-	if err := validateStopTarget(ctx, s, intent); err != nil {
+	intent := *stop
+	if err := f.validateStopTarget(intent); err != nil {
 		return err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	repeat := stop.InterruptReserved || f.stopInterruptReserved(intent.Request.AttemptOperationID)
 	stop.InterruptReserved = true
 	if repeat {
@@ -92,29 +93,14 @@ func (s *Store) ReserveRecoveryInterrupt(ctx context.Context, commandID seam.Opa
 	return nil
 }
 
-func validateStopTarget(ctx context.Context, s *Store, intent seam.RecoveryStopIntent) error {
+// validateStopTarget runs with f.mu held. Stop never writes a transcript.
+func (f *flightMemory) validateStopTarget(intent seam.RecoveryStopIntent) error {
 	r := intent.Request
-	head, err := readHead(ctx, string(r.ConversationID))
-	if err != nil {
-		return err
-	}
-	if head.HeadID != string(r.HeadID) || head.Generation != int64(r.Generation) {
-		return errors.New("stop conversation head changed")
-	}
-	f := s.flight()
-	f.mu.Lock()
 	attempt := f.attempts[r.AttemptOperationID]
-	var session seam.ProviderSession
-	var decision seam.ContinuationDecision
-	ok := attempt != nil && attempt.State == "pending" && attempt.ConversationID == r.ConversationID && attempt.AcceptedHead == seam.OpaqueID(head.HeadID)
-	if ok {
-		session, decision = attempt.Session, attempt.Decision
-	}
-	f.mu.Unlock()
-	if !ok {
+	if attempt == nil || attempt.State != "pending" || attempt.ConversationID != r.ConversationID {
 		return conversationMissing("recovery_stop_attempt")
 	}
-	if session.ProviderSessionID != intent.Session.ProviderSessionID || session.ProviderTurnID != intent.Session.ProviderTurnID || decision.CredentialSource != intent.CredentialSource || intent.CredentialSource == "" {
+	if attempt.Session.ProviderSessionID != intent.Session.ProviderSessionID || attempt.Session.ProviderTurnID != intent.Session.ProviderTurnID || attempt.Decision.CredentialSource != intent.CredentialSource || intent.CredentialSource == "" {
 		return errors.New("stop provider coordinates or profile affinity changed")
 	}
 	return nil

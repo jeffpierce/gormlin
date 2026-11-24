@@ -52,7 +52,7 @@ func newRecoveryInspectionFixture() (*Authority, *recoveryInspectionStore, seam.
 	store.seed(c)
 	a := &Authority{store: store, classifier: recoveryInspectionClassifier{},
 		inFlight: map[seam.OpaqueID]*opState{}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	return a, store, seam.RecoveryInspectRequest{ConversationID: c.ConversationID, ExpectedHeadID: c.HeadID, ExpectedGeneration: c.Generation}
+	return a, store, seam.RecoveryInspectRequest{ConversationID: c.ConversationID}
 }
 
 func TestRecoveryInspectionSeparatesLiveOwnerFromUnownedPendingAttempt(t *testing.T) {

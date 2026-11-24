@@ -20,32 +20,33 @@ func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopR
 	if !ok {
 		return reply, fmt.Errorf("stop store unavailable")
 	}
+	target := recoveryStopTarget{request.ConversationID, request.AttemptOperationID}
+	if _, running := recoveryStopsRunning.LoadOrStore(target, struct{}{}); running {
+		reply.Outcome = "already_stopping"
+		a.log.Info("message: stop already running", "module", "message", "decision_point", "recovery_stop", "command_id", request.CommandID,
+			"source_operation_id", request.AttemptOperationID, "conversation_id", request.ConversationID, "disposition", "already_stopping")
+		return reply, nil
+	}
+	defer recoveryStopsRunning.Delete(target)
 	prior, err := store.LoadRecoveryStop(ctx, request.CommandID)
 	if err != nil {
 		return reply, err
 	}
 	if prior != nil {
+		if prior.Request.ConversationID != request.ConversationID || prior.Request.AttemptOperationID != request.AttemptOperationID {
+			return reply, fmt.Errorf("stop command already names another provider attempt")
+		}
 		if prior.Reply != nil && prior.Reply.Outcome != "held" {
 			return *prior.Reply, nil
 		}
 	}
 	if !a.reserveRecovery(request.ConversationID) {
-		if stopRunning(request.AttemptOperationID) {
-			// A second stop of the same attempt while the first is running is a
-			// success, not an error: the first one is already doing the work.
-			reply.Outcome = "already_stopping"
-			a.log.Info("message: stop already running", "module", "message", "decision_point", "recovery_stop", "command_id", request.CommandID,
-				"source_operation_id", request.AttemptOperationID, "conversation_id", request.ConversationID, "disposition", "already_stopping",
-				"effect", "the earlier stop of this attempt is still running; this request ends here and succeeds")
-			return reply, nil
-		}
 		reply.Error = recoveryFailure("conversation_operation_active", "This conversation has an active operation or recovery action.")
 		return reply, nil
 	}
 	defer a.releaseRecovery(request.ConversationID)
-	defer markStopRunning(request.AttemptOperationID)()
 	c, attempt, handle, inspector, failure := a.stopContext(ctx, request)
-	// Stop acts on the conversation as it is now; the page supplied no head to compare.
+	// The request records the attempt's accepted coordinates for diagnostics.
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
 	request.HeadID, request.Generation = c.HeadID, c.Generation
 	if failure != nil {
@@ -107,10 +108,12 @@ func (a *Authority) finishStop(ctx context.Context, store seam.RecoveryStopStore
 	// waited. Return current local coordinates and remove resolved actions.
 	durable, err := seam.ReadConversationIdentity(persistCtx, a.store, intent.Request.ConversationID)
 	if err != nil {
-		return reply, err
+		a.log.Warn("message: recovery stop could not read current conversation", "module", "message", "operation_id", intent.OperationID,
+			"conversation_id", intent.Request.ConversationID, "error", err)
+	} else {
+		evidence.Conversation = durable
+		reply.HeadID, reply.Generation = durable.HeadID, durable.Generation
 	}
-	evidence.Conversation = durable
-	reply.HeadID, reply.Generation = durable.HeadID, durable.Generation
 	attempts, err := recoveryStore.LoadRecoveryAttempts(persistCtx, intent.Request.ConversationID, intent.Request.AttemptOperationID)
 	if err != nil {
 		return reply, err
@@ -146,19 +149,13 @@ func (a *Authority) finishStop(ctx context.Context, store seam.RecoveryStopStore
 	return store.FinishRecoveryStop(persistCtx, intent, result.Observation, reply)
 }
 
-// recoveryStopsRunning holds the attempts a stop is working on right now.
+type recoveryStopTarget struct {
+	conversationID seam.OpaqueID
+	attemptID      seam.OpaqueID
+}
+
+// recoveryStopsRunning coalesces simultaneous Stop presses for one target.
 var recoveryStopsRunning sync.Map
-
-func stopRunning(attempt seam.OpaqueID) bool {
-	_, running := recoveryStopsRunning.Load(attempt)
-	return running
-}
-
-// markStopRunning records the attempt as being stopped; the returned func clears it.
-func markStopRunning(attempt seam.OpaqueID) func() {
-	recoveryStopsRunning.Store(attempt, struct{}{})
-	return func() { recoveryStopsRunning.Delete(attempt) }
-}
 
 func stopHoldMessage(reason string) string {
 	switch reason {

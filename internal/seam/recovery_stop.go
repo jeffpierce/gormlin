@@ -7,9 +7,8 @@ import (
 
 const SchemaRecoveryStop = "gormlin.message.recovery.stop.v1"
 
-// RecoveryStopRequest names the one saved attempt to stop. It carries no head, generation or
-// observation from the page: Stop is a control action, so the host reads the conversation's current head
-// and generation itself (HeadID and Generation, never decoded from the page) and acts on them.
+// RecoveryStopRequest names one saved attempt. The host fills HeadID and
+// Generation for result and receipt context.
 type RecoveryStopRequest struct {
 	CommandID          OpaqueID `json:"command_id"`
 	ConversationID     OpaqueID `json:"conversation_id"`
@@ -33,8 +32,8 @@ type RecoveryStopReply struct {
 	Error                 *TypedError         `json:"error,omitempty"`
 }
 
-// Intent is durable before attachment/interrupt. InterruptReserved is persisted
-// immediately before effect; an uncertain reservation is never replayed.
+// The conversation store records the intent and the interrupt request for the
+// life of the host process. A repeated Stop can interrupt the same turn again.
 type RecoveryStopIntent struct {
 	Request           RecoveryStopRequest
 	OperationID       OpaqueID
@@ -55,8 +54,7 @@ type ProviderStopResult struct {
 }
 
 type ProviderRecoveryStopper interface {
-	// allowInterrupt is false after any unresolved reserved interrupt for the
-	// attempt. BeforeInterrupt must persist a reservation before the RPC.
+	// BeforeInterrupt rechecks the attempt and records the request before the RPC.
 	StopRetained(context.Context, SavedProviderAttempt, CredentialHandle, bool, func(context.Context) error) ProviderStopResult
 }
 

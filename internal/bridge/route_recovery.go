@@ -9,8 +9,8 @@ import (
 
 func (r *Router) routeRecoveryInspect(env Envelope, deps Deps, log *slog.Logger) {
 	var request seam.RecoveryInspectRequest
-	if err := json.Unmarshal(env.Payload, &request); err != nil || request.ConversationID == "" || request.ExpectedHeadID == "" {
-		r.replyError(env, seam.CodeProtocolUnqualified, "recovery inspection requires conversation and current head", log)
+	if err := json.Unmarshal(env.Payload, &request); err != nil || request.ConversationID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "recovery inspection requires a conversation", log)
 		return
 	}
 	authority, ok := deps.Authority.(seam.RecoveryAuthority)

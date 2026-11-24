@@ -75,7 +75,7 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 	contextHost := composeContextControl(&cfg, w.store, c.normal.palace, c.palaceSide.bootstrap, w.log)
 	sub.mark("context_control")
 	c.normal.authority = message.New(cfg)
-	w.dagMessages.Store(c.normal.authority)
+	w.messageOwner.Store(c.normal.authority)
 	sub.mark("message_authority")
 	c.normal.goals.SetCanceler(c.normal.authority)
 	c.normal.goals.SetChildStopper(goalChildStopper(w.ctx, w.store, c.normal.authority, c.normal.goals))

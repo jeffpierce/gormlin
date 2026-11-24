@@ -37,11 +37,8 @@ export function recoveredText(value: unknown | null): string {
 }
 export function stopStatus(reply: RecoveryStopReply): string {
   const state = reply.attempt.remote_state || 'not reported';
-  if (reply.terminal_notification && state === 'interrupted') return 'Provider turn terminal: interrupted. Continue from the saved conversation when ready.';
-  if (reply.terminal_notification && state === 'completed') return 'Provider completed while stop was pending. Preview the completed reply before saving it.';
-  if (reply.terminal_notification) return `Provider turn terminal: ${state}.`;
-  if (reply.outcome === 'held') return 'Stop held; check provider state before another stop action.';
-  if (reply.interrupt_acknowledged) return 'Interrupt acknowledged; terminal provider evidence has not arrived.';
-  if (reply.interrupt_requested) return 'Stop requested; waiting for terminal provider evidence.';
-  return 'Stop outcome not observed; check provider state before another stop action.';
+  if (reply.outcome === 'stopped') return 'Provider turn interrupted.';
+  if (reply.outcome === 'terminal_observed') return `Provider turn ended (${state}).`;
+  if (reply.outcome === 'already_stopping') return 'A stop request is already running.';
+  return 'Provider stop is unconfirmed.';
 }

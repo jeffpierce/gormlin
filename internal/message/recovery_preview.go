@@ -11,9 +11,9 @@ import (
 func (a *Authority) PreviewRecovery(ctx context.Context, request seam.RecoveryPreviewRequest) (seam.RecoveryPreviewReply, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	reply := seam.RecoveryPreviewReply{ConversationID: request.ConversationID, HeadID: request.ExpectedHeadID, Generation: request.ExpectedGeneration, UnsupportedItemTypes: []string{}}
+	reply := seam.RecoveryPreviewReply{ConversationID: request.ConversationID, UnsupportedItemTypes: []string{}}
 	reply.Attempt.AttemptOperationID = request.AttemptOperationID
-	c, attempt, handle, reader, failure := a.adoptionContext(ctx, request)
+	c, attempt, handle, reader, failure := a.completedRecoveryContext(ctx, request.ConversationID, request.AttemptOperationID, nil)
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
 	if failure != nil {
 		reply.Error = failure
@@ -50,20 +50,20 @@ func (a *Authority) PreviewRecovery(ctx context.Context, request seam.RecoveryPr
 	return reply, nil
 }
 
-func (a *Authority) adoptionContext(ctx context.Context, request seam.RecoveryPreviewRequest) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderCompletedReader, *seam.TypedError) {
-	c := seam.Conversation{ConversationID: request.ConversationID, HeadID: request.ExpectedHeadID, Generation: request.ExpectedGeneration}
+func (a *Authority) completedRecoveryContext(ctx context.Context, conversationID, attemptID seam.OpaqueID, adopt *seam.RecoveryAdoptRequest) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderCompletedReader, *seam.TypedError) {
+	c := seam.Conversation{ConversationID: conversationID}
 	fail := func(reason string) (seam.Conversation, seam.SavedProviderAttempt, seam.CredentialHandle, seam.ProviderCompletedReader, *seam.TypedError) {
 		return c, seam.SavedProviderAttempt{}, nil, nil, recoveryFailure(reason, reason)
 	}
-	if request.AttemptOperationID == "" {
+	if attemptID == "" {
 		return fail("adoption_attempt_required")
 	}
-	durable, err := seam.ReadConversationIdentity(ctx, a.store, request.ConversationID)
+	durable, err := seam.ReadConversationIdentity(ctx, a.store, conversationID)
 	if err != nil {
 		return fail("adoption_conversation_unavailable")
 	}
 	c = durable
-	if !recoveryHeadMatches(c, request.ExpectedHeadID, request.ExpectedGeneration) {
+	if adopt != nil && !recoveryHeadMatches(c, adopt.ExpectedHeadID, adopt.ExpectedGeneration) {
 		return fail("adoption_head_stale")
 	}
 	if a.recoveryBusy(c.ConversationID) {
@@ -73,7 +73,7 @@ func (a *Authority) adoptionContext(ctx context.Context, request seam.RecoveryPr
 	if err != nil {
 		return fail("adoption_store_unavailable")
 	}
-	attempts, err := store.LoadRecoveryAttempts(ctx, c.ConversationID, request.AttemptOperationID)
+	attempts, err := store.LoadRecoveryAttempts(ctx, c.ConversationID, attemptID)
 	if err != nil || len(attempts) != 1 {
 		return fail("adoption_attempt_unavailable")
 	}
@@ -81,7 +81,7 @@ func (a *Authority) adoptionContext(ctx context.Context, request seam.RecoveryPr
 	if attempt.State != "pending" || attempt.Authority == nil || attempt.Command == nil {
 		return fail("adoption_original_input_or_authority_unavailable")
 	}
-	if attempt.AcceptedHead != c.HeadID || attempt.Command.ExpectedConversationGeneration != c.Generation {
+	if adopt != nil && (attempt.AcceptedHead != c.HeadID || attempt.Command.ExpectedConversationGeneration != c.Generation) {
 		return fail("adoption_requires_original_accepted_head")
 	}
 	if savedManagedAttempt(attempt) {

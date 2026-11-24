@@ -42,6 +42,8 @@ type Deps struct {
 	JobFiles       JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
 	ImageImport    ImageImportHandler
 	Config         seam.ConfigControl
+	// StartupRecoveryStop resolves the current message owner before full Ready.
+	StartupRecoveryStop func() seam.RecoveryStopAuthority
 	// Storage and StorageSweeper serve Admin > Storage (route_storage.go). A nil sweeper is valid: the
 	// route then says plainly that cleanup is not running; settings still read and save.
 	Storage                    seam.StorageSettingsControl

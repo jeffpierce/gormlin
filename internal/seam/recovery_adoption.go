@@ -11,8 +11,10 @@ const (
 	SchemaRecoveryAdopt   = "gormlin.message.recovery.adopt.v1"
 )
 
-// Preview requires AttemptOperationID; no provider bodies come from the page.
-type RecoveryPreviewRequest = RecoveryInspectRequest
+type RecoveryPreviewRequest struct {
+	ConversationID     OpaqueID `json:"conversation_id"`
+	AttemptOperationID OpaqueID `json:"attempt_operation_id"`
+}
 
 type RecoveryPreviewReply struct {
 	ConversationID       OpaqueID            `json:"conversation_id"`

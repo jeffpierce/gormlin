@@ -18,11 +18,11 @@ func (w *windowStartup) prepareStartupDAG() error {
 		Homes: d.homes, Conversations: w.store, Configuration: d.configAuthority,
 		Lifetime: w.ctx, Logger: w.log, Objects: w.objects, ReviewPools: composeRoutePools(d, w.log),
 		WorkerWaiting: func(operation seam.OpaqueID, call string) bool {
-			a := w.dagMessages.Load()
+			a := w.messageOwner.Load()
 			return a != nil && a.IsOperatorWaiting(operation, call)
 		},
 		ResolveWorkspace: func(ctx context.Context, id seam.OpaqueID) (seam.ConfigRevision, seam.AcceptedWorkspace, error) {
-			return w.dagMessages.Load().ResolveWorkspaceSelection(ctx, id)
+			return w.messageOwner.Load().ResolveWorkspaceSelection(ctx, id)
 		},
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func (w *windowStartup) prepareStartupDAG() error {
 	}
 	service, err := dagcontrol.New(w.ctx, dagcontrol.Config{
 		Store: store, Conversations: w.store, Messages: dagMessageCancel{w}, Logger: w.log,
-		MessageRegistryReady: func() bool { return w.dagMessages.Load() != nil },
+		MessageRegistryReady: func() bool { return w.messageOwner.Load() != nil },
 		Ready:                w.publishedCh, RunChanges: d.homes.Jobs.ObserveChanges, SubscribeConfig: d.configAuthority.Subscribe,
 		RefreshRunEvidence: func(ctx context.Context, runID seam.OpaqueID) error {
 			return w.composition.normal.runArtifacts.RefreshRunEvidence(ctx, runID)
@@ -63,7 +63,7 @@ func (w *windowStartup) startupDAGOwner() seam.DAGControl {
 type dagMessageCancel struct{ w *windowStartup }
 
 func (c dagMessageCancel) Cancel(ctx context.Context, operation seam.OpaqueID) (seam.CancelOutcome, error) {
-	if a := c.w.dagMessages.Load(); a != nil {
+	if a := c.w.messageOwner.Load(); a != nil {
 		return a.Cancel(ctx, operation)
 	}
 	// A saved invocation can require recovery, but this process has no live

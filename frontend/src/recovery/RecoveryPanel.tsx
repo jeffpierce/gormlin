@@ -33,8 +33,10 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     if (busySequence.current === token) setBusy(null);
   }, []);
   const inspection = useRecoveryInspection({ ready, operations, recovery, pauseAuto: busy !== null });
-  const { reply, setReply, error, setError, inspect: inspectRequest, waitForIdle,
+  const { reply, setReply, error, setError, inspect: inspectRequest, waitForIdle, discardPendingInspections,
     coordinateKey, captureContext, isCurrentContext } = inspection;
+  const isCurrentAction = useCallback((context: ReturnType<typeof captureContext>, token: number) =>
+    busySequence.current === token && isCurrentContext(context), [isCurrentContext]);
   const conversationKey = ready === null ? '' : `${ready.standing_agent_id}:${ready.conversation_id}`;
   useEffect(() => {
     const saved = disclosureChoices.current.get(conversationKey);
@@ -64,11 +66,11 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     setError(null); setPreview(null); setStopReply(null);
     try {
       const next = await inspectRequest(attemptOperationId);
-      if (isCurrentContext(actionContext) && next?.error?.message) setError(next.error.message);
+      if (isCurrentAction(actionContext, runToken) && next?.error?.message) setError(next.error.message);
     } catch (cause: unknown) {
-      if (isCurrentContext(actionContext)) setError(adminErrorText(cause, 'Recovery inspection failed.'));
+      if (isCurrentAction(actionContext, runToken)) setError(adminErrorText(cause, 'Recovery inspection failed.'));
     } finally { endBusy(runToken); }
-  }, [beginBusy, captureContext, endBusy, inspectRequest, isCurrentContext, ready, setError]);
+  }, [beginBusy, captureContext, endBusy, inspectRequest, isCurrentAction, ready, setError]);
 
   useEffect(() => {
     busySequence.current += 1;
@@ -103,41 +105,46 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     const runToken = beginBusy(`preview:${attempt.attempt_operation_id}`); setError(null);
     try {
       await waitForIdle();
-      if (!isCurrentContext(actionContext)) return;
+      if (!isCurrentAction(actionContext, runToken)) return;
       const next = await recovery.preview({
-        conversation_id: ready.conversation_id, expected_head_id: ready.conversation_head_id,
-        expected_generation: ready.conversation_generation, attempt_operation_id: attempt.attempt_operation_id,
+        conversation_id: ready.conversation_id, attempt_operation_id: attempt.attempt_operation_id,
       });
-      if (!isCurrentContext(actionContext)) return;
+      if (!isCurrentAction(actionContext, runToken)) return;
       setPreview(next);
       if (next.error?.message) setError(next.error.message);
     } catch (cause: unknown) {
-      if (isCurrentContext(actionContext)) setError(cause instanceof Error ? cause.message : 'Completed response preview failed.');
+      if (isCurrentAction(actionContext, runToken)) setError(cause instanceof Error ? cause.message : 'Completed response preview failed.');
     } finally { endBusy(runToken); }
-  }, [beginBusy, captureContext, endBusy, isCurrentContext, ready, recovery, setError, waitForIdle]);
+  }, [beginBusy, captureContext, endBusy, isCurrentAction, ready, recovery, setError, waitForIdle]);
 
   const stopProvider = useCallback(async (attempt: RecoveryAttemptView) => {
     if (ready === null || !actionAvailable(attempt, 'stop_provider')) return;
     const actionContext = captureContext();
     const runToken = beginBusy(`stop:${attempt.attempt_operation_id}`); setError(null);
+    discardPendingInspections();
     try {
       // Stop is a control action: it does not wait for an inspection in flight and carries no head or
-      // observation; the host acts on the conversation's current state.
+      // observation; the host checks the saved provider turn.
       const next = await recovery.stop({
         command_id: crypto.randomUUID(), conversation_id: ready.conversation_id,
         attempt_operation_id: attempt.attempt_operation_id,
       });
-      if (!isCurrentContext(actionContext)) return;
+      if (!isCurrentAction(actionContext, runToken)) return;
       setStopReply(next);
-      setReply({ conversation_id: next.conversation_id, head_id: next.head_id, generation: next.generation, attempts: [next.attempt], error: next.error });
-      if (next.error?.message || next.outcome === 'held') setError(next.error?.message ?? next.attempt.message ?? 'Stop remains held.');
+      if (next.attempt.remote_state) {
+        setReply((current) => current === null ? current : {
+          ...current, head_id: next.head_id, generation: next.generation,
+          attempts: current.attempts.map((row) => row.attempt_operation_id === next.attempt.attempt_operation_id ? next.attempt : row),
+        });
+      }
+      if (next.error?.message) setError(next.error.message);
     } catch (cause: unknown) {
-      if (isCurrentContext(actionContext)) setError(cause instanceof Error ? cause.message : 'Stopping the provider turn failed.');
+      if (isCurrentAction(actionContext, runToken)) setError(cause instanceof Error ? cause.message : 'Stopping the provider turn failed.');
     } finally { endBusy(runToken); }
-  }, [beginBusy, captureContext, endBusy, isCurrentContext, ready, recovery, setError, setReply]);
+  }, [beginBusy, captureContext, discardPendingInspections, endBusy, isCurrentAction, ready, recovery, setError, setReply]);
 
   const adoptCompleted = useCallback(async (snapshot: RecoveryPreviewReply) => {
-    if (ready === null || !snapshot.projection_complete
+    if (ready === null || snapshot.conversation_id !== ready.conversation_id || !snapshot.projection_complete
       || !snapshot.attempt.qualified || !actionAvailable(snapshot.attempt, 'adopt_completed')) return;
     const actionContext = captureContext();
     const runToken = beginBusy(`adopt:${snapshot.snapshot_id}`); setError(null);
@@ -145,8 +152,8 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
       await waitForIdle();
       if (!isCurrentContext(actionContext)) return;
       const next = await recovery.adopt({
-        command_id: crypto.randomUUID(), conversation_id: ready.conversation_id,
-        expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation,
+        command_id: crypto.randomUUID(), conversation_id: snapshot.conversation_id,
+        expected_head_id: snapshot.head_id, expected_generation: snapshot.generation,
         attempt_operation_id: snapshot.attempt.attempt_operation_id,
         observation_id: snapshot.attempt.observation_id, snapshot_id: snapshot.snapshot_id,
       });
@@ -205,7 +212,8 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
         const canAdopt = shownPreview !== null && shownPreview.projection_complete
           && shownPreview.attempt.qualified && actionAvailable(shownPreview.attempt, 'adopt_completed');
         const stopForAttempt = stopReply?.attempt.attempt_operation_id === attempt.attempt_operation_id ? stopReply : null;
-        const canStop = actionAvailable(attempt, 'stop_provider') && stopForAttempt === null;
+        const canStop = actionAvailable(attempt, 'stop_provider') && (stopForAttempt === null || ['held', 'already_stopping'].includes(stopForAttempt.outcome));
+        const stopBusy = busy === `stop:${attempt.attempt_operation_id}`;
         return (
           <article className="gormlinRecovery__attempt" key={attempt.attempt_operation_id || `attempt-${index}`}>
             <div className="gormlinRecovery__summary"><strong>{modelSummary(attempt)}</strong><span>{attempt.remote_state || 'not reported'}</span></div>
@@ -220,7 +228,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
             {stopForAttempt && <p className="gormlinRecovery__hold">{stopStatus(stopForAttempt)}</p>}
             <div className="gormlinRecovery__actions">
               {actionAvailable(attempt, 'check_state') && <button type="button" className="target-size" onClick={() => void inspect(attempt.attempt_operation_id)} disabled={busy !== null}>{busy === attempt.attempt_operation_id ? 'Checking…' : 'Check provider state'}</button>}
-              {canStop && <button type="button" className="target-size" onClick={() => void stopProvider(attempt)} disabled={busy !== null}>{busy === `stop:${attempt.attempt_operation_id}` ? 'Requesting stop…' : 'Stop provider turn'}</button>}
+              {canStop && <button type="button" className="target-size" onClick={() => void stopProvider(attempt)} disabled={stopBusy}>{stopBusy ? 'Requesting stop…' : 'Stop provider turn'}</button>}
               {actionAvailable(attempt, 'preview_completed') && <button type="button" className="target-size" onClick={() => void previewCompleted(attempt)} disabled={busy !== null}>{previewBusy ? 'Previewing…' : 'Preview completed reply'}</button>}
               {actionAvailable(attempt, 'continue_saved') && <button type="button" className="target-size" onClick={() => void continueSaved(attempt)} disabled={busy !== null}>{busy === attempt.attempt_operation_id ? 'Continuing…' : 'Continue from saved conversation'}</button>}
             </div>

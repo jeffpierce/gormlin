@@ -10,8 +10,8 @@ import (
 
 func (r *Router) routeRecoveryPreview(env Envelope, deps Deps, log *slog.Logger) {
 	var request seam.RecoveryPreviewRequest
-	if err := json.Unmarshal(env.Payload, &request); err != nil || request.ConversationID == "" || request.ExpectedHeadID == "" || request.ExpectedGeneration < 0 || request.AttemptOperationID == "" {
-		r.replyError(env, seam.CodeProtocolUnqualified, "recovery preview requires conversation, current head and exact attempt", log)
+	if err := json.Unmarshal(env.Payload, &request); err != nil || request.ConversationID == "" || request.AttemptOperationID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "recovery preview requires a conversation and an attempt", log)
 		return
 	}
 	authority, ok := deps.Authority.(seam.RecoveryAdoptionAuthority)

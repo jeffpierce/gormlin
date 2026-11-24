@@ -62,7 +62,7 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 	if !o.Qualified || o.ThreadID != a.Session.ProviderSessionID || o.TurnID != a.Session.ProviderTurnID || o.TipTurnID != o.TurnID {
 		return v
 	}
-	if o.State == "active" && (o.ThreadStatus == "active" || o.ThreadStatus == "notLoaded") && a.AcceptedHead == e.Conversation.HeadID {
+	if o.State == "active" && (o.ThreadStatus == "active" || o.ThreadStatus == "notLoaded") {
 		v.ReasonCode = "exact_active_attempt_observed"
 		v.AvailableActions = []seam.RecoveryAction{"check_state", "stop_provider"}
 		v.Message = "The retained provider turn is active. You can request its stop; acknowledgment alone will not release recovery."
@@ -84,8 +84,8 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 	v.AvailableActions = []seam.RecoveryAction{"check_state", "continue_saved"}
 	v.Message = "Provider attempt is terminal. You can retain its record and continue from the saved conversation with a new message."
 	if o.State == "completed" {
-		v.Message = "Completed at provider; not saved in this conversation. Preview it to save the reply, or continue with a new message."
-		if a.Command != nil && a.AcceptedHead == e.Conversation.HeadID && a.Command.ExpectedConversationGeneration == e.Conversation.Generation {
+		v.Message = "The provider completed the turn. You can preview the reply."
+		if a.Command != nil {
 			v.AvailableActions = append(v.AvailableActions, "preview_completed")
 		}
 	}

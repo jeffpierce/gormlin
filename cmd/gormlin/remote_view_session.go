@@ -32,7 +32,8 @@ func (v *remoteView) serveViewer(ctx context.Context, ch *lanui.SocketPageChanne
 	if full == nil {
 		phase = "saved_chat"
 		early := bridge.Deps{ChatOnly: true, Endpoint: &endpoint, Conversations: v.w.store, Journal: v.w.store,
-			Lanes: v.w.lanes, Log: v.w.log, StartupDAG: v.w.startupDAGOwner, GoalAuthority: v.w.startupGoalAuthority()}
+			Lanes: v.w.lanes, Log: v.w.log, StartupDAG: v.w.startupDAGOwner, GoalAuthority: v.w.startupGoalAuthority(),
+			StartupRecoveryStop: v.w.startupRecoveryStopOwner}
 		if v.w.jobs != nil {
 			early.Jobs = v.w.jobs
 		}

@@ -31,7 +31,7 @@ func (a *Authority) AdoptRecovery(ctx context.Context, request seam.RecoveryAdop
 		return reply, nil
 	}
 	defer a.releaseRecovery(request.ConversationID)
-	c, attempt, handle, reader, failure := a.adoptionContext(ctx, seam.RecoveryPreviewRequest{ConversationID: request.ConversationID, ExpectedHeadID: request.ExpectedHeadID, ExpectedGeneration: request.ExpectedGeneration, AttemptOperationID: request.AttemptOperationID})
+	c, attempt, handle, reader, failure := a.completedRecoveryContext(ctx, request.ConversationID, request.AttemptOperationID, &request)
 	reply.HeadID, reply.Generation = c.HeadID, c.Generation
 	if failure != nil {
 		reply.Error = failure

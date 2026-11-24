@@ -14,8 +14,6 @@ const (
 // AttemptedInput are user-visible conversation data and must never be logged.
 type RecoveryInspectRequest struct {
 	ConversationID     OpaqueID `json:"conversation_id"`
-	ExpectedHeadID     OpaqueID `json:"expected_head_id"`
-	ExpectedGeneration int      `json:"expected_generation"`
 	AttemptOperationID OpaqueID `json:"attempt_operation_id,omitempty"`
 }
 
