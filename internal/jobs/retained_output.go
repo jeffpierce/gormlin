@@ -10,14 +10,16 @@ func (s *Store) OutputLogPath(target seam.JobTarget) (string, error) {
 }
 
 func (s *Store) loadRetained(target seam.JobTarget) (body, error) {
-	job, _, err := s.jobs.ReadRetained(string(target.JobID))
+	job, archived, err := s.jobs.ReadRetained(string(target.JobID))
 	if jobfiles.IsMissing(err) {
 		return body{}, jobErr(seam.CodeJobMissing, "job target was not found")
 	}
 	if err != nil {
 		return body{}, storeErr("read retained job", err)
 	}
-	return decodeBody(job, target)
+	b, err := decodeBody(job, target)
+	b.archivedHome = archived
+	return b, err
 }
 
 func (s *Store) WithOutputLog(target seam.JobTarget, read func(string) error) error {

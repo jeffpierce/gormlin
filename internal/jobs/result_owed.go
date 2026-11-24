@@ -2,15 +2,14 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// disposition is what a finished command job owes its parent conversation. It is the one rule: the storage
-// sweep asks it through ResultOwed before it archives a job, and the delete fence asks it through
-// DeleteResultToPreserve before a job is removed, so the two can never disagree about the same file.
+// Manual archive and delete share the classification of a foreground result.
 type disposition int
 
 const (
@@ -33,7 +32,7 @@ func resultDisposition(b body) (disposition, string) {
 		return unsettled, "a result delivery exists without its foreground waiter"
 	case w.TransferCommandID == "" && b.Delivery != nil:
 		return unsettled, "a result delivery exists for a waiter that was never transferred"
-	case w.TransferCommandID == "" && w.State == seam.JobWaiterTerminal:
+	case w.TransferCommandID == "" && b.Record.State == seam.JobTerminal:
 		return owesNothing, ""
 	case w.TransferCommandID == "":
 		return unsettled, "its waiter is " + string(w.State)
@@ -56,11 +55,17 @@ func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, wh
 	if err != nil {
 		return false, "", fmt.Errorf("read command job %s: %w", job.ID, err)
 	}
+	if err := validateResultIdentity(b); err != nil {
+		return false, "", err
+	}
 	switch disp, reason := resultDisposition(b); disp {
 	case owesNothing:
 		return false, "", nil
 	case unsettled:
 		return true, reason, nil
+	}
+	if err := validateTransferredResult(b); err != nil {
+		return false, "", err
 	}
 	d := b.Delivery
 	if d.State != seam.JobResultEnrolled {
@@ -78,12 +83,26 @@ func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, wh
 	parent := b.Waiter.Parent.Conversation.ConversationID
 	done, err := committed(ctx, parent, JobResultSourceRef(b.Record.JobID))
 	switch {
-	case parentGone(err):
-		return true, "its parent conversation is not active", nil
 	case err != nil:
 		return false, "", fmt.Errorf("check the parent transcript of command job %s: %w", job.ID, err)
 	case !done:
 		return true, "its wake was enrolled by an earlier run and the parent transcript holds no committed item", nil
 	}
 	return false, "", nil
+}
+
+var ErrResultOwed = errors.New("this job's result hasn't reached its conversation yet")
+
+// RefuseArchive protects results still owed to a parent while placement holds the owner fence.
+func (s *Store) RefuseArchive(job jobfiles.Job) error {
+	owed, reason, err := s.ResultOwed(context.Background(), job)
+	if err != nil {
+		s.log.Warn("command job archive refused", "job_id", job.ID, "code", "result_evidence_unreadable", "cause", err.Error())
+		return err
+	}
+	if owed {
+		s.log.Info("command job archive refused", "job_id", job.ID, "code", "result_owed", "cause", reason)
+		return ErrResultOwed
+	}
+	return nil
 }

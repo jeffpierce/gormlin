@@ -31,10 +31,10 @@ func (s *Store) archivedRecords(ctx context.Context) (records []seam.JobRecord, 
 			continue
 		}
 		if !known {
-			read++
 			if _, command, ok := s.readArchived(id); !ok || !command {
 				continue
 			}
+			read++
 			record, known, _ = s.archivedKnown(id)
 		}
 		if known {
@@ -90,10 +90,31 @@ func (s *Store) archivedCached(ctx context.Context) (records []seam.JobRecord, u
 // find them in memory. Composition runs it in the background after boot has published; the job list starts it when
 // it finds unread archived jobs. One warm-up runs at a time, and it logs one INFO when it read anything.
 func (s *Store) WarmArchived(ctx context.Context) {
-	if !s.archived.warming.CompareAndSwap(false, true) {
-		return
+	for {
+		s.archived.warmMu.Lock()
+		if s.archived.warming.Load() {
+			s.archived.rerun = ctx
+			s.archived.warmMu.Unlock()
+			return
+		}
+		s.archived.warming.Store(true)
+		s.archived.warmMu.Unlock()
+		read := s.warmArchivedOnce(ctx)
+		s.archived.warmMu.Lock()
+		s.archived.warming.Store(false)
+		ctx = s.archived.rerun
+		s.archived.rerun = nil
+		s.archived.warmMu.Unlock()
+		if read > 0 {
+			s.jobs.SidecarChanged(Kind)
+		}
+		if ctx == nil {
+			return
+		}
 	}
-	defer s.archived.warming.Store(false)
+}
+
+func (s *Store) warmArchivedOnce(ctx context.Context) int {
 	start := time.Now()
 	records, read, err := s.archivedRecords(ctx)
 	switch {
@@ -103,6 +124,7 @@ func (s *Store) WarmArchived(ctx context.Context) {
 	case read > 0:
 		s.log.Info("archived command jobs indexed", "module", "jobs", "receipt", true, "read", read, "command_jobs", len(records), "elapsed_ms", time.Since(start).Milliseconds())
 	}
+	return read
 }
 
 // withArchived adds the archived command jobs to hot, dropping any that is in both. It waits for the archive to

@@ -132,7 +132,7 @@ func (s *Store) FindAction(ctx context.Context, target seam.JobTarget, id seam.O
 		return seam.JobAction{}, false, err
 	}
 	defer s.unlockMutation(finish)
-	_, action, _, committed, err := s.lockActionLookup(ctx, target, id, true)
+	_, action, _, committed, err := s.lockActionLookup(ctx, target, id, retainedAction)
 	if err != nil {
 		return seam.JobAction{}, false, err
 	}

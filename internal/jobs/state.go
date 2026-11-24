@@ -25,7 +25,7 @@ func (s *Store) Lookup(_ context.Context, id seam.OpaqueID) (seam.JobRecord, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := s.load(seam.JobTarget{JobID: id})
+	b, err := s.loadRetained(seam.JobTarget{JobID: id})
 	return b.Record, err
 }
 

@@ -28,8 +28,7 @@ func owedFixture() body {
 	}, Delivery: &seam.JobResultOutboxRecord{ResultID: resultIdentity(result), Result: result, State: seam.JobResultEnrolled}}
 }
 
-// ResultOwed (what the storage sweep archives by) and DeleteResultToPreserve (what the delete fence reads) are one rule:
-// a job the sweep calls settled is never one the fence refuses as unverified, and one that is owed is never passed silently.
+// Manual archive and the delete fence classify the same retained result.
 func TestResultOwedAndTheDeleteFenceAreOneRule(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
@@ -41,7 +40,7 @@ func TestResultOwedAndTheDeleteFenceAreOneRule(t *testing.T) {
 		{"the caller received the result in line", func(b *body) { b.Waiter.TransferCommandID, b.Delivery = "", nil }, false, false},
 		{"its waiter is still attached", func(b *body) {
 			b.Waiter.TransferCommandID, b.Waiter.State, b.Delivery = "", seam.JobWaiterAttached, nil
-		}, true, false},
+		}, false, false},
 		{"handed to the parent, no delivery recorded", func(b *body) { b.Delivery = nil }, true, false},
 		{"a delivery but no waiter", func(b *body) { b.Waiter = nil }, true, false},
 		{"a delivery for a waiter never handed over", func(b *body) { b.Waiter.TransferCommandID = "" }, true, false},
@@ -65,7 +64,7 @@ func TestResultOwedAndTheDeleteFenceAreOneRule(t *testing.T) {
 			result, fenceErr := DeleteResultToPreserve(job)
 			switch {
 			case !tc.owed && !tc.preserve && (result != nil || fenceErr != nil):
-				t.Fatalf("the sweep calls it settled but the fence has an objection: %v %v", result, fenceErr)
+				t.Fatalf("manual archive calls it settled but the fence has an objection: %v %v", result, fenceErr)
 			case tc.owed && !tc.preserve && fenceErr == nil && result == nil:
 				t.Fatalf("it is owed and the fence passed it silently")
 			case tc.preserve && result == nil:
@@ -100,7 +99,7 @@ func TestAWakeEnrolledByAnEarlierRunIsOwedUntilTheParentShowsIt(t *testing.T) {
 		{"the parent shows it", true, nil, false, false},
 		{"the parent does not show it", false, nil, true, false},
 		{"the parent cannot be read", false, errors.New("disk said no"), false, true},
-		{"the parent conversation is gone", false, seam.TypedError{Code: seam.CodeConversationMissing, Message: "gone"}, true, false},
+		{"the parent conversation is gone", false, seam.TypedError{Code: seam.CodeConversationMissing, Message: "gone"}, false, true},
 	} {
 		s.observerMu.Lock()
 		s.committed = func(context.Context, seam.OpaqueID, string) (bool, error) { return tc.done, tc.err }
@@ -112,49 +111,24 @@ func TestAWakeEnrolledByAnEarlierRunIsOwedUntilTheParentShowsIt(t *testing.T) {
 	}
 }
 
-// An archived job this process has found settled is not read again by the recovery pass.
-func TestArchivedJobsThatNeedNoRecoveryAreReadOnce(t *testing.T) {
-	files, err := filestore.New(t.TempDir(), nil)
+func TestManualArchiveRefusal(t *testing.T) {
+	r := newArchiveRig(t)
+	b := owedFixture()
+	job, err := jobFromBody(b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jf := jobfiles.New(files, nil)
-	s := newStore(files, jf, nil)
-	b := owedFixture()
-	b.Waiter, b.Delivery = nil, nil
-	raw, _ := json.Marshal(b)
-	if err := jf.Write(jobfiles.Job{ID: "job", Kind: Kind, State: jobfiles.StateDone, Body: raw}); err != nil {
+	if err = r.s.RefuseArchive(job); !errors.Is(err, ErrResultOwed) {
+		t.Fatalf("owed refusal: %v", err)
+	}
+	b.Delivery = nil
+	b.Waiter = nil
+	b.Record.JobAttemptID = ""
+	job, err = jobFromBody(b)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := jf.Archive("job"); err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.archivedDeliveryBodies(context.Background(), map[seam.OpaqueID]bool{})
-	if err != nil || len(first) != 0 {
-		t.Fatalf("a settled archived job was returned for recovery: %v %v", first, err)
-	}
-	s.archived.mu.Lock()
-	_, known := s.archived.ids["job"]
-	s.archived.mu.Unlock()
-	if !known {
-		t.Fatal("the settled archived job was not remembered, so every pass would read it again")
-	}
-	// One that could owe a delivery is returned every time.
-	owing := owedFixture()
-	owing.Delivery.State = seam.JobResultPending
-	owing.Record.JobID = "owing"
-	owing.Waiter.JobTarget.JobID, owing.Delivery.Result.Source.JobID = "owing", "owing"
-	raw, _ = json.Marshal(owing)
-	if err := jf.Write(jobfiles.Job{ID: "owing", Kind: Kind, State: jobfiles.StateDone, Body: raw}); err != nil {
-		t.Fatal(err)
-	}
-	if err := jf.Archive("owing"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		got, err := s.archivedDeliveryBodies(context.Background(), map[seam.OpaqueID]bool{})
-		if err != nil || len(got) != 1 || got[0].Record.JobID != "owing" {
-			t.Fatalf("pass %d returned %v %v, want the one that may owe", i, got, err)
-		}
+	if err = r.s.RefuseArchive(job); err == nil || errors.Is(err, ErrResultOwed) {
+		t.Fatalf("invalid identity passed as evidence: %v", err)
 	}
 }

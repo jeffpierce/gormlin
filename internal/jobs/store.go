@@ -28,7 +28,8 @@ type body struct {
 	Record seam.JobRecord  `json:"record"`
 	Waiter *seam.JobWaiter `json:"waiter,omitempty"`
 	// Exact envelope returned by the last read, for control-write comparison.
-	retained *jobfiles.Job
+	retained     *jobfiles.Job
+	archivedHome bool
 	// The host qualified producer and parent together before foreground admission.
 	SourceQualified bool                        `json:"source_qualified,omitempty"`
 	Delivery        *seam.JobResultOutboxRecord `json:"result_delivery,omitempty"`
@@ -58,7 +59,7 @@ type Store struct {
 
 	skipped sync.Map // job id to the last decode error logged for it
 
-	archived archivedQuiet // archived jobs known to need no delivery recovery (outbox_archived.go)
+	archived archivedQuiet // archived job list and DAG evidence (outbox_archived.go)
 }
 
 var _ seam.JobRepository = (*Store)(nil)

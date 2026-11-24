@@ -66,6 +66,5 @@ type JobResultPublisher interface {
 // never a separate model dispatch. Shared batch acceptance/result is delivery.
 type JobResultOutbox interface {
 	PendingJobResults(context.Context, int) ([]JobResultOutboxRecord, error)
-	ReadJobResult(context.Context, OpaqueID) (JobResultOutboxRecord, error)
 	RecordJobResultDelivery(ctx context.Context, resultID OpaqueID, expectedRevision int64, delivery JobResultDelivery) (JobResultOutboxRecord, error)
 }

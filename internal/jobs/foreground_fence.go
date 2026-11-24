@@ -32,7 +32,7 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 	waited := time.Since(arrived)
 	defer s.unlockMutation(finish)
 	looked := time.Now()
-	b, action, _, committed, err := s.lockActionLookup(ctx, target.JobTarget, commandID, false)
+	b, action, _, committed, err := s.lockActionLookup(ctx, target.JobTarget, commandID, foregroundAction)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
@@ -49,10 +49,6 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 		observed := s.observeActionReplay(job.JobTarget, action)
 		return seam.JobForegroundFence{Job: job, Waiter: waiter, Action: &observed, Applied: true}, nil
 	}
-	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget)
-	if err != nil {
-		return seam.JobForegroundFence{}, err
-	}
 	// A transferred waiter (moved to the background) has neither a parent to
 	// follow nor a deadline: this writer recorded the move first, so it won.
 	// Likewise a cancel, the other fence, shutdown or the job's end recorded
@@ -66,6 +62,10 @@ func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdenti
 				"decision", refusal, "job_state", job.State, "waiter_state", waiter.State)
 		})
 		return seam.JobForegroundFence{Job: job, Waiter: waiter, Refusal: refusal}, nil
+	}
+	uncertainties, err := s.actionIdentityUncertainties(job.JobTarget)
+	if err != nil {
+		return seam.JobForegroundFence{}, err
 	}
 	created := now()
 	b.Record.CancelRequested, b.Record.UpdatedAt = true, created

@@ -32,17 +32,17 @@ func TestHeldJobResultRetainsPublicationAcrossRestart(t *testing.T) {
 	}
 	s.outbox[id] = &row
 	s.outboxByJob[target] = id
-	held, err := s.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "job_result_delivery_unknown"})
+	held, err := s.RecordJobResultDelivery(ctx, id, 0, seam.JobResultDelivery{State: seam.JobResultHeld, ReasonCode: "job_result_source_evidence_unavailable"})
 	if err != nil || !reflect.DeepEqual(held.Publication, pub) {
 		t.Fatalf("held receipt lost: %+v %v", held, err)
 	}
 	restarted := NewStore(h, log)
-	saved, err := restarted.ReadJobResult(ctx, id)
-	if err != nil || !reflect.DeepEqual(saved.Publication, pub) {
-		t.Fatalf("reopened receipt lost: %+v %v", saved, err)
-	}
 	if _, err = restarted.RebuildOutbox(ctx, func(context.Context, seam.OpaqueID, string) (bool, error) { return false, nil }); err != nil {
 		t.Fatal(err)
+	}
+	saved, _, _, err := restarted.ReadJobResultSource(ctx, id)
+	if err != nil || !reflect.DeepEqual(saved.Publication, pub) {
+		t.Fatalf("reopened receipt lost: %+v %v", saved, err)
 	}
 	changed := *pub
 	changed.ReceiptID = "different"

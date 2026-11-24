@@ -17,7 +17,7 @@ func (s *Store) retainUnreadableParent(ctx context.Context, snapshot body, notic
 	}
 	s.mu.Lock()
 	defer func() { *notices = append(*notices, s.detachMutation(finish)...) }()
-	fresh, err := s.loadRetained(snapshot.Record.JobTarget)
+	fresh, err := s.load(snapshot.Record.JobTarget)
 	if err != nil {
 		return err
 	}

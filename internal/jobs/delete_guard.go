@@ -16,14 +16,10 @@ func DeleteResultToPreserve(job jobfiles.Job) (*seam.JobResultOutboxRecord, erro
 	if err != nil {
 		return nil, err
 	}
-	if b.Record.JobID == "" || b.Record.JobAttemptID == "" || b.Record.ReceiptID == "" {
-		return nil, fmt.Errorf("command job identity is incomplete")
+	if err := validateResultIdentity(b); err != nil {
+		return nil, err
 	}
-	w := b.Waiter
-	if w != nil && (w.JobTarget != b.Record.JobTarget || w.WaiterID == "") {
-		return nil, fmt.Errorf("foreground waiter identity does not match this job")
-	}
-	// The same rule the storage sweep archives by (resultDisposition): a job whose caller received the result in
+	// The manual archive gate shares this rule (resultDisposition): a job whose caller received the result in
 	// line owes nothing and has nothing to preserve, so it can be deleted; one that cannot be shown to owe
 	// nothing is refused.
 	switch disp, why := resultDisposition(b); disp {
@@ -32,14 +28,8 @@ func DeleteResultToPreserve(job jobfiles.Job) (*seam.JobResultOutboxRecord, erro
 	case unsettled:
 		return nil, fmt.Errorf("foreground result delivery to its waiting caller is not verified: %s", why)
 	}
-	if b.Record.State != seam.JobTerminal || w.State != seam.JobWaiterTerminal || w.TransferReceiptID == "" || w.Parent.Conversation.ConversationID == "" || b.Delivery == nil {
-		return nil, fmt.Errorf("transferred foreground result is not completely retained")
-	}
-	result := b.Delivery.Result
-	if result.SchemaVersion != seam.JobTerminalResultSchema || result.Source != b.Record.JobTarget || result.SourceReceiptID != b.Record.ReceiptID || result.WaiterID != w.WaiterID ||
-		!reflect.DeepEqual(result.Parent, w.Parent) || result.Outcome != b.Record.Outcome || result.ReasonCode != b.Record.ReasonCode || !reflect.DeepEqual(result.Exit, b.Record.Exit) ||
-		b.Delivery.ResultID != resultIdentity(result) {
-		return nil, fmt.Errorf("retained result does not match the exact job and waiter")
+	if err := validateTransferredResult(b); err != nil {
+		return nil, err
 	}
 	return b.Delivery, nil
 }
@@ -58,4 +48,28 @@ func VerifyDeleteResult(ctx context.Context, job jobfiles.Job, preserved func(co
 	// job removal. Until the lifecycle lease is joined to the final job CAS,
 	// that observation alone cannot establish preservation at deletion time.
 	return fmt.Errorf("cannot keep the original parent transcript stable through job deletion; keep or archive this job")
+}
+
+func validateResultIdentity(b body) error {
+	if b.Record.JobID == "" || b.Record.JobAttemptID == "" || b.Record.ReceiptID == "" {
+		return fmt.Errorf("command job identity is incomplete")
+	}
+	w := b.Waiter
+	if w != nil && (w.JobTarget != b.Record.JobTarget || w.WaiterID == "") {
+		return fmt.Errorf("foreground waiter identity does not match this job")
+	}
+	return nil
+}
+func validateTransferredResult(b body) error {
+	w := b.Waiter
+	if b.Record.State != seam.JobTerminal || w.State != seam.JobWaiterTerminal || w.TransferReceiptID == "" || w.Parent.Conversation.ConversationID == "" || b.Delivery == nil {
+		return fmt.Errorf("transferred foreground result is not completely retained")
+	}
+	result := b.Delivery.Result
+	if result.SchemaVersion != seam.JobTerminalResultSchema || result.Source != b.Record.JobTarget || result.SourceReceiptID != b.Record.ReceiptID || result.WaiterID != w.WaiterID ||
+		!reflect.DeepEqual(result.Parent, w.Parent) || result.Outcome != b.Record.Outcome || result.ReasonCode != b.Record.ReasonCode || !reflect.DeepEqual(result.Exit, b.Record.Exit) ||
+		b.Delivery.ResultID != resultIdentity(result) {
+		return fmt.Errorf("retained result does not match the exact job and waiter")
+	}
+	return nil
 }
