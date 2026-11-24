@@ -82,7 +82,6 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
         if (local && local.timer === undefined && item.conversation_id === id && local.chip.item.conversation_id === id) { held.current.delete(item.item_id); changed(); }
       }
     } catch (error) {
-      // A read that expired in the admission queue is back-pressure the bridge already summarizes, not something to act on.
       const cause = typedErrorOf(error)?.code ?? 'unavailable';
       void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.inbox.read_failed', surface: 'chat', conversation_id: id,
         cause }).catch(() => undefined);
