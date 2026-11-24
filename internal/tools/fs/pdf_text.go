@@ -92,7 +92,7 @@ func pagesParam(params map[string]any) (string, error) {
 // pdfRefusal says why no text came back and what to do about it.
 func pdfRefusal(path string, cause error) string {
 	if errors.Is(cause, errPDFNoText) {
-		return fmt.Sprintf("The PDF %q has no extractable text; it is probably scanned pages. Attach it to the conversation if this model can read PDFs or images.", path)
+		return fmt.Sprintf("The PDF %q has no extractable text (probably scanned pages), and its pages could not be rendered here.", path)
 	}
 	return fmt.Sprintf("The PDF %q could not be read as text: %v.", path, cause)
 }

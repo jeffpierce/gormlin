@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -83,9 +84,10 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 		slog.Default().InfoContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be found or accessed", rawPath), err)
 	}
-	if info.Size() > maxReadBytes {
-		slog.Default().InfoContext(ctx, "fs read refused oversized file", "module", fsModule, "action", "read", "path", path, "size", info.Size(), "limit", maxReadBytes, "receipt", true)
-		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q is too large to read (%.1f MB; maximum is 10 MB)", rawPath, float64(info.Size())/(1024*1024)), nil)
+	// A phone photo or a scan is often bigger than any text file; it is scaled down after reading.
+	if limit := readLimit(path); info.Size() > limit {
+		slog.Default().InfoContext(ctx, "fs read refused oversized file", "module", fsModule, "action", "read", "path", path, "size", info.Size(), "limit", limit, "receipt", true)
+		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q is too large to read (%.1f MB; maximum is %d MB)", rawPath, float64(info.Size())/(1024*1024), limit>>20), nil)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -107,6 +109,11 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	extractedPDF := false
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
 		pdfText, pageCount, pdfErr := readPDFText(data, pages)
+		if errors.Is(pdfErr, errPDFNoText) {
+			if rendered, served, renderErr := readPDFPages(ctx, rawPath, data, pages, fileHash); served {
+				return rendered, renderErr
+			}
+		}
 		if pdfErr != nil {
 			slog.Default().InfoContext(ctx, "fs read refused PDF", "module", fsModule, "action", "read",
 				"operation_id", string(it.ExecutionContextFrom(ctx).OperationID), "size_bytes", len(data), "pages", pageCount, "cause", pdfErr, "receipt", true)
