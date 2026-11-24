@@ -72,6 +72,9 @@ func (s *Store) lineageWriting(ctx context.Context, id seam.OpaqueID, lineage []
 		if !owners[record.item.ConversationID] {
 			continue
 		}
+		if wake := f.wakes[record.item.ItemID]; wake != nil && wake.stopping != nil && wake.stopping.busy {
+			return "wake_withdrawal_recording", nil
+		}
 		if record.mutating {
 			return "queued_message_changing", nil
 		}

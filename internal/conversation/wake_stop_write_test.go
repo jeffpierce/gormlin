@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"sync"
@@ -179,6 +180,23 @@ func TestWakeStopDuringHeldEdit(t *testing.T) {
 	}
 	assertWakeWithdrawn(t, s, producer, stop)
 	assertWakeStopReceipt(t, s, producer, stop, result.out)
+	facts, err := s.strictInboxClaimHistory(ctx, from.ConversationID, goalWakeFactName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawals := 0
+	for _, raw := range facts {
+		var fact goalWakeFact
+		if err := json.Unmarshal(raw, &fact); err != nil {
+			t.Fatal(err)
+		}
+		if fact.ItemID == stop.WakeWorkOriginID && fact.Phase == "superseded" {
+			withdrawals++
+		}
+	}
+	if withdrawals != 1 {
+		t.Fatalf("edit and stop wrote %d recovery withdrawals, want one", withdrawals)
+	}
 	if err := <-send; err != nil {
 		t.Fatal(err)
 	}

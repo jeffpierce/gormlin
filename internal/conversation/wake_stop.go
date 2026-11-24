@@ -118,7 +118,7 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 		return out, conversationMissing("wake_pending_missing")
 	}
 	if w.stopping != nil {
-		return s.settleWakeStop(ctx, f, w, r.item, flushNotifications)
+		return s.settleWakeStop(ctx, f, w, r, r.item, flushNotifications)
 	}
 	if r.rehome != nil {
 		return out, inboxRehomeStatus(r.rehome)
@@ -144,7 +144,7 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 		"conversation_id", item.ConversationID, "stop_id", receipt.StopID, "from_state", item.State, "during_mutation", r.mutating)
 	if item.Origin == "goal" || item.Origin == "job" {
 		w.stopping = &wakeStopWrite{receipt: receipt}
-		return s.settleWakeStop(ctx, f, w, item, flushNotifications)
+		return s.settleWakeStop(ctx, f, w, r, item, flushNotifications)
 	}
 	w.stop = &receipt
 	s.log.Info("conversation.wake.stopped", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "from_state", item.State, "stop_id", receipt.StopID)

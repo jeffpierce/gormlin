@@ -22,6 +22,9 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	if !ok || r.item.ConversationID != cmd.ConversationID {
 		return seam.InboxItem{}, admissionProtocol("inbox_missing", "This message is no longer queued.")
 	}
+	if r.mutating {
+		return r.item, inboxClaimInProgress()
+	}
 	// The person's own message can always be removed or edited. A claim that
 	// failed is released here; one still being written is left to notice the
 	// change and give the item up (inbox_claim_attempt.go validates it).
