@@ -2,11 +2,6 @@
 // directory (gormlin:166, ruling gormlin:168 option C). It decides which job is old enough and safe to touch, then
 // calls the code that already archives: joblifecycle's ArchiveIf moves a job's envelope and sidecars into
 // jobs/archive/ by rename (nothing is compressed) and records when. This package never moves a file itself.
-//
-// This release archives finished command jobs, and (only while auto-archive is on) removes day-old orphan
-// temporary files in jobs/archive/. It archives no other kind of job (child, DAG, goal, DAG command record),
-// touches no transcript or transcript folder and deletes no job; those come in a later release (the
-// lifecycle's DeleteArchived and the archive stamp are kept for it).
 package storagesweep
 
 import (
@@ -27,28 +22,20 @@ const By = conversation.StorageSweepActor
 // Jobs is the jobs home as the sweep reads it.
 type Jobs interface {
 	ListEnvelopes(kind string) ([]jobfiles.Job, error) // hot jobs, no bodies
-	Read(id string) (jobfiles.Job, error)              // one hot job with its body, read from the file
+	RestoredAt(id string) (time.Time, bool, error)
 	ReadRetained(id string) (jobfiles.Job, bool, error)
 }
 
-// Files is the data root, for the byte counts and the leftover-temp cleanup.
+// Files is the data root, for the byte counts.
 type Files interface {
 	Root() string
 }
 
-// Lifecycle is joblifecycle.Service: the one authority that archives a job. ArchiveIf moves a hot job only if the
-// sweep's rule still holds under the lock that places it. FinishArchive repeats the archive of a
-// job that is already archived and refuses (jobfiles.ErrNotArchived), under the lock that places the job, one that
-// is not.
+// Lifecycle checks the rule under the placement lease in the requested home:
+// active for ArchiveIf, archived for FinishArchive.
 type Lifecycle interface {
-	ArchiveIf(id, by string, still func(jobfiles.Job) error) error
-	FinishArchive(id, by string) error
-}
-
-// ResultOwed is jobs.Store: whether a finished command job still owes its result to a parent conversation. The
-// delete fence reads the same rule (jobs.DeleteResultToPreserve), so the sweep and the delete cannot disagree.
-type ResultOwed interface {
-	ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, why string, err error)
+	ArchiveIf(id, by string, rule func(jobfiles.Job) error) error
+	FinishArchive(id, by string, rule func(jobfiles.Job) error) error
 }
 
 // Config composes a Sweeper. Context bounds every pass (a pass never runs on a request's context).
@@ -57,7 +44,6 @@ type Config struct {
 	Jobs      Jobs
 	Files     Files
 	Lifecycle Lifecycle
-	Owed      ResultOwed
 	Settings  seam.StorageSettingsReader
 	Log       *slog.Logger
 	Now       func() time.Time
@@ -91,8 +77,8 @@ var _ seam.StorageSweeper = (*Sweeper)(nil)
 // New checks the composition and returns the sweeper. Nothing runs until Run or SweepNow.
 func New(cfg Config) (*Sweeper, error) {
 	switch {
-	case cfg.Jobs == nil, cfg.Files == nil, cfg.Lifecycle == nil, cfg.Owed == nil, cfg.Settings == nil:
-		return nil, fmt.Errorf("storage sweep needs the jobs home, data root, job lifecycle, result evidence and settings")
+	case cfg.Jobs == nil, cfg.Files == nil, cfg.Lifecycle == nil, cfg.Settings == nil:
+		return nil, fmt.Errorf("storage sweep needs the jobs home, data root, job lifecycle and settings")
 	}
 	if cfg.Context == nil {
 		cfg.Context = context.Background()

@@ -15,7 +15,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
-	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,26 +29,21 @@ func (s *safeBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 func (s *safeBuf) Reset()                      { s.mu.Lock(); s.b.Reset(); s.mu.Unlock() }
 
 type env struct {
-	t         *testing.T
-	root      string
-	homes     *homes.Homes
-	jobs      *jobfiles.Store
-	cmd       *jobs.Store
-	life      *failingLifecycle
-	settings  *fakeSettings
-	committed *committed
-	logs      *safeBuf
-	now       time.Time
-	sw        *Sweeper
-	command   *flakyOwner
+	t        *testing.T
+	root     string
+	homes    *homes.Homes
+	jobs     *jobfiles.Store
+	life     *failingLifecycle
+	settings *fakeSettings
+	logs     *safeBuf
+	now      time.Time
+	sw       *Sweeper
+	command  *flakyOwner
 }
 
 var kinds = []string{"command", "child", "dag", "goal", "dag_command"}
 
-// newEnv composes the real homes, the real jobfiles store, the real joblifecycle service and the real command
-// job store (for ResultOwed) on a temp data root, with the production guard and fence of command jobs
-// registered. Only the settings are a fake. The command owner can be told to fail its drop of an archived job. The clock is a field the test
-// moves forward, and the jobs store's archive stamp reads it.
+// newEnv uses a temporary jobs home and a command owner whose projection drop can fail.
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	root := t.TempDir()
@@ -69,19 +63,16 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	e := &env{t: t, root: root, homes: h, command: command, jobs: h.Jobs, cmd: jobs.NewStore(h, nil), life: &failingLifecycle{Service: svc, fail: map[string]error{}},
-		settings: &fakeSettings{}, committed: &committed{}, logs: &safeBuf{}, now: time.Now()}
+	e := &env{t: t, root: root, homes: h, command: command, jobs: h.Jobs, life: &failingLifecycle{Service: svc, fail: map[string]error{}},
+		settings: &fakeSettings{}, logs: &safeBuf{}, now: time.Now()}
 	e.jobs.UseClock(func() time.Time { return e.now })
-	if err := e.cmd.InstallResultObserver(e.committed.check); err != nil {
-		t.Fatal(err)
-	}
 	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7, DeleteArchivedCommandJobsAfterDays: 30}) // the other settings are kept by config and ignored by this pass
 	e.build()
 	return e
 }
 
 func (e *env) build() {
-	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Owed: e.cmd, Settings: e.settings,
+	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Settings: e.settings,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), Now: func() time.Time { return e.now }})
 	if err != nil {
 		e.t.Fatal(err)

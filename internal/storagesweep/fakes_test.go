@@ -45,17 +45,6 @@ type failingLifecycle struct {
 	beforeFinish func(id string)
 }
 
-func (f *failingLifecycle) Archive(id, by string) error {
-	f.mu.Lock()
-	err := f.fail[id]
-	f.log = append(f.log, "archive "+id)
-	f.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return f.Service.Archive(id, by)
-}
-
 func (f *failingLifecycle) ArchiveIf(id, by string, still func(jobfiles.Job) error) error {
 	f.mu.Lock()
 	err := f.fail[id]
@@ -67,7 +56,7 @@ func (f *failingLifecycle) ArchiveIf(id, by string, still func(jobfiles.Job) err
 	return f.Service.ArchiveIf(id, by, still)
 }
 
-func (f *failingLifecycle) FinishArchive(id, by string) error {
+func (f *failingLifecycle) FinishArchive(id, by string, rule func(jobfiles.Job) error) error {
 	f.mu.Lock()
 	f.log = append(f.log, "finish "+id)
 	hook := f.beforeFinish
@@ -75,7 +64,7 @@ func (f *failingLifecycle) FinishArchive(id, by string) error {
 	if hook != nil {
 		hook(id)
 	}
-	return f.Service.FinishArchive(id, by)
+	return f.Service.FinishArchive(id, by, rule)
 }
 
 func (f *failingLifecycle) calls(prefix string) (n int) {
@@ -101,18 +90,4 @@ func (f *flakyOwner) JobDropped(string, bool) error {
 		return errors.New("the owner is busy")
 	}
 	return nil
-}
-
-// committed is the parent-transcript proof an earlier run's enrolled wake is checked against.
-type committed struct {
-	mu   sync.Mutex
-	done bool
-	err  error
-}
-
-func (c *committed) set(done bool, err error) { c.mu.Lock(); c.done, c.err = done, err; c.mu.Unlock() }
-func (c *committed) check(context.Context, seam.OpaqueID, string) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.done, c.err
 }
