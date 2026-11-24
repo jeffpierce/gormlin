@@ -53,6 +53,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"ask_user", "ask"}: ActionRead, {"permission", "ask"}: ActionRead, {"harness_screenshot", "capture"}: ActionRead,
 	{"jobs", "spawn_status"}: ActionRead, {"spawn_agent", "spawn"}: ActionExternal, {"jobs", "spawn_cancel"}: ActionExternal,
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
+	{"dag", "merge_conflict_read"}: ActionExternal, {"dag", "merge_conflict_refresh"}: ActionExternal, {"dag", "merge_conflict_resolve"}: ActionExternal,
 	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "accept_anyway"}: ActionExternal, {"dag", "retry_at"}: ActionExternal, {"dag", "cancel_task"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
 	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,
 	{"notify", "send"}:   ActionExternal,

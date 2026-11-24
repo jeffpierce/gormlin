@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/heartbeatruntime"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	toolsdag "github.com/jeffpierce/gormlin/internal/tools/dag"
 	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
 )
@@ -110,7 +113,16 @@ func (c *normalComposition) dagRuntime(ctx context.Context) error {
 	// Event-driven: a pass runs when a run file is written, the work state moves or the configuration changes,
 	// plus one catch-up pass once the host is published.
 	c.normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: c.dagStore, Conversations: w.store, Messages: c.normal.authority, Logger: w.log, RefreshRunEvidence: c.normal.runArtifacts.RefreshRunEvidence,
-		RunChanges: c.d.homes.Jobs.ObserveChanges, SubscribeConfig: c.d.configAuthority.Subscribe, Ready: w.publishedCh})
+		RunChanges: c.d.homes.Jobs.ObserveChanges, SubscribeConfig: c.d.configAuthority.Subscribe, Ready: w.publishedCh,
+		MergeConflictWake: &dagcontrol.MergeConflictWakeConfig{
+			Principal:      w.surface.Endpoint.PrincipalID,
+			ConfigRevision: func() uint64 { return c.d.configAuthority.Current().Revision },
+			OwnerTargets:   goalruntime.NewTargetResolver(w.store),
+			ReadGoalTarget: func(ctx context.Context, owner dag.MergeConflictOwner, active bool) (seam.GoalTarget, error) {
+				return toolsdag.ReadMergeGoalTarget(ctx, c.goalAuthority, owner, active)
+			},
+		},
+	})
 	if err != nil {
 		return err
 	}
@@ -123,7 +135,7 @@ func (c *normalComposition) jobTools(ctx context.Context) error {
 	w := c.w
 	d := c.d
 	c.normal.goals.SetDAGRunStopper(goalDAGRunStopper(c.normal.dag, w.surface.Endpoint))
-	w.registerJobsSystemTools(d, c.normal, c.dagStore)
+	w.registerJobsSystemTools(d, c.normal, c.dagStore, c.goalAuthority)
 	return nil
 }
 

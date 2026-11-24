@@ -125,6 +125,17 @@ func ReadMergeGoalTarget(ctx context.Context, goals mergeGoalReader, owner dagco
 		return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_inactive", "The attributed goal is not active.")
 	}
 	t := goal.Target
+	if live, ok := goals.(interface {
+		ReadMergeConflictWakeTarget(context.Context, seam.OpaqueID, seam.OpaqueID, bool) (seam.GoalTarget, error)
+	}); ok {
+		t, err = live.ReadMergeConflictWakeTarget(ctx, principal, owner.GoalID, requireActive)
+		if err != nil {
+			return seam.GoalTarget{}, err
+		}
+		if t.Original != goal.Target.Original {
+			return seam.GoalTarget{}, mergeOwnerRefusal("merge_conflict_goal_unverified", "The goal owner changed while checking the conflict.")
+		}
+	}
 	if t.PrincipalID != principal || (t.ChainState != "current" && t.ChainState != "committed_successors") ||
 		t.StandingAgentID == "" || t.Original.StandingAgentID != t.StandingAgentID || t.Current.StandingAgentID != t.StandingAgentID ||
 		t.Original.ConversationID == "" || t.Current.ConversationID == "" || t.Current.HeadID == "" {

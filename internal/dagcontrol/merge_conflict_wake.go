@@ -14,6 +14,7 @@ import (
 type MergeConflictWakeConfig struct {
 	Principal      seam.OpaqueID
 	ConfigRevision func() uint64
+	OwnerTargets   seam.GoalTargetResolver
 	ReadGoalTarget func(ctx context.Context, owner dag.MergeConflictOwner, requireActive bool) (seam.GoalTarget, error)
 }
 
@@ -48,8 +49,8 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 	if principal == "" || principal != cfg.Principal || owner.Parent.ConversationID == "" || owner.Parent.StandingAgentID == "" || cfg.ConfigRevision == nil {
 		return mergeWakeRefusal("merge_wake_principal_unqualified")
 	}
-	source, followSuccessors := owner.Parent, owner.GoalID != ""
-	if followSuccessors {
+	source := owner.Parent
+	if owner.GoalID != "" {
 		target, err := cfg.goalTarget(ctx, owner, false)
 		if err != nil {
 			return err
@@ -61,7 +62,7 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 		return err
 	}
 	qualify := func(ctx context.Context, current seam.ConversationCoordinate) error {
-		if followSuccessors {
+		if owner.GoalID != "" {
 			target, err := cfg.goalTarget(ctx, owner, true)
 			if err != nil {
 				return err
@@ -69,8 +70,17 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 			if current != target.Current || source != target.Original {
 				return mergeWakeRefusal("merge_wake_goal_target_changed")
 			}
-		} else if current.ConversationID != source.ConversationID || current.StandingAgentID != source.StandingAgentID {
-			return mergeWakeRefusal("merge_wake_submitter_changed")
+		} else {
+			if cfg.OwnerTargets == nil {
+				return mergeWakeRefusal("merge_wake_submitter_unavailable")
+			}
+			target, err := cfg.OwnerTargets.ResolveGoalTarget(ctx, principal, source.StandingAgentID, source)
+			if err != nil {
+				return err
+			}
+			if target.Original != source || target.PrincipalID != principal || current != target.Current {
+				return mergeWakeRefusal("merge_wake_submitter_changed")
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -91,7 +101,7 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 	if notice.TaggedToGoal {
 		previous = owner.Parent
 	}
-	wake, disposition, err := s.cfg.Conversations.AdmitMergeConflictWake(ctx, principal, cmd, followSuccessors, previous, qualify)
+	wake, disposition, err := s.cfg.Conversations.AdmitMergeConflictWake(ctx, principal, cmd, true, previous, qualify)
 	if err != nil {
 		return err
 	}
