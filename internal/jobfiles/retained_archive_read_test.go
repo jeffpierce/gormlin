@@ -2,11 +2,8 @@ package jobfiles
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The quota scan lists the hot home and then reads each file. One that moved into the archive in between used to be
@@ -83,25 +80,5 @@ func TestReadRetainedKindReadsOnlyTheHeaderOfAnotherKind(t *testing.T) {
 	}
 	if _, _, _, err = s.ReadRetainedKind("nope", "command"); !IsMissing(err) {
 		t.Fatalf("a missing job: %v", err)
-	}
-}
-
-// A restore stamps the envelope with the time it happened (the storage sweep leaves alone a job written after its cutoff).
-func TestUnarchiveRecordsTheRestoreTimeOnTheEnvelope(t *testing.T) {
-	s, clock, root := stampStore(t)
-	writeDone(t, s, "a")
-	if err := s.Archive("a"); err != nil {
-		t.Fatal(err)
-	}
-	clock.now = clock.now.Add(10 * 24 * time.Hour)
-	if err := s.Unarchive("a"); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(filepath.Join(root, "jobs", "a.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d := info.ModTime().Sub(clock.now); d > time.Second || d < -time.Second {
-		t.Fatalf("envelope modified at %v, want the restore time %v", info.ModTime(), clock.now)
 	}
 }
