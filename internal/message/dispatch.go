@@ -41,17 +41,16 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 	defer cancel()
 	dispatchCtx = a.captureSkillContext(dispatchCtx, job)
-	if job.op.goalCaptureErr != nil {
-		typed := policyUnavailable(job.op.goalCaptureErr)
-		// Say what failed: this is goal attribution, not request settings.
-		typed.Message = "The goal this task belongs to could not be determined, so no provider request was sent: " + job.op.goalCaptureErr.Error()
-		typed.UnderlyingCause.Type = "goal_attribution_unavailable"
-		if goalID, state, held := seam.GoalNotActiveOf(job.op.goalCaptureErr); held {
-			typed = seam.GoalNotActiveHold(goalID, state)
+	if captureErr := job.op.goalCaptureErr; captureErr != nil {
+		// A paused, stopped or out-of-budget goal holds its work. Any other
+		// capture failure is attribution only: the request is sent and simply
+		// not counted against a goal (gormlin:189 #7, gormlin:199).
+		if goalID, state, held := seam.GoalNotActiveOf(captureErr); held {
+			stamp(&timing)
+			a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, seam.GoalNotActiveHold(goalID, state), timing, nil, "", log)
+			return
 		}
-		stamp(&timing)
-		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, typed, timing, nil, "", log)
-		return
+		logGoalCaptureContinued(log, job, captureErr) // goal_capture_continued.go
 	}
 
 	resolver := job.provider.resolver
@@ -102,13 +101,14 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 
 	// Credential resolution can wait; read the durable snapshot afterwards so
-	// a queued or delayed command cannot pay for a turn against a stale head.
-	history, historyErr := a.loadDispatchHistory(dispatchCtx, cmd, log)
+	// a queued or delayed command is sent on the current head (history.go).
+	history, historyErr := a.loadDispatchHistory(dispatchCtx, &job.cmd, true, log)
 	if historyErr != nil {
 		stamp(&timing)
 		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, *historyErr, timing, nil, "", log)
 		return
 	}
+	cmd = job.cmd // the head may have moved to the current one
 	a.ensurePersonalPalaceDatabase(dispatchCtx, job)
 	goalControlHistory, goalControlErr := a.goalControlHistory(dispatchCtx, history, cmd)
 	if goalControlErr != nil {

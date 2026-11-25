@@ -179,10 +179,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	if typed, err := a.attributeGoalUsage(ctx, job, id); typed != nil {
-		started := false
-		return seam.DispatchOutcome{Started: &started, Failure: typed}, err
-	}
+	a.attributeGoalUsage(ctx, job, id) // goal_usage.go: a failed write is logged, never refuses
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)

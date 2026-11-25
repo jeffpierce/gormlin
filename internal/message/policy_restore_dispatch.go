@@ -107,7 +107,7 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	if state.Summary != nil && state.Outer != nil {
 		canonical = *state.Outer
 	}
-	history, failure := a.loadDispatchHistory(ctx, job.cmd, a.logWith(job.op.operationID, job.op.traceID))
+	history, failure := a.loadDispatchHistory(ctx, &job.cmd, false, a.logWith(job.op.operationID, job.op.traceID))
 	if failure != nil {
 		return zero, *failure
 	}

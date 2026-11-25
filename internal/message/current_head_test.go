@@ -84,12 +84,22 @@ func TestCurrentHeadAdmissionStopsOnCancellationOrOtherFailure(t *testing.T) {
 	}
 }
 
-func TestAcceptedHistoryStillRejectsHeadMovement(t *testing.T) {
+// A message whose chat moved after acceptance is sent on the current head
+// (gormlin:199); only a policy restore keeps the exact accepted history.
+func TestAcceptedHistoryHeadMovement(t *testing.T) {
 	store := newFakeStore()
 	store.seed(seam.Conversation{ConversationID: "accepted-history", StandingAgentID: seam.StandingAgentID, HeadID: "later-head", Generation: 2})
 	a := newTestAuthority(t, store, &fakeAdapter{bindingID: testBindingID}, &fakeResolver{ref: "history-credential"}, nil)
-	_, failure := a.loadDispatchHistory(context.Background(), newTestCommand("accepted-history", "accepted-head", 1), a.log)
-	if failure == nil || failure.Code != seam.CodeGenerationStale {
-		t.Fatalf("accepted history fence did not reject movement: %+v", failure)
+	cmd := newTestCommand("accepted-history", "accepted-head", 1)
+	if _, failure := a.loadDispatchHistory(context.Background(), &cmd, true, a.log); failure != nil {
+		t.Fatalf("dispatch refused a moved head instead of sending on it: %+v", failure)
+	}
+	if cmd.ConversationHeadID != "later-head" || cmd.ExpectedConversationGeneration != 2 || cmd.Causal.ConversationHeadID != "later-head" {
+		t.Fatalf("command not moved to the current head: head=%s generation=%d causal=%s", cmd.ConversationHeadID, cmd.ExpectedConversationGeneration, cmd.Causal.ConversationHeadID)
+	}
+	restore := newTestCommand("accepted-history", "accepted-head", 1)
+	_, failure := a.loadDispatchHistory(context.Background(), &restore, false, a.log)
+	if failure == nil || failure.Code != seam.CodeGenerationStale || restore.ConversationHeadID != "accepted-head" {
+		t.Fatalf("policy restore did not keep the exact accepted history: %+v head=%s", failure, restore.ConversationHeadID)
 	}
 }
