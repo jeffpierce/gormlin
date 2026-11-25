@@ -33,7 +33,7 @@ func (c *decisionReadAppendContext) Err() error {
 	for first := true; ; first = false {
 		frame, more := frames.Next()
 		if first {
-			walking = strings.HasSuffix(frame.Function, ".walkRetainedWorkHome")
+			walking = strings.HasSuffix(frame.Function, ".walkRetainedWorkHome") || strings.HasSuffix(frame.Function, ".readIndexedWorkCommands")
 		}
 		verifying = verifying || strings.HasSuffix(frame.Function, ".retainedWorkReplay")
 		if !more {

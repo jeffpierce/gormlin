@@ -27,6 +27,9 @@ func (w *windowStartup) startBootBackground() {
 	// background, a few minutes after boot and then every half hour.
 	if w.store != nil {
 		w.store.StartChildSlim(w.ctx)
+		// The duplicate-send guard's command index reads every transcript once;
+		// a work send that comes first starts it and waits for it.
+		w.store.StartWorkCommandIndex()
 	}
 }
 

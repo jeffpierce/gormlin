@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
@@ -84,7 +87,15 @@ func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcrip
 	if err := json.Unmarshal(data, &retained); err != nil {
 		return TranscriptFileRef{}, err
 	}
+	// The command index learns the line before its bytes exist, so no line on
+	// disk is missing from it (work_command_index.go).
+	indexed := noteWorkCommandLine(f, conversationID, line)
 	if err := f.writeTranscriptBytes(conversationID, path, line.EntryID, append(data, '\n')); err != nil {
+		if indexed != "" {
+			slog.Default().Warn("work command index keeps a command whose line was not written", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "entry_id", line.EntryID, "command_id", indexed, "cause", err.Error(),
+				"effect", "a lookup of the command reads this transcript, finds no line and logs it")
+		}
 		return TranscriptFileRef{}, &TranscriptAppendError{conversationID, line.EntryID, false, err}
 	}
 	state.byID[line.EntryID] = retained
