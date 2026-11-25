@@ -80,7 +80,7 @@ func TestParseReceiptNamesTheTranscriptAndWhoNeededIt(t *testing.T) {
 			t.Fatalf("parse receipt lacks %q: %v", key, rec)
 		}
 	}
-	if rec["conversation_id"] != "sum-a" || rec["reason"] != "open_ui" || rec["caller"] != "committed_snapshot" || rec["bytes"].(float64) <= 0 || rec["lines"].(float64) < 3 {
+	if rec["conversation_id"] != "sum-a" || rec["reason"] != "open_ui" || rec["caller"] != "hydrate" || rec["bytes"].(float64) <= 0 || rec["lines"].(float64) < 3 {
 		t.Fatalf("parse receipt: %v", rec)
 	}
 
@@ -105,7 +105,8 @@ func TestParseReceiptNamesTheTranscriptAndWhoNeededIt(t *testing.T) {
 }
 
 func TestParseReasonGroupsCallers(t *testing.T) {
-	for site, want := range map[string]string{"coordinate": "coordinate", "committed_snapshot": "open_ui", "terminal_results": "open_ui", "read_ref": "open_ui",
+	for site, want := range map[string]string{"coordinate": "coordinate", "hydrate": "open_ui", "committed_snapshot": "snapshot_read", "child_run_read": "child_result", "terminal_results": "recovery", "read_ref": "result_ref",
+		"wake_by_source": "inbox_wake", "goal_child_invocation": "boot_pass:goal_child_invocation",
 		"append": "commit", "append_copied": "commit", "has_line": "boot_pass:has_line", "work_replay_pin": "boot_pass:work_replay_pin",
 		"goal_strict_coverage": "boot_pass:goal_strict_coverage", "read_fact": "other", "": "other"} {
 		if got := parseReason(site); got != want {

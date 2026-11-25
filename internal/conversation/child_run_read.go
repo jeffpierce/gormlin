@@ -26,7 +26,7 @@ func childOperationMessages(ctx context.Context, view *TranscriptFiles, conversa
 		return Message{}, Message{}, errors.New("conversation transcript files are not open")
 	}
 	read := func(f *TranscriptFiles) ([2]Message, error) {
-		_, messages, readErr := f.committedView(ctx, string(conversation))
+		_, messages, readErr := f.committedViewFor(ctx, string(conversation), "child_run_read")
 		if readErr != nil {
 			return [2]Message{}, readErr
 		}

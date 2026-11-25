@@ -32,6 +32,15 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 		return nil, err
 	}
 	defer f.lockConv(conversationID, "wake_by_source")()
+	if f.openState(conversationID) == nil {
+		// A transcript no line of which holds the reference cannot hold a committed
+		// message sent with it: say so from the bytes, without parsing the file.
+		if absent, err := f.sourceRefAbsent(conversationID, sourceRef); err != nil {
+			return nil, err
+		} else if absent {
+			return nil, nil
+		}
+	}
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
@@ -15,9 +16,17 @@ import (
 // conversations a person or a turn opened, and for no others.
 //
 // caller is the lock site of the asker (the exact function that needed the
-// parse); reason groups it: open_ui (the reads a hydrate makes), commit (a
-// turn's own appends and reads), coordinate (a head/owner read the summary
-// could not answer), boot_pass:<site> (a restart pass), other.
+// parse); reason groups it: open_ui (the hydrate reply of a chat a person
+// opened, and only that), snapshot_read (a whole committed read for a turn, an
+// export or a tool), child_result (a child run read for a result), recovery
+// (the start and recovery passes that read result and admission lines),
+// result_ref (a result line's address), inbox_wake (an inbox source lookup),
+// commit (a turn's own appends and reads), coordinate (a head/owner read the
+// summary could not answer), boot_pass:<site> (a restart pass), other.
+//
+// A parse is one INFO line only when it is big or slow or waited on a lock;
+// the rest are DEBUG, and every one is counted in the per-caller summary line
+// (transcript_parse_tally.go).
 func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcriptFileState, parse time.Duration) {
 	caller, wait := "unknown", time.Duration(0)
 	if holder := f.convEntry(conversationID).holder.Load(); holder != nil {
@@ -27,17 +36,38 @@ func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcri
 	if info, err := statTranscript(path); err == nil {
 		bytes = info.Size()
 	}
-	slog.Default().Info("conversation transcript parsed", "module", string(seam.ModuleConversation),
+	noteTranscriptRead(caller, readParsed, "", bytes, parse)
+	level := slog.LevelDebug
+	if bytes >= parseLogBytes || parse >= parseLogSlow || wait >= parseLogSlow {
+		level = slog.LevelInfo
+	}
+	slog.Default().Log(context.Background(), level, "conversation transcript parsed", "module", string(seam.ModuleConversation),
 		"conversation_id", conversationID, "bytes", bytes, "lines", len(state.ordered), "parse_ms", parse.Milliseconds(),
-		"lock_wait_ms", wait.Milliseconds(), "reason", parseReason(caller), "caller", caller)
+		"lock_wait_ms", wait.Milliseconds(), "reason", parseReason(caller), "caller", caller, "throwaway_view", f.quiet)
 }
+
+// A parse is logged at INFO from this size or time up; below it the line is DEBUG.
+const (
+	parseLogBytes = 4 << 20
+	parseLogSlow  = 250 * time.Millisecond
+)
 
 func parseReason(site string) string {
 	switch site {
 	case "coordinate":
 		return "coordinate"
-	case "committed_snapshot", "terminal_results", "read_ref":
+	case "hydrate":
 		return "open_ui"
+	case "committed_snapshot":
+		return "snapshot_read"
+	case "child_run_read":
+		return "child_result"
+	case "terminal_results":
+		return "recovery"
+	case "read_ref":
+		return "result_ref"
+	case "wake_by_source":
+		return "inbox_wake"
 	case "append", "append_copied", "prepared_message", "find_result", "read_entry", "read_message", "fact_lines",
 		"confirm_operator_facts", "reconcile_fact":
 		return "commit"

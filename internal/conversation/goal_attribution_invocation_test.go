@@ -53,6 +53,9 @@ func TestGoalChildAttributionUsesExactDurableInvocation(t *testing.T) {
 	if err != nil || got != "original" {
 		t.Fatalf("original invocation = %q, %v", got, err)
 	}
+	if files.loads.Load() != 0 || files.openState("child-conversation") != nil {
+		t.Fatalf("finding the invocation parsed the transcript into memory (loads=%d)", files.loads.Load())
+	}
 	store := NewStore(h, nil)
 	store.transcriptFiles = files
 	if err = store.saveChildOrigin(childOriginRecord{Admission: child}); err != nil {

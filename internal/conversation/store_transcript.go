@@ -34,14 +34,31 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 
 // LoadHistoricalTranscript is LoadTranscript that also reads an archived conversation, for retained exports
 // (a Jobs run's transcript evidence) that must keep working after the operator archives the conversation.
+//
+// An archived transcript does not change, so the transcript read from it is
+// kept for the next read of the same archived file (transcript_historical_cache.go);
+// the caller must not change what it gets back.
 func (s *Store) LoadHistoricalTranscript(ctx context.Context, conversationID seam.OpaqueID) (seam.Transcript, error) {
+	var key historicalKey
+	archived := false
+	if s.transcriptFiles != nil {
+		if key, archived = archivedKeyOf(s.transcriptFiles, conversationID); archived {
+			if kept, ok := cachedHistorical(conversationID, key); ok {
+				return kept, nil
+			}
+		}
+	}
 	out, err := s.LoadTranscript(ctx, conversationID)
 	files := func() (*TranscriptFiles, error) { return settledFiles(s.transcriptFiles) }
-	return fromArchive(out, err, files, func(view *TranscriptFiles) (seam.Transcript, error) {
+	read, err := fromArchive(out, err, files, func(view *TranscriptFiles) (seam.Transcript, error) {
 		t, lerr := loadTranscriptWithFiles(ctx, string(conversationID), view)
 		if lerr != nil {
 			return seam.Transcript{}, lerr
 		}
 		return transcriptToSeam(t)
 	})
+	if err == nil && archived {
+		keepHistorical(conversationID, key, read)
+	}
+	return read, err
 }
