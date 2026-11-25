@@ -34,7 +34,10 @@ func TestWatch_RealPalaceRoleEdit(t *testing.T) {
 	if err := store.EnsureAgentsDatabase(ctx); err != nil {
 		t.Fatal(err)
 	}
-	prime := seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: string(seam.StandingAgentID), OperationID: "watch-test"})
+	// Prime's own turn as the Palace tool stamps it (tools.WithPrimeProvenance): the role guard
+	// refuses a Prime principal with no host verdict (gormlin_bugs:258).
+	prime := seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: string(seam.StandingAgentID),
+		Provenance: "primary_prime_turn", OperationID: "watch-test"})
 	role, err := store.Set(prime, palace.AgentsDatabase, seam.PalaceMemory{MemoryType: "role", Subject: "worker role",
 		Content: "tools[2]: alpha,notify\nDo the work."})
 	if err != nil {
