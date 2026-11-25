@@ -133,13 +133,9 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		b.publishKeyboard(receipt)
 		return
 	}
-	owner := b.ownerSnapshot()
-	focusExit := action == "focus_address" || action == "focus_chatbar" || action == "focus_zone_next" || action == "focus_zone_previous"
-	if !focusExit && !uiOnlyShortcut(action) && (b.ownership == nil || owner.State != "human") {
-		receipt.ErrorCode = "human_does_not_own_input"
-		b.publishKeyboard(receipt)
-		return
-	}
+	// The person's shortcut acts even while an agent drives (gormlin:189 #4);
+	// the driving operation is marked so its next browser call re-reads.
+	b.keyboardActed(receipt.ReceiptID, action, tabID)
 	ctx, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
 	defer cancel()
 	var err error
@@ -162,7 +158,7 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 			b.logNewTabRefused(receipt.ErrorCode, err.Error())
 		}
 	case "close_tab":
-		guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
+		guarded := withBrowserTarget(ctx, binding)
 		var navigation *seam.BrowserNavigationReceipt
 		navigation, err = b.closeTab(guarded, tabID)
 		if navigation != nil {
@@ -187,7 +183,7 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 	case "page_zoom_in", "page_zoom_out", "page_zoom_reset":
 		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID, keyboardZoomSource(ev))
 	default:
-		err = b.runChromeShortcut(ctx, action, tabID, owner.Revision, binding)
+		err = b.runChromeShortcut(ctx, action, tabID, binding)
 	}
 	if err != nil {
 		if receipt.ErrorCode == "" {
@@ -198,6 +194,24 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		receipt.Outcome = "forwarded"
 	}
 	b.publishKeyboard(receipt)
+}
+
+// keyboardActed marks the operation driving the browser, if any, before the
+// person's shortcut acts. Shortcuts that leave the page as it was (moving the
+// keyboard to the shell, showing a panel, saving a bookmark) mark nothing;
+// Esc's stop marks through stopSelectedBrowserLoad.
+func (b *browserWiring) keyboardActed(receiptID, action, tabID string) {
+	switch action {
+	case "focus_address", "focus_chatbar", "focus_zone_next", "focus_zone_previous", "bookmark_page", "stop_loading":
+		return
+	}
+	if b.ownership == nil || uiOnlyShortcut(action) {
+		return
+	}
+	if marked := b.ownership.MarkOperatorActed("keyboard_"+action, tabID); marked != "" {
+		b.log.Info("browser keyboard shortcut acted while an agent drove", "module", "browser", "receipt", true,
+			"receipt_id", receiptID, "action", action, "tab_id", tabID, "marked_operation_id", marked)
+	}
 }
 
 func (b *browserWiring) publishKeyboard(receipt bridge.BrowserKeyboardShortcut) {

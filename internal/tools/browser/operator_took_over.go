@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// CodeOperatorTookOver: the person used the browser (a toolbar click, a tab
-// change, a dialog answer) while this operation was driving it, so the page
+// CodeOperatorTookOver: the person used the browser (a toolbar click, a
+// keyboard shortcut, a tab change, a page-menu new tab, a dialog answer) while this operation was driving it, so the page
 // may not be the one the agent last read. The action was not done; the next
 // call goes ahead once the agent has re-read.
 const CodeOperatorTookOver = "operator_took_over"
