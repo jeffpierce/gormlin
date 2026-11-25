@@ -169,10 +169,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		if preparationCancelled(ctx, admissionErr) {
 			return cancelledPreparationOutcome("internal/message.dispatchWithUsage.usage_admission")
 		}
-		typed, knownPolicy := policyFailure(admissionErr)
-		if !knownPolicy {
-			typed = policyUnavailable(admissionErr)
-		}
+		typed := a.admissionFailure(job, admissionErr) // request_policy.go
 		started := false
 		return seam.DispatchOutcome{Started: &started, Failure: &typed}, admissionErr
 	}

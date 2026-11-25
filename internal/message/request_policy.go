@@ -22,6 +22,26 @@ func policyUnavailable(err error) seam.TypedError {
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.policy", Type: "policy_unavailable", Message: err.Error()}}
 }
 
+// admissionFailure is the typed failure for a usage admission that refused.
+// Ceiling and policy codes pass through; an error that already carries its own
+// code (conversation busy, missing, ...) keeps it, so its outcome class is its
+// own; only an untyped error becomes "policy could not be checked"
+// (gormlin_bugs:284: that label now ends as a failure, not a hold).
+func (a *Authority) admissionFailure(job *dispatchJob, err error) seam.TypedError {
+	typed, known := policyFailure(err)
+	if known {
+		return typed
+	}
+	if typed.Code == "" {
+		return policyUnavailable(err)
+	}
+	if a.log != nil {
+		a.log.Info("usage admission refused with its own code", "module", "message", "operation_id", job.op.operationID,
+			"conversation_id", job.cmd.ConversationID, "error_code", typed.Code, "cause", err.Error())
+	}
+	return typed
+}
+
 func policyFailure(err error) (seam.TypedError, bool) {
 	var value seam.TypedError
 	if !errors.As(err, &value) {
