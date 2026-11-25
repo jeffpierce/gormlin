@@ -88,6 +88,9 @@ func (c Config) validateBase() error {
 	if c.LoggingRetentionBudgetBytes < 1<<20 || c.LoggingRetentionBudgetBytes > 64<<30 {
 		return &FieldError{Field: "LoggingRetentionBudgetBytes", Reason: "must be between 1 MiB and 64 GiB"}
 	}
+	if c.LoggingRetentionDays < minLoggingRetentionDays || c.LoggingRetentionDays > maxLoggingRetentionDays {
+		return &FieldError{Field: "LoggingRetentionDays", Reason: "must be between 1 and 3650 days"}
+	}
 	if c.Onboarding != "" && c.Onboarding != "completed" && c.Onboarding != "skipped" {
 		return &FieldError{Field: "Onboarding", Reason: "must be empty, completed, or skipped"}
 	}

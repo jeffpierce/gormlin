@@ -101,7 +101,7 @@ func (s *Service) loggingState() (seam.HostLoggingDiagnostics, string) {
 	if path == "" || state.ObservedRetentionBudgetBytes <= 0 {
 		return state, path
 	}
-	info, err := diag.InspectRetention(path, state.ObservedRetentionBudgetBytes, diag.DefaultLogRetentionAge)
+	info, err := diag.InspectRetention(path, state.ObservedRetentionBudgetBytes, time.Duration(state.ObservedRetentionAgeDays)*24*time.Hour)
 	if err != nil {
 		state.RetentionError = err.Error()
 		return state, path

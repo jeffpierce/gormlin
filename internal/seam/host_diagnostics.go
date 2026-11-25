@@ -65,6 +65,7 @@ type HostLoggingDiagnostics struct {
 	ObservedFormat               string `json:"observed_format"`
 	ObservedPath                 string `json:"observed_path"`
 	ObservedRetentionBudgetBytes int64  `json:"observed_retention_budget_bytes"`
+	ObservedRetentionAgeDays     int64  `json:"observed_retention_age_days"`
 	RetainedCompressedBytes      int64  `json:"retained_compressed_bytes"`
 	RetentionKeepingSeconds      int64  `json:"retention_keeping_seconds"`
 	RetentionError               string `json:"retention_error,omitempty"`

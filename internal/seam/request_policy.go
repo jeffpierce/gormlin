@@ -66,6 +66,7 @@ type GeneralSettings struct {
 	LoggingFormat                   string               `json:"logging_format"`
 	LoggingFilePath                 string               `json:"logging_file_path"`
 	LoggingRetentionBudgetBytes     int64                `json:"logging_retention_budget_bytes"`
+	LoggingRetentionDays            int                  `json:"logging_retention_days"`
 	DAGReplayTotalBytes             int64                `json:"dag_replay_total_bytes"`
 	DAGReplayMaxRecords             int                  `json:"dag_replay_max_records"`
 	DAGReplayPerRunBytes            int64                `json:"dag_replay_per_run_bytes"`
@@ -119,6 +120,7 @@ type GeneralPatch struct {
 	LoggingFormat               *string               `json:"logging_format,omitempty"`
 	LoggingFilePath             *string               `json:"logging_file_path,omitempty"`
 	LoggingRetentionBudgetBytes *int64                `json:"logging_retention_budget_bytes,omitempty"`
+	LoggingRetentionDays        *int                  `json:"logging_retention_days,omitempty"` // 1 to 3650; shortening it removes older logs
 	DAGReplayTotalBytes         *int64                `json:"dag_replay_total_bytes,omitempty"`
 	DAGReplayMaxRecords         *int                  `json:"dag_replay_max_records,omitempty"`
 	DAGReplayPerRunBytes        *int64                `json:"dag_replay_per_run_bytes,omitempty"`

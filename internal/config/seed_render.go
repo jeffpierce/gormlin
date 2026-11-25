@@ -41,6 +41,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "LoggingFormat", value: cfg.LoggingFormat},
 		{field: "LoggingFilePath", value: cfg.LoggingFilePath},
 		{field: "LoggingRetentionBudgetBytes", value: fmt.Sprintf("%d", cfg.LoggingRetentionBudgetBytes)},
+		{field: "LoggingRetentionDays", value: fmt.Sprintf("%d", cfg.LoggingRetentionDays)},
 		{field: "DAGReplayTotalBytes", value: fmt.Sprintf("%d", cfg.DAGReplayTotalBytes)},
 		{field: "DAGReplayMaxRecords", value: fmt.Sprintf("%d", cfg.DAGReplayMaxRecords)},
 		{field: "DAGReplayPerRunBytes", value: fmt.Sprintf("%d", cfg.DAGReplayPerRunBytes)},

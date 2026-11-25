@@ -160,6 +160,7 @@ export interface GeneralPatch {
   readonly logging_format?: string;
   readonly logging_file_path?: string;
   readonly logging_retention_budget_bytes?: number;
+  readonly logging_retention_days?: number;
   readonly dag_replay_total_bytes?: number;
   readonly dag_replay_max_records?: number;
   readonly dag_replay_per_run_bytes?: number;
@@ -199,6 +200,7 @@ export interface GeneralSettings {
   readonly logging_format: string;
   readonly logging_file_path: string;
   readonly logging_retention_budget_bytes: number;
+  readonly logging_retention_days: number;
   readonly dag_replay_total_bytes: number;
   readonly dag_replay_max_records: number;
   readonly dag_replay_per_run_bytes: number;

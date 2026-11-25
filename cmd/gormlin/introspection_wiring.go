@@ -25,6 +25,6 @@ func registerIntrospectThinking(registry *tools.Registry, store *conversation.St
 		if activePath == "" || state.ObservedRetentionBudgetBytes <= 0 {
 			return diag.RetentionInfo{}, fmt.Errorf("active log path or retention policy is unavailable")
 		}
-		return diag.InspectRetention(activePath, state.ObservedRetentionBudgetBytes, diag.DefaultLogRetentionAge)
+		return diag.InspectRetention(activePath, state.ObservedRetentionBudgetBytes, effectiveLogRetentionAge(int(state.ObservedRetentionAgeDays)))
 	})
 }

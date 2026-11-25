@@ -177,6 +177,7 @@ export interface HostLoggingDiagnostics {
   readonly observed_format: string;
   readonly observed_path: string;
   readonly observed_retention_budget_bytes: number;
+  readonly observed_retention_age_days: number;
   readonly retained_compressed_bytes: number;
   readonly retention_keeping_seconds: number;
   readonly retention_error?: string;

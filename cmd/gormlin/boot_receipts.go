@@ -20,7 +20,9 @@ func logSinkReceipts(log *slog.Logger, flags cliFlags, profile bootProfile, data
 		"stderr", true, "file", filepath.Join(logsDir, logFileName),
 		"data_root_source", effectiveDataRootSource(sources),
 		"max_bytes", int64(diag.DefaultLogFileMaxBytes), "retention_budget_bytes", diag.DefaultLogRetentionBudgetBytes,
-		"retention_age_days", int64(diag.DefaultLogRetentionAge.Hours()/24),
+		// Nothing is aged out until the saved Keep logs for (days) is read: the
+		// "diagnostic log retention applied" receipt names the age in force.
+		"retention_age_days", ageDays(diag.MaxLogRetentionAge), "retention_age_source", "until_saved_setting_applies",
 		"queue_capacity", diag.DefaultFileSinkQueueCapacity,
 		// The next boot's previous-session scan reads these two: pid tells the
 		// main process's crash report from a CEF helper's, window_owner tells a
