@@ -23,15 +23,16 @@ export async function phoneResume(ctx) {
   sockets.at(-1).close({ code: 1013, reason: 'witness: link dropped' }); // the page's own socket goes away: the phone leaves Wi-Fi range
   const reconnected = await untilLine(log, t0, (r) => r.msg === 'remote viewer connected', 30000);
   await sleep(2500);
-  const resume = log.since(t0).find((r) => r.msg === 'viewer.resume');
-  const watch = log.since(t0).find((r) => r.msg === 'viewer frames watch registered');
+  const mine = (r) => [r.endpoint, r.endpoint_id, r['ui.endpoint_id']].includes(reconnected?.endpoint); // other viewers (the main page) log too
+  const resume = log.since(t0).find((r) => r.msg === 'viewer.resume' && r['ui.decision'] === 'resumed');
+  const watch = log.since(t0).find((r) => r.msg === 'viewer frames watch registered' && mine(r));
   await sendPrompt({ page: phone }, 'witness phoneresume WITNESS_SLOW 8');
   const t1 = Date.now();
   await sleep(6000);
   // The slow reply must be saved before the next scenario starts a turn of its own (a chat runs one turn at a time).
   await untilLine(log, t1, (r) => r.msg === 'message: committed', 30000);
-  const posted = log.since(t1).filter((r) => r.msg === 'viewer frames posted');
-  const hydrates = log.since(t0).filter((r) => r.msg === 'conversation attach served');
+  const posted = log.since(t1).filter((r) => r.msg === 'viewer frames posted' && mine(r) && r.attachment_id === watch?.attachment_id);
+  const hydrates = log.since(t0).filter((r) => r.msg === 'conversation attach served' && r.attachment_id === watch?.attachment_id);
   await ctx.shot('phone-resume-after').catch(() => {});
   await phone.screenshot({ path: `${ctx.mockLog.replace(/[^/]*$/, '')}phone-resume.png` });
   const extra = {
