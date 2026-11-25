@@ -7,7 +7,7 @@ Chat is where you talk to Gormlin's agents. This page covers the conversation it
 Every agent has one standing conversation called its Main. When you open Gormlin you land in it, and its tab title ends in "Main" in the saved-conversation list. Main is a pointer, not a special file: you can start a new conversation, or promote any saved one, and Main moves to it.
 
 - The conversation picker at the top of Chat is the button showing the current title and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search conversation titles"), and the buttons **New**, **Make Main** and **Repository…**.
-- **New** creates a new conversation on the prime standing route. The plus button at the end of the tab strip ("New conversation") does the same job from the tab bar, and `/new` in the composer does it from the keyboard.
+- **New** creates a new conversation on the prime standing route. The plus button at the end of the tab strip ("New conversation") does the same job from the tab bar, and `/new` in the composer does it from the keyboard. The new conversation starts on the model of the chat you were in (its saved model choice); if that chat had none, it uses the agent's preference or the Admin default as usual. The log line is `conversation.model_choice.inherited` (or `conversation.model_choice.inherit_skipped` with a `reason`).
 - **Make Main** makes the selected conversation the Main of its agent.
 - Each row has **Rename** (1 to 200 characters), **Archive** and **Delete**. Delete asks "Delete for good?" in the row and needs a second click on **Delete** (or **Keep** to back out).
 - Open conversations show as tabs under the label "Conversation tabs". The active tab has a close button. Right-click a tab for "Conversation tab actions": **Branch (empty, no history)**, **Mute this stream** / **Unmute this stream**, **Repository…** and **Close tab**. A muted tab shows "Muted"; other tabs show an unread count when something new arrives.
@@ -95,7 +95,7 @@ Type `/` as the first character in the composer and a list called "Slash command
 
 | Command | What it does |
 | --- | --- |
-| `/new` | Start a new conversation. Handled by the app and never sent to the agent. |
+| `/new` | Start a new conversation on the current chat's model. Handled by the app and never sent to the agent. |
 | `/compact` | Compact the context (controlled): the agent writes a handoff and this chat continues from it. |
 | `/compact controlled` | Same as `/compact`. |
 | `/compact summarize` | Compact the context by summarizing it. |

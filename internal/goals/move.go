@@ -57,6 +57,7 @@ func (s *Store) applyMove(ctx context.Context, g *goal, command *seam.GoalComman
 	s.logEvent("goal moved", "receipt", true, "goal_id", g.id(), "command_id", command.CommandID, "actor", caller.Actor,
 		"from_conversation_id", from.ConversationID, "to_conversation_id", destination.ConversationID,
 		"to_head_id", destination.HeadID, "to_generation", destination.Generation, "state", g.body.State)
+	s.inheritMovedChatModel(ctx, g.id(), command.CommandID, from.ConversationID, destination.ConversationID)
 	return nil
 }
 

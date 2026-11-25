@@ -21,6 +21,10 @@ type CatalogActionOwner struct {
 type NewConversationCommand struct {
 	CatalogActionOwner
 	Title string `json:"title,omitempty"`
+	// FromConversationID is the chat the operator was in when they asked for a
+	// new one; the new chat starts on that chat's saved model. Empty means the
+	// standing route's Main as it was before this command.
+	FromConversationID OpaqueID `json:"from_conversation_id,omitempty"`
 }
 
 type ResumeConversationCommand struct {

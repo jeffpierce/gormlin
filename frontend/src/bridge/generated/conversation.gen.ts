@@ -240,6 +240,7 @@ export interface NewAgentConversationCommand {
 export interface NewConversationCommand {
   readonly command_id: string;
   readonly title?: string;
+  readonly from_conversation_id?: string;
 }
 
 export interface PromoteConversationCommand {

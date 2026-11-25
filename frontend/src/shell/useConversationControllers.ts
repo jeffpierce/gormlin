@@ -128,14 +128,14 @@ export function useConversationControllers(options: UseConversationControllersOp
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;
-  // New, Promote, Duplicate, Branch and pin/mute name only their target; the host applies each to the
-  // conversation as it is now, so none waits on this window's route, head or attachment snapshot.
-  const create = useCallback(async (title?: string): Promise<string | undefined> => {
+  // New, Promote, Duplicate, Branch and pin/mute name only their target (New also the chat the operator was in, whose model
+  // the new chat starts on); the host applies each as it is now, never waiting on this window's route, head or attachment snapshot.
+  const create = useCallback(async (title?: string, from = activeID.current): Promise<string | undefined> => {
     const guard = captureTabGuard(); guard.check();
-    const mutation = await client.conversationNew({ ...(title === undefined ? {} : { title }) });
+    const mutation = await client.conversationNew({ ...(title === undefined ? {} : { title }), ...(from ? { from_conversation_id: from } : {}) });
     guard.check(); setRoute(mutation.standing_route); await openMutation(mutation, title ?? 'New conversation', true, guard); await refresh();
     return mutation.conversation.conversation_id;
-  }, [captureTabGuard, client, openMutation, refresh]);
+  }, [activeID, captureTabGuard, client, openMutation, refresh]);
   // The model picker's callback is memoized; it reaches the current create through this ref, not a stale one.
   const createRef = useRef(create); createRef.current = create;
   const createForAgent = useCallback(async (definition: StandingAgentDefinition, commandId?: string) => {

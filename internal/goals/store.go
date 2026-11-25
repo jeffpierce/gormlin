@@ -26,6 +26,8 @@ type Store struct {
 	resolver        seam.GoalTargetResolver
 	log             *slog.Logger
 	coverageStarter seam.GoalAcceptedWorkStarter
+	// moveModelChoice gives a moved goal's destination chat a model when it has none (move_model_choice.go).
+	moveModelChoice MoveModelChoiceInheritor
 
 	started time.Time
 	// epoch names this process's boot: a goal interrupted by the previous process's shutdown is continued under it.
