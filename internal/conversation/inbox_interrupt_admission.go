@@ -59,16 +59,14 @@ func (s *Store) reserveInterruptSubmission(ctx context.Context, cmd *seam.InboxS
 
 // signalReservedInterrupt runs outside the inbox lock. The item is visible to
 // the goal's terminal read while the exact turn is being cancelled.
+//
+// It releases the item before its queue line is written only when the exact
+// turn it interrupts is running now (the dispatch journal says so). Otherwise
+// it returns false and SubmitInbox stores the item first, checking retained
+// identities there (checkRetainedInboxIdentity).
 func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubmit, pending *inboxSubmissionAttempt) (bool, error) {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
-		return false, err
-	}
-	state := files.openState(string(cmd.ConversationID))
-	if state == nil {
-		return false, nil
-	}
-	if err := state.checkLoadedInboxIdentity(cmd.ItemID); err != nil {
 		return false, err
 	}
 	if cmd.OnQueued == nil {
@@ -77,6 +75,19 @@ func (s *Store) signalReservedInterrupt(ctx context.Context, cmd *seam.InboxSubm
 	target, liveTarget := dispatchIntentFor(string(cmd.InterruptOperationID))
 	if !liveTarget || !target.Active || target.ConversationID != string(cmd.ConversationID) {
 		return false, nil
+	}
+	// The running turn pins its conversation in the parse cache
+	// (liveTranscriptPins), so the identities retained from earlier hosts are
+	// read from memory, without the transcript lock the turn may be holding.
+	state := files.openState(string(cmd.ConversationID))
+	if state == nil {
+		s.log.Info("conversation.inbox.interrupt_not_released_early", "module", "conversation",
+			"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "target_operation_id", cmd.InterruptOperationID,
+			"cause", "running_turn_transcript_not_parsed", "effect", "the turn is interrupted by the normal Send-now path after the conversation checks")
+		return false, nil
+	}
+	if err := state.checkLoadedInboxIdentity(cmd.ItemID); err != nil {
+		return false, err
 	}
 	f := s.flight()
 	f.mu.Lock()

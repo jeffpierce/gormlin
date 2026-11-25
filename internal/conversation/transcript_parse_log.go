@@ -27,14 +27,14 @@ import (
 // A parse is one INFO line only when it is big or slow or waited on a lock;
 // the rest are DEBUG, and every one is counted in the per-caller summary line
 // (transcript_parse_tally.go).
-func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcriptFileState, parse time.Duration) {
+//
+// cache says what became of the parsed state: kept in the parse cache, kept
+// again after the cache had dropped it (a re-read the byte budget caused), or
+// not kept (a one-time read, transcript_read_once.go).
+func (f *TranscriptFiles) logParsed(conversationID string, bytes int64, state *transcriptFileState, parse time.Duration, cache string) {
 	caller, wait := "unknown", time.Duration(0)
 	if holder := f.convEntry(conversationID).holder.Load(); holder != nil {
 		caller, wait = holder.site, holder.wait
-	}
-	var bytes int64
-	if info, err := statTranscript(path); err == nil {
-		bytes = info.Size()
 	}
 	noteTranscriptRead(caller, readParsed, "", bytes, parse)
 	level := slog.LevelDebug
@@ -43,7 +43,22 @@ func (f *TranscriptFiles) logParsed(conversationID, path string, state *transcri
 	}
 	slog.Default().Log(context.Background(), level, "conversation transcript parsed", "module", string(seam.ModuleConversation),
 		"conversation_id", conversationID, "bytes", bytes, "lines", len(state.ordered), "parse_ms", parse.Milliseconds(),
-		"lock_wait_ms", wait.Milliseconds(), "reason", parseReason(caller), "caller", caller, "throwaway_view", f.quiet)
+		"lock_wait_ms", wait.Milliseconds(), "reason", parseReason(caller), "caller", caller, "throwaway_view", f.quiet, "cache", cache)
+}
+
+// What a parse did with the state it made (the cache attribute above).
+const (
+	parseKept      = "kept"
+	parseKeptAgain = "kept_after_eviction"
+	parseNotKept   = "not_kept"
+)
+
+// transcriptFileBytes is the size of the transcript file, 0 when it is absent.
+func transcriptFileBytes(path string) int64 {
+	if info, err := statTranscript(path); err == nil {
+		return info.Size()
+	}
+	return 0
 }
 
 // A parse is logged at INFO from this size or time up; below it the line is DEBUG.
@@ -58,7 +73,7 @@ func parseReason(site string) string {
 		return "coordinate"
 	case "hydrate":
 		return "open_ui"
-	case "committed_snapshot":
+	case "committed_snapshot", "historical_export":
 		return "snapshot_read"
 	case "child_run_read":
 		return "child_result"

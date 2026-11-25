@@ -54,6 +54,7 @@ func refreshTranscriptFiles(files *TranscriptFiles) {
 		}
 		unlock()
 	}
+	files.forgetEvicted() // a reopen derives every transcript from disk again, dropped ones too
 	slog.Default().Info("conversation transcripts reopened", "module", string(seam.ModuleConversation), "dropped", dropped)
 }
 

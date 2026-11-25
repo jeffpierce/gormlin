@@ -37,7 +37,9 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 //
 // An archived transcript does not change, so the transcript read from it is
 // kept for the next read of the same archived file (transcript_historical_cache.go);
-// the caller must not change what it gets back.
+// the caller must not change what it gets back. An active one is read once
+// (transcript_read_once.go): an export reads each conversation once, so what
+// it parses is not kept in the parse cache.
 func (s *Store) LoadHistoricalTranscript(ctx context.Context, conversationID seam.OpaqueID) (seam.Transcript, error) {
 	var key historicalKey
 	archived := false
@@ -48,7 +50,7 @@ func (s *Store) LoadHistoricalTranscript(ctx context.Context, conversationID sea
 			}
 		}
 	}
-	out, err := s.LoadTranscript(ctx, conversationID)
+	out, err := s.loadTranscriptOnce(ctx, conversationID, "historical_export")
 	files := func() (*TranscriptFiles, error) { return settledFiles(s.transcriptFiles) }
 	read, err := fromArchive(out, err, files, func(view *TranscriptFiles) (seam.Transcript, error) {
 		t, lerr := loadTranscriptWithFiles(ctx, string(conversationID), view)

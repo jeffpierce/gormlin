@@ -34,9 +34,8 @@ func ReadTranscriptSnapshot(ctx context.Context, root, conversationID string) (T
 			return Transcript{}, errors.New("standing main route is missing; read-only dump does not initialize a conversation")
 		}
 	}
-	files := &TranscriptFiles{root: filepath.Join(root, "transcripts"), quiet: true,
-		open: make(map[string]*transcriptFileState)}
-	path, id, err := files.path(conversationID)
+	folder := &TranscriptFiles{root: filepath.Join(root, "transcripts"), quiet: true}
+	path, id, err := folder.path(conversationID)
 	if err != nil {
 		return Transcript{}, err
 	}
@@ -44,7 +43,7 @@ func ReadTranscriptSnapshot(ctx context.Context, root, conversationID string) (T
 	if err != nil {
 		return Transcript{}, err
 	}
-	files.open[conversationID] = state
+	files := folder.viewOf(conversationID, state)
 	// The same fact fallback and message projection used by normal reads operate
 	// on this one captured file. No second ledger or reconstructed messages exist.
 	var rollover rolloverFact

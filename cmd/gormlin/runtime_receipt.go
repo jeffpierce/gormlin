@@ -6,6 +6,8 @@ import (
 	"runtime/metrics"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
 )
 
 // The runtime receipt says what the host process itself is costing: Go heap,
@@ -108,6 +110,13 @@ func writeRuntimeReceipt(log *slog.Logger, trigger string) {
 		"go_cpu_s_since_start", now.goBusy}
 	if procOK {
 		attrs = append(attrs, "process_cpu_s_since_start", now.procCPU)
+	}
+	// The parsed transcripts held in memory, the largest heap holder before
+	// they were bounded (gormlin_bugs:275). Bytes are transcript file bytes.
+	if cache, ok := conversation.ReadTranscriptCacheStats(); ok {
+		attrs = append(attrs, "transcript_cache_conversations", cache.Conversations, "transcript_cache_bytes", cache.Bytes,
+			"transcript_cache_budget_bytes", cache.BudgetBytes, "transcript_cache_evictions", cache.Evictions,
+			"transcript_cache_evicted_bytes", cache.EvictedBytes)
 	}
 	if trigger != runtimeTriggerPeriodic {
 		message = "boot receipt" // kept at every level (diag.CrashEvidence), like the other boot stages

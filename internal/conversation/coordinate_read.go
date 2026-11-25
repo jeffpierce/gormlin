@@ -24,7 +24,7 @@ func loadCoordinate(ctx context.Context, l *homes.Homes, conversationID string) 
 
 // loadCoordinateFrom is loadCoordinate over one transcript file set: the active folder, or the archive view.
 //
-// A conversation this process has not parsed is answered from its saved summary
+// A conversation the parse cache does not hold is answered from its saved summary
 // when the summary still describes the transcript file (same size and time): a
 // tab that is listed or resumed but not opened costs one stat and one small
 // file, never a parse of a transcript that can be tens of megabytes. Otherwise
@@ -43,26 +43,35 @@ func loadCoordinateFrom(ctx context.Context, files *TranscriptFiles, conversatio
 			"conversation_id", conversationID, "head_id", head.HeadID, "generation", head.Generation)
 		return head.HeadID, head.Generation, owner, nil
 	}
-	wasOpen := files.openState(conversationID) != nil
 	head, owner, err := files.parsedCoordinate(conversationID)
 	if err != nil {
 		return "", 0, "", err
-	}
-	if !wasOpen {
-		files.refreshSummary(conversationID, "coordinate_parsed")
 	}
 	return head.HeadID, head.Generation, owner, nil
 }
 
 // parsedCoordinate is the head and owner from the parsed transcript, read under
-// one hold of the conversation's lock.
+// one hold of the conversation's lock. When this read had to parse the file,
+// the summary is made from that same parse and saved, so the next coordinate
+// read is answered by the summary.
 func (f *TranscriptFiles) parsedCoordinate(conversationID string) (Head, string, error) {
-	defer f.lockConv(conversationID, "coordinate")()
-	state, _, _, err := f.state(conversationID)
+	unlock := f.lockConv(conversationID, "coordinate")
+	state, path, _, parsed, err := f.stateParsed(conversationID)
 	if err != nil {
+		unlock()
 		return Head{}, "", err
 	}
-	return coordinateFromState(conversationID, state)
+	head, owner, err := coordinateFromState(conversationID, state)
+	if err != nil || !parsed {
+		unlock()
+		return head, owner, err
+	}
+	f.noteAppendedLocked(conversationID, path, state)
+	unlock()
+	slog.Default().Info("conversation transcript summary refreshed", "module", string(seam.ModuleConversation),
+		"conversation_id", conversationID, "reason", "coordinate_parsed")
+	f.saveSummary(conversationID)
+	return head, owner, nil
 }
 
 func coordinateFromState(conversationID string, state *transcriptFileState) (Head, string, error) {
@@ -82,7 +91,7 @@ func coordinateFromState(conversationID string, state *transcriptFileState) (Hea
 }
 
 // summaryCoordinate is the conversation's committed head and owner from its
-// summary, when this process has not parsed the transcript and a summary that
+// summary, when the parse cache does not hold the transcript and a summary that
 // states both describes the file as it is now. It never builds a summary (that
 // is a parse); ok is false whenever the parse must answer.
 func (f *TranscriptFiles) summaryCoordinate(conversationID string) (head Head, owner string, ok bool) {
@@ -129,24 +138,4 @@ func (f *TranscriptFiles) savedSummary(id string, info os.FileInfo) *transcriptS
 	}
 	b.mu.Unlock()
 	return saved
-}
-
-// refreshSummary makes the summary of a transcript this process holds parsed
-// from that parsed state and saves it. A coordinate read that had to parse
-// uses it so that the transcript's summary now states its owner.
-func (f *TranscriptFiles) refreshSummary(conversationID, reason string) {
-	unlock := f.lockConv(conversationID, "summary_refresh")
-	refreshed := false
-	if state := f.openState(conversationID); state != nil {
-		if path, _, err := f.path(conversationID); err == nil {
-			f.noteAppendedLocked(conversationID, path, state)
-			refreshed = true
-		}
-	}
-	unlock()
-	if refreshed {
-		slog.Default().Info("conversation transcript summary refreshed", "module", string(seam.ModuleConversation),
-			"conversation_id", conversationID, "reason", reason)
-		f.saveSummary(conversationID)
-	}
 }
