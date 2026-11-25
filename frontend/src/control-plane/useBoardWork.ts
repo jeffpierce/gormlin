@@ -6,12 +6,12 @@ import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
-import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import type { OllamaSetupJob } from '../bridge/onboardingLocalClient';
 import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
-import { readBoardJobs, readBoardRoster } from './boardWorkReads';
+import { readBoardJobs } from './boardWorkReads';
+import { useBoardRoster } from './useBoardRoster';
 import { useBoardRecentPages } from './useBoardRecentPages';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { controlDispositionText } from './controlDisposition';
@@ -57,9 +57,8 @@ export interface BoardWorkInput {
 /** Everything working or recently finished, from the reads the frontend already has.
  * Each source fails on its own: one unreadable source never hides the others. */
 export function useBoardWork({ client, active, operations, catalog, runs, refreshRuns }: BoardWorkInput) {
-  const [roster, setRoster] = useState<readonly WorkerRosterRow[]>([]);
-  // The host's plain-words note while it is still loading the child agents after start; empty once it has them.
-  const [rosterLoading, setRosterLoading] = useState('');
+  // The Child agents roster reads on its own: only pushes that can change a child row read its pages again.
+  const { roster, rosterLoading, refresh: refreshRoster } = useBoardRoster(client, active, operations);
   const [jobs, setJobs] = useState<readonly JobRecord[]>([]);
   const [setupSnapshot, setSetupSnapshot] = useState<{ client: HostClient; jobs: readonly OllamaSetupJob[]; staleIds: readonly string[] }>();
   const setupSnapshotRef = useRef(setupSnapshot);
@@ -110,11 +109,6 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     });
     // Goals refresh in this same loop as every other kind (the Board has no goal event to follow).
     const goals1 = guard('goals', readBoardGoals(client, catalogRef.current), setGoalRows);
-    const roster1 = guard('roster', readBoardRoster(client), (read) => {
-      setRosterLoading(read.loadingNote);
-      // A loading answer carries what the host already had: it never replaces rows the Board already shows. The host pushes when the read finishes.
-      setRoster((shown) => (read.loadingNote && shown.length > 0 ? shown : read.rows));
-    });
     const beat1 = guard('heartbeat', (async () => {
       const schedules = (await client.heartbeatList()).filter((item) => item.last_occurrence_id);
       const found: { schedule: HeartbeatSchedule; occurrence: HeartbeatOccurrence }[] = [];
@@ -130,13 +124,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       }
       return found;
     })(), setBeats);
-    await Promise.all([jobs1, setup1, roster1, beat1, goals1]);
+    await Promise.all([jobs1, setup1, beat1, goals1]);
     if (sequence === readSequence.current) setReadClient(client);
   }, [client, noteNewest]);
 
   useEffect(() => {
     if (!active) return undefined;
-    // Jobs, goals and spawned workers are job files plus the work they drive; heartbeats have their own owner.
+    // Jobs and goals are job files plus the work they drive; heartbeats have their own owner. Spawned workers: useBoardRoster.
     return subscribePushedRead(client, ['jobs', 'global_work', 'heartbeat', 'onboarding.local'], read, { minGapMs: 1000 });
   }, [active, client, read]);
 
@@ -190,13 +184,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
         if (reply.disposition?.startsWith('already_')) notice = controlDispositionText(reply.disposition);
       }
       if (notice) setStopErrors((current) => ({ ...current, [row.key]: notice }));
-      await read(); refreshRuns();
+      await Promise.all([read(), refreshRoster('stop')]); refreshRuns();
     } catch (cause) {
       setStopErrors((current) => ({ ...current, [row.key]: `Stop failed: ${messageOf(cause, 'it did not go through')}` }));
     } finally {
       setBusy((current) => { const next = new Map(current); next.delete(row.key); return next; });
     }
-  }, [client, read, refreshRuns]);
+  }, [client, read, refreshRuns, refreshRoster]);
 
   const acknowledgeSetup = useCallback(async (job: OllamaSetupJob) => {
     if (!setupIsCurrent(job) || setupAcknowledgmentBlocked(job)) return;

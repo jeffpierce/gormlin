@@ -82,13 +82,15 @@ func createRootWithTitleSourceAt(ctx context.Context, c seam.ConversationCoordin
 	return c, nil
 }
 
+// readConversationMeta is the conversation's last meta fact, from its saved
+// summary when that still describes the transcript, else from a parse
+// (meta_read.go).
 func readConversationMeta(ctx context.Context, conversationID seam.OpaqueID) (ConversationMeta, error) {
-	var meta ConversationMeta
 	files, err := settledFiles()
 	if err != nil {
-		return meta, err
+		return ConversationMeta{}, err
 	}
-	found, err := files.ReadFact(ctx, string(conversationID), factMeta, &meta)
+	meta, found, err := readMetaFrom(ctx, files, string(conversationID))
 	if err == nil && !found {
 		err = &NotFoundError{ConversationID: string(conversationID)}
 	}
