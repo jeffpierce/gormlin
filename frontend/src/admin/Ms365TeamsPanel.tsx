@@ -1,13 +1,13 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { MCPServerPatch } from '../bridge/configClient';
 import type { MS365Status } from '../bridge/ms365Client';
 import { createPushedReadController, ReadInvalidated, type PushedReadController } from '../bridge/stateTopic';
 import type { RecoveryContext } from '../bridge/reconnectController';
 import { usePaneRecoveryReader } from '../shell/paneRecovery';
 import { adminErrorText } from './adminErrorText';
-import { upsertTeamsServer } from './ms365ServerPatch';
+import { errorCodeOf, reportConfigItemSave } from './configItemSaveEvent';
+import { teamsServerItem } from './ms365ServerPatch';
 import './MCPServersSettings.css';
 
 const stateText: Record<string, string> = {
@@ -93,10 +93,19 @@ export function Ms365TeamsPanel({ client, visible = true }: {
     }
   };
   const saveServer = async (server: MS365Status['server']) => {
-    const view = await client.readConfig();
-    const servers: MCPServerPatch[] = upsertTeamsServer(view.mcp_servers, server);
-    const receipt = await client.applyConfig({ expected_revision: view.revision, patch: { mcp_servers: servers } });
-    if (receipt.outcome !== 'applied') throw new Error((receipt.message || receipt.outcome));
+    // Only the ms365 entry is sent; the read just picks add or edit for it.
+    const item = teamsServerItem((await client.readConfig()).mcp_servers, server);
+    const commandId = crypto.randomUUID(); const startedAt = performance.now();
+    const receipt = await client.applyConfig({ command_id: commandId, patch: { mcp_server: item } }).catch((cause: unknown) => {
+      reportConfigItemSave(client, { kind: 'mcp_server', op: item.op, itemId: item.name, outcome: 'failed', startedAt, commandId,
+        errorCode: errorCodeOf(cause), cause: adminErrorText(cause, 'no answer') });
+      throw cause;
+    });
+    const applied = receipt.outcome === 'applied';
+    reportConfigItemSave(client, { kind: 'mcp_server', op: item.op, itemId: item.name, outcome: applied ? 'applied' : 'rejected', startedAt, commandId,
+      errorCode: receipt.error_code, cause: applied ? undefined : receipt.message || receipt.outcome,
+      revisionBefore: receipt.observed_revision, revisionAfter: receipt.resulting_revision });
+    if (!applied) throw new Error(receipt.message || receipt.outcome);
   };
   const state = status?.state ?? 'not_installed';
   const connected = Boolean(status?.installed) && state !== 'not_configured';

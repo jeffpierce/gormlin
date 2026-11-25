@@ -11,6 +11,7 @@ import { stateFor } from '../state-vocab';
 import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
 import { HeartbeatScheduleHeader, HeartbeatScheduleTiming } from './HeartbeatScheduleReadback';
 import { heartbeatSettingsFromSchedule } from './heartbeatScheduleSettings';
+import { errorCodeOf, reportConfigItemSave } from './configItemSaveEvent';
 import { HeartbeatTimingFields } from './HeartbeatTimingFields';
 import { NEW_TRIGGER, timingFromForm, timingKindOf, timingLabel, triggerDraftOf, triggerRules, type TimingKind, type TriggerDraft } from './heartbeatTiming';
 import './heartbeat.css';
@@ -19,7 +20,7 @@ type Pending = { readonly action: 'create'; readonly command: HeartbeatScheduleC
   | { readonly action: 'release'; readonly command: HeartbeatReleaseCommand; readonly scheduleID: string };
 const message = (v: unknown) => v instanceof Error ? v.message : v && typeof v === 'object' && 'message' in v ? String(v.message) : 'The host could not confirm the heartbeat request.';
 const codeOf = (v: unknown): string | undefined => v && typeof v === 'object' && 'code' in v && typeof (v as { code?: unknown }).code === 'string' ? (v as { code: string }).code : undefined;
-const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
+const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-CONFIG-ITEM-MISSING', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
 const definitiveRejection = (v: unknown): boolean => { const code = codeOf(v); return code !== undefined && definitiveCodes.has(code); };
 // One attempt. A failure that is not a definitive refusal leaves the outcome unknown: the caller records it so the operator's
 // own Save reuses the same command id. Nothing is retried automatically.
@@ -137,6 +138,9 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     mutationInFlight.current = true;
     mutationView.current = { client: ownerClient, agentID: ownerAgent };
     setBusy(true); setError(null);
+    const startedAt = performance.now();
+    const item = attempt.action === 'release' ? null : { kind: 'schedule', op: attempt.action === 'create' ? 'add' : 'edit', commandId: attempt.command.command_id,
+      itemId: attempt.action === 'update' ? attempt.command.schedule_id : 'new' } as const;
     try {
       if (attempt.action === 'release') {
         const o = await once(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID), () => {
@@ -154,6 +158,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
             if (intentKey) unansweredCreate.current = { client: ownerClient, agentID: ownerAgent, intentKey, command: attempt.command };
           })
         : await once(() => ownerClient.heartbeatUpdate(attempt.command));
+      if (item) reportConfigItemSave(ownerClient, { ...item, itemId: saved.schedule_id, outcome: 'applied', startedAt });
       if (!current()) return;
       if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id) unansweredCreate.current = null;
       mutationInFlight.current = false;
@@ -163,9 +168,10 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       if (attempt.action === 'create') { setPrompt(''); setEnabled(false); }
       setEditing(null);
     } catch (e) {
+      if (item) reportConfigItemSave(ownerClient, { ...item, outcome: definitiveRejection(e) ? 'rejected' : 'failed', startedAt, errorCode: errorCodeOf(e), cause: message(e) });
       if (live.current) {
         if (current()) {
-          void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
+          if (!item) void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
           if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
             setError(`${message(e)} The host did not answer, so this heartbeat may already be saved. Save again with the same draft cannot create a second one. If you change the draft first, check the list above, because the earlier one may exist.`);
           else if (attempt.action === 'release' && !definitiveRejection(e)) setError(`${message(e)} The host did not answer, so the release may not have happened. Retry it below.`);
