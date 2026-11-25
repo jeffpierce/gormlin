@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -65,8 +66,12 @@ func (s *Store) readIndexedWorkCommands(ctx context.Context, files *TranscriptFi
 			return workReplayCommandRead{}, fmt.Errorf("work replay: inspect retained conversation %s: %w", conversation, retainedErr)
 		}
 		if !retained {
-			slog.Default().Warn("work command index names a transcript that is not retained", "module", string(seam.ModuleConversation),
-				"command_id", command, "conversation_id", conversation, "effect", "the command has no evidence there; the lookup goes on without it")
+			// A deleted chat (by hand or from Admin, ruling gormlin:198) stays named in the index until restart; that is
+			// expected, so it is said once per chat at DEBUG, not on every lookup.
+			if _, said := notRetainedIndexed.LoadOrStore(conversation, struct{}{}); !said {
+				slog.Default().Debug("work command index names a transcript that is not retained", "module", string(seam.ModuleConversation),
+					"command_id", command, "conversation_id", conversation, "effect", "the command has no evidence there; the lookup goes on without it (said once per conversation)")
+			}
 			continue
 		}
 		found, readErr := s.readRetainedWorkCommand(ctx, seam.OpaqueID(conversation), command)
@@ -92,6 +97,9 @@ func (s *Store) readIndexedWorkCommands(ctx context.Context, files *TranscriptFi
 	}
 	return out, nil
 }
+
+// notRetainedIndexed holds the conversations the index named that were no longer retained, once logged.
+var notRetainedIndexed sync.Map
 
 // workCommandTranscriptRetained says whether conversation has a transcript in
 // either home: at the pinned instant under a pin, else now.

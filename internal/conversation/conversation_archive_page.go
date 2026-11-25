@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"time"
 
@@ -17,10 +16,13 @@ const archivePageSize = 100
 // keyset cursor. A cursor from an earlier list is answered from the archive as
 // it is now, starting after the cursor's position (its updated time and
 // conversation id); the catalog revision it carries is not compared.
+//
+// It holds no store-wide lock: each archived chat is read under its own transcript lock only
+// (archivedRowFacts), so a person's archive, restore or delete of another chat never waits for the
+// list. A chat that cannot be read (half copied, damaged, deleted meanwhile) is left out of the
+// list and logged; every other chat is still listed.
 func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (out seam.ArchivedConversationList, err error) {
 	out.Conversations = []seam.ArchivedConversation{}
-	hub.action.Lock()
-	defer hub.action.Unlock()
 	cursor, err := parseConversationCursor(raw)
 	if err != nil {
 		return out, err
@@ -45,11 +47,16 @@ func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (o
 	}
 	rows := make([]conversationFacts, 0, len(ids))
 	for _, id := range ids {
-		facts, err := conversationFactsFrom(ctx, view, seam.OpaqueID(id))
-		if err != nil {
-			return out, fmt.Errorf("read archived conversation %s: %w", id, err)
+		if err := ctx.Err(); err != nil {
+			return out, err
 		}
-		rows = append(rows, facts)
+		facts, ok := s.archivedRowFacts(ctx, files, view, id)
+		if ok {
+			rows = append(rows, facts)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
 	}
 	sort.Slice(rows, func(i, j int) bool { return newer(rows[i], rows[j]) })
 	if raw != "" {

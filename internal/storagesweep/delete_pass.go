@@ -41,6 +41,10 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 			return
 		}
 		job, _, err := p.s.cfg.Jobs.ReadRetained(row.ID)
+		if jobfiles.IsMissing(err) {
+			p.goneByHand(row.ID, "", "read_archived", err)
+			continue
+		}
 		if err != nil {
 			p.itemFailed(p.tally(seam.StorageKindCommand), "read_archived", row.ID, err)
 			continue
@@ -63,6 +67,9 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 		size := p.itemBytes(jobfiles.KindArchiveFolder(job.Kind), row.ID)
 		err = p.s.cfg.Lifecycle.DeleteArchived(p.ctx, row.ID, By, p.now.Add(-after))
 		switch {
+		case jobfiles.IsMissing(err):
+			p.goneByHand(row.ID, job.Kind, "delete", err)
+			continue
 		case errors.Is(err, jobfiles.ErrNotArchived), errors.Is(err, jobfiles.ErrArchivedTooRecently), errors.Is(err, jobfiles.ErrArchiveAgeUnknown):
 			t.skip("archive_changed")
 			p.s.cfg.Log.Info("storage sweep: delete refused, the archive changed", "module", "storage", "job_id", row.ID, "kind", job.Kind, "cause", err, "effect", "kept")
@@ -79,6 +86,13 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 		p.holdsMoves++
 		p.rest()
 	}
+}
+
+// goneByHand is an archived job whose envelope disappeared between the listing and this step: a person deleted its
+// files by hand or from Admin (ruling gormlin:198). That is the outcome the sweep wanted; it is not a failure.
+func (p *pass) goneByHand(id, kind, step string, cause error) {
+	p.s.cfg.Log.Info("storage sweep: archived job already gone", "module", "storage", "job_id", id, "kind", kind, "step", step,
+		"cause", cause.Error(), "effect", "nothing to delete; not counted as a failure")
 }
 
 // heldByGoal says whether a retained goal lists the child or command job as its work; a goal reads its children while it

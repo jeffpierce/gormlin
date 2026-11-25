@@ -122,10 +122,12 @@ type ArchiveStampRow struct {
 	At time.Time
 }
 
-// ArchiveStamps lists every archive stamp of every kind, and says how many archived envelopes have none (archived
-// before the stamp existed: their age is unknown). It reads names and the small stamp files only, never an
-// envelope, and holds no lock: a stamp is written whole by rename. It is how the storage sweep picks what
-// may be due; the deletion itself decides again, under the lock, from the stamp as it is then.
+// ArchiveStamps lists every archive stamp of every kind whose archived envelope is beside it, and says how many
+// archived envelopes have none (archived before the stamp existed: their age is unknown). It reads names and the
+// small stamp files only, never an envelope, and holds no lock while listing: a stamp is written whole by rename.
+// It is how the storage sweep picks what may be due; the deletion itself decides again, under the lock, from the
+// stamp as it is then. A stamp (.archived or .restored) whose job has no envelope any more (a person deleted it by
+// hand) is never a row: it is removed (stray_stamp.go), with one INFO line for the whole listing.
 func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unstamped int, err error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -136,9 +138,14 @@ func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unst
 	if err != nil {
 		return nil, 0, err
 	}
+	var strays strayStamps
+	defer s.logStrays(&strays)
 	for _, kind := range kinds {
-		kindRows, kindUnstamped, err := s.archiveStampsOf(ctx, KindArchiveFolder(kind))
+		kindRows, kindUnstamped, err := s.archiveStampsOf(ctx, kind, &strays)
 		if err != nil {
+			return nil, 0, err
+		}
+		if err := s.dropStrayRestoreStamps(ctx, kind, &strays); err != nil {
 			return nil, 0, err
 		}
 		rows, unstamped = append(rows, kindRows...), unstamped+kindUnstamped
@@ -146,7 +153,8 @@ func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unst
 	return rows, unstamped, nil
 }
 
-func (s *Store) archiveStampsOf(ctx context.Context, folder string) (rows []ArchiveStampRow, unstamped int, err error) {
+func (s *Store) archiveStampsOf(ctx context.Context, kind string, strays *strayStamps) (rows []ArchiveStampRow, unstamped int, err error) {
+	folder := KindArchiveFolder(kind)
 	stamps, err := s.files.List(folder, ArchiveStampExt)
 	if err != nil {
 		return nil, 0, err
@@ -155,12 +163,20 @@ func (s *Store) archiveStampsOf(ctx context.Context, folder string) (rows []Arch
 	if err != nil {
 		return nil, 0, err
 	}
+	archived := make(map[string]bool, len(envelopes))
+	for _, name := range envelopes {
+		archived[strings.TrimSuffix(name, ".json")] = true
+	}
 	stamped := make(map[string]bool, len(stamps))
 	for _, name := range stamps {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
 		id := strings.TrimSuffix(name, ArchiveStampExt)
+		if !archived[id] {
+			s.dropStrayStamp(kind, id, folder+"/"+name, strays) // its job was deleted, or restored and the stamp stayed
+			continue
+		}
 		var stamp archiveStamp
 		if s.files.ReadJSON(folder+"/"+name, &stamp) != nil || stamp.ArchivedAt.IsZero() {
 			continue // unreadable or empty: its age is unknown, so it is never due
@@ -168,8 +184,8 @@ func (s *Store) archiveStampsOf(ctx context.Context, folder string) (rows []Arch
 		stamped[id] = true
 		rows = append(rows, ArchiveStampRow{ID: id, At: stamp.ArchivedAt})
 	}
-	for _, name := range envelopes {
-		if !stamped[strings.TrimSuffix(name, ".json")] {
+	for id := range archived {
+		if !stamped[id] {
 			unstamped++
 		}
 	}

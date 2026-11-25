@@ -219,7 +219,7 @@ While the agent is waiting on a command it ran, a **Run in background** button a
 
 ## Archive and delete
 
-**Archive** in the conversation picker moves a conversation out of the list without deleting it. Open **Archived…** at the bottom of the picker to see archived conversations, each with its kind (conversation, branch or child), **Unarchive** and **Delete**. **Hide archived** closes the list. The list shows a notice if more exist than it displays.
+**Archive** in the conversation picker moves a conversation out of the list without deleting it. Open **Archived…** at the bottom of the picker to see archived conversations, each with its kind (conversation, branch or child), **Unarchive** and **Delete**. **Hide archived** closes the list. The list shows a notice if more exist than it displays. You may delete archived conversation files by hand (in `transcripts/archive/`): they leave the list, and the storage sweep removes their leftover summaries. An archived conversation whose file cannot be read (for example half copied) is left out of the list and named once in the log; every other one is still listed.
 
 Archive and Delete are refused while a reply is running in that conversation ("Stop it first"), and for the current conversation of an agent ("Start a new conversation for ... first"). Make another conversation Main first if you want to archive or delete it.
 
