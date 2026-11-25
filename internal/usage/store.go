@@ -195,6 +195,7 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 		}
 		s.log.Info("usage: admission hold retained", "module", "usage", "receipt", true, "operation_id", a.OperationID, "trace_id", a.TraceID, "config_revision", a.ConfigRevision, "attempt_id", a.AttemptID, "admission_reason", admissionReason, "request_policy_outcome", decision.Outcome, "time_policy_outcome", timeOutcome, "money_policy_outcome", moneyOutcome, "provider_dispatch_attempted", false, "paid_effect_proven", false)
 	} else {
+		s.warnPolicyUnavailableContinued(a, decision, countReason, policyErr, timeDecision, moneyDecision)
 		s.log.Info("usage: dispatch intent held in process", "module", "usage", "receipt", true, "operation_id", a.OperationID, "trace_id", a.TraceID, "config_revision", a.ConfigRevision, "attempt_id", a.AttemptID, "account_id", a.SelectedBinding.AccountID, "route_instance_id", a.SelectedBinding.RouteInstanceID, "billing_lane_id", a.Metadata.BillingLaneID, "dispatch_ordinal", a.DispatchOrdinal, "paid_effect_proven", false)
 	}
 	if held {

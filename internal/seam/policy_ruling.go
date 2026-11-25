@@ -21,13 +21,13 @@ func (p ConfigPatch) OnlyCeilingRules() bool {
 }
 
 // Endpoint is stamped by the host. Raise edits one or more held ceiling rules
-// for this park through the configuration authority. Observed revisions are provenance.
+// for this park through the configuration authority, applied to the current
+// settings.
 type PolicyParkRulingCommand struct {
 	CatalogActionOwner
-	ParkID                 OpaqueID         `json:"park_id"`
-	Action                 PolicyParkAction `json:"action"`
-	Raise                  *ConfigPatch     `json:"raise,omitempty"`
-	ObservedConfigRevision uint64           `json:"observed_config_revision,omitempty"`
+	ParkID OpaqueID         `json:"park_id"`
+	Action PolicyParkAction `json:"action"`
+	Raise  *ConfigPatch     `json:"raise,omitempty"`
 }
 
 type PolicyParkRulingReceipt struct {

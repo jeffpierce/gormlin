@@ -95,7 +95,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 		"action", string(request.Action), "raise_rules", raiseRules)
 	command := seam.PolicyParkRulingCommand{CatalogActionOwner: seam.CatalogActionOwner{
 		CommandID: request.CommandID, Endpoint: *deps.Endpoint}, ParkID: request.ParkID, Action: request.Action,
-		Raise: raisePatch(request.Raise), ObservedConfigRevision: request.ObservedConfigRevision}
+		Raise: raisePatch(request.Raise)}
 	lane := seam.LaneCommand
 	if request.Action == seam.PolicyParkCancel {
 		lane = seam.LaneCancel

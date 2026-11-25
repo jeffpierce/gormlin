@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -53,10 +54,12 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 		g.receipt.ConfigReceipt = &receipt
 	}
 	resumed := false
+	var changed []string
 	if g.receipt.State == "pending" {
 		if failure != nil {
 			g.touch("failed", cause)
 		} else {
+			changed = policyCeilingChanges(policyHolds.holds[g.receipt.ParkID].usage, overrides)
 			for _, override := range overrides {
 				override.RulingCommandID, override.ConfigCommandID = commandID, g.receipt.ConfigCommandID
 				revision = override.ConfigRevision
@@ -75,9 +78,39 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 	}
 	log("conversation.policy_park.raise_completed", "module", "conversation", "receipt", true, "command_id", commandID,
 		"park_id", g.receipt.ParkID, "operation_id", g.receipt.OperationID, "config_command_id", g.receipt.ConfigCommandID,
-		"config_outcome", applied.Outcome, "config_revision", revision,
+		"config_outcome", applied.Outcome, "config_revision", revision, "ceilings_changed", changed,
 		"ruling_state", g.receipt.State, "park_ready", resumed, "cause", cause, "error", failure)
 	return g.receipt, failure
+}
+
+// policyCeilingChanges names every ceiling an applied raise changed, as
+// "kind policy_id: old -> new". Old is the rule the held request was measured
+// against; a ceiling that did not hold the request shows "unmeasured".
+func policyCeilingChanges(held seam.UsageAttemptView, overrides []seam.PolicyRuleOverride) []string {
+	var out []string
+	for _, o := range overrides {
+		switch {
+		case o.CountRule != nil:
+			old := "unmeasured"
+			if d := held.PolicyDecision; d != nil && d.Rule != nil && d.Rule.PolicyID == o.CountRule.PolicyID {
+				old = fmt.Sprint(d.Rule.RequestLimit)
+			}
+			out = append(out, fmt.Sprintf("request_count %s: %s -> %d", o.CountRule.PolicyID, old, o.CountRule.RequestLimit))
+		case o.TimeRule != nil:
+			old := "unmeasured"
+			if d := held.TimePolicyDecision; d != nil && d.Rule != nil && d.Rule.PolicyID == o.TimeRule.PolicyID {
+				old = fmt.Sprintf("%dms", d.Rule.LimitMilliseconds)
+			}
+			out = append(out, fmt.Sprintf("elapsed_time %s: %s -> %dms", o.TimeRule.PolicyID, old, o.TimeRule.LimitMilliseconds))
+		case o.MoneyRule != nil:
+			old := "unmeasured"
+			if d := held.MoneyPolicyDecision; d != nil && d.Rule != nil && d.Rule.PolicyID == o.MoneyRule.PolicyID {
+				old = d.Rule.LimitAmount + " " + d.Rule.Currency
+			}
+			out = append(out, fmt.Sprintf("estimated_money %s: %s -> %s %s", o.MoneyRule.PolicyID, old, o.MoneyRule.LimitAmount, o.MoneyRule.Currency))
+		}
+	}
+	return out
 }
 
 // retainPolicyRuleOverride records the edited rule an applied raise consented

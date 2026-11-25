@@ -30,7 +30,8 @@ test('live/cold held projection keeps exact cause in existing details and omits 
     assert.equal(call.error.cause.message, error.underlying_cause.message);
     const summary = renderFailureRows(projected.messages);
     assert.doesNotMatch(summary, /blocks|AUTOMATED WORK|ERR-DAG-INVALID/);
-    assert.match(summary, /The next request was not sent because request policy could not be checked/);
+    // A transcript written before ERR-POLICY-UNAVAILABLE stopped holding: plain sentence, code only in details.
+    assert.match(summary, /The next request was not sent\./); assert.doesNotMatch(summary, /could not be checked|ERR-POLICY-UNAVAILABLE/);
     const detail = renderExpandedFailureRows(projected.messages);
     assert.match(detail, /Technical details/); assert.match(detail, /ERR-DAG-INVALID: A recorded work successor differs from its committed rollover\./);
     assert.match(detail, /message.policy/); assert.match(detail, /policy_unavailable/); assert.match(detail, new RegExp(operation));

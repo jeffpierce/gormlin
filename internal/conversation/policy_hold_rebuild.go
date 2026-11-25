@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -64,24 +65,23 @@ type foldedHold struct {
 	op      seam.OpaqueID
 	opened  policyHoldOpened
 	rulings map[seam.OpaqueID]*policyRulingFact
+	// order lists ruling command ids by their latest fact in the transcript.
 	order   []seam.OpaqueID
 	lastAt  time.Time
 	settled bool
 }
 
-// active is the hold's one unresolved ruling, the latest by update time.
+// active is the hold's one unresolved ruling: the one whose fact was written
+// last, by transcript order (the receipt's UpdatedAt is for display).
 func (f *foldedHold) active() *policyRulingFact {
-	var out *policyRulingFact
-	for _, id := range f.order {
-		g := f.rulings[id]
+	for i := len(f.order) - 1; i >= 0; i-- {
+		g := f.rulings[f.order[i]]
 		switch g.Receipt.State {
 		case "pending", "ready", "resuming", "cancel_requested":
-			if out == nil || !g.Receipt.UpdatedAt.Before(out.Receipt.UpdatedAt) {
-				out = g
-			}
+			return g
 		}
 	}
-	return out
+	return nil
 }
 
 func foldHoldFacts(raws []json.RawMessage) (holds []*foldedHold, overrides map[seam.OpaqueID][]seam.PolicyRuleOverride, err error) {
@@ -108,9 +108,10 @@ func foldHoldFacts(raws []json.RawMessage) (holds []*foldedHold, overrides map[s
 				return nil, nil, fmt.Errorf("conversation: policy hold %s has a ruling fact without its hold", fact.ParkID)
 			}
 			id := fact.Ruling.Receipt.CommandID
-			if _, seen := h.rulings[id]; !seen {
-				h.order = append(h.order, id)
+			if _, seen := h.rulings[id]; seen {
+				h.order = slices.DeleteFunc(h.order, func(o seam.OpaqueID) bool { return o == id })
 			}
+			h.order = append(h.order, id)
 			h.rulings[id] = fact.Ruling
 			if fact.Ruling.Override != nil {
 				overrides[h.op] = append(overrides[h.op], *fact.Ruling.Override)

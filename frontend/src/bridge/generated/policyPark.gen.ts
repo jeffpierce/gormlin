@@ -32,7 +32,6 @@ export interface PolicyParkRuleRequest {
   readonly park_id: string;
   readonly action: PolicyParkAction;
   readonly raise?: PolicyParkRaiseLimits;
-  readonly observed_config_revision?: number;
 }
 
 export interface PolicyParkRulingReceipt {

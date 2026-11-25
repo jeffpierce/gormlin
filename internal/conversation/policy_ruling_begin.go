@@ -83,6 +83,8 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 	case seam.PolicyParkCancel:
 		hold.touch("cancel_requested")
 	}
+	policyHolds.rulingSeq++
+	ruling.seq = policyHolds.rulingSeq
 	policyHolds.rulings[command.CommandID] = ruling
 	s.log.Info("conversation.policy_park.ruling_recorded", "module", "conversation", "command_id", command.CommandID,
 		"park_id", command.ParkID, "operation_id", hold.operation, "action", command.Action, "state", ruling.receipt.State,
@@ -92,8 +94,8 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 
 // samePolicyRuling returns the recorded ruling that already does what command
 // asks: the unresolved ruling of the same action (a raise must ask for the same
-// limits), or the cancel already requested for the hold. Caller holds
-// policyHolds.mu.
+// limits), or the cancel last recorded for the hold (by sequence, not clock).
+// Caller holds policyHolds.mu.
 func samePolicyRuling(command seam.PolicyParkRulingCommand, prior *policyRuling, hold *policyHold) *policyRuling {
 	if prior != nil && prior.command.Action == command.Action &&
 		(command.Action != seam.PolicyParkRaise || sameJSON(prior.command.Raise, command.Raise)) {
@@ -105,7 +107,7 @@ func samePolicyRuling(command seam.PolicyParkRulingCommand, prior *policyRuling,
 	var latest *policyRuling
 	for _, g := range policyHolds.rulings {
 		if g.receipt.ParkID == hold.id && g.command.Action == seam.PolicyParkCancel &&
-			(latest == nil || g.receipt.CreatedAt.After(latest.receipt.CreatedAt)) {
+			(latest == nil || g.seq > latest.seq) {
 			latest = g
 		}
 	}

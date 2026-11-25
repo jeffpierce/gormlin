@@ -170,16 +170,14 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   if (nativeAbandonedFrame !== undefined || orphanReleasedFrame !== undefined) {
     rows.push(...stableRows([outcomeRow('interrupted', 'Local turn stopped.')], `frame-${id}-local-stop`, chronology));
   } else if (state === 'held') {
-    const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
-    const detail = error?.code === 'ERR-REQUEST-LIMIT'
-      ? 'A policy ceiling was reached.'
+    // Only a limit the person set, or a goal that is not active, holds a turn
+    // now; the code and cause stay in the row's details, not the sentence.
+    const limit = error?.code === 'ERR-REQUEST-LIMIT' || error?.code === 'ERR-TIME-LIMIT' || error?.code === 'ERR-MONEY-LIMIT';
+    const detail = limit
+      ? 'A limit you set was reached, so the next request was not sent.'
       : error?.code === 'ERR-GOAL-NOT-ACTIVE'
-        ? `The next request was not sent because its goal is not active; it starts when the goal is resumed.${errorDetail}`
-      : error?.code === 'ERR-POLICY-UNAVAILABLE'
-        ? `The next request was not sent because request policy could not be checked.${errorDetail}`
-        : error === null
-          ? 'The next request was not sent because request policy held it.'
-          : `The next request was not sent.${errorDetail}`;
+        ? 'The next request was not sent because its goal is not active; it starts when the goal is resumed.'
+        : 'The next request was not sent.';
     rows.push(...stableRows([outcomeRow('held', detail, false, error?.code === 'ERR-REQUEST-LIMIT' ? undefined : error ?? undefined)], `frame-${id}-hold`, chronology));
   } else {
     // A stopped or interrupted turn ends in an outcome, not a failure row; an
