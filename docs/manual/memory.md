@@ -87,7 +87,7 @@ At the bottom, **Index maintenance** builds the vectors that Similarity and the 
 
 Then press **Start index**. It works through the entries in the background and shows the run's state, progress (succeeded, failed, stale and pending counts out of the total), the model and dimensions it is using, the current entry, and the last error. **Stop** halts it; **Resume unfinished** continues a stopped, interrupted, or finished-with-errors run. Failed entries are listed under "Issues" with a reason. "Completed with errors" is not a complete index. Indexing never embeds unsaved editor text, so save your draft first.
 
-After an interrupted response or restart, **Recover a recorded index command** lets you enter an exact run ID, inspect its recorded commands and explicitly replay a selected record. Records may include commands from other callers; the list does not identify which one was yours. The host verifies the selected record still exists before replay and shows the run's latest returned state separately. A missing record does not prove an action never happened or recover an uncommitted command; refresh the list and inspect the run before choosing a new action.
+Pressing **Stop** or **Resume unfinished** again is always safe, including after a restart or a reply that never arrived: stopping a run that is not running, or resuming one that already is, leaves it as it is and shows its current state.
 
 ## How agents use it
 

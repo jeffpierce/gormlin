@@ -4,11 +4,8 @@ import type { HostClient } from '../bridge/client';
 import { PALACE_INDEX_PAGE_SIZE } from '../bridge/palaceConstants';
 import type { PalaceArchive as PalaceIndexArchive, PalaceIndexAction, PalaceIndexControl, PalaceIndexMode, PalaceIndexRun, PalaceIndexStart, PalaceIndexStatus } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
-import type { PalaceIndexRecoveryClient } from '../bridge/palaceIndexRecoveryClient';
-import type { PalaceIndexClient } from '../bridge/palaceIndexClient';
 
 export interface MemoryIndexController {
-  readonly recoveryClient: (PalaceIndexRecoveryClient & Pick<PalaceIndexClient, 'palaceIndexStatus'>) | null;
   readonly archive: PalaceIndexArchive;
   readonly mode: PalaceIndexMode;
   readonly setMode: (value: PalaceIndexMode) => void;
@@ -195,5 +192,5 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
   const retry = useCallback(() => { if (pendingRef.current) execute(pendingRef.current, true); }, [execute]);
   const retryPreparationStop = useCallback(() => { if (preparationStopPendingRef.current) sendPreparationStop(preparationStopPendingRef.current); }, [sendPreparationStop]);
   const dismissPreparationStop = useCallback(() => { if (preparationStopBusy.current) return; preparationStopPendingRef.current = null; setPreparationStopPending(null); setError(null); void read(); }, [read]);
-  return { recoveryClient: client, archive: memory.archive, mode, setMode, status, loading, busy, error: error ?? readError, notice, stoppingPreparation, preparationStopPending, pending, refresh, loadIssues, start, stop: () => control('stop'), resume: () => control('resume'), retry, retryPreparationStop, dismissPreparationStop, crossTargetBusy: busy || pending !== null || preparationStopPending !== null };
+  return { archive: memory.archive, mode, setMode, status, loading, busy, error: error ?? readError, notice, stoppingPreparation, preparationStopPending, pending, refresh, loadIssues, start, stop: () => control('stop'), resume: () => control('resume'), retry, retryPreparationStop, dismissPreparationStop, crossTargetBusy: busy || pending !== null || preparationStopPending !== null };
 }

@@ -57,14 +57,6 @@ type indexRun struct {
 	Issues                                            map[int64]indexIssue
 }
 
-type indexCommandReceipt struct {
-	CommandID, Database, RunID, Action string
-	SavedAt                            string
-	// Writer is recorded provenance (who wrote the entry) and the receipt's key
-	// encoding. Nothing refuses or branches on it.
-	Writer *seam.WriterStamp
-}
-
 func cloneIndexRun(in indexRun) indexRun {
 	out := in
 	out.Targets = make(map[int64]indexTarget, len(in.Targets))
