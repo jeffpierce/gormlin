@@ -87,7 +87,7 @@ async function openAdminArchives(ctx) {
   const chats = panel.locator('.archivedConversations');
   const showJobs = jobs.getByRole('button', { name: 'Show archived jobs', exact: true });
   if (await showJobs.isVisible()) await showJobs.click();
-  const showChats = chats.getByRole('button', { name: 'Archived.', exact: true });
+  const showChats = chats.getByRole('button', { name: /^Archived.$/ });
   if (await showChats.isVisible()) await showChats.click();
   return { jobs, chats };
 }
