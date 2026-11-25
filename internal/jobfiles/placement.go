@@ -3,7 +3,6 @@ package jobfiles
 import (
 	"fmt"
 	"os"
-	"strings"
 )
 
 func (s *Store) exists(rel string) (bool, error) {
@@ -53,66 +52,19 @@ func (s *Store) readRetainedLocked(id string) (Job, string, error) {
 	return job, folder, err
 }
 
-// ReadRetained resolves one envelope across both homes without hiding corruption.
+// ReadRetained resolves one envelope across both homes without hiding corruption. It reads the file under the
+// jobs-home mutex on purpose: on Windows a rename that replaces a file fails while any handle is open on it, even
+// one that shares delete, so a read outside the mutex could fail a concurrent write of this job. Its hold is
+// logged (lockFor).
 func (s *Store) ReadRetained(id string) (Job, bool, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return Job{}, false, err
 	}
 	defer finish()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("retained read")()
 	job, folder, err := s.readRetainedLocked(id)
 	return job, folder == ArchiveFolder, err
-}
-
-// RetainedStrict is for accounting, not display: no unreadable envelope can be
-// skipped because its kind/reservation cannot be safely inferred.
-func (s *Store) RetainedStrict(kind string) ([]Job, error) {
-	finish, err := s.beginUse()
-	if err != nil {
-		return nil, err
-	}
-	defer finish()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	seen := map[string]bool{}
-	var out []Job
-	for _, folder := range []string{Folder, ArchiveFolder} {
-		names, err := s.files.List(folder, ".json")
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range names {
-			id := strings.TrimSuffix(name, ".json")
-			if seen[id] {
-				return nil, fmt.Errorf("job %s has conflicting envelopes", id)
-			}
-			seen[id] = true
-			job, _, err := s.readRetainedLocked(id)
-			if err != nil {
-				return nil, fmt.Errorf("retained job %s: %w", id, err)
-			}
-			if kind == "" || job.Kind == kind {
-				out = append(out, job)
-			}
-		}
-	}
-	// An old envelope-first delete may have left charged output without its
-	// accounting anchor. Refuse a new capture until explicit orphan recovery.
-	for _, folder := range []string{Folder, ArchiveFolder} {
-		names, err := s.files.List(folder, LogExt)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range names {
-			id := strings.TrimSuffix(name, LogExt)
-			if !seen[id] {
-				return nil, fmt.Errorf("orphan output %s/%s has no reservation envelope; inspect and explicitly recover its sidecars", folder, name)
-			}
-		}
-	}
-	return out, nil
 }
 
 func (s *Store) sidecarPathLocked(id, ext string) (string, error) {
@@ -141,8 +93,9 @@ func (s *Store) WithLogPath(id string, read func(string) error) error {
 	if _, err := path(id); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The read runs under the mutex: the callback opens the log itself and need not share delete, so an archive
+	// move renaming the log meanwhile could fail. Its hold is logged (lockFor).
+	defer s.lockFor("output log read")()
 	rel, err := s.sidecarPathLocked(id, LogExt)
 	if err != nil {
 		return err

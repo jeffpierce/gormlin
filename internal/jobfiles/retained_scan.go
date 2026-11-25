@@ -143,7 +143,7 @@ func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool,
 		return start, counts, err
 	}
 	counts.StampMoved = s.RetainedStamp() != start
-	s.log.Debug("retained jobs scan", "module", "jobs", "kind", kind, "archive", withArchive, "listed", counts.Listed, "read", counts.Read,
+	s.log.Debug("retained jobs scan", "module", "jobs", "kind", kind, "archive", withArchive, "caller", callerOutsideJobfiles(), "listed", counts.Listed, "read", counts.Read,
 		"kept", counts.Kept, "archived_skipped", counts.ArchivedSkipped, "lock_held_ms", counts.LockHeld.Milliseconds(), "elapsed_ms", time.Since(scanStarted).Milliseconds())
 	if counts.Moved != 0 || counts.Gone != 0 {
 		s.log.Info("retained jobs scan: files moved or deleted while it ran", "module", "jobs", "kind", kind, "listed", counts.Listed,

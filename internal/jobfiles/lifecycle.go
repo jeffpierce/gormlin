@@ -20,8 +20,7 @@ func (s *Store) LogPath(id string) (string, error) {
 	if _, err := path(id); err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("output log placement")()
 	return s.sidecarPathLocked(id, LogExt)
 }
 
@@ -61,7 +60,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	unlock := s.lockFor("job placement into " + to) // the hold includes the envelope read and every file move
 	changed, kind := false, ""
 	completed := false
 	defer func() {
@@ -71,7 +70,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			s.inventoryVersion++
 			s.archiveRevision++
 		}
-		s.mu.Unlock()
+		unlock()
 		if changed {
 			notify = func() {
 				defer finish()
@@ -181,7 +180,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
+	unlock := s.lockFor("job delete") // the hold includes the envelope read and every file removal
 	changed, kind := false, ""
 	completed, title := false, ""
 	defer func() {
@@ -198,7 +197,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 			s.inventoryVersion++
 			s.archiveRevision++
 		}
-		s.mu.Unlock()
+		unlock()
 		if !changed {
 			finish()
 		}

@@ -80,8 +80,7 @@ func (s *Store) ArchivedAt(ctx context.Context, id string) (time.Time, error) {
 	if _, err := path(id); err != nil {
 		return time.Time{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("archive age read")()
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}

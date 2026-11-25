@@ -181,7 +181,7 @@ func newCostFixture(t testing.TB, shape costShape) *costFixture {
 		t.Fatal(err)
 	}
 	f.review = review.NewStore(h, f.runs, log)
-	f.store = NewStore(h, objectStore, nil, nil, log)
+	f.store = NewStore(h, objectStore, nil, nil, nil, log)
 	f.store.SetRunSources(OwnedRunSources{Runs: f.runs, Reviews: f.review, Log: log})
 	f.store.SetAgentNameReader(costAgentNames{})
 	f.store.setTranscriptIssues(costRun, nil)
