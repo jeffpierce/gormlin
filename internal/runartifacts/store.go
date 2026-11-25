@@ -28,6 +28,7 @@ type Store struct {
 	transcriptCapture  sync.Mutex
 	transcriptStatusMu sync.Mutex
 	transcriptStatus   map[seam.OpaqueID][]seam.RunArtifactIssue
+	tally              transcriptTally // transcript_refs.go
 	mem                *memory
 	sources            RunSources
 	objects            objects.Store

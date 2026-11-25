@@ -120,6 +120,14 @@ func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsO
 func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
 	// Independent evidence must remain usable when publication records are unreadable.
 	if e, ok := s.mem.exportBySource(principal, runID, action.SourceID); ok {
+		if e.Referenced {
+			// The run has not ended, so no copy exists yet; opening is the explicit export.
+			copied, err := s.snapshotReference(ctx, e)
+			if err != nil {
+				return objects.Ref{}, err
+			}
+			e = copied
+		}
 		return objects.Ref{Digest: e.Digest, MediaType: e.Media, Size: e.Size}, nil
 	}
 	v, ok, versionErr := s.publishedVersion(ctx, runID, action.VersionID)

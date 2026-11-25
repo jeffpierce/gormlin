@@ -54,6 +54,9 @@ func cloneStorage(value *seam.StorageSettings) *seam.StorageSettings {
 	return &copy
 }
 
+// keepTranscriptsField is the one yes/no setting; it is named in "changed" like the numbers.
+const keepTranscriptsField = "keep_superseded_run_transcripts"
+
 type storageField struct {
 	json  string // the wire name, also what a problem names
 	label string // what the person sees on the page
@@ -105,6 +108,9 @@ func storageChanged(before, after seam.StorageSettings) []string {
 			changed = append(changed, f.json)
 		}
 	}
+	if before.KeepSupersededRunTranscripts != after.KeepSupersededRunTranscripts {
+		changed = append(changed, keepTranscriptsField)
+	}
 	return changed
 }
 
@@ -116,6 +122,11 @@ func storageChanges(before, after seam.StorageSettings, changed []string) []stri
 			if name == f.json {
 				out = append(out, fmt.Sprintf("%s %d->%d", f.json, *f.get(&before), *f.get(&after)))
 			}
+		}
+	}
+	for _, name := range changed {
+		if name == keepTranscriptsField {
+			out = append(out, fmt.Sprintf("%s %t->%t", name, before.KeepSupersededRunTranscripts, after.KeepSupersededRunTranscripts))
 		}
 	}
 	return out

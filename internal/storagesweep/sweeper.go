@@ -45,6 +45,7 @@ type Config struct {
 	Files     Files
 	Lifecycle Lifecycle
 	Settings  seam.StorageSettingsReader
+	Evidence  EvidencePruner // nil: run evidence copies are not pruned (evidence.go)
 	Log       *slog.Logger
 	Now       func() time.Time
 	// Pause is how long a pass rests after each job it moves, so the lifecycle lock is

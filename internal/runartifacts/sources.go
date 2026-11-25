@@ -26,6 +26,7 @@ type RunSources interface {
 }
 
 type RunInfo struct {
+	State                                                     string // the DAG run state; Finished says whether it has ended
 	Principal                                                 string
 	Revision                                                  int64
 	CreatedAt                                                 time.Time
@@ -52,6 +53,16 @@ type LogExportRow struct {
 	Size                                          int64
 	CreatedAt                                     time.Time
 	RunRevision                                   int64
+}
+
+// Finished reports whether the run has ended (completed, failed, cancelled or interrupted); anything else
+// (running, paused, held) can still change its transcripts.
+func (r RunInfo) Finished() bool {
+	switch r.State {
+	case "completed", "failed", "cancelled", "interrupted":
+		return true
+	}
+	return false
 }
 
 // SetRunSources connects the owners of run, review and log-export state.

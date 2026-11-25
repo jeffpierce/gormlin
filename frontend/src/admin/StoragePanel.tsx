@@ -37,7 +37,7 @@ function SweepResult({ reply }: { readonly reply: StorageReply }) {
     <p>{sweep.message || `Archived ${sweep.archived}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
     <p className="storage__help">Took {(sweep.elapsed_ms / 1000).toFixed(1)} s. Hot storage went from {formatBytes(sweep.bytes_before)} to {formatBytes(sweep.bytes_after)}.</p>
     {sweep.kinds.length > 0 && <ul>{sweep.kinds.map((kind) => <li key={kind.kind}>
-      <strong>{kindWord(kind.kind)}</strong>: archived {kind.archived}{kind.failed ? `, failed ${kind.failed}` : ''}
+      <strong>{kindWord(kind.kind)}</strong>: {kind.deleted > 0 ? `removed ${kind.deleted}` : `archived ${kind.archived}`}{kind.failed ? `, failed ${kind.failed}` : ''}
       {kind.skipped.length > 0 && <> — left alone: {kind.skipped.map((skip) => `${skip.count} ${skipWord(skip.reason)}`).join(', ')}</>}</li>)}</ul>}
   </div>;
 }
@@ -47,6 +47,8 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
   const [reply, setReply] = useState<StorageReply | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [problems, setProblems] = useState<Problems>({});
+  // The saved setting is the opposite way round (keep_superseded_run_transcripts, false by default), so cleaning stays on for settings saved before it existed.
+  const [prune, setPrune] = useState(true);
   const [sizes, setSizes] = useState<StorageReply | null>(null);
   const [sweep, setSweep] = useState<StorageReply | null>(null);
   const [busy, setBusy] = useState<'save' | 'sweep' | null>(null);
@@ -60,14 +62,14 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
   }, [client]);
   useEffect(() => {
     void (async () => {
-      try { const next = await client.storageRead(); if (!mounted.current) return; setReply(next); setDrafts(draftsOf(next.settings)); void readSizes(); }
+      try { const next = await client.storageRead(); if (!mounted.current) return; setReply(next); setDrafts(draftsOf(next.settings)); setPrune(!next.settings.keep_superseded_run_transcripts); void readSizes(); }
       catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Storage settings could not be read.')); }
     })();
   }, [client, readSizes]);
   const save = async () => {
     if (!drafts || !reply) return;
     // The host keeps the saved thresholds this page does not show; they go back unchanged with the one that is shown.
-    const local: Partial<Record<StorageKey, string>> = {}; const values: Record<string, number> = { ...reply.settings };
+    const local: Partial<Record<StorageKey, string>> = {}; const values: Record<string, number | boolean> = { ...reply.settings, keep_superseded_run_transcripts: !prune };
     for (const field of STORAGE_FIELDS) {
       const whole = parseWhole(drafts[field.key]);
       if (whole === undefined) local[field.key] = `${field.label}: enter a whole number of ${field.unit}, or 0 for never.`; else values[field.key] = whole;
@@ -78,7 +80,7 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
     try {
       const next = await client.storageSave(values as unknown as StorageSettings);
       if (!mounted.current) return;
-      setReply(next); setDrafts(draftsOf(next.settings));
+      setReply(next); setDrafts(draftsOf(next.settings)); setPrune(!next.settings.keep_superseded_run_transcripts);
       setProblems(Object.fromEntries(next.problems.map((problem) => [problem.field, problem.message])) as Problems);
       setStatus(next.message);
     } catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The storage settings could not be saved.')); }
@@ -90,7 +92,7 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
     catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The cleanup could not be run.')); }
     finally { if (mounted.current) setBusy(null); }
   };
-  const dirty = Boolean(reply && drafts && STORAGE_FIELDS.some((field) => drafts[field.key].trim() !== String(reply.settings[field.key])));
+  const dirty = Boolean(reply && drafts && (prune === reply.settings.keep_superseded_run_transcripts || STORAGE_FIELDS.some((field) => drafts[field.key].trim() !== String(reply.settings[field.key]))));
   const renderFields = () => reply && drafts && STORAGE_FIELDS.map((field) =>
     <Field key={field.key} spec={field} value={drafts[field.key]} problem={problems[field.key]} saved={reply.settings[field.key]} defaultValue={reply.defaults[field.key]}
       disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
@@ -104,9 +106,17 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
         <h2>Archive</h2>
         {renderFields()}
       </div>
+      <div className="adminRuntime__card storage__card">
+        <h2>Run evidence copies</h2>
+        <div className="storage__field">
+          <label htmlFor="storage-prune-run-evidence"><input id="storage-prune-run-evidence" type="checkbox" checked={prune} disabled={busy !== null} aria-describedby="storage-prune-run-evidence-help"
+            onChange={(event) => setPrune(event.target.checked)} /> Remove older copies of a finished run's transcripts</label>
+          <p id="storage-prune-run-evidence-help" className="storage__help">Earlier versions saved a new full copy of each conversation every time a run's evidence refreshed. When a run has finished, the cleanup pass keeps the newest copy of each conversation and deletes the older ones. The conversations themselves are not touched. On by default.{prune === reply.settings.keep_superseded_run_transcripts ? ' Not saved yet.' : ''}</p>
+        </div>
+      </div>
       <div className="storage__actions">
         <button type="button" className="storage__primary" disabled={busy !== null || !dirty} onClick={() => void save()}>{busy === 'save' ? 'Saving' : 'Save'}</button>
-        {dirty && <button type="button" disabled={busy !== null} onClick={() => { setDrafts(draftsOf(reply.settings)); setProblems({}); }}>Discard changes</button>}
+        {dirty && <button type="button" disabled={busy !== null} onClick={() => { setDrafts(draftsOf(reply.settings)); setPrune(!reply.settings.keep_superseded_run_transcripts); setProblems({}); }}>Discard changes</button>}
       </div>
       <div className="adminRuntime__card storage__card">
         <h2>How much room it takes</h2>
