@@ -141,9 +141,9 @@ func (s *Store) commitAction(ctx context.Context, b *body, action seam.JobAction
 			"cause", err.Error(), "effect", "control action was not prepared")
 		switch {
 		case errors.Is(err, jobfiles.ErrControlReserveCapacity):
-			return &Error{Code: seam.CodeJobConflict, Message: "control recovery capacity is full; retry after retained write recovery", cause: err}
+			return &Error{Code: seam.CodeJobConflict, Message: "Gormlin is still saving earlier stop and control requests; nothing was stopped or changed yet, try again in a moment", cause: err}
 		case errors.Is(err, jobfiles.ErrFinalizationBusy) && ctx.Err() == nil:
-			return &Error{Code: seam.CodeJobConflict, Message: "the jobs home stayed busy; the control was not recorded", cause: err}
+			return &Error{Code: seam.CodeJobConflict, Message: "Gormlin could not save this control right now; nothing was stopped or changed yet, try again in a moment", cause: err}
 		}
 		return storeErr("reserve job control write", err)
 	}

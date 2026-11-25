@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -34,6 +35,7 @@ type preparedAdmissionAction struct {
 	gitIdentity     admissionGitIdentity
 	gitBytes        int
 	held            bool
+	log             *slog.Logger // decision-point logger for the guard refusals this admission can raise
 }
 
 var preparedAdmissions = struct {
@@ -75,7 +77,7 @@ func (s *Store) beginPreparedAdmission(ctx context.Context, runID, taskID, attem
 	preparedAdmissions.Lock()
 	defer preparedAdmissions.Unlock()
 	if preparedAdmissions.items[key] != nil {
-		return nil, held("admission_busy", "Check the original task attempt before starting another.")
+		return nil, admissionGuard(s.admissionLogger(ctx), "admission_busy", "This task is already being started, or its first start is not settled, so a second copy was not started.", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "original_attempt_id", preparedAdmissions.items[key].attempt)
 	}
 	count := 0
 	for k := range preparedAdmissions.items {
@@ -84,9 +86,9 @@ func (s *Store) beginPreparedAdmission(ctx context.Context, runID, taskID, attem
 		}
 	}
 	if count >= maxPreparedAdmissionsPerRoot || len(preparedAdmissions.items) >= maxPreparedAdmissionsTotal {
-		return nil, held("admission_action_capacity", "Admission recovery capacity is full; this task was not started.")
+		return nil, admissionGuard(s.admissionLogger(ctx), "admission_action_capacity", "Gormlin is still tracking too many unsettled starts, so this task was not started.", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "root_count", count, "total", len(preparedAdmissions.items))
 	}
-	a := &preparedAdmissionAction{key: key, attempt: strings.Clone(string(attemptID)), command: strings.Clone(string(commandID)), use: use}
+	a := &preparedAdmissionAction{log: s.admissionLogger(ctx), key: key, attempt: strings.Clone(string(attemptID)), command: strings.Clone(string(commandID)), use: use}
 	preparedAdmissions.items[key] = a
 	keep = true
 	return a, nil
@@ -99,12 +101,12 @@ func (a *preparedAdmissionAction) returnedFromChild(err error) {
 func (a *preparedAdmissionAction) beginWorktree(repo, ref, commit, path, branch string) error {
 	n := len(repo) + len(ref) + len(commit) + len(path) + len(branch)
 	if n > maxAdmissionGitIdentityBytes {
-		return held("admission_action_capacity", "Worktree recovery identity exceeds the available limit; no worktree was started.")
+		return admissionGuard(a.log, "admission_action_capacity", "This task's workspace details are too large to track safely, so no workspace was started.", "run_id", a.key.run, "task_id", a.key.task, "attempt_id", a.attempt, "identity_bytes", n)
 	}
 	preparedAdmissions.Lock()
 	defer preparedAdmissions.Unlock()
 	if preparedAdmissions.items[a.key] != a || a.worktreeEntered {
-		return held("admission_busy", "The original worktree admission is unavailable.")
+		return admissionGuard(a.log, "admission_busy", "This task's workspace was already set up once, so a second one was not started.", "run_id", a.key.run, "task_id", a.key.task, "attempt_id", a.attempt)
 	}
 	rootBytes := 0
 	for _, item := range preparedAdmissions.items {
@@ -113,7 +115,7 @@ func (a *preparedAdmissionAction) beginWorktree(repo, ref, commit, path, branch 
 		}
 	}
 	if n > maxAdmissionGitBytesPerRoot-rootBytes || n > maxAdmissionGitBytesTotal-preparedAdmissions.gitBytes {
-		return held("admission_action_capacity", "Worktree recovery capacity is full; no worktree was started.")
+		return admissionGuard(a.log, "admission_action_capacity", "Gormlin is still tracking too many unsettled workspaces, so no workspace was started.", "run_id", a.key.run, "task_id", a.key.task, "attempt_id", a.attempt, "identity_bytes", n, "root_bytes", rootBytes)
 	}
 	a.gitIdentity = admissionGitIdentity{strings.Clone(repo), strings.Clone(ref), strings.Clone(commit), strings.Clone(path), strings.Clone(branch)}
 	a.gitBytes = n
@@ -190,11 +192,11 @@ func (s *Store) checkPreparedAdmissionRun(ctx context.Context, run *runDoc) erro
 			continue
 		}
 		if !action.held {
-			return held("admission_busy", "The original attempt is still starting. Gormlin will check it again.")
+			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_busy", "The first start of this task is still in progress.", "attempt_id", action.attempt)
 		}
 		task, attempt := run.attempt(seam.OpaqueID(action.attempt))
 		if task == nil || string(task.ID) != key.task || attempt == nil || attempt.AdmissionPending == nil || string(attempt.AdmissionPending.CommandID) != action.command {
-			return held("admission_effect_unconfirmed", "Check whether the original worktree was created or the attempt started. No replacement was started.")
+			return admissionGuardOnce(s.admissionLogger(ctx), run.RunID, seam.OpaqueID(key.task), "admission_effect_unconfirmed", "The first start of this task could not be confirmed, so no second copy was started.", "attempt_id", action.attempt, "command_id", action.command)
 		}
 	}
 	return nil

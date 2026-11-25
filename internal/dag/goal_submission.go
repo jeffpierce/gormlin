@@ -29,7 +29,12 @@ func (s *Store) recordRunGoal(ctx context.Context, run *runDoc) error {
 	reader := s.goalExecutions
 	s.mu.Unlock()
 	if reader == nil {
-		return invalid("goal_attribution", "The goal owner is not connected, so this run cannot be attributed to a goal.")
+		// The goal owner is connected at composition, so a missing reader is a host wiring
+		// fault, not something the person or agent submitting the run can fix. The run still
+		// starts (refusing it would stop real work); only its goal attribution is lost.
+		s.log.Warn("DAG run created without goal attribution: the goal owner is not connected", "module", "dag", "run_id", run.RunID,
+			"caller_operation_id", run.CallerOperationID, "cause", "goal_execution_reader_missing", "effect", "the run starts unattributed; no goal budget or continuation sees it")
+		return nil
 	}
 	reply, err := reader.GoalExecutionForOperation(ctx, seam.OpaqueID(run.CallerOperationID))
 	if err != nil {

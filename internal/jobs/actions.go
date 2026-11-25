@@ -129,17 +129,23 @@ func (s *Store) SetAction(ctx context.Context, target seam.JobTarget, commandID 
 	if !committed {
 		return seam.JobAction{}, jobErr(seam.CodeJobMissing, "job action was not found")
 	}
-	if !actionTransition(action.State, state) {
-		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "job action state transition is not allowed")
-	}
 	if action.State == state && action.ReasonCode == reason {
+		return action, nil
+	}
+	// Progress is recorded after the effect it describes. When the action has
+	// already reached a state this report cannot move on from (a final
+	// observation won), the earlier record stands: that is a success that
+	// changes nothing, not an error for the control that already took effect.
+	if !actionTransition(action.State, state) || (actionFinal(action.State) && action.ProgressObservation != seam.JobProgressPriorUnknown) {
+		from := action.State
+		s.afterMutation(func() {
+			s.log.Info("job action progress already settled", "module", "jobs", "receipt", true, "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+				"command_id", commandID, "recorded_state", from, "reported_state", state, "reason", reason, "effect", "the action already ended in its recorded state; nothing changed")
+		})
 		return action, nil
 	}
 	if action.ProgressObservation == seam.JobProgressPriorUnknown {
 		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "action progress is unavailable; its prior state cannot be safely changed")
-	}
-	if actionFinal(action.State) {
-		return seam.JobAction{}, jobErr(seam.CodeJobConflict, "completed job action progress is immutable")
 	}
 	action.State, action.ReasonCode, action.UpdatedAt = state, reason, now()
 	// A failed sidecar write may still have changed the journal or index.
