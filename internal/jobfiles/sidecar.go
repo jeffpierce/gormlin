@@ -59,7 +59,9 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 
 // ReadSidecar decodes a job's sidecar into v, from its kind's active folder or, when
 // the job is archived, from jobs/archive/<kind>/. A missing sidecar satisfies
-// errors.Is(err, os.ErrNotExist). It reads under the mutex (see ReadRetained for why); its hold is logged.
+// errors.Is(err, os.ErrNotExist). The mutex is held only to learn where the file is;
+// the file is read and decoded outside it (sidecar_read.go), so a review book of many
+// megabytes never makes job reads or control writes wait.
 func (s *Store) ReadSidecar(id, ext string, v any) error {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -72,12 +74,7 @@ func (s *Store) ReadSidecar(id, ext string, v any) error {
 	if _, err := path(id); err != nil {
 		return err
 	}
-	defer s.lockFor("sidecar read " + ext)()
-	rel, err := s.sidecarPathLocked(id, ext)
-	if err != nil {
-		return err
-	}
-	return s.files.ReadJSON(rel, v)
+	return s.readSidecarUnlocked(id, ext, v)
 }
 
 // WriteSidecar replaces a job's sidecar with v, in the folder the job's file
