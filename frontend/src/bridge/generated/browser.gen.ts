@@ -67,7 +67,6 @@ export interface BrowserControlEvent {
   readonly tab_id?: string;
   readonly pinned?: boolean;
   readonly to_index?: number;
-  readonly active_tab_id?: string;
   readonly answer_id?: string;
   readonly conversation_id?: string;
   readonly request_id?: string;
@@ -81,8 +80,6 @@ export interface BrowserControlEvent {
   readonly query?: string;
   readonly forward?: boolean;
   readonly find_next?: boolean;
-  readonly target_id?: string;
-  readonly generation?: number;
 }
 
 export type BrowserControlOutcome = 'issued' | 'accepted' | 'effect_interrupted' | 'rejected' | 'observed';

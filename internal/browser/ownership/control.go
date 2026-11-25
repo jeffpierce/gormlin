@@ -83,13 +83,18 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 			a.mu.Unlock()
 			return controlError(fmt.Errorf("browser ownership: human_control_required"), true)
 		}
-		a.eligibleAfter = time.Now().UTC()
+		// The grant covers work that asks for the browser with a human message
+		// newer than this grant; ordered by this sequence, never by a clock.
+		a.grant++
+		grant := a.grant
 		s.Revision++
 		s.AutoAcquire = true
 		s.Resumable = false
 		a.setLocked(s)
-		intent := *a.newLatchLocked(s.Revision, true, a.eligibleAfter, "new_requests_allowed", false)
+		intent := *a.newLatchLocked(s.Revision, true, "new_requests_allowed", false)
 		a.mu.Unlock()
+		a.log.Info("browser ownership grant", "module", "browser", "receipt", true, "grant", grant,
+			"revision", s.Revision, "endpoint_id", caller.EndpointID)
 		a.notify()
 		if err := a.persistStagedLatch(before, &s, "new_requests_allowed", intent); err != nil {
 			// A failed true write already revokes the in-memory latch and queues
@@ -149,7 +154,7 @@ func (a *Authority) releaseLocked(before seam.BrowserOwnership, cause string, la
 		// Stage the newest safe intent in the same critical section as epoch
 		// revocation. A writer already past its commit fence must settle before
 		// this off intent; an older writer not yet admitted is now stale.
-		a.newLatchLocked(s.Revision, false, a.eligibleAfter, cause+"_requested", false)
+		a.newLatchLocked(s.Revision, false, cause+"_requested", false)
 	}
 	s.EffectUnobserved = before.EffectUnobserved || before.Owner != nil
 	a.setLocked(s)
@@ -187,7 +192,7 @@ func (a *Authority) finishRelease(s seam.BrowserOwnership, cause string, ownsSer
 	settled.ChangedAt = &changedAt
 	settled.Cause = cause
 	a.setLocked(settled)
-	intent := *a.newLatchLocked(settled.Revision, settled.AutoAcquire, a.eligibleAfter, cause+"_requested", false)
+	intent := *a.newLatchLocked(settled.Revision, settled.AutoAcquire, cause+"_requested", false)
 	a.mu.Unlock()
 	a.notify()
 	// Publish the confirmed human owner and its current latch intent together.
@@ -239,7 +244,7 @@ func (a *Authority) failPriority(s seam.BrowserOwnership, cause error) error {
 	changedAt := time.Now().UTC()
 	failed.ChangedAt = &changedAt
 	a.setLocked(failed)
-	a.newLatchLocked(failed.Revision, false, a.eligibleAfter, "native_or_receipt_failure", false)
+	a.newLatchLocked(failed.Revision, false, "native_or_receipt_failure", false)
 	a.mu.Unlock()
 	a.notify()
 	a.wakeLatchWriter()

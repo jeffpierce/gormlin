@@ -19,35 +19,34 @@ type latchIntent struct {
 	revision uint64
 	stateRev uint64
 	auto     bool
-	after    time.Time
 	cause    string
 	recovery bool
 }
 
-func (a *Authority) stageLatch(revision uint64, auto bool, after time.Time, cause string) (latchIntent, error) {
+func (a *Authority) stageLatch(revision uint64, auto bool, cause string) (latchIntent, error) {
 	a.mu.Lock()
 	if a.state.Revision != revision || a.state.AutoAcquire != auto {
 		a.mu.Unlock()
 		return latchIntent{}, revoked()
 	}
-	intent := a.newLatchLocked(revision, auto, after, cause, false)
+	intent := a.newLatchLocked(revision, auto, cause, false)
 	a.mu.Unlock()
 	a.notify()
 	return *intent, nil
 }
 
-func (a *Authority) newLatchLocked(revision uint64, auto bool, after time.Time, cause string, recovery bool) *latchIntent {
+func (a *Authority) newLatchLocked(revision uint64, auto bool, cause string, recovery bool) *latchIntent {
 	a.latchRevision++
 	a.latchStatusRevision++
-	intent := &latchIntent{revision: a.latchRevision, stateRev: revision, auto: auto, after: after, cause: cause, recovery: recovery}
+	intent := &latchIntent{revision: a.latchRevision, stateRev: revision, auto: auto, cause: cause, recovery: recovery}
 	a.latchIntent = intent
 	// A newer intent supersedes the failure recorded for the old one.
 	a.latchFailure = ""
 	return intent
 }
 
-func (a *Authority) persistLatch(revision uint64, auto bool, after time.Time, cause string) error {
-	intent, err := a.stageLatch(revision, auto, after, cause)
+func (a *Authority) persistLatch(revision uint64, auto bool, cause string) error {
+	intent, err := a.stageLatch(revision, auto, cause)
 	if err != nil {
 		return err
 	}
@@ -77,7 +76,7 @@ func (a *Authority) commitLatchUnderFence(intent latchIntent, final bool) error 
 		return nil
 	}
 	if !a.intentCurrentLocked(intent) {
-		intent = *a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, a.eligibleAfter, intent.cause, intent.recovery)
+		intent = *a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, intent.cause, intent.recovery)
 		a.mu.Unlock()
 		a.notify()
 		if !final {
@@ -87,7 +86,7 @@ func (a *Authority) commitLatchUnderFence(intent latchIntent, final bool) error 
 	}
 	a.mu.Unlock()
 
-	err := a.store.WriteSwitch(intent.auto, intent.after, intent.cause)
+	err := a.store.WriteSwitch(intent.auto, intent.cause)
 	if err != nil {
 		return a.recordLatchFailure(intent, err, final)
 	}
@@ -95,7 +94,7 @@ func (a *Authority) commitLatchUnderFence(intent latchIntent, final bool) error 
 	a.mu.Lock()
 	if a.latchIntent == nil || a.latchIntent.revision != intent.revision || !a.intentCurrentLocked(intent) {
 		if a.latchIntent != nil && a.latchIntent.revision == intent.revision {
-			a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, a.eligibleAfter, intent.cause, intent.recovery)
+			a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, intent.cause, intent.recovery)
 		}
 		a.mu.Unlock()
 		a.notify()
@@ -119,7 +118,7 @@ func (a *Authority) commitLatchUnderFence(intent latchIntent, final bool) error 
 }
 
 func (a *Authority) intentCurrentLocked(intent latchIntent) bool {
-	return a.state.Revision == intent.stateRev && a.state.AutoAcquire == intent.auto && a.eligibleAfter.Equal(intent.after)
+	return a.state.Revision == intent.stateRev && a.state.AutoAcquire == intent.auto
 }
 
 func (a *Authority) recordLatchFailure(intent latchIntent, cause error, final bool) error {
@@ -127,7 +126,7 @@ func (a *Authority) recordLatchFailure(intent latchIntent, cause error, final bo
 	current := a.latchIntent != nil && a.latchIntent.revision == intent.revision && a.intentCurrentLocked(intent)
 	if !current {
 		if a.latchIntent != nil && a.latchIntent.revision == intent.revision {
-			a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, a.eligibleAfter, intent.cause, intent.recovery)
+			a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, intent.cause, intent.recovery)
 		}
 		a.mu.Unlock()
 		if !final {
@@ -147,7 +146,7 @@ func (a *Authority) recordLatchFailure(intent latchIntent, cause error, final bo
 		state.Resumable = false
 		state.Cause = "latch_persistence_failed"
 		a.setLocked(state)
-		a.newLatchLocked(state.Revision, false, a.eligibleAfter, "latch_persistence_recovery", true)
+		a.newLatchLocked(state.Revision, false, "latch_persistence_recovery", true)
 		a.mu.Unlock()
 		a.notify()
 		if !final {
@@ -196,7 +195,7 @@ func (a *Authority) retryLatestLatch(final bool) error {
 	}
 	intent := *a.latchIntent
 	if !a.intentCurrentLocked(intent) {
-		intent = *a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, a.eligibleAfter, intent.cause, intent.recovery)
+		intent = *a.newLatchLocked(a.state.Revision, a.state.AutoAcquire, intent.cause, intent.recovery)
 		a.mu.Unlock()
 		a.notify()
 		return a.commitLatch(intent, final)

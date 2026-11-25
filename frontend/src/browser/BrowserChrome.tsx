@@ -1,5 +1,5 @@
 import { type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { usesCurrentBrowserTarget, type BrowserControlAction, type BrowserControlOptions } from './browserSchemas';
+import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { BrowserOneFieldSuggestions, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
@@ -37,7 +37,8 @@ function isHTTPS(url?: string): boolean { return url?.startsWith('https://') ===
 function isStopLoadingSuggestion(suggestion: BrowserOneFieldSuggestion): boolean {
   return suggestion.kind === 'command' && isStopLoadingCommand(suggestion.value);
 }
-const INPUT_LOCKED = 'An agent is using the browser. Take the wheel to type here.';
+// The person's toolbar acts even while an agent drives (gormlin:189); only a closing or detached browser holds it back.
+const BROWSER_CLOSING = 'The browser is closing.';
 
 export function BrowserChrome({
   state, draft, onDraftChange, onEditingChange, onSubmit, onAction, navigationDisabled, dismissDisabled, navigationBusy, busyActions, onAsk,
@@ -60,6 +61,7 @@ export function BrowserChrome({
   const toolbarRef = useRef<HTMLFormElement>(null);
   const targetPresent = state.target_id !== null && state.generation !== null;
   const targetControlsDisabled = navigationDisabled || !state.attached || !targetPresent;
+  const blockedNotice = navigationDisabled ? BROWSER_CLOSING : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`;
   const answerSelected = answer !== null && answer !== undefined && answer.activeAnswerId !== null;
   const nativeLoading = !answerSelected && state.loading;
   const lifecycle: BrowserControlAction = nativeLoading ? 'stop' : 'reload';
@@ -93,11 +95,11 @@ export function BrowserChrome({
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
     if (action === 'stop') { onAction(action); return; }
     if (action === 'back' && answerSelected) { leaveAnswer(); return; }
-    const human = state.input_owner.state === 'human';
     const recoverTab = action === 'switch_tab' && !navigationDisabled && targetPresent && state.tabs.some((tab) => tab.id === options?.tab_id);
-    const disabled = usesCurrentBrowserTarget(action) ? navigationDisabled : targetControlsDisabled;
+    // A new tab needs no page; every other control acts on the page showing.
+    const disabled = action === 'new_tab' || action === 'new_secure_tab' ? navigationDisabled : targetControlsDisabled;
     if (disabled && !recoverTab) {
-      setNotice(!human ? INPUT_LOCKED : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
+      setNotice(blockedNotice);
       return;
     }
     clearSelectedAnswer(); onAction(action, url, options);
@@ -110,11 +112,11 @@ export function BrowserChrome({
   };
   const runCommand = (value: string): boolean => runBrowserCommand(value, state, dispatchNavigation, (action, url, options) => {
     if (action === 'stop' || !targetControlsDisabled) onAction(action, url, options);
-    else setNotice(INPUT_LOCKED);
+    else setNotice(blockedNotice);
   });
   // About the page: the question (or a summary request) with its address. Pageless: the typed question alone.
   const ask = (target: BrowserAskTarget, pageless: boolean): void => {
-    if (targetControlsDisabled) { setNotice(INPUT_LOCKED); return; }
+    if (targetControlsDisabled) { setNotice(blockedNotice); return; }
     const page = pageless ? '' : askablePage(observedURL);
     const prompt = pageless ? questionFor(typed, target) : promptFor(typed, target);
     if (!onAsk) { setNotice('There is no agent to ask.'); return; }
@@ -153,7 +155,7 @@ export function BrowserChrome({
   };
   const activate = (suggestion: BrowserOneFieldSuggestion): void => {
     if (suggestion.disabled) { setNotice(suggestion.detail); return; }
-    if (navigationDisabled && !isStopLoadingSuggestion(suggestion)) { setNotice(INPUT_LOCKED); return; }
+    if (navigationDisabled && !isStopLoadingSuggestion(suggestion)) { setNotice(BROWSER_CLOSING); return; }
     markEditing(false); setHighlightedSuggestionId(null); releaseToPage();
     if (suggestion.kind === 'command') { if (!runCommand(suggestion.value ?? '')) setNotice('That browser command is unavailable.'); return; }
     if (suggestion.kind === 'tab' && suggestion.tabId) { dispatchNavigation('switch_tab', undefined, { tab_id: suggestion.tabId }); return; }
@@ -166,7 +168,7 @@ export function BrowserChrome({
   const runSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (answerResting) { beginInputEditing(); return; }
-    if (navigationDisabled && !submittingStop) { setNotice(INPUT_LOCKED); return; }
+    if (navigationDisabled && !submittingStop) { setNotice(BROWSER_CLOSING); return; }
     if (selectedSuggestion) { activate(selectedSuggestion); return; }
     if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target) ask(target, askablePage(observedURL) === ''); else setNotice('Choose one agent with @ before asking.'); markEditing(false); return; }
     if (mode === 'command' || typed.startsWith('>')) { if (!runCommand(explicitCommand)) setNotice('That browser command is unavailable.'); markEditing(false); return; }

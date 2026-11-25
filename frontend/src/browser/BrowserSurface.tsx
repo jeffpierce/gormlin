@@ -60,7 +60,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const agentOwned = owner.state === 'agent';
   const transition = owner.state === 'transition';
   const closing = state.close !== null && state.close !== undefined;
-  const navigationDisabled = closing || owner.state !== 'human';
+  // The person's controls act even while an agent drives; the host tells that agent to re-read (gormlin:189).
+  const navigationDisabled = closing;
   const agentLabel = useBrowserAgentNames([owner.owner?.standing_agent_id ?? '', ...state.history.map((entry) => entry.standing_agent_id ?? '')]);
 
   useEffect(() => {
@@ -111,13 +112,9 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const resumable = owner.resumable && owner.previous_owner?.operation_id !== undefined;
   const takeoverAvailable = takeWheelAvailable(state);
   const stopAvailable = (agentOwned || transition) && owner.owner !== null;
-  // Why a page dialog cannot be answered here, by cause; Take the wheel is named only when the banner offers it.
-  const takeWheel = takeoverAvailable ? ' Take the wheel to answer this yourself.' : '';
-  const dialogLock = closing || (owner.state === 'human' && state.target_id !== null && state.generation !== null) ? ''
-    : unavailable ? 'The browser is not attached, so this dialog cannot be answered here.'
-      : agentOwned ? `The agent controls input.${takeWheel}`
-        : transition ? `Input ownership is changing.${takeWheel || ' You can answer once it settles.'}`
-          : `Browser input is unavailable.${takeWheel}`;
+  // A page dialog is the person's to answer whoever drives; only a detached browser cannot take the answer.
+  const dialogLock = closing || !unavailable ? ''
+    : 'The browser is not attached, so this dialog cannot be answered here.';
 
   const surfaceStyle = { '--browser-trail-width': trail.collapsed ? '0px' : `${trail.width}px` } as CSSProperties;
   return (
@@ -143,7 +140,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         onTrailWidthChange={trail.setWidth}
         onTrailWidthCommit={trail.commitWidth}
         navigationDisabled={navigationDisabled}
-        dismissDisabled={state.target_id === null || state.generation === null || (!closing && owner.state !== 'human')}
+        dismissDisabled={state.target_id === null || state.generation === null}
         navigationBusy={navigationBusy}
         busyActions={busyActions}
       />

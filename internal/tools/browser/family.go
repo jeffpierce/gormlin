@@ -78,6 +78,7 @@ func FamilyDefinition() tools.ToolDefinition {
 			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, home. " +
 			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker gets its own invisible one-page browser with a fresh profile (no operator logins or tabs), released when its run ends; new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable there. " +
 			"The operator controls input: after Take the wheel or Stop agent, input actions are refused with the cause until they choose Allow agent again. " +
+			"The operator's own browser clicks always act, even while you drive; your next action after one is not done and returns operator_took_over: re-read the page, then act. " +
 			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. " +
 			"read_page format text (default) returns the main/article region, or the body, in content, up to 20000 characters; if the result has next_offset, call again with offset=next_offset for the next part (text only; about the first 300000 characters are reachable). total_chars is the full length when known, and truncation_reasons names any limit hit. " +
 			"format elements returns the content array plus readable_text. Form fields show their current value (checked for checkboxes and radios); password, hidden, file, card, one-time-code and masked fields are withheld with value_withheld and the reason. " +
@@ -131,6 +132,9 @@ type Family struct {
 	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
+	// TakeOperatorMark reports the person's browser use since this operation's
+	// last call (operator_took_over.go). nil: no person shares this browser.
+	TakeOperatorMark TakeOperatorMark
 
 	// read remembers the last page read, for the page_changed note.
 	read lastRead
@@ -180,6 +184,9 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 	execution := tools.ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
 	ctx = tools.WithExecutionContext(ctx, execution)
+	if err := f.operatorTookOver(ctx, action); err != nil {
+		return tools.ToolResult{}, err
+	}
 	if mutatingAction(action) {
 		if f.AdmitMutation == nil {
 			return tools.ToolResult{}, newError(CodeDenied, action, "browser ownership authority unavailable", nil)

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/statewatch"
@@ -19,7 +18,9 @@ type Authority struct {
 	state                   seam.BrowserOwnership
 	epoch                   context.Context
 	epochCancel             context.CancelFunc
-	eligibleAfter           time.Time
+	grant                   uint64                       // Allow agent grants this run (grant_order.go)
+	seen                    map[seam.OpaqueID]grantSight // operations that asked, by the grant they asked under
+	tookOver                *operatorMark                // the person's last control while an agent drove (operator_mark.go)
 	ownerDone, previousDone <-chan struct{}
 	target                  string
 	generation              uint64
@@ -55,13 +56,13 @@ func New(ctx context.Context, store *Store, target string, generation uint64, op
 	if store == nil || target == "" || generation == 0 {
 		return nil, fmt.Errorf("browser ownership: invalid startup target or generation")
 	}
-	auto, after, err := store.Settings(ctx)
+	auto, err := store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	epoch, cancel := context.WithCancel(context.Background())
 	lifeCtx, lifeCancel := context.WithCancel(ctx)
-	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, eligibleAfter: after, epoch: epoch, epochCancel: cancel, latchKnown: true, latchStatusRevision: 1,
+	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, seen: map[seam.OpaqueID]grantSight{}, epoch: epoch, epochCancel: cancel, latchKnown: true, latchStatusRevision: 1,
 		latchWake: make(chan struct{}, 1), latchStop: make(chan struct{}), latchDone: make(chan struct{}), watchDone: make(chan struct{}), lifeCancel: lifeCancel,
 		watchWake: statewatch.NewSignal(),
 		state:     seam.BrowserOwnership{Revision: 1, State: "human", AutoAcquire: auto, Cause: "host_started"}}
@@ -101,7 +102,7 @@ func (a *Authority) latchDurabilityLocked() seam.BrowserLatchDurability {
 		// A committed intent certifies only the value and eligibility it wrote.
 		// A caller must stage changed persistent inputs before publishing them;
 		// this guard also keeps a missed stage from appearing as a saved choice.
-		if a.latchIntent.auto != a.state.AutoAcquire || !a.latchIntent.after.Equal(a.eligibleAfter) {
+		if a.latchIntent.auto != a.state.AutoAcquire {
 			return seam.BrowserLatchPending
 		}
 		return seam.BrowserLatchSaved

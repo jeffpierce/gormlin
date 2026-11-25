@@ -29,6 +29,7 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		Objects:          &objects.Store{Root: filepath.Join(dataRoot, "objects")},
 		Policy:           tools.TierPolicy{},
 		GuardTarget:      b.guardAgentTarget,
+		TakeOperatorMark: b.takeOperatorMark,
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	// Spawned children and DAG workers browse in an invisible browser of their

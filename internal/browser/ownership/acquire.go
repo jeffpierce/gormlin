@@ -11,9 +11,11 @@ import (
 // Acquire's serial slot orders native gate changes, but never blocks priority
 // revocation. Each publication and dependency wait is bound to its own epoch.
 // Admission is by registered ownership principal, so every surface uses the
-// same accepted identity, auto-acquire latch, eligibility instant and refusal
-// codes. A withdrawn surface cannot renew its lease.
-func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifetime <-chan struct{}) (func() error, error) {
+// same accepted identity, auto-acquire latch, grant order and refusal codes.
+// humanInput is the newest human message the operation has received; the
+// Allow agent grant is ordered against it (grant_order.go). A withdrawn
+// surface cannot renew its lease.
+func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, humanInput seam.OpaqueID, lifetime <-chan struct{}) (func() error, error) {
 	if !validActor(actor) || done(lifetime) {
 		return nil, fmt.Errorf("browser ownership: missing or expired accepted identity")
 	}
@@ -27,19 +29,20 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 	defer a.leave()
 	before := a.Snapshot()
 	s := clone(before)
-	a.mu.RLock()
-	after := a.eligibleAfter
-	a.mu.RUnlock()
+	a.mu.Lock()
+	sight := a.sightLocked(actor.OperationID, humanInput, lifetime)
+	grant := a.grant
+	a.mu.Unlock()
 	if s.State == "agent" {
 		if s.Owner == nil || *s.Owner != actor {
 			ownerOperation := seam.OpaqueID("")
 			if s.Owner != nil {
 				ownerOperation = s.Owner.OperationID
 			}
-			return nil, a.refusal(actor, s, after, "another_operation_owns_input", fmt.Sprintf("another operation owns input (accepted operation %s currently owns browser input)", ownerOperation))
+			return nil, a.refusal(actor, s, "another_operation_owns_input", fmt.Sprintf("another operation owns input (accepted operation %s currently owns browser input)", ownerOperation))
 		}
 		if s.ExpiresAt == nil || !time.Now().Before(*s.ExpiresAt) {
-			return nil, a.refusal(actor, s, after, "lease_expired", "this browser input lease expired; the same accepted operation may retry after ownership returns to human")
+			return nil, a.refusal(actor, s, "lease_expired", "this browser input lease expired; the same accepted operation may retry after ownership returns to human")
 		}
 		expires := time.Now().UTC().Add(leaseDuration)
 		s.ExpiresAt = &expires
@@ -58,19 +61,20 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 			reason = "ownership_unavailable"
 			message = "browser ownership is unavailable; operator/native recovery is required"
 		}
-		return nil, a.refusal(actor, s, after, reason, message)
+		return nil, a.refusal(actor, s, reason, message)
 	}
 	if !s.AutoAcquire {
 		if s.Resumable && s.PreviousOwner != nil && s.PreviousOwner.OperationID == actor.OperationID {
-			return nil, a.refusal(actor, s, after, "operator_revoked_grant_resumable", fmt.Sprintf("browser ownership was revoked by %s; use Watch it work to resume this exact operation %s", s.Cause, actor.OperationID))
+			return nil, a.refusal(actor, s, "operator_revoked_grant_resumable", fmt.Sprintf("browser ownership was revoked by %s; use Watch it work to resume this exact operation %s", s.Cause, actor.OperationID))
 		}
 		if s.Resumable && s.PreviousOwner != nil {
-			return nil, a.refusal(actor, s, after, "operator_revoked_grant_other_operation", fmt.Sprintf("browser ownership was revoked by %s; use Watch it work only for displaced operation %s, or Allow agent for a new operation", s.Cause, s.PreviousOwner.OperationID))
+			return nil, a.refusal(actor, s, "operator_revoked_grant_other_operation", fmt.Sprintf("browser ownership was revoked by %s; use Watch it work only for displaced operation %s, or Allow agent for a new operation", s.Cause, s.PreviousOwner.OperationID))
 		}
-		return nil, a.refusal(actor, s, after, "operator_revoked_grant", fmt.Sprintf("browser ownership was revoked by %s; use Allow agent before sending a new operation", s.Cause))
+		return nil, a.refusal(actor, s, "operator_revoked_grant", fmt.Sprintf("browser ownership was revoked by %s; use Allow agent before sending a new operation", s.Cause))
 	}
-	if actor.AcceptedAt.Before(after) {
-		return nil, a.refusal(actor, s, after, "accepted_before_latest_grant", fmt.Sprintf("the latest Allow agent grant applies only to operations accepted after %s; send a new human message after the grant", after.UTC().Format(time.RFC3339Nano)))
+	if sight.grant < grant {
+		return nil, a.refusal(actor, s, "accepted_before_latest_grant", "the latest Allow agent applies to work started by a message sent after it; ask the person to send a new message",
+			"grant", grant, "sighted_under_grant", sight.grant, "human_input_id", humanInput)
 	}
 	a.log.Info("browser ownership acquisition admitted", "module", "browser", "operation_id", actor.OperationID,
 		"endpoint_id", actor.EndpointID, "target_id", a.target, "generation", a.generation, "revision", before.Revision)

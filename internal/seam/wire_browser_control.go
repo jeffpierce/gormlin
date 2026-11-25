@@ -14,7 +14,9 @@ const (
 )
 
 // BrowserControlEvent is gormlin.browser.control.v1 from the page. The host
-// validates every field again; the page's copy is never trusted.
+// validates every field again; the page's copy is never trusted. A control
+// names no browser target or generation: it acts on the tab showing when it
+// arrives (gormlin:189).
 type BrowserControlEvent struct {
 	RequestRevision         uint64               `json:"request_revision,omitempty"`
 	SessionSaveRevision     *uint64              `json:"session_save_revision,omitempty"`
@@ -25,7 +27,6 @@ type BrowserControlEvent struct {
 	TabID                   string               `json:"tab_id,omitempty"`
 	Pinned                  *bool                `json:"pinned,omitempty"`
 	ToIndex                 *int                 `json:"to_index,omitempty"`
-	ActiveTabID             string               `json:"active_tab_id,omitempty"`
 	AnswerID                string               `json:"answer_id,omitempty"`
 	ConversationID          string               `json:"conversation_id,omitempty"`
 	RequestID               string               `json:"request_id,omitempty"`
@@ -39,8 +40,6 @@ type BrowserControlEvent struct {
 	Query                   string               `json:"query,omitempty"`
 	Forward                 *bool                `json:"forward,omitempty"`
 	FindNext                *bool                `json:"find_next,omitempty"`
-	TargetID                string               `json:"target_id,omitempty"`
-	Generation              uint64               `json:"generation,omitempty"`
 }
 
 // BrowserControlResult is the reply to one control command.

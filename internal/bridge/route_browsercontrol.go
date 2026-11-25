@@ -60,16 +60,6 @@ type (
 	BrowserControlResult    = seam.BrowserControlResult
 )
 
-// BrowserToolbarCurrentTarget identifies controls resolved by the host when the click arrives.
-func BrowserToolbarCurrentTarget(action seam.BrowserControlAction) bool {
-	switch action {
-	case BrowserActionBack, BrowserActionForward, BrowserActionReload, BrowserActionReloadHard,
-		BrowserActionHome, BrowserActionNavigate, BrowserActionNewTab, BrowserActionNewSecureTab, "retry_close":
-		return true
-	}
-	return false
-}
-
 func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) {
 	var cmd BrowserControlEvent
 	if err := json.Unmarshal(env.Payload, &cmd); err != nil {
@@ -78,11 +68,6 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if _, ok := browserControlActions[cmd.Action]; !ok {
 		r.replyError(env, seam.CodeProtocolUnqualified, "unknown browser control action: "+string(cmd.Action), log)
-		return
-	}
-	usesCurrentTarget := BrowserToolbarCurrentTarget(cmd.Action) || cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
-	if cmd.Action != BrowserActionState && !usesCurrentTarget && (cmd.TargetID == "" || cmd.Generation == 0) {
-		r.replyError(env, seam.CodeProtocolUnqualified, "browser control target and generation are required", log)
 		return
 	}
 	if cmd.Action == BrowserActionNavigate && cmd.URL == "" {

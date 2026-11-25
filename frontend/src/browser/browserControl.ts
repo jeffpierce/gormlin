@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pageHostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemas';
 import type { BrowserControlEvent, BrowserOwnership } from './browserClient';
-import { usesCurrentBrowserTarget, type BrowserControlAction, type BrowserControlOptions } from './browserSchemas';
+import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { controlResultOf, initialBrowserState, stateEventOf, viewFromEvent, viewFromResult, type BrowserControlResult, type BrowserViewState } from './browserClient';
 import { chromeOptionsWire } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh } from './browserHistoryState';
@@ -128,7 +128,7 @@ export function useBrowserControl(): BrowserControlApi {
     try {
       const result = controlResultOf(await client.request('command', Schema.BrowserControl, { ...payload }, [Schema.BrowserControl], 10_000, (id) => {
         correlation_id = id;
-        recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id: id, action: payload.action, target_id: payload.target_id ?? null, generation: payload.generation ?? null });
+        recordDiagnosticMetadata('browser.control.send', { kind: 'command', correlation_id: id, action: payload.action, tab_id: payload.tab_id ?? null });
       }));
       if (mounted.current && correlation_id !== null) applyReply(result, correlation_id);
       return result;
@@ -140,19 +140,16 @@ export function useBrowserControl(): BrowserControlApi {
     }
   }, [applyReply, client]);
   useEffect(() => {
-    call({ action: 'state', target_id: '', generation: 0 }).catch(() => undefined);
+    call({ action: 'state' }).catch(() => undefined);
   }, [call]);
+  // A control names no browser target: the host acts on the tab showing when it arrives (gormlin:189).
   const control = useCallback(async (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): Promise<BrowserControlResult> => {
     const answerAction = action === 'record_answer_ref' || action === 'close_answer_ref' || action === 'save_answer_palace' || action === 'answer_palace_state'
       || action === 'prepare_answer_prime' || action === 'answer_prime_state';
-    const currentOwnerAction = action === 'take_wheel' || action === 'stop_agent';
-    const currentTarget = usesCurrentBrowserTarget(action);
-    const target_id = currentOwnerAction ? '' : state.target_id ?? ''; const generation = currentOwnerAction ? 0 : state.generation ?? 0;
-    if (action !== 'stop' && !currentTarget && !currentOwnerAction && (target_id === '' || state.generation === null)) throw new Error('Browser target is not attached');
-    const coordinates = currentTarget ? {} : { target_id, generation, active_tab_id: options?.active_tab_id ?? state.active_tab_id };
-    const payload: BrowserControlEvent = action === 'stop' ? { action } : { action, ...coordinates,
+    const target_id = state.target_id; const generation = state.generation;
+    const payload: BrowserControlEvent = action === 'stop' ? { action } : { action,
     ...(action === 'navigate' || action === 'new_tab' || action === 'new_secure_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
-      ...(currentTarget || options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
+      ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),
@@ -177,6 +174,6 @@ export function useBrowserControl(): BrowserControlApi {
       else if (!answerAction) setError(message);
       throw cause;
     }
-  }, [state.active_tab_id, state.generation, state.input_owner, state.observation?.document_revision, state.target_id, call]);
+  }, [state.generation, state.target_id, call]);
   return { state, error, control }; }
 export default useBrowserControl;
