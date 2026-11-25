@@ -74,6 +74,7 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context, m
 		elapsed := time.Since(started).Milliseconds()
 		done.result.ToolCallID = call.ID
 		done.result.DurationMS = &elapsed
+		done.result.StampTiming(started, time.Since(started))
 		// Preserve available results while draining cancellation; after closure
 		// no worker may remain blocked on an abandoned dispatch.
 		select {
@@ -225,7 +226,7 @@ func (h *hostDispatch) complete(a *Adapter, done hostCallDone, sink seam.StreamS
 	if done.result.DurationMS != nil {
 		duration = *done.result.DurationMS
 	}
-	h.log.Info("codex: host tool completed", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "call_id", done.id, "tool", c.call.Name, "duration_ms", duration, "is_error", done.result.IsError, "cause_type", done.cause)
+	h.log.Info("codex: host tool completed", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "call_id", done.id, "tool", c.call.Name, "duration_ms", duration, "started_at", done.result.StartedAt, "completed_at", done.result.CompletedAt, "is_error", done.result.IsError, "cause_type", done.cause)
 	for _, respond := range c.replies {
 		respond(completion, nil)
 	}

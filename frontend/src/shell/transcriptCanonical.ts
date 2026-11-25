@@ -41,6 +41,15 @@ function durableToolRow(id: string, name: string, args: unknown, status: 'done' 
     ...(action === undefined ? {} : { action }), ...(target === undefined ? {} : { target }), status, result, errorMessage, durationMs, blocks, note } }] };
 }
 
+// savedToolTimes reads the host-stamped started_at / completed_at off a saved
+// tool_result, so a row restored after a restart shows when its own call ran.
+// Old records carry neither; those keys stay absent and the row keeps today's fallback.
+function savedToolTimes(result: ObjectValue): { startedAt?: string; completedAt?: string } {
+  const time = (...names: string[]): string | undefined => { const v = field(result, ...names); return typeof v === 'string' && v !== '' && !Number.isNaN(Date.parse(v)) ? v : undefined; };
+  const startedAt = time('started_at', 'StartedAt'); const completedAt = time('completed_at', 'CompletedAt');
+  return { ...(startedAt === undefined ? {} : { startedAt }), ...(completedAt === undefined ? {} : { completedAt }) };
+}
+
 function appendTool(message: ShellMessage, row: ShellMessage): ShellMessage {
   const segment = row.segments[0];
   return segment?.kind === 'tool-call' ? { ...message, segments: [...message.segments, segment] } : message;
@@ -105,7 +114,7 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
       if (hiddenToolIDs.has(id)) continue;
       const content = field(result!, 'content', 'Content'); const isError = field(result!, 'is_error', 'IsError') === true;
       const durationRaw = field(result!, 'duration_ms', 'DurationMS'); const durationMs = typeof durationRaw === 'number' && Number.isFinite(durationRaw) && durationRaw >= 0 ? durationRaw : undefined;
-  const patch = { status: isError ? 'error' as const : 'done' as const, result: isError ? undefined : contentText(content), errorMessage: isError ? contentText(content) : undefined, durationMs, blocks: resultBlocks(content), navigationReceipt: isError ? undefined : browserNavigationReceipt(content), resultMetadata: resultMetadata(result), originalResult: originalResultRef(result), structuredContent: structuredResultContent(result), note: undefined };
+  const patch = { status: isError ? 'error' as const : 'done' as const, result: isError ? undefined : contentText(content), errorMessage: isError ? contentText(content) : undefined, durationMs, ...savedToolTimes(result!), blocks: resultBlocks(content), navigationReceipt: isError ? undefined : browserNavigationReceipt(content), resultMetadata: resultMetadata(result), originalResult: originalResultRef(result), structuredContent: structuredResultContent(result), note: undefined };
       if (toolSegments.has(id)) message = withLiveToolCallOutcome(message, id, patch);
       else {
         const missing = durableToolRow(id, 'unknown tool (missing start)', undefined, patch.status);

@@ -48,7 +48,7 @@ func toolFailureFingerprint(call tools.ToolCall, result tools.ToolResult) (strin
 	if result.Canonical != nil {
 		canonical := *result.Canonical
 		canonical.ToolCallID = ""
-		canonical.DurationMS = nil
+		canonical.DurationMS, canonical.StartedAt, canonical.CompletedAt = nil, nil, nil
 		failure.Canonical = &canonical
 	}
 	failureBytes, err := json.Marshal(failure)

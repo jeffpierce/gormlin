@@ -14,7 +14,11 @@ import type { ShellMessage } from './transcriptModel';
 
 export interface ToolTiming { readonly startedAt?: string; readonly completedAt?: string }
 
-/** When each tool call's tool.started (first one wins) and tool.completed frames were recorded. */
+/**
+ * When each tool call's tool.started (the LAST one wins) and tool.completed frames were recorded.
+ * Ordinary providers announce a call while the model is still streaming it; the host's tool loop
+ * announces it again the moment it runs it. The later frame is when the command actually started.
+ */
 export function toolTimings(frames: readonly ConversationFrame[]): ReadonlyMap<string, ToolTiming> {
   const out = new Map<string, ToolTiming>();
   for (const frame of frames) {
@@ -24,7 +28,7 @@ export function toolTimings(frames: readonly ConversationFrame[]): ReadonlyMap<s
     const id = string(streamDeltaOf(event).tool_call_id);
     if (id === '') continue;
     const prior = out.get(id) ?? {};
-    if (type === 'tool.started' && prior.startedAt === undefined) out.set(id, { ...prior, startedAt: frame.created_at });
+    if (type === 'tool.started') out.set(id, { ...prior, startedAt: frame.created_at });
     else if (type === 'tool.completed' && prior.completedAt === undefined) out.set(id, { ...prior, completedAt: frame.created_at });
   }
   return out;

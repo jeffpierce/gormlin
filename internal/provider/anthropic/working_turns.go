@@ -38,6 +38,14 @@ func cloneContent(content seam.Content) seam.Content {
 				duration := *block.ToolResult.DurationMS
 				result.DurationMS = &duration
 			}
+			if block.ToolResult.StartedAt != nil {
+				started := *block.ToolResult.StartedAt
+				result.StartedAt = &started
+			}
+			if block.ToolResult.CompletedAt != nil {
+				completed := *block.ToolResult.CompletedAt
+				result.CompletedAt = &completed
+			}
 			cloned.Blocks[i].ToolResult = &result
 		}
 	}
