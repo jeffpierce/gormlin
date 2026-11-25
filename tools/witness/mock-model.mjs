@@ -65,7 +65,10 @@ function chat(body, res, log) {
   let prompt = text(lastUser);
   // A goal continuation prompt carries no objective text; the objective ("WITNESS_GOAL <secs>") sits earlier in the context.
   if (/Continue the active goal/.test(prompt)) {
-    const goal = msgs.map(text).join('\n').match(/WITNESS_GOAL (\d+)/g)?.pop();
+    // The active goal's objective is in the system context. Older user messages that survive a compaction or an earlier
+    // scenario can carry a stale "WITNESS_GOAL <n>", so look at the system context first.
+    const goalIn = (list) => list.map(text).join('\n').match(/WITNESS_GOAL (\d+)/g)?.pop();
+    const goal = goalIn(msgs.filter((m) => m.role === 'system')) || goalIn(msgs);
     if (goal) prompt = goal.replace('GOAL', 'EXEC');
   }
   const thisTurn = msgs.slice(msgs.lastIndexOf(lastUser)); // only what happened since the latest user message
