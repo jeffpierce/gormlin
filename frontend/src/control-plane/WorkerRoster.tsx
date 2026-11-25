@@ -140,7 +140,8 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
       {model.error && <div><p role="status">{model.error}</p><button type="button" onClick={model.dismissError}>Dismiss status</button></div>}
       {renameError && <p role="alert"><CodedMessage text={renameError} /></p>}
       {!model.loaded && !model.error && <p>Checking spawned workers…</p>}
-      {model.loaded && model.rows.length === 0 && !model.error && <p>{parentConversationId ? 'No child agents have been retained for this conversation.' : 'No spawned workers have been retained.'}</p>}
+      {model.loadingNote && !model.error && <p role="status">{model.loadingNote}</p>}
+      {model.loaded && model.rows.length === 0 && !model.error && !model.loadingNote && <p>{parentConversationId ? 'No child agents have been retained for this conversation.' : 'No spawned workers have been retained.'}</p>}
       <ul>{model.rows.map((row) => <li key={row.work_origin_id} className="workerRoster__row">
         <div>{edit?.originId === row.work_origin_id ? <form onSubmit={(event) => { event.preventDefault(); void saveRename(); }}>
           <label>Child title<input autoFocus maxLength={200} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>

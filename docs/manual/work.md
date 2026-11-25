@@ -58,7 +58,7 @@ Beneath the cards, **Show settled history** reveals holds that are already answe
 
 ### Active agents
 
-If one of the sources behind these lists (command jobs, goals, child agents, heartbeats) cannot be read, a line above **Active agents** names the source and the cause, for example `Child agents: Spawned worker roster could not be read: conversation "…" not found`. The other sources still show, and the line goes away at the next read that succeeds.
+If one of the sources behind these lists (command jobs, goals, child agents, heartbeats) cannot be read, a line above **Active agents** names the source and the cause, for example `Child agents: Spawned worker roster could not be read: conversation "…" not found`. The other sources still show, and the line goes away at the next read that succeeds. Right after Gormlin starts, the child agents can take longer than a few seconds to load; the Board then says "Child agents are still loading after startup" instead of showing an error, keeps whatever it already shows, and fills in by itself when they are ready.
 
 The heading is **Active agents** with a count, and the empty text is "Nothing is working right now." Each row is one live piece of work, with these columns: agent, state, current task, progress, elapsed, and buttons. A small label under the name says what the row is:
 

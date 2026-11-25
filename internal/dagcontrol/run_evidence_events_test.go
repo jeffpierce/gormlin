@@ -30,7 +30,7 @@ func TestRunEvidenceRefreshIsIdleUntilARunMoves(t *testing.T) {
 		return nil
 	}
 	wake := make(chan struct{}, 1)
-	done := startRunEvidenceRefresh(ctx, scan, refresh, slog.New(slog.NewTextHandler(io.Discard, nil)), wake, nil)
+	done := startRunEvidenceRefresh(ctx, scan, refresh, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), wake, nil)
 	defer func() { cancel(); <-done }()
 	waitUntil(t, "the catch-up sweep", func() bool { return scans.Load() == 1 && refreshes.Load() == 1 })
 	time.Sleep(400 * time.Millisecond)

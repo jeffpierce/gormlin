@@ -11,9 +11,9 @@ import (
 
 const workerRosterMaxPage = 50
 
-// ReadWorkerRoster reads one page of the principal's workers and writes the
-// read's one log line (worker_roster_trace.go).
-func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int) (seam.WorkerRosterPage, error) {
+// readWorkerRosterLogged reads one page of the principal's workers and writes the
+// read's one log line (worker_roster_trace.go). ReadWorkerRoster (worker_roster_budget.go) decides how long a caller waits for it.
+func (s *Store) readWorkerRosterLogged(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int) (seam.WorkerRosterPage, error) {
 	started, trace := time.Now(), &rosterTrace{}
 	page, err := s.readWorkerRosterPage(ctx, principal, parentConversationID, rawCursor, limit, trace)
 	s.logRosterRead(principal, parentConversationID, rawCursor, limit, page, trace, started, err)

@@ -27,6 +27,8 @@ export interface WorkerRosterPage {
   readonly next_cursor?: string;
   readonly observed_at: string;
   readonly available: boolean;
+  readonly loading?: boolean;
+  readonly loading_note?: string;
 }
 
 export interface WorkerRosterRequest {

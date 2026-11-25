@@ -107,6 +107,6 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
     finally { setBusy(''); }
   }, [client, refresh, scope]);
 
-  return { rows: page?.rows ?? [], loaded: page !== undefined, error, dismissError: () => { setErrorState(undefined); setStopErrorState(undefined); }, refresh, loadMore,
+  return { rows: page?.rows ?? [], loaded: page !== undefined, loadingNote: page?.loading ? page.loading_note || 'Child agents are still loading.' : '', error, dismissError: () => { setErrorState(undefined); setStopErrorState(undefined); }, refresh, loadMore,
     hasMore: Boolean(page?.next_cursor), loadingMore, stop, busy };
 }

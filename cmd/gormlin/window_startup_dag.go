@@ -35,6 +35,9 @@ func (w *windowStartup) prepareStartupDAG() error {
 		RefreshRunEvidence: func(ctx context.Context, runID seam.OpaqueID) error {
 			return w.composition.normal.runArtifacts.RefreshRunEvidence(ctx, runID)
 		},
+		AwaitEvidenceSources: func(ctx context.Context) (int, int, error) {
+			return w.composition.normal.runArtifacts.AwaitJobHistory(ctx)
+		},
 		MergeConflictWake: &dagcontrol.MergeConflictWakeConfig{
 			Principal:      w.surface.Endpoint.PrincipalID,
 			ConfigRevision: func() uint64 { return d.configAuthority.Current().Revision },
