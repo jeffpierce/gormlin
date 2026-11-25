@@ -51,6 +51,9 @@ type WorkerRosterRow struct {
 	// host's active-work read while the child is running, so the parent's
 	// roster shows a cooldown without opening the child. Presentation only.
 	ProviderWait *ProviderRouteWait `json:"provider_wait,omitempty"`
+	// ChatGone is true when the child's chat has no transcript any more (a person deleted or archived it): the row
+	// is shown from its job record, Title is the assignment's title, and there is no chat to open.
+	ChatGone bool `json:"chat_gone,omitempty"`
 }
 
 type WorkerRosterPage struct {

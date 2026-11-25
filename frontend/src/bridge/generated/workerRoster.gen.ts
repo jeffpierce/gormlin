@@ -64,6 +64,7 @@ export interface WorkerRosterRow {
   readonly finished_at?: string;
   readonly upstream?: UpstreamWorkCoordinate;
   readonly provider_wait?: ProviderRouteWait;
+  readonly chat_gone?: boolean;
 }
 
 export type WorkerRosterState = 'unavailable' | 'admitted' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';

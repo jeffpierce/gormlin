@@ -16,6 +16,7 @@ const workerRosterMaxPage = 50
 func (s *Store) readWorkerRosterLogged(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int) (seam.WorkerRosterPage, error) {
 	started, trace := time.Now(), &rosterTrace{}
 	page, err := s.readWorkerRosterPage(ctx, principal, parentConversationID, rawCursor, limit, trace)
+	err = rosterTypedMissing(err)
 	s.logRosterRead(principal, parentConversationID, rawCursor, limit, page, trace, started, err)
 	return page, err
 }
@@ -68,6 +69,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		title            string
 		metadataRevision int64
 		parentMeta       string
+		chatGone         bool
 	}
 	list := make([]item, 0, limit+1)
 	// Newest first: origins are oldest first, and a reader that stops early (or a person who opens the list)
@@ -95,13 +97,16 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			continue
 		}
 		title, revision, parentMeta, metaErr := joinConversationMeta(ctx, adm.Child.ConversationID)
+		chatGone := false
 		if metaErr != nil {
 			if checkPendingChildCaptureOrigin(root, adm.WorkOriginID) == nil {
-				return page, metaErr
+				if chatGone = s.rosterChatGone(adm, metaErr); !chatGone {
+					return page, metaErr
+				}
 			}
 			title, revision, parentMeta = rec.Command.Title, 0, ""
 		}
-		list = append(list, item{rec: rec, created: created, title: title, metadataRevision: revision, parentMeta: parentMeta})
+		list = append(list, item{rec: rec, created: created, title: title, metadataRevision: revision, parentMeta: parentMeta, chatGone: chatGone})
 		if len(list) > limit {
 			break
 		}
@@ -123,7 +128,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 	}
 	for _, x := range list {
 		admission := x.rec.Admission
-		row := seam.WorkerRosterRow{WorkOriginID: admission.WorkOriginID, AdmissionOperationID: admission.OperationID, ConversationID: admission.Child.ConversationID, StandingAgentID: admission.Child.StandingAgentID, ParentConversationID: admission.Source.ConversationID, RootConversationID: admission.RootConversationID, Title: x.title, MetadataRevision: x.metadataRevision, State: seam.WorkerRosterAdmitted, Reason: "child_admitted_no_invocation", CreatedAt: admission.CreatedAt}
+		row := seam.WorkerRosterRow{WorkOriginID: admission.WorkOriginID, AdmissionOperationID: admission.OperationID, ConversationID: admission.Child.ConversationID, StandingAgentID: admission.Child.StandingAgentID, ParentConversationID: admission.Source.ConversationID, RootConversationID: admission.RootConversationID, Title: x.title, MetadataRevision: x.metadataRevision, ChatGone: x.chatGone, State: seam.WorkerRosterAdmitted, Reason: "child_admitted_no_invocation", CreatedAt: admission.CreatedAt}
 		if rm := x.rec.Command.RouteModel; rm != nil {
 			row.RequestedModel = rm.VendorModelID
 		}
@@ -167,7 +172,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 				continue
 			}
 			execution, executionErr := s.ReadWorkExecution(ctx, producer, admission.WorkOriginID)
-			if executionErr != nil && !isExecutionEnrollmentMissing(executionErr) {
+			if executionErr != nil && !isExecutionEnrollmentMissing(executionErr) && !s.rosterTargetGone(ctx, &row, execution.Enrollment.Target.ConversationID, executionErr) {
 				return seam.WorkerRosterPage{}, executionErr
 			}
 			if executionErr == nil {
