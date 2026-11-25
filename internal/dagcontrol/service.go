@@ -49,6 +49,7 @@ type Service struct {
 	passes               atomic.Int64
 	mergeWakeSeen        bool // this paged sweep observed an owed merge wake
 	mergeWakeStops       mergeWakeStopMarks
+	mergeWakeHanded      map[seam.OpaqueID]string // last hand-off outcome logged per notification (tick goroutine only)
 	mergeWakeOwed        atomic.Bool
 	goalHeld             atomic.Bool // the last pass saw a task held for its goal: a goal write may release it (service_subscribe.go)
 	unsubscribe          []func()

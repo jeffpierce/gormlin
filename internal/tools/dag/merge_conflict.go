@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	dagcore "github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,7 +29,16 @@ type mergeConflictReadReply struct {
 }
 
 func mergeConflict(ctx context.Context, cfg Config, p params, actor seam.LiveControlActor, accepted seam.Accepted) (_ any, err error) {
+	started, outcome := time.Now(), ""
 	defer func() {
+		if err == nil {
+			// The owner's call landed: who called, on which hold, and what the store answered.
+			slog.InfoContext(ctx, "DAG merge conflict tool completed", "module", "dag", "receipt", true, "action", p.Action,
+				"run_id", p.RunID, "task_id", p.TaskID, "hold_id", p.HoldID, "operation_id", actor.OperationID,
+				"caller_conversation_id", accepted.ConversationID, "caller_standing_agent_id", accepted.StandingAgentID,
+				"caller_head_id", accepted.ConversationHeadID, "caller_generation", accepted.ExpectedConversationGeneration,
+				"outcome", outcome, "elapsed_ms", time.Since(started).Milliseconds())
+		}
 		if err != nil {
 			logMergeToolRefusal(ctx, p, actor, accepted, err)
 			var failure seam.TypedError
@@ -58,15 +68,21 @@ func mergeConflict(ctx context.Context, cfg Config, p params, actor seam.LiveCon
 				return nil, err
 			}
 			logMergeToolRefusal(ctx, p, actor, accepted, err)
+			outcome = "read_with_reconstruction_error:" + cause.UnderlyingCause.Type
 			return mergeConflictReadReply{snapshot, &cause}, nil
 		}
+		outcome = "read"
 		return mergeConflictReadReply{MergeConflictSnapshot: snapshot}, nil
 	case "merge_conflict_refresh":
-		return cfg.MergeConflicts.RefreshMergeConflict(ctx, key, actor.OperationID, qualify)
+		receipt, err := cfg.MergeConflicts.RefreshMergeConflict(ctx, key, actor.OperationID, qualify)
+		outcome = receipt.Outcome
+		return receipt, err
 	default:
-		return cfg.MergeConflicts.ResolveMergeConflict(ctx, dagcore.MergeResolution{
+		receipt, err := cfg.MergeConflicts.ResolveMergeConflict(ctx, dagcore.MergeResolution{
 			MergeConflictKey: key, Into: p.Into, Tip: p.Tip, Commit: p.Commit, OperationID: actor.OperationID,
 		}, qualify)
+		outcome = receipt.Outcome
+		return receipt, err
 	}
 }
 
@@ -95,11 +111,19 @@ func qualifyMergeOwner(ctx context.Context, cfg Config, actor seam.LiveControlAc
 			return mergeOwnerRefusal("merge_conflict_owner_unavailable", "The observed target does not name the original submitting conversation.")
 		}
 	}
+	// The owner is a conversation and its standing agent. The caller's head and generation are the ones its turn
+	// was accepted at; the conversation's head moves on while that turn runs (a commit, a branch), so they are not
+	// part of who the owner is. The hold ID and the exact commit pair guard the data.
 	caller := seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID,
 		HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
 	if target.PrincipalID != principal || (target.ChainState != "current" && target.ChainState != "committed_successors") ||
-		target.StandingAgentID != caller.StandingAgentID || caller.ConversationID == "" || caller.HeadID == "" || target.Current != caller {
-		return mergeOwnerRefusal("merge_conflict_not_owner", "Only the current, exact owning orchestrator can use this merge hold.")
+		target.StandingAgentID != caller.StandingAgentID || caller.ConversationID == "" || target.Current.ConversationID != caller.ConversationID {
+		return mergeOwnerRefusal("merge_conflict_not_owner", "Only the owning orchestrator's current conversation can use this merge hold.")
+	}
+	if target.Current != caller {
+		slog.DebugContext(ctx, "DAG merge conflict owner accepted after its head moved", "module", "dag",
+			"conversation_id", caller.ConversationID, "turn_head_id", caller.HeadID, "turn_generation", caller.Generation,
+			"current_head_id", target.Current.HeadID, "current_generation", target.Current.Generation)
 	}
 	return nil
 }

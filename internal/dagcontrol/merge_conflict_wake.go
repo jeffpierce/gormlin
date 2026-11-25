@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
@@ -99,14 +100,48 @@ func (s *Service) deliverMergeConflictWake(ctx context.Context, notice dag.Merge
 		Binding: notice.Binding, RouteModel: notice.RouteModel, ExpectedConfigRevision: cfg.ConfigRevision(), Input: input,
 	}
 	transfer := conversation.MergeWakeAttribution{Previous: owner.Parent, TagOperationID: notice.TagOperationID}
+	started := time.Now()
 	wake, disposition, err := s.cfg.Conversations.AdmitMergeConflictWake(ctx, principal, cmd, true, transfer, qualify)
 	if err != nil {
 		return err
 	}
+	var settleErr error
 	if disposition == "claimed" || disposition == "withdrawn" {
-		return s.cfg.Store.SettleMergeConflictNotification(ctx, notice.MergeConflictKey, owner, wake.WorkOriginID, disposition)
+		settleErr = s.cfg.Store.SettleMergeConflictNotification(ctx, notice.MergeConflictKey, owner, wake.WorkOriginID, disposition)
 	}
-	return nil
+	s.logMergeWakeHandoff(notice, wake, disposition, settleErr, time.Since(started))
+	return settleErr
+}
+
+// logMergeWakeHandoff is the receipt for the step that gives the held conflict to its owning orchestrator's
+// inbox: pending means queued and waiting for the owner's turn, claimed means a turn took it, withdrawn means
+// the inbox dropped it. A pass repeats while a wake is pending, so only a changed outcome is written again.
+func (s *Service) logMergeWakeHandoff(notice dag.MergeConflictNotification, wake seam.WakeAdmission, disposition string, settleErr error, elapsed time.Duration) {
+	key := notice.NotificationID()
+	if s.mergeWakeHanded == nil {
+		s.mergeWakeHanded = make(map[seam.OpaqueID]string)
+	}
+	mark := disposition
+	if settleErr != nil {
+		mark += ":settle_failed"
+	}
+	if s.mergeWakeHanded[key] == mark {
+		return
+	}
+	s.mergeWakeHanded[key] = mark
+	if settleErr == nil && disposition != "pending" {
+		defer delete(s.mergeWakeHanded, key)
+	}
+	args := []any{"module", "dag", "receipt", true, "run_id", notice.RunID, "task_id", notice.TaskID, "hold_id", notice.HoldID,
+		"goal_id", notice.Owner.GoalID, "owner_conversation_id", wake.Source.ConversationID,
+		"owner_standing_agent_id", wake.Source.StandingAgentID, "wake_conversation_id", wake.Destination.ConversationID,
+		"wake_origin_id", wake.WorkOriginID, "outcome", disposition, "elapsed_ms", elapsed.Milliseconds()}
+	if settleErr != nil {
+		s.cfg.Logger.Warn("DAG merge conflict wake handed off but not settled", append(args, "cause", cause(settleErr),
+			"effect", "the notification stays owed and is offered again on the next pass")...)
+		return
+	}
+	s.cfg.Logger.Info("DAG merge conflict wake handed to owner", args...)
 }
 
 func (cfg *MergeConflictWakeConfig) goalTarget(ctx context.Context, owner dag.MergeConflictOwner, requireActive bool) (seam.GoalTarget, error) {
