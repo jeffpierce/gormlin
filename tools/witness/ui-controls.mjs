@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startXvfb, startApp, HostLog, sleep, freePort } from './lib.mjs';
+import { startXvfb, startApp, HostLog, sleep, freePort, clockStepMs, backwardSteps } from './lib.mjs';
 import { startMockModel } from './mock-model.mjs';
 import { scenarios } from './scenarios.mjs';
 import { phoneResume } from './phone-resume.mjs';
@@ -72,13 +72,22 @@ try {
   await connectModel(ctx);
   for (const name of names) {
     console.log(`\n=== scenario ${name} ===`);
+    const at = ctx.log.mark();
     try { await scenarios[name](ctx); } catch (e) { failed = true; console.log(`scenario ${name} FAILED: ${e.message}`); await shot(`${name}-failed`).catch(() => {}); }
+    // Log lines are picked by position, so a step cannot mix them up; durations taken from log times can be off by it.
+    const step = clockStepMs(at);
+    console.log(`clock: ${Math.abs(step) > 50 ? `the wall clock STEPPED ${step} ms during ${name} (Date.now against the monotonic clock)` : `steady during ${name}`}`);
   }
 } finally {
   await browser.close();
   await app.stop();
   xvfb.stop();
   mock.server.close();
+  const steps = backwardSteps(new HostLog(dataRoot).all());
+  // A step that falls in a quiet stretch of the log leaves no backwards pair, so this undercounts; the clock: lines do not.
+  console.log(`\nhost log time going backwards by > 250 ms between consecutive lines: ${steps.length || 'none'} (a lower bound; see the clock: lines)`);
+  for (const s of steps) console.log(`  record ${s.record} at ${s.at}: ${s.back_ms} ms back (${s.msg})`);
+  results.push({ name: 'host-log-backward-steps', steps });
   fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results, null, 1));
   fs.copyFileSync(path.join(dataRoot, 'logs', 'gormlin.log.jsonl'), path.join(outDir, 'gormlin.log.jsonl'));
   console.log(`\nresults.json, gormlin.log.jsonl and screenshots are in ${outDir}`);

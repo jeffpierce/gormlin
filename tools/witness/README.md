@@ -53,8 +53,18 @@ checks that the same chat continues and the next request carries the handoff, no
 
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side
-`click_to_process_gone_ms` / `click_to_record_ms`. The out folder also keeps `results.json`,
+`click_to_process_gone_ms` (the harness's monotonic clock) and `click_to_record_log_clock_ms`
+(the record's own log time minus the click's wall time; marked INVALID when the wall clock
+stepped meanwhile). The out folder also keeps `results.json`,
 `mock-model.jsonl`, `gormlin.log.jsonl` (a copy of the host log) and `gormlin-stderr.log`.
+
+The WSL wall clock steps backwards by 1-3 s, about every 30 s, during runs (seen in every run
+on 2026-11-24; dmesg: "Time jumped backwards"). So a scenario never selects host log lines by their time: `ctx.log.mark()` takes
+the log's byte length at the click and `ctx.log.after(mark)` returns only lines written after
+it. Each scenario ends with a `clock:` line (steady, or how far the wall clock stepped against
+the monotonic clock), and the run ends by listing every place the host log's time goes
+backwards by more than 250 ms (a lower bound: a step during a quiet stretch of the log leaves
+no backwards pair; the `clock:` lines catch it).
 
 ## What this cannot witness
 
