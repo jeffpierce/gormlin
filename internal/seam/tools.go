@@ -1,6 +1,9 @@
 package seam
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ONE canonical internal message shape used by runner,
 // bridge, transcript and the tool loop; provider shaping happens ONLY inside
@@ -62,13 +65,36 @@ type ToolResult struct {
 	IsError bool `json:"is_error"`
 	// DurationMS is the observed duration of this invocation, when supplied.
 	// Absent remains unknown; adapters do not invent zero for missing timing.
-	DurationMS        *int64                 `json:"duration_ms,omitempty"`
+	DurationMS *int64 `json:"duration_ms,omitempty"`
+	// StartedAt and CompletedAt are when the host began and finished running
+	// this invocation (UTC). Stream frames are in-process and end with the
+	// process, so these are what a saved row shows after a restart. Old records
+	// omit them; readers fall back to the frame times or show none.
+	StartedAt         *time.Time             `json:"started_at,omitempty"`
+	CompletedAt       *time.Time             `json:"completed_at,omitempty"`
 	StructuredContent json.RawMessage        `json:"structured_content,omitempty"`
 	Metadata          json.RawMessage        `json:"metadata,omitempty"`
 	OriginalResult    *ToolResultArtifactRef `json:"original_result,omitempty"`
 	// EndTurn asks the provider route to end the agent turn after this result is
 	// delivered (the plan tool). In-process only; never part of the canonical record.
 	EndTurn bool `json:"-"`
+}
+
+// StampTiming records the invocation's own start, finish and duration, filling
+// only what the handler did not already supply.
+func (r *ToolResult) StampTiming(started time.Time, elapsed time.Duration) {
+	if r.StartedAt == nil {
+		at := started.UTC()
+		r.StartedAt = &at
+	}
+	if r.CompletedAt == nil {
+		at := started.Add(elapsed).UTC()
+		r.CompletedAt = &at
+	}
+	if r.DurationMS == nil {
+		ms := elapsed.Milliseconds()
+		r.DurationMS = &ms
+	}
 }
 
 // ToolDefinition is what the host advertises to a provider as one callable

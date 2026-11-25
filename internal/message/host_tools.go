@@ -47,21 +47,22 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 			defer func() {
 				if recovered := recover(); recovered != nil {
 					result = hostToolError(call.ID, "host tool execution failed", elapsedPointer(started))
+					result.StampTiming(started, time.Since(started))
 					err = nil
 					log.Error("message: host tool handler panicked", "receipt", true, "cause", "handler_panic",
 						"effect", "the model receives a host tool error for this call",
 						"decision_point", "host_tool_completion",
 						"call_id", string(call.ID), "tool", call.Name,
-						"duration_ms", *result.DurationMS, "is_error", true)
+						"duration_ms", *result.DurationMS, "started_at", result.StartedAt, "is_error", true)
 					return
 				}
-				if result.DurationMS == nil {
-					result.DurationMS = elapsedPointer(started)
-				}
+				// Every return path ends here: the saved row gets this call's own
+				// start and finish, not the turn's accepted time.
+				result.StampTiming(started, time.Since(started))
 				log.Info("message: host tool completed", "receipt", true,
 					"decision_point", "host_tool_completion",
 					"call_id", string(call.ID), "tool", call.Name,
-					"duration_ms", *result.DurationMS, "is_error", result.IsError)
+					"duration_ms", *result.DurationMS, "started_at", result.StartedAt, "is_error", result.IsError)
 			}()
 
 			if adapterCtx == nil {

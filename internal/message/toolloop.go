@@ -180,6 +180,7 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			}
 
 			duration := time.Since(started)
+			result = withToolTiming(result, started, duration)
 			result, completedEvent, oversize := prepareToolCompleted(p.Sink, p.MessageID, call, result)
 			if oversize {
 				log.WarnContext(ctx, "message: tool result cannot be retained in one frame; returned to the model as a tool error",

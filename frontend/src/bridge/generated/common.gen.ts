@@ -1351,6 +1351,8 @@ export interface ToolResult {
   readonly content: Content;
   readonly is_error: boolean;
   readonly duration_ms?: number;
+  readonly started_at?: string;
+  readonly completed_at?: string;
   readonly structured_content?: unknown;
   readonly metadata?: unknown;
   readonly original_result?: ToolResultArtifactRef;
