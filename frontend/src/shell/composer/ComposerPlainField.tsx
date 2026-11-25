@@ -3,7 +3,7 @@ import { MAX_TEXTAREA_HEIGHT_PX } from '../composerInterface';
 import type { ComposerFieldProps } from './composerFieldTypes';
 
 /** The plain textarea the composer was before the editor: used only when the editor cannot start, so typing and sending always work. */
-export function ComposerPlainField({ value, onChange, disabled, placeholder, describedBy, combobox, fieldRef, onKeyDown, onPaste, onFocus, onBlur, onPointer, onEdit }: ComposerFieldProps) {
+export function ComposerPlainField({ value, onChange, disabled, placeholder, describedBy, combobox, fieldRef, enterKeyHint, onKeyDown, onPaste, onFocus, onBlur, onPointer, onEdit }: ComposerFieldProps) {
   const local = useRef<HTMLTextAreaElement | null>(null);
   // The draft is also set by the host (Escape restore, edit-and-resend, tab switch), which fires no onChange.
   useLayoutEffect(() => {
@@ -26,6 +26,7 @@ export function ComposerPlainField({ value, onChange, disabled, placeholder, des
     value={value}
     disabled={disabled}
     rows={1}
+    enterKeyHint={enterKeyHint}
     onFocus={(event) => onFocus(event.isTrusted)}
     onBlur={onBlur}
     onPointerDown={(event) => onPointer('down', event.pointerType, event.isTrusted)}

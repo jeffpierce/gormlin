@@ -1,7 +1,7 @@
 import type { MutableRefObject } from 'react';
 
-/** What the caret is inside, when that changes what Enter means: a list item or a fenced code block. */
-export type FieldStructure = 'list' | 'code' | null;
+/** What the caret is inside, when that changes what Enter means: a list item, a code block, a block quote or a heading. */
+export type FieldStructure = 'list' | 'code' | 'quote' | 'heading' | null;
 
 export interface ComposerFieldEvents {
   /** True when the key was the composer's (send, stop, slash menu); the field then does nothing with it. */
@@ -27,4 +27,6 @@ export interface ComposerFieldProps extends ComposerFieldEvents {
   readonly combobox: Readonly<Record<string, string>> | null;
   /** Set to the focusable element (the editor surface or the plain textarea). */
   readonly fieldRef: MutableRefObject<HTMLElement | null>;
+  /** The soft keyboard's Enter key label: 'enter' (a return arrow) where Enter makes a newline; undefined leaves the browser's own. */
+  readonly enterKeyHint?: 'enter' | undefined;
 }

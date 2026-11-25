@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { elapsedBetween, formatClock, formatDuration, formatFullDate } from './transcriptTiming';
+import { ensureHostClock, hostNow } from './hostClock';
 import './a11y.css';
 import './TranscriptTimes.css';
 
@@ -26,14 +27,17 @@ export function onlyTimedToolRows(message: { readonly segments: ReadonlyArray<{ 
   });
 }
 
-/** A running counter, whole seconds, ticking at most once a second. Hidden from assistive tech: the row says it is running. */
+/** A running counter, whole seconds, ticking at most once a second. Hidden from assistive tech: the row says it is running.
+ * `startedAt` is the host's instant, so "now" is the host's now (hostNow), not this page's clock: a phone whose clock differs still counts true. */
 export const LiveElapsed = memo(function LiveElapsed({ startedAt, className }: { readonly startedAt: string; readonly className?: string }) {
   const start = Date.parse(startedAt);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => hostNow());
   useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    let alive = true;
+    setNow(hostNow());
+    void ensureHostClock().then(() => { if (alive) setNow(hostNow()); });
+    const timer = setInterval(() => setNow(hostNow()), 1000);
+    return () => { alive = false; clearInterval(timer); };
   }, [start]);
   return <span className={className} aria-hidden="true">{formatDuration(Math.max(0, now - start), true)}</span>;
 });

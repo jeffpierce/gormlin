@@ -27,9 +27,8 @@ import { ComposerQueueJump } from './ComposerQueueJump';
 import { ComposerField } from './composer/ComposerField';
 import { pasteImages } from './composer/composerPaste';
 import type { FieldStructure } from './composer/composerFieldTypes';
-
-const INTERRUPT_HINT = 'Enter queues; Ctrl or Cmd+Enter sends now and interrupts.';
-const STRUCTURE_HINT = { list: 'In a list, Enter adds an item and Enter on an empty item ends the list; Ctrl or Cmd+Enter sends.', code: 'In a code block, Enter adds a line; Ctrl or Cmd+Enter sends.' } as const;
+import { interruptHintFor, structureHintFor } from './composer/composerHints';
+import { useTouchEnter } from './composer/useTouchEnter';
 
 export function Composer({
   onSend,
@@ -91,6 +90,9 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chooserCapture = useRef<ImageChooserCapture | null>(null);
   const idPrefix = useId().replace(/:/g, '');
+  // Phone view on a touch screen: a soft keyboard has no Shift, so Enter is a newline and the buttons send.
+  const touchEnter = useTouchEnter();
+  const interruptHintText = interruptHintFor(touchEnter);
 
   const hasText = draft.trim().length > 0;
   const hasReadyImage = images.some((image) => image.state === 'ready' && image.canonical !== undefined);
@@ -116,7 +118,7 @@ export function Composer({
   const imageNotes = imageInputNotes(imageInput);
   const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
   const interruptHint = inbox?.busy === true && !stopAction;
-  const hintText = starting ? '' : [interruptHint ? INTERRUPT_HINT : '', structure === null ? '' : STRUCTURE_HINT[structure]].filter(Boolean).join(' ');
+  const hintText = starting ? '' : [interruptHint ? interruptHintText : '', structure === null ? '' : structureHintFor(structure, touchEnter)].filter(Boolean).join(' ');
   const hintId = `${idPrefix}-hint`;
   const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, hintText === '' ? '' : hintId].filter(Boolean).join(' ') || undefined;
 
@@ -160,7 +162,8 @@ export function Composer({
     if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return true; }
     if (event.key !== 'Enter' || event.shiftKey) return false;
     const withModifier = event.ctrlKey || event.metaKey;
-    if (!withModifier && inStructure !== null) return false;
+    // Plain Enter is the editor's (a newline) on a touch phone and inside any structure (list, code, quote, heading).
+    if (!withModifier && (touchEnter || inStructure !== null)) return false;
     event.preventDefault();
     commitSend(withModifier);
     return true;
@@ -189,6 +192,7 @@ export function Composer({
             describedBy={sendDescribedBy}
             combobox={slash.open ? { 'aria-expanded': 'true', 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list', 'aria-controls': slash.listId, 'aria-activedescendant': slash.optionId(slash.active) } : null}
             fieldRef={fieldRef}
+            enterKeyHint={touchEnter ? 'enter' : undefined}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             onStructure={setStructure}
@@ -223,7 +227,7 @@ export function Composer({
               type="button"
               className="gormlinComposer__iconButton gormlinComposer__send target-size"
               aria-label={stopAction ? 'Stop current chat' : inbox?.busy ? 'Send message to the running agent' : 'Send message'}
-              title={stopAction ? 'Stop' : sendDisabled && sendReason !== undefined ? sendReason : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
+              title={stopAction ? 'Stop' : sendDisabled && sendReason !== undefined ? sendReason : interruptHint ? `Send: ${interruptHintText}` : 'Send'}
               aria-describedby={sendDescribedBy}
               disabled={sendDisabled}
               onClick={() => stopAction ? onStop?.() : commitSend()}
