@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,6 +12,9 @@ import (
 type GoalStateReader interface {
 	GoalLifecycleState(context.Context, seam.OpaqueID) (seam.GoalState, error)
 }
+
+// goalReaderMissingLogged remembers runs already reported for a missing goal state reader.
+var goalReaderMissingLogged sync.Map
 
 // SetGoalStateReader connects the goal owner at composition, so work held
 // because its goal was not active starts when the goal is active again.
@@ -69,7 +73,14 @@ func (s *Store) ReleaseGoalHeld(ctx context.Context, runID seam.OpaqueID) (int, 
 	reader := s.goalStates
 	s.mu.Unlock()
 	if reader == nil {
-		return 0, invalid("goal_state_reader", "The goal owner is not connected, so work held for its goal cannot be started again.")
+		// A host wiring fault (the reader is set at composition), not a condition anyone can
+		// act on. The tasks stay held, which is the safe side of an unknown goal state; the
+		// pass is not reported as failed, and says why once per run.
+		if _, seen := goalReaderMissingLogged.LoadOrStore(runID, struct{}{}); !seen {
+			s.log.Warn("DAG goal-held tasks not started: the goal owner is not connected", "module", "dag", "run_id", runID, "goal_id", goalID, "held_tasks", len(ids),
+				"cause", "goal_state_reader_missing", "effect", "the tasks stay held until the goal owner is connected")
+		}
+		return 0, nil
 	}
 	state, err := reader.GoalLifecycleState(ctx, goalID)
 	if err != nil {
