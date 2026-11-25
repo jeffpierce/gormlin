@@ -8,6 +8,7 @@ import type { BrowserViewState } from '../browser/browserControl';
 import type { ConversationController } from './conversationControllerState';
 import type { ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ConversationJournal } from './useConversationJournal';
+import { rebindCapture } from './viewerResume';
 
 // The host (internal/imageimport) enforces the same per-file limits: 8 MiB for
 // any file, 7,500,000 bytes for an image.
@@ -212,9 +213,7 @@ export function useComposerImages(
     if (item.images.length > MAX_FILES || total > MAX_TOTAL || image.size > MAX_FILE) {
       announce?.('assertive', 'Retry is unavailable because the draft file limits were exceeded.'); return;
     }
-    const capture: ImageChooserCapture = { ...image.capture, conversation_id: item.coordinate.conversation_id,
-      standing_agent_id: item.coordinate.standing_agent_id, head_id: item.coordinate.head_id, generation: item.coordinate.generation,
-      attachment_id: item.attachment.attachment_id, attachment_revision: item.attachment.attachment_revision, draft_id: uuid('draft') };
+    const capture: ImageChooserCapture = rebindCapture(image.capture, { ...item, attachment: item.attachment }, uuid('draft'));
     const next = { ...image, capture, requestId: uuid('request'), uploadId: undefined, offset: 0, state: 'receiving' as const, canonical: undefined, error: undefined, errorCode: undefined };
     mutate(image.capture.controllerId, (latest) => ({ ...latest, images: latest.images.map((entry) => entry.id === image.id ? next : entry) })); enqueue(next);
   }, [announce, current, enqueue, mutate]);

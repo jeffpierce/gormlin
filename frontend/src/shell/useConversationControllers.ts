@@ -19,6 +19,7 @@ import { useConversationRename } from './useConversationRename';
 import { useConversationArchive } from './useConversationArchive';
 import { activeReadyFor, tabsFor } from './conversationViewProjection';
 import { useConversationWindowTabs } from './useConversationWindowTabs';
+import { createRecoveryAttach } from './viewerResume';
 import { useBackgroundTabSignals } from './useBackgroundTabSignals';
 import type { TranscriptBranchRequest } from './TranscriptMessageActions';
 import { branchNoticeText } from './branchNotice';
@@ -87,13 +88,15 @@ export function useConversationControllers(options: UseConversationControllersOp
       });
     }, { minGapMs: 500 });
   }, [client, managedRecovery]);
+  const recoveryAttach = useMemo(() => managedRecovery ? createRecoveryAttach({ client, hydrate: journal.hydrate, readFrames: journal.readFrames,
+    defer: journal.request }) : undefined, [client, managedRecovery, journal.hydrate, journal.readFrames, journal.request]);
   const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
-    refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined, park: journal.park });
+    refresh, announce: announceTabs, managedRecovery, hydrateGuarded: managedRecovery ? journal.hydrateGuarded : undefined, park: journal.park, recoveryAttach });
   const { captureTabGuard } = tabs;
   const connection = useHostConnection({ client, views: options.recoveryViews,
     installReady: value => { readyRef.current = value; setReady(value); },
     finishRecovery: () => { recoveryContext.current = undefined; journal.finishRecovery(); },
-    prepareRecovery: context => { recoveryContext.current = context; journal.prepareRecovery(context); }, recoverTabs: tabs.recoverTabs, refreshCatalog: refresh,
+    prepareRecovery: context => { recoveryContext.current = context; journal.prepareRecovery(context); }, recoverTabs: tabs.recoverTabs, finishTabs: tabs.finishTabs, refreshCatalog: refresh,
     drainJournal: () => journal.drainRecovery(tabs.captureTabGuard()) });
   const { activeId, activeID, select } = tabs;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
