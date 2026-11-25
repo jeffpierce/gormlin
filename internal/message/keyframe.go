@@ -12,13 +12,15 @@ import (
 
 // formatHarnessKeyframe renders a compact status stamp for this accepted turn.
 // Historical sent stamps remain immutable and are projected from their saved
-// bytes; this formatter is only for a newly accepted turn.
-func formatHarnessKeyframe(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, effort string,
+// bytes; this formatter is only for a newly accepted turn. tier is the turn's
+// resolved permission tier, the value the tool gate enforces
+// (tools.ExecutionContext.PermissionTier, set from opState.permissionTier).
+func formatHarnessKeyframe(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, tier seam.PermissionTier, effort string,
 	measurement seam.ContextWindowMeasurement, replyMaxTokens ...int64) string {
-	return formatHarnessKeyframeWithPolicy(now, history, binding, effort, measurement, contextbudget.DefaultPolicy, replyMaxTokens...)
+	return formatHarnessKeyframeWithPolicy(now, history, binding, tier, effort, measurement, contextbudget.DefaultPolicy, replyMaxTokens...)
 }
 
-func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, effort string,
+func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, binding seam.BindingCoordinate, tier seam.PermissionTier, effort string,
 	measurement seam.ContextWindowMeasurement, policy contextbudget.Policy, replyMaxTokens ...int64) string {
 	model := binding.VendorModelID
 	if model == "" {
@@ -32,7 +34,7 @@ func formatHarnessKeyframeWithPolicy(now time.Time, history seam.Transcript, bin
 		fields[0] += " " + keyframeDelta(now.Sub(previous))
 	}
 	fresh := len(history.Entries) == 0 && (history.Recovery == nil || history.Recovery.Previous == nil)
-	fields = append(fields, fmt.Sprintf("%s @%s", model, effort), keyframeContext(measurement, policy, fresh, replyMaxTokens...), "mode:full")
+	fields = append(fields, fmt.Sprintf("%s @%s", model, effort), keyframeContext(measurement, policy, fresh, replyMaxTokens...), keyframeMode(tier))
 	if assets.BuildVersion != "" {
 		fields = append(fields, assets.BuildVersion)
 	}
@@ -91,6 +93,16 @@ func previousKeyframeAt(history seam.Transcript) time.Time {
 		return history.Entries[len(history.Entries)-1].CreatedAt
 	}
 	return time.Time{}
+}
+
+// keyframeMode names the tier the tool gate will enforce for this turn. An
+// unresolved tier is "?": the gate refuses every tool then, so naming a mode
+// would be a lie.
+func keyframeMode(tier seam.PermissionTier) string {
+	if !tier.Valid() {
+		return "mode:?"
+	}
+	return "mode:" + string(tier)
 }
 
 func keyframeDelta(elapsed time.Duration) string {

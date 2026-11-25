@@ -13,6 +13,22 @@ import (
 // configured level releases them, judged at that level (applyLoggingLevel); a boot that fails first writes them
 // all (failBoot), because no level will ever be read for it.
 
+// replayEarlyLog writes what the early logger (stderr and ring only: profile prep, config seed, single-instance
+// claim) logged before the file opened into the file, and from then on sends the early logger's records there too
+// (diag/early_buffer.go). Its receipt is INFO, so at the WARN default it waits in the boot hold like the rest;
+// records beyond the bound are counted and the receipt is a WARN.
+func replayEarlyLog(log *slog.Logger, early *diag.EarlyBuffer, file slog.Handler) {
+	out := early.ReplayInto(file)
+	attrs := []any{"module", "cli", "receipt", true, "stage", "diag-sinks", "written", out.Written,
+		"dropped", out.Dropped, "failed", out.Failed, "limit", diag.DefaultEarlyBufferLimit, "marker", diag.AttrEarly}
+	if out.Dropped > 0 || out.Failed > 0 {
+		log.Warn("early boot log written to the file",
+			append(attrs, "effect", "records logged before the log file opened beyond the bound are only on stderr and in the ring")...)
+		return
+	}
+	log.Info("early boot log written to the file", attrs...)
+}
+
 // releaseBootHold ends the hold on handler (or on log's handler when nil) and logs what it wrote. Nothing is
 // logged once the hold is gone (every later configuration revision).
 func releaseBootHold(log *slog.Logger, handler *diag.Handler, all bool, cause string) {

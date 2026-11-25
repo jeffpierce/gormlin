@@ -26,7 +26,7 @@ func TestKeyframePreservesHostQualifiedIndependentWindowEvidence(t *testing.T) {
 		}}
 	render := func() string {
 		return a.harnessKeyframe(context.Background(), stamp, seam.Transcript{}, "conversation",
-			choice.BindingProjection(), choice, "high", 65536, seam.ContextCompactionSettings{}, nil)
+			choice.BindingProjection(), choice, seam.ResolvedPermissionTier{}, "high", 65536, seam.ContextCompactionSettings{}, nil)
 	}
 	frame := render()
 	if !strings.Contains(frame, "ctx 6% used of 852k usable") || strings.Contains(frame, "inventory") || strings.Contains(frame, "attempt") {

@@ -69,7 +69,7 @@ func TestPreparedKeyframeFreezesAfterFirstProviderRequestPreservingContext(t *te
 			job.cmd.Input = seam.TextContent("/compact controlled")
 			req := seam.DispatchRequest{Command: job.cmd, MaxTokens: 65536,
 				Binding: seam.BindingCoordinate{ModelBindingID: "binding", VendorModelID: measurement.ModelID}}
-			job.setHarnessKeyframe(&req, formatHarnessKeyframe(time.Now(), req.History, req.Binding, "", measurement, req.MaxTokens))
+			job.setHarnessKeyframe(&req, formatHarnessKeyframe(time.Now(), req.History, req.Binding, "", "", measurement, req.MaxTokens))
 			a.addAutomaticPalaceContext(ctx, job, &req)
 			a.applyCompactionIntent(job, &req)
 			original := req.Keyframe

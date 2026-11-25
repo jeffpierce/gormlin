@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 )
@@ -54,7 +55,9 @@ func handBootQuitToWindow(ctx context.Context) {
 // windowed launch, once runWindow owns quitting, gets a quit request). The
 // receipt is written through log once it exists (the signal can arrive before
 // the diag sinks are built), naming the signal so the clean shutdown that
-// follows is attributable.
+// follows is attributable. Once log exists the receipt is written before the
+// cancel or quit request, so the shutdown it starts cannot close the log file
+// first (a separate writer goroutine used to race that close).
 func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), receipt func(*slog.Logger)) {
 	ctx, cancel := context.WithCancel(parent)
 	quit := &bootQuitRoute{requests: make(chan struct{}, 1)}
@@ -62,7 +65,15 @@ func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), r
 	window, _ := parent.Value(bootWindowLifetimeKey{}).(bool)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, bootQuitSignals...)
-	got := make(chan bootQuitSignal, 1)
+	var mu sync.Mutex // guards log and pending
+	var log *slog.Logger
+	var pending []bootQuitSignal // signals that came before log existed
+	// "shutdown receipt" is crash evidence (diag/crash_evidence.go), so it is
+	// written at the WARN default too: how the session was asked to end.
+	note := func(log *slog.Logger, s bootQuitSignal) {
+		log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "quit-signal",
+			"decision_point", "quit_signal", "signal", signalName(s.signal), "route", s.route)
+	}
 	done := make(chan struct{})
 	go func() {
 		for {
@@ -74,10 +85,13 @@ func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), r
 				if window && quit.windowOwns.Load() {
 					route = "window_quit_request"
 				}
-				select {
-				case got <- bootQuitSignal{signal: s, route: route}:
-				default:
+				mu.Lock()
+				if log != nil {
+					note(log, bootQuitSignal{signal: s, route: route})
+				} else if len(pending) < 4 {
+					pending = append(pending, bootQuitSignal{signal: s, route: route})
 				}
+				mu.Unlock()
 				if route == "window_quit_request" {
 					select {
 					case quit.requests <- struct{}{}:
@@ -92,25 +106,14 @@ func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), r
 		}
 	}()
 	stop = func() { signal.Stop(signals); close(done); cancel() }
-	receipt = func(log *slog.Logger) {
-		// "shutdown receipt" is crash evidence (diag/crash_evidence.go), so it is
-		// written at the WARN default too: how the session was asked to end.
-		note := func(s bootQuitSignal) {
-			log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "quit-signal",
-				"decision_point", "quit_signal", "signal", signalName(s.signal), "route", s.route)
+	receipt = func(l *slog.Logger) {
+		mu.Lock()
+		defer mu.Unlock()
+		log = l
+		for _, s := range pending {
+			note(l, s)
 		}
-		go func() {
-			select {
-			case s := <-got:
-				note(s)
-			case <-done:
-				select {
-				case s := <-got:
-					note(s)
-				default:
-				}
-			}
-		}()
+		pending = nil
 	}
 	return ctx, stop, receipt
 }

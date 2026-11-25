@@ -244,8 +244,16 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision,
 			"decision_point", "authorization", "decision", "auth_required", "cause", "http_401_or_403")
 	} else {
+		retry := timeoutRetryCandidate(p, cause) // boot_timeout_retry.go
+		effect := "MCP server unavailable"
+		if retry {
+			effect = "MCP server unavailable; one automatic retry is scheduled"
+		}
 		m.log.Warn("mcp client connection preparation failed", "module", "mcp.client", "operation_id", p.operationID,
-			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision, "cause", cause, "effect", "MCP server unavailable")
+			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision, "cause", cause, "effect", effect)
+		if retry {
+			m.scheduleTimeoutRetry(p, p.intent)
+		}
 	}
 	return state, errors.New(cause)
 }
