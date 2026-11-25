@@ -38,9 +38,6 @@ func (s *Store) ResolveLegacyResources(ctx context.Context, command seam.JobReso
 	if r.State == seam.JobTerminal || seam.JobResourcesRetained(r) || r.Process == nil || (r.Exit != nil && r.Exit.RootExited && r.Exit.GroupEmpty) {
 		return seam.JobRecord{}, jobErr(seam.CodeJobConflict, "job is not an unresolved legacy process group")
 	}
-	if command.ExpectedRevision != r.ControlRevision {
-		return seam.JobRecord{}, jobErr(seam.CodeJobStale, "job changed; inspect it before resolving resources")
-	}
 	if r.Output != nil && !r.Output.Closed {
 		return seam.JobRecord{}, jobErr(seam.CodeJobConflict, "retained output must be finalized before resource resolution")
 	}

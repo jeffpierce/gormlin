@@ -114,7 +114,6 @@ export type JobOutputSource = 'stdout' | 'stderr';
 export interface JobResolveResourcesCommand {
   readonly job_id: string;
   readonly job_attempt_id: string;
-  readonly expected_revision: number;
 }
 
 export type JobResultDeliveryState = 'pending' | 'held' | 'wake_enrolled';
