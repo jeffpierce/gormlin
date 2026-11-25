@@ -80,13 +80,22 @@ func (s *Store) ChildJobRuns(ctx context.Context, goalID seam.OpaqueID, limit in
 		jobsOf = jobsOf[:limit]
 	}
 	out := make([]seam.GoalRunRef, 0, len(jobsOf))
+	filesRead := 0
 	for _, c := range jobsOf {
-		out = append(out, seam.GoalRunRef{RunID: c.WorkOriginID, Title: s.commandJobTitle(goalID, c.WorkOriginID), State: childJobViewState(c.State),
+		title, cached := s.titles.get(c.WorkOriginID)
+		if !cached {
+			title = s.commandJobTitle(goalID, c.WorkOriginID)
+			filesRead++
+		}
+		out = append(out, seam.GoalRunRef{RunID: c.WorkOriginID, Title: title, State: childJobViewState(c.State),
 			CreatedAt: c.LinkedAt, Kind: seam.GoalJobKindCommand, Tagged: c.TagOperationID != ""})
 	}
 	if total := time.Since(started); total >= slowGoalOp {
-		s.logEvent("goal child jobs slow", "goal_id", goalID, "children", len(out), "left_out", more, "load_ms", loaded.Milliseconds(), "total_ms", total.Milliseconds(),
-			"effect", "the goal read waited for the child job titles")
+		s.logEvent("goal child jobs slow", "goal_id", goalID, "children", len(out), "left_out", more, "titles_read_from_files", filesRead,
+			"load_ms", loaded.Milliseconds(), "total_ms", total.Milliseconds(), "effect", "the goal read waited for the child job titles")
+	} else if filesRead > 0 {
+		s.log.Debug("goal child job titles read", "module", "goals", "goal_id", goalID, "children", len(out), "titles_read_from_files", filesRead,
+			"total_ms", total.Milliseconds(), "effect", "kept for this process; later goal reads name these jobs without opening their files")
 	}
 	return out, more, nil
 }
@@ -102,6 +111,7 @@ func (s *Store) commandJobTitle(goalID, jobID seam.OpaqueID) string {
 	job, _, err := jobs.ReadRetained(string(jobID))
 	switch {
 	case err == nil && job.Kind == seam.GoalJobKindCommand:
+		s.titles.put(jobID, job.Title)
 		return job.Title
 	case err == nil:
 		s.logEvent("goal child job is not a command job", "goal_id", goalID, "job_id", jobID, "kind", job.Kind, "effect", "the goal's job is listed by id")

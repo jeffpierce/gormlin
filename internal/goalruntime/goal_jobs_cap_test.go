@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
@@ -14,8 +15,13 @@ import (
 // seam.MaxGoalRuns, titled, and says more exist; it opens only those files.
 // On Jeff's install a goal with 151 jobs opened all 151 on every goal read
 // (~1 s each, two reads a second from the Board).
+//
+// A job's title is read from its file once: a second goal read names the same
+// jobs from memory, and a job tagged after the first read is listed, titled, by
+// the next (gormlin_bugs:270: 6 goals x 20 files per refresh held goals.read ~1 s).
 func TestGoalViewListsOnlyTheNewestCommandJobs(t *testing.T) {
-	r, _, h, goal, _, coord := childWakeRetryFixture(t)
+	counter := &messageCounter{n: map[string]int{}}
+	r, _, h, goal, _, coord := childWakeRetryFixtureLogged(t, slog.New(counter))
 	ctx := context.Background()
 	r.SetCommandJobTagging(func(seam.JobRecord) {})
 	const total = seam.MaxGoalRuns + 7
@@ -60,5 +66,25 @@ func TestGoalViewListsOnlyTheNewestCommandJobs(t *testing.T) {
 	}
 	if !page.Goals[0].RunsMore || len(page.Goals[0].Runs) > seam.MaxGoalRuns {
 		t.Fatalf("goal view runs=%d more=%v, want at most %d and more", len(page.Goals[0].Runs), page.Goals[0].RunsMore, seam.MaxGoalRuns)
+	}
+	if first, again := counter.take("goal child job titles read"), 0; first != 1 {
+		t.Fatalf("first listing read titles %d times, want once", first)
+	} else if _, _, err = r.store.ChildJobRuns(ctx, goal.GoalID, seam.MaxGoalRuns); err != nil {
+		t.Fatal(err)
+	} else if again = counter.take("goal child job titles read"); again != 0 {
+		t.Fatalf("a second listing of the same jobs opened their files again (%d)", again)
+	}
+	late := seam.JobTarget{JobID: "cap-job-late", JobAttemptID: "cap-attempt-late"}
+	body, _ := json.Marshal(map[string]seam.JobRecord{"record": {JobTarget: late, State: seam.JobRunning}})
+	if err := h.Jobs.Write(jobfiles.Job{ID: string(late.JobID), Kind: "command", State: jobfiles.StateRunning, Title: "late job", Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	tag := seam.GoalJobTag{GoalID: goal.GoalID, JobID: late.JobID, OperationID: "tag-late", StandingAgentID: coord.StandingAgentID}
+	if _, err := r.tagCommandJob(ctx, tag, seam.JobRecord{JobTarget: late, State: seam.JobRunning}, seam.GoalJobTagReceipt{}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _, err = r.store.ChildJobRuns(ctx, goal.GoalID, seam.MaxGoalRuns)
+	if err != nil || jobs[0].RunID != late.JobID || jobs[0].Title != "late job" || jobs[0].State != "running" {
+		t.Fatalf("job tagged after the first read: %+v %v", jobs[0], err)
 	}
 }
