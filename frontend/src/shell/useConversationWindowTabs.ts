@@ -10,7 +10,8 @@ import { typedErrorOf } from './transcriptModel';
 import { restoreTabs, type MembershipIntent } from './conversationTabRestore';
 import { openSavedTab } from './conversationTabOpen';
 import { attachEvent, markReady } from './attachTimeline';
-import { createConversationTabRecovery, type TabEffectGuard, type GuardedTabHydrate, type TabOpenState } from './conversationTabRecovery';
+import { createConversationTabRecovery, type FinishTabs, type TabEffectGuard, type GuardedTabHydrate, type TabOpenState } from './conversationTabRecovery';
+import { swapAttachment, type RecoveryAttach, type ResumeDecision } from './viewerResume';
 import type { RecoveryContext } from '../bridge/reconnectController';
 type Items = Record<string, ConversationController>;
 type Current = MutableRefObject<Items>;
@@ -19,6 +20,8 @@ export function useConversationWindowTabs(options: {
   /** Browser recovery retains its own tabs after the initial continuation. */
   readonly managedRecovery?: boolean;
   readonly hydrateGuarded?: GuardedTabHydrate;
+  /** A managed reconnect's attach: full (hydrate) or resumed (frames after the cursor); the rest of the reads wait for first paint. */
+  readonly recoveryAttach?: RecoveryAttach;
   /** Takes a tab back to dormant (journal.park): used on a managed reconnect for every tab but the active one. */
   readonly park?: (id: string) => void;
   readonly client: HostClient;
@@ -54,6 +57,7 @@ export function useConversationWindowTabs(options: {
   const alive = useRef(true);
   const bootstrappedEndpoint = useRef('');
   const browserInitialized = useRef(false);
+  const finishRef = useRef<FinishTabs | undefined>(undefined);
   const recovery = useMemo(() => createConversationTabRecovery({ client, readyRef, alive, order,
     desiredActive, selectionEpoch, current, stateAvailable }), [client, readyRef, current]);
   const setOrder = useCallback((ids: readonly string[]) => {
@@ -98,7 +102,7 @@ export function useConversationWindowTabs(options: {
     void openRef.current(id);
   }, [activateTab, client, current, readyRef, recovery, options.managedRecovery]);
   const openMutation = useCallback(async (mutation: TabOpenState, title: string,
-    activate: boolean | (() => boolean) = true, suppliedGuard?: TabEffectGuard) => {
+    activate: boolean | (() => boolean) = true, suppliedGuard?: TabEffectGuard, recoveryResume?: ResumeDecision) => {
     if (options.managedRecovery && (!suppliedGuard || !options.hydrateGuarded)) throw new Error('Managed tabs require a pre-request guard and guarded hydration.');
     const guard = suppliedGuard ?? recovery.capture(); guard.check();
     const currentReady = readyRef.current;
@@ -107,6 +111,7 @@ export function useConversationWindowTabs(options: {
       return;
     }
     const id = mutation.conversation.conversation_id;
+    const resume = options.recoveryAttach === undefined ? undefined : recoveryResume;
     write((items) => {
       if (!guard.isCurrent()) return items;
       const updated = applyPresentationUpdates(items, mutation.presentation_updates);
@@ -120,7 +125,7 @@ export function useConversationWindowTabs(options: {
       return { ...updated, [id]: existing === undefined
         ? { ...newController(mutation.conversation, mutation.attachment, title), muted: mutation.muted === true,
           presentationRevision: revision ?? 0 }
-        : { ...existing, attachment: mutation.attachment, hydrated: false, ...target } };
+        : { ...(resume?.resume ? swapAttachment(existing, mutation.attachment!) : { ...existing, attachment: mutation.attachment, hydrated: false }), ...target } };
     });
     if (typeof activate === 'function' ? activate() : activate) {
       if (!order.current.includes(id)) {
@@ -130,9 +135,10 @@ export function useConversationWindowTabs(options: {
       if (guard.selectionEpoch === selectionEpoch.current) activateTab(id);
       else save(order.current, desiredActive.current);
     }
-    if (options.hydrateGuarded) await options.hydrateGuarded(id, guard); else await hydrate(id);
+    if (resume !== undefined) await options.recoveryAttach!(id, guard, resume.resume);
+    else if (options.hydrateGuarded) await options.hydrateGuarded(id, guard); else await hydrate(id);
     guard.check();
-  }, [hydrate, readyRef, activateTab, setOrder, save, write, recovery, options.managedRecovery, options.hydrateGuarded]);
+  }, [hydrate, readyRef, activateTab, setOrder, save, write, recovery, options.managedRecovery, options.hydrateGuarded, options.recoveryAttach]);
   const recoverTabs = useCallback(async (context: RecoveryContext) => {
     if (!options.managedRecovery || !options.hydrateGuarded) throw new Error('Managed recovery requires guarded hydration.');
     if (!browserInitialized.current) {
@@ -145,13 +151,19 @@ export function useConversationWindowTabs(options: {
     setSettled(false);
     // Every reconnect restores the active tab fully and only lists the rest; a tab opened earlier goes back to dormant.
     for (const id of order.current) if (id !== desiredActive.current) options.park?.(id);
-    await recovery.recover(context, openMutation, (active) => {
+    finishRef.current = undefined;
+    finishRef.current = await recovery.recover(context, openMutation, (active) => {
       activeID.current = active; setActiveID(active); setSettled(true); setStateError(''); setRestoreFailures({});
     }, (id) => {
       // The saved active tab is back and hydrated: show it now, the other tabs follow.
       if (desiredActive.current === id) { activeID.current = id; setActiveID(id); }
-    });
+    }, true);
   }, [options.managedRecovery, options.hydrateGuarded, options.park, recovery, openMutation, readyRef, setOrder]);
+  /** After the chat has painted: saves the window's tab list and settles the strip. Nothing to do when recoverTabs already finished. */
+  const finishTabs = useCallback(async () => {
+    const finish = finishRef.current; finishRef.current = undefined;
+    await finish?.();
+  }, []);
   const restore = useCallback(async () => {
     if (options.managedRecovery) throw new Error('Use recoverTabs(context) in managed mode.');
     await restoreTabs({ client, readyRef, current, write, hydrate, refresh, capture: recovery.capture, openMutation, save, setOrder,
@@ -238,7 +250,7 @@ export function useConversationWindowTabs(options: {
     if (attachment) await client.conversationDetach({ attachment_id: attachment.attachment_id });
     guard.check(); forgetTab(id);
   }, [client, current, forgetTab, recovery, options.managedRecovery]);
-  return { recoverTabs, captureTabGuard: recovery.capture, activeId, activeID, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
+  return { recoverTabs, finishTabs, captureTabGuard: recovery.capture, activeId, activeID, tabOrder, openingIds, settled, select, openMutation, closeTab, forgetTab, retrySavedTab,
     unavailableTabs: tabOrder.filter((id) => restoreFailures[id]).map((id) => ({
       id, title: current.current[id]?.title ?? `Conversation ${id.slice(0, 8)}`, reason: restoreFailures[id],
     })), stateError, retryRestore: restore };
