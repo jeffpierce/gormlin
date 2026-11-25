@@ -84,4 +84,3 @@ func (x *workCommandIndex) build() {
 		"compressed_archived", compressed, "ids", ids, "operations", operations, "unread_transcripts", unread, "bytes_read", bytesRead,
 		"elapsed_ms", time.Since(started).Milliseconds())
 }
-

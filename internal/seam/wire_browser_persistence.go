@@ -25,6 +25,7 @@ type BrowserCloseStatus struct {
 	Message   string `json:"message,omitempty"`
 	Retryable bool   `json:"retryable"`
 }
+
 // BrowserPagePermissionScope describes where a remembered choice applies.
 // Secure sessions start at Ask independently of ordinary saved Allow/Block;
 // their choices survive Stay and end only with exact native session retirement.

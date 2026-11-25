@@ -47,4 +47,3 @@ func (m *Manager) push(reason string) {
 		box.sink.Changed(seam.StateTopicMS365, seam.StateScopeGlobal, 0)
 	}
 }
-

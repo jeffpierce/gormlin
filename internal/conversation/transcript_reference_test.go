@@ -112,4 +112,3 @@ func referenceTranscript(ctx context.Context, files *TranscriptFiles, id string,
 	head := p.heads[len(p.heads)-1]
 	return Transcript{ConversationID: id, StandingAgentID: root.StandingAgentID, HeadID: head.HeadID, Generation: head.Generation, Messages: messages}, nil
 }
-

@@ -187,6 +187,7 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 		t.Errorf("credential discovery receipts at the info level = %d, want 2", len(receipts))
 	}
 }
+
 // sendDiscoveryQuery drives one real page message through the registered channel
 // callback and waits for the route's own reply, so the assertions above run against
 // a completed dispatch rather than a race.

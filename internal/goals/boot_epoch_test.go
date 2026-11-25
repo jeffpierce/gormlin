@@ -54,7 +54,9 @@ func TestRestartClaimsOrderedByBootEpochAcrossClockStepBack(t *testing.T) {
 		t.Fatal("a process claimed its own shutdown boundary")
 	}
 	zero := 0
-	edit(crashed, func(g *goal) { g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: ahead, DecisionsAtGrant: &zero} })
+	edit(crashed, func(g *goal) {
+		g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: ahead, DecisionsAtGrant: &zero}
+	})
 	edit(legacy, func(g *goal) { g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: ahead} })
 
 	// Restart with the clock an hour behind the previous process's.

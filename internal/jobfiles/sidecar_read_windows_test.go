@@ -125,7 +125,7 @@ func TestWindowsSidecarReadOutsideLockRacesReplaceAndMove(t *testing.T) {
 	}
 	wrote := make(chan error, 1)
 	go func() { wrote <- s.WriteSidecar("replaced", ReviewExt, bigSidecar{Revision: 21, Fill: "v"}) }() // small: renames at once
-	time.Sleep(100 * time.Millisecond) // inside the writer's 200 ms retry budget
+	time.Sleep(100 * time.Millisecond)                                                                  // inside the writer's 200 ms retry budget
 	if err := reader.Close(); err != nil {
 		t.Fatal(err)
 	}
