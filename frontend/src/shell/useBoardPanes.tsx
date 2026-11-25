@@ -75,9 +75,9 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
       interrupt: () => host.inbox.interrupt(id), escape: () => host.inbox.escape(id) };
     const send = (text: string, interrupt: boolean) => {
       if (text.trim() === '/new' && (conversation?.images.length ?? 0) === 0) {
-        // The conversation-start command, as in Chat: it opens a new conversation and is never sent as a message.
+        // The conversation-start command, as in Chat: it opens a new conversation on this pane's model and is never sent as a message.
         host.setDraftFor(id, '');
-        void host.create().then(() => announce('polite', 'New conversation'), (error: unknown) => announce('assertive', typedErrorOf(error)?.message ?? 'A new conversation could not be started.'));
+        void host.create(undefined, id).then(() => announce('polite', 'New conversation'), (error: unknown) => announce('assertive', typedErrorOf(error)?.message ?? 'A new conversation could not be started.'));
         return;
       }
       host.send(text, interrupt, undefined, id);

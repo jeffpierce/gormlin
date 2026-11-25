@@ -9,8 +9,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// NewConversation starts a chat on the model of the chat the operator was in
+// (ruling gormlin:190): cmd.FromConversationID, or the standing route's Main
+// as it was before this command when the caller names none. The copy runs
+// after the catalog commit, so an inheritance failure leaves an ordinary new
+// chat with no model (logged) instead of failing the create.
 func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCommand) (seam.ConversationMutation, error) {
-	return s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+	from, fromSource := cmd.FromConversationID, "operator_chat"
+	result, err := s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		if from == "" {
+			from, fromSource = r.StandingRoute.Target.ConversationID, "standing_main"
+		}
 		title := strings.TrimSpace(cmd.Title)
 		if !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
 			return catalogError(seam.CodeProtocolUnqualified, "title_invalid", "Conversation title must be valid text of at most 200 characters.")
@@ -41,6 +50,11 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 		r.Pinned, r.Muted, r.PresentationRevision = &pinned, &muted, revision
 		return nil
 	})
+	if err == nil {
+		_ = s.inheritModelChoice(ctx, from, result.Conversation.ConversationID, inheritCauseNewChat,
+			"command_id", cmd.CommandID, "from_source", fromSource) // logged inside; the chat exists either way
+	}
+	return result, err
 }
 
 func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversationCommand) (seam.ConversationMutation, error) {
