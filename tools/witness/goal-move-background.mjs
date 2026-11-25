@@ -1,0 +1,68 @@
+// Scenario goal-move-background for tools/witness/ui-controls.mjs (gormlin_bugs:271): a goal's command is moved to
+// the background, the goal is moved to a new chat, then the job ends. The goal must continue in the new chat, and no
+// child wake may be held ("successor chain unavailable" was the cause wakes decided before a move were held with).
+import { sleep, openGoals } from './lib.mjs';
+import { sendPrompt, alive, reap, untilTrue, rowBackground, recordLine, untilLine, report } from './scenarios.mjs';
+
+export async function goalMoveBackground(ctx) {
+  const { page } = ctx;
+  await openGoals(page);
+  await page.getByRole('button', { name: 'New goal' }).click();
+  await page.getByLabel('Objective').fill('witness movebg WITNESS_GOAL 94');
+  await page.getByLabel('Completion criteria').fill('the sleep ends');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await page.getByRole('button', { name: 'Close goals' }).click().catch(() => {});
+  await untilTrue(() => alive(94) > 0, 15000, 'goal sleep 94 started');
+  await rowBackground(ctx).waitFor({ state: 'visible', timeout: 30000 });
+  const t0 = ctx.log.mark();
+  await rowBackground(ctx).click();
+  const linked = await recordLine(ctx, t0, /^moved job linked to its goal$/, 8000);
+  await untilLine(ctx, t0, (r) => r.msg === 'goal continuation boundary observed' && r.outcome === 'await_children', 20000);
+  await sendPrompt(ctx, '/new'); // the compact remote view has no tab strip; /new is the app's own new-chat command
+  await sleep(2000);
+  // Choose the model and run one plain turn first: a new chat has no saved model selection (Send is disabled,
+  // "choose a provider model"), and a goal moved there is blocked by its Resume ("no exact saved conversation
+  // provider selection", seen 2026-11-24 22:52) before its job can end, which is not what this scenario is about.
+  await page.getByRole('button', { name: /Message model/ }).click();
+  await page.getByRole('button', { name: /witness-model/ }).first().click();
+  await sleep(800);
+  const tNew = ctx.log.mark();
+  await sendPrompt(ctx, 'witness movebg hello');
+  await untilLine(ctx, tNew, (r) => r.msg === 'message: committed', 20000);
+  await page.getByRole('button', { name: /^Goals/ }).first().click();
+  await page.getByRole('button', { name: /Goals in other chats/ }).click();
+  await page.getByRole('button', { name: 'Move to this chat' }).first().click();
+  const moved = await recordLine(ctx, t0, /^goal moved$/, 10000);
+  // The panel keeps the list open; fold it back so goal-move (which opens it with one click) finds it as usual.
+  await page.getByRole('button', { name: /Goals in other chats/ }).click().catch(() => {});
+  await page.getByRole('button', { name: 'Close goals' }).click().catch(() => {});
+  await sleep(3000); // the move's Resume finds the job running and waits: only the background job's `sleep 94` runs
+  const sleepsAfterMove = alive(94);
+  await ctx.shot('goal-movebg-moved');
+  const t1 = ctx.log.mark();
+  reap(94); // the background job ends: the goal's next turn (another `sleep 94`) must start in the new chat
+  const resumed = await untilTrue(() => alive(94) > 0, 30000, 'the moved goal continued after its job ended').catch(() => null);
+  await ctx.shot('goal-movebg-continued');
+  const after = ctx.log.after(t1);
+  const to = moved ? moved.to_conversation_id : '';
+  const inNew = after.filter((r) => to && r.conversation_id === to && /goal|wake|continu/i.test(r.msg || ''));
+  // Goal wakes only: the job's own result is still posted to the chat that started it (origin "job").
+  const inOld = after.filter((r) => moved && r.conversation_id === moved.from_conversation_id && r.origin === 'goal');
+  const held = ctx.log.after(t0).filter((r) => /child wake remains held|reconciliation incomplete/.test(r.msg || '') || /successor chain unavailable/.test(r.cause || ''));
+  report(ctx, 'goal-move-background', t0, {
+    moved_job_linked: linked ? `${linked.goal_id} job=${linked.job_id}` : 'NO moved-job link line within 8s',
+    moved: moved ? `${moved.from_conversation_id} -> ${moved.to_conversation_id}` : 'no goal moved receipt',
+    sleeps_after_move_before_job_end: `${sleepsAfterMove} (1 = only the background job)`,
+    continued_after_job_end_ms: resumed ? Math.round(resumed - t1.mono) : 'NO continuation within 30s of the job ending',
+    wake_records_in_new_chat: inNew.map((r) => r.msg).slice(0, 6).join(' | ') || 'none',
+    goal_wakes_in_old_chat: inOld.length,
+    held_wake_lines: held.length ? held.map((r) => r.cause || r.msg).join(' | ').slice(0, 300) : 0,
+    obsolete_wake_receipts: ctx.log.after(t0).filter((r) => r.msg === 'goal child wake finished as obsolete').length,
+  });
+  await page.getByRole('button', { name: /^Goals/ }).first().click().catch(() => {});
+  await page.getByRole('button', { name: /^Stop .*goal/ }).first().click().catch(() => {});
+  await sleep(1000);
+  reap(94);
+  await page.getByRole('button', { name: 'Close goals' }).click().catch(() => {});
+  await sleep(500);
+}

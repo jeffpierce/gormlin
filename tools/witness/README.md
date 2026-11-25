@@ -52,6 +52,7 @@ checks that the same chat continues and the next request carries the handoff, no
 | `goal-pause-resume` | Goals panel Pause, Resume, Stop goal | goal control receipts, exec killed on Stop |
 | `phone-retry` | phone view Retry while its connection is refused | reconnects; host log has ui event `bridge.runtime.restart` with `ui.who=Retry button`, cause and `ui.sent_after_reconnect_ms` |
 | `goal-count-closed` | in-chat goal line Pause, Resume, Stop goal with the Goals panel closed | the closed Goals button's count follows each press; with `goals` in `--debug`, its reads are `current`, not `detail` |
+| `goal-move-background` | row "Run in background", then Goals "Move to this chat", then the job ends | the goal waits after the move, continues in the new chat when its job ends, no held child wake |
 
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side

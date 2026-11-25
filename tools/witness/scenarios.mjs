@@ -6,12 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sleep, controlLines, openGoals, mono, logClockMs } from './lib.mjs';
 
-const alive = (secs) => { // exact command line match: only the `sleep N` process itself
+export const alive = (secs) => { // exact command line match: only the `sleep N` process itself
   try { return execFileSync('pgrep', ['-fx', `sleep ${secs}`]).toString().trim().split('\n').length; } catch { return 0; }
 };
-const reap = (secs) => { try { execFileSync('pkill', ['-fx', `sleep ${secs}`]); } catch { /* none left */ } };
+export const reap = (secs) => { try { execFileSync('pkill', ['-fx', `sleep ${secs}`]); } catch { /* none left */ } };
 
-async function untilTrue(fn, ms, what) {
+export async function untilTrue(fn, ms, what) {
   const end = mono() + ms;
   while (mono() < end) { if (await fn()) return mono(); await sleep(100); }
   throw new Error(`timed out after ${ms}ms: ${what}`);
@@ -24,7 +24,7 @@ export async function sendPrompt(ctx, text) {
   await ctx.page.getByRole('button', { name: 'Send message' }).click();
 }
 
-const rowBackground = (ctx) => ctx.page.locator('button.runInBackground__row').first();
+export const rowBackground = (ctx) => ctx.page.locator('button.runInBackground__row').first();
 
 // Start a turn whose exec runs `sleep <secs>`, and wait until the UI shows it running.
 async function startLongExec(ctx, secs, step) {
@@ -35,19 +35,19 @@ async function startLongExec(ctx, secs, step) {
 }
 
 // The first host log record written after the mark t0 (ctx.log.mark()) whose message matches, or null after ms.
-async function recordLine(ctx, t0, re, ms) {
+export async function recordLine(ctx, t0, re, ms) {
   const end = mono() + ms;
   while (mono() < end) { const hit = ctx.log.after(t0).find((r) => re.test(r.msg || '')); if (hit) return hit; await sleep(200); }
   return null;
 }
 
-async function untilLine(ctx, t0, match, ms) {
+export async function untilLine(ctx, t0, match, ms) {
   const end = mono() + ms;
   while (mono() < end) { const hit = ctx.log.after(t0).find(match); if (hit) return hit; await sleep(200); }
   return null;
 }
 
-function report(ctx, name, t0, extra) {
+export function report(ctx, name, t0, extra) {
   const lines = controlLines(ctx.log.after(t0));
   console.log(`\n--- ${name}: host log control lines since the click (${lines.length}) ---`);
   for (const l of lines) console.log(l);

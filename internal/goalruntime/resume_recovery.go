@@ -50,8 +50,14 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "joined_inbox_item_ended_with_previous_process")
 	}
 	if target.PrincipalID != principal || !continuationTargetOnCurrentChain(*d, target, principal, target.StandingAgentID) {
-		// Aimed off this goal's conversation chain, the saved wake can never run for it: replace it.
-		return false, r.supersedeDeadContinuation(ctx, receipt, *d, "saved_continuation_target_not_on_current_chain")
+		// Aimed off this goal's conversation chain, the saved wake can never run for it: replace it. A wake
+		// saved before the goal was moved is the usual case (the Resume a move sends lands here); its item in
+		// the chat the goal left is withdrawn at delivery (goals.InboxLifecycleCause), so nothing runs twice.
+		cause := "saved_continuation_target_not_on_current_chain"
+		if target.PrincipalID == principal && r.continuationLineage(receipt.GoalID, *d, target, target.StandingAgentID) == lineageMovedFrom {
+			cause = "saved_continuation_in_chat_goal_moved_from"
+		}
+		return false, r.supersedeDeadContinuation(ctx, receipt, *d, cause)
 	}
 	var expected seam.OpaqueID
 	if d.InboxBinding != nil {
