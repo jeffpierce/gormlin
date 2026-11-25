@@ -54,7 +54,6 @@ type Store struct {
 	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
 	runLocks          sync.Map                                                                                             // run id -> *runLocks: physical writes and final enrollment have separate gates
 	reg               registry
-	deletionGuardUses deletionGuardUseBook
 	admissionUses     deletionGuardUseBook
 	worktreeOfferUses deletionGuardUseBook
 	goalExecutions    GoalExecutionReader

@@ -14,7 +14,7 @@ import (
 var ErrKindRegistrationBusy = errors.New("job kind still has lifecycle callbacks or unresolved work; retry close")
 
 // KindRegistration is an opaque identity for an atomically installed owner,
-// principal and deletion guard. TryClose is nonblocking and retryable.
+// principal and optional deletion guard. TryClose is nonblocking and retryable.
 type KindRegistration struct {
 	mu              sync.Mutex
 	transferred     atomic.Bool
@@ -44,7 +44,7 @@ func (s *Service) RegisterOwnedKindInto(kind string, owner Syncer, principal fun
 	if slot == nil || *slot != nil {
 		return fmt.Errorf("job kind registration slot is unavailable")
 	}
-	if s == nil || s.jobs == nil || kind == "" || owner == nil || principal == nil || guard == nil {
+	if s == nil || s.jobs == nil || kind == "" || owner == nil || principal == nil {
 		return fmt.Errorf("job kind registration is incomplete")
 	}
 	if _, ok := owner.(lifecycleNotificationOwner); ok {
@@ -84,7 +84,7 @@ func (s *Service) RegisterOwnedKindInto(kind string, owner Syncer, principal fun
 	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.syncers[kind] != nil || s.archivePrincipals[kind] != nil || len(s.deleteGuards[kind]) != 0 || s.deleteFences[kind] != nil || s.ownedKinds[kind] != nil {
+	if s.syncers[kind] != nil || s.archivePrincipals[kind] != nil || len(s.deleteGuards[kind]) != 0 || s.ownedKinds[kind] != nil {
 		return fmt.Errorf("job kind %q already has registration state", kind)
 	}
 	if s.ownedKinds == nil {
@@ -103,7 +103,9 @@ func (s *Service) RegisterOwnedKindInto(kind string, owner Syncer, principal fun
 	}()
 	s.syncers[kind] = owner
 	s.archivePrincipals[kind] = principal
-	s.deleteGuards[kind] = []DeleteGuard{guard}
+	if guard != nil {
+		s.deleteGuards[kind] = []DeleteGuard{guard}
+	}
 	s.archiveOwnerRevision++
 	published = true
 	return nil
@@ -153,7 +155,6 @@ func (r *KindRegistration) TryClose() error {
 	delete(s.syncers, r.kind)
 	delete(s.archivePrincipals, r.kind)
 	delete(s.deleteGuards, r.kind)
-	delete(s.deleteFences, r.kind)
 	delete(s.ownedKinds, r.kind)
 	r.closed = true
 	s.archiveOwnerRevision++

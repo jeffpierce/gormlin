@@ -27,8 +27,6 @@ func (f *fakeWork) ChildSettled(_ context.Context, job jobfiles.Job) error {
 	return f.childOwed[job.ID]
 }
 
-func (f *fakeWork) DeleteContext(ctx context.Context) (context.Context, error) { return ctx, nil }
-
 func childBody(id, producerKind, resource string) map[string]any {
 	return map[string]any{"admission": map[string]any{"work_origin_id": id, "producer": map[string]any{"kind": producerKind, "resource_id": resource}}}
 }

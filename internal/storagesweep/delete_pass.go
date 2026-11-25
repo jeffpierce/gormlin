@@ -15,8 +15,8 @@ func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 // deleteArchivedJobs removes archived jobs whose archive time is older than the person's delete setting for their
 // kind (command jobs, or child/DAG/goal jobs; 0 = never). The archive time is the stamp written when the job was
 // archived, so a job archived before stamps existed has none and is never deleted by age (counted in the receipt).
-// Every guard of the job's kind still runs (joblifecycle.DeleteArchived): a result still owed, a goal that holds the
-// job, a DAG run that needs it, refuses the delete and the job stays.
+// A child or command job that a retained goal lists stays (heldByGoal); a child's own check still runs in the delete
+// (joblifecycle.DeleteArchived): a turn running or a result still owed to its parent refuses it and the job stays.
 func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 	rows, unstamped, err := p.s.cfg.Jobs.ArchiveStamps(p.ctx)
 	if err != nil {
@@ -36,9 +36,6 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 	}
 	sort.Slice(due, func(i, j int) bool { return due[i].At.Before(due[j].At) })
 	p.s.cfg.Log.Debug("storage sweep: archived jobs due for deletion", "module", "storage", "archived_with_time", len(rows), "unstamped", unstamped, "due", len(due))
-	// The delete checks of command jobs read the goals' command children once and reuse them for a few seconds or a few
-	// dozen deletions (goals.CommandChildren); a goal that tags a job after that is caught by the deletion's own fence.
-	ctx, builtAt, built := p.ctx, time.Time{}, 0
 	for _, row := range due {
 		if p.ctx.Err() != nil {
 			return
@@ -60,19 +57,11 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 		}
 		t := p.tally(job.Kind)
 		t.considered++
-		if job.Kind == seam.StorageKindChild && p.heldByGoal(t, job.ID) {
+		if (job.Kind == seam.StorageKindChild || (job.Kind == seam.StorageKindCommand && p.s.cfg.Work != nil)) && p.heldByGoal(t, job.ID) {
 			continue
 		}
-		if p.s.cfg.Work != nil && job.Kind == seam.StorageKindCommand && (builtAt.IsZero() || built >= 25 || p.s.cfg.Now().Sub(builtAt) > 5*time.Second) {
-			if ctx, err = p.s.cfg.Work.DeleteContext(p.ctx); err != nil {
-				p.itemFailed(t, "delete_context", "jobs", err)
-				continue
-			}
-			builtAt, built = p.s.cfg.Now(), 0
-		}
-		built++
 		size := p.itemBytes(jobfiles.KindArchiveFolder(job.Kind), row.ID)
-		err = p.s.cfg.Lifecycle.DeleteArchived(ctx, row.ID, By, p.now.Add(-after))
+		err = p.s.cfg.Lifecycle.DeleteArchived(p.ctx, row.ID, By, p.now.Add(-after))
 		switch {
 		case errors.Is(err, jobfiles.ErrNotArchived), errors.Is(err, jobfiles.ErrArchivedTooRecently), errors.Is(err, jobfiles.ErrArchiveAgeUnknown):
 			t.skip("archive_changed")
@@ -92,8 +81,8 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 	}
 }
 
-// heldByGoal says whether a retained goal lists the child job as its work; a goal reads its children while it runs and
-// when it is looked at later, so the job stays.
+// heldByGoal says whether a retained goal lists the child or command job as its work; a goal reads its children while it
+// runs and when it is looked at later, so a timer leaves the job alone (a person's own delete does not ask).
 func (p *pass) heldByGoal(t *tally, id string) bool {
 	holds, err := p.holdsFor(true)
 	if err != nil {
@@ -102,7 +91,7 @@ func (p *pass) heldByGoal(t *tally, id string) bool {
 	}
 	if goal, held := holds.AnyGoalChildren[id]; held {
 		t.skip(seam.StorageSkipActiveGoal)
-		p.s.cfg.Log.Debug("storage sweep: archived child kept, a goal lists it", "module", "storage", "job_id", id, "goal_id", goal)
+		p.s.cfg.Log.Debug("storage sweep: archived job kept, a goal lists it", "module", "storage", "job_id", id, "goal_id", goal)
 		return true
 	}
 	return false

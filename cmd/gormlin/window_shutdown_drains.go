@@ -13,7 +13,7 @@ import (
 
 // awaitDAGShutdownDrains waits, inside the shared shutdown budget, for the DAG
 // uses that still reference the window's dependencies: the Jobs kind
-// registration, then entered admissions, worktree offers and deletion guards.
+// registration, then entered admissions and worktree offers.
 // A drain that does not finish is logged with what it was waiting on and
 // abandoned; it never holds the process.
 func (w *windowStartup) awaitDAGShutdownDrains(registration *joblifecycle.KindRegistration, dagStore *dag.Store, budget *shutdownBudget) {
@@ -52,12 +52,6 @@ func (w *windowStartup) awaitDAGShutdownDrains(registration *joblifecycle.KindRe
 			"effect", "shutdown waits for entered worktree offers to return, up to the shutdown budget")
 	}, budget, nil)
 	w.logDagDrain("worktree_offer", "dag", drained, started, dagStore)
-	started = time.Now()
-	drained = awaitDAGDeletionGuards("dag-deletion-guard-drain", dagStore.BeginDeletionGuardDrain(), func() {
-		w.log.Warn("DAG deletion guard drain remains pending", "module", "jobs", "receipt", true,
-			"effect", "shutdown waits for entered deletion guards to return, up to the shutdown budget")
-	}, budget, nil)
-	w.logDagDrain("deletion_guard", "jobs", drained, started, dagStore)
 }
 
 func (w *windowStartup) logDagDrain(drain, module string, drained bool, started time.Time, store *dag.Store) {

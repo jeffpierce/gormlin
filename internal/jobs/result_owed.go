@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Manual archive and delete share the classification of a foreground result.
+// Manual archive classifies a foreground result this way; delete does not ask (gormlin:189).
 type disposition int
 
 const (

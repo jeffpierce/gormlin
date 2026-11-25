@@ -57,8 +57,6 @@ type Work interface {
 	Holds(ctx context.Context, all bool) (Holds, error)
 	// ChildSettled is nil when the child has no turn running and no result still owed to its parent.
 	ChildSettled(ctx context.Context, job jobfiles.Job) error
-	// DeleteContext carries what the delete checks of command jobs read once per batch (the goals' command children).
-	DeleteContext(ctx context.Context) (context.Context, error)
 }
 
 // Files is the data root, for the byte counts.

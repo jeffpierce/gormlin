@@ -66,8 +66,20 @@ func TestDeleteRequiresVerifiedUnchangedEvidence(t *testing.T) {
 	if err = svc.Register(job.Kind, Uncached{}); err != nil {
 		t.Fatal(err)
 	}
-	if err = svc.Delete(job.ID, "operator"); err == nil {
-		t.Fatal("deletion succeeded without an owner guard")
+	// A finished job of a kind with no check of its own deletes; a running one is refused (gormlin:189).
+	if err = svc.Register("plain", Uncached{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []jobfiles.Job{{ID: "free", Kind: "plain", State: jobfiles.StateDone}, {ID: "live", Kind: "plain", State: jobfiles.StateRunning}} {
+		if err = jobs.Write(other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = svc.Delete("free", "operator"); err != nil {
+		t.Fatalf("finished job with no owner check was refused: %v", err)
+	}
+	if err = svc.Delete("live", "operator"); err == nil {
+		t.Fatal("running job was deleted")
 	}
 	if err = svc.Archive(job.ID, "operator"); err != nil {
 		t.Fatal(err)
