@@ -36,9 +36,11 @@ func (s *Store) readRetainedLocked(id, hint string) (Job, string, error) {
 }
 
 // ReadRetained resolves one envelope across both homes without hiding corruption. It reads the file under the
-// jobs-home mutex on purpose: on Windows a rename that replaces a file fails while any handle is open on it, even
-// one that shares delete, so a read outside the mutex could fail a concurrent write of this job. Its hold is
-// logged (lockFor).
+// jobs-home mutex. A replace of the envelope no longer needs that (filestore replaceRetry waits out a reader's open
+// handle for up to 200 ms), but a move still does: archive, unarchive and delete rename or remove the envelope with
+// the mutex held and do not retry (filestore Move is one os.Rename), and ReadJSON opens the file with os.Open, which
+// on Windows does not share delete, so a read outside the mutex could fail a concurrent move of this job. An
+// envelope is small; the hold is logged (lockFor).
 func (s *Store) ReadRetained(id string) (Job, bool, error) {
 	finish, err := s.beginUse()
 	if err != nil {
