@@ -39,10 +39,13 @@ type indexRun struct {
 	// CommandKey is the starting caller's receipt key (receiptKeyFor): a start
 	// replays only for the same principal and command_id. Runs saved before it
 	// was recorded have none and never replay.
-	CommandKey                                        string
-	State                                             string
-	PreparationOnly                                   bool
-	Revision                                          uint64
+	CommandKey      string
+	State           string
+	PreparationOnly bool
+	Revision        uint64
+	// Sequence orders the database's runs (index_run_order.go); 0 marks a run
+	// saved before it existed.
+	Sequence                                          uint64
 	Attempt                                           int
 	Profile                                           seam.PalaceEmbeddingProfile
 	Config                                            EmbeddingConfig
@@ -95,10 +98,11 @@ func validIndexStart(in seam.PalaceIndexStart) error {
 	return nil
 }
 
+// validIndexControl: an empty RunID means the database's current run.
 func validIndexControl(in seam.PalaceIndexControl) error {
 	if strings.TrimSpace(in.CommandID) == "" || len([]byte(in.CommandID)) > maxMemoryCommandID || !utf8.ValidString(in.CommandID) ||
-		in.Database == "" || !validName(in.Database) || strings.TrimSpace(in.RunID) == "" || len([]byte(in.RunID)) > maxMemoryCommandID ||
-		!utf8.ValidString(in.RunID) || in.ExpectedAttempt < 1 || (in.Action != "stop" && in.Action != "resume") {
+		in.Database == "" || !validName(in.Database) || (in.RunID != "" && strings.TrimSpace(in.RunID) == "") || len([]byte(in.RunID)) > maxMemoryCommandID ||
+		!utf8.ValidString(in.RunID) || (in.Action != "stop" && in.Action != "resume") {
 		return errors.New("index control fields are invalid")
 	}
 	return nil

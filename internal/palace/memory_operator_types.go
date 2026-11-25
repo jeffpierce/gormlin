@@ -19,11 +19,6 @@ const (
 	maxMemoryListItem  = 256
 )
 
-type memoryMutationRequest struct {
-	CommandID, Database, Action, ExpectedUpdatedAt string
-	Memory                                         seam.PalaceMemory
-}
-
 func ensureSnapshotMaps(snap *snapshotData) {
 	if snap.Memories == nil {
 		snap.Memories = map[int64]*Memory{}
@@ -70,12 +65,13 @@ func memoryError(code seam.Code, phase seam.Phase, retry seam.Retryability, mess
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: cause}}
 }
 
-func (s *Store) memoryDiagnostic(level, commandID, database, action string, id int64, observed, result, outcome, cause string, extra ...any) {
+// memoryDiagnostic: replaced is the stored version the write overwrote ("" for a create).
+func (s *Store) memoryDiagnostic(level, commandID, database, action string, id int64, replaced, result, outcome, cause string, extra ...any) {
 	if s == nil || s.log == nil {
 		return
 	}
 	args := []any{"module", "palace", "receipt", true, "command_id", commandID, "database", database, "action", action, "memory_id", id,
-		"observed_version", observed, "result_version", result, "outcome", outcome, "cause", cause}
+		"replaced_updated_at", replaced, "result_version", result, "outcome", outcome, "cause", cause}
 	args = append(args, extra...)
 	if level == "error" {
 		logOutcome(s.log, outcome, "palace memory mutation", args...)
@@ -111,11 +107,6 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 	if in.Action != "save" && in.Action != "delete" {
 		return errors.New("memory action is unsupported")
 	}
-	if len([]byte(in.ExpectedUpdatedAt)) > maxInstructionRevision || !utf8.ValidString(in.ExpectedUpdatedAt) {
-		return errors.New("expected memory version is invalid")
-	}
-	// expected_updated_at is optional: given, a changed entry is refused;
-	// omitted, the entry is written as it is now.
 	if in.Action == "save" {
 		if in.Memory.ID < 0 {
 			return errors.New("save memory identity is negative")

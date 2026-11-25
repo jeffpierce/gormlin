@@ -52,10 +52,10 @@ func TestPalaceMemoryOneIDFlowsSearchReadUpdateReadbackDelete(t *testing.T) {
 		t.Fatalf("fixture ID = %d", id)
 	}
 
-	callTool(t, handler, `{"action":"get","database":"main","memory_id":71,"expected_updated_at":"v1"}`)
-	callTool(t, handler, `{"action":"save","database":"main","command_id":"update-1","memory_id":71,"expected_updated_at":"v1","memory":{"memory_type":"note","subject":"fixture revised","content":"controlled fixture content revised"}}`)
-	callTool(t, handler, `{"action":"get","database":"main","memory_id":71,"expected_updated_at":"v2"}`)
-	callTool(t, handler, `{"action":"delete","database":"main","command_id":"delete-1","memory_id":71,"expected_updated_at":"v2"}`)
+	callTool(t, handler, `{"action":"get","database":"main","memory_id":71}`)
+	callTool(t, handler, `{"action":"save","database":"main","command_id":"update-1","memory_id":71,"memory":{"memory_type":"note","subject":"fixture revised","content":"controlled fixture content revised"}}`)
+	callTool(t, handler, `{"action":"get","database":"main","memory_id":71}`)
+	callTool(t, handler, `{"action":"delete","database":"main","command_id":"delete-1","memory_id":71}`)
 
 	if len(service.readIDs) != 2 || service.readIDs[0] != id || service.readIDs[1] != id {
 		t.Fatalf("read IDs = %v", service.readIDs)
@@ -71,7 +71,7 @@ func TestPalaceMemoryOneIDFlowsSearchReadUpdateReadbackDelete(t *testing.T) {
 }
 
 func TestPalaceMemoryConflictingIDFormsAreRejected(t *testing.T) {
-	_, err := Handler(&identityService{})(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"save","database":"main","command_id":"update-1","memory_id":71,"expected_updated_at":"v1","memory":{"id":72,"content":"x"}}`)})
+	_, err := Handler(&identityService{})(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"save","database":"main","command_id":"update-1","memory_id":71,"memory":{"id":72,"content":"x"}}`)})
 	if err == nil || !strings.Contains(err.Error(), "two different memory ids were given") {
 		t.Fatalf("conflicting ID error = %v", err)
 	}

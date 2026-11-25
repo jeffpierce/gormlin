@@ -12,15 +12,17 @@ import (
 // Records are keyed by the caller's receipt key (receiptKeyFor), so two callers
 // sending one command_id are two commands. CommandID is the caller's own value;
 // records saved before it was recorded are keyed by that bare command_id.
+// Snapshots written before 2026-11-25 also carry an ExpectedAttempt field; gob
+// skips it on decode (the attempt is no longer part of a control's identity).
 type indexControlRecord struct {
 	Database, RunID, Action string
 	CommandID               string
-	ExpectedAttempt         int
 	AppliedAttempt          int
 }
 
+// indexControlRecordFor: in.RunID is the resolved run, never empty.
 func indexControlRecordFor(in seam.PalaceIndexControl) indexControlRecord {
-	return indexControlRecord{Database: in.Database, RunID: in.RunID, Action: string(in.Action), CommandID: in.CommandID, ExpectedAttempt: in.ExpectedAttempt}
+	return indexControlRecord{Database: in.Database, RunID: in.RunID, Action: string(in.Action), CommandID: in.CommandID}
 }
 
 // indexControlCommandID is the command_id a saved control record was sent with.
@@ -36,8 +38,7 @@ func indexCommandKey(writer seam.WriterStamp, commandID string) string {
 	return receiptKeyFor(&writer, commandID)
 }
 
-// The store lock is held. key is indexCommandKey for the caller. Old records
-// cannot establish the observed attempt.
+// The store lock is held. key is indexCommandKey for the caller.
 func lookupIndexControlLocked(engine *snapshotData, in seam.PalaceIndexControl, key string) (bool, error) {
 	for _, run := range engine.IndexRuns {
 		if run.CommandKey == key {
@@ -48,7 +49,7 @@ func lookupIndexControlLocked(engine *snapshotData, in seam.PalaceIndexControl, 
 		return false, err
 	}
 	if saved, ok := engine.IndexControlReplay[key]; ok {
-		if saved.Database != in.Database || saved.RunID != in.RunID || saved.Action != string(in.Action) || saved.ExpectedAttempt != in.ExpectedAttempt {
+		if saved.Database != in.Database || saved.RunID != in.RunID || saved.Action != string(in.Action) {
 			return false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to a different request.", "index_control_command_conflict")
 		}
 		return true, nil

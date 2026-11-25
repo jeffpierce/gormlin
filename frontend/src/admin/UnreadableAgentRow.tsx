@@ -41,7 +41,7 @@ export function UnreadableAgentRow({ client, refusal, disabled, onDeleted }: Unr
     const { written_by: _writtenBy, ...memory } = confirming;
     setBusy(true); setProblem(null);
     try {
-      await client.palaceMemoryMutate({ command_id: commandId('agent-def-delete'), database: AGENTS_DATABASE, action: 'delete', expected_updated_at: confirming.updated_at, memory });
+      await client.palaceMemoryMutate({ command_id: commandId('agent-def-delete'), database: AGENTS_DATABASE, action: 'delete', memory });
       setConfirming(null);
       await onDeleted(agentId);
     } catch (reason) { setConfirming(null); setProblem(`Not deleted: ${causeOf(reason)}`); }

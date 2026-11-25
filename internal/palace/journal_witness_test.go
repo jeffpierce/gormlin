@@ -83,8 +83,8 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 	checkpointSequence := engine.AppliedWALSequence
 	reopened.mu.Unlock()
 	checkpointSnapshot, _ := os.ReadFile(snapshotPath)
-	edit, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-edit", Database: "main", Action: "save",
-		ExpectedUpdatedAt: created.Memory.UpdatedAt, Memory: seam.PalaceMemory{ID: created.Memory.ID, MemoryType: "fact", Subject: "journal subject", Content: "journal body"}})
+	_, err = reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-edit", Database: "main", Action: "save",
+		Memory: seam.PalaceMemory{ID: created.Memory.ID, MemoryType: "fact", Subject: "journal subject", Content: "journal body"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,8 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 		t.Fatalf("non-memory checkpoint reopen lost vector/model identity: %+v %v", checkpointReadback, err)
 	}
 
-	contentEdit, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-content-edit", Database: "main", Action: "save",
-		ExpectedUpdatedAt: edit.Memory.UpdatedAt, Memory: seam.PalaceMemory{ID: created.Memory.ID, MemoryType: "fact", Subject: "journal subject", Content: "changed body"}})
+	_, err = reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-content-edit", Database: "main", Action: "save",
+		Memory: seam.PalaceMemory{ID: created.Memory.ID, MemoryType: "fact", Subject: "journal subject", Content: "changed body"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 		t.Fatalf("content edit retained stale embedding identity: %+v %v", stored, err)
 	}
 	if _, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-delete", Database: "main", Action: "delete",
-		ExpectedUpdatedAt: contentEdit.Memory.UpdatedAt, Memory: seam.PalaceMemory{ID: created.Memory.ID}}); err != nil {
+		Memory: seam.PalaceMemory{ID: created.Memory.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if view, err := reopened.AcquireView(ctx, "main"); err != nil {

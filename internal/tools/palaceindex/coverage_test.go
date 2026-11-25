@@ -81,19 +81,18 @@ func TestAbsentFreshnessIsNotFilledInByThisLeaf(t *testing.T) {
 
 func TestCoverageRefusesRunFieldsAndRunActionsRefuseCoverageFields(t *testing.T) {
 	cases := map[string]string{
-		"coverage with command_id":       `{"action":"coverage","database":"d","command_id":"c1"}`,
-		"coverage with run_id":           `{"action":"coverage","database":"d","run_id":"r1"}`,
-		"coverage with mode":             `{"action":"coverage","database":"d","mode":"all"}`,
-		"coverage with archive":          `{"action":"coverage","database":"d","archive":"all"}`,
-		"coverage with issue_offset":     `{"action":"coverage","database":"d","issue_offset":0}`,
-		"coverage with expected_attempt": `{"action":"coverage","database":"d","expected_attempt":1}`,
-		"status with sample_limit":       `{"action":"status","database":"d","sample_limit":10}`,
-		"status with freshness":          `{"action":"status","database":"d","freshness":"current"}`,
-		"start with freshness":           `{"action":"start","database":"d","command_id":"c1","freshness":"stamped"}`,
-		"sample_limit above the bound":   `{"action":"coverage","database":"d","sample_limit":101}`,
-		"sample_limit below zero":        `{"action":"coverage","database":"d","sample_limit":-1}`,
-		"unknown freshness":              `{"action":"coverage","database":"d","freshness":"latest"}`,
-		"blank database":                 `{"action":"coverage","database":""}`,
+		"coverage with command_id":     `{"action":"coverage","database":"d","command_id":"c1"}`,
+		"coverage with run_id":         `{"action":"coverage","database":"d","run_id":"r1"}`,
+		"coverage with mode":           `{"action":"coverage","database":"d","mode":"all"}`,
+		"coverage with archive":        `{"action":"coverage","database":"d","archive":"all"}`,
+		"coverage with issue_offset":   `{"action":"coverage","database":"d","issue_offset":0}`,
+		"status with sample_limit":     `{"action":"status","database":"d","sample_limit":10}`,
+		"status with freshness":        `{"action":"status","database":"d","freshness":"current"}`,
+		"start with freshness":         `{"action":"start","database":"d","command_id":"c1","freshness":"stamped"}`,
+		"sample_limit above the bound": `{"action":"coverage","database":"d","sample_limit":101}`,
+		"sample_limit below zero":      `{"action":"coverage","database":"d","sample_limit":-1}`,
+		"unknown freshness":            `{"action":"coverage","database":"d","freshness":"latest"}`,
+		"blank database":               `{"action":"coverage","database":""}`,
 	}
 	for name, args := range cases {
 		stub := &stubCoverage{}

@@ -44,6 +44,12 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	var result Memory
 	contentMode := "n/a"
 	var fieldModes []any // keywords/tags/foundational kept|replaced, logged with the receipt
+	// The write lands on the entry as stored now (gormlin:189: no version
+	// precondition); replaced is the version it overwrites, for the receipt and log.
+	replaced := ""
+	if stored := candidate.Memories[in.Memory.ID]; in.Memory.ID != 0 && stored != nil {
+		replaced = stored.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
 	if in.Action == "save" {
 		contentMode = "replaced"
 		if in.Memory.ID == 0 {
@@ -58,9 +64,9 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 				in.Memory.Content = current.Content
 			}
 		}
-		result, err = saveMemoryCandidate(candidate, in.Memory, in.ExpectedUpdatedAt, now, writer)
+		result, err = saveMemoryCandidate(candidate, in.Memory, now, writer)
 	} else {
-		result, err = deleteMemoryCandidate(candidate, in.Memory.ID, in.ExpectedUpdatedAt)
+		result, err = deleteMemoryCandidate(candidate, in.Memory.ID)
 	}
 	if err == nil && in.Action == "save" {
 		err = s.guardAgentsWrite(writer, in.Database, engine.Memories[result.ID], result)
@@ -76,7 +82,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 			if stale.UnderlyingCause.Type == causeMemoryNotFound {
 				cause = causeMemoryNotFound
 			}
-			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", cause, append([]any{"content", contentMode}, fieldModes...)...)
+			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, replaced, "", "rejected", cause, append([]any{"content", contentMode}, fieldModes...)...)
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -85,7 +91,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
+	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer), ReplacedUpdatedAt: replaced}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -95,10 +101,10 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		frame.AutoEmbed = &job
 	}
 	if err := s.appendMemoryJournalLocked(in.Database, engine, candidate, frame); err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, replaced, "", "failed", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The memory change could not be persisted.", "journal_append_failed")
 	}
-	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
+	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, replaced, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
 	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
@@ -110,7 +116,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	return out, nil
 }
 
-func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected string, now time.Time, writer seam.WriterStamp) (Memory, error) {
+func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, now time.Time, writer seam.WriterStamp) (Memory, error) {
 	if in.ID == 0 {
 		id, allocErr := allocateMemoryID(engine)
 		if allocErr != nil {
@@ -125,9 +131,6 @@ func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected st
 	current := engine.Memories[in.ID]
 	if current == nil {
 		return Memory{}, memoryNotFound("", in.ID)
-	}
-	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before saving.", "updated_at_mismatch")
 	}
 	memory := detached(*current)
 	// An update that leaves subject or memory_type empty keeps the stored one:
@@ -170,13 +173,10 @@ func allocateMemoryID(engine *snapshotData) (int64, error) {
 	}
 }
 
-func deleteMemoryCandidate(engine *snapshotData, id int64, expected string) (Memory, error) {
+func deleteMemoryCandidate(engine *snapshotData, id int64) (Memory, error) {
 	current := engine.Memories[id]
 	if current == nil {
 		return Memory{}, memoryNotFound("", id)
-	}
-	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
-		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory changed. Reload it before deleting.", "updated_at_mismatch")
 	}
 	deleted := detached(*current)
 	incident := countIncidentGraphRowsBoth(engine, id)
@@ -209,7 +209,7 @@ func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
 
 func (s *Store) memoryReceiptWire(in memoryMutationReceipt) seam.PalaceMemoryReceipt {
 	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: seam.PalaceMemoryAction(in.Action),
-		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
+		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, ReplacedUpdatedAt: in.ReplacedUpdatedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 
 var _ seam.PalaceMemoryService = (*Store)(nil)

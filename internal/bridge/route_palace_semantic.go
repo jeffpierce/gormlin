@@ -71,11 +71,11 @@ func (r *Router) routePalaceSemantic(env Envelope, deps Deps, log *slog.Logger) 
 		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-				r.replyError(env, seam.CodeCancelled, "The Palace semantic request was cancelled. Refresh to check any committed changes.", log)
+				r.replyError(env, seam.CodeCancelled, "The Palace semantic request was cancelled.", log)
 				return
 			}
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				r.replyError(env, seam.CodeRouteUnavailable, "The Palace semantic request timed out. Refresh to check any committed changes before retrying.", log)
+				r.replyError(env, seam.CodeRouteUnavailable, "The Palace semantic request timed out. Sending it again is safe.", log)
 				return
 			}
 			code := typedCode(err, seam.CodeProtocolUnqualified)

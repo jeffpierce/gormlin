@@ -34,7 +34,7 @@ const bytes = (value: string): number => new TextEncoder().encode(value).length;
 function validateMutation(payload: PalaceMemoryMutation): void {
   const m = payload.memory;
   if (payload.action === 'save' && bytes(m.content) > PALACE_MEMORY_MAX_CONTENT_BYTES) throw new Error('Memory content exceeds the 8 MiB maximum. Your draft has been kept.');
-  if (!payload.command_id || bytes(payload.command_id) > 128 || !payload.database || !payload.expected_updated_at && m.id !== 0) throw new Error('Invalid Palace memory mutation identity.');
+  if (!payload.command_id || bytes(payload.command_id) > 128 || !payload.database) throw new Error('Invalid Palace memory mutation identity.');
   if (payload.action === 'save' && (m.content.length === 0 || bytes(m.subject) > 1024 || bytes(m.memory_type) > 128)) throw new Error('Invalid Palace memory fields.');
 }
 

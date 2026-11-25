@@ -23,12 +23,15 @@ type PalaceIndexQuery struct {
 	IssueOffset int    `json:"issue_offset,omitempty"`
 }
 
+// PalaceIndexControl stops or resumes a run at once. RunID names the run; empty
+// means the database's current run (the preparing one, else the newest by run
+// sequence). Stopping a run that is not live, or resuming one already live,
+// returns its state unchanged.
 type PalaceIndexControl struct {
-	CommandID       string            `json:"command_id"`
-	Database        string            `json:"database"`
-	RunID           string            `json:"run_id"`
-	ExpectedAttempt int               `json:"expected_attempt"`
-	Action          PalaceIndexAction `json:"action"`
+	CommandID string            `json:"command_id"`
+	Database  string            `json:"database"`
+	RunID     string            `json:"run_id,omitempty"`
+	Action    PalaceIndexAction `json:"action"`
 }
 
 type PalaceIndexIssue struct {

@@ -22,8 +22,7 @@ func TestMutateMemoryKeepContentOnArchiveFlip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flip := seam.PalaceMemoryMutation{CommandID: "keep-flip", Database: "main", Action: "save", ExpectedUpdatedAt: created.Memory.UpdatedAt,
-		KeepContent: true, Memory: seam.PalaceMemory{ID: created.Memory.ID, Archived: true}}
+	flip := seam.PalaceMemoryMutation{CommandID: "keep-flip", Database: "main", Action: "save", KeepContent: true, Memory: seam.PalaceMemory{ID: created.Memory.ID, Archived: true}}
 	if _, err := store.MutateMemory(ctx, flip); err != nil {
 		t.Fatalf("archive flip without content: %v", err)
 	}

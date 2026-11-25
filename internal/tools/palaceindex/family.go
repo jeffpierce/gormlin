@@ -18,7 +18,7 @@ const FamilyName = "palace_index"
 // freshness and sample_limit belong to coverage alone and are refused on the
 // other four; the run fields are refused on coverage. sample_limit's 0..100 bound
 // is the contract's, restated here only as the enum the decoder enforces.
-const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["start","status","stop","resume","coverage"]},"database":{"type":"string","maxLength":256},"command_id":{"type":"string","maxLength":128},"archive":{"type":"string","enum":["active","archived","all"]},"mode":{"type":"string","enum":["missing","repair","all"]},"run_id":{"type":"string","maxLength":128},"issue_offset":{"type":"integer","minimum":0},"expected_attempt":{"type":"integer","minimum":1},"freshness":{"type":"string","enum":["current","stamped"]},"sample_limit":{"type":"integer","minimum":0,"maximum":100}}}`
+const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["start","status","stop","resume","coverage"]},"database":{"type":"string","maxLength":256},"command_id":{"type":"string","maxLength":128},"archive":{"type":"string","enum":["active","archived","all"]},"mode":{"type":"string","enum":["missing","repair","all"]},"run_id":{"type":"string","maxLength":128},"issue_offset":{"type":"integer","minimum":0},"freshness":{"type":"string","enum":["current","stamped"]},"sample_limit":{"type":"integer","minimum":0,"maximum":100}}}`
 
 type Error struct {
 	Code    seam.Code
@@ -42,7 +42,7 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Build and check the vector index of one database. Omit database to use your personal database, then the global default. " +
-			"start begins a run: a new command_id, optional archive and mode (missing, repair or all). status takes only optional run_id and issue_offset. stop and resume take command_id plus the run_id and expected_attempt shown by status. " +
+			"start begins a run: a new command_id, optional archive and mode (missing, repair or all). status takes only optional run_id and issue_offset. stop and resume act at once on run_id, or on the current run when it is omitted; command_id is optional. Stopping a run that is not running, or resuming one that is, returns it unchanged, so repeating either is safe. " +
 			"coverage reports how much of the database is embedded and under which model cohort, with optional freshness (stamped, the default, or current) and sample_limit (0-100, default 0); it starts nothing. " +
 			"To retry an uncertain command, resend it unchanged with the same command_id. A run that ends completed_errors left some memories unembedded; its issues say which.",
 		InputSchema: []byte(schema),

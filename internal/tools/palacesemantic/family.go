@@ -34,7 +34,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one memory, or search one database by meaning. Omit database to use your personal database, then the global default. " +
-		"embed takes memory_id and an optional command_id (generated if omitted). It embeds the current saved memory and reports skip_cause if the memory changes during embedding. " +
+		"embed takes memory_id and an optional command_id (generated if omitted). It embeds the memory as saved now; if it is saved again meanwhile, the newest version is embedded instead (skip_cause memory_still_changing only if it keeps changing, and then its automatic embedding covers it). " +
 		"search takes text (up to 4096 bytes), optional archive (default active) and limit (1-100, default 20) and returns memory summaries with similarity scores.", InputSchema: []byte(schema)}
 }
 

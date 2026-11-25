@@ -287,8 +287,7 @@ export type PalaceIndexAction = 'stop' | 'resume';
 export interface PalaceIndexControl {
   readonly command_id: string;
   readonly database: string;
-  readonly run_id: string;
-  readonly expected_attempt: number;
+  readonly run_id?: string;
   readonly action: PalaceIndexAction;
 }
 
@@ -423,7 +422,6 @@ export interface PalaceMemoryMutation {
   readonly command_id: string;
   readonly database: string;
   readonly action: PalaceMemoryAction;
-  readonly expected_updated_at: string;
   readonly memory: PalaceMemory;
   readonly keep_content?: boolean;
   readonly keep_keywords?: boolean;
@@ -453,6 +451,7 @@ export interface PalaceMemoryReceipt {
   readonly action: PalaceMemoryAction;
   readonly memory: PalaceMemory;
   readonly saved_at: string;
+  readonly replaced_updated_at?: string;
   readonly embedding_state: PalaceEmbeddingState;
   readonly embedding_cause?: string;
   readonly written_by?: WrittenBy;

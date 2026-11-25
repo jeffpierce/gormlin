@@ -22,7 +22,9 @@ type PalaceEmbeddingProfile struct {
 }
 
 type PalaceEmbedReceipt struct {
-	// SkipCause is set when the source changed and no vector was committed.
+	// SkipCause is set when no vector was committed: memory_still_changing means
+	// an operator embed saw the memory saved again on every attempt; its own
+	// queued automatic embedding indexes the newest version.
 	SkipCause       string                 `json:"skip_cause,omitempty"`
 	CommandID       string                 `json:"command_id"`
 	Database        string                 `json:"database"`

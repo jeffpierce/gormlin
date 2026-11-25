@@ -111,18 +111,13 @@ func (s *IndexService) resumeInterrupted() {
 		if engine == nil {
 			continue
 		}
-		var selected *indexRun
-		for _, run := range engine.IndexRuns {
-			if run.Database != database {
-				continue
-			}
-			if selected == nil || run.CreatedAt > selected.CreatedAt || (run.CreatedAt == selected.CreatedAt && run.RunID > selected.RunID) {
-				copy := run
-				selected = &copy
-			}
+		selected, basis, candidates, found := latestIndexRun(engine, database)
+		if !found {
+			continue
 		}
-		if selected != nil && selected.State == indexStateInterrupted {
-			latest = append(latest, *selected)
+		s.logLatestRunPick("info", "boot_resume", database, selected, basis, candidates)
+		if selected.State == indexStateInterrupted {
+			latest = append(latest, selected)
 		}
 	}
 	s.store.mu.RUnlock()
@@ -137,7 +132,7 @@ func (s *IndexService) resumeInterrupted() {
 		}
 		_, err := s.ControlIndex(workerContext(s.ctx, WriterKindIndexWorker, run.RunID), seam.PalaceIndexControl{
 			CommandID: "index-auto-resume-" + string(seam.NewOpaqueID()), Database: run.Database,
-			RunID: run.RunID, ExpectedAttempt: run.Attempt, Action: "resume"})
+			RunID: run.RunID, Action: "resume"})
 		if err != nil && s.ctx.Err() == nil {
 			s.reportAutoResumeFailure(run, errorCause(err))
 		}

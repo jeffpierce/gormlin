@@ -32,7 +32,7 @@ func TestPalaceMemoryGetUTF8Ranges(t *testing.T) {
 	service := memoryServiceStub{memory: seam.PalaceMemory{ID: 7, UpdatedAt: "v1", MemoryType: "note", Subject: "range", Content: content}}
 	handler := Handler(service)
 
-	first := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"max_bytes":5,"expected_updated_at":"v1"}`)
+	first := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"max_bytes":5}`)
 	var firstResult struct {
 		Memory       seam.PalaceMemory `json:"memory"`
 		ContentRange contentRange      `json:"content_range"`
@@ -42,7 +42,7 @@ func TestPalaceMemoryGetUTF8Ranges(t *testing.T) {
 		t.Fatalf("first range = %+v / %q", firstResult.ContentRange, firstResult.Memory.Content)
 	}
 
-	last := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"offset_bytes":5,"max_bytes":5,"expected_updated_at":"v1"}`)
+	last := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"offset_bytes":5,"max_bytes":5}`)
 	var lastResult struct {
 		Memory       seam.PalaceMemory `json:"memory"`
 		ContentRange contentRange      `json:"content_range"`
@@ -58,7 +58,7 @@ func TestPalaceMemoryGetUTF8Ranges(t *testing.T) {
 	if _, err := handler(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"get","database":"main","memory_id":7,"offset_bytes":2,"max_bytes":5}`)}); err == nil {
 		t.Fatal("non-boundary offset was accepted")
 	}
-	full := callTool(t, handler, `{"action":"get","database":"main","memory_id":7,"expected_updated_at":"old"}`)
+	full := callTool(t, handler, `{"action":"get","database":"main","memory_id":7}`)
 	var fullResult getResult
 	decodeJSONBlock(t, full, &fullResult)
 	if !fullResult.ContentRange.Complete || !fullResult.ContentRange.EOF || fullResult.Memory.UpdatedAt != "v1" {
@@ -78,10 +78,15 @@ func TestPalaceMemorySaveResultIsDatabaseAndID(t *testing.T) {
 	}
 }
 
-func TestPalaceMemoryMisplacedExpectedUpdatedAtExplainsPlacement(t *testing.T) {
-	_, err := Handler(memoryServiceStub{})(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"save","database":"main","command_id":"save-1","memory":{"id":7,"expected_updated_at":"v1","content":"updated"}}`)})
-	if err == nil || !strings.Contains(err.Error(), "expected_updated_at belongs at the request level, beside memory") {
-		t.Fatalf("misplaced version error = %v", err)
+func TestPalaceMemoryExpectedUpdatedAtIsGoneAndSaysSo(t *testing.T) {
+	for _, raw := range []string{
+		`{"action":"save","database":"main","command_id":"save-1","expected_updated_at":"v1","memory":{"id":7,"content":"updated"}}`,
+		`{"action":"save","database":"main","command_id":"save-1","memory":{"id":7,"expected_updated_at":"v1","content":"updated"}}`,
+	} {
+		_, err := Handler(memoryServiceStub{})(context.Background(), tools.ToolCall{Arguments: json.RawMessage(raw)})
+		if err == nil || !strings.Contains(err.Error(), "expected_updated_at is no longer a field") {
+			t.Fatalf("removed version field error = %v for %s", err, raw)
+		}
 	}
 }
 

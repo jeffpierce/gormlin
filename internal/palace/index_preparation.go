@@ -86,7 +86,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	observed := preparing.run
 	run := indexRun{RunID: observed.RunID, CommandID: preparing.commandID, CommandKey: preparing.commandKey, Database: observed.Database,
 		Archive: string(observed.Archive), Mode: string(observed.Mode), State: indexStateStopping,
-		PreparationOnly: true, Revision: 1, Attempt: observed.Attempt, CreatedAt: observed.CreatedAt,
+		PreparationOnly: true, Revision: 1, Sequence: nextIndexRunSequence(engine), Attempt: observed.Attempt, CreatedAt: observed.CreatedAt,
 		UpdatedAt: indexNow(), LastError: "Preparation was cancelled before profile capture. Wait for it to finish, then start a new run.",
 		Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	if _, occupied := engine.IndexRuns[in.RunID]; occupied {

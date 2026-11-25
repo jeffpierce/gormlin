@@ -35,7 +35,7 @@ func TestIndexRecordedRecovery(t *testing.T) {
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns["legacy-run"] = indexRun{RunID: "legacy-run", CommandID: "start-id", Database: "prime", Archive: "active", Mode: "missing", State: indexStateStopped, Attempt: 2, Revision: 5, Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	for i := 0; i < 25; i++ {
-		candidate.IndexControlReplay[fmt.Sprintf("ctl-%02d", i)] = indexControlRecord{Database: "prime", RunID: "legacy-run", Action: "stop", ExpectedAttempt: i + 1, AppliedAttempt: i + 1}
+		candidate.IndexControlReplay[fmt.Sprintf("ctl-%02d", i)] = indexControlRecord{Database: "prime", RunID: "legacy-run", Action: "stop", AppliedAttempt: i + 1}
 	}
 	store.engines["prime"] = candidate
 	err = store.saveSnapshotLocked("prime")

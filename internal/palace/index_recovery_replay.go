@@ -83,7 +83,7 @@ func (s *IndexService) ReplayRecordedIndexCommand(ctx context.Context, in seam.P
 	} else {
 		commandID, action = in.Record.Control.CommandID, string(in.Record.Control.Action)
 		cancelDisposition = "not_needed"
-		args = append(args, "observed_attempt", in.Record.Control.ExpectedAttempt, "applied_attempt", in.Record.AppliedAttempt)
+		args = append(args, "applied_attempt", in.Record.AppliedAttempt)
 	}
 	if cancelAttempt != 0 {
 		cancelDisposition = "no_matching_owner"
@@ -108,7 +108,7 @@ func recordedIndexControlLocked(ctx context.Context, engine *snapshotData, contr
 			return false, err
 		}
 		if saved.Database == control.Database && saved.RunID == control.RunID && saved.Action == string(control.Action) &&
-			saved.ExpectedAttempt == control.ExpectedAttempt && saved.AppliedAttempt == applied && indexControlCommandID(key, saved) == control.CommandID {
+			saved.AppliedAttempt == applied && indexControlCommandID(key, saved) == control.CommandID {
 			return true, nil
 		}
 	}
