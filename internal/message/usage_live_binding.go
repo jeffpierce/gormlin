@@ -3,17 +3,16 @@ package message
 import (
 	"context"
 	"errors"
-	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Selection describes the current activated binding, not a historical attempt.
-// Diagnostics copies the binding and metadata together without acquiring a
-// credential or lease. Bracket that copy with durable revision observations so
-// a publication cannot mix current metadata with a different configuration.
+// Diagnostics copies the binding and metadata together in one view without
+// acquiring a credential or lease, so the pair is consistent. This is a read:
+// a settings save racing it is not a reason to refuse it.
 func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) (binding seam.BindingCoordinate, metadata seam.UsageBindingMetadata, failure error) {
-	var observedRevision, runtimeRevision uint64
+	var runtimeRevision uint64
 	defer func() {
 		if failure == nil || a.log == nil {
 			return
@@ -24,7 +23,7 @@ func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) 
 			cause = typed.UnderlyingCause.Type
 		}
 		a.log.Warn("usage selected binding unavailable", "effect", "usage for this selection cannot be attributed to a binding", "module", "usage", "model_binding_id", id,
-			"config_revision", observedRevision, "runtime_revision", runtimeRevision, "cause_type", cause)
+			"runtime_revision", runtimeRevision, "cause_type", cause)
 	}()
 	if a.runtime == nil {
 		binding, found := a.catalog[id]
@@ -34,26 +33,10 @@ func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) 
 		}
 		return binding, metadata, nil
 	}
-	before, err := a.acceptanceRevision(ctx)
-	if err != nil {
-		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, usageBindingUnavailable(seam.CodeRouteUnavailable, "configuration_read_failed")
-	}
-	revision, err := strconv.ParseUint(before.String(), 10, 63)
-	observedRevision = revision
-	if err != nil || revision == 0 || strconv.FormatUint(revision, 10) != before.String() {
-		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, usageBindingUnavailable(seam.CodeConfigStale, "configuration_revision_invalid")
-	}
 	view := a.runtime.Diagnostics()
 	runtimeRevision = view.ActiveRevision
-	after, err := a.acceptanceRevision(ctx)
-	if err != nil {
-		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, usageBindingUnavailable(seam.CodeRouteUnavailable, "configuration_read_failed")
-	}
 	if err := ctx.Err(); err != nil {
 		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, err
-	}
-	if after.String() != before.String() || view.ActiveRevision != revision {
-		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, usageBindingUnavailable(seam.CodeConfigStale, "runtime_revision_mismatch")
 	}
 	if view.Closed {
 		return seam.BindingCoordinate{}, seam.UsageBindingMetadata{}, usageBindingUnavailable(seam.CodeRouteUnavailable, "runtime_closed")
@@ -76,6 +59,6 @@ func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) 
 func usageBindingUnavailable(code seam.Code, cause string) seam.TypedError {
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
-		Message:         "The selected usage binding is unavailable at the current provider configuration. Refresh provider settings and usage.",
+		Message:         "The selected model is not available right now, so its usage can't be shown.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "message.usage", Type: cause}}
 }

@@ -11,14 +11,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) Refresh(ctx context.Context, expectedRevision uint64, expectedBinding seam.BindingCoordinate) (Observation, error) {
+// Refresh lists the models of one exact binding. It runs on the provider
+// runtime's active revision, which the observation records; the page no longer
+// names a revision (the lease never compared it).
+func (a *Authority) Refresh(ctx context.Context, expectedBinding seam.BindingCoordinate) (Observation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if a == nil || a.homes == nil || a.runtime == nil {
 		return Observation{}, &Error{Cause: "authority_unavailable"}
 	}
-	if expectedRevision == 0 || !validBinding(expectedBinding) {
+	if !validBinding(expectedBinding) {
 		return Observation{}, &Error{Cause: "invalid_binding"}
 	}
 	id, err := a.admit(expectedBinding)
@@ -28,17 +31,19 @@ func (a *Authority) Refresh(ctx context.Context, expectedRevision uint64, expect
 	defer a.release(expectedBinding.RouteInstanceID)
 	requestCtx, cancel := context.WithTimeout(ctx, RefreshTimeout)
 	defer cancel()
-	o := Observation{ID: id, StartedAt: time.Now().UTC(), ConfigurationRevision: expectedRevision,
+	diagnostic := a.runtime.Diagnostics()
+	revision := diagnostic.ActiveRevision
+	o := Observation{ID: id, StartedAt: time.Now().UTC(), ConfigurationRevision: revision,
 		Binding: expectedBinding, Outcome: Unavailable, Cause: "refresh_interrupted"}
 	// Diagnostic metadata supplies a scope for a rejected acquisition; it never
 	// supplies a credential or permits provider contact.
-	for _, b := range a.runtime.Diagnostics().Bindings {
+	for _, b := range diagnostic.Bindings {
 		if b.Binding == expectedBinding {
 			setCredential(&o, b)
 			break
 		}
 	}
-	lease, acquireErr := a.runtime.Acquire(requestCtx, expectedRevision, expectedBinding.ModelBindingID, expectedBinding.ExecutionMode)
+	lease, acquireErr := a.runtime.Acquire(requestCtx, revision, expectedBinding.ModelBindingID, expectedBinding.ExecutionMode)
 	if lease != nil {
 		defer lease.Release(context.Background())
 	}
@@ -63,7 +68,7 @@ func (a *Authority) Refresh(ctx context.Context, expectedRevision uint64, expect
 	}
 	a.log.Info("model discovery started", "module", string(seam.ModuleModelDiscovery), "observation_id", o.ID,
 		"route_instance_id", o.Binding.RouteInstanceID, "route_generation", o.Binding.RouteGeneration,
-		"configuration_revision", expectedRevision, "credential_generation", o.CredentialGeneration)
+		"configuration_revision", revision, "credential_generation", o.CredentialGeneration)
 	if acquireErr != nil {
 		return a.complete(ctx, sequence, o, nil, Unavailable, classify(acquireErr))
 	}

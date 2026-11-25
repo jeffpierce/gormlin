@@ -51,11 +51,10 @@ type ModelSnapshot struct {
 	LastSuccess                   *ModelObservation `json:"last_success,omitempty"`
 }
 
-// ProviderModelsRequest names one exact binding. Refresh also carries the
-// configuration revision the page observed; read leaves it out.
+// ProviderModelsRequest names one exact binding, for read and refresh alike.
+// Refresh runs on the provider runtime's active revision.
 type ProviderModelsRequest struct {
-	Binding          BindingCoordinate `json:"binding"`
-	ExpectedRevision uint64            `json:"expected_revision,omitempty"`
+	Binding BindingCoordinate `json:"binding"`
 }
 
 // ProviderModelsReply answers both read and refresh; Refresh is set only for refresh.

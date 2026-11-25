@@ -219,7 +219,9 @@ func (a *Authority) activeSnapshot() (Snapshot, error) {
 }
 
 // revisionSnapshot returns the live configuration when revision is the live
-// revision. Older revisions are not kept anywhere.
+// revision. Older revisions are not kept anywhere. Only exact reads use it
+// (job provenance, the gormlin.json preview); work accepted at an older
+// revision reads the live settings through readCurrent instead.
 func (a *Authority) revisionSnapshot(revision uint64) (Snapshot, error) {
 	if revision == 0 {
 		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_missing", "The accepted configuration revision is missing.")

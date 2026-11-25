@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,12 +103,12 @@ func TestActiveUsageRuntimeQualificationAndLegacyIsolation(t *testing.T) {
 			}
 			return seam.ConfigRevisionInt(170), nil
 		}}
-	_, err := a.ActiveUsage(ctx, seam.UsageFilter{}, testBindingID)
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.Code != seam.CodeConfigStale {
-		t.Fatalf("changed revision did not fail closed: %v", err)
+	// A settings save racing the read does not refuse it: the runtime's one
+	// consistent view supplies the binding and its payer.
+	current, err := a.ActiveUsage(ctx, seam.UsageFilter{}, testBindingID)
+	if err != nil || current.SelectedMetadata.BillingLaneID != "current-payer" {
+		t.Fatalf("read during a settings save: %+v %v", current, err)
 	}
-	a.readConfigRevision = func(context.Context) (seam.ConfigRevision, error) { return seam.ConfigRevisionInt(169), nil }
 	if _, err = a.ActiveUsage(ctx, seam.UsageFilter{}, "missing-binding"); err == nil {
 		t.Fatal("missing selected binding accepted")
 	}

@@ -440,7 +440,6 @@ export interface ProviderModelsReply {
 
 export interface ProviderModelsRequest {
   readonly binding: BindingCoordinate;
-  readonly expected_revision?: number;
 }
 
 export interface ProviderProbeOutcomeReply {
