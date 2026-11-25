@@ -78,15 +78,27 @@ async function openChatArchived(ctx) {
   return page.locator('.archivedConversations');
 }
 
+async function openAdminArchives(ctx) {
+  const { page } = ctx;
+  await page.getByRole('tab', { name: 'Admin', exact: true }).first().click();
+  await page.locator('#admin-section-storage').click();
+  const panel = page.locator('.storage__card').filter({ has: page.getByRole('heading', { name: 'Manage archives', exact: true }) });
+  const jobs = panel.locator('section[aria-labelledby="storage-archived-jobs-heading"]');
+  const chats = panel.locator('.archivedConversations');
+  const showJobs = jobs.getByRole('button', { name: 'Show archived jobs', exact: true });
+  if (await showJobs.isVisible()) await showJobs.click();
+  const showChats = chats.getByRole('button', { name: 'Archived.', exact: true });
+  if (await showChats.isVisible()) await showChats.click();
+  return { jobs, chats };
+}
+
 const text = async (locator) => (await locator.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
 
-async function deleteMonth(ctx, where, label) {
-  const { page } = ctx;
+async function deleteMonth(where, label) {
   await where.getByRole('button', { name: `Delete this month, ${label}` }).click();
   await where.getByRole('button', { name: `Confirm delete ${label}` }).click();
   const status = where.getByText(new RegExp(`(Deleted \\d+ of \\d+|Nothing is left in) .*${label}`));
   await status.first().waitFor({ state: 'visible', timeout: 60000 }).catch(() => {});
-  void page;
   return text(status.first());
 }
 
@@ -101,6 +113,8 @@ export async function archiveMonths(ctx) {
   const t0 = ctx.log.mark();
 
   // 1. Two chats and two finished subagents, archived through the UI.
+  await sendPrompt(ctx, 'Witness chat ready after archive migration');
+  await page.getByText('mock reply').last().waitFor({ state: 'visible' });
   const titles = ['Archive witness One', 'Archive witness Two'];
   for (const title of titles) await newChat(ctx, title);
   for (const step of ['one', 'two']) {
@@ -159,21 +173,29 @@ export async function archiveMonths(ctx) {
     chat: fs.existsSync(path.join(root, 'transcripts', 'archive', lastMonth, flatChat)),
     child: fs.existsSync(path.join(root, 'jobs', 'archive', 'child', lastMonth, `${flatChild}.json`)),
   };
+  const admin = await openAdminArchives(ctx);
+  for (const label of [thisLabel, lastLabel]) {
+    await admin.jobs.getByRole('group', { name: label, exact: true }).waitFor();
+    await admin.chats.getByRole('group', { name: label, exact: true }).waitFor();
+  }
+  await ctx.shot('archive-months-admin-grouped');
   const board = await openBoardArchived(ctx);
   await ctx.shot('archive-months-board-grouped');
   const boardGrouped = await text(board);
   for (const label of [thisLabel, lastLabel]) await board.getByRole('group', { name: label, exact: true }).waitFor();
-  const boardDelete = await deleteMonth(ctx, board, lastLabel);
+  const boardDelete = await deleteMonth(board, lastLabel);
   await sleep(1500);
   await ctx.shot('archive-months-board-after-delete');
-  const chats = await openChatArchived(ctx);
+  const { chats } = await openAdminArchives(ctx);
   await ctx.shot('archive-months-chats-grouped');
   const chatsGrouped = await text(chats);
   for (const label of [thisLabel, lastLabel]) await chats.getByRole('group', { name: label, exact: true }).waitFor();
-  const chatsDelete = await deleteMonth(ctx, chats, lastLabel);
+  const chatsDelete = await deleteMonth(chats, lastLabel);
   await sleep(1500);
   await ctx.shot('archive-months-chats-after-delete');
-  const lastMonthLeft = { chat: ls(path.join(root, 'transcripts', 'archive', lastMonth)).filter((f) => f.startsWith('gen-')), child: ls(path.join(root, 'jobs', 'archive', 'child', lastMonth)).filter((f) => f.endsWith('.json')) };
+  const lastMonthLeft = { chat: ls(path.join(root, 'transcripts', 'archive', lastMonth)).filter((f) => f.startsWith('gen-')),
+    summaries: ls(path.join(root, 'transcripts', 'archive', lastMonth, 'summaries')),
+    child: ls(path.join(root, 'jobs', 'archive', 'child', lastMonth)) };
 
   // Delete by hand while the folders are known, then refresh and restart.
   const handDelete = ctx.log.mark();
@@ -211,15 +233,15 @@ export async function archiveMonths(ctx) {
     board_delete_month: boardDelete || 'no result line',
     chats_grouped: chatsGrouped.slice(0, 600),
     chats_delete_month: chatsDelete || 'no result line',
-    last_month_files_left: `chat=${lastMonthLeft.chat.length} child=${lastMonthLeft.child.length}`,
+    last_month_files_left: `chat=${lastMonthLeft.chat.length} summaries=${lastMonthLeft.summaries.length} child=${lastMonthLeft.child.length}`,
     board_after_hand_delete: boardEnd.slice(0, 300),
     chats_after_hand_delete: chatsEnd.slice(0, 300),
-    warn_error_after_hand_delete_boot: warns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
-    archive_warns_after_hand_delete_boot: archiveWarns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
+    warn_error_after_hand_delete: warns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
+    archive_warns_after_hand_delete: archiveWarns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
   });
-  const ok = paint && vanishedChat && vanishedJob && monthDeletes.length === 2
-    && monthDeletes.every((r) => r['ui.deleted'] === 1 && r['ui.kept'] === 0 && r['ui.failed'] === 0)
+  const ok = paint && monthDeletes.some((r) => r.surface === 'admin') && monthDeletes.some((r) => r.surface === 'board') && vanishedChat && vanishedJob && monthDeletes.length === 2
+    && monthDeletes.every((r) => Number(r['ui.deleted']) === 1 && Number(r['ui.kept']) === 0 && Number(r['ui.failed']) === 0)
     && jobsMoved?.moved === 1 && jobsMoved.already_monthly >= 1 && chatsMoved?.moved === 1 && chatsMoved.already_monthly >= 1 && filed.chat && filed.child && /Deleted 1 of 1/.test(boardDelete) && /Deleted 1 of 1/.test(chatsDelete)
-    && lastMonthLeft.chat.length === 0 && lastMonthLeft.child.length === 0 && /Nothing is archived/.test(boardEnd) && /No archived conversations/.test(chatsEnd) && archiveWarns.length === 0;
+    && lastMonthLeft.chat.length === 0 && lastMonthLeft.summaries.length === 0 && lastMonthLeft.child.length === 0 && /Nothing is archived/.test(boardEnd) && /No archived conversations/.test(chatsEnd) && archiveWarns.length === 0;
   if (!ok) throw new Error('archive-months: a step did not do what it should; see the lines above');
 }

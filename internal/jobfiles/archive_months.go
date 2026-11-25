@@ -2,13 +2,12 @@ package jobfiles
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
 // Archived jobs are kept by month (ruling gormlin:198): jobs/archive/<kind>/<YYYY-MM>/<id>.json, with the job's
@@ -87,7 +86,7 @@ func (s *Store) monthsOfLocked(kind string) *kindMonths {
 
 // readMonthNames lists the month folders in kind's archive folder ("" when there is none).
 func (s *Store) readMonthNames(kind string) ([]string, error) {
-	names, err := archiveMonthNames(s.files, kind)
+	names, err := archiveMonthNames(s.files.Root(), kind)
 	if err != nil {
 		s.log.Debug("jobs archive months not listed", "module", "jobs", "kind", kind, "cause", err.Error(),
 			"effect", "only the flat archive folder is read until the next listing")
@@ -96,8 +95,8 @@ func (s *Store) readMonthNames(kind string) ([]string, error) {
 }
 
 // KindArchiveFolders lists the flat and monthly archive folders for file-only readers.
-func KindArchiveFolders(files *filestore.Store, kind string) ([]string, error) {
-	months, err := archiveMonthNames(files, kind)
+func KindArchiveFolders(root, kind string) ([]string, error) {
+	months, err := archiveMonthNames(root, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -108,12 +107,11 @@ func KindArchiveFolders(files *filestore.Store, kind string) ([]string, error) {
 	return folders, nil
 }
 
-func archiveMonthNames(files *filestore.Store, kind string) ([]string, error) {
-	abs, err := files.Path(KindArchiveFolder(kind))
-	if err != nil {
+func archiveMonthNames(root, kind string) ([]string, error) {
+	if err := checkKind(kind); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(abs)
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(KindArchiveFolder(kind))))
 	if IsMissing(err) {
 		return nil, nil
 	}

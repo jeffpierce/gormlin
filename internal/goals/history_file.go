@@ -31,7 +31,7 @@ func historyPath(files *filestore.Store, id string) (string, error) {
 	if _, statErr := os.Stat(active); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 		return active, nil
 	}
-	folders, err := jobfiles.KindArchiveFolders(files, KindGoal)
+	folders, err := jobfiles.KindArchiveFolders(files.Root(), KindGoal)
 	if err != nil {
 		return "", err
 	}

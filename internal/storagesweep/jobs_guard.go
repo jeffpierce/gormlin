@@ -39,7 +39,7 @@ func (p *pass) archivedItemBytes(kind, id, folder string) int64 {
 	if size := p.itemBytes(flat, id); size > 0 {
 		return size
 	}
-	folders, err := jobfiles.KindArchiveFolders(p.s.cfg.Files, kind)
+	folders, err := jobfiles.KindArchiveFolders(p.s.cfg.Files.Root(), kind)
 	if err != nil {
 		p.s.cfg.Log.Debug("storage sweep: archived job size unavailable", "module", "storage", "job_id", id, "kind", kind, "cause", err.Error())
 		return 0
