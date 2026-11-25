@@ -58,8 +58,8 @@ func (s *Store) MarkInterruptedAtBoot(previous PreviousExit) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Recovery treats decisions from before this process as retained claims.
-	interrupted, now := 0, s.started.Add(-time.Nanosecond)
+	// Whose a record is comes from its boot epoch (boot_epoch.go); now only stamps what this pass writes.
+	interrupted, now := 0, time.Now().UTC()
 	for _, job := range unfinished {
 		n, err := s.settleListedGoalAtBoot(seam.OpaqueID(job.ID), previous, now)
 		interrupted += n
@@ -69,6 +69,7 @@ func (s *Store) MarkInterruptedAtBoot(previous PreviousExit) (int, error) {
 	}
 	log.Info("goals settled at boot", "module", "goals", "unfinished_goals", len(unfinished), "interrupted", interrupted,
 		"source", "unfinished_goals_only", "elapsed_ms", time.Since(started).Milliseconds())
+	s.logUnstampedAtBoot(len(unfinished))
 	return interrupted, nil
 }
 
@@ -97,16 +98,21 @@ func (s *Store) settleGoalAtBoot(job jobfiles.Job, previous PreviousExit, now ti
 		log.Error("goal file unreadable at boot", "module", "goals", "goal_id", job.ID, "error", err.Error(), "effect", "goal skipped")
 		return 0, nil
 	}
+	s.tallyUnstamped(g)
 	before := g.body.State
 	hostCut := lastDecisionInterruptedByHostShutdown(g)
 	changed := false
 	if resume := startupResumeReceipt(g); resume != nil {
-		for _, decision := range g.body.Decisions {
-			if decision.BoundaryCommandID == resume.CommandID && decision.RecordedAt.Before(s.started) {
+		for i, decision := range g.body.Decisions {
+			if decision.BoundaryCommandID == resume.CommandID && s.fromPreviousProcess(decision.BootEpoch) {
 				// This Resume already reached a continuation boundary in the previous
 				// process. The ordinary boot policy owns that process's outcome.
 				g.body.StartupResumeReceipt = ""
 				changed = true
+				log.Info("goal boot cleared startup resume", "module", "goals", "receipt", true, "goal_id", job.ID, "goal_revision", g.revision(),
+					"resume_receipt_id", resume.ReceiptID, "resume_command_id", resume.CommandID, "decision_id", decision.DecisionID, "decision_index", i,
+					"decision_boot_epoch", decision.BootEpoch, "boot_epoch", s.epoch, "ordered_by", "boot_epoch", "outcome", "previous_process_reached_boundary",
+					"effect", "the Resume was handled by the previous process; the boot policy below settles the goal")
 				break
 			}
 		}
@@ -121,7 +127,8 @@ func (s *Store) settleGoalAtBoot(job jobfiles.Job, previous PreviousExit, now ti
 		// once (host_restart.go). Blocking it here would hand an orderly
 		// restart back to a human (gormlin_bugs:137).
 		log.Info("goal kept active at boot after host shutdown", "module", "goals", "receipt", true, "goal_id", job.ID,
-			"goal_revision", g.revision(), "decision", seam.GoalBoundaryInterruptedByHostShutdown, "outcome", "kept_orderly", "effect", "the goal continues once after boot without a human Resume")
+			"goal_revision", g.revision(), "decision", seam.GoalBoundaryInterruptedByHostShutdown, "outcome", "kept_orderly",
+			"decision_boot_epoch", g.body.Decisions[len(g.body.Decisions)-1].BootEpoch, "boot_epoch", s.epoch, "effect", "the goal continues once after boot without a human Resume")
 	case before == seam.GoalBlocked && hostCut && g.body.Blocker != nil && g.body.Blocker.Kind == InterruptedBlockerKind:
 		// Repair: an earlier boot of a build without the case above blocked
 		// a goal whose turn was cut by host shutdown. Restore it to active.

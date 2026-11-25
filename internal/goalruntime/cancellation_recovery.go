@@ -9,16 +9,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SettleStaleCancellations gives every stop cancellation left dispatch_pending
-// or requested before `before` (the process start) its result. Operations end
-// with the process, so none of them can still be cancelled: one whose
+// SettleStaleCancellations gives every stop cancellation a previous process left
+// dispatch_pending or requested (by boot epoch, goals.PendingGoalCancellations)
+// its result. Operations end with the process, so none of them can still be cancelled: one whose
 // transcript holds a terminal outcome is already_terminal with that outcome,
 // the rest are interrupted. The count is logged as one receipt line.
-func (r *Runtime) SettleStaleCancellations(ctx context.Context, principal seam.OpaqueID, before time.Time, log *slog.Logger) error {
+func (r *Runtime) SettleStaleCancellations(ctx context.Context, principal seam.OpaqueID, log *slog.Logger) error {
 	if r == nil || r.store == nil {
 		return nil
 	}
-	pending, err := r.store.PendingGoalCancellations(ctx, before)
+	pending, err := r.store.PendingGoalCancellations(ctx)
 	if err != nil {
 		return err
 	}

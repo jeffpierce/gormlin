@@ -1,6 +1,10 @@
 package goals
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // Every access to opMemory's maps goes through these methods, each taking o.mu for the one map operation.
 // A caller that needs "check, then write" over two of them is serialized by the goal or operation lock it
@@ -48,6 +52,8 @@ func (o *opMemory) dagSource(operation seam.OpaqueID) (seam.DAGGoalSource, bool)
 func (o *opMemory) putDAGSource(operation seam.OpaqueID, src seam.DAGGoalSource) {
 	o.mu.Lock()
 	o.dagSources[operation] = src
+	o.dagNext++
+	o.dagOrder[operation] = o.dagNext
 	o.mu.Unlock()
 }
 
@@ -144,8 +150,9 @@ func (o *opMemory) goalCounts(goalID seam.OpaqueID) (snapshots, selections uint6
 	return snapshots, selections
 }
 
-// dagSourceOperations lists the operations whose Jobs source is this exact run, work origin and caller.
-func (o *opMemory) dagSourceOperations(runID, origin, caller seam.OpaqueID) (operations []seam.OpaqueID, sawSource bool) {
+// dagSourceOperations lists the operations whose Jobs source is this exact run, work origin and caller,
+// in the order their sources were put (oldest first), with each one's put sequence.
+func (o *opMemory) dagSourceOperations(runID, origin, caller seam.OpaqueID) (operations []seam.OpaqueID, seqs []uint64, sawSource bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for op, src := range o.dagSources {
@@ -153,5 +160,9 @@ func (o *opMemory) dagSourceOperations(runID, origin, caller seam.OpaqueID) (ope
 			operations = append(operations, op)
 		}
 	}
-	return operations, len(operations) > 0
+	sort.Slice(operations, func(i, j int) bool { return o.dagOrder[operations[i]] < o.dagOrder[operations[j]] })
+	for _, op := range operations {
+		seqs = append(seqs, o.dagOrder[op])
+	}
+	return operations, seqs, len(operations) > 0
 }

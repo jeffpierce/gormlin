@@ -75,7 +75,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	// resume (crash_resume.go) is claimed the same way.
 	crashRestart := false
 	if obs.HostRestart {
-		claim, interrupted := hostInterrupted(g, s.started)
+		claim, interrupted := hostInterrupted(g, s.epoch)
+		s.logRestartClaim(g, claim, interrupted)
 		if !interrupted {
 			return seam.GoalContinuationDecision{}, ErrContinuationInactive
 		}
@@ -115,7 +116,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	obs.Budgets = normalized
 	decision := seam.GoalContinuationDecision{DecisionID: seam.NewOpaqueID(), GoalID: obs.GoalID, GoalRevision: rev, BoundaryOperationID: obs.BoundaryOperationID,
 		BoundaryCommandID: obs.BoundaryCommandID, Outcome: seam.GoalBoundaryContinueReady, Target: target, BudgetObservations: cloneBudgetObservations(obs.Budgets),
-		OutstandingDAGRuns: append([]seam.GoalDAGRunObservation(nil), obs.OutstandingDAGRuns...), RecordedAt: obs.ObservedAt.UTC()}
+		OutstandingDAGRuns: append([]seam.GoalDAGRunObservation(nil), obs.OutstandingDAGRuns...), BootEpoch: s.epoch, RecordedAt: obs.ObservedAt.UTC()}
 	if obs.TurnFailure != nil {
 		copied := *obs.TurnFailure
 		decision.TurnFailure = &copied

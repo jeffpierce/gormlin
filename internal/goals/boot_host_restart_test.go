@@ -76,7 +76,7 @@ func TestBootKeepsHostShutdownGoalActiveAndRestoresBlockedOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		claim, owed := hostInterrupted(g, time.Now().UTC())
+		claim, owed := hostInterrupted(g, store.BootEpoch())
 		if !owed || claim.Crash != (id == plain.GoalID) {
 			t.Fatalf("goal %s is active but owed=%v crash=%v", id, owed, claim.Crash)
 		}

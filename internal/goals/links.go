@@ -171,6 +171,8 @@ func (s *Store) RecordGoalCancellation(ctx context.Context, observation seam.Goa
 	if observation.ObservedAt.IsZero() {
 		observation.ObservedAt = time.Now().UTC()
 	}
+	// The store, not the caller, says which process recorded it (boot_epoch.go).
+	observation.BootEpoch = s.epoch
 	return s.mutate(observation.GoalID, func(g *goal) error {
 		for i := range g.body.Cancellations {
 			old := &g.body.Cancellations[i]

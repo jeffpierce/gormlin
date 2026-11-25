@@ -57,7 +57,7 @@ func TestBootKeepsPausedGoalAndInterruptsActiveGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim, owed := hostInterrupted(resumed, time.Now().UTC()); resumed.body.State != seam.GoalActive || !owed || !claim.Crash || resumed.body.CrashResume.Count != 1 {
+	if claim, owed := hostInterrupted(resumed, store.BootEpoch()); resumed.body.State != seam.GoalActive || !owed || !claim.Crash || resumed.body.CrashResume.Count != 1 {
 		t.Fatalf("first crash: state %s owed %v crash %v record %+v", resumed.body.State, owed, claim.Crash, resumed.body.CrashResume)
 	}
 	// The owed continuation is taken (any decision after it), then Gormlin crashes again.

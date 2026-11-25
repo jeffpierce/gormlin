@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,7 +12,6 @@ import (
 // Canonical usage is the durable source. This coalesced notification set only
 // wakes its accounting consumer; startup reconciliation repairs a missed wake.
 type goalUsageObserver struct {
-	started   time.Time
 	ctx       context.Context
 	cancel    context.CancelFunc
 	runtime   *goalruntime.Runtime
@@ -30,7 +28,7 @@ type goalUsageObserver struct {
 
 func newGoalUsageObserver(parent context.Context, runtime *goalruntime.Runtime, principal seam.OpaqueID, log *slog.Logger) *goalUsageObserver {
 	ctx, cancel := context.WithCancel(parent)
-	o := &goalUsageObserver{started: time.Now().UTC(), ctx: ctx, cancel: cancel, runtime: runtime, principal: principal, log: log,
+	o := &goalUsageObserver{ctx: ctx, cancel: cancel, runtime: runtime, principal: principal, log: log,
 		pending: map[seam.OpaqueID]struct{}{}, goals: map[seam.OpaqueID]struct{}{}, signal: make(chan struct{}, 1), done: make(chan struct{})}
 	return o
 }
@@ -141,7 +139,7 @@ func (o *goalUsageObserver) run() {
 // settleStaleCancellations gives stop cancellations that an earlier process
 // left pending their result; see goalruntime.SettleStaleCancellations.
 func (o *goalUsageObserver) settleStaleCancellations() {
-	if err := o.runtime.SettleStaleCancellations(o.ctx, o.principal, o.started, o.log); err != nil && o.ctx.Err() == nil {
+	if err := o.runtime.SettleStaleCancellations(o.ctx, o.principal, o.log); err != nil && o.ctx.Err() == nil {
 		o.log.Warn("goal stop cancellation settlement failed", "module", "goals", "cause_type", "cancellation_settlement_failed", "cause", err.Error(), "effect", "stopped_goal_cancellation_left_pending")
 	}
 }

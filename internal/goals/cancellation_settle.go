@@ -2,8 +2,6 @@ package goals
 
 import (
 	"context"
-	"sort"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,24 +10,35 @@ func cancellationPending(state string) bool {
 	return state == "dispatch_pending" || state == "requested"
 }
 
-// PendingGoalCancellations lists, from the goal files, every stop cancellation
-// still dispatch_pending or requested that was recorded before the cutoff. At
-// startup the cutoff is the process start: anything older was left by a
-// process that ended before it observed the cancel.
-func (s *Store) PendingGoalCancellations(_ context.Context, before time.Time) ([]seam.GoalCancellationObservation, error) {
+// PendingGoalCancellations lists, from the goal files in their append order,
+// every stop cancellation still dispatch_pending or requested that a previous
+// process recorded (a boot epoch other than this one, or none; boot_epoch.go):
+// that process ended before it observed the cancel. A Stop made by this
+// process is still being observed by it and is not listed.
+func (s *Store) PendingGoalCancellations(_ context.Context) ([]seam.GoalCancellationObservation, error) {
 	goals, err := s.all()
 	if err != nil {
 		return nil, err
 	}
 	var out []seam.GoalCancellationObservation
+	thisProcess, unstamped := 0, 0
 	for _, g := range goals {
 		for _, c := range g.body.Cancellations {
-			if cancellationPending(c.State) && c.ObservedAt.Before(before) {
+			switch {
+			case !cancellationPending(c.State):
+			case !s.fromPreviousProcess(c.BootEpoch):
+				thisProcess++
+			default:
+				if c.BootEpoch == "" {
+					unstamped++
+				}
 				out = append(out, c)
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ObservedAt.Before(out[j].ObservedAt) })
+	s.logEvent("goal pending stop cancellations ordered by boot epoch", "receipt", true, "boot_epoch", s.epoch, "ordered_by", "boot_epoch",
+		"previous_process_pending", len(out), "previous_process_pending_without_epoch", unstamped, "this_process_pending_skipped", thisProcess,
+		"rule", unstampedRule, "effect", "previous-process cancellations are settled now; this process's own Stops settle when their operations end")
 	return out, nil
 }
 
