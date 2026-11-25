@@ -29,7 +29,12 @@ type JobListQuery struct {
 	OwnerMachineID string   // Host-qualified cold-read scope; never page/tool authority.
 	BeforeJobID    OpaqueID
 	Limit          int // Default 50, maximum 100; IDs are pagination keys, not time.
+	// State is empty (every job) or JobListUnfinished (only jobs that have not ended; the archive is not read).
+	State string
 }
+
+// JobListUnfinished asks a job list for only the jobs that have not ended.
+const JobListUnfinished = "unfinished"
 
 type JobList struct {
 	Jobs       []JobRecord `json:"jobs"`

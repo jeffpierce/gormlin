@@ -20,11 +20,15 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.Jo
 	if limit < 1 || limit > 100 {
 		return seam.JobList{}, jobErr(seam.CodeJobInvalid, "job list limit is outside the bounded range")
 	}
+	if query.State != "" && query.State != seam.JobListUnfinished {
+		return seam.JobList{}, jobErr(seam.CodeJobInvalid, "job list state must be empty or unfinished")
+	}
+	unfinished := query.State == seam.JobListUnfinished
 	started := time.Now()
 	var lockWait, scan time.Duration
 	var decoded, candidates int
 	defer func() {
-		fields := []any{"module", "jobs", "limit", limit, "cursor", query.BeforeJobID, "decoded", decoded, "candidates", candidates,
+		fields := []any{"module", "jobs", "limit", limit, "state", query.State, "cursor", query.BeforeJobID, "decoded", decoded, "candidates", candidates,
 			"rows", len(page.Jobs), "has_more", page.NextCursor != "", "lock_wait_ms", lockWait.Milliseconds(),
 			"scan_ms", scan.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds()}
 		if err != nil {
@@ -36,7 +40,13 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.Jo
 	s.mu.Lock()
 	scanStarted := time.Now()
 	lockWait = scanStarted.Sub(started)
-	all, err := s.all()
+	// unfinished reads only the jobs that have not ended (the active set, each by id) and never the archive: a
+	// finished job is the only kind that is archived, so the answer is the same however many jobs are retained.
+	read := s.all
+	if unfinished {
+		read = s.activeBodies
+	}
+	all, err := read()
 	scan = time.Since(scanStarted)
 	s.mu.Unlock()
 	if err != nil {
@@ -45,11 +55,15 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.Jo
 	decoded = len(all)
 	records := make([]seam.JobRecord, 0, len(all))
 	for _, b := range all {
+		if unfinished && b.Record.State == seam.JobTerminal {
+			continue
+		}
 		records = append(records, b.Record)
 	}
-	records, err = s.withArchivedCached(ctx, records)
-	if err != nil {
-		return seam.JobList{}, err
+	if !unfinished {
+		if records, err = s.withArchivedCached(ctx, records); err != nil {
+			return seam.JobList{}, err
+		}
 	}
 	scoped := make([]seam.JobRecord, 0, len(records))
 	for _, r := range records {

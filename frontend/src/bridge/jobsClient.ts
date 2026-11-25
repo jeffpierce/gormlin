@@ -3,7 +3,8 @@ import type { GoalJobTagReceipt, JobActionPage, JobActionPageQuery, JobAdmission
 
 import type { ClientRequest } from './clientRequests';
 
-export interface JobListQuery { readonly limit?: number; readonly cursor?: string }
+/** state "unfinished" lists only the jobs that have not ended, however old (the host does not read finished or archived jobs for it). */
+export interface JobListQuery { readonly limit?: number; readonly cursor?: string; readonly state?: 'unfinished' }
 export interface JobOutputQuery extends JobTarget { readonly cursor?: number; readonly max_bytes?: number }
 
 export interface JobsClient {
@@ -32,6 +33,7 @@ export function jobsRequests(request: ClientRequest): JobsClient {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Jobs list limit must be between 1 and 100.');
       const payload: Record<string, unknown> = { limit };
       if (query.cursor !== undefined) payload.cursor = query.cursor;
+      if (query.state !== undefined) payload.state = query.state;
       return (await request('query', SchemaJobsList, payload, [SchemaJobsList], 30_000, observeCorrelation)) as JobList;
     },
     async jobsStatus(target, observeCorrelation) {
