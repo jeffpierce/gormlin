@@ -19,15 +19,11 @@ type qualifiedAccessibility interface {
 func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
 	const action = "read_accessibility_tree"
 	started := time.Now()
-	expected, err := expectedReadContext(params)
-	if err != nil {
-		return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
-	}
 	reader, ok := f.DOM.(qualifiedAccessibility)
 	if !ok {
 		return tools.ToolResult{}, newError(CodeUnknown, action, "computed accessibility reader is unavailable", nil)
 	}
-	result, err := reader.ReadAccessibility(ctx, expected)
+	result, err := reader.ReadAccessibility(ctx, nil)
 	if err != nil {
 		code := readErrorCode(err)
 		observed, limit := readErrorSize(err)
@@ -50,26 +46,29 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		return tools.ToolResult{}, newError(CodeUnknown, action, message, err)
 	}
 	if !result.Context.Valid() || result.ObservedAt == "" || result.Nodes == nil || result.TabID == "" {
-		return tools.ToolResult{}, newError(CodeUnknown, action, "computed accessibility reader returned invalid provenance", nil)
+		slog.WarnContext(ctx, "browser accessibility read lacks native context metadata", "module", FamilyModule,
+			"effect", "the read was returned to the agent anyway", "action", action,
+			"context_valid", result.Context.Valid(), "observed_at_empty", result.ObservedAt == "",
+			"nodes_nil", result.Nodes == nil, "tab_id_empty", result.TabID == "")
 	}
-	if expected != nil && result.Context != *expected {
-		return tools.ToolResult{}, newError(CodeUnknown, action, "computed accessibility reader returned a mismatched context", nil)
-	}
-	output, err := tools.JSONResult(map[string]any{
-		"action": action, "input_path": "cef-devtools-accessibility",
-		"scope": "main_frame", "nodes": result.Nodes,
-		"url": result.URL, "title": result.Title,
-		"execution_context": result.Context, "observed_at": result.ObservedAt,
-		"tab_id": result.TabID, "target_id": result.TargetID,
-		"generation": result.Generation, "revision": result.Revision,
-		"start_revision": result.StartRevision, "document_revision": result.DocumentRevision,
+	payload := map[string]any{
+		"action": action, "nodes": result.Nodes, "url": result.URL, "title": result.Title,
 		"truncated": result.Truncated, "truncated_by": result.TruncatedBy,
 		"source_node_count": result.NodeCount, "node_limit": result.NodeLimit,
-		"clipped_text_nodes": result.ClippedTextNodes, "node_text_limit_chars": dom.AccessibilityNodeTextLimit,
-		"node_bytes": result.NodeBytes, "node_byte_budget": result.NodeByteBudget,
-		"read_consistency": "same_native_context_and_observed_document_revision_before_after_async_tree",
-		"elapsed_ms":       time.Since(started).Milliseconds(),
-	})
+	}
+	if result.ClippedTextNodes > 0 {
+		payload["clipped_text_nodes"] = result.ClippedTextNodes
+		payload["node_text_limit_chars"] = dom.AccessibilityNodeTextLimit
+	}
+	if note := f.notePageRead(ctx, action, result.Context, result.URL); note != "" {
+		payload["page_changed"] = note
+	}
+	logReadMetadata(ctx, action, "cef-devtools-accessibility", started, result.Context, result.ObservedAt, result.TabID,
+		result.TargetID, result.Generation, result.Revision, result.StartRevision, result.DocumentRevision,
+		"nodes", len(result.Nodes), "truncated", result.Truncated, "node_bytes", result.NodeBytes,
+		"node_byte_budget", result.NodeByteBudget, "clipped_text_nodes", result.ClippedTextNodes,
+		"read_consistency", "same_native_context_and_observed_document_revision_before_after_async_tree")
+	output, err := tools.JSONResult(payload)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}

@@ -27,12 +27,12 @@ type DialogInfo struct {
 
 // DialogReceipt reports a dialog answer the tab owner carried out or refused.
 type DialogReceipt struct {
-	OperationID       seam.OpaqueID       `json:"operation_id"`
-	ParentOperationID seam.OpaqueID       `json:"parent_operation_id"`
-	ToolCallID        string              `json:"tool_call_id"`
-	ConfigRevision    seam.ConfigRevision `json:"config_revision"`
+	OperationID       seam.OpaqueID       `json:"-"`
+	ParentOperationID seam.OpaqueID       `json:"-"`
+	ToolCallID        string              `json:"-"`
+	ConfigRevision    seam.ConfigRevision `json:"-"`
 	Action            string              `json:"action"` // "accept" or "dismiss"
-	DialogID          string              `json:"dialog_id"`
+	DialogID          string              `json:"-"`
 	TabID             string              `json:"tab_id"`
 	Kind              string              `json:"kind"`
 	Outcome           string              `json:"outcome"` // "done" or "rejected"

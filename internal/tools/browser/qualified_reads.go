@@ -57,15 +57,11 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID, "format", format, "cause", err)
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", err.Error(), err)
 	}
-	expected, err := expectedReadContext(params)
-	if err != nil {
-		return tools.ToolResult{}, newError(CodeUnknown, "read_page", err.Error(), err)
-	}
 	qualified, ok := f.DOM.(QualifiedDOM)
 	if !ok {
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "qualified page reader is unavailable", nil)
 	}
-	page, err := qualified.ReadPage(dom.WithTextOffset(ctx, offset), format, expected)
+	page, err := qualified.ReadPage(dom.WithTextOffset(ctx, offset), format, nil)
 	if err != nil {
 		code := readErrorCode(err)
 		slog.WarnContext(ctx, "browser page read failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "read_page",
@@ -74,10 +70,11 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "page read failed: "+code, err)
 	}
 	if !page.Context.Valid() || page.ObservedAt == "" {
-		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "qualified page reader returned invalid provenance", nil)
-	}
-	if expected != nil && page.Context != *expected {
-		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "qualified page reader returned a mismatched context", nil)
+		// The page text is still the page; the missing metadata is a host-side gap for the log.
+		slog.WarnContext(ctx, "browser page read lacks native context metadata", "module", FamilyModule,
+			"effect", "the read was returned to the agent anyway", "action", "read_page",
+			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,
+			"context_valid", page.Context.Valid(), "observed_at_empty", page.ObservedAt == "")
 	}
 	var content any = page.Text
 	contentScope := "readable_text"
@@ -87,11 +84,12 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	}
 	resultPayload := map[string]any{
 		"action": "read_page", "format": format, "content": content,
-		"url": page.URL, "title": page.Title, "execution_context": page.Context,
-		"document_ready_state": page.DocumentReadyState,
-		"observed_at":          page.ObservedAt, "truncated": page.Truncated,
-		"truncation_reasons": append([]string{}, page.TruncationReasons...),
-		"form_values":        page.FormValues,
+		"url": page.URL, "title": page.Title, "document_ready_state": page.DocumentReadyState,
+		"truncated": page.Truncated, "truncation_reasons": append([]string{}, page.TruncationReasons...),
+		"form_values": page.FormValues,
+	}
+	if note := f.notePageRead(ctx, "read_page", page.Context, page.URL); note != "" {
+		resultPayload["page_changed"] = note
 	}
 	if format == "text" {
 		// offset/next_offset/total_chars are UTF-16 character positions in the
@@ -147,9 +145,6 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 	result.Readback = nil
 	result.ReadbackWithheldReason = ""
 	result.ReadbackErrorCode = ""
-	result.ReadbackContext = nil
-	result.ReadbackObservedAt = ""
-	result.ReadbackURL, result.ReadbackTitle = "", ""
 	result.ReadbackTruncated = nil
 	qualified, ok := f.DOM.(QualifiedDOM)
 	if !ok {
@@ -164,9 +159,6 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 	} else if !readback.Context.Valid() || readback.Context != target.Context || readback.ObservedAt == "" {
 		result.ReadbackStatus, result.ReadbackErrorCode = "failed", "invalid_context_reply"
 	} else {
-		result.ReadbackContext = &readback.Context
-		result.ReadbackObservedAt = readback.ObservedAt
-		result.ReadbackURL, result.ReadbackTitle = readback.URL, readback.Title
 		if readback.ValueWithheld != "" {
 			// Treat withholding as a separate observation, even if a malformed
 			// adapter also supplied a value. Never let that value reach JSONResult.
