@@ -167,13 +167,13 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
         if (current()) {
           void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
           if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
-            setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
+            setError(`${message(e)} The host did not answer, so this heartbeat may already be saved. Save again with the same draft cannot create a second one. If you change the draft first, check the list above, because the earlier one may exist.`);
           else if (attempt.action === 'release' && !definitiveRejection(e)) setError(`${message(e)} The host did not answer, so the release may not have happened. Retry it below.`);
           else if (definitiveRejection(e)) {
             if (attempt.action === 'release') setPendingRelease((old) => old?.attempt.command.command_id === attempt.command.command_id ? null : old);
             setError(message(e));
           }
-          else setError(`${message(e)} The outcome is not confirmed. The saved heartbeat list is refreshing; check it, then try again.`);
+          else setError(`${message(e)} The host did not answer. The heartbeat list is refreshing; check it, then try again.`);
         }
       }
     } finally { if (current()) { mutationInFlight.current = false; if (live.current) { setBusy(false); void observe(); } } }

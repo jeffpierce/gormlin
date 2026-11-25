@@ -3,7 +3,7 @@ import type { UIEventInput } from '../bridge/uiEventClient';
 import type { APIKeyConnectReply, APIKeyConnectCommand, APIKeyProvider } from '../bridge/generated/providers.gen';
 import { connectionCancelLine, type ProviderConnectionCancelReply } from '../bridge/providerConnectionCancel';
 export type APIKeyMetadata = Omit<APIKeyConnectCommand, 'secret'>;
-export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'unconfirmed' | 'interrupted' | 'failed';
+export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'interrupted' | 'failed';
 export type APIKeyConnector = (request: APIKeyConnectCommand) => Promise<APIKeyConnectReply>;
 type CancelConnection = (commandID: string) => Promise<ProviderConnectionCancelReply>;
 type KeyRecord = {
@@ -23,9 +23,9 @@ const unknownOutcome = (value: unknown) => {
         && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));
 };
 /**
- * Exact Connect intent and pasted secret live only in this mounted setup session. One attempt per press: an outcome the
- * host did not confirm is shown with its cause and keeps the same request, so pressing Connect again resends that same
- * command id. Nothing is retried automatically.
+ * Exact Connect intent and pasted secret live only in this mounted setup session. One attempt per press: a connect whose reply
+ * never arrived is a failure with its cause (the cause also goes to the log as provider.key_connect_unconfirmed), and
+ * pressing Connect again resends the same command id, which the host applies at most once. Nothing is retried automatically.
  */
 export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection,
     report?: (event: UIEventInput) => Promise<unknown>) {
@@ -125,8 +125,8 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
                     }
                     publish({
                         ...recordsRef.current, [provider]: {
-                            request, status: 'unconfirmed',
-                            error: `${messageOf(cause)} The outcome is not confirmed; Connect again resends this same request.`
+                            request, status: 'failed',
+                            error: `${messageOf(cause)} Press Connect to try again.`
                         }
                     });
                     void report?.({ level: 'warn', event: 'provider.key_connect_unconfirmed', surface: 'admin', cause: messageOf(cause).slice(0, 200),

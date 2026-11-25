@@ -74,7 +74,7 @@ The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel
 - **Enable recurring work when saved**: leave it off to save the schedule paused.
 - **Save heartbeat** (or **Save heartbeat changes**).
 
-After a save, Gormlin says whether the heartbeat is enabled or paused. If the host did not confirm a save, it tells you the save may have completed and reuses the same request if you press **Save** again with the same draft, so you do not get a duplicate.
+After a save, Gormlin says whether the heartbeat is enabled or paused. If the host did not confirm a save, it tells you the save may have completed and reuses the same request if you press **Save** again with the same draft, so you do not get a duplicate. If you change the draft first, it is saved as its own heartbeat (the earlier one may already exist), so check the list.
 
 ## Team channels
 

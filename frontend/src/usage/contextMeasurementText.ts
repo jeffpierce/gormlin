@@ -1,5 +1,5 @@
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
-import { contextPercentEstimated, plannedWindowText } from './contextProvenance';
+import { plannedWindowText } from './contextProvenance';
 import { windowScopeText, windowUnknownText } from './contextWindowScopeText';
 
 const unmeasuredReasons: Readonly<Record<string, string>> = {
@@ -24,11 +24,11 @@ const unmeasuredReasons: Readonly<Record<string, string>> = {
   route_inventory_unavailable: 'The selected route has no model inventory reader.',
   route_inventory_stale: 'The selected route model inventory is stale. Refresh models to check again.',
   binding_inventory_stale: 'The selected model inventory is stale. Refresh models to check again.',
-  selected_route_model_unverified: 'The selected model has not been confirmed by a current inventory.',
+  selected_route_model_unverified: 'This model is not in the provider’s current model list, so its limit is not known.',
   selected_route_model_mismatch: 'The latest request used a different model or account. Send a message with the current selection to measure it.',
   selected_binding_mismatch: 'The latest request used a different model or account. Send a message with the current selection to measure it.',
   selected_binding_not_current: 'The selected model record is no longer current.',
-  request_window_not_reconciled: 'The latest request cannot be matched to the refreshed model inventory.',
+  request_window_not_reconciled: 'The latest request does not match the current model list.',
   request_window_unavailable: 'The saved request did not include a verified model input window.',
   request_window_read_failed: 'The saved model window for this operation could not be read.',
   native_turn_window_unavailable: 'This agent route did not report a context window limit.',
@@ -174,7 +174,7 @@ function windowLabel(measurement: ContextWindowMeasurement): string {
   switch (measurement.window_source) {
     case 'vendor_documented': return measurement.window_source_derived ? 'derived documented input limit' : 'documented input limit';
     case 'native_provider': return 'observed runtime window';
-    case 'planned_request': return 'unconfirmed planned window';
+    case 'planned_request': return 'planned window';
     case 'configured_window': return 'configured window';
     case 'gormlin_default': return 'Gormlin default window';
     default: return 'raw provider input limit';
@@ -235,8 +235,7 @@ function measurementText(measurement: ContextWindowMeasurement): string {
         ? 'Context window and input usage came from the exact native provider turn. '
         : 'Input usage came from the exact native provider turn. ';
     const usable = usableText(measurement);
-    const estimate = contextPercentEstimated(measurement) ? 'Percentage estimated from an unconfirmed planned window; input count is observed. ' : '';
-    return `${pending}${source}${provenance}${windowEvidence}${estimate}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
+    return `${pending}${source}${provenance}${windowEvidence}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
   }
   return `Context ${measurement.status}: ${unmeasuredReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`}${budget ? ` ${budget}` : ''}`;
 }

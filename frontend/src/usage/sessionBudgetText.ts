@@ -21,7 +21,7 @@ export function sessionBudgetText(row: UsageSessionBudget, budget: number): Budg
   const observed = row.observed_tokens == null ? null : `${displayTokens(row.observed_tokens)} recorded`;
   const estimate = row.estimated_tokens == null ? null : `${displayTokens(row.estimated_tokens)} estimated`;
   const tokens = !known ? 'Usage unavailable' : [observed, estimate].filter(Boolean).join(' + ');
-  let standing = budget <= 0 ? 'Budget off' : 'Standing unconfirmed';
+  let standing = budget <= 0 ? 'Budget off' : 'No usage recorded yet';
   let level: BudgetPresentation['level'] = 'unknown';
   if (percent != null && percent >= 80) {
     const threshold = percent >= 100 ? 100 : 80;
@@ -32,6 +32,8 @@ export function sessionBudgetText(row: UsageSessionBudget, budget: number): Budg
     standing = 'Within budget'; level = 'ok';
   } else if (budget > 0 && estimated && !partial && percent != null) {
     standing = 'Estimated below 80%; not measured';
+  } else if (budget > 0 && percent != null) {
+    standing = 'Below 80% of the usage recorded so far';
   }
   const gaps = [row.input_gap_requests > 0 ? `${fullNumber(row.input_gap_requests)} requests with missing or incomplete input` : '',
     row.output_gap_requests > 0 ? `${fullNumber(row.output_gap_requests)} requests with missing or incomplete output` : ''].filter(Boolean);

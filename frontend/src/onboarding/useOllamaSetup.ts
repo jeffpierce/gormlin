@@ -21,13 +21,10 @@ export function useOllamaSetup(client: HostClient) {
     const unsubscribe = entry.owner.subscribe((state, urgent) => { if (urgent) flushSync(() => setObserved({ entry, state })); else setObserved({ entry, state }); });
     return () => { unsubscribe(); entry.users -= 1; if (!entry.users) { entry.reporter?.dispose(); entry.reporter = undefined; } };
   }, [client, entry]);
-  return { ...(observed.entry === entry ? observed.state : entry.owner.snapshot()), read: () => entry.owner.read(), review: () => entry.owner.review(),
+  return { ...(observed.entry === entry ? observed.state : entry.owner.snapshot()), read: () => entry.owner.read(),
     start: (consent: OllamaSetupConsent) => entry.owner.start(consent), cancel: () => entry.owner.cancel(),
     readJobs: (cursor?: string) => entry.owner.readJobs(cursor), acknowledgeJob: (job: OllamaSetupJob) => entry.owner.acknowledgeJob(job),
     retryJobPersistence: (job: OllamaSetupJob) => entry.owner.retryJobPersistence(job),
-    recoverJobProcess: (job: OllamaSetupJob, resource: OllamaSetupResource) => entry.owner.recoverJobProcess(job, resource),
-    checkOwnedProcessCleanup: (job: OllamaSetupJob, resource: OllamaSetupResource) => entry.owner.checkOwnedProcessCleanup(job, resource),
-    recoverPreviousPending: (kind: 'start' | 'cancel', token: number) => entry.owner.recoverPreviousPending(kind, token),
-    acknowledgeUnconfirmedStart: () => entry.owner.acknowledgeUnconfirmedStart() };
+    recoverJobProcess: (job: OllamaSetupJob, resource: OllamaSetupResource) => entry.owner.recoverJobProcess(job, resource) };
 }
 export type OllamaSetupController = ReturnType<typeof useOllamaSetup>;

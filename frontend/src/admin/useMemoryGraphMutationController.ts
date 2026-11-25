@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PalaceGraphMutation as GraphMutation, PalaceGraphReceipt as GraphReceipt } from '../bridge/generated/palace.gen';
-import { persistPendingGraphMutation, readPendingGraphMutation, retirePendingGraphMutation } from './graphMutationRecovery';
 import type { PalaceGraphPage as GraphPage } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 
@@ -15,7 +14,7 @@ export interface MemoryGraphMutationController {
   readonly draft: GraphEditorDraft; readonly formError: string | null; readonly setDraft: (patch: Partial<GraphEditorDraft>) => void;
   readonly setFormError: (value: string | null) => void; readonly observePage: (page: Pick<GraphPage, 'database' | 'memory' | 'graph_revision'>) => void;
   readonly submit: (input: GraphMutationInput) => Promise<GraphReceipt>;
-  /** The operator's Retry of an unconfirmed change: resends the same command id, which the host applies at most once. */
+  /** Retry after a lost reply: resends the same command id from memory (nothing is kept across restarts). */
   readonly retry: () => void;
 }
 
@@ -30,24 +29,22 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
   const [busy, setBusy] = useState(false); const [pendingMutation, setPendingMutation] = useState<GraphMutation | null>(null);
   const [receipt, setReceipt] = useState<GraphReceipt | null>(null); const [error, setError] = useState<string | null>(null);
   const [draft, setDraftState] = useState<GraphEditorDraft>(initialDraft); const [formError, setFormError] = useState<string | null>(null);
-  const mounted = useRef(true); const inFlight = useRef(false); const pendingRef = useRef<{ payload: GraphMutation; raw: string } | null>(null);
+  const mounted = useRef(true); const inFlight = useRef(false); const pendingRef = useRef<{ payload: GraphMutation } | null>(null);
   const generationRef = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const setPending = useCallback((next: { payload: GraphMutation; raw: string } | null) => {
+  const setPending = useCallback((next: { payload: GraphMutation } | null) => {
     pendingRef.current = next; if (mounted.current) setPendingMutation(next?.payload ?? null);
   }, []);
-  const execute = useCallback(async (pending: { payload: GraphMutation; raw: string }, generation: number): Promise<GraphReceipt> => {
+  const execute = useCallback(async (pending: { payload: GraphMutation }, generation: number): Promise<GraphReceipt> => {
     if (!client || inFlight.current) throw new Error('A relationship change is already in progress.');
     inFlight.current = true; if (mounted.current) { setBusy(true); setError(null); }
     const active = (): boolean => mounted.current && generationRef.current === generation;
     try {
       const result = await client.palaceGraphMutate(pending.payload);
-      if (pending.raw) { try { retirePendingGraphMutation(); } catch { /* The host receipt is authoritative. */ } }
       if (active()) { setPending(null); setReceipt(result); setFormError(null); }
       return result;
     } catch (cause) {
       const definite = codeOf(cause) === 'ERR-PROTOCOL-UNQUALIFIED' || messageOf(cause).startsWith('Invalid Palace relationship');
-      if (definite && pending.raw) { try { retirePendingGraphMutation(); } catch { /* Keep the host cause visible. */ } }
       if (active()) { setError(messageOf(cause)); if (definite) setPending(null); }
       void client.uiEvent({ level: 'warn', event: `palace.graph_${pending.payload.action}_failed`, surface: 'admin', cause: messageOf(cause).slice(0, 200),
         fields: { definite, command_id: pending.payload.command_id } }).catch(() => undefined);
@@ -56,8 +53,6 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
   }, [client, setPending]);
   useEffect(() => {
     setPending(null); setReceipt(null); setError(null); setFormError(null); setDraftState(initialDraft());
-    try { const saved = readPendingGraphMutation(); if (saved) setPending(saved); }
-    catch (cause) { setError(`The previous relationship change could not be checked locally: ${messageOf(cause)}`); }
   }, [setPending]);
   // A lost reply is never resent on its own: the operator's Retry (retry()) resends the same command ID, and the native receipt
   // protects against double application.
@@ -71,7 +66,9 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
   const submit = useCallback(async (input: GraphMutationInput): Promise<GraphReceipt> => {
     if (!enabled || !client || !memory.database) invalid('the graph service or database is unavailable.');
     if (inFlight.current) invalid('a relationship change is already in progress.');
-    if (pendingRef.current) await execute(pendingRef.current, generationRef.current);
+    // A new change replaces an unanswered one: link and unlink are idempotent, so it is simply asked again if wanted.
+    if (pendingRef.current && client) void client.uiEvent({ level: 'info', event: 'palace.graph_pending_replaced', surface: 'admin', cause: 'new_change_after_unanswered',
+      fields: { dropped_command_id: pendingRef.current.payload.command_id } }).catch(() => undefined);
     if (memory.dirty) invalid('save or discard the memory draft first.');
     const source = memory.selectedID; if (source === null || !Number.isSafeInteger(source) || source < 1) invalid('the selected source memory is unavailable.');
     if (!Number.isSafeInteger(input.target_id) || input.target_id < 1) invalid('target ID must be positive.');
@@ -79,8 +76,7 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
     let payload: GraphMutation;
     if (input.action === 'link') { if (!Number.isFinite(input.strength) || input.strength < 0) invalid('link strength must be finite and nonnegative.'); payload = { command_id: commandID(), database: memory.database, action: 'link', source_id: source!, target_id: input.target_id, relation_type: relation, strength: input.strength, bidirectional: input.bidirectional }; }
     else { if (!Number.isSafeInteger(input.source_id) || input.source_id < 1) invalid('unlink source ID must be positive.'); payload = { command_id: commandID(), database: memory.database, action: 'unlink', source_id: input.source_id, target_id: input.target_id, relation_type: relation, bidirectional: input.bidirectional }; }
-    let raw = ''; try { raw = persistPendingGraphMutation(payload); } catch (cause) { setError(`Local recovery is unavailable: ${messageOf(cause)}. The relationship will still be sent.`); }
-    const pending = { payload, raw }; setPending(pending); return execute(pending, generationRef.current);
+    const pending = { payload }; setPending(pending); return execute(pending, generationRef.current);
   }, [client, enabled, execute, memory.database, memory.dirty, memory.selectedID, setPending]);
   return { busy, crossTargetBusy: busy, pendingMutation, receipt, error, draft, formError, setDraft, setFormError, observePage, submit, retry };
 }
