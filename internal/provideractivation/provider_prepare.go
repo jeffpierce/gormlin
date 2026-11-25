@@ -40,7 +40,10 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	if err != nil {
 		return nil, err
 	}
-	if _, err = a.prepareConfigProviderChange(ctx, prior.Revision, state, cmd); err != nil {
+	// The candidate's base is the revision the command's graph was derived from
+	// (equal to prior once applyProviders re-applied its delta); publication
+	// checks it exactly, so an older graph never replaces newer settings.
+	if _, err = a.prepareConfigProviderChange(ctx, cmd.Config.ExpectedRevision, state, cmd); err != nil {
 		return nil, err
 	}
 	projection, err := config.CompileProviderProjection(state.Desired, state.RouteGenerations)
@@ -73,7 +76,7 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	if err != nil {
 		return nil, err
 	}
-	change, err := a.prepareConfigProviderChange(ctx, prior.Revision, state, cmd)
+	change, err := a.prepareConfigProviderChange(ctx, cmd.Config.ExpectedRevision, state, cmd)
 	if err != nil {
 		return nil, err
 	}

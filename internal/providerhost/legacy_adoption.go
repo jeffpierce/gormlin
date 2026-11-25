@@ -74,7 +74,10 @@ func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, 
 			logLegacyAdoption(log, "failed", kind, ref, startupCause(err))
 			continue
 		}
-		_, err = r.Activation.RecoverProviders(ctx, command)
+		rebuild := func(ctx context.Context, live config.Snapshot) (provideractivation.ProviderCommand, error) {
+			return buildLegacyRetryCommand(ctx, live, r.Credentials, ref, state, log)
+		}
+		_, err = r.Activation.RecoverProviders(ctx, command.WithDelta(provideractivation.ProviderDelta{Op: "legacy_adopt", AccountID: ref.AccountID, Rebuild: rebuild}))
 		if err != nil {
 			if r.Runtime.Diagnostics().Held {
 				_ = settleStartupPublication(ctx, r, log)

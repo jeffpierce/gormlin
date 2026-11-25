@@ -53,11 +53,11 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	if err := verifyClaudeOAuthEnrollmentSource(ctx, snapshot, request); err != nil {
 		return out, err
 	}
-	request.ExpectedRevision = snapshot.Revision
 	command, err := a.prepareRouteEnrollmentCommand(ctx, snapshot, request, endpoint)
 	if err != nil {
 		return out, err
 	}
+	command = a.withRouteEnrollmentDelta(command, request, endpoint)
 	started := time.Now()
 	prepared := false
 	var material *credentialauthority.PreparedMaterial
@@ -68,10 +68,6 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	}()
 	delay := 25 * time.Millisecond
 	for {
-		command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, command)
-		if err != nil {
-			return out, err
-		}
 		if before != nil && !prepared {
 			if material, err = before(ctx); err != nil {
 				return out, err
@@ -79,11 +75,13 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 			prepared = true
 		}
 		command = command.WithMaterial(material)
-		request.ExpectedRevision = command.Config.ExpectedRevision
+		// Settings that change meanwhile never refuse this: the activation
+		// coordinator re-applies the enrollment delta to the live settings, and
+		// the prepared sign-in material is carried into that rebuilt command.
 		receipt, applyErr := a.resources.Activation.ApplyProviders(ctx, command)
 		if applyErr != nil {
 			code, cause := enrollmentFailureCategory(applyErr)
-			if code == string(seam.CodeConfigStale) || cause == "provider_runtime_not_ready" {
+			if cause == "provider_runtime_not_ready" {
 				a.log.Info("provider route enrollment observing current publication", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "retry_ms", delay.Milliseconds())
 				select {
 				case <-ctx.Done():
@@ -132,7 +130,7 @@ func verifyClaudeOAuthEnrollmentSource(ctx context.Context, snapshot config.Snap
 }
 
 func routeEnrollmentLegacy(r seam.ProviderRouteEnrollment) seam.ProviderEnrollment {
-	return seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath,
+	return seam.ProviderEnrollment{CommandID: r.CommandID, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath,
 		AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel,
 		RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind,
 		CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly, RouteSettings: r.RouteSettings}

@@ -61,8 +61,6 @@ func accountErrorMessage(code seam.Code, cause, message string) error {
 		refusal = seam.RefusalAuthRejected
 	case seam.CodeCredentialUnavailable:
 		refusal = seam.RefusalCredentialUnavailable
-	case seam.CodeConfigStale:
-		refusal = seam.RefusalRevisionConflict
 	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryNever,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,

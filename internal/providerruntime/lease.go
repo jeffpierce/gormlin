@@ -41,7 +41,7 @@ func (r *Registry) Acquire(ctx context.Context, observedRevision uint64, binding
 		return nil, runtimeError("ERR-RUNTIME-RESOURCE-UNAVAILABLE", "active route resource is unavailable")
 	}
 	if observedRevision != r.activeRevision && r.log != nil {
-		r.log.Info("provider lease taken on the active revision", "module", "providerruntime",
+		r.log.Debug("provider lease taken on the active revision", "module", "providerruntime",
 			"binding_id", bindingID, "observed_revision", observedRevision, "active_revision", r.activeRevision,
 			"effect", "leased from the active registry; the older revision is only recorded")
 	}
@@ -64,13 +64,16 @@ func (r *Registry) AcquireRoute(ctx context.Context, key ResourceKey,
 
 // AcquireActiveRoute leases an already active route without invoking source
 // recovery. Provider activation uses this while carrying an unchanged resource
-// into a new configuration revision.
-func (r *Registry) AcquireActiveRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
+// into a new configuration revision. observedRevision is the configuration
+// revision the caller prepared from; like Acquire, it is recorded, never a
+// precondition (one global counter: any saved setting would refuse it). The
+// route identity and credential checks below decide.
+func (r *Registry) AcquireActiveRoute(ctx context.Context, observedRevision uint64, key ResourceKey,
 	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
-	return r.acquireActiveRoute(contextOrBackground(ctx), &expectedRevision, key, accountID, routeType, credentialReference)
+	return r.acquireActiveRoute(contextOrBackground(ctx), &observedRevision, key, accountID, routeType, credentialReference)
 }
 
-func (r *Registry) acquireActiveRoute(ctx context.Context, activationRevision *uint64, key ResourceKey,
+func (r *Registry) acquireActiveRoute(ctx context.Context, observedRevision *uint64, key ResourceKey,
 	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
 	if err := r.takeGate(ctx); err != nil {
 		return nil, err
@@ -84,8 +87,11 @@ func (r *Registry) acquireActiveRoute(ctx context.Context, activationRevision *u
 	if r.pending != nil {
 		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "Gormlin is checking which provider settings were saved. Try again shortly.")
 	}
-	if activationRevision != nil && (*activationRevision == 0 || *activationRevision != r.activeRevision) {
-		return nil, runtimeError("ERR-RUNTIME-REVISION-STALE", "requested revision is not active")
+	if observedRevision != nil && *observedRevision != r.activeRevision && r.log != nil {
+		r.log.Debug("provider route lease taken on the active revision", "module", "providerruntime",
+			"route_instance_id", key.RouteInstanceID, "route_generation", key.Generation,
+			"observed_revision", *observedRevision, "active_revision", r.activeRevision,
+			"effect", "leased from the active registry; the older revision is only recorded")
 	}
 	state := r.activeResources[key]
 	if state == nil || !state.active || state.status != resourceActive {

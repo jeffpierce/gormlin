@@ -47,7 +47,7 @@ func enrollmentPolicyCases() []enrollmentPolicyCase {
 
 func enrollmentPolicyRequest(tc enrollmentPolicyCase, environment string) seam.ProviderEnrollment {
 	id := tc.route + "|" + environment
-	return seam.ProviderEnrollment{CommandID: seam.OpaqueID("cmd-" + id), ExpectedRevision: 1, RouteTypeID: tc.route,
+	return seam.ProviderEnrollment{CommandID: seam.OpaqueID("cmd-" + id), RouteTypeID: tc.route,
 		ExecutionMode: tc.mode, AccountID: "account-" + id, AccountLabel: "Account", AccountPurpose: "testing",
 		BillingLaneID: "lane-" + id, BillingLaneLabel: "Lane", RouteInstanceID: "route-" + id, RouteLabel: "Route",
 		CredentialSourceID: "source-" + id, CredentialReferenceID: "reference-" + id, BaseURL: tc.baseURL,
@@ -129,7 +129,7 @@ func TestEnrollmentRefusesInvalidEnvironmentNames(t *testing.T) {
 }
 
 func TestGeminiEnrollmentSourceFollowsExactRequestPolicy(t *testing.T) {
-	base := seam.ProviderEnrollment{CommandID: "cmd-gemini-policy", ExpectedRevision: 1,
+	base := seam.ProviderEnrollment{CommandID: "cmd-gemini-policy",
 		RouteTypeID: "gemini.api.generate-content", AccountID: "account-gemini-policy", AccountLabel: "Account", AccountPurpose: "testing",
 		BillingLaneID: "lane-gemini-policy", BillingLaneLabel: "Lane", RouteInstanceID: "route-gemini-policy", RouteLabel: "Route",
 		CredentialSourceID: "source-gemini-policy", CredentialReferenceID: "reference-gemini-policy", BaseURL: "https://generativelanguage.googleapis.com",

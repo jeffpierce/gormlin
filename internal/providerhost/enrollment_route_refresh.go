@@ -2,28 +2,31 @@ package providerhost
 
 import (
 	"context"
+
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Called only after the canonical authority proved this intent has no receipt.
-// A later revision rebases the unchanged selected enrollment onto current desired.
-func (a *EnrollmentAdmin) refreshRouteEnrollmentIntent(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, prior provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
-	snapshot, err := a.config.Read(ctx)
-	if err != nil {
-		return prior, err
-	}
-	if snapshot.Revision == prior.Config.ExpectedRevision {
-		return prior, nil
-	}
-	request.ExpectedRevision = snapshot.Revision
-	next, err := a.prepareRouteEnrollmentCommand(ctx, snapshot, request, endpoint)
-	if err != nil {
-		return prior, err
-	}
-	preserveEnrollmentMutationIDs(&next, prior, request.CredentialReferenceID)
-	a.log.Info("provider route enrollment rebased after observed revision change", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "prior_revision", prior.Config.ExpectedRevision, "revision", snapshot.Revision)
-	return next, nil
+// withRouteEnrollmentDelta makes the enrollment a delta: one account, payer,
+// credential and route added to whatever the provider settings are when it is
+// published. If they moved on since this command was built (a debug toggle, a
+// sign-in elsewhere, another account added), the coordinator calls the rebuild
+// on the live settings, so nothing added in between is lost and the operator's
+// sign-in is kept (the prepared material is carried over by the coordinator).
+// The real guards stay in prepareRouteEnrollmentCommand: an account, route or
+// credential ID that now exists is refused as enrollment_identity_exists.
+func (a *EnrollmentAdmin) withRouteEnrollmentDelta(command provideractivation.ProviderCommand, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) provideractivation.ProviderCommand {
+	first := command
+	return command.WithDelta(provideractivation.ProviderDelta{Op: "enroll", AccountID: request.AccountID, RouteIDs: []string{request.RouteInstanceID},
+		Rebuild: func(ctx context.Context, live config.Snapshot) (provideractivation.ProviderCommand, error) {
+			next, err := a.prepareRouteEnrollmentCommand(ctx, live, request, endpoint)
+			if err != nil {
+				return next, err
+			}
+			preserveEnrollmentMutationIDs(&next, first, request.CredentialReferenceID)
+			return next, nil
+		}})
 }
 
 func preserveEnrollmentMutationIDs(next *provideractivation.ProviderCommand, prior provideractivation.ProviderCommand, referenceID string) {

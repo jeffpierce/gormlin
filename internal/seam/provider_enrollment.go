@@ -19,7 +19,6 @@ import "encoding/json"
 // it never falls back to the default.
 type ProviderEnrollment struct {
 	CommandID              OpaqueID      `json:"command_id"`
-	ExpectedRevision       uint64        `json:"expected_revision"`
 	RouteTypeID            string        `json:"route_type_id"`
 	ExecutionMode          ExecutionMode `json:"execution_mode,omitempty"`
 	NativeExecutable       string        `json:"native_executable,omitempty"`

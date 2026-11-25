@@ -2,9 +2,9 @@ package providerhost
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,40 +27,33 @@ func (r *Resources) ReactivateRoutes(ctx context.Context, authority *config.Auth
 }
 
 // quiet marks a background retry of a failure route recovery already reported.
+// The command is a delta (reactivate these routes on whatever the settings are
+// when it publishes); the coordinator rebuilds it on the live settings if they
+// moved, so a concurrent settings save never fails the recovery.
 func (r *Resources) reactivateRoutes(ctx context.Context, authority *config.Authority, routeIDs []string, quiet bool) error {
 	ctx, finish, err := r.beginPreparation(ctx)
 	if err != nil {
 		return err
 	}
 	defer finish()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		snapshot, err := authority.Read(ctx)
+	commandID := seam.NewOpaqueID()
+	build := func(ctx context.Context, snapshot config.Snapshot) (provideractivation.ProviderCommand, error) {
+		cmd, err := buildNormalizedCommand(ctx, snapshot, r.Credentials, commandID, providerHostCommandSource, nil)
 		if err != nil {
-			return err
-		}
-		cmd, err := buildNormalizedCommand(ctx, snapshot, r.Credentials, seam.NewOpaqueID(), providerHostCommandSource, nil)
-		if err != nil {
-			return err
+			return cmd, err
 		}
 		cmd.TargetRoutes = append([]string(nil), routeIDs...)
 		cmd.QuietRepeat = quiet
-		_, err = r.Activation.ApplyProviders(ctx, cmd)
-		if err == nil {
-			return nil
-		}
-		// A concurrent config publication invalidates preparation. Re-read the
-		// selected route against current authority rather than replaying bytes.
-		current, readErr := authority.Read(ctx)
-		if readErr != nil || current.Revision == snapshot.Revision {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(25 * time.Millisecond):
-		}
+		return cmd, nil
 	}
+	snapshot, err := authority.Read(ctx)
+	if err != nil {
+		return err
+	}
+	cmd, err := build(ctx, snapshot)
+	if err != nil {
+		return err
+	}
+	_, err = r.Activation.ApplyProviders(ctx, cmd.WithDelta(provideractivation.ProviderDelta{Op: "reactivate", RouteIDs: routeIDs, Rebuild: build}))
+	return err
 }

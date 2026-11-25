@@ -125,9 +125,13 @@ func TestZeroBindingRouteDiscoveryIsExactAndSurvivesRevision(t *testing.T) {
 	if _, err = r.Activate(ctx, 1, next, func(context.Context, ActivationProposal) (CommitState, error) { return Committed, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.AcquireActiveRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a"); err == nil {
-		t.Fatal("activation reused a route from the wrong revision")
+	// An older observed revision is recorded, not refused: the carried route is
+	// the active one and its identity and credential checks pass.
+	carried, err := r.AcquireActiveRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a")
+	if err != nil {
+		t.Fatalf("carried route refused for an older observed revision: %v", err)
 	}
+	_ = carried.Release(ctx)
 	lease, err = r.AcquireRoute(ctx, key, resource.AccountID, resource.RouteType, "cred-a")
 	if err != nil {
 		t.Fatal(err)

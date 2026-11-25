@@ -27,19 +27,29 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 	next := p.Snapshot()
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if active := a.Current().Revision; active != p.command.ExpectedRevision {
-		a.log.Info("provider publication revision changed", "module", "config", "receipt", true,
+	// The candidate (and the runtime candidate prepared beside it) is bound to
+	// the revision it was built on. Every settings writer holds the activation
+	// gate once provider control is installed, so live has moved only if a
+	// writer ran before that (startup). Publishing over it would drop that
+	// write; the coordinator instead re-applies the command's delta to the live
+	// settings (provideractivation provider_delta.go). Nothing is refused to a person.
+	base := p.candidate.expected
+	if live := a.Current().Revision; live != base {
+		a.log.Info("provider publication deferred: settings moved since preparation", "module", "config",
 			"command_id", p.command.CommandID, "attempt_id", handoff.AttemptID,
-			"prepared_revision", p.command.ExpectedRevision, "current_revision", active,
-			"cause", "provider_command_revision_changed")
-		return ProviderCommandReceipt{}, configError(seam.CodeConfigStale, "provider_command_revision_changed", "The provider configuration changed before publication.")
+			"base_revision", base, "live_revision", live, "cause", ProviderBaseMovedCause,
+			"effect", "the delta is re-applied to the live settings")
+		return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, ProviderBaseMovedCause, "Settings changed while this provider change was being saved; it is applied again to the current settings.")
+	}
+	if live, err := a.activeSnapshot(); err == nil {
+		p.prior = live // the exact snapshot this publication replaces, for reconciliation
 	}
 	receipt := ProviderCommandReceipt{
 		CommandID: p.command.CommandID, AttemptID: handoff.AttemptID, ReceiptID: seam.NewOpaqueID(),
 		ReservationReceiptID: handoff.ReservationReceiptID,
 		Source:               p.command.Source,
 		Endpoint:             cloneEndpoint(p.command.Endpoint), ExpectedRevision: p.command.ExpectedRevision,
-		PriorRevision: p.command.ExpectedRevision, ResultingRevision: next.Revision,
+		PriorRevision: base, ResultingRevision: next.Revision,
 		PriorRoutes: append([]ProviderRouteKey(nil), handoff.PriorRoutes...),
 		NewRoutes:   append([]ProviderRouteKey(nil), handoff.NewRoutes...),
 		Credentials: append([]ProviderCredentialCoordinate(nil), handoff.Credentials...),

@@ -146,9 +146,9 @@ export function observedRouteEnrollment(view: ProviderTopology, request: Provide
 export type ProviderEnrollmentDraft = Omit<ProviderEnrollment, 'command_id' | 'account_id' | 'billing_lane_id'
   | 'route_instance_id' | 'credential_source_id' | 'credential_reference_id' | 'model_binding_id'>;
 
-export function buildEnrollDraft(provider: ProviderChoice, derived: DerivedRoute, name: string, revision: number, vendorModelId: string): ProviderEnrollmentDraft {
+export function buildEnrollDraft(provider: ProviderChoice, derived: DerivedRoute, name: string, vendorModelId: string): ProviderEnrollmentDraft {
     return {
-        expected_revision: revision, route_type_id: derived.route, base_url: derived.baseUrl,
+        route_type_id: derived.route, base_url: derived.baseUrl,
         environment_name: derived.environmentName, local_only: derived.localOnly,
         execution_mode: derived.executionMode ?? 'ordinary',
         ...(derived.nativeExecutable ? {

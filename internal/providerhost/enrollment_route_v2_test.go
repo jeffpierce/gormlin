@@ -42,7 +42,7 @@ func TestClaudeSubscriptionEnrollmentRechecksOAuthRecordShape(t *testing.T) {
 }
 
 func TestRouteEnrollmentNeedsNoModelAndCreatesNoBinding(t *testing.T) {
-	request := seam.ProviderRouteEnrollment{CommandID: "cmd-route-v2", ExpectedRevision: 1,
+	request := seam.ProviderRouteEnrollment{CommandID: "cmd-route-v2",
 		RouteTypeID: providerconfig.RouteTypeAnthropicSubscriptionMessages,
 		AccountID:   "account-route-v2", AccountLabel: "Account", AccountPurpose: "testing",
 		BillingLaneID: "lane-route-v2", BillingLaneLabel: "Lane", RouteInstanceID: "route-v2", RouteLabel: "Route",
@@ -70,7 +70,7 @@ func TestRouteEnrollmentNeedsNoModelAndCreatesNoBinding(t *testing.T) {
 }
 
 func TestModelFreeRouteRemainsInCredentialPlans(t *testing.T) {
-	request := seam.ProviderRouteEnrollment{CommandID: "route-plan", ExpectedRevision: 1,
+	request := seam.ProviderRouteEnrollment{CommandID: "route-plan",
 		RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP,
 		AccountID:   "account", AccountLabel: "Account", AccountPurpose: "testing",
 		BillingLaneID: "payer", BillingLaneLabel: "Payer", RouteInstanceID: "route", RouteLabel: "Route",
