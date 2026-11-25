@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,6 +19,7 @@ type historyGroup struct {
 	line      transcriptFileLine
 	pair      [2]transcriptFileLine
 	admission transcriptFileLine
+	position  int // the 1-based line that published the group, for an older cursor
 }
 
 type historySnapshot struct {
@@ -25,6 +27,13 @@ type historySnapshot struct {
 	groups     []historyGroup
 	next       historyCursor
 	pending    []seam.ConversationFrame
+	// base is the cursor the groups were selected under (its BeforeLine is
+	// where this page started), so a page the byte cap shortens can name where
+	// the older one starts.
+	base   historyCursor
+	legacy bool // the whole history, as an older phone reads it: no cap, no shortening
+	full   bool // one group read back whole to expand it: no cap, no shortening
+	read   historyReadStats
 }
 
 // captureHistory pins an append-only transcript prefix and takes references to
@@ -36,7 +45,31 @@ func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.Co
 		return out, err
 	}
 	conversationID := string(attachment.ConversationID)
+	began := time.Now()
 	defer f.lockConv(conversationID, "history_snapshot")()
+	cause := "legacy_reply"
+	if !legacy {
+		snapshot, declined, err := f.tailSnapshot(ctx, attachment, cursor, frames)
+		if err != nil || declined == "" {
+			snapshot.read.ms = time.Since(began).Milliseconds()
+			return snapshot, err
+		}
+		cause = declined
+		if declined != "state_cached" {
+			logTailDeclined(conversationID, declined, time.Since(began))
+		}
+	}
+	out, err := f.parsedSnapshot(ctx, attachment, cursor, frames, legacy)
+	out.legacy = legacy
+	out.read = historyReadStats{source: "parse", cause: cause, ms: time.Since(began).Milliseconds()}
+	return out, err
+}
+
+// parsedSnapshot reads the history from the parsed transcript. The caller holds
+// its conversation lock.
+func (f *TranscriptFiles) parsedSnapshot(ctx context.Context, attachment seam.ConversationAttachment, cursor historyCursor, frames []seam.ConversationFrame, legacy bool) (historySnapshot, error) {
+	var out historySnapshot
+	conversationID := string(attachment.ConversationID)
 	state, _, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return out, err
@@ -72,6 +105,7 @@ func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.Co
 			return out, err
 		}
 	}
+	out.base = cursor
 	out.groups, out.next, err = selectHistoryGroups(ctx, state.ordered, fold, summary, cursor, legacy)
 	return out, err
 }
@@ -88,7 +122,7 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 			return nil, historyCursor{}, err
 		}
 		line := lines[position-1]
-		group := historyGroup{line: line}
+		group := historyGroup{line: line, position: position}
 		switch {
 		case pair >= 0 && fold.pairLines[pair] == position:
 			group.pair = [2]transcriptFileLine{fold.p.lines[2*pair], fold.p.lines[2*pair+1]}

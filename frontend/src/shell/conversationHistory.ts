@@ -2,6 +2,7 @@ import type { ConversationAttachment, ConversationFrame, ConversationHistoryPage
 import { computerUseFrameScopes } from './computerUsePresentation';
 import { historicalFailure } from './conversationFrameBasics';
 import { projectConversationFrames, type ProjectedOperation } from './conversationFrameProjection';
+import { isHistoryTruncated } from './historyResultExpand';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
 
@@ -22,7 +23,13 @@ export interface ConversationHistoryWindow {
   readonly olderFailure: 'retry' | 'refresh' | null;
 }
 
-function projectHistory(page: ConversationHistoryPage, pending: readonly ConversationFrame[] = []): HistoryGroup[] {
+/** A tool result the host shortened keeps where to read it back whole. */
+function withHistoryRef(segment: ShellMessage['segments'][number], conversationId: string, entryId: string): ShellMessage['segments'][number] {
+  if (segment.kind !== 'tool-call' || segment.toolCall.kind !== 'live-tool-call' || !isHistoryTruncated(segment.toolCall.resultMetadata)) return segment;
+  return { ...segment, toolCall: { ...segment.toolCall, historyRef: { conversationId, entryId } } };
+}
+
+function projectHistory(page: ConversationHistoryPage, conversationId: string, pending: readonly ConversationFrame[] = []): HistoryGroup[] {
   const computerUse = computerUseFrameScopes(pending);
   return page.items.map((item) => {
     const entries = item.entries ?? [];
@@ -33,7 +40,7 @@ function projectHistory(page: ConversationHistoryPage, pending: readonly Convers
       rows: projected.messages.map((row, index) => ({
         ...row,
         id: `history-${item.entry_id}-${index}`,
-        segments: row.segments.map((segment, part) => ({ ...segment, id: `history-${item.entry_id}-${index}-${part}` })),
+        segments: row.segments.map((segment, part) => ({ ...withHistoryRef(segment, conversationId, item.entry_id), id: `history-${item.entry_id}-${index}-${part}` })),
       })),
       completedMessageIds: entries.filter((entry) => entry.Outcome === 'completed' || !entry.Outcome).map((entry) => entry.MessageID),
       terminals: projected.operations,
@@ -44,7 +51,7 @@ function projectHistory(page: ConversationHistoryPage, pending: readonly Convers
 
 export function hydrateHistory(page: ConversationHistoryPage, attachment: ConversationAttachment,
   pending: readonly ConversationFrame[], previous: ConversationHistoryWindow | null): ConversationHistoryWindow {
-  const newest = projectHistory(page, pending);
+  const newest = projectHistory(page, attachment.conversation_id, pending);
   // A shared boundary proves the old prefix leads into this snapshot. A
   // disjoint newest page gets its own cursor so we cannot leave a hidden gap.
   const overlap = previous?.olderFailure === 'refresh' ? -1
@@ -59,7 +66,7 @@ export function hydrateHistory(page: ConversationHistoryPage, attachment: Conver
 
 export function prependHistory(history: ConversationHistoryWindow, page: ConversationHistoryPage): ConversationHistoryWindow {
   const known = new Set(history.groups.map((group) => group.id));
-  const older = projectHistory(page).filter((group) => !known.has(group.id));
+  const older = projectHistory(page, history.attachment.conversation_id).filter((group) => !known.has(group.id));
   return { ...history, groups: [...older, ...history.groups], olderCursor: page.older_cursor,
     prependCount: history.prependCount + (older.length > 0 ? 1 : 0), loadingOlder: false, olderFailure: null };
 }

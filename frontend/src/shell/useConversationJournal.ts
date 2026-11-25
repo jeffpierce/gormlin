@@ -12,6 +12,7 @@ import { subscribeStateTopic } from '../bridge/stateTopic';
 import { noteOpenTiming } from './conversationOpenTimings';
 import { useOlderConversationHistory } from './useOlderConversationHistory';
 import { readDeferredStartupChoices } from './desktopHostReady';
+import { installHistoryItemReader } from './historyResultExpand';
 
 /** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
 type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
@@ -43,6 +44,8 @@ export function useConversationJournal(client: HostClient,
     write((items) => items[id] === undefined ? items : { ...items, [id]: update(items[id]) });
   }, [write]);
   const loadOlderHistory = useOlderConversationHistory(client, current, mutate, alive, epochs);
+  // A tool result a history page shortened is read back whole through this client (ToolCallRow's Show full output).
+  useEffect(() => installHistoryItemReader((ref) => client.conversationHistory({ conversation_id: ref.conversationId, older_cursor: '', expand_entry_id: ref.entryId })), [client]);
   const ingest = useCallback((id: string, frames: readonly ConversationFrame[], scannedThrough?: number) => {
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
     mutate(id, (item) => {

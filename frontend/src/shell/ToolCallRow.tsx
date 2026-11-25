@@ -6,11 +6,14 @@ import '../primitives/system-modes/system-modes.css';
 import { stateFor } from '../state-vocab';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
 import { ToolResultAudit, ToolResultContent } from './ToolResultContent';
+import { isHistoryTruncated, loadFullToolResult, type FullToolResult, type HistoryResultRef } from './historyResultExpand';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { TranscriptRow } from './TranscriptRow';
 import { LiveElapsed } from './TranscriptTimes';
 import { elapsedBetween, formatClock, formatDuration, formatFullDate, spokenDuration } from './transcriptTiming';
 import './ToolCallRow.css';
 import './ToolCallRowCompact.css';
+import './ToolCallFullOutput.css';
 
 export interface ToolCallRowProps {
   readonly status: PresentationState;
@@ -34,6 +37,8 @@ export interface ToolCallRowProps {
   readonly resultMetadata?: unknown;
   readonly originalResult?: ToolResultArtifactRef;
   readonly structuredContent?: unknown;
+  /** Set when a saved-history page shortened this result: where to read the whole item back. */
+  readonly historyRef?: HistoryResultRef;
   /** A small control at the row's end (TranscriptRow action). */
   readonly action?: ReactNode;
   /** The status in words for assistive technology, when the vocabulary word would not be true (a command moved to the background). */
@@ -62,9 +67,24 @@ function inputText(value: unknown): string {
 export function ToolCallRow({
   status, name, summary, detail, stateWord, durationMs, startedAt, completedAt, running, expanded, onToggle, toolCallId, arguments: input,
   contextMenuInput, contextMenuOutput,
-  blocks, resultMetadata, originalResult, structuredContent, action, spokenState,
+  blocks, resultMetadata, originalResult, structuredContent, historyRef, action, spokenState,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useState(false);
+  const [full, setFull] = useState<FullToolResult | null>(null);
+  const [loadingFull, setLoadingFull] = useState(false);
+  const [fullFailed, setFullFailed] = useState(false);
+  const shortened = full === null && historyRef !== undefined && toolCallId !== undefined && isHistoryTruncated(resultMetadata);
+  const showFull = () => {
+    if (historyRef === undefined || toolCallId === undefined) return;
+    setLoadingFull(true); setFullFailed(false);
+    loadFullToolResult(historyRef, toolCallId).then(setFull).catch((error: unknown) => {
+      setFullFailed(true);
+      reportActiveUIEvent({ level: 'warn', event: 'chat.history.full_output_failed', surface: 'chat', conversation_id: historyRef.conversationId,
+        cause: error instanceof Error ? error.message : 'full_output_read_failed', fields: { entry_id: historyRef.entryId, tool_call_id: toolCallId } });
+    }).finally(() => setLoadingFull(false));
+  };
+  const shownBlocks = full?.blocks ?? blocks;
+  const shownDetail = full === null ? detail : full.errorMessage ?? full.result ?? '';
   const tookMs = durationMs ?? elapsedBetween(startedAt, completedAt);
   const live = running === true && formatClock(startedAt) !== '';
   const clock = formatClock(startedAt, true);
@@ -72,8 +92,8 @@ export function ToolCallRow({
   const duration = live ? <LiveElapsed startedAt={startedAt!} /> : formatDuration(tookMs);
   // The row's accessible name carries the times (the visible ones sit inside the named button).
   const spokenTimes = `${clock === '' ? '' : `, started ${formatFullDate(startedAt)}`}${live ? ', still running' : tookMs === undefined ? '' : `, took ${spokenDuration(tookMs)}`}`;
-  const hasOutputBlocks = (blocks?.length ?? 0) > 0;
-  const outputFallback = detail || (status.word.toLowerCase() === 'running'
+  const hasOutputBlocks = (shownBlocks?.length ?? 0) > 0;
+  const outputFallback = shownDetail || (status.word.toLowerCase() === 'running'
     ? 'The tool is still running; no output yet.'
     : status.word.toLowerCase() === 'no data' ? 'No output was observed.' : 'The tool returned no output.');
   const metadataPreview = hostMetadataPreview(resultMetadata);
@@ -90,8 +110,12 @@ export function ToolCallRow({
     time={time} duration={duration} expanded={expanded} onToggle={onToggle} action={action}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
-      ? <ToolResultContent blocks={blocks ?? []} />
+      ? <ToolResultContent blocks={shownBlocks ?? []} />
       : <pre className="toolCallRow__sourceText">{outputFallback}</pre>}
+    {shortened && <div className="toolCallRow__fullOutput">
+      <button type="button" className="target-size toolCallRow__copyButton" disabled={loadingFull} onClick={showFull}>{loadingFull ? 'Loading…' : 'Show full output'}</button>
+      {fullFailed && <span className="toolCallRow__fullOutputError" role="alert">The full output could not be loaded. Try again.</span>}
+    </div>}
     <details className="toolCallRow__resultDetails" onToggle={(event) => setAuditOpen(event.currentTarget.open)}><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
       <div className="toolCallRow__resultDetailsBody">
         {toolCallId !== undefined && <div className="toolCallRow__identity">Tool item <code>{toolCallId}</code></div>}

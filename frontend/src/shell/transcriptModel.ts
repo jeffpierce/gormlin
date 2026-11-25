@@ -48,6 +48,8 @@ export type ShellToolCall =
        * any (resultBlocks() below). Never fabricated: absent/empty when the
        * result carried none. */
       readonly blocks?: readonly ToolResultBlock[];
+      /** Set on a result a saved-history page shortened: the history item to read back whole (historyResultExpand.ts). */
+      readonly historyRef?: { readonly conversationId: string; readonly entryId: string };
     };
 
 export interface BrowserNavigationReceiptSummary {

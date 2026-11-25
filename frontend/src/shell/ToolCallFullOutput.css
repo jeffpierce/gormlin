@@ -1,0 +1,12 @@
+.toolCallRow__fullOutput {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding-top: var(--space-xs);
+}
+
+.toolCallRow__fullOutputError {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}

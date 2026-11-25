@@ -8,6 +8,10 @@ type ConversationHistoryRequest struct {
 	Endpoint       SurfaceEndpoint `json:"-"`
 	ConversationID OpaqueID        `json:"conversation_id"`
 	OlderCursor    string          `json:"older_cursor"`
+	// ExpandEntryID, instead of a cursor, reads one history item back whole:
+	// the page that carried it shortened its long tool results, and this reply
+	// holds that same item with every result in full. It has no older cursor.
+	ExpandEntryID string `json:"expand_entry_id,omitempty"`
 }
 
 type ConversationHistoryPage struct {

@@ -148,6 +148,7 @@ export interface ConversationHistoryPage {
 export interface ConversationHistoryRequest {
   readonly conversation_id: string;
   readonly older_cursor: string;
+  readonly expand_entry_id?: string;
 }
 
 export interface ConversationHydrateRequest {

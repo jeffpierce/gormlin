@@ -4,6 +4,36 @@ import "context"
 
 type historyLimitKey struct{}
 
+const (
+	// historyPageBytes bounds one history page: groups are added newest first
+	// until the next would take the page past it (the first group is always
+	// kept, so a page is never empty). A page of twenty turns with their tool
+	// work was 5 MB and took the UI half a second to draw.
+	historyPageBytes = 512 << 10
+	// historySelectBytes bounds how much message-line text one read decodes to
+	// choose a page: more than the page can hold once long tool results are
+	// shortened, so the page is full, but not the whole history.
+	historySelectBytes = 8 << 20
+	// A tool result bigger than historyResultKeepBytes goes out as its first
+	// historyResultPreviewBytes plus a marker; the full result is read back on
+	// request (journal_history_expand.go).
+	historyResultKeepBytes    = 16 << 10
+	historyResultPreviewBytes = 4 << 10
+)
+
+// historyReadStats says how a page's groups were read, for the one log line a
+// page writes.
+type historyReadStats struct {
+	source       string // "tail" (a line index, no parse of the whole file) or "parse"
+	cause        string // why the page was parsed
+	ms           int64
+	indexMS      int64
+	fileBytes    int64
+	fileLines    int
+	decodedLines int
+	decodedBytes int64
+}
+
 // WithHistoryLimit asks the next paged history read on ctx for at most n
 // groups instead of the default page. A surface on a slow link (the phone
 // view) uses it so its first screen is newest-first and small; older groups
