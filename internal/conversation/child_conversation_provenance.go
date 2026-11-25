@@ -14,7 +14,8 @@ type committedRollovers struct {
 
 // readCommittedRollovers indexes the committed links the hub holds by
 // predecessor and by successor. Should two records name the same
-// conversation, the newest is used.
+// conversation, the one added to hub.rolloverOrder last is used (order, not
+// record times).
 func readCommittedRollovers() committedRollovers {
 	out := committedRollovers{predecessors: map[seam.OpaqueID]seam.ContextRollover{}, successors: map[seam.OpaqueID]seam.ContextRollover{}}
 	hub.mu.Lock()
@@ -25,12 +26,16 @@ func readCommittedRollovers() committedRollovers {
 			continue
 		}
 		v := record.view
-		if old, ok := out.predecessors[v.Predecessor.ConversationID]; !ok || !v.CreatedAt.Before(old.CreatedAt) {
-			out.predecessors[v.Predecessor.ConversationID] = v
+		if old, ok := out.predecessors[v.Predecessor.ConversationID]; ok {
+			slog.Debug("committed rollovers share a predecessor; the last added is used", "module", "conversation",
+				"conversation_id", v.Predecessor.ConversationID, "replaced_command_id", old.CommandID, "command_id", v.CommandID)
 		}
-		if old, ok := out.successors[v.Successor.ConversationID]; !ok || !v.CreatedAt.Before(old.CreatedAt) {
-			out.successors[v.Successor.ConversationID] = v
+		if old, ok := out.successors[v.Successor.ConversationID]; ok {
+			slog.Debug("committed rollovers share a successor; the last added is used", "module", "conversation",
+				"conversation_id", v.Successor.ConversationID, "replaced_command_id", old.CommandID, "command_id", v.CommandID)
 		}
+		out.predecessors[v.Predecessor.ConversationID] = v
+		out.successors[v.Successor.ConversationID] = v
 	}
 	return out
 }

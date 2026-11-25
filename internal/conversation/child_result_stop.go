@@ -39,7 +39,10 @@ func resolveOperatorWorkStop(ctx context.Context, producer *WorkProducer, out *s
 // stop too gave one cancelled child two results and two parent wakes. The stop
 // stands alone when the stopped invocation had already completed before the
 // stop, as a rollover handoff, or when its operation is not in the journal.
-func operatorStopOwnsResult(stop seam.WorkOperatorStopReceipt) bool {
+// Before means journal order: the result frame's conversation sequence is at
+// or below the mark taken when the stop was recorded, never frame times.
+func operatorStopOwnsResult(entry workStopEntry) bool {
+	stop := entry.receipt
 	op := stop.LatestOperationID
 	if _, accepted := operationFrame(op, "accepted"); !accepted {
 		slog.Debug("operator stop is its own child result: stopped operation not in the journal", "module", "conversation",
@@ -55,9 +58,21 @@ func operatorStopOwnsResult(stop seam.WorkOperatorStopReceipt) bool {
 	var result struct {
 		Outcome seam.Outcome `json:"outcome"`
 	}
-	owns := json.Unmarshal(frame.Payload, &result) != nil ||
-		(result.Outcome == seam.OutcomeCompleted && !frame.CreatedAt.After(stop.CreatedAt))
+	before := frame.ConversationSequence <= entry.journalMark
+	owns := json.Unmarshal(frame.Payload, &result) != nil || (result.Outcome == seam.OutcomeCompleted && before)
 	slog.Debug("operator stop child result decision", "module", "conversation", "work_origin_id", stop.WorkOriginID, "stop_id", stop.StopID,
-		"operation_id", op, "operation_outcome", result.Outcome, "result_before_stop", !frame.CreatedAt.After(stop.CreatedAt), "stop_is_result", owns)
+		"operation_id", op, "operation_outcome", result.Outcome, "result_sequence", frame.ConversationSequence,
+		"stop_journal_mark", entry.journalMark, "result_before_stop", before, "stop_is_result", owns)
 	return owns
+}
+
+// stopJournalMark is the newest journal sequence of the stopped operation's
+// conversation at the moment the stop is recorded (0 when the operation has no
+// accepted frame; operatorStopOwnsResult does not compare then).
+func stopJournalMark(op seam.OpaqueID) int64 {
+	accepted, ok := journalFrameFor(op, "accepted")
+	if !ok {
+		return 0
+	}
+	return journalLatestSequence(string(accepted.ConversationID))
 }

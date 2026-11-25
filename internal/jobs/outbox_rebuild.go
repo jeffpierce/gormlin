@@ -89,7 +89,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 		if b.Delivery != nil && b.Delivery.State == seam.JobResultHeld && JobResultHoldIsFinal(b.Delivery.ReasonCode) {
 			// Retrying cannot change this outcome and would read the parent transcript each pass;
 			// it was logged with its cause when it was held and waits for review.
-			s.log.Debug("job result not re-queued: delivery outcome unknown and not retried", "module", "jobs",
+			s.log.Debug("job result not re-queued: its held outcome is final and not retried", "module", "jobs",
 				"job_id", r.JobID, "result_id", b.Delivery.ResultID, "reason", b.Delivery.ReasonCode)
 			continue
 		}
@@ -109,16 +109,34 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 			st.transcripts++
 			done, err := committed(ctx, parent, JobResultSourceRef(r.JobTarget.JobID))
 			if err != nil {
+				cause := err.Error()
+				if parentDeleted(err) {
+					// A deleted chat never comes back: settle once, never look again (outbox_parent_deleted.go).
+					if settleErr := s.settleParentDeleted(ctx, b, parent, cause, &notices); settleErr != nil {
+						settleCause := settleErr.Error()
+						notices = append(notices, func() {
+							s.log.Warn("job result for a deleted conversation not settled", "module", "jobs", "job_id", r.JobID,
+								"conversation_id", parent, "cause", settleCause, "effect", "result remains retained; the next recovery pass settles it")
+						})
+					}
+					return
+				}
 				if !parentGone(err) {
-					unreadable++ // a parent that no longer exists is not retried; one that comes back is rescanned
+					unreadable++ // an archived parent is not retried on a timer; unarchive starts a recovery pass
 				}
 				if retainErr := s.retainUnreadableParent(ctx, b, &notices); retainErr != nil {
-					cause := retainErr.Error()
+					retainCause := retainErr.Error()
 					notices = append(notices, func() {
-						s.log.Warn("job result recovery cause could not be retained", "job_id", r.JobID, "cause", cause)
+						s.log.Warn("job result recovery cause could not be retained", "job_id", r.JobID, "cause", retainCause)
 					})
 				}
-				cause := err.Error()
+				if parentArchived(err) {
+					notices = append(notices, func() {
+						s.log.Debug("job result waits: its parent conversation is archived", "module", "jobs", "job_id", r.JobTarget.JobID,
+							"conversation_id", parent, "effect", "result remains retained; delivered when the chat comes back from the archive")
+					})
+					return
+				}
 				notices = append(notices, func() {
 					s.log.Warn("job result not queued: parent transcript unreadable", "job_id", r.JobTarget.JobID,
 						"conversation_id", parent, "cause", cause, "effect", "result remains retained; a later scan retries")

@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,8 +20,13 @@ func verifyFreshDeliveryUsage(ctx context.Context, target seam.LiveControlTarget
 	if err != nil {
 		return err
 	}
-	if delivery.AttemptID == source.AttemptID || delivery.DispatchOrdinal <= source.DispatchOrdinal ||
-		delivery.AdmittedAt.Before(source.AdmittedAt) {
+	// Order is the dispatch ordinal, a sequence; admission times are display only (a clock step must not
+	// refuse a Steer).
+	later := delivery.AttemptID != source.AttemptID && delivery.DispatchOrdinal > source.DispatchOrdinal
+	slog.Debug("steer delivery attempt order", "module", "conversation", "operation_id", target.OperationID,
+		"source_attempt_id", source.AttemptID, "source_dispatch_ordinal", source.DispatchOrdinal,
+		"delivery_attempt_id", delivery.AttemptID, "delivery_dispatch_ordinal", delivery.DispatchOrdinal, "later", later)
+	if !later {
 		return admissionConflict("working_turn_delivery_usage", "The queued Steer delivery is not a later fresh usage attempt.")
 	}
 	if delivery.CommandID != target.AcceptedCommandID ||

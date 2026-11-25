@@ -42,6 +42,9 @@ type workEnrollEntry struct {
 
 type workStopEntry struct {
 	receipt seam.WorkOperatorStopReceipt
+	// journalMark is the stopped operation's conversation journal sequence when the stop was recorded
+	// (child_result_stop.go): a result frame at or below it came before the stop.
+	journalMark int64
 }
 
 type workDecisionKey struct{ origin, command seam.OpaqueID }

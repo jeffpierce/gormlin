@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,18 +15,21 @@ import (
 // start is not among them and was reported then.
 
 // newestRolloverLocked returns the newest record match accepts. The hub holds
-// one record per link after a rebuild; should two name the same link, the
-// newest one is the answer. The caller holds hub.mu.
+// one record per link after a rebuild; should two name the same link, the one
+// added to hub.rolloverOrder last is the answer (order, not record times). The
+// caller holds hub.mu.
 func newestRolloverLocked(match func(seam.ContextRollover) bool) (*rolloverRecord, bool) {
 	var best *rolloverRecord
+	matches := 0
 	for _, id := range hub.rolloverOrder {
-		record := hub.rollovers[id]
-		if record == nil || !match(record.view) {
-			continue
-		}
-		if best == nil || !record.view.CreatedAt.Before(best.view.CreatedAt) {
+		if record := hub.rollovers[id]; record != nil && match(record.view) {
 			best = record
+			matches++
 		}
+	}
+	if matches > 1 {
+		slog.Debug("rollover lookup matched several records; the last added is used", "module", "conversation",
+			"matches", matches, "command_id", best.view.CommandID)
 	}
 	return best, best != nil
 }
