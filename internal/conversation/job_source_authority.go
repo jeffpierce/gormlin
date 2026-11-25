@@ -12,7 +12,10 @@ import (
 var _ seam.JobSourceAuthority = (*Store)(nil)
 
 // QualifyJobProducer re-reads accepted operation, source provenance, exact
-// producing usage, and the immutable authority captured at acceptance.
+// producing usage, and the immutable authority captured at acceptance, and
+// stamps a DAG task's command job with its run, task and attempt. Only job
+// admission calls it; recovery uses qualifyJobProducer, which keeps the
+// job's recorded upstream.
 func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var out seam.JobParent
 	if s == nil {
@@ -23,6 +26,8 @@ func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 		s.log.Debug("conversation.job_source.producer_refused", "module", "conversation", "operation_id", input.OperationID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return seam.JobProducer{}, out, err
 	}
+	// The DAG coordinate comes from this authority, never from the tool call (job_source_upstream.go).
+	qualified.Upstream = s.jobUpstream(qualified.Origin, input.OperationID)
 	return qualified, parent, nil
 }
 
