@@ -28,8 +28,7 @@ func JobResourcesRetained(record JobRecord) bool {
 
 type JobResolveResourcesCommand struct {
 	JobTarget
-	ExpectedRevision int64           `json:"expected_revision"`
-	Actor            JobControlActor `json:"-"`
+	Actor JobControlActor `json:"-"`
 }
 
 // JobLegacyResourceResolver persists the operator disposition only after the

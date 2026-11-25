@@ -21,10 +21,10 @@ export function JobResourceResolution({ client, job, status, refresh }: {
   if (!retained && !eligible) return null;
 
   const resolve = async (): Promise<void> => {
-    if (pending.current || client === undefined || !eligible || status === null) return;
+    if (pending.current || client === undefined || !eligible) return;
     pending.current = true; setBusy(true); setError(null);
     try {
-      const result = await client.jobsResolveResources({ job_id: job.job_id, job_attempt_id: job.job_attempt_id, expected_revision: status.job.control_revision });
+      const result = await client.jobsResolveResources({ job_id: job.job_id, job_attempt_id: job.job_attempt_id });
       setResolved(result.job);
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : 'Resource resolution was not confirmed.';

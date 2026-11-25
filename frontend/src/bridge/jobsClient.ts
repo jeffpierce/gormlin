@@ -59,7 +59,7 @@ export function jobsRequests(request: ClientRequest): JobsClient {
     },
     async jobsResolveResources(command) {
       return (await request('command', SchemaJobsResolveResources, {
-        job_id: command.job_id, job_attempt_id: command.job_attempt_id, expected_revision: command.expected_revision,
+        job_id: command.job_id, job_attempt_id: command.job_attempt_id,
       }, [SchemaJobsResolveResources], 30_000)) as JobAdmission;
     },
     async jobsGoalChoices() {

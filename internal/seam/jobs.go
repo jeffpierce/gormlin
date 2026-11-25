@@ -5,7 +5,6 @@ import "time"
 const (
 	CodeJobMissing  Code = "ERR-JOB-MISSING"
 	CodeJobConflict Code = "ERR-JOB-CONFLICT"
-	CodeJobStale    Code = "ERR-JOB-STALE"
 	CodeJobCapacity Code = "ERR-JOB-CAPACITY"
 
 	// CodeGoalActiveExists refuses an agent goal create for a conversation that

@@ -77,7 +77,7 @@ func (a *Authority) ResolveResources(ctx context.Context, command seam.JobResolv
 	a.finishActions(job)
 	a.observeTerminal(job, false)
 	a.Logger.Warn("legacy job resolved with resources retained", "job_id", job.JobID,
-		"job_attempt_id", job.JobAttemptID, "actor_host_id", actor.Endpoint.HostID,
+		"job_attempt_id", job.JobAttemptID, "control_revision", job.ControlRevision, "actor_host_id", actor.Endpoint.HostID,
 		"owner_pid", job.Owner.PID, "owner_creation_token", job.Owner.CreationToken,
 		"capacity_released", true, "processes_stopped", false, "resources_deleted", false,
 		"cause", "legacy_windows_group_unobservable", "effect", seam.JobRetainedResourcesWarning)
@@ -99,9 +99,6 @@ func (a *Authority) resolveResourcesLocked(ctx context.Context, command seam.Job
 	}
 	if reason := a.resourceResolutionReason(job, command.Actor, observation); reason != "" {
 		return seam.JobRecord{}, problem(seam.CodeJobDenied, "resource resolution refused: "+reason)
-	}
-	if command.ExpectedRevision != job.ControlRevision {
-		return seam.JobRecord{}, problem(seam.CodeJobStale, "job changed; inspect it before resolving resources")
 	}
 	if _, err = a.OutputStore.Inspect(ctx, job.JobTarget); err == nil {
 		if _, err = a.OutputStore.Abandon(ctx, job.JobTarget); err != nil {

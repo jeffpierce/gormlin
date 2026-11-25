@@ -36,7 +36,6 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeAttachmentStale:    seam.RefusalGenerationStale,
 	seam.CodeStandingRouteStale: seam.RefusalGenerationStale,
 	seam.CodeNativeCatalogStale: seam.RefusalGenerationStale,
-	seam.CodeJobStale:           seam.RefusalGenerationStale,
 
 	seam.CodeCommitConflict:             seam.RefusalRevisionConflict,
 	seam.CodeJobConflict:                seam.RefusalRevisionConflict,
