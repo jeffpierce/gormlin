@@ -7,36 +7,25 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// Input receipts describe native issuance and the earlier target measurement.
-// Neither a successful queue callback nor a matching readback proves delivery
-// into that context; CEF input has no expected-context argument.
+// actionResult is what the agent sees of a click or type: that the input was
+// issued, the value read back from the field, and the page it landed on. How
+// the input was delivered, the measured target and the cursor movement go to
+// the "browser input issued" log line. Neither a successful queue callback nor
+// a matching readback proves delivery into that page; CEF input has no
+// expected-context argument.
 type actionResult struct {
-	Action                 string                   `json:"action"`
-	Outcome                string                   `json:"outcome"`
-	InputPath              string                   `json:"input_path,omitempty"`
-	InputDelivery          string                   `json:"input_delivery"`
-	TargetRect             *Rect                    `json:"target_rect,omitempty"`
-	TargetContext          seam.BrowserReadContext  `json:"target_context"`
-	TargetObservedAt       string                   `json:"target_observed_at"`
-	MetadataSource         string                   `json:"metadata_source"`
-	Hazard                 string                   `json:"hazard,omitempty"`
-	CursorDelta            *cursorDelta             `json:"cursor_delta,omitempty"`
-	Readback               *string                  `json:"readback,omitempty"`
-	ReadbackStatus         string                   `json:"readback_status,omitempty"`
-	ReadbackErrorCode      string                   `json:"readback_error_code,omitempty"`
-	ReadbackWithheldReason string                   `json:"readback_withheld_reason,omitempty"`
-	ReadbackContext        *seam.BrowserReadContext `json:"readback_context,omitempty"`
-	ReadbackObservedAt     string                   `json:"readback_observed_at,omitempty"`
-	ReadbackURL            string                   `json:"readback_url,omitempty"`
-	ReadbackTitle          string                   `json:"readback_title,omitempty"`
-	ReadbackTruncated      *bool                    `json:"readback_truncated,omitempty"`
-	URL                    string                   `json:"url,omitempty"`
-	Title                  string                   `json:"title,omitempty"`
-	ElapsedMS              int64                    `json:"elapsed_ms"`
+	Action                 string  `json:"action"`
+	Outcome                string  `json:"outcome"`
+	Readback               *string `json:"readback,omitempty"`
+	ReadbackStatus         string  `json:"readback_status,omitempty"`
+	ReadbackErrorCode      string  `json:"readback_error_code,omitempty"`
+	ReadbackWithheldReason string  `json:"readback_withheld_reason,omitempty"`
+	ReadbackTruncated      *bool   `json:"readback_truncated,omitempty"`
+	URL                    string  `json:"url,omitempty"`
+	Title                  string  `json:"title,omitempty"`
 }
 
 // resolveOrRefuse measures selector's target and enforces G1: a hazard found
@@ -106,15 +95,13 @@ func (f *Family) clickSelector(ctx context.Context, params map[string]any) (tool
 	if injectErr != nil {
 		return tools.ToolResult{}, newError(CodeUnknown, "click_selector", "host-injected click failed", injectErr)
 	}
-	rect := target.Rect
 	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "click_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta,
-		"input_delivery", "not_context_fenced", "target_context_id", target.Context.ContextID)
+		"input_delivery", "not_context_fenced", "target_context_id", target.Context.ContextID,
+		"target_observed_at", target.ObservedAt, "metadata_source", "target_measurement",
+		"target_rect", target.Rect, "elapsed_ms", time.Since(start).Milliseconds())
 	result, err := tools.JSONResult(actionResult{
-		Action: "click_selector", InputPath: "host-injected", TargetRect: &rect,
-		CursorDelta: delta, URL: target.URL, Title: target.Title, ElapsedMS: time.Since(start).Milliseconds(),
-		Outcome: "issued", InputDelivery: "not_context_fenced", TargetContext: target.Context,
-		TargetObservedAt: target.ObservedAt, MetadataSource: "target_measurement",
+		Action: "click_selector", Outcome: "issued", URL: target.URL, Title: target.Title,
 	})
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -169,17 +156,13 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		return tools.ToolResult{}, newError(CodeUnknown, "type_into_selector", "host-injected type failed", injectErr)
 	}
 
-	result := actionResult{
-		Action: "type_into_selector", Outcome: "issued", InputPath: "host-injected",
-		InputDelivery: "not_context_fenced", TargetRect: &target.Rect, TargetContext: target.Context,
-		TargetObservedAt: target.ObservedAt, MetadataSource: "target_measurement",
-		CursorDelta: delta, URL: target.URL, Title: target.Title,
-	}
+	result := actionResult{Action: "type_into_selector", Outcome: "issued", URL: target.URL, Title: target.Title}
 	f.readInputValue(ctx, target, selector, &result)
-	result.ElapsedMS = time.Since(start).Milliseconds()
 	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "type_into_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta, "submit", submit,
-		"input_delivery", result.InputDelivery, "target_context_id", target.Context.ContextID,
+		"input_delivery", "not_context_fenced", "target_context_id", target.Context.ContextID,
+		"target_observed_at", target.ObservedAt, "metadata_source", "target_measurement",
+		"target_rect", target.Rect, "elapsed_ms", time.Since(start).Milliseconds(),
 		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,
 		"readback_withheld_reason", result.ReadbackWithheldReason, "typed_chars", utf8.RuneCountInString(text))
 	encoded, err := tools.JSONResult(result)
@@ -218,14 +201,9 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 	image.Blocks[0].Data = nil
 	execution := tools.ExecutionContextFrom(ctx)
 
+	// Origin, object digest, capture path and timing are in the log line below.
 	meta, jsonErr := tools.JSONResult(map[string]any{
-		"action": "screenshot", "capture_path": captured.Metadata.Source, "uri": uri,
-		"operation_id": operationID, "tool_call_id": toolCallID, "object": ref,
-		"accepted_origin": execution.AcceptedOrigin, "standing_agent_id": execution.StandingAgentID,
-		"config_revision": execution.ConfigRevision,
-		"width":           captured.Width, "height": captured.Height, "capture": captured.Metadata,
-		"context_association": "not_atomic", "untrusted_content": true,
-		"elapsed_ms": time.Since(start).Milliseconds(),
+		"action": "screenshot", "uri": uri, "width": captured.Width, "height": captured.Height,
 	})
 	if jsonErr != nil {
 		return tools.ToolResult{}, jsonErr
@@ -233,7 +211,9 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 
 	slog.InfoContext(ctx, "browser action completed", "module", FamilyModule, "action", "screenshot",
 		"receipt", true, "operation_id", operationID, "tool_call_id", toolCallID,
-		"capture_path", captured.Metadata.Source, "uri", uri, "object", ref, "capture", captured.Metadata)
+		"capture_path", captured.Metadata.Source, "uri", uri, "object", ref, "capture", captured.Metadata,
+		"accepted_origin", execution.AcceptedOrigin, "standing_agent_id", execution.StandingAgentID,
+		"config_revision", execution.ConfigRevision, "elapsed_ms", time.Since(start).Milliseconds())
 	result := meta
 	result.Blocks = append(image.Blocks, meta.Blocks...)
 	return frameToolResult(ctx, NewWebContentSecurity("browser.screenshot"), result)

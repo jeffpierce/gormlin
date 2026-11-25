@@ -81,8 +81,7 @@ func FamilyDefinition() tools.ToolDefinition {
 			"navigate (url), back, forward, reload and new_tab (optional url, default about:blank) return when the command is sent, usually before the page finishes loading; call read_page to see the result. " +
 			"read_page format text (default) returns the main/article region, or the body, in content, up to 20000 characters; if the result has next_offset, call again with offset=next_offset for the next part (text only; about the first 300000 characters are reachable). total_chars is the full length when known, and truncation_reasons names any limit hit. " +
 			"format elements returns the content array plus readable_text. Form fields show their current value (checked for checkboxes and radios); password, hidden, file, card, one-time-code and masked fields are withheld with value_withheld and the reason. " +
-			"A read is a snapshot; read again to see later changes. " +
-			"expected_context is optional and normally omitted. To make a later read refuse if the document was replaced, pass the exact execution_context from an earlier read. " +
+			"A read is a snapshot; read again to see later changes. Reads and input act on the current page; if it changed since your last read, the read result says page_changed. " +
 			"type_into_selector types text into selector (submit:true also submits) and reads the value back: observed, withheld for sensitive fields, or failed. " +
 			"scroll takes direction up/down/left/right and amount in CSS pixels, wheels at the viewport center, and reports what moved or scroll_no_effect. " +
 			"select_option picks a native select option by option_text and/or option_value (match_mode exact, the default, or contains) and reports whether it took; for a custom dropdown, click_selector the dropdown and then the option. " +
@@ -103,11 +102,6 @@ var browserSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"url":{"type":"string"},` +
 	`"format":{"type":"string","enum":["text","elements"]},` +
 	`"offset":{"type":"integer","minimum":0,"description":"read_page format=text only: character offset into the readable text to start at (default 0). Pass the previous result next_offset to read the next 20000-character page."},` +
-	`"expected_context":{"type":"object","description":"Optional; omit for a normal read. To pin a read to an earlier document, copy all four fields of that result's execution_context.","additionalProperties":false,"required":["browser_id","frame_id","renderer_id","context_id"],"properties":{` +
-	`"browser_id":{"type":"integer","minimum":1,"maximum":2147483647},` +
-	`"frame_id":{"type":"string","minLength":1,"maxLength":128},` +
-	`"renderer_id":{"type":"string","minLength":1,"maxLength":128},` +
-	`"context_id":{"type":"string","minLength":1,"maxLength":128}}},` +
 	`"selector":{"type":"string"},` +
 	`"text":{"type":"string"},` +
 	`"tab_id":{"type":"string","minLength":1,"maxLength":128},` +
@@ -137,6 +131,9 @@ type Family struct {
 	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
+
+	// read remembers the last page read, for the page_changed note.
+	read lastRead
 }
 
 // Dispatch decodes one family call after Registry.Run has made the shared tier
@@ -194,6 +191,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 		}
 	}
 
+	f.forgetLastRead(action)
 	logActionDispatch(ctx, action, params)
 
 	switch action {

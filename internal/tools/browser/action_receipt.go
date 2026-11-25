@@ -25,8 +25,9 @@ func mutatingAction(action string) bool {
 // never appear: a selector or URL contributes only its byte length.
 func actionDispatchAttrs(action string, params map[string]any) []any {
 	attrs := []any{"mutation", mutatingAction(action)}
-	if _, pinned := params["expected_context"]; pinned {
-		attrs = append(attrs, "expected_context_pinned", true)
+	if _, sent := params["expected_context"]; sent {
+		// The agent no longer has this parameter; an old habit is ignored, not refused.
+		attrs = append(attrs, "expected_context_ignored", true)
 	}
 	switch action {
 	case "scroll":

@@ -22,18 +22,18 @@ type TabInfo struct {
 
 // TabList is the tab strip in display order.
 type TabList struct {
-	TargetID    string    `json:"target_id"`
-	Generation  uint64    `json:"generation"`
+	TargetID    string    `json:"-"`
+	Generation  uint64    `json:"-"`
 	ActiveTabID string    `json:"active_tab_id"`
 	Tabs        []TabInfo `json:"tabs"`
 }
 
-// TabChangeReceipt reports a switch or close the tab owner carried out or refused.
+// TabChangeReceipt reports a switch or close the tab owner carried out or refused.\n// The ids and revisions are for the log; the agent sees what happened.
 type TabChangeReceipt struct {
-	OperationID       seam.OpaqueID       `json:"operation_id"`
-	ParentOperationID seam.OpaqueID       `json:"parent_operation_id"`
-	ToolCallID        string              `json:"tool_call_id"`
-	ConfigRevision    seam.ConfigRevision `json:"config_revision"`
+	OperationID       seam.OpaqueID       `json:"-"`
+	ParentOperationID seam.OpaqueID       `json:"-"`
+	ToolCallID        string              `json:"-"`
+	ConfigRevision    seam.ConfigRevision `json:"-"`
 	Action            string              `json:"action"`
 	TabID             string              `json:"tab_id"`
 	Outcome           string              `json:"outcome"` // native close: done/pending/rejected; final Home: actual navigation outcome
@@ -41,7 +41,7 @@ type TabChangeReceipt struct {
 	Error             string              `json:"error,omitempty"`
 	ActiveTabID       string              `json:"active_tab_id"`
 	// Navigation is set when closing the last tab navigated it to the Home page instead.
-	Navigation *seam.BrowserNavigationReceipt `json:"navigation,omitempty"`
+	Navigation *seam.BrowserNavigationReceipt `json:"-"`
 }
 
 type ListTabs func() TabList
@@ -78,8 +78,18 @@ func (f *Family) changeTab(ctx context.Context, action string, params map[string
 	receipt := change(ctx, tabID)
 	slog.InfoContext(ctx, "browser tab change settled", "module", FamilyModule, "receipt", true,
 		"operation_id", receipt.OperationID, "action", action, "tab_id", tabID, "outcome", receipt.Outcome,
-		"error_code", receipt.ErrorCode, "active_tab_id", receipt.ActiveTabID)
-	result, err := tools.JSONResult(receipt)
+		"error_code", receipt.ErrorCode, "active_tab_id", receipt.ActiveTabID,
+		"navigated_home", receipt.Navigation != nil)
+	view := struct {
+		TabChangeReceipt
+		// Closing the last tab sends it home; the agent sees where it went.
+		Navigation *navigationResult `json:"navigation,omitempty"`
+	}{TabChangeReceipt: receipt}
+	if receipt.Navigation != nil {
+		nav := viewNavigation(*receipt.Navigation)
+		view.Navigation = &nav
+	}
+	result, err := tools.JSONResult(view)
 	if err != nil {
 		return result, err
 	}

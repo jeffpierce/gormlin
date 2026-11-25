@@ -18,7 +18,7 @@ One tool, `browser`, one `action` per call. Besides the page actions it carries 
 4. `read_accessibility_tree` gives roles, names and states when selectors are fragile.
 
 ## Details that bite
-- `expected_context` is optional. For a first read omit the whole field. Never send `{}`, `tab_id` or `target_id` in it. To pin, copy all four fields of a prior `execution_context`; a stale pin refuses rather than following a replaced document.
+- Reads and input act on the current page; there is nothing to pin or pass along. If the page changed since your last read (a link navigated it, a script redirected it), the read result carries `page_changed` with the earlier URL: treat what you read before as stale. Action results are short: `click_selector` and `type_into_selector` say `issued` plus the page URL and, for typing, the value read back.
 - `select_option` is for native select elements. For custom dropdowns click the control, then click the option.
 - `evaluate` runs one JavaScript expression (or an IIFE for several statements) with the page's own authority. Promises are not awaited. A throw is returned as an error; unparseable script fails as `evaluation_failed`. Use it sparingly.
 - `scroll` takes `direction` and a positive integer `amount` in CSS pixels; no observed movement is reported as `scroll_no_effect`.

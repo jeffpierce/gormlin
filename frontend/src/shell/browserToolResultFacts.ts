@@ -116,7 +116,8 @@ export function describeBrowserResult(action: string, result: Row | null): strin
     }
     if (action === 'new_tab') return `${pageName(result) || 'Tab created'} · loading not confirmed`;
     if (['navigate', 'back', 'forward', 'reload'].includes(action)) {
-      const observed = browserResultRow(result.observed_state);
+      // Results now carry url/title/loading/http_status at the top level; saved transcripts nest them in observed_state.
+      const observed = browserResultRow(result.observed_state) ?? result;
       const name = pageName(observed) || pageName(result);
       const http = count(observed?.http_status);
       return [name, http === null ? '' : `HTTP ${http}`, observed?.loading === true ? 'loading observed' : 'command sent'].filter(Boolean).join(' · ');
