@@ -55,13 +55,16 @@ type RecoveryAttemptView struct {
 	AvailableActions   []RecoveryAction      `json:"available_actions"`
 }
 
+// RecoveryContinueRequest names one saved attempt. The host inspects the
+// provider turn itself at the moment of the click, so the page sends no head
+// or observation; the host fills HeadID and Generation with the conversation
+// head it read, for the receipt and the log.
 type RecoveryContinueRequest struct {
 	CommandID          OpaqueID `json:"command_id"`
 	ConversationID     OpaqueID `json:"conversation_id"`
-	ExpectedHeadID     OpaqueID `json:"expected_head_id"`
-	ExpectedGeneration int      `json:"expected_generation"`
 	AttemptOperationID OpaqueID `json:"attempt_operation_id"`
-	ObservationID      OpaqueID `json:"observation_id"`
+	HeadID             OpaqueID `json:"-"`
+	Generation         int      `json:"-"`
 }
 
 type RecoveryContinueReply struct {

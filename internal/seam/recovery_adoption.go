@@ -28,9 +28,16 @@ type RecoveryPreviewReply struct {
 	Error                *TypedError         `json:"error,omitempty"`
 }
 
+// RecoveryAdoptRequest writes a previewed completed reply into the
+// conversation, so it names the head and snapshot the person previewed.
 type RecoveryAdoptRequest struct {
-	RecoveryContinueRequest
-	SnapshotID OpaqueID `json:"snapshot_id"`
+	CommandID          OpaqueID `json:"command_id"`
+	ConversationID     OpaqueID `json:"conversation_id"`
+	ExpectedHeadID     OpaqueID `json:"expected_head_id"`
+	ExpectedGeneration int      `json:"expected_generation"`
+	AttemptOperationID OpaqueID `json:"attempt_operation_id"`
+	ObservationID      OpaqueID `json:"observation_id"`
+	SnapshotID         OpaqueID `json:"snapshot_id"`
 }
 
 type RecoveryAdoptReply struct {

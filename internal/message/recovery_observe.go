@@ -35,6 +35,22 @@ func recoveryFailure(reason, message string) *seam.TypedError {
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message.recovery", Type: reason, Message: message}}
 }
 
+// recoveryBusyFailure holds a recovery action while another operation runs in
+// the conversation: a real busy code, plain words.
+func recoveryBusyFailure(message string) *seam.TypedError {
+	failure := recoveryFailure("conversation_operation_active", message)
+	failure.Code, failure.Retryability, failure.Presentation = seam.CodeConversationBusy, seam.RetryAfterUserAction, seam.PresentationUserAction
+	return failure
+}
+
+// recoveryRefusal is a typed refusal the bridge shows in plain words; the
+// reason code goes to the log.
+func recoveryRefusal(code seam.Code, reason, message string) error {
+	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryAfterUserAction,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual, Presentation: seam.PresentationUserAction, Message: message,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message.recovery", Type: reason, Message: message}}
+}
+
 func recoveryHeadMatches(c seam.Conversation, head seam.OpaqueID, generation int) bool {
 	return c.HeadID == head && c.Generation == generation
 }

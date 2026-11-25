@@ -82,13 +82,13 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     if (ready === null || !actionAvailable(attempt, 'continue_saved')) return;
     const actionContext = captureContext();
     const runToken = beginBusy(attempt.attempt_operation_id); setError(null);
+    discardPendingInspections();
     try {
-      await waitForIdle();
-      if (!isCurrentContext(actionContext)) return;
+      // The host inspects the provider turn itself when Continue arrives, so the click carries no head or
+      // observation and does not wait for an inspection in flight.
       const next = await recovery.continueSaved({
         command_id: crypto.randomUUID(), conversation_id: ready.conversation_id,
-        expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation,
-        attempt_operation_id: attempt.attempt_operation_id, observation_id: attempt.observation_id,
+        attempt_operation_id: attempt.attempt_operation_id,
       });
       if (!isCurrentContext(actionContext)) return;
       setReply({ conversation_id: next.conversation_id, head_id: next.head_id, generation: next.generation, attempts: [next.attempt], error: next.error });
@@ -97,7 +97,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
     } catch (cause: unknown) {
       if (isCurrentContext(actionContext)) setError(cause instanceof Error ? cause.message : 'Recovery action failed.');
     } finally { endBusy(runToken); }
-  }, [beginBusy, captureContext, endBusy, inspect, isCurrentContext, ready, recovery, setError, setReply, waitForIdle]);
+  }, [beginBusy, captureContext, discardPendingInspections, endBusy, inspect, isCurrentContext, ready, recovery, setError, setReply]);
 
   const previewCompleted = useCallback(async (attempt: RecoveryAttemptView) => {
     if (ready === null || !actionAvailable(attempt, 'preview_completed')) return;
