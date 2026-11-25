@@ -19,7 +19,7 @@ type walkAppendContext struct {
 
 func (c *walkAppendContext) Err() error {
 	if pc, _, _, ok := runtime.Caller(1); ok {
-		if fn := runtime.FuncForPC(pc); fn != nil && strings.HasSuffix(fn.Name(), ".walkRetainedWorkHome") {
+		if fn := runtime.FuncForPC(pc); fn != nil && (strings.HasSuffix(fn.Name(), ".walkRetainedWorkHome") || strings.HasSuffix(fn.Name(), ".readIndexedWorkCommands")) {
 			c.once.Do(c.append)
 		}
 	}

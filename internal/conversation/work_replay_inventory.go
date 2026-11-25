@@ -13,8 +13,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// scanRetainedWorkCommand observes all currently retained active and archived
-// transcripts.
+// scanEveryRetainedWorkCommand observes all currently retained active and
+// archived transcripts. It is what scanRetainedWorkCommand does when the
+// command index could not be built (work_command_index_build.go).
 //
 // A transcript whose bytes do not contain the command id cannot hold an
 // admission or decision of that command, so it is skipped without being parsed
@@ -22,14 +23,7 @@ import (
 // home of 433 transcripts (1.2 GB), and the DAG reconcile makes one lookup per
 // child command in series, so eight of them used the 90 s it allows and the
 // inspect ended with context deadline exceeded.
-func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.OpaqueID) (out workReplayCommandRead, err error) {
-	if !boundedIdentity(string(command), 512) {
-		return out, fmt.Errorf("work replay: command identity is invalid")
-	}
-	files, err := s.archiveFiles()
-	if err != nil {
-		return out, err
-	}
+func (s *Store) scanEveryRetainedWorkCommand(ctx context.Context, files *TranscriptFiles, command seam.OpaqueID) (out workReplayCommandRead, err error) {
 	if err = prepareWorkReplayPin(ctx, files); err != nil {
 		return out, err
 	}
@@ -49,7 +43,7 @@ func (s *Store) scanRetainedWorkCommand(ctx context.Context, command seam.Opaque
 	return out, nil
 }
 
-// scanTally counts what one scanRetainedWorkCommand did.
+// scanTally counts what one scanEveryRetainedWorkCommand did.
 type scanTally struct{ visited, parsed, compressed int }
 
 func (s *Store) scanWorkCommandHome(ctx context.Context, root string, optional bool, command seam.OpaqueID, out *workReplayCommandRead, tally *scanTally) (err error) {

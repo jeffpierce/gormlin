@@ -239,6 +239,7 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 	if !removedActive && !removedArchive {
 		return false, fmt.Errorf("conversation %s has no transcript file to delete", conversationID)
 	}
+	workCommandIndexFor(f).forget(conversationID) // the file is gone, so none of its lines is evidence now
 	f.notePlacementChange()
 	f.dropOpen(conversationID)
 	return removedArchive && !removedActive, nil
