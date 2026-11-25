@@ -31,9 +31,9 @@ type Store struct {
 	modelContexts         sync.Map // model digest -> embeddingModelContext, read once per digest
 	autoIndex             *IndexService
 	log                   *slog.Logger
-	// generations orders published projections in memory; receipts live in the snapshot.
-	generations   map[string]Generation
-	agentsWritten agentsChangeHub // raised where an agents-database write commits (agents_changes.go)
+	// generations orders published projections in memory; receipts live in the snapshot. acquired: last view acquired (projection_diagnostics.go).
+	generations, acquired map[string]Generation
+	agentsWritten         agentsChangeHub // raised where an agents-database write commits (agents_changes.go)
 	// Crosslinks are catalog-owned and never move a database Generation digest.
 	crosslinks *crosslinkState
 	// labeler is the composition's optional writer-label resolver

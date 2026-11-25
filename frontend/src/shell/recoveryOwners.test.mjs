@@ -54,3 +54,16 @@ test('when the last owner leaves and nobody takes over, the connection stops onc
   owners.register('shell again', run);
   assert.equal(calls.at(-1), 'start');
 });
+
+test('a Retry restarts the connection and logs who asked and why before it closes', () => {
+  const { owners, calls, logs } = rig();
+  owners.register('shell', run);
+  calls.length = 0;
+  owners.restart('Retry button', 'pressed while the connection was down');
+  assert.deepEqual(calls, ['stop', 'start']);
+  const line = logs.find((l) => l.event === 'bridge.runtime.restart');
+  assert.equal(line.who, 'Retry button');
+  assert.match(line.cause, /connection was down/);
+  assert.equal(line.owner_id, 1);
+  assert.equal(owners.current(), run); // the owner keeps its recovery for the new HostReady
+});

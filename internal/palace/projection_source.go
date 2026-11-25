@@ -77,13 +77,18 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 	}
 	s.mu.Lock()
 	view, err := s.acquireViewLocked(database)
+	news := ""
+	if err == nil {
+		news = s.acquireNewsLocked(database, view.generation)
+	}
 	s.mu.Unlock()
 	if err != nil {
 		s.projectionDiagnostic(unavailableLevel(err), "projection_acquire", database, Generation{}, started, "unavailable", err.Error())
 		return nil, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
-	s.projectionDiagnostic("info", "projection_acquire", database, view.generation, started, "acquired", "",
-		"memories", len(view.ids), "edges", view.edgeCount, "malformed_rows", view.malformed)
+	level, logged := acquireLevel(news, started)
+	s.projectionDiagnostic(level, "projection_acquire", database, view.generation, started, "acquired", "",
+		"memories", len(view.ids), "edges", view.edgeCount, "malformed_rows", view.malformed, "logged_because", logged)
 	return view, nil
 }
 

@@ -1,0 +1,54 @@
+// goal-count-closed: the closed Goals button keeps its count of current goals from the cheap 'current' read, never the
+// detail of every goal. The goal is paused, resumed and stopped from the in-chat goal line while the Goals panel is
+// closed, and the button's label is read after each press. With `goals` in --debug, the host's goal read lines
+// since the panel closed are counted by projection: a closed panel should show current reads and no detail reads.
+import { execFileSync } from 'node:child_process';
+import { sleep, mono, openGoals } from './lib.mjs';
+
+const alive = (secs) => { try { return execFileSync('pgrep', ['-fx', `sleep ${secs}`]).toString().trim().split('\n').length; } catch { return 0; } };
+const reap = (secs) => { try { execFileSync('pkill', ['-fx', `sleep ${secs}`]); } catch { /* none left */ } };
+
+async function until(fn, ms) {
+  const end = mono() + ms;
+  while (mono() < end) { const got = await fn(); if (got) return got; await sleep(150); }
+  return null;
+}
+
+export async function goalCountClosed(ctx) {
+  const { page, log } = ctx;
+  const label = () => page.locator('button.goals__trigger').first().getAttribute('aria-label');
+  await openGoals(page);
+  await page.getByRole('button', { name: 'New goal' }).click();
+  await page.getByLabel('Objective').fill('witness count WITNESS_GOAL 97');
+  await page.getByLabel('Completion criteria').fill('the sleep ends');
+  await page.getByRole('button', { name: 'Create goal' }).click();
+  await until(() => alive(97) > 0, 15000);
+  await page.getByRole('button', { name: 'Close goals' }).click();
+  const closed = log.mark();
+  const result = { created: await until(async () => (await label()) === 'Goals, 1 current' && 'Goals, 1 current', 8000) ?? `label=${await label()}` };
+  await page.locator('button.goalPanel__toggle').first().click(); // the in-chat goal line, not the Goals panel
+  const press = async (word, next) => {
+    const at = mono();
+    await page.locator('.goalPanel__actions button', { hasText: new RegExp(`^${word}$`) }).first().click();
+    const shown = await until(() => page.locator('.goalPanel__actions button', { hasText: new RegExp(`^${next}$`) }).first().isVisible(), 15000);
+    await sleep(1500); // a jobs push and the trigger's count read follow the press
+    return `${shown ? `${next} shown ${Math.round(mono() - at)} ms after` : `${next} NOT shown in 15 s`}; label=${await label()}`;
+  };
+  result.pause = await press('Pause', 'Resume');
+  result.resume = await press('Resume', 'Pause');
+  const stopAt = mono();
+  await page.locator('.goalPanel__actions button', { hasText: /^Stop goal$/ }).first().click();
+  const dropped = await until(async () => (await label()) === 'Goals', 15000);
+  result.stop = dropped ? `label=Goals ${Math.round(mono() - stopAt)} ms after Stop goal` : `label still ${await label()} 15 s after Stop goal`;
+  // A list read names no goal; a read of one goal by id is the host's own (a pause, resume or stop reads its goal).
+  const reads = log.after(closed).filter((r) => r.module === 'goals' && /^goal (projected read observed|read slow)$/.test(r.msg || ''));
+  const lists = reads.filter((r) => !r.goal_id);
+  const by = (p) => lists.filter((r) => r.projection === p).length;
+  result.closed_panel_list_reads = reads.length ? `current=${by('current')} detail=${by('detail')} (host reads of one goal by id: ${reads.length - lists.length})`
+    : 'none logged (run with --app-args "--debug=bridge,dag,goals --log-level=info")';
+  await ctx.shot('goal-count-closed');
+  reap(97);
+  console.log('\n--- goal-count-closed ---');
+  for (const [k, v] of Object.entries(result)) console.log(`goal-count-closed: ${k}=${v}`);
+  ctx.results.push({ name: 'goal-count-closed', ...result });
+}

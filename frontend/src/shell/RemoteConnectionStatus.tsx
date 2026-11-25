@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { browserRuntime } from '../bridge/browserRuntime';
+import { browserRuntime, restartBrowserConnection } from '../bridge/browserRuntime';
 
 export function RemoteConnectionStatus() {
   const runtime = browserRuntime();
@@ -10,9 +10,10 @@ export function RemoteConnectionStatus() {
 function ConnectionStatus({ controller }: { controller: NonNullable<ReturnType<typeof browserRuntime>>['controller'] }) {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
   useEffect(() => {
-    const retryIfOffline = () => {
+    const retryIfOffline = (event: Event) => {
       if (controller.snapshot().phase === 'offline' && controller.snapshot().action !== 'sign-in' && document.visibilityState === 'visible') {
-        controller.stop(); controller.start();
+        restartBrowserConnection('page', event.type === 'online' ? 'the device came back online while the connection was down'
+          : 'the page became visible while the connection was down');
       }
     };
     window.addEventListener('online', retryIfOffline);
@@ -26,6 +27,7 @@ function ConnectionStatus({ controller }: { controller: NonNullable<ReturnType<t
         : 'Connection unavailable.';
   return <div role={state.phase === 'offline' ? 'alert' : 'status'} className="remote-connection-status">
     <span>{message}</span>{state.cause && <span> {state.cause}</span>}
-    {state.phase === 'offline' && <button type="button" onClick={() => { controller.stop(); controller.start(); }}>Retry</button>}
+    {state.phase === 'offline' && <button type="button" onClick={() => restartBrowserConnection('Retry button',
+      `pressed while the connection was down${state.cause ? `: ${state.cause}` : ''}`)}>Retry</button>}
   </div>;
 }

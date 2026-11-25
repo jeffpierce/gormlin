@@ -53,11 +53,47 @@ func (s *Store) projectionDiagnostic(level, operation, database string, generati
 		"graph_revision", generation.GraphRevision, "duration_ms", time.Since(started).Milliseconds(),
 		"outcome", outcome, "cause", cause}
 	args = append(args, extra...)
-	if level == "warn" {
+	switch level {
+	case "warn":
 		s.log.Warn("palace projection source", args...)
-		return
+	case "debug":
+		s.log.Debug("palace projection source", args...)
+	default:
+		s.log.Info("palace projection source", args...)
 	}
-	s.log.Info("palace projection source", args...)
+}
+
+// slowProjectionAcquire is how long an acquire takes before it is news even when nothing changed.
+const slowProjectionAcquire = 250 * time.Millisecond
+
+// acquireNewsLocked says why acquiring database at generation is news: its first acquire since the Store opened, or
+// a generation other than the one it was last acquired at (its content changed). The same generation acquired again
+// is steady state and says "": host agent presence re-reads the agents database at every lease renewal (10 s) and
+// page reads resolve agents about once a second, which logged this line at INFO 542 times in 10 minutes on 0.1.551.
+func (s *Store) acquireNewsLocked(database string, generation Generation) string {
+	if s.acquired == nil {
+		s.acquired = make(map[string]Generation)
+	}
+	last, seen := s.acquired[database]
+	s.acquired[database] = generation
+	switch {
+	case !seen:
+		return "first_acquire"
+	case last != generation:
+		return "generation_changed"
+	}
+	return ""
+}
+
+// acquireLevel logs a news acquire, or a slow one, at INFO and a steady-state repeat at DEBUG (--debug=palace).
+func acquireLevel(news string, started time.Time) (level, because string) {
+	switch {
+	case news != "":
+		return "info", news
+	case time.Since(started) >= slowProjectionAcquire:
+		return "info", "slow"
+	}
+	return "debug", "same_generation"
 }
 
 func projectionDigestPrefix(digest string) string {
