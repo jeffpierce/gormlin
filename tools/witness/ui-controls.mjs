@@ -16,6 +16,9 @@ import { createRequire } from 'node:module';
 import { startXvfb, startApp, HostLog, sleep, freePort } from './lib.mjs';
 import { startMockModel } from './mock-model.mjs';
 import { scenarios } from './scenarios.mjs';
+import { phoneResume } from './phone-resume.mjs';
+
+scenarios['phone-resume'] = phoneResume;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);
