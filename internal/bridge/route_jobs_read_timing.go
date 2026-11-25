@@ -31,12 +31,31 @@ func (r *Router) replyJobsRead(env Envelope, log *slog.Logger, arrived, started 
 	r.post(kind, payload, env.CorrelationID)
 }
 
+// A Jobs/DAG read is routine at Debug, which the live log does not keep: the panel polls on every
+// push (hundreds of reads in ten minutes). A read that failed, took long or carried a lot is the
+// one worth reading afterwards, so it is logged at Info with its cause (slow_read_ms and
+// large_read_bytes name the threshold that fired).
+const (
+	slowJobsReadMS     = 250
+	largeJobsReadBytes = 256 << 10
+)
+
 func logJobsRead(log *slog.Logger, env Envelope, arrived, started time.Time, rows, bytes int, outcome string, err error) {
+	wait, serve := started.Sub(arrived).Milliseconds(), time.Since(started).Milliseconds()
 	fields := []any{"module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID,
-		"wait_ms", started.Sub(arrived).Milliseconds(), "serve_ms", time.Since(started).Milliseconds(),
+		"wait_ms", wait, "serve_ms", serve, "elapsed_ms", wait + serve,
 		"rows", rows, "payload_bytes", bytes, "outcome", outcome}
 	if err != nil {
-		fields = append(fields, "code", typedCode(err, seam.CodeRouteUnavailable))
+		fields = append(fields, "code", typedCode(err, seam.CodeRouteUnavailable), "error", err.Error())
 	}
-	log.Debug("jobs bridge read served", fields...)
+	switch {
+	case outcome != "ok":
+		log.Warn("jobs bridge read failed", fields...)
+	case wait+serve >= slowJobsReadMS:
+		log.Info("jobs bridge read served", append(fields, "cause", "slow_read_ms")...)
+	case bytes >= largeJobsReadBytes:
+		log.Info("jobs bridge read served", append(fields, "cause", "large_read_bytes")...)
+	default:
+		log.Debug("jobs bridge read served", fields...)
+	}
 }

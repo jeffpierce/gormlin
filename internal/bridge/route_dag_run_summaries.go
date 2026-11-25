@@ -51,7 +51,12 @@ func (r *Router) routeDAGRunSummaries(env Envelope, deps Deps, log *slog.Logger)
 		} else {
 			fields = append(fields, "body_opens", 0)
 		}
-		log.Debug("dag run summary served", fields...)
+		// Not-ready pages and slow reads are the ones to find in the log afterwards.
+		if page.State != seam.DAGRunSummariesReady || page.AuthorityFallback || time.Since(started).Milliseconds() >= slowJobsReadMS {
+			log.Info("dag run summary served", fields...)
+		} else {
+			log.Debug("dag run summary served", fields...)
+		}
 		r.replyJobsRead(env, log, arrived, started, seam.DAGRunSummariesPageSchema, page, len(page.Runs), 1<<20)
 	})
 	if !ok {
