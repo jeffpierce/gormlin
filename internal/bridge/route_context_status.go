@@ -45,9 +45,21 @@ func (r *Router) routeContextStatus(env Envelope, deps Deps, log *slog.Logger) {
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		request := request
 		if _, err := deps.Conversations.ValidateAttachment(ctx, request); err != nil {
-			r.replyTypedError(env, err, seam.CodeAttachmentStale, "The selected conversation attachment is no longer current.", log)
-			return
+			// A status read has nothing to be stale against: answer for the
+			// attachment this window holds for the conversation now.
+			current, resolveErr := currentStatusAttachment(ctx, deps, request.ConversationID)
+			if resolveErr != nil {
+				log.Info("context status attachment unresolved", "module", string(seam.ModuleBridge), "operation_id", env.CorrelationID,
+					"conversation_id", request.ConversationID, "attachment_id", request.AttachmentID, "cause", "conversation_not_open_here")
+				r.replyTypedError(env, resolveErr, seam.CodeAttachmentStale, "This conversation is not open in this window.", log)
+				return
+			}
+			log.Info("context status attachment changed", "module", string(seam.ModuleBridge), "operation_id", env.CorrelationID,
+				"conversation_id", request.ConversationID, "requested_attachment_id", request.AttachmentID,
+				"attachment_id", current.AttachmentID, "decision", "answer_with_current_attachment")
+			request = current
 		}
 		checkpoint, err := deps.ContextCheckpointStatus.ReadContextCheckpointStatus(ctx, request)
 		if err != nil {
@@ -85,4 +97,14 @@ func (r *Router) routeContextStatus(env Envelope, deps Deps, log *slog.Logger) {
 	if !ok {
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+// currentStatusAttachment resolves the attachment this endpoint currently holds
+// for the conversation, using the same owner a send resolves through.
+func currentStatusAttachment(ctx context.Context, deps Deps, conversationID seam.OpaqueID) (seam.AttachmentCoordinate, error) {
+	owner, ok := deps.Conversations.(sendAttachmentOwner)
+	if !ok {
+		return seam.AttachmentCoordinate{}, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Context status is unavailable."}
+	}
+	return owner.CurrentSendAttachment(ctx, *deps.Endpoint, conversationID)
 }

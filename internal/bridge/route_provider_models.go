@@ -62,7 +62,10 @@ func (r *Router) routeProviderModels(env Envelope, deps Deps, log *slog.Logger) 
 		// No partial/truncated inventory is published.
 		encoded, err := json.Marshal(reply)
 		if err != nil || len(encoded) > modeldiscovery.MaxPayloadBytes+(128<<10) {
-			r.replyError(env, seam.CodeRouteUnavailable, "Model discovery reply could not be delivered. Read its saved inventory; delivery failure does not establish no observation.", log)
+			log.Warn("model discovery reply not delivered", "module", string(seam.ModuleBridge), "operation_id", env.CorrelationID,
+				"schema", env.SchemaVersion, "bytes", len(encoded), "limit_bytes", modeldiscovery.MaxPayloadBytes+(128<<10),
+				"encode_error", err, "cause", "reply_unencodable_or_too_large", "elapsed_ms", time.Since(started).Milliseconds())
+			r.replyError(env, seam.CodeRouteUnavailable, "The model list could not be shown. It is saved; open the list again to read it.", log)
 			return
 		}
 		kind, body := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)

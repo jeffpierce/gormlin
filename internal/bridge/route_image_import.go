@@ -33,9 +33,8 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	validID := func(value string) bool { return len(value) > 0 && len(value) <= 128 }
-	if !validID(payload.PageToken) || !validID(payload.DraftID) ||
-		!validID(string(payload.ConversationID)) || !validID(string(payload.AttachmentID)) || payload.AttachmentRevision < 1 {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Attachment import requires its exact page, draft and conversation attachment.", log)
+	if !validID(payload.PageToken) || !validID(payload.DraftID) || !validID(string(payload.ConversationID)) {
+		r.replyError(env, seam.CodeProtocolUnqualified, "Attachment import requires its page, draft and conversation.", log)
 		return
 	}
 	lane := seam.LaneCommand
@@ -51,13 +50,14 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	coordinate := seam.AttachmentCoordinate{Endpoint: *deps.Endpoint, AttachmentID: payload.AttachmentID,
 		AttachmentRevision: payload.AttachmentRevision, ConversationID: payload.ConversationID}
+	// The upload belongs to the conversation, page and draft. The attachment the
+	// page held when it began is not part of the key: the attachment can be
+	// replaced mid-upload and the user's file must still land in their draft.
 	owner, err := json.Marshal(struct {
 		Endpoint       seam.SurfaceEndpoint
 		ConversationID seam.OpaqueID
-		AttachmentID   seam.OpaqueID
-		Revision       int64
 		PageToken      string
-	}{*deps.Endpoint, payload.ConversationID, payload.AttachmentID, payload.AttachmentRevision, payload.PageToken})
+	}{*deps.Endpoint, payload.ConversationID, payload.PageToken})
 	if err != nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Image import owner could not be encoded.", log)
 		return
@@ -65,12 +65,13 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 	ok, rejection := deps.Lanes.SubmitRequest(lane, env, func(ctx context.Context) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		// An expired surface may still abort its own transient bytes. It may
-		// not obtain or publish content through a detached attachment.
-		if payload.Action != imageimport.ActionAbort {
+		// The import never refuses because the attachment moved: the bytes go back
+		// to the page's own draft. The change is recorded once, when the upload begins.
+		if payload.Action == imageimport.ActionBegin {
 			if _, err := deps.Conversations.ValidateAttachment(ctx, coordinate); err != nil {
-				r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
-				return
+				log.Info("image import attachment not current", "module", string(seam.ModuleBridge), "operation_id", env.CorrelationID,
+					"conversation_id", payload.ConversationID, "attachment_id", payload.AttachmentID,
+					"decision", "import_bound_to_conversation", "cause", "attachment_not_current")
 			}
 		}
 		result, err := deps.ImageImport(ctx, string(owner), payload.ImageImportUpload)
