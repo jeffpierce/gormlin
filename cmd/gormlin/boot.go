@@ -51,7 +51,6 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	earlyHandler := diag.New(stderrSink, ringHandler)
 	applyLaunchLevel(earlyHandler, flags)
 	early := slog.New(earlyHandler).With("session_id", sessionID)
-	quitReceipt(early)
 
 	// Resolve the clicked notification's profile before any profile writes.
 	var activationErr error
@@ -128,6 +127,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	handler.OnVerboseChange(fileSink.SetVerbose)
 	handler.SetModules(flags.debugModules)
 	log := slog.New(handler).With("session_id", sessionID)
+	quitReceipt(log) // into the file log: a signal that came earlier is buffered until here
 	diagnostics := diaghost.New(ring, sessionID, logPath)
 	publishLoggingState(fileSink, diagnostics, 0, diag.DefaultLogRetentionBudgetBytes)
 	// Transcript logging uses slog.Default.

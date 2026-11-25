@@ -157,7 +157,13 @@ An alert titled **Gormlin could not start** appears with a short heading naming 
 msg="boot failed" effect=gormlin_did_not_start module=cli receipt=true stage=<stage> error_type=<type> error=<cause>
 ```
 
-The process exits with code 1. The exit codes are 0 for success, 1 for a boot failure (the typed cause is printed on stderr), and 2 for a command-line mistake (a usage error or an unknown debug module).
+The process exits with code 1. The exit codes are 0 for success, 1 for a boot failure (the typed cause is printed on stderr), and 2 for a command-line mistake (a usage error or an unknown debug module). The last line the log gets before the exit names the stage, the cause and the code:
+
+```
+msg="shutdown receipt" module=cli receipt=true stage=exit code=1 boot_stage=<stage> outcome=boot_failed error_type=<type> cause=<cause> alert=shown alert_wait_ms=<ms>
+```
+
+On Windows and macOS the process ends when you dismiss the alert. On Linux the alert is its own window (zenity, kdialog or xmessage) that stays on screen after Gormlin has exited, so a failed start ends within about a second even when nobody is watching the screen. Ctrl-C or SIGTERM during startup cancels it (`stage=quit-signal route=boot_cancel`, then `outcome=boot_cancelled code=0`); once the window is up the same signal closes it in order (`route=window_quit_request`).
 
 The alert's heading is the stage in plain words:
 

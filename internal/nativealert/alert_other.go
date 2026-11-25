@@ -4,7 +4,13 @@ package nativealert
 
 import (
 	"os/exec"
+	"time"
 )
+
+// alertSettle is how long showNative watches a dialog tool it just started. A
+// tool that cannot reach a display (no DISPLAY, a dead X server) exits inside
+// it with an error, reported as ErrDisplay; one still running is on screen.
+const alertSettle = time.Second
 
 type DialogTool struct {
 	Name string
@@ -23,6 +29,11 @@ func ProbeDialogTool() (DialogTool, error) {
 	return DialogTool{}, ErrNoAlertTool
 }
 
+// showNative starts the dialog tool and returns once it is on screen, not when
+// it is dismissed. The dialog is its own process and stays up after Gormlin
+// exits, so a failed boot ends at once instead of waiting on a window nobody
+// may be watching (a headless X server, a remote session). Waiting for the
+// dismissal held a failed boot open indefinitely.
 func showNative(alert Alert) error {
 	tool, err := ProbeDialogTool()
 	if err != nil {
@@ -37,8 +48,19 @@ func showNative(alert Alert) error {
 	default:
 		args = []string{"-center", "-buttons", "Quit:0", "-title", alert.Title, alert.Body}
 	}
-	if err := exec.Command(tool.Path, args...).Run(); err != nil {
+	cmd := exec.Command(tool.Path, args...)
+	if err := cmd.Start(); err != nil {
 		return ErrDisplay
 	}
-	return nil
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }() // reaps the dialog if Gormlin outlives it
+	select {
+	case err := <-exited:
+		if err != nil {
+			return ErrDisplay
+		}
+		return nil
+	case <-time.After(alertSettle):
+		return nil
+	}
 }
