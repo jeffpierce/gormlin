@@ -25,8 +25,13 @@ func (p *PreparedProviderChange) Snapshot() Snapshot {
 	return cloneSnapshot(p.next)
 }
 
-// PrepareProviderChange preserves non-provider settings from the exact expected
-// revision. Optional requestLimits is an explicit complete policy replacement,
+// PrepareProviderChange lays state over the live settings. expected is the
+// revision the caller derived state from; it becomes the candidate's prior
+// revision. Preparation never refuses because settings moved on: provider
+// commands are deltas the activation coordinator re-applies to the live state,
+// and the one exact check is at publication (ApplyPreparedProviderCommand),
+// under the write lock, where the runtime candidate is bound to that revision.
+// Optional requestLimits is an explicit complete policy replacement,
 // needed when removing a binding that owns a request limit. Nil preserves rules.
 // All validation and caller-owned slice copying happens before the write lane.
 func (a *Authority) PrepareProviderChange(ctx context.Context, expected uint64, state ProviderState, requestLimits *[]seam.RequestLimitRule) (*PreparedProviderChange, error) {
@@ -54,8 +59,8 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	if err != nil {
 		return nil, err
 	}
-	if expected == 0 || prior.Revision != expected {
-		return nil, configError(seam.CodeConfigStale, "provider_revision_changed", "Provider settings changed. Refresh before preparing this change.")
+	if expected == 0 {
+		return nil, configError(seam.CodeConfigInvalid, "provider_base_revision_missing", "The provider change names no settings revision to build on.")
 	}
 	snapshot := prior
 	if control != nil {
@@ -81,29 +86,4 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 		snapshot.Source = "" // Matches provider-only publishLocked's source.
 	}
 	return &PreparedProviderChange{authority: a, expected: expected, next: cloneSnapshot(snapshot), control: control}, nil
-}
-
-// ApplyPreparedProvider saves and publishes a provider candidate. The
-// change is live when this returns, so the caller undoes its own work if a later step fails.
-func (a *Authority) ApplyPreparedProvider(ctx context.Context, candidate *PreparedProviderChange) (uint64, error) {
-	if a == nil || a.homes == nil || candidate == nil || candidate.authority != a {
-		return 0, credentialConfigMismatch("provider_candidate_owner")
-	}
-	a.writeMu.Lock()
-	defer a.writeMu.Unlock()
-	// This candidate carries the whole provider state. Publishing it over a
-	// newer revision would silently drop whatever that revision added, so this
-	// compare stays until the whole-state-versus-delta ruling (S4-3). Unlike the
-	// generic gate it says plainly what happened and logs both revisions.
-	if live := a.Current().Revision; live != candidate.expected {
-		if a.log != nil {
-			a.log.Info("provider publication refused: provider candidate is older than the live settings", "module", "config",
-				"prepared_revision", candidate.expected, "live_revision", live, "cause", "provider_revision_changed")
-		}
-		return 0, configError(seam.CodeConfigStale, "provider_revision_changed", "Another change to providers landed first, so your edit was not applied. Open Providers and make it again.")
-	}
-	if err := a.publishLocked(candidate.next, ""); err != nil {
-		return 0, err
-	}
-	return candidate.next.Revision, nil
 }

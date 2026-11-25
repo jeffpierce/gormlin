@@ -58,7 +58,7 @@ func (a *EnrollmentAdmin) enrollmentNativeInstallation(ctx context.Context, rout
 	}
 	a.log.Info("native enrollment installation selected", "module", "providerhost", "receipt", true,
 		"command_id", request.CommandID, "route_instance_id", request.RouteInstanceID,
-		"expected_revision", request.ExpectedRevision, "installation_kind", selection.Kind,
+		"installation_kind", selection.Kind,
 		"installation_path", selection.Path, "provenance", provenance, "candidates", candidates,
 		"executable", resolved.Path)
 	return selection, resolved.Path, nil
@@ -67,7 +67,7 @@ func (a *EnrollmentAdmin) enrollmentNativeInstallation(ctx context.Context, rout
 func (a *EnrollmentAdmin) nativeEnrollmentRefusal(request seam.ProviderEnrollment, cause, provenance string, candidates int) error {
 	a.log.Info("native enrollment installation refused", "module", "providerhost", "receipt", true,
 		"command_id", request.CommandID, "route_instance_id", request.RouteInstanceID,
-		"expected_revision", request.ExpectedRevision, "executable", request.NativeExecutable,
+		"executable", request.NativeExecutable,
 		"provenance", provenance, "candidates", candidates, "cause_type", cause)
 	return enrollmentError(seam.CodeRouteUnavailable, cause)
 }

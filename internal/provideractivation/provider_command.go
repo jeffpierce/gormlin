@@ -16,6 +16,7 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 	}
 	cmd.control = input.control
 	cmd.material = input.material
+	cmd.delta = input.delta
 	seen := map[string]bool{}
 	sourceMutations := map[string]bool{}
 	sourceReferences := map[string]int{}

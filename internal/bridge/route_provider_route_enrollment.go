@@ -75,7 +75,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 			code, message := providerEnrollmentError(callErr)
 			log.Warn("provider route enrollment refused", "module", "config", "receipt", true,
 				"command_id", request.CommandID, "account_id", request.AccountID,
-				"route_instance_id", request.RouteInstanceID, "expected_revision", request.ExpectedRevision,
+				"route_instance_id", request.RouteInstanceID,
 				"code", code, "cause_type", providerEnrollmentCause(callErr))
 			r.replyTypedError(env, callErr, code, message, log)
 			return

@@ -59,6 +59,7 @@ type ProviderCommand struct {
 	QuietRepeat bool
 	control     *config.PreparedControlChange
 	material    *credentialauthority.PreparedMaterial
+	delta       *ProviderDelta
 }
 
 type providerPreparation struct {

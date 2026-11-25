@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// PrepareProviderCommand pairs a provider command with the candidate built from
+// it. It does not compare revisions: the activation coordinator re-applies the
+// command's delta to the live settings before it gets here, and publication
+// makes the one exact check under the write lock.
 func (a *Authority) PrepareProviderCommand(_ context.Context, cmd ProviderCommand, candidate *PreparedProviderChange) (*PreparedProviderCommand, error) {
 	cmd = cloneProviderCommand(cmd)
 	if err := validateProviderCommand(cmd); err != nil {
@@ -22,9 +27,8 @@ func (a *Authority) PrepareProviderCommand(_ context.Context, cmd ProviderComman
 	if err != nil {
 		return nil, err
 	}
-	if candidate == nil || candidate.authority != a || candidate.expected != cmd.ExpectedRevision ||
-		prior.Revision != cmd.ExpectedRevision || candidate.next.Revision != cmd.ExpectedRevision+1 {
-		return nil, configError(seam.CodeConfigStale, "provider_command_revision_changed", "Provider settings changed before command preparation.")
+	if candidate == nil || candidate.authority != a {
+		return nil, configError(seam.CodeConfigInvalid, "provider_command_candidate_missing", "The provider command candidate is missing.")
 	}
 	return &PreparedProviderCommand{authority: a, command: cmd, candidate: candidate, prior: prior}, nil
 }
@@ -69,3 +73,15 @@ func sameJSON(left, right any) bool {
 }
 
 func providerReceiptNow() time.Time { return time.Now().UTC() }
+
+// ProviderBaseMovedCause is the publication's typed cause when the live
+// settings revision is no longer the one the candidate was built on. It is an
+// instruction to the activation coordinator to re-apply the delta, not a
+// refusal shown to anyone.
+const ProviderBaseMovedCause = "provider_base_moved"
+
+// IsProviderBaseMoved reports whether err carries ProviderBaseMovedCause.
+func IsProviderBaseMoved(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.UnderlyingCause.Type == ProviderBaseMovedCause
+}

@@ -379,7 +379,6 @@ export type ProviderCredentialSourceClass = 'environment' | 'pasted_key' | 'sign
 
 export interface ProviderEnrollment {
   readonly command_id: string;
-  readonly expected_revision: number;
   readonly route_type_id: string;
   readonly execution_mode?: ExecutionMode;
   readonly native_executable?: string;
@@ -472,7 +471,6 @@ export type ProviderRouteAvailability = 'active' | 'unavailable' | 'disabled' | 
 
 export interface ProviderRouteEnrollment {
   readonly command_id: string;
-  readonly expected_revision?: number;
   readonly route_type_id: string;
   readonly execution_mode: ExecutionMode;
   readonly native_executable?: string;

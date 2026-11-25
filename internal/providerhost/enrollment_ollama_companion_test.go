@@ -9,7 +9,7 @@ import (
 )
 
 func ollamaEnrollment(routeType, account, suffix, baseURL string) seam.ProviderRouteEnrollment {
-	return seam.ProviderRouteEnrollment{CommandID: seam.OpaqueID("cmd-" + suffix), ExpectedRevision: 1, RouteTypeID: routeType,
+	return seam.ProviderRouteEnrollment{CommandID: seam.OpaqueID("cmd-" + suffix), RouteTypeID: routeType,
 		AccountID: account, AccountLabel: "Ollama", AccountPurpose: "local",
 		BillingLaneID: "lane-" + suffix, BillingLaneLabel: "Ollama " + suffix,
 		RouteInstanceID: "route-" + suffix, RouteLabel: "Ollama " + suffix,
@@ -85,7 +85,7 @@ func TestOllamaCloudRouteJoinsTheLocalOllamaAccount(t *testing.T) {
 		}
 	}
 	other := providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion}
-	openai := seam.ProviderRouteEnrollment{CommandID: "cmd-openai", ExpectedRevision: 1, RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP,
+	openai := seam.ProviderRouteEnrollment{CommandID: "cmd-openai", RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP,
 		AccountID: "account-openai", AccountLabel: "OpenAI", AccountPurpose: "API", BillingLaneID: "lane-openai", BillingLaneLabel: "OpenAI",
 		RouteInstanceID: "route-openai", RouteLabel: "OpenAI", CredentialSourceID: "source-openai", CredentialReferenceID: "reference-openai",
 		BaseURL: "https://api.openai.com"}

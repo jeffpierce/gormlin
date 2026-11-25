@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,6 +37,9 @@ func (a *Authority) logProviderFailure(phase string, command ProviderCommand, at
 	level := slog.LevelWarn
 	if command.QuietRepeat {
 		level = slog.LevelDebug
+	} else if config.IsProviderBaseMoved(err) && command.rebasable() {
+		// Not a failure to act on: applyProviders re-applies the delta next.
+		level = slog.LevelInfo
 	}
 	a.log.Log(context.Background(), level, "provider command failed", "module", "config", "component", "provider-activation",
 		"phase", phase, "command_id", boundedDiagnosticID(string(cmd.CommandID)),

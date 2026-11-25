@@ -30,7 +30,7 @@ func ValidateProviderRouteEnrollment(r seam.ProviderRouteEnrollment) error {
 	if len(mustJSON(r)) > maxEnrollmentBytes {
 		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_request_capacity")
 	}
-	legacy := seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath, AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel, RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind, CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly, RouteSettings: r.RouteSettings}
+	legacy := seam.ProviderEnrollment{CommandID: r.CommandID, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath, AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel, RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind, CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly, RouteSettings: r.RouteSettings}
 	return validateEnrollment(legacy, false)
 }
 
@@ -65,9 +65,8 @@ func validateEnrollment(r seam.ProviderEnrollment, requireModel bool) error {
 	if len(r.BaseURL) == 0 || len(r.BaseURL) > maxEnrollmentURL || !utf8.ValidString(r.BaseURL) || strings.IndexFunc(r.BaseURL, unicode.IsControl) >= 0 {
 		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_request_invalid")
 	}
-	// The host resolves the current configuration at enrollment. A client may
-	// include an observed revision, but it is not a prerequisite for connecting
-	// an account.
+	// The host resolves the current configuration at enrollment and re-applies
+	// the enrollment to newer settings if they change before it is published.
 	if r.ExecutionMode == "" {
 		r.ExecutionMode = seam.ExecutionModeOrdinary
 	}
@@ -212,8 +211,6 @@ func enrollmentError(code seam.Code, cause string) error {
 		message = "The provider runtime is unavailable."
 	case "provider_runtime_not_ready":
 		message = "The provider runtime is closed, held, or has not reached the current saved settings. No route was published; the config log records its exact state for this command."
-	case "provider_revision_stale", "provider_command_revision_changed", "provider_command_revision_race":
-		message = "Provider settings changed during this connection attempt. No route was published, and Gormlin could not apply the account to the new settings."
 	case "enrollment_receipt_unconfirmed", "enrollment_readback_unavailable":
 		message = "The connection may have been saved, but Gormlin could not confirm its current state."
 	case providerconfig.CompatPriceRequiredCause:

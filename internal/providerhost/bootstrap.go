@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -49,10 +50,18 @@ func (s *StartupSession) bootstrapAttempt(ctx context.Context, options Bootstrap
 		}
 		return snapshot, nil
 	}
-	command, err := buildProviderCommandWithIdentity(ctx, snapshot, options, s.resources.Credentials, seam.NewOpaqueID(), providerHostCommandSource, nil)
+	commandID := seam.NewOpaqueID()
+	build := func(ctx context.Context, live config.Snapshot) (provideractivation.ProviderCommand, error) {
+		return buildProviderCommandWithIdentity(ctx, live, options, s.resources.Credentials, commandID, providerHostCommandSource, nil)
+	}
+	command, err := build(ctx, snapshot)
 	if err != nil {
 		return config.Snapshot{}, startupMap(err, "provider_startup_failed")
 	}
+	// Before provider control is installed a settings save does not wait for
+	// this publication; if one lands meanwhile, the coordinator rebuilds the
+	// bootstrap on it instead of failing startup.
+	command = command.WithDelta(provideractivation.ProviderDelta{Op: "bootstrap", Rebuild: build})
 	s.mu.Lock()
 	s.status.CommandID = command.Config.CommandID
 	s.status.ConfigRevision = snapshot.Revision

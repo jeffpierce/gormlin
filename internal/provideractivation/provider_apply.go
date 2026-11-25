@@ -11,6 +11,8 @@ import (
 // ApplyProviders prepares external capabilities before the publication gate,
 // then commits config, credential state and handoff together. Its receipt is
 // provisional on error; an unknown commit must be reconciled before retrying.
+// A command with a delta is re-applied to the live settings when they moved
+// (provider_delta.go).
 func (a *Authority) ApplyProviders(ctx context.Context, input ProviderCommand) (config.ProviderCommandReceipt, error) {
 	return a.applyProviders(ctx, input, false, false)
 }
@@ -27,14 +29,6 @@ func (a *Authority) BootstrapProviders(ctx context.Context, input ProviderComman
 // user ApplyProviders mutations are all-or-nothing across their targets.
 func (a *Authority) RecoverProviders(ctx context.Context, input ProviderCommand) (config.ProviderCommandReceipt, error) {
 	return a.applyProviders(ctx, input, false, true)
-}
-
-func (a *Authority) applyProviders(ctx context.Context, input ProviderCommand, bootstrap, automatic bool) (config.ProviderCommandReceipt, error) {
-	if err := a.take(ctx); err != nil {
-		return config.ProviderCommandReceipt{}, err
-	}
-	defer a.release()
-	return a.applyProvidersHeld(ctx, input, bootstrap, automatic)
 }
 
 // applyProvidersHeld runs a provider activation while the caller already owns

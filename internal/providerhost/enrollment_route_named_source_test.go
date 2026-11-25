@@ -17,7 +17,7 @@ import (
 // requests with a credential the operator did not just supply, so this covers the
 // enrollment source table directly.
 func subscriptionEnrollment() seam.ProviderEnrollment {
-	return seam.ProviderEnrollment{CommandID: "cmd-anthropic-named-source", ExpectedRevision: 1,
+	return seam.ProviderEnrollment{CommandID: "cmd-anthropic-named-source",
 		RouteTypeID: providerconfig.RouteTypeAnthropicSubscriptionMessages,
 		AccountID:   "account-anthropic-named", AccountLabel: "Account", AccountPurpose: "testing",
 		BillingLaneID: "lane-anthropic-named", BillingLaneLabel: "Lane",
