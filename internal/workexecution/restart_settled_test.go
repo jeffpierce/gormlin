@@ -164,7 +164,7 @@ func writeChildJob(t *testing.T, h *homes.Homes, run seam.WorkProducerIdentity, 
 
 func readJob(t *testing.T, root string, origin seam.OpaqueID) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(root, "jobs", string(origin)+".json"))
+	raw, err := os.ReadFile(filepath.Join(root, "jobs", "child", string(origin)+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

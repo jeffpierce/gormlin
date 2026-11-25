@@ -118,7 +118,7 @@ func TestAcceptanceReplayAndIdentity(t *testing.T) {
 	// Existing goal files predate payload fingerprints; their retained event
 	// still supports normalized replay and rejects changed identities.
 	var legacy jobfiles.Job
-	archivePath := "jobs/archive/" + string(first.GoalID) + ".json"
+	archivePath := "jobs/archive/goal/" + string(first.GoalID) + ".json"
 	if err := h2.Files.ReadJSON(archivePath, &legacy); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestAcceptanceReplayAndIdentity(t *testing.T) {
 		t.Fatal("accepted altered specification evidence")
 	}
 	// A broken retained envelope must not be silently skipped when checking IDs.
-	if err := os.WriteFile(filepath.Join(root, "jobs", "broken.json"), []byte("{"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "jobs", "goal", "broken.json"), []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	unique := successor

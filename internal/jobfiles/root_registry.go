@@ -25,13 +25,20 @@ type rootAuthority struct {
 	identity   os.FileInfo // captured from an open directory handle
 	refs       int         // protected by rootAuthorities.Mutex
 
+	layoutOnce sync.Once // the old flat layout is moved into kind folders once per process (layout_migrate.go)
+	layoutErr  error
+	kinds      kindSet // the kinds with a folder (layout.go)
+
 	mu                  sync.Mutex
-	active              map[string]Job
-	build               *indexBuild // the cold index build in flight (index_build.go)
-	indexDropCause      string      // why the index was last dropped; read by the next build
-	indexReadHook       func()      // tests only: runs once per build before files are read
-	indexTrigger        string      // who asked for the next build (logged); empty = first listing
-	afterIndex          []func()    // run once, each in its own goroutine, after the next index swap (fast_list.go)
+	active              map[string]Job         // active envelopes of the kinds in indexedKinds
+	builds              map[string]*indexBuild // per kind: the cold index build in flight (index_build.go)
+	indexedKinds        map[string]bool        // kinds whose active jobs are all in active
+	allIndexed          bool                   // every kind is in active (index_kinds.go)
+	indexedBytes        int64                  // bytes the kind builds read since the last drop
+	indexDropCause      string                 // why the index was last dropped; read by the next build
+	indexReadHook       func()                 // tests only: runs once per build before files are read
+	indexTrigger        string                 // who asked for the next build (logged); empty = first listing
+	afterIndex          []func()               // run once, each in its own goroutine, after the next index swap (fast_list.go)
 	dagSummary          dagSummaryState
 	aset                activeSetState         // the unfinished jobs, kept on disk (active_set.go)
 	sidecarSets         map[string]*sidecarSet // per extension: ids with a sidecar, by home (index_sidecars.go)
@@ -45,10 +52,10 @@ type rootAuthority struct {
 	clock               func() time.Time // the archive stamp's clock; nil is time.Now (archive_stamp.go)
 	retainedEpoch       string
 	retainedRevision    uint64
-	scanned             map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)
+	scanned             map[string]scannedEnvelope // envelopes kept between scans, bounded (retained_scan_cache.go)
+	scannedBytes        int64
+	scannedKindBytes    map[string]int64
 	scanReads           uint64
-	kindReads           map[string]keptKind // archived ReadRetainedKind results by id (retained_kind_cache.go)
-	kindReadBytes       int64
 	finalization        map[string]*finalizationWatch
 	kindProjections     map[string]any // inert holders; the caller retains a root lease
 	kindOperations      map[kindOperationKey]*KindOperation

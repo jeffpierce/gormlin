@@ -57,7 +57,7 @@ func (p *pass) archiveKind(kind string, cutoff time.Time, rule func(jobfiles.Job
 			p.s.cfg.Log.Debug("storage sweep: skipped listed job", "module", "storage", "job_id", job.ID, "reason", reason)
 			continue
 		}
-		size := p.itemBytes(jobfiles.Folder, job.ID)
+		size := p.itemBytes(jobfiles.KindFolder(kind), job.ID)
 		err := p.s.cfg.Lifecycle.ArchiveIf(job.ID, By, rule)
 		if p.refused(t, job.ID, err) {
 			continue

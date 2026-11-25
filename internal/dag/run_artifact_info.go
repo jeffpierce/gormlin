@@ -19,7 +19,7 @@ type RunArtifactInfo struct {
 }
 
 // ReadRunArtifactInfo returns the owner, revision, creation time and parent
-// selection of one run, from its jobs/<id>.json body.
+// selection of one run, from its jobs/dag/<id>.json body.
 func (s *Store) ReadRunArtifactInfo(_ context.Context, runID seam.OpaqueID) (RunArtifactInfo, error) {
 	var out RunArtifactInfo
 	err := s.read(runID, func(r *runDoc) error {

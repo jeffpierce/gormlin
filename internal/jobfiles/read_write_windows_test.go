@@ -111,7 +111,7 @@ func TestWindowsReadersDoNotPreventJobReplacement(t *testing.T) {
 	}
 	// An unrelated external reader is not covered by Store.mu. Its error must
 	// be returned promptly, and closing it must allow the same write to recover.
-	file, err := os.Open(files.Root() + `\jobs\active.json`)
+	file, err := os.Open(files.Root() + `\jobs\dag\active.json`)
 	if err != nil {
 		t.Fatal(err)
 	}

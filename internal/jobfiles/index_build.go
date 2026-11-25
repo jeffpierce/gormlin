@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,16 +14,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-// The active-folder index is built once, on the first listing, from every
-// jobs/*.json. On a large data root that is thousands of files and hundreds of
-// megabytes, so the build reads them with a bounded pool of workers and holds
-// Store.mu only for the final swap. While it runs, every other operation
-// (Read, Write, a control action's envelope write) proceeds against the files
-// directly; writes that land meanwhile are recorded in the build's overlay and
-// applied at the swap.
+// The active index is built one kind at a time, on the first listing of that kind, from that kind's folder alone
+// (jobs/<kind>/*.json): a goal listing reads the goal folder, never the thousands of command jobs beside it. A
+// build reads its files with a bounded pool of workers and holds Store.mu only for the final swap. While it runs,
+// every other operation (Read, Write, a control action's envelope write) proceeds against the files directly;
+// writes of that kind that land meanwhile are recorded in the build's overlay and applied at the swap. A listing of
+// every kind (kind "") builds each kind in turn (index_kinds.go).
 
-// indexBuild is the one cold build of the index in flight.
+// indexBuild is the one cold build of one kind's index in flight.
 type indexBuild struct {
+	kind    string
 	done    chan struct{}
 	overlay map[string]*Job // id -> job written during the build; nil = removed
 	invalid string          // set when an uncertain write dropped the index mid-build
@@ -50,12 +49,12 @@ func indexWorkerCount(files int) int {
 	return workers
 }
 
-// awaitActiveLocked returns with mu held and s.active built. It releases mu
-// while the index is read from disk (by this caller, or by another caller it
-// waits for), so the caller must not assume state it read before the call.
-func (s *Store) awaitActiveLocked() error {
-	for s.active == nil {
-		if b := s.build; b != nil {
+// awaitKindLocked returns with mu held and kind's jobs in s.active. It releases mu while the kind's folder is read
+// (by this caller, or by another caller it waits for), so the caller must not assume state it read before the call.
+// trigger names who asked ("" works it out: first_list, or rebuild_after_drop after a drop).
+func (s *Store) awaitKindLocked(kind, trigger string) error {
+	for !s.indexedKinds[kind] {
+		if b := s.builds[kind]; b != nil {
 			s.mu.Unlock()
 			<-b.done
 			s.mu.Lock()
@@ -64,7 +63,7 @@ func (s *Store) awaitActiveLocked() error {
 			}
 			continue
 		}
-		b := &indexBuild{done: make(chan struct{}), overlay: map[string]*Job{}, cause: s.indexDropCause, trigger: s.indexTrigger}
+		b := &indexBuild{kind: kind, done: make(chan struct{}), overlay: map[string]*Job{}, cause: s.indexDropCause, trigger: trigger}
 		if b.trigger == "" {
 			b.trigger = "first_list"
 			if b.cause != "" {
@@ -72,8 +71,10 @@ func (s *Store) awaitActiveLocked() error {
 			}
 			b.caller = callerOutsideJobfiles()
 		}
-		s.indexDropCause, s.indexTrigger = "", ""
-		s.build = b
+		if s.builds == nil {
+			s.builds = make(map[string]*indexBuild)
+		}
+		s.builds[kind] = b
 		s.mu.Unlock()
 		err := s.runBuild(b)
 		s.mu.Lock()
@@ -84,32 +85,33 @@ func (s *Store) awaitActiveLocked() error {
 	return nil
 }
 
-// runBuild reads the folder without mu, swaps the result in under mu, and
-// returns with mu released.
+// runBuild reads the kind's folder without mu, swaps the result in under mu, and returns with mu released.
 func (s *Store) runBuild(b *indexBuild) (err error) {
 	started := time.Now()
 	swapped := false
 	defer func() {
 		if !swapped { // an error or panic before the swap: let waiters go
 			s.mu.Lock()
-			s.build, b.err = nil, err
+			delete(s.builds, b.kind)
+			b.err = err
 			close(b.done)
 			s.mu.Unlock()
 		}
 	}()
-	built, err := s.readActiveFolder()
+	folder := KindFolder(b.kind)
+	built, err := s.readKindFolder(folder)
 	if err != nil {
-		s.log.Error("jobs index build failed", "module", "jobs", "error", err.Error(), "effect", "listings fail until the folder can be read")
+		s.log.Error("jobs index build failed", "module", "jobs", "kind", b.kind, "error", err.Error(), "effect", "listings of this kind fail until the folder can be read")
 		return err
 	}
 	s.mu.Lock()
 	swapped = true
 	lockStart := time.Now()
-	s.build = nil
+	delete(s.builds, b.kind)
 	if b.invalid != "" {
 		close(b.done)
 		s.mu.Unlock()
-		s.log.Info("jobs index build discarded", "module", "jobs", "files", built.files, "cause", b.invalid, "effect", "index is read again by the next caller")
+		s.log.Info("jobs index build discarded", "module", "jobs", "kind", b.kind, "files", built.files, "cause", b.invalid, "effect", "index is read again by the next caller")
 		return nil
 	}
 	for id, job := range b.overlay {
@@ -119,30 +121,31 @@ func (s *Store) runBuild(b *indexBuild) (err error) {
 			built.index[id] = *job
 		}
 	}
-	s.active = built.index
-	activeSetLog := s.asetAdoptLocked(built.index, built.bytes, started)
+	if s.active == nil {
+		s.active = make(map[string]Job, len(built.index))
+	}
+	for id, job := range built.index {
+		s.active[id] = job
+	}
+	if s.indexedKinds == nil {
+		s.indexedKinds = make(map[string]bool)
+	}
+	s.indexedKinds[b.kind] = true
+	s.indexedBytes += built.bytes
 	held := time.Since(lockStart)
 	close(b.done)
-	afterBuilt := s.afterIndex
-	s.afterIndex = nil
 	s.mu.Unlock()
-	for _, fn := range afterBuilt {
-		go fn() // callers that served a listing without the index and asked to be told (AfterIndexBuilt)
-	}
 	unreadable := 0
 	for _, failure := range built.failures {
 		if _, overlaid := b.overlay[strings.TrimSuffix(failure.name, ".json")]; overlaid {
 			continue // written or removed while the build ran; the overlay is the truth
 		}
 		unreadable++
-		s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+failure.name, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
+		s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+failure.name, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
 	}
-	s.log.Info("jobs index built", "module", "jobs", "files", built.files, "bytes", built.bytes, "workers", built.workers,
+	s.log.Info("jobs index built", "module", "jobs", "kind", b.kind, "files", built.files, "bytes", built.bytes, "workers", built.workers,
 		"unreadable", unreadable, "overlaid", len(b.overlay), "rebuild_cause", b.cause, "trigger", b.trigger, "caller", b.caller,
 		"elapsed_ms", time.Since(started).Milliseconds(), "lock_held_ms", held.Milliseconds(), "lock_held_us", held.Microseconds())
-	if activeSetLog != nil {
-		activeSetLog()
-	}
 	return nil
 }
 
@@ -159,11 +162,10 @@ type indexReadFailure struct {
 	err  error
 }
 
-// readActiveFolder reads every jobs/*.json with a bounded pool of workers. It
-// takes no lock: a file replaced meanwhile is read whole (writes are atomic
-// renames) and the build's overlay supersedes it at the swap.
-func (s *Store) readActiveFolder() (builtIndex, error) {
-	names, err := s.files.List(Folder, ".json")
+// readKindFolder reads every <id>.json of one kind folder with a bounded pool of workers. It takes no lock: a file
+// replaced meanwhile is read whole (writes are atomic renames) and the build's overlay supersedes it at the swap.
+func (s *Store) readKindFolder(folder string) (builtIndex, error) {
+	names, err := s.files.List(folder, ".json")
 	if err != nil {
 		return builtIndex{}, err
 	}
@@ -188,7 +190,7 @@ func (s *Store) readActiveFolder() (builtIndex, error) {
 				if i >= len(names) {
 					return
 				}
-				slots[i].job, slots[i].size, slots[i].err = s.readEnvelopeFile(Folder + "/" + names[i])
+				slots[i].job, slots[i].size, slots[i].err = s.readEnvelopeFile(folder + "/" + names[i])
 			}
 		}()
 	}
@@ -211,14 +213,16 @@ func (s *Store) readActiveFolder() (builtIndex, error) {
 	return built, nil
 }
 
-// readEnvelopeFile is filestore.ReadJSON for a job file that also reports the
-// file's size, with the same bound and error wording.
+// readEnvelopeFile is filestore.ReadJSON for a job file that also reports the file's size, with the same bound and
+// error wording. It runs without the store mutex and opens the file sharing delete (openExactEnvelope), so an
+// archive move of the file is not refused meanwhile; a concurrent replace can still be refused while the handle is
+// open, and the writer retries that (filestore.replaceRetry).
 func (s *Store) readEnvelopeFile(rel string) (Job, int64, error) {
 	abs, err := s.files.Path(rel)
 	if err != nil {
 		return Job{}, 0, err
 	}
-	file, err := os.Open(abs)
+	file, err := openExactEnvelope(abs)
 	if err != nil {
 		return Job{}, 0, err
 	}
@@ -239,50 +243,4 @@ func (s *Store) readEnvelopeFile(rel string) (Job, int64, error) {
 		return Job{}, size, fmt.Errorf("decode %s: %w", rel, err)
 	}
 	return job, size, nil
-}
-
-// indexPutLocked records a committed envelope write. Before the index exists
-// the write is kept in the running build's overlay (if any); with no build
-// there is nothing to keep, the next build reads the file.
-func (s *Store) indexPutLocked(job Job) {
-	s.indexPutEnvelopeLocked(job, true)
-}
-
-func (s *Store) indexPutEnvelopeLocked(job Job, committed bool) {
-	s.asetPutLocked(job)
-	job = cloneJob(job)
-	if committed && job.Kind == TrackedDAGKind {
-		s.dagSummaryChangedLocked(job.ID, job)
-	}
-	switch {
-	case s.active != nil:
-		s.active[job.ID] = job
-	case s.build != nil:
-		s.build.overlay[job.ID] = &job
-	}
-}
-
-// indexRemoveLocked records that the envelope left the active folder.
-func (s *Store) indexRemoveLocked(id, kind string) {
-	if kind == TrackedDAGKind {
-		s.dagSummaryChangedLocked(id, Job{})
-	}
-	s.asetRemoveLocked(id)
-	switch {
-	case s.active != nil:
-		delete(s.active, id)
-	case s.build != nil:
-		s.build.overlay[id] = nil
-	}
-}
-
-// dropIndexLocked forgets the index because a write's outcome is unknown; a
-// build running now is stale and is discarded at its swap. cause is logged.
-func (s *Store) dropIndexLocked(cause string) {
-	s.asetDropLocked(cause)
-	s.active = nil
-	s.indexDropCause = cause // logged by the next build; never log under mu (a log handler may list jobs)
-	if s.build != nil && s.build.invalid == "" {
-		s.build.invalid = cause
-	}
 }

@@ -95,7 +95,7 @@ func TestChildJobWakeRecoveryReportsUnreadableGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = h.Files.WriteJSON("jobs/broken.json", jobfiles.Job{ID: "broken", Kind: "goal", State: "done", Body: json.RawMessage(`"invalid"`)}); err != nil {
+	if err = h.Files.WriteJSON("jobs/goal/broken.json", jobfiles.Job{ID: "broken", Kind: "goal", State: "done", Body: json.RawMessage(`"invalid"`)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = NewStore(h, nil, nil).PendingChildJobWakes(context.Background()); err == nil {

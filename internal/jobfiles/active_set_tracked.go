@@ -31,7 +31,7 @@ func (s *Store) ListTrackedEnvelopes(kind string) ([]Job, error) {
 // cannot be read is logged and left out, as the index build leaves it out.
 func (s *Store) ListUnfinished(kind string) ([]Job, error) {
 	s.mu.Lock()
-	indexed := s.active != nil
+	indexed := s.kindIndexedLocked(kind)
 	s.mu.Unlock()
 	if indexed {
 		all, err := s.List(kind)
@@ -56,7 +56,7 @@ func (s *Store) ListUnfinished(kind string) ([]Job, error) {
 		switch {
 		case IsMissing(err):
 		case err != nil:
-			s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+envelope.ID+".json", "error", err.Error(),
+			s.log.Error("job file unreadable", "module", "jobs", "file", EnvelopePath(envelope.Kind, envelope.ID, false), "error", err.Error(),
 				"effect", "job skipped; it will not appear in Jobs")
 		default:
 			out = append(out, job)
@@ -80,15 +80,22 @@ func (s *Store) ReadBodyHead(id string, keys ...string) (map[string]json.RawMess
 		return nil, 0, err
 	}
 	defer finish()
-	rel, err := path(id)
+	if _, err := path(id); err != nil {
+		return nil, 0, err
+	}
+	home, err := s.uniqueLocked(id, ".json", "")
 	if err != nil {
 		return nil, 0, err
 	}
-	name, err := s.files.Path(rel)
+	if home == "" || homeArchived(home) {
+		return nil, 0, &os.PathError{Op: "open", Path: id + ".json", Err: os.ErrNotExist}
+	}
+	name, err := s.files.Path(home + "/" + id + ".json")
 	if err != nil {
 		return nil, 0, err
 	}
-	file, err := os.Open(name)
+	// No store mutex: open sharing delete so a concurrent move is not refused (a replace retries: filestore replaceRetry).
+	file, err := openExactEnvelope(name)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -59,7 +59,7 @@ func TestArchivedChildRestorePreservesExactFacts(t *testing.T) {
 	// A second Store in this process shares the projection. Reset this test's
 	// root explicitly to model the fresh process whose cold restore is tested.
 	resetArchivedChildProjection(t, s, admission.WorkOriginID)
-	path, err := h.Files.Path("jobs/archive/origin.json")
+	path, err := h.Files.Path("jobs/archive/child/origin.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ func TestWorkerRosterDoesNotOpenTheArchive(t *testing.T) {
 	ctx := context.Background()
 	owners := []seam.WorkProducerIdentity{rosterOwner("p", "a", "parent-a")}
 	s, h := rosterPrincipalFixture(t, owners)
-	archive := filepath.Join(h.Files.Root(), "jobs", "archive")
+	archive := filepath.Join(h.Files.Root(), "jobs", "archive", childJobKind)
 	if err := os.MkdirAll(archive, 0o700); err != nil {
 		t.Fatal(err)
 	}

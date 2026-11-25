@@ -24,7 +24,7 @@ type Homes struct {
 	closeHeld     atomic.Bool
 	Files         *filestore.Store   // any other plain file under the root
 	Settings      *settingsfile.File // settings.json, gormlin.json over it
-	Jobs          *jobfiles.Store    // jobs/<id>.json and jobs/<id>.log
+	Jobs          *jobfiles.Store    // jobs/<kind>/<id>.json and its sidecars (jobfiles/layout.go)
 	Usage         *usagelog.Log      // usage/<YYYY-MM>.jsonl
 }
 

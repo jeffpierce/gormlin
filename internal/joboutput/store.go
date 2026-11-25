@@ -46,7 +46,10 @@ type logLine struct {
 	Data   []byte               `json:"data"` // base64: chunk edges can split a UTF-8 sequence
 }
 
-func logPath(target seam.JobTarget) string { return "jobs/" + string(target.JobID) + ".log" }
+// logPath names a command job's output log for log lines and tests; the store writes the path placement gives.
+func logPath(target seam.JobTarget) string {
+	return jobfiles.KindFolder("command") + "/" + string(target.JobID) + jobfiles.LogExt
+}
 
 type Store struct {
 	files      *filestore.Store
@@ -70,7 +73,7 @@ type outputRecorder interface {
 	OutputLogPath(seam.JobTarget) (string, error)
 }
 
-// NewStore keeps the lines of a job's output in jobs/<id>.log under the data
+// NewStore keeps the lines of a job's output in jobs/command/<id>.log under the data
 // root of l's homes. The object store is not used: output is a plain log.
 func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slog.Logger) *Store {
 	if log == nil {

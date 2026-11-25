@@ -187,7 +187,7 @@ func TestListReadsFollowWrites(t *testing.T) {
 	job.State, job.Cause = jobfiles.StateCancelled, "stopped elsewhere"
 	writeProfileJob(t, root, job)
 	checkRoster()
-	if err = os.WriteFile(filepath.Join(root, jobfiles.Folder, profileChildJobID(1)+".json"), []byte("{not json"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(root, jobfiles.KindFolder(childJobKind), profileChildJobID(1)+".json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = roster(); err == nil || !strings.Contains(err.Error(), "unreadable") {

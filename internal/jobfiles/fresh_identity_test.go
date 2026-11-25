@@ -10,7 +10,7 @@ import (
 )
 
 func TestFreshIdentityRejectsOrphanSidecars(t *testing.T) {
-	for _, folder := range []string{Folder, ArchiveFolder} {
+	for _, folder := range []string{KindFolder("command"), KindArchiveFolder("command")} {
 		for _, ext := range Sidecars {
 			t.Run(folder+ext, func(t *testing.T) {
 				root := t.TempDir()

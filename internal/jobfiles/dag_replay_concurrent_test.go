@@ -42,7 +42,7 @@ func TestDAGReplayWriteGateIsPerRecord(t *testing.T) {
 				<-writerExited
 			}()
 			s.writeJSON = func(path string, v any) error {
-				if path != Folder+"/"+id+".json" {
+				if path != KindFolder(DAGReplayKind)+"/"+id+".json" {
 					return fmt.Errorf("unexpected gated write: %s", path)
 				}
 				if mode == "claim_after_placement" {

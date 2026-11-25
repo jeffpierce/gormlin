@@ -11,8 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Sizes measures the Storage page's areas from the data root: job files and output logs in jobs/,
-// transcripts in transcripts/, and the archive (jobs/archive and the transcripts' compressed archive).
+// Sizes measures the Storage page's areas from the data root: job files and output logs in jobs/<kind>/,
+// transcripts in transcripts/, and the archive (jobs/archive/<kind>/ and the transcripts' compressed archive).
 // The temporary expanded copies of archived transcripts (transcripts/archive/expanded/, made when a reader needs a
 // seekable file and removed again later) are reported on their own and not counted in the archive. It reads
 // directory entries only, and stops with ctx.

@@ -100,9 +100,15 @@ func TestBootReadsNoJobsIndexBeforePublish(t *testing.T) {
 	var wg sync.WaitGroup
 	startBootBackgroundLoads(h.Jobs, store, log, &wg)
 	wg.Wait()
+	// One build per kind folder, all for the background load, and one full index.
 	built := logs.lines("jobs index built")
-	if len(built) != 1 || built[0]["trigger"] != "boot_background" {
-		t.Fatalf("after publish the index was built %d times: %v", len(built), built)
+	for _, line := range built {
+		if line["trigger"] != "boot_background" {
+			t.Fatalf("a kind build after publish was not the background load: %v", built)
+		}
+	}
+	if full := logs.lines("jobs index built for every kind"); len(built) == 0 || len(full) != 1 || full[0]["trigger"] != "boot_background" {
+		t.Fatalf("after publish the index was built %d times (%d full): %v", len(built), len(full), built)
 	}
 	if n := len(logs.lines("conversation.child.assignments_loaded")); n != 1 {
 		t.Fatalf("full child load logged %d times", n)

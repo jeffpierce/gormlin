@@ -36,7 +36,7 @@ func TestWorkerRosterScopesPendingRetainedDamage(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer lease.release()
-			path, err := h.Files.Path("jobs/" + string(id) + ".json")
+			path, err := h.Files.Path("jobs/child/" + string(id) + ".json")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,10 +51,10 @@ func TestWorkerRosterScopesPendingRetainedDamage(t *testing.T) {
 				var body []byte
 				body, err = os.ReadFile(path)
 				if err == nil {
-					err = os.MkdirAll(filepath.Join(h.Files.Root(), "jobs", "archive"), 0700)
+					err = os.MkdirAll(filepath.Join(h.Files.Root(), "jobs", "archive", childJobKind), 0700)
 				}
 				if err == nil {
-					err = os.WriteFile(filepath.Join(h.Files.Root(), "jobs", "archive", string(id)+".json"), body, 0600)
+					err = os.WriteFile(filepath.Join(h.Files.Root(), "jobs", "archive", childJobKind, string(id)+".json"), body, 0600)
 				}
 			case "bad_envelope":
 				err = os.WriteFile(path, []byte(`{"id":"different","kind":"child","state":"running"}`), 0600)

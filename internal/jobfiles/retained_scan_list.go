@@ -15,19 +15,32 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-var retainedHomes = [2]string{Folder, ArchiveFolder}
-
-// retainedListing is both homes as one scan listed them. placedIn counts the
-// homes that list each id, compared without case so that a name the
-// filesystem treats as the same file in both homes is checked as one.
+// retainedListing is the folders one scan listed (each kind's active and archive folder) and their entries.
+// placedIn counts the folders that list each id, compared without case so that a name the filesystem treats as
+// the same file in both homes is checked as one.
 type retainedListing struct {
-	homes    [2][]os.DirEntry
+	folders  []string
+	homes    [][]os.DirEntry
 	placedIn map[string]int
 }
 
-func (s *Store) listRetained(ctx context.Context) (retainedListing, error) {
+// listRetained lists kind's two folders, or every kind's when kind is "".
+func (s *Store) listRetained(ctx context.Context, kind string) (retainedListing, error) {
 	out := retainedListing{placedIn: make(map[string]int)}
-	for i, folder := range retainedHomes {
+	kinds := []string{kind}
+	if kind == "" {
+		var err error
+		if kinds, err = s.knownKinds(true); err != nil {
+			return out, err
+		}
+	} else if checkKind(kind) != nil {
+		return out, nil // a kind that names no folder has no jobs
+	}
+	for _, k := range kinds {
+		out.folders = append(out.folders, KindFolder(k), KindArchiveFolder(k))
+	}
+	out.homes = make([][]os.DirEntry, len(out.folders))
+	for i, folder := range out.folders {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
@@ -63,13 +76,14 @@ func (s *Store) listRetained(ctx context.Context) (retainedListing, error) {
 // visitRetained visits every listed entry in listing order, home by home.
 func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind string, withArchive bool, visit func(RetainedEntry) error, counts *RetainedScanCounts) error {
 	listed := make(map[string]struct{}, len(listing.placedIn))
-	for i, folder := range retainedHomes {
+	for i, folder := range listing.folders {
+		archived := homeArchived(folder)
 		for _, entry := range listing.homes[i] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			name := entry.Name()
-			if !withArchive && folder == ArchiveFolder {
+			if !withArchive && archived {
 				// Named, not opened: what other scans kept of it stays kept.
 				if id, ok := strings.CutSuffix(name, ".json"); ok && validID.MatchString(id) && !entry.IsDir() {
 					counts.ArchivedSkipped++
@@ -79,7 +93,7 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 			}
 			if !strings.HasSuffix(name, ".json") {
 				if strings.HasSuffix(strings.ToLower(name), ".json") {
-					if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is not canonical")}); err != nil {
+					if err := visit(RetainedEntry{Archived: archived, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is not canonical")}); err != nil {
 						return err
 					}
 				}
@@ -87,7 +101,7 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 			}
 			id := strings.TrimSuffix(name, ".json")
 			if !validID.MatchString(id) || entry.IsDir() {
-				if err := visit(RetainedEntry{Archived: folder == ArchiveFolder, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is invalid")}); err != nil {
+				if err := visit(RetainedEntry{Archived: archived, Problem: RetainedInvalidIdentity, Err: errors.New("retained job filename is invalid")}); err != nil {
 					return err
 				}
 				continue
@@ -109,7 +123,7 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 		}
 	}
 	s.mu.Lock()
-	s.pruneScannedLocked(listed)
+	s.pruneScannedLocked(listed, listing.folders)
 	s.mu.Unlock()
 	return nil
 }
@@ -145,11 +159,8 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 	raw := s.readRawEnvelope(folder, id, bothHomes, kind, false)
 	if raw.gone && !bothHomes {
 		// Moved between homes since the listing: read it where it is now.
-		other := ArchiveFolder
-		if folder == ArchiveFolder {
-			other = Folder
-		}
-		if other == ArchiveFolder && !withArchive {
+		other := otherHome(folder)
+		if homeArchived(other) && !withArchive {
 			// It moved into the archive since the listing; this scan never opens archived envelopes.
 			counts.ArchivedSkipped++
 			return RetainedEntry{ID: id}, false
@@ -161,14 +172,14 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 	}
 	if raw.gone {
 		counts.Gone++
-		return RetainedEntry{ID: id, Archived: folder == ArchiveFolder}, false
+		return RetainedEntry{ID: id, Archived: homeArchived(folder)}, false
 	}
 	counts.Read++
 	item = raw.decode(folder, id)
 	heldFrom = time.Now()
 	s.mu.Lock()
-	if s.scanChanged[id] <= since { // not rewritten, moved or deleted since the bytes were read
-		s.keepScanLocked(folder, id, info, &item)
+	if s.scanChanged[id] <= since && !s.keepScanLocked(folder, id, info, &item) { // not changed since the bytes were read
+		counts.NotKept++
 	}
 	s.mu.Unlock()
 	counts.LockHeld += time.Since(heldFrom)
@@ -193,8 +204,9 @@ type rawEnvelope struct {
 
 // strictHeader refuses, instead of reading it whole, a file larger than the header read whose first bytes are not a job
 // envelope header: a caller that reads files it has no reason to trust (the archive) must not pay for the whole of one.
-// It takes no lock: the file is opened with share-delete access (openExactEnvelope), so a concurrent atomic replace or
-// move is neither blocked by this read nor seen half-done.
+// It takes no lock. The file is opened sharing delete (openExactEnvelope), so a concurrent move is not refused and a
+// replace is never seen half-done; on Windows a replace-rename over the file IS refused while this handle is open,
+// and the writer retries it for a bounded time (filestore replaceRetry), so the read delays that write, never fails it.
 func (s *Store) readRawEnvelope(folder, id string, bothHomes bool, kind string, strictHeader bool) (raw rawEnvelope) {
 	if bothHomes {
 		return rawEnvelope{both: true}
@@ -242,7 +254,7 @@ func (s *Store) readRawEnvelope(folder, id string, bothHomes bool, kind string, 
 
 // decode turns what was read into the entry a scan reports, without any lock.
 func (r rawEnvelope) decode(folder, id string) RetainedEntry {
-	item := RetainedEntry{ID: id, Archived: folder == ArchiveFolder}
+	item := RetainedEntry{ID: id, Archived: homeArchived(folder)}
 	switch {
 	case r.both:
 		item.Problem, item.Err = RetainedAmbiguous, errors.New("retained job exists in both homes")

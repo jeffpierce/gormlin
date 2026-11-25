@@ -34,7 +34,7 @@ func TestDAGWriteDispositionUsesCurrentCall(t *testing.T) {
 	if !ok || outer.RunID != "run" || outer.AttemptedHere || !errors.Is(err, prior) {
 		t.Fatalf("nested earlier attempt changed current disposition: %#v", err)
 	}
-	name, err := h.Files.Path("jobs/run.json")
+	name, err := h.Files.Path("jobs/dag/run.json")
 	if err != nil {
 		t.Fatal(err)
 	}

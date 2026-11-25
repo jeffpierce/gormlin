@@ -80,7 +80,7 @@ func (s *Store) fastList(kind string, want int) (out FastList, err error) {
 			"elapsed_ms", time.Since(started).Milliseconds())
 	}()
 	s.mu.Lock()
-	indexed := s.active != nil
+	indexed := s.kindIndexedLocked(kind)
 	var after func()
 	var onSet bool
 	var why string
@@ -102,7 +102,7 @@ func (s *Store) fastList(kind string, want int) (out FastList, err error) {
 	for _, env := range envelopes {
 		ids = append(ids, env.ID)
 	}
-	jobs := s.readExactMany(ids)
+	jobs := s.readExactMany(ids, kind)
 	out = FastList{Source: "set", Complete: true, Opened: len(ids)}
 	if want > 0 {
 		recent, stats, err := s.recentOfKind(kind, want, jobs)
@@ -124,7 +124,7 @@ func (s *Store) fastFromIndex(kind, why string) (FastList, error) {
 
 // readExactMany reads the files of ids in parallel, without a lock. A job that left the active folder since it was
 // named is left out; a file that cannot be read is logged and left out, as the index build leaves it out.
-func (s *Store) readExactMany(ids []string) []Job {
+func (s *Store) readExactMany(ids []string, kind string) []Job {
 	slots := make([]Job, len(ids))
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
@@ -134,7 +134,7 @@ func (s *Store) readExactMany(ids []string) []Job {
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				slots[i], errs[i] = s.ReadActiveExact(ids[i])
+				slots[i], errs[i] = s.readActiveExactIn(KindFolder(kind), ids[i])
 			}
 		}()
 	}
@@ -150,7 +150,7 @@ func (s *Store) readExactMany(ids []string) []Job {
 			jobs = append(jobs, slots[i])
 		case IsMissing(err):
 		default:
-			s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+ids[i]+".json", "error", err.Error(),
+			s.log.Error("job file unreadable", "module", "jobs", "file", KindFolder(kind)+"/"+ids[i]+".json", "error", err.Error(),
 				"effect", "job skipped; it will not appear in Jobs until the full index reads it")
 		}
 	}
@@ -163,7 +163,7 @@ func (s *Store) readExactMany(ids []string) []Job {
 // index is there. A build discarded because a write's outcome was unknown keeps the registration for the next one.
 func (s *Store) AfterIndexBuilt(fn func()) {
 	s.mu.Lock()
-	if s.active != nil {
+	if s.allIndexed {
 		s.mu.Unlock()
 		go fn()
 		return

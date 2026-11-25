@@ -215,7 +215,7 @@ func TestMalformedRestoreStampRefusesPlacement(t *testing.T) {
 	e := newEnv(t)
 	e.write("protected", "command", jobfiles.StateDone, e.commandBody("protected", nil, nil))
 	e.advance(25 * time.Hour)
-	if err := os.WriteFile(filepath.Join(e.root, "jobs", "protected.restored"), []byte("invalid"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.root, "jobs", "command", "protected.restored"), []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	r := e.sweep()

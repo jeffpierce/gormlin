@@ -144,7 +144,7 @@ func (s *Store) ensureActiveSetLocked() (func(), error) {
 				a.cause = cause
 			}
 		}
-		if s.active != nil {
+		if s.allIndexed {
 			if after = s.asetAdoptLocked(s.active, 0, time.Now()); !a.on {
 				return after, nil // the full index answers; the set stays off
 			}

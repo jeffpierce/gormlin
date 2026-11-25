@@ -74,7 +74,8 @@ func archiveRule(cutoff time.Time, restoredAt func(string) (time.Time, bool, err
 	}
 }
 
-// itemBytes is the disk space of one job in folder: its envelope and every declared sidecar (a file or a folder).
+// itemBytes is the disk space of one job in folder (its kind's active or archive folder): its envelope and every
+// declared sidecar (a file or a folder).
 func (p *pass) itemBytes(folder, id string) int64 {
 	var total int64
 	base := filepath.Join(p.s.cfg.Files.Root(), filepath.FromSlash(folder), id)

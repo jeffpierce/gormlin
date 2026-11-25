@@ -14,7 +14,7 @@ import (
 func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdentity, task seam.DAGTaskSnapshot) (seam.OpaqueID, error) {
 	log := func(attempt seam.OpaqueID, found seam.OpaqueID, cause string, refs int) {
 		s.log.Debug("jobs task result resolved", "module", "jobs", "run_id", id.ResourceID, "task_id", task.TaskID, "attempt_id", attempt,
-			"record", "jobs/"+string(id.ResourceID)+".json attempts[].results", "refs", refs, "result_id", found, "outcome", resultOutcome(found), "cause", cause)
+			"record", "jobs/dag/"+string(id.ResourceID)+".json attempts[].results", "refs", refs, "result_id", found, "outcome", resultOutcome(found), "cause", cause)
 	}
 	for _, attempt := range task.Attempts {
 		if attempt.AttemptID != task.CurrentAttemptID {

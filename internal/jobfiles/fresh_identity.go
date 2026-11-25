@@ -18,7 +18,7 @@ func (s *Store) CheckFreshIdentity(id string) error {
 	if _, retired := s.retired[id]; retired {
 		return fmt.Errorf("job %s was deleted; its identity cannot be reused", id)
 	}
-	home, err := s.uniqueLocked(id, ".json")
+	home, err := s.uniqueLocked(id, ".json", "")
 	if err != nil {
 		return err
 	}
@@ -28,15 +28,22 @@ func (s *Store) CheckFreshIdentity(id string) error {
 	return s.rejectOrphanSidecarsLocked(id)
 }
 
-// rejectOrphanSidecarsLocked never removes or moves orphan evidence.
+// rejectOrphanSidecarsLocked never removes or moves orphan evidence. It looks in every kind's folders (the kinds
+// were just re-read by the envelope lookup that found nothing): one stat per sidecar extension per folder.
 func (s *Store) rejectOrphanSidecarsLocked(id string) error {
-	for _, ext := range Sidecars {
-		home, err := s.uniqueLocked(id, ext)
-		if err != nil {
-			return err
-		}
-		if home != "" {
-			return fmt.Errorf("job %s has a retained %s sidecar without an envelope; preserve it for recovery", id, ext)
+	kinds, err := s.knownKinds(false)
+	if err != nil {
+		return err
+	}
+	for _, kind := range kinds {
+		for _, ext := range Sidecars {
+			home, err := s.uniqueInKind(id, ext, kind)
+			if err != nil {
+				return err
+			}
+			if home != "" {
+				return fmt.Errorf("job %s has a retained %s sidecar without an envelope; preserve it for recovery", id, ext)
+			}
 		}
 	}
 	return nil

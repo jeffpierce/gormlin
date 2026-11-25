@@ -84,7 +84,7 @@ func (s *Store) CreateIfAbsent(ctx context.Context, prepared Job) (created, atte
 	if _, deleted := s.retired[prepared.ID]; deleted {
 		return false, false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", prepared.ID)
 	}
-	home, err := s.uniqueLocked(prepared.ID, ".json")
+	home, err := s.uniqueLocked(prepared.ID, ".json", prepared.Kind)
 	if err != nil {
 		return false, false, err
 	}
@@ -102,7 +102,7 @@ func (s *Store) CreateIfAbsent(ctx context.Context, prepared Job) (created, atte
 	s.noteRetainedChangeLocked(prepared.ID, prepared.Kind)
 	s.inventoryVersion++
 	attempted = true
-	if err = s.writeEnvelopeLocked(Folder, prepared); err != nil {
+	if err = s.writeEnvelopeLocked(KindFolder(prepared.Kind), prepared); err != nil {
 		return false, true, fmt.Errorf("create job %s could not be confirmed: %w", prepared.ID, err)
 	}
 	s.indexPutLocked(prepared)

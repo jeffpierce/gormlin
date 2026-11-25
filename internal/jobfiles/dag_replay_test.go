@@ -115,7 +115,7 @@ func TestDAGReplayRunDeletionIsNeverHeldByUnsettledOrUnreadableRecords(t *testin
 	if err := s.CompleteDAGReplay(ctx, claimed.Attempted, DAGReplayResult{CanonicalResult: []byte(`{"receipt":"original"}`)}, &done); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.files.WriteJSON(Folder+"/junk.json", map[string]string{"id": "someone-else"}); err != nil {
+	if err := s.files.WriteJSON(KindFolder("command")+"/junk.json", map[string]string{"id": "someone-else"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete("run2", "operator"); err != nil {
@@ -135,7 +135,7 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	}
 	// Simulate an already-retained archived replay fact; generic archive is
 	// intentionally prohibited, but strict recovery must still see it.
-	if err := s.files.Move(Folder+"/"+begin.Job.ID+".json", ArchiveFolder+"/"+begin.Job.ID+".json"); err != nil {
+	if err := s.files.Move(KindFolder(DAGReplayKind)+"/"+begin.Job.ID+".json", KindArchiveFolder(DAGReplayKind)+"/"+begin.Job.ID+".json"); err != nil {
 		t.Fatal(err)
 	}
 	rows := 0
@@ -157,7 +157,7 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	if err := s.CompleteDAGReplay(ctx, begin.Job, DAGReplayResult{CanonicalResult: []byte(`{}`)}, &completion); !errors.Is(err, ErrFinalizationChanged) || completion.Attempted.ID != "" {
 		t.Fatalf("archived preimage replaced: %+v %v", completion, err)
 	}
-	activePath := Folder + "/" + begin.Job.ID + ".json"
+	activePath := KindFolder(DAGReplayKind) + "/" + begin.Job.ID + ".json"
 	if err := s.files.WriteJSON(activePath, begin.Job); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 	}
 	broken := begin.Job
 	broken.Body = []byte(`{"version":1,"invalid":true}`)
-	if err := s.files.WriteJSON(ArchiveFolder+"/"+broken.ID+".json", broken); err != nil {
+	if err := s.files.WriteJSON(KindArchiveFolder(DAGReplayKind)+"/"+broken.ID+".json", broken); err != nil {
 		t.Fatal(err)
 	}
 	var observed error

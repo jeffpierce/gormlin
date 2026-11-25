@@ -44,7 +44,7 @@ func (s *Store) prepareChildResultSequence(ctx context.Context, st *childState) 
 // the mark. None of them is a reason to refuse a capture of any child.
 func (s *Store) scanChildResultSequence(ctx context.Context) (int64, error) {
 	var high int64
-	_, err := s.homes.Jobs.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
+	_, _, err := s.homes.Jobs.ScanRetainedKind(ctx, childJobKind, func(entry jobfiles.RetainedEntry) error { // the child folders only
 		if err := ctx.Err(); err != nil {
 			return err
 		}

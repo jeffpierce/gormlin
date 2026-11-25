@@ -30,12 +30,12 @@ func TestArchivedPageFiltersBeforeCountAndCursor(t *testing.T) {
 		// Ties and subsecond stamps must be compared as time, not strings.
 		created := base.Add(time.Duration(i/2) * 100 * time.Nanosecond)
 		job := jobfiles.Job{ID: id, Kind: "synthetic", State: jobfiles.StateDone, CreatedAt: created, Body: body}
-		if err = files.WriteJSON(jobfiles.ArchiveFolder+"/"+id+".json", job); err != nil {
+		if err = files.WriteJSON(jobfiles.KindArchiveFolder("synthetic")+"/"+id+".json", job); err != nil {
 			t.Fatal(err)
 		}
 	}
 	foreignZero := jobfiles.Job{ID: "foreign-zero", Kind: "synthetic", State: jobfiles.StateDone, Body: []byte(`{"principal":"foreign"}`)}
-	if err = files.WriteJSON(jobfiles.ArchiveFolder+"/foreign-zero.json", foreignZero); err != nil {
+	if err = files.WriteJSON(jobfiles.KindArchiveFolder("synthetic")+"/foreign-zero.json", foreignZero); err != nil {
 		t.Fatal(err)
 	}
 	svc := New(jobs, nil)
@@ -108,7 +108,7 @@ func TestArchivedPageFiltersBeforeCountAndCursor(t *testing.T) {
 		t.Fatal("cursor survived owner registration")
 	}
 	unknown := jobfiles.Job{ID: "unknown", Kind: "synthetic", State: jobfiles.StateDone, CreatedAt: base, Body: []byte(`{}`)}
-	if err = files.WriteJSON(jobfiles.ArchiveFolder+"/unknown.json", unknown); err != nil {
+	if err = files.WriteJSON(jobfiles.KindArchiveFolder("synthetic")+"/unknown.json", unknown); err != nil {
 		t.Fatal(err)
 	}
 	page, err := svc.ListArchivedPage(ctx, "mine", seam.ArchivedJobPageRequest{Limit: 1})

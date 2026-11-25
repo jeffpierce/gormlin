@@ -43,7 +43,7 @@ func TestDAGSummaryRestartsAndRepairsWithoutSharedIndex(t *testing.T) {
 		t.Fatalf("clean reopen: %+v", page)
 	}
 	s.mu.Lock()
-	indexWasCold := s.active == nil && s.build == nil && s.scanned == nil
+	indexWasCold := s.active == nil && len(s.builds) == 0 && s.scanned == nil
 	s.mu.Unlock()
 	if !indexWasCold {
 		t.Fatal("opening a current summary accessed the retained scan cache or shared index")
@@ -119,7 +119,7 @@ func TestDAGSummaryRejectsUnmarkedReplacementAndPlacement(t *testing.T) {
 
 	// Use the physical operations the older executable uses, without a
 	// Store to maintain projection state or a pending marker.
-	rel := Folder + "/run.json"
+	rel := KindFolder(TrackedDAGKind) + "/run.json"
 	path := mustPath(t, files, rel)
 	old, err := os.Stat(path)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestDAGSummaryRejectsUnmarkedReplacementAndPlacement(t *testing.T) {
 		t.Fatalf("missing replacement cause: %v", line)
 	}
 
-	archived := ArchiveFolder + "/run.json"
+	archived := KindArchiveFolder(TrackedDAGKind) + "/run.json"
 	if err := files.Move(rel, archived); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestDAGSummaryAmbiguousPlacementWaitsForAffectedRun(t *testing.T) {
 	s, files, logs := activeSetStore(t, nil)
 	writeSummaryJob(t, s, "conflict", 1, StateDone)
 	job := Job{ID: "conflict", Kind: TrackedDAGKind, State: StateDone, Body: json.RawMessage("1")}
-	if err := files.WriteJSON(ArchiveFolder+"/conflict.json", job); err != nil {
+	if err := files.WriteJSON(KindArchiveFolder(TrackedDAGKind)+"/conflict.json", job); err != nil {
 		t.Fatal(err)
 	}
 	if page := waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete); !strings.Contains(page.Cause, "ambiguous_placement") {
@@ -189,7 +189,7 @@ func TestDAGSummaryAmbiguousPlacementWaitsForAffectedRun(t *testing.T) {
 	writeSummaryJob(t, s, "unrelated", 2, StateDone)
 	waitDAGSummary(t, s, projectSummaryJob, DAGSummaryIncomplete)
 
-	if err := files.Remove(ArchiveFolder + "/conflict.json"); err != nil {
+	if err := files.Remove(KindArchiveFolder(TrackedDAGKind) + "/conflict.json"); err != nil {
 		t.Fatal(err)
 	}
 	writeSummaryJob(t, s, "conflict", 1, StateFailed)

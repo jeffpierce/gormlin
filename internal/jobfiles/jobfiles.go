@@ -1,5 +1,5 @@
 // Package jobfiles is the jobs home of the data root:
-// one file per job, jobs/<id>.json, whatever kind of job it is (a command
+// one file per job, jobs/<kind>/<id>.json (layout.go), whatever kind of job it is (a command
 // job, a DAG run, a goal, a child agent's assignment). Each kind owns its
 // Body; this package owns only the envelope every job shares, so the Board,
 // alerts and startup can list jobs of every kind the same way.
@@ -94,32 +94,61 @@ func Open(files *filestore.Store, log *slog.Logger) (*Store, error) {
 	}
 	store := &Store{rootAuthority: root, files: files, log: log, sink: &stateSinkRef{}}
 	store.sink.owner = store
+	// The first Open of a root moves what is still in the old flat layout before anything reads it (layout_migrate.go).
+	root.layoutOnce.Do(func() {
+		if root.layoutErr = migrateFlatLayout(store); root.layoutErr == nil {
+			_, root.layoutErr = store.knownKinds(true)
+		}
+	})
+	if root.layoutErr != nil {
+		releaseRoot(root)
+		return nil, fmt.Errorf("jobfiles: jobs layout: %w", root.layoutErr)
+	}
 	store.cleanup = runtime.AddCleanup(store, releaseRoot, root)
 	return store, nil
 }
 
+// path checks that id can name a job's files. The folder they are in depends on the kind (layout.go).
 func path(id string) (string, error) {
 	if !validID.MatchString(id) {
 		return "", fmt.Errorf("job id %q is not a valid file name", id)
 	}
-	return Folder + "/" + id + ".json", nil
+	return id + ".json", nil
 }
 
-// Read returns one job; a missing job satisfies errors.Is(err, os.ErrNotExist).
+// Read returns one active job; a missing (or archived) job satisfies errors.Is(err, os.ErrNotExist).
 func (s *Store) Read(id string) (Job, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return Job{}, err
 	}
 	defer finish()
-	rel, err := path(id)
-	if err != nil {
+	if _, err := path(id); err != nil {
 		return Job{}, err
 	}
 	defer s.lockFor("read")() // read under the mutex: see ReadRetained for why
+	home, err := s.uniqueLocked(id, ".json", s.kindHintLocked(id))
+	if err != nil {
+		return Job{}, err
+	}
+	if home == "" || homeArchived(home) {
+		return Job{}, fmt.Errorf("job %s is not active: %w", id, os.ErrNotExist)
+	}
 	var job Job
-	err = s.files.ReadJSON(rel, &job)
+	err = s.files.ReadJSON(home+"/"+id+".json", &job)
 	return job, err
+}
+
+// kindHintLocked is the kind the index or the active set already knows for id ("" when neither does), so a
+// lookup by id alone looks in that kind's folders first. The caller holds mu.
+func (s *Store) kindHintLocked(id string) string {
+	if job, ok := s.active[id]; ok {
+		return job.Kind
+	}
+	if job, ok := s.aset.jobs[id]; ok {
+		return job.Kind
+	}
+	return ""
 }
 
 // List returns every active job of kind ("" for all kinds), oldest first,
@@ -162,7 +191,7 @@ func (s *Store) listShared(kind string) ([]Job, error) {
 	}
 	defer finish()
 	s.mu.Lock()
-	if err := s.awaitActiveLocked(); err != nil {
+	if err := s.awaitListedLocked(kind); err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}
@@ -182,9 +211,9 @@ func cloneJob(job Job) Job {
 	return job
 }
 
-// readFolderLocked reads every job file in folder while the caller holds mu.
+// readFolderLocked reads every job file in folder (one kind's folder) while the caller holds mu.
 // A file that cannot be read is collected for logging after the lock is released.
-func (s *Store) readFolderLocked(folder, kind string) ([]Job, []jobReadFailure, error) {
+func (s *Store) readFolderLocked(folder string) ([]Job, []jobReadFailure, error) {
 	names, err := s.files.List(folder, ".json")
 	if err != nil {
 		return nil, nil, err
@@ -197,11 +226,8 @@ func (s *Store) readFolderLocked(folder, kind string) ([]Job, []jobReadFailure, 
 			failures = append(failures, jobReadFailure{file: folder + "/" + name, err: err})
 			continue
 		}
-		if kind == "" || job.Kind == kind {
-			jobs = append(jobs, job)
-		}
+		jobs = append(jobs, job)
 	}
-	sortJobs(jobs)
 	return jobs, failures, nil
 }
 

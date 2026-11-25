@@ -112,7 +112,10 @@ func (e *env) write(id, kind, state string, body any) {
 func (e *env) writeRaw(id, kind, state string) {
 	e.t.Helper()
 	raw, _ := json.Marshal(jobfiles.Job{ID: id, Kind: kind, State: state, CreatedAt: time.Now(), UpdatedAt: time.Now()})
-	if err := os.WriteFile(filepath.Join(e.root, "jobs", id+".json"), raw, 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Join(e.root, "jobs", kind), 0o700); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.root, "jobs", kind, id+".json"), raw, 0o600); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -131,9 +134,19 @@ func (e *env) commandBody(id string, waiter *seam.JobWaiter, delivery *seam.JobR
 	return body
 }
 
-func (e *env) hot(id string) bool { return exists(filepath.Join(e.root, "jobs", id+".json")) }
+// hot and archived look for the job in every kind folder (jobs/<kind>/, jobs/archive/<kind>/).
+func (e *env) hot(id string) bool {
+	matches, _ := filepath.Glob(filepath.Join(e.root, "jobs", "*", id+".json"))
+	for _, m := range matches {
+		if filepath.Base(filepath.Dir(m)) != "archive" {
+			return true
+		}
+	}
+	return false
+}
 func (e *env) archived(id string) bool {
-	return exists(filepath.Join(e.root, "jobs", "archive", id+".json"))
+	matches, _ := filepath.Glob(filepath.Join(e.root, "jobs", "archive", "*", id+".json"))
+	return len(matches) > 0
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }

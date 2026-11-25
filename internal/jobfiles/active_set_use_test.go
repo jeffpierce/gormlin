@@ -166,7 +166,7 @@ func TestBackgroundBuildNamesItsTriggerAndChecksTheSet(t *testing.T) {
 	s.ListActiveEnvelopes("")
 	// Forget the index and damage the set behind the store's back: the full build must notice.
 	s.mu.Lock()
-	s.active = nil
+	s.active, s.indexedKinds, s.allIndexed = nil, nil, false
 	delete(s.aset.jobs, "a")
 	s.mu.Unlock()
 	if err := <-s.BuildIndexInBackground("boot_background"); err != nil {

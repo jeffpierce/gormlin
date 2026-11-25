@@ -30,7 +30,7 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 	if err := s.Archive("run1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(files.Root() + "/jobs/archive/run1.review"); err != nil {
+	if _, err := os.Stat(files.Root() + "/jobs/archive/dag/run1.review"); err != nil {
 		t.Fatalf("review sidecar did not archive with its job: %v", err)
 	}
 	if ids, _ := s.ListSidecars(ReviewExt); len(ids) != 0 {
@@ -39,7 +39,7 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 	if err := s.WriteSidecar("run1", ReviewExt, map[string]int{"n": 2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(files.Root() + "/jobs/run1.review"); !IsMissing(err) {
+	if _, err := os.Stat(files.Root() + "/jobs/dag/run1.review"); !IsMissing(err) {
 		t.Fatalf("write after archive landed in the active folder: %v", err)
 	}
 	if err := s.Unarchive("run1"); err != nil {
@@ -48,7 +48,7 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 	if err := s.Delete("run1", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(files.Root() + "/jobs/run1.review"); !IsMissing(err) {
+	if _, err := os.Stat(files.Root() + "/jobs/dag/run1.review"); !IsMissing(err) {
 		t.Fatalf("review sidecar survived delete: %v", err)
 	}
 }

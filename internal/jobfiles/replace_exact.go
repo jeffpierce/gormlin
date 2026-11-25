@@ -81,7 +81,7 @@ func (s *Store) ReplaceActiveIfUnchangedDeferred(ctx context.Context, expected, 
 	if err = s.authorizeKindMutationLocked(expected.Kind, expected.ID, nil); err != nil {
 		return false, Job{}, nil, err
 	}
-	current, home, err := s.readRetainedLocked(expected.ID)
+	current, home, err := s.readRetainedLocked(expected.ID, expected.Kind)
 	if errors.Is(err, os.ErrNotExist) {
 		if orphanErr := s.rejectOrphanSidecarsLocked(expected.ID); orphanErr != nil {
 			return false, Job{}, nil, orphanErr
@@ -91,7 +91,7 @@ func (s *Store) ReplaceActiveIfUnchangedDeferred(ctx context.Context, expected, 
 	if err != nil {
 		return false, Job{}, nil, err
 	}
-	if home != Folder || !reflect.DeepEqual(current, expected) {
+	if home != KindFolder(expected.Kind) || !reflect.DeepEqual(current, expected) {
 		return false, Job{}, nil, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -105,7 +105,7 @@ func (s *Store) ReplaceActiveIfUnchangedDeferred(ctx context.Context, expected, 
 	changed = true // a failed replacement may have an uncertain outcome
 	s.noteFinalizationMutationLocked(expected.ID)
 	s.noteRetainedChangeLocked(expected.ID, expected.Kind)
-	if err := s.writeEnvelopeLocked(Folder, next); err != nil {
+	if err := s.writeEnvelopeLocked(KindFolder(next.Kind), next); err != nil {
 		return false, attempted, nil, fmt.Errorf("replace job %s could not be confirmed: %w", expected.ID, err)
 	}
 	s.indexPutLocked(next)

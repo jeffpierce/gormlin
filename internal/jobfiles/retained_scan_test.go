@@ -26,16 +26,16 @@ func TestScanRetainedStrictStreamingAndProblems(t *testing.T) {
 			}
 		}
 	}
-	if err = files.WriteJSON(Folder+"/.hidden.json", Job{ID: ".hidden", Kind: "synthetic", State: StateDone}); err != nil {
+	if err = files.WriteJSON(KindFolder("synthetic")+"/.hidden.json", Job{ID: ".hidden", Kind: "synthetic", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	if err = files.WriteJSON(Folder+"/broken.json", "not an envelope"); err != nil {
+	if err = files.WriteJSON(KindFolder("synthetic")+"/broken.json", "not an envelope"); err != nil {
 		t.Fatal(err)
 	}
-	if err = files.WriteJSON(ArchiveFolder+"/entry-001.json", Job{ID: "entry-001", Kind: "synthetic", State: StateDone}); err != nil {
+	if err = files.WriteJSON(KindArchiveFolder("synthetic")+"/entry-001.json", Job{ID: "entry-001", Kind: "synthetic", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	if err = files.WriteJSON(Folder+"/invalid name.json", Job{}); err != nil {
+	if err = files.WriteJSON(KindFolder("synthetic")+"/invalid name.json", Job{}); err != nil {
 		t.Fatal(err)
 	}
 	var valid, ambiguous, unreadable, invalid int

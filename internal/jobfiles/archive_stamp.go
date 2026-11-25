@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ArchiveStampExt names jobs/archive/<id>.archived: the time the job was moved into the archive.
+// ArchiveStampExt names jobs/archive/<kind>/<id>.archived: the time the job was moved into the archive.
 // A rename keeps a file's own times, so nothing else says how long a job has been archived; the
 // delete policy counts from this file. placeDeferred writes it immediately before the envelope is
 // renamed into the archive (the envelope is the last file to move), under the store lock, so an
@@ -43,22 +43,24 @@ func (s *Store) nowLocked() time.Time {
 	return time.Now().UTC()
 }
 
-func archiveStampRel(id string) string { return ArchiveFolder + "/" + id + ArchiveStampExt }
+func archiveStampRel(kind, id string) string {
+	return KindArchiveFolder(kind) + "/" + id + ArchiveStampExt
+}
 
 // writeArchiveStampLocked records that id is being archived now. The caller holds mu.
-func (s *Store) writeArchiveStampLocked(id string) error {
-	return s.files.WriteJSON(archiveStampRel(id), archiveStamp{ArchivedAt: s.nowLocked()})
+func (s *Store) writeArchiveStampLocked(kind, id string) error {
+	return s.files.WriteJSON(archiveStampRel(kind, id), archiveStamp{ArchivedAt: s.nowLocked()})
 }
 
 // removeArchiveStampLocked removes the stamp; a stamp that is already gone is fine. The caller holds mu.
-func (s *Store) removeArchiveStampLocked(id string) error {
-	return s.files.Remove(archiveStampRel(id))
+func (s *Store) removeArchiveStampLocked(kind, id string) error {
+	return s.files.Remove(archiveStampRel(kind, id))
 }
 
 // archivedAtLocked reads when id was archived. ErrArchiveAgeUnknown says no readable stamp exists.
-func (s *Store) archivedAtLocked(id string) (time.Time, error) {
+func (s *Store) archivedAtLocked(kind, id string) (time.Time, error) {
 	var stamp archiveStamp
-	switch err := s.files.ReadJSON(archiveStampRel(id), &stamp); {
+	switch err := s.files.ReadJSON(archiveStampRel(kind, id), &stamp); {
 	case errors.Is(err, os.ErrNotExist):
 		return time.Time{}, ErrArchiveAgeUnknown
 	case err != nil:
@@ -84,12 +86,13 @@ func (s *Store) ArchivedAt(ctx context.Context, id string) (time.Time, error) {
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}
-	if _, folder, err := s.readRetainedLocked(id); err != nil {
+	_, folder, err := s.readRetainedLocked(id, s.kindHintLocked(id))
+	if err != nil {
 		return time.Time{}, err
-	} else if folder != ArchiveFolder {
+	} else if !homeArchived(folder) {
 		return time.Time{}, ErrNotArchived
 	}
-	return s.archivedAtLocked(id)
+	return s.archivedAtLocked(homeKind(folder), id)
 }
 
 // archiveGate is what a deletion that may only remove an archived job requires, checked under mu.
@@ -100,10 +103,10 @@ func (g *archiveGate) check(s *Store, id, folder string) error {
 	if g == nil {
 		return nil
 	}
-	if folder != ArchiveFolder {
+	if !homeArchived(folder) {
 		return fmt.Errorf("job %s: %w", id, ErrNotArchived)
 	}
-	at, err := s.archivedAtLocked(id)
+	at, err := s.archivedAtLocked(homeKind(folder), id)
 	if err != nil {
 		return fmt.Errorf("job %s: %w", id, err)
 	}
@@ -119,7 +122,7 @@ type ArchiveStampRow struct {
 	At time.Time
 }
 
-// ArchiveStamps lists every archive stamp, and says how many archived envelopes have none (archived
+// ArchiveStamps lists every archive stamp of every kind, and says how many archived envelopes have none (archived
 // before the stamp existed: their age is unknown). It reads names and the small stamp files only, never an
 // envelope, and holds no lock: a stamp is written whole by rename. It is how the storage sweep picks what
 // may be due; the deletion itself decides again, under the lock, from the stamp as it is then.
@@ -129,11 +132,26 @@ func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unst
 		return nil, 0, err
 	}
 	defer finish()
-	stamps, err := s.files.List(ArchiveFolder, ArchiveStampExt)
+	kinds, err := s.knownKinds(true)
 	if err != nil {
 		return nil, 0, err
 	}
-	envelopes, err := s.files.List(ArchiveFolder, ".json")
+	for _, kind := range kinds {
+		kindRows, kindUnstamped, err := s.archiveStampsOf(ctx, KindArchiveFolder(kind))
+		if err != nil {
+			return nil, 0, err
+		}
+		rows, unstamped = append(rows, kindRows...), unstamped+kindUnstamped
+	}
+	return rows, unstamped, nil
+}
+
+func (s *Store) archiveStampsOf(ctx context.Context, folder string) (rows []ArchiveStampRow, unstamped int, err error) {
+	stamps, err := s.files.List(folder, ArchiveStampExt)
+	if err != nil {
+		return nil, 0, err
+	}
+	envelopes, err := s.files.List(folder, ".json")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -144,7 +162,7 @@ func (s *Store) ArchiveStamps(ctx context.Context) (rows []ArchiveStampRow, unst
 		}
 		id := strings.TrimSuffix(name, ArchiveStampExt)
 		var stamp archiveStamp
-		if s.files.ReadJSON(ArchiveFolder+"/"+name, &stamp) != nil || stamp.ArchivedAt.IsZero() {
+		if s.files.ReadJSON(folder+"/"+name, &stamp) != nil || stamp.ArchivedAt.IsZero() {
 			continue // unreadable or empty: its age is unknown, so it is never due
 		}
 		stamped[id] = true

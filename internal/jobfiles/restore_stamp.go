@@ -15,13 +15,19 @@ var (
 	ErrRestoreStampInvalid = errors.New("the job's restore stamp is invalid")
 )
 
-func restoreStampRel(id string) string { return Folder + "/" + id + ".restored" }
+// restoreStampExt names jobs/<kind>/<id>.restored: when an archived job was last brought back.
+const restoreStampExt = ".restored"
+
+func restoreStampRel(kind, id string) string { return KindFolder(kind) + "/" + id + restoreStampExt }
 
 // Fully write and sync the timestamp before replacing the previous attempt's stamp.
-func (s *Store) writeRestoreStampLocked(id string) error {
-	rel := restoreStampRel(id)
+func (s *Store) writeRestoreStampLocked(kind, id string) error {
+	rel := restoreStampRel(kind, id)
 	path, err := s.files.Path(rel)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { // every job of the kind may be archived
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+id+".restored.*.tmp")
@@ -34,7 +40,7 @@ func (s *Store) writeRestoreStampLocked(id string) error {
 	}
 	err = errors.Join(err, tmp.Close())
 	if err == nil {
-		err = s.files.Move(Folder+"/"+filepath.Base(tmp.Name()), rel)
+		err = s.files.Move(KindFolder(kind)+"/"+filepath.Base(tmp.Name()), rel)
 	}
 	if err != nil {
 		return errors.Join(err, os.Remove(tmp.Name()))
@@ -52,12 +58,20 @@ func (s *Store) RestoredAt(id string) (time.Time, bool, error) {
 	if _, err := path(id); err != nil {
 		return time.Time{}, false, err
 	}
-	abs, err := s.files.Path(restoreStampRel(id))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	home, err := s.uniqueLocked(id, ".json", s.kindHintLocked(id))
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if home == "" {
+		return time.Time{}, false, nil // no job, no stamp of it
+	}
+	rel := restoreStampRel(homeKind(home), id)
+	abs, err := s.files.Path(rel)
+	if err != nil {
+		return time.Time{}, false, err
+	}
 	f, err := os.Open(abs)
 	if errors.Is(err, os.ErrNotExist) {
 		return time.Time{}, false, nil
@@ -72,15 +86,15 @@ func (s *Store) RestoredAt(id string) (time.Time, bool, error) {
 					return at, true, nil
 				}
 			}
-			err = fmt.Errorf("%w: expected RFC3339 time in %s", ErrRestoreStampInvalid, restoreStampRel(id))
+			err = fmt.Errorf("%w: expected RFC3339 time in %s", ErrRestoreStampInvalid, rel)
 		}
 	}
 	s.log.Warn("job restore stamp could not be read", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "job protected from the storage sweep")
 	return time.Time{}, false, err
 }
 
-func (s *Store) removeRestoreStampLocked(id, action string) {
-	if err := s.files.Remove(restoreStampRel(id)); err != nil {
+func (s *Store) removeRestoreStampLocked(kind, id, action string) {
+	if err := s.files.Remove(restoreStampRel(kind, id)); err != nil {
 		s.log.Warn("job restore stamp was not removed", "module", "jobs", "job_id", id, "action", action, "cause", err.Error(), "effect", "restore stamp left in jobs")
 	}
 }

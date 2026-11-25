@@ -30,7 +30,7 @@ func TestIdenticalEnvelopeWriteIsANoOp(t *testing.T) {
 	if _, err := s.List(""); err != nil { // builds the index the no-op compares against
 		t.Fatal(err)
 	}
-	file := filepath.Join(root, "jobs", "same.json")
+	file := filepath.Join(root, "jobs", "command", "same.json")
 	before, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

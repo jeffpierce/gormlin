@@ -6,8 +6,8 @@ import (
 	"reflect"
 )
 
-// ArchiveFolder holds archived jobs: out of the active view, kept on disk,
-// read on demand by the Archived view.
+// ArchiveFolder holds archived jobs, one folder per kind (KindArchiveFolder): out of the active view, kept on
+// disk, read on demand by the Archived view.
 const ArchiveFolder = Folder + "/archive"
 
 // LogPath is the data-root-relative output log of a job, wherever it lives.
@@ -33,7 +33,7 @@ func refuseLive(job Job, action string) error {
 	return nil
 }
 
-// Archive moves the job's file and every sidecar into jobs/archive/.
+// Archive moves the job's file and every sidecar into jobs/archive/<kind>/.
 func (s *Store) Archive(id string) error { return s.place(id, true) }
 
 // Unarchive is also a retry: reconcile both homes even if the envelope moved.
@@ -55,13 +55,17 @@ func (s *Store) place(id string, archive bool) error {
 	return err
 }
 
-func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
+func (s *Store) placeDeferred(id string, archive bool) (notify func(), result error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return nil, err
 	}
-	unlock := s.lockFor("job placement into " + to) // the hold includes the envelope read and every file move
-	changed, kind := false, ""
+	site := "job placement into the active folder"
+	if archive {
+		site = "job placement into the archive"
+	}
+	unlock := s.lockFor(site) // the hold includes the envelope read and every file move
+	changed, kind, to := false, "", ""
 	completed := false
 	defer func() {
 		if changed {
@@ -83,7 +87,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			finish()
 		}
 	}()
-	job, from, err := s.readRetainedLocked(id)
+	job, from, err := s.readRetainedLocked(id, s.kindHintLocked(id))
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +97,9 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	if err := refuseLive(job, "moved"); err != nil {
 		return nil, err
 	}
-	if to == Folder && from == ArchiveFolder {
-		if err := s.writeRestoreStampLocked(id); err != nil {
+	to = homeFor(job.Kind, archive)
+	if !archive && homeArchived(from) {
+		if err := s.writeRestoreStampLocked(job.Kind, id); err != nil {
 			s.log.Warn("job restore stamp write failed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "restore stopped before any files moved")
 			return nil, fmt.Errorf("restore job %s: %w: %w", id, ErrRestoreStampWrite, err)
 		}
@@ -104,7 +109,7 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	s.noteFinalizationMutationLocked(id)
 	s.noteRetainedChangeLocked(id, kind)
 	for _, ext := range Sidecars {
-		home, err := s.uniqueLocked(id, ext)
+		home, err := s.uniqueInKind(id, ext, job.Kind)
 		if err != nil {
 			return nil, err
 		}
@@ -117,8 +122,8 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 	// The envelope is the final placement anchor, never an intent ledger. Going into the archive it is
 	// preceded by the archive stamp, so the envelope only ever lands beside a stamp of this very move.
 	if from != to {
-		if to == ArchiveFolder {
-			if err := s.writeArchiveStampLocked(id); err != nil {
+		if archive {
+			if err := s.writeArchiveStampLocked(job.Kind, id); err != nil {
 				return nil, fmt.Errorf("record when job %s was archived (sidecars moved, envelope kept; retry): %w", id, err)
 			}
 		}
@@ -126,15 +131,15 @@ func (s *Store) placeDeferred(id, to string) (notify func(), result error) {
 			return nil, fmt.Errorf("move job %s envelope (sidecars preserved; retry): %w", id, err)
 		}
 	}
-	if to == Folder {
+	if !archive {
 		// Back in the active view: it is no longer archived, so its archive time goes. A failure here is
 		// harmless to the job (only an archived envelope's stamp is read) and the next archive overwrites it.
-		if err := s.removeArchiveStampLocked(id); err != nil {
+		if err := s.removeArchiveStampLocked(job.Kind, id); err != nil {
 			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
 				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
 		}
 	} else {
-		s.removeRestoreStampLocked(id, "archive")
+		s.removeRestoreStampLocked(job.Kind, id, "archive")
 	}
 	completed = true
 	return nil, nil
@@ -202,7 +207,11 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 			finish()
 		}
 	}()
-	job, folder, err := s.readRetainedLocked(id)
+	hint := s.kindHintLocked(id)
+	if expected != nil {
+		hint = expected.Kind
+	}
+	job, folder, err := s.readRetainedLocked(id, hint)
 	if err != nil {
 		return err
 	}
@@ -235,7 +244,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	s.noteFinalizationMutationLocked(id)
 	s.noteRetainedChangeLocked(id, kind)
 	for _, ext := range Sidecars {
-		for _, home := range []string{Folder, ArchiveFolder} {
+		for _, home := range [2]string{KindFolder(job.Kind), KindArchiveFolder(job.Kind)} {
 			rel := home + "/" + id + ext
 			var err error
 			if ext == CommandActionsExt {
@@ -257,37 +266,14 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	}
 	// The archive stamp goes last, so an envelope that could not be removed keeps the time its next delete is decided by.
 	// A stamp that cannot be removed is a 40-byte leftover of a job that is gone.
-	if err := s.removeArchiveStampLocked(id); err != nil {
-		s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in jobs/archive")
+	if err := s.removeArchiveStampLocked(job.Kind, id); err != nil {
+		s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in "+KindArchiveFolder(job.Kind))
 	}
-	s.removeRestoreStampLocked(id, "delete")
+	s.removeRestoreStampLocked(job.Kind, id, "delete")
 	if s.retired == nil {
 		s.retired = make(map[string]struct{})
 	}
 	s.retired[id] = struct{}{}
 	completed = true
 	return nil
-}
-
-// ListArchived reads jobs/archive/ on demand ("" for all kinds).
-func (s *Store) ListArchived(kind string) ([]Job, error) {
-	finish, err := s.beginUse()
-	if err != nil {
-		return nil, err
-	}
-	defer finish()
-	s.mu.Lock()
-	jobs, failures, err := s.readFolderLocked(ArchiveFolder, kind)
-	if kind == "" {
-		visible := jobs[:0]
-		for _, job := range jobs {
-			if job.Kind != DAGReplayKind {
-				visible = append(visible, job)
-			}
-		}
-		jobs = visible
-	}
-	s.mu.Unlock()
-	s.logReadFailures(failures)
-	return jobs, err
 }

@@ -21,7 +21,7 @@ func TestInsertReportsCurrentWriteDisposition(t *testing.T) {
 	}
 	s := &Store{homes: h, log: slog.Default()}
 	s.reg = registry{loaded: true, runs: make(map[seam.OpaqueID]*runDoc)}
-	path, err := h.Files.Path("jobs/run.json")
+	path, err := h.Files.Path("jobs/dag/run.json")
 	if err != nil {
 		t.Fatal(err)
 	}

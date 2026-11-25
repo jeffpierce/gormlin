@@ -89,9 +89,16 @@ func (s *Store) writeEnvelopeWithControlLocked(home string, job Job, reservation
 // installEnvelopeAttemptLocked publishes the write in flight before physical I/O.
 func (s *Store) installEnvelopeAttemptLocked(home string, job Job, reservation *ControlWriteReservation, originalPin *FinalizationPin) (*envelopeWrite, error) {
 	root := s.rootAuthority
+	if err := checkKind(job.Kind); err != nil {
+		return nil, fmt.Errorf("job %s: %w", job.ID, err)
+	}
+	if homeKind(home) != job.Kind {
+		return nil, fmt.Errorf("job %s of kind %q cannot be written into %s", job.ID, job.Kind, home)
+	}
 	if err := s.checkEnvelopeAdmissionLocked(job.ID); err != nil {
 		return nil, err
 	}
+	s.noteKind(job.Kind) // its folder may be created by this write
 	if reservation != nil && (reservation.credit == nil || reservation.credit.root != root || reservation.attached || !reflect.DeepEqual(reservation.next, job)) {
 		return nil, ErrFinalizationChanged
 	}

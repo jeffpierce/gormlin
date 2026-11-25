@@ -26,7 +26,7 @@ func (s *Store) CountActive(kind, state string) (int, error) {
 	defer finish()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.awaitActiveLocked(); err != nil {
+	if err := s.awaitListedLocked(kind); err != nil {
 		return 0, err
 	}
 	n := 0

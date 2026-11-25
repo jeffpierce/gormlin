@@ -118,7 +118,7 @@ func TestRetryRequiresReadableReplayIntent(t *testing.T) {
 	damaged := begin.Job
 	damaged.Body = []byte(`{}`)
 	// Model a readable job envelope with a corrupt command record on disk.
-	if err := f.h.Files.WriteJSON(jobfiles.Folder+"/"+damaged.ID+".json", damaged); err != nil {
+	if err := f.h.Files.WriteJSON(jobfiles.KindFolder(damaged.Kind)+"/"+damaged.ID+".json", damaged); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.s.ControlDAG(f.ctx, cmd); !errors.Is(err, jobfiles.ErrDAGReplayUnconfirmed) || refusalCause(err) != "replay_history_unreadable" {

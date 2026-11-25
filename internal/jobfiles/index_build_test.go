@@ -15,7 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-// indexFixture writes n envelopes straight into jobs/ (a few with multi-MB
+// indexFixture writes n envelopes straight into their kind folders (a few with multi-MB
 // bodies, one unreadable file, a few archived) and returns an unbuilt Store
 // whose log lines are captured.
 func indexFixture(t *testing.T, n int) (*Store, *filestore.Store, *syncBuffer) {
@@ -25,7 +25,7 @@ func indexFixture(t *testing.T, n int) (*Store, *filestore.Store, *syncBuffer) {
 		t.Fatal(err)
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, folder := range []string{Folder, ArchiveFolder} {
+	for _, folder := range []string{KindFolder("command"), KindFolder("dag"), KindFolder("goal"), KindFolder("child"), KindArchiveFolder("command"), KindArchiveFolder("dag"), KindArchiveFolder("goal"), KindArchiveFolder("child")} {
 		dir, _ := files.Path(folder)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -45,9 +45,9 @@ func indexFixture(t *testing.T, n int) (*Store, *filestore.Store, *syncBuffer) {
 		body, _ := json.Marshal(map[string]any{"n": i, "pad": pad})
 		job := Job{ID: fmt.Sprintf("job-%05d", i), Kind: kind, State: state, Title: fmt.Sprint("t", i),
 			CreatedAt: base.Add(time.Duration(i) * time.Second), UpdatedAt: base, Body: body}
-		folder := Folder
+		folder := KindFolder(kind)
 		if i%250 == 249 {
-			job.State, folder = StateDone, ArchiveFolder
+			job.State, folder = StateDone, KindArchiveFolder(kind)
 		}
 		raw, err := json.Marshal(job)
 		if err != nil {
@@ -68,7 +68,7 @@ func indexFixture(t *testing.T, n int) (*Store, *filestore.Store, *syncBuffer) {
 	if err := <-failed; err != nil {
 		t.Fatal(err)
 	}
-	bad, _ := files.Path(Folder + "/broken.json")
+	bad, _ := files.Path(KindFolder("command") + "/broken.json")
 	if err := os.WriteFile(bad, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func (b *syncBuffer) logLine(t *testing.T, msg string) map[string]any {
 func TestParallelIndexEqualsTheSerialFolderRead(t *testing.T) {
 	store, _, logs := indexFixture(t, 3000)
 	store.mu.Lock()
-	want, failures, err := store.readFolderLocked(Folder, "") // the old serial build
+	want, failures, err := store.readActiveFoldersLocked() // the old serial build
 	store.mu.Unlock()
 	if err != nil || len(failures) != 1 {
 		t.Fatalf("serial read: failures=%v err=%v", failures, err)
@@ -150,8 +150,16 @@ func TestParallelIndexEqualsTheSerialFolderRead(t *testing.T) {
 			t.Fatalf("'jobs index built' lacks %q: %v", key, line)
 		}
 	}
-	if line["unreadable"].(float64) != 1 || line["files"].(float64) < 2900 || line["bytes"].(float64) < 8e6 {
-		t.Fatalf("'jobs index built' = %v", line)
+	// One build per kind: their totals are the whole active home.
+	unreadable, files, bytes := 0.0, 0.0, 0.0
+	for _, raw := range strings.Split(logs.String(), "\n") {
+		var rec map[string]any
+		if json.Unmarshal([]byte(raw), &rec) == nil && rec["msg"] == "jobs index built" {
+			unreadable, files, bytes = unreadable+rec["unreadable"].(float64), files+rec["files"].(float64), bytes+rec["bytes"].(float64)
+		}
+	}
+	if unreadable != 1 || files < 2900 || bytes < 8e6 {
+		t.Fatalf("'jobs index built' totals: unreadable %v files %v bytes %v", unreadable, files, bytes)
 	}
 	if logs.logLine(t, "job file unreadable") == nil {
 		t.Fatal("the unreadable file was not logged")
@@ -240,8 +248,10 @@ func TestReadWriteArchiveDeleteDoNotWaitForTheBuildAndLandInTheIndex(t *testing.
 	if len(byID) != len(res.jobs) {
 		t.Fatal("duplicate ids in the listing")
 	}
+	// The held build is the first kind's (child): only the child deleted during it is overlaid; the other kinds' writes
+	// landed before their own builds read their folders.
 	line := logs.logLine(t, "jobs index built")
-	if line == nil || line["overlaid"].(float64) != 4 {
+	if line == nil || line["kind"] != "child" || line["overlaid"].(float64) != 1 {
 		t.Fatalf("'jobs index built' = %v", line)
 	}
 }
@@ -252,7 +262,7 @@ func TestFailedWriteDuringTheBuildDiscardsItAndTheNextListingIsRight(t *testing.
 	first := make(chan []Job, 1)
 	go func() { jobs, _ := store.List(""); first <- jobs }()
 	<-entered
-	if err := files.WriteJSON(Folder+"/job-00001.json", Job{ID: "job-00001", Kind: "dag", State: StateDone, Title: "outside"}); err != nil {
+	if err := files.WriteJSON(KindFolder("dag")+"/job-00001.json", Job{ID: "job-00001", Kind: "dag", State: StateDone, Title: "outside"}); err != nil {
 		t.Fatal(err)
 	}
 	store.mu.Lock()

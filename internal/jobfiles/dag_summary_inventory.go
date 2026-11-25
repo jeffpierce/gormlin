@@ -12,9 +12,9 @@ import (
 // A legacy writer replaces an envelope with a newly created file, and
 // archive, restore, and delete change hot membership. Size and mtime alone
 // cannot identify a replacement, so the inventory includes the file ID.
-// It includes other active job kinds because filenames do not encode kind.
+// It reads the DAG kind's folders only (the folder names the kind).
 func (s *Store) dagSummaryInventory() (string, error) {
-	hot, err := s.files.Path(Folder)
+	hot, err := s.files.Path(KindFolder(TrackedDAGKind))
 	if err != nil {
 		return "", err
 	}
@@ -36,7 +36,7 @@ func (s *Store) dagSummaryInventory() (string, error) {
 
 	// Only a matching archive name can affect an active run's placement.
 	// Archive envelopes themselves are never opened.
-	archive, err := s.files.Path(ArchiveFolder)
+	archive, err := s.files.Path(KindArchiveFolder(TrackedDAGKind))
 	if err != nil {
 		return "", err
 	}

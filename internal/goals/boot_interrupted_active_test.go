@@ -142,7 +142,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 	finished := []string{string(done.GoalID), string(stopped.GoalID)}
 	before := map[string][]byte{}
 	for _, id := range finished {
-		raw, err := os.ReadFile(filepath.Join(rootA, "jobs", id+".json"))
+		raw, err := os.ReadFile(filepath.Join(rootA, "jobs", KindGoal, id+".json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func TestBootSettleOnTheActiveSetEqualsTheSettleOverEveryGoal(t *testing.T) {
 		t.Fatalf("the relabeled envelope was not re-derived: %+v", outA[string(relabeled.GoalID)])
 	}
 	for _, id := range finished {
-		after, err := os.ReadFile(filepath.Join(rootA, "jobs", id+".json"))
+		after, err := os.ReadFile(filepath.Join(rootA, "jobs", KindGoal, id+".json"))
 		if err != nil || !bytes.Equal(after, before[id]) {
 			t.Fatalf("finished goal %s was rewritten by the boot settle (%v)", id, err)
 		}

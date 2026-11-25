@@ -47,26 +47,40 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 	if err := ctx.Err(); err != nil {
 		return start, err
 	}
-	path, err := s.files.Path(ArchiveFolder)
+	kinds, err := s.knownKinds(true)
 	if err != nil {
 		return start, err
+	}
+	for _, kind := range kinds {
+		if err := s.scanArchivedKind(ctx, kind, visit); err != nil {
+			return start, err
+		}
+	}
+	return start, nil
+}
+
+// scanArchivedKind streams one kind's archive folder.
+func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Job, error) error) error {
+	path, err := s.files.Path(KindArchiveFolder(kind))
+	if err != nil {
+		return err
 	}
 	dir, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return start, nil
+		return nil
 	}
 	if err != nil {
-		return start, err
+		return err
 	}
 	defer dir.Close()
 	for {
 		if err := ctx.Err(); err != nil {
-			return start, err
+			return err
 		}
 		entries, readErr := dir.ReadDir(64)
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
-				return start, err
+				return err
 			}
 			name := entry.Name()
 			if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
@@ -79,7 +93,7 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 				itemErr = fmt.Errorf("archived envelope has an invalid file identity")
 			} else {
 				var archived bool
-				job, archived, itemErr = s.ReadRetained(id)
+				job, archived, itemErr = s.readRetainedHinted(id, kind)
 				if itemErr == nil && !archived {
 					itemErr = fmt.Errorf("archived envelope moved during discovery")
 				}
@@ -94,15 +108,15 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 				}
 			}
 			if err := visit(job, itemErr); err != nil {
-				return start, err
+				return err
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
 				break
 			}
-			return start, readErr
+			return readErr
 		}
 	}
-	return start, nil
+	return nil
 }

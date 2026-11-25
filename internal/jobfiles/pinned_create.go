@@ -74,7 +74,7 @@ func (s *Store) createPinnedWithInspector(ctx context.Context, prepared Job, pin
 	if _, deleted := s.retired[prepared.ID]; deleted {
 		return false, false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", prepared.ID)
 	}
-	entry, err = s.installEnvelopeAttemptLocked(Folder, prepared, nil, pin)
+	entry, err = s.installEnvelopeAttemptLocked(KindFolder(prepared.Kind), prepared, nil, pin)
 	if err != nil {
 		return false, false, err
 	}

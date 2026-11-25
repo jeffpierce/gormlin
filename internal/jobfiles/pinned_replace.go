@@ -116,16 +116,13 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	if err = s.authorizeKindMutationLocked(expected.Kind, expected.ID, op); err != nil {
 		return false, false, err
 	}
-	wantedHome := Folder
-	if archived {
-		wantedHome = ArchiveFolder
-	}
+	wantedHome := homeFor(expected.Kind, archived)
 	entry, err = s.installEnvelopeAttemptLocked(wantedHome, next, nil, pin)
 	if err != nil {
 		return false, false, err
 	}
 	entry.inFlight = true
-	current, home, err := s.readPinnedPreimageOutsideRootLocked(expected.ID, read)
+	current, home, err := s.readPinnedPreimageOutsideRootLocked(expected.ID, expected.Kind, read)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, false, nil
 	}

@@ -62,7 +62,7 @@ func TestLocalJobPlacementNotificationReentry(t *testing.T) {
 	if err = localJobFinish(t, func() error { return s.Delete("job", "local-test") }); err != nil {
 		t.Fatal(err)
 	}
-	orphan, err := files.Path(Folder + "/orphan" + ReviewExt)
+	orphan, err := files.Path(KindFolder("command") + "/orphan" + ReviewExt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestLocalJobPartialPlacementStillNotifies(t *testing.T) {
 	if err = s.Write(Job{ID: "partial", Kind: "command", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{Folder + "/partial" + LogExt, Folder + "/partial" + ReviewExt, ArchiveFolder + "/partial" + ReviewExt} {
+	for _, rel := range []string{KindFolder("command") + "/partial" + LogExt, KindFolder("command") + "/partial" + ReviewExt, KindArchiveFolder("command") + "/partial" + ReviewExt} {
 		p, e := files.Path(rel)
 		if e != nil {
 			t.Fatal(e)
@@ -109,7 +109,7 @@ func TestLocalJobPartialPlacementStillNotifies(t *testing.T) {
 	if err = localJobFinish(t, func() error { return s.Archive("partial") }); err == nil {
 		t.Fatal("expected conflicting review sidecars")
 	}
-	moved, _ := files.Path(ArchiveFolder + "/partial" + LogExt)
+	moved, _ := files.Path(KindArchiveFolder("command") + "/partial" + LogExt)
 	if _, err = os.Stat(moved); err != nil {
 		t.Fatalf("earlier sidecar move not retained: %v", err)
 	}
