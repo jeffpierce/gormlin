@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,21 +22,26 @@ const (
 	maxLogRunes     = 20000
 )
 
-type logWindow struct {
-	since, until time.Time
-	enabled      bool
-}
-
 func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.ToolResult, runErr error) {
 	started := time.Now()
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	matched, truncated := 0, false
+	matched, truncated, redacted, filesTotal := 0, false, 0, 0
 	var stats scanStats
 	decision, cause := "rejected", "invalid_request"
 	defer func() {
 		exec := tools.ExecutionContextFrom(ctx)
 		var attrs []any
-		if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
+		if stats.stoppedBy == stoppedByCancel || stats.stoppedBy == stoppedByDeadline {
+			// A partial answer was returned; say why the scan stopped.
+			decision, cause = "cancelled", "context_cancelled"
+			if stats.stoppedBy == stoppedByDeadline {
+				decision, cause = "partial", "deadline_exceeded"
+			}
+			if reason := context.Cause(ctx); reason != nil {
+				safe, _ := diag.RedactText(reason.Error())
+				attrs = append(attrs, "cancellation_cause", safe)
+			}
+		} else if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
 			decision, cause = "cancelled", "context_cancelled"
 			if errors.Is(runErr, context.DeadlineExceeded) {
 				cause = "deadline_exceeded"
@@ -54,7 +58,8 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 			"tool_call_id", exec.ToolCallID, "decision", decision, "cause", cause, "mode", mode,
 			"filter_length", utf8.RuneCountInString(req.Filter), "matches", matched, "truncated", truncated,
 			"elapsed_ms", time.Since(started).Milliseconds(), "scan_files_opened", stats.opened,
-			"scan_files_skipped", stats.skipped, "scan_files_unavailable", stats.unavailable)
+			"scan_files_skipped", stats.skipped, "scan_files_unavailable", stats.unavailable, "scan_files_total", filesTotal,
+			"scan_bytes_read", stats.bytes, "stopped_by", stats.stoppedBy, "redacted_lines", redacted)
 		slog.InfoContext(ctx, "introspect.logs", attrs...)
 	}()
 	if mode != "where" && mode != "search" && mode != "tail" {
@@ -65,6 +70,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		return tools.ToolResult{}, err
 	}
 	var window logWindow
+	var filter lineMatcher
 	if mode == "search" {
 		window, err = parseLogWindow(req.Since, req.Until)
 		if err != nil {
@@ -75,6 +81,9 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		}
 		if utf8.RuneCountInString(req.Filter) > 256 {
 			return tools.ToolResult{}, fmt.Errorf("logs filter is limited to 256 characters")
+		}
+		if filter, err = compileLogFilter(req.Filter); err != nil {
+			return tools.ToolResult{}, fmt.Errorf("logs filter must be a valid regular expression")
 		}
 	}
 	if source == nil {
@@ -97,6 +106,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		cause = "source_invalid"
 		return tools.ToolResult{}, err
 	}
+	filesTotal = len(files)
 	progress := func(processed, total int, stats scanStats) {
 		toolprogress.Report(ctx, fmt.Sprintf("Log files checked: %d of %d. Skipped: %d.", processed, total, stats.skipped))
 	}
@@ -109,34 +119,19 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (_ tools.
 		}
 		payload, matched, err = renderLogWhere(ctx, info, files, segmentLimit)
 	case "search":
-		var filter *regexp.Regexp
-		filter, err = regexp.Compile("(?i)" + req.Filter)
-		if err != nil {
-			return tools.ToolResult{}, fmt.Errorf("logs filter must be a valid regular expression")
-		}
-		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, filter, window, progress)
+		payload, stats, redacted, err = searchLogs(ctx, req, filter, files, limit, window, started, progress)
 		matched = stats.matches
-		truncated = stats.matches > limit
-		payload = map[string]any{"mode": mode, "filter_length": utf8.RuneCountInString(req.Filter), "since": optionalTime(window.since, req.Since), "until": optionalTime(window.until, req.Until), "limit": limit, "matches": stats.matches, "lines": stringsToAny(lines), "truncated": truncated}
-		addScanNote(payload, stats)
-		if truncated {
-			appendNote(payload, fmt.Sprintf("Matched %d lines with a requested limit of %d; raise limit up to %d to see more (the output-size cap also applies).", stats.matches, limit, maxLogLimit))
-		}
 	case "tail":
-		var lines []string
-		lines, stats, err = scanLogs(ctx, files, limit, nil, logWindow{}, progress)
+		payload, stats, redacted, err = tailLogs(ctx, files, limit, started, progress)
 		matched = stats.matches
-		truncated = stats.matches > len(lines)
-		for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
-			lines[left], lines[right] = lines[right], lines[left]
-		}
-		payload = map[string]any{"mode": mode, "limit": limit, "total_lines": stats.matches, "lines": stringsToAny(lines), "truncated": stats.matches > len(lines)}
-		addScanNote(payload, stats)
 	}
 	if err != nil {
 		cause = "read_failed"
 		return tools.ToolResult{}, fmt.Errorf("read Gormlin logs: %w", err)
+	}
+	if mode != "where" {
+		addScanNote(payload, stats)
+		truncated = stats.stoppedBy != ""
 	}
 	body, wasTruncated, err := marshalCapped(payload, "segments", "lines")
 	if err != nil {
@@ -190,9 +185,6 @@ func parseLogWindow(since, until string) (logWindow, error) {
 
 func addScanNote(payload map[string]any, stats scanStats) {
 	var notes []string
-	if stats.malformed > 0 {
-		notes = append(notes, fmt.Sprintf("Skipped %d malformed log line(s).", stats.malformed))
-	}
 	if stats.unknownTime > 0 {
 		notes = append(notes, fmt.Sprintf("Skipped %d matching line(s) without a usable timestamp for the requested time window.", stats.unknownTime))
 	}
