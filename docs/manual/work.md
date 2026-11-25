@@ -94,7 +94,7 @@ A job worker has no file of its own, so its Archive and Delete are greyed out wi
 
 ### Archived jobs
 
-**Show archived jobs** reads the archive when you open it and shows "Nothing is archived." if it is empty. Each archived row has **Unarchive**, which returns it to Recent jobs, and **Delete** with the same **Delete for good** confirmation. A long archive shows the newest rows with a note such as "Showing the newest 20 of 35 archived jobs."
+**Show archived jobs** reads the archive when you open it and shows "Nothing is archived." if it is empty. Each archived row has **Unarchive**, which returns it to Recent jobs, and **Delete** with the same **Delete for good** confirmation. A long archive shows the newest rows with a note such as "Showing the newest 20 of 35 archived jobs." The open list reads the archive again when you come back to the window and when you press **Refresh**; if the archive changed while you were loading more rows, the list starts again from the top. You may also delete archived job files by hand (in `jobs/archive/<kind>/`): the list simply stops showing them, files a job leaves behind appear under leftover files with **Delete leftover files**, and the storage sweep removes a leftover `.archived` or `.restored` stamp by itself.
 
 ### Run detail on the Board
 

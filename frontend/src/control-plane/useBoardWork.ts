@@ -151,7 +151,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     return [...conversationRows(operations, catalog, claimed), ...roster.map(rosterRow), ...runs.map(dagRunRow), ...boardJobs.map(jobRow), ...setupJobs.filter((job) => !job.archived).map(setupJobRow), ...goalRows, ...beatRows];
   }, [operations, catalog, roster, runs, boardJobs, setupJobs, goalRows, beats]);
 
-  const archived = useArchivedJobs(client, useCallback(() => { void read(); refreshRuns(); }, [read, refreshRuns]));
+  const archived = useArchivedJobs(client, useCallback(() => { void read(); refreshRuns(); }, [read, refreshRuns]), active);
 
   const stop = useCallback(async (row: BoardRow) => {
     const request = row.stop;

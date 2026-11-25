@@ -54,6 +54,8 @@ Every pass writes one INFO receipt, including a pass that found nothing:
 
 At debug level (`--debug=storage`) each item has its own line: `storage sweep: command job kept` (with `reason` and `cause`), `storage sweep: conversation archived`, `storage sweep: archived job deleted`, `storage sweep: archived conversation deleted` (with `bytes_freed`), `storage sweep: conversation in use` (with `reasons`). A refusal or failure of one item is a WARN the first time (`storage sweep: item not changed`, with `cause`) and a debug line when the same cause repeats.
 
+Archived files a person deleted by hand are not failures. A job whose `.json` is gone is never listed; the stamps it left are removed with one INFO line, `job stamps removed, their job files are gone` (module `jobs`, `removed`, `sample`), and a job that disappears in the middle of a pass is `storage sweep: archived job already gone` (INFO). Every pass also removes the summaries of archived conversations whose transcript is gone: `conversation: leftover summaries of deleted archived chats removed` (INFO, `removed`, `sample`).
+
 The conversation store writes its own lines for the conversations it archives or deletes (`conversation: archived`, `conversation: deleted`, `conversation: archive by the storage sweep skipped`), and the pass that trims child agents' saved results writes `child results slimmed` every 30 minutes (`candidates`, `changed`, bytes before and after).
 
 ## See also

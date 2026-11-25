@@ -38,6 +38,20 @@ func (p *pass) archiveAndDelete(settings seam.StorageSettings) {
 	if transcriptDelete := days(settings.DeleteArchivedTranscriptsAfterDays); transcriptDelete > 0 && p.s.cfg.Transcripts != nil {
 		p.deleteArchivedTranscripts(transcriptDelete)
 	}
+	if p.s.cfg.Transcripts != nil {
+		p.removeLeftoverSummaries()
+	}
+}
+
+// removeLeftoverSummaries clears the summaries of archived chats a person deleted by hand, whatever the delete settings
+// are: nothing else removes them. The conversation store logs what it removed; a failure to list is this pass's.
+func (p *pass) removeLeftoverSummaries() {
+	removed, err := p.s.cfg.Transcripts.RemoveLeftoverArchiveSummaries(p.ctx)
+	if err != nil && p.ctx.Err() == nil {
+		p.itemFailed(p.tally(seam.StorageKindTranscript), "leftover_summaries", "transcripts", err)
+		return
+	}
+	p.s.cfg.Log.Debug("storage sweep: leftover archived summaries checked", "module", "storage", "removed", removed)
 }
 
 // archiveTranscripts gzips the conversations that have been idle for after. Everything that decides "in use" is

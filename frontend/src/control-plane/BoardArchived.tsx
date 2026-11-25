@@ -79,13 +79,14 @@ function ExactChildReview({ job, onOpenConversation }: { job: ArchivedJob; onOpe
   </div>;
 }
 
-/** Archived jobs, read when opened. Unarchive returns a job to Recent jobs. */
+/** Archived jobs, read when opened, on focus and on Refresh. Unarchive returns a job to Recent jobs. */
 export function BoardArchived({ archived, onOpenConversation, setupJobs = [], setupIsCurrent }: { archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJobs?: readonly OllamaSetupJob[]; setupIsCurrent: (job: OllamaSetupJob) => boolean }) {
   const jobs = archived.page?.jobs ?? [];
   const [reviewID, setReviewID] = useState('');
   return <section className="boardWork" aria-labelledby="board-archived-heading">
     <h3 id="board-archived-heading">Archived jobs {archived.page?.total_exact && <span className="boardWork__count">{archived.page.total}</span>}</h3>
     <button type="button" onClick={archived.toggle} aria-expanded={archived.open}>{archived.open ? 'Hide archived jobs' : 'Show archived jobs'}</button>
+    {archived.open && <button type="button" disabled={archived.loading} onClick={() => void archived.load()} aria-label="Refresh archived jobs">{archived.loading ? 'Refreshing.' : 'Refresh'}</button>}
     {archived.open && <>
       <form onSubmit={(event) => { event.preventDefault(); void archived.reviewChild(reviewID.trim()); }}>
         <label htmlFor="archived-child-review-id">Review an archived child by job ID</label>

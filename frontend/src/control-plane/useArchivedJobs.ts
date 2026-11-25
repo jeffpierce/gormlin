@@ -3,12 +3,15 @@ import type { HostClient } from '../bridge/client';
 import type { ArchivedJob, ArchivedJobPage } from '../bridge/generated/jobFiles.gen';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
 
-/** The Archived view. It reads the archive when opened, after its own actions, and on a jobs push after a failed read; never on a timer. */
-export function useArchivedJobs(client: HostClient, onRestored: () => void) {
+/** The Archived view. It reads the archive when opened, when the Board is shown again or the window comes back into focus while it is open, on Refresh,
+ * after its own actions, and on a jobs push after a failed read; never on a timer. Files a person deletes by hand
+ * (ruling gormlin:198) drop out on the next read. */
+export function useArchivedJobs(client: HostClient, onRestored: () => void, boardActive = true) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<ArchivedJobPage | undefined>();
   const [loading, setLoading] = useState(false);
@@ -48,20 +51,44 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void) {
     if (!open || !error) return undefined;
     return subscribeStateTopic(client, 'jobs', () => { void load(); });
   }, [open, error, client, load]);
+  // The archive changes behind an open view (the storage sweep, a person deleting files by hand): coming back to the
+  // Board or to the window reads it again.
+  const wasActive = useRef(boardActive);
+  useEffect(() => {
+    const shown = boardActive && !wasActive.current;
+    wasActive.current = boardActive;
+    if (shown && open) void load();
+  }, [boardActive, open, load]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const reread = () => { if (document.visibilityState === 'visible') void load(); };
+    window.addEventListener('focus', reread);
+    document.addEventListener('visibilitychange', reread);
+    return () => { window.removeEventListener('focus', reread); document.removeEventListener('visibilitychange', reread); };
+  }, [open, load]);
 
+  // A page after the first answers only for the archive it was cut from. When the archive changed meanwhile (the host
+  // refuses the cursor, or the page's count moved or repeats a job) the list starts again from the top: nothing is
+  // drawn as an error, and the restart is logged with its cause.
+  const restart = useCallback((cause: string) => {
+    reportActiveUIEvent({ level: 'info', event: 'board.archive.restarted', surface: 'board', cause, fields: { source: 'archive' } });
+    void load();
+  }, [load]);
   const loadMore = useCallback(async () => {
     if (!page?.has_more || !page.next_cursor || loading || loadingMore) return;
     const sequence = ++listSequence.current; setLoadingMore(true);
     try {
       const next = await client.jobsArchivedPage(page.next_cursor);
-      if (sequence === listSequence.current) {
-        const ids = new Set(page.jobs.map((job) => job.id));
-        if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) throw new Error('The archive changed or repeated a job.');
-        setPage({ ...next, jobs: [...page.jobs, ...next.jobs] }); setError('');
+      if (sequence !== listSequence.current) return;
+      const ids = new Set(page.jobs.map((job) => job.id));
+      if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) {
+        restart('the archive changed between pages (count moved or a job repeated)');
+        return;
       }
-    } catch (cause) { if (sequence === listSequence.current) failed(cause); }
+      setPage({ ...next, jobs: [...page.jobs, ...next.jobs] }); setError('');
+    } catch (cause) { if (sequence === listSequence.current) restart(messageOf(cause, 'the next page could not be read')); }
     finally { if (sequence === listSequence.current) setLoadingMore(false); }
-  }, [client, page, loading, loadingMore, failed]);
+  }, [client, page, loading, loadingMore, restart]);
 
   const toggle = useCallback(() => {
     if (open) { reviewSequence.current += 1; listSequence.current += 1; setLoading(false); setLoadingMore(false); setReview(undefined); setReviewError(''); setReviewLoading(false); setOpen(false); return; }

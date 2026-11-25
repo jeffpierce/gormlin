@@ -44,6 +44,8 @@ type Transcripts interface {
 	ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, idleBefore time.Time) (conversation.StorageArchiveResult, error)
 	ArchivedTranscripts(ctx context.Context) ([]conversation.ArchivedTranscript, error)
 	DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) (int64, error)
+	// RemoveLeftoverArchiveSummaries removes saved summaries whose archived transcript a person deleted by hand.
+	RemoveLeftoverArchiveSummaries(ctx context.Context) (int, error)
 }
 
 // Holds is what the owners of work jobs say is still in use, read once and trusted for a few seconds.

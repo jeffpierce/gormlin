@@ -164,6 +164,8 @@ func (f *fakeTranscripts) DeleteArchivedForStorageSweep(_ context.Context, id se
 	return 100, nil
 }
 
+func (f *fakeTranscripts) RemoveLeftoverArchiveSummaries(context.Context) (int, error) { return 0, nil }
+
 func TestTranscriptsAreArchivedWhenIdleAndDeletedOnlyByTheirOwnSetting(t *testing.T) {
 	e := newEnv(t)
 	tr := &fakeTranscripts{
