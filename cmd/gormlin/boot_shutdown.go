@@ -39,9 +39,12 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 	recordExitClean("shutdown", false) // the last step of the shutdown: clean, or shutdown_incomplete when a wait ran out
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 		"dropped", fileSink.Dropped(), "stderr_dropped", stderrSink.Dropped())
+	// The exit receipt is the file log's last line, so it is written before the file closes (written after, it
+	// reached only stderr, which a GUI launch does not have). A close failure after it is reported on stderr.
+	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "exit", "code", code)
 	if err := fileSink.Close(); err != nil {
 		log.Error("shutdown failed", "effect", "diagnostic_log_may_be_missing_its_tail", "module", "cli", "receipt", true, "stage", "shutdown-diag",
-			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
+			"error_type", fmt.Sprintf("%T", err), "error", err.Error(), "exit_code", exitFailure)
 		code = exitFailure
 	}
 	// Ownership lasts through the final diagnostic write/flush.
@@ -49,9 +52,6 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 		for _, closeOwner := range afterHomesClose {
 			closeOwner()
 		}
-	}
-	if code == exitOK {
-		log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "exit", "code", 0)
 	}
 	// Best effort: the file is closed, so a timeout here has no sink left to
 	// report to; the stderr_dropped count above is the durable evidence.

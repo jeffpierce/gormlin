@@ -48,7 +48,8 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	ring := diag.NewRing()
 	sessionID := string(seam.NewOpaqueID())
 	ringHandler := diag.NewRingHandler(ring)
-	earlyHandler := diag.New(stderrSink, ringHandler)
+	earlyLog := diag.NewEarlyBuffer(diag.DefaultEarlyBufferLimit) // into the file once it opens (boot_hold.go)
+	earlyHandler := diag.New(stderrSink, ringHandler, earlyLog.Handler())
 	applyLaunchLevel(earlyHandler, flags)
 	early := slog.New(earlyHandler).With("session_id", sessionID)
 
@@ -128,6 +129,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	handler.OnVerboseChange(fileSink.SetVerbose)
 	handler.SetModules(flags.debugModules)
 	log := slog.New(handler).With("session_id", sessionID)
+	replayEarlyLog(log, earlyLog, fileSink.Handler())
 	quitReceipt(log) // into the file log: a signal that came earlier is buffered until here
 	diagnostics := diaghost.New(ring, sessionID, logPath)
 	publishLoggingState(fileSink, diagnostics, 0, diag.DefaultLogRetentionBudgetBytes)
@@ -295,6 +297,3 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "run-complete", "reason", reason)
 	return shutdown(log, l, fileSink, stderrSink, closeActivation)
 }
-
-// The --dump-transcript output path lives in dump.go (moved there to keep
-// this file under the 300-line house limit).

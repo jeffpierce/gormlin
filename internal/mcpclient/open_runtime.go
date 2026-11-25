@@ -12,6 +12,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// handshakeTimeout bounds one connect's MCP initialize handshake. A first connect that runs out of it is retried
+// once (boot_timeout_retry.go).
+var handshakeTimeout = 15 * time.Second
+
 func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- *runtimeSession, confiner *sandbox.Confiner, deps requestDeps) (*runtimeSession, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -58,7 +62,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	// handshake succeeds: a transport may open its stream under it (the older
 	// SSE transport's event stream is), so it lives as long as the session.
 	connectCtx, stop := context.WithCancelCause(baseCtx)
-	handshake := time.AfterFunc(15*time.Second, func() { stop(context.DeadlineExceeded) })
+	handshake := time.AfterFunc(handshakeTimeout, func() { stop(context.DeadlineExceeded) })
 	connectCtx, auth := observeAuthentication(connectCtx)
 	cs, err := client.Connect(connectCtx, transport, nil)
 	handshake.Stop()

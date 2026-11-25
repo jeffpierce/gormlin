@@ -82,7 +82,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 			measurement.ConfiguredWindowTokens = req.RequestSettings.ContextWindowTokens
 		}
 		job.setHarnessKeyframe(&projected, formatHarnessKeyframeWithPolicy(time.Now(), req.History, req.Binding,
-			req.ReasoningEffort, measurement, policy, req.MaxTokens))
+			job.op.permissionTier.Tier, req.ReasoningEffort, measurement, policy, req.MaxTokens))
 		req.Keyframe = projected.Keyframe
 		a.logPreparedKeyframeMeasurement(job, measurement, budget)
 	}

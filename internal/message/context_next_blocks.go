@@ -32,7 +32,7 @@ func (a *Authority) nextRequestHostBlocks(ctx context.Context, revision seam.Con
 		}
 		req.SkillsIndex = skillsIndex(catalog)
 	}
-	req.Keyframe = formatHarnessKeyframe(time.Now(), transcript, req.Binding, "",
+	req.Keyframe = formatHarnessKeyframe(time.Now(), transcript, req.Binding, tier.Tier, "",
 		seam.ContextWindowMeasurement{Reason: "no_request_observed"})
 	text := a.automaticPalaceText(ctx, log, palaceTurn{configRevision: revision, workspaceRoot: selection.Path,
 		cmd: cmd, definition: definition, fresh: len(transcript.Entries) == 0 && (transcript.Recovery == nil || transcript.Recovery.Previous == nil)}, true)
