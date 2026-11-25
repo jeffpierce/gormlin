@@ -9,8 +9,9 @@ import (
 )
 
 // List pages one principal's jobs, newest first: the jobs folder and the archived command jobs (a job the storage
-// sweep archived is still a job the person ran). Each call decodes all command bodies in the active-folder index
-// before paging. The archived command jobs come from memory only (archivedCached): a click on the Jobs panel never
+// sweep archived is still a job the person ran). A page that starts at the newest job is made from the newest hot
+// jobs without waiting for the full index (allForPage); a page that continues from a cursor decodes all command
+// bodies in the active-folder index before paging. The archived command jobs come from memory only (archivedCached): a click on the Jobs panel never
 // waits for the archive to be read. Until the background warm-up has read them all, the list lacks the unread ones.
 func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.JobList, err error) {
 	limit := query.Limit
@@ -36,7 +37,7 @@ func (s *Store) List(ctx context.Context, query seam.JobListQuery) (page seam.Jo
 	s.mu.Lock()
 	scanStarted := time.Now()
 	lockWait = scanStarted.Sub(started)
-	all, err := s.all()
+	all, err := s.allForPage(query, limit)
 	scan = time.Since(scanStarted)
 	s.mu.Unlock()
 	if err != nil {
