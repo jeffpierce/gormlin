@@ -43,7 +43,7 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.PalaceProfiles != nil {
 		count++
 	}
-	if p.MCPServers != nil {
+	if p.MCPServer != nil {
 		count++
 	}
 	if p.BillingSources != nil {

@@ -62,7 +62,7 @@ func (t planTierSetter) SetConversationTier(ctx context.Context, conversationID 
 		value := seam.PermissionTier(*tier)
 		edit.Tier = &value
 	}
-	receipt, err := t.config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), ExpectedRevision: revision,
+	receipt, err := t.config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
 		Patch: seam.ConfigPatch{ConversationPermissionTier: &edit}, Source: "plan", Endpoint: t.deps.Endpoint})
 	if err != nil {
 		return err

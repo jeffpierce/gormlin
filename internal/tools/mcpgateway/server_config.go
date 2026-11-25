@@ -37,8 +37,9 @@ type serverConfigReply struct {
 }
 
 // handleServerConfig adds, edits or removes one saved MCP server through the
-// same whole-list config patch the Admin MCP servers page sends. The manager
-// then connects, reconnects or retires the server from the new revision.
+// same per-item config patch the Admin MCP servers page sends, applied to the
+// live list. The manager then connects, reconnects or retires the server from
+// the new revision. Removing a server already gone is applied (no change).
 func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.ToolResult, error) {
 	log := deps.Log
 	if log == nil {
@@ -83,14 +84,13 @@ func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.Tool
 		log.Warn("mcp server config read failed", append(base, "outcome", "failed", "cause", err.Error())...)
 		return tools.ToolResult{}, err
 	}
-	patches, err := editServerList(view.MCPServers, req.Action, req.ServerName, in, hasInput)
+	item, err := serverItem(view.MCPServers, req.Action, req.ServerName, in, hasInput)
 	if err != nil {
 		log.Info("mcp server config refused", append(base, "outcome", "refused", "cause", "edit_invalid", "config_revision", view.Revision, "detail", err.Error())...)
 		return tools.ToolResult{}, err
 	}
-	cmd := seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), ExpectedRevision: view.Revision,
-		Patch: seam.ConfigPatch{MCPServers: &patches}, Source: configSource}
-	base = append(base, "command_id", cmd.CommandID, "expected_revision", view.Revision, "servers_after", len(patches))
+	cmd := seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Patch: seam.ConfigPatch{MCPServer: &item}, Source: configSource}
+	base = append(base, "command_id", cmd.CommandID, "read_revision", view.Revision, "op", string(item.Op))
 	receipt, err := deps.Config.ApplyConfig(ctx, cmd)
 	if err != nil {
 		log.Warn("mcp server config apply failed", append(base, "outcome", "failed", "cause", err.Error())...)

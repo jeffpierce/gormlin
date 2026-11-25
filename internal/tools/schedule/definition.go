@@ -36,7 +36,7 @@ func Definition() tools.ToolDefinition {
 			"A trigger fires the schedule when that MCP server reports a change to that resource, at most once per min gap; a change that arrives while you are busy is dropped or held per trigger_while_busy. " +
 			"list returns up to 100 schedules with timing, enabled flag and next_due_at (a trigger schedule shows its trigger with listening state and last_fired_at, and has no next_due_at until a change makes it due). When truncated=true, pass next_cursor as cursor for the next page. create takes prompt, exactly one of the three timings, and enabled (default false). " +
 			"update takes schedule_id and any of prompt, enabled, and one of the three timings (setting one replaces the others; trigger_* arguments alone on a trigger schedule change just those fields). A paused (enabled=false) schedule never fires; its paused_by is \"operator\" (paused individually) or \"pause_all\". " +
-			"delete (schedule_id) removes the schedule. Work it already queued can finish. To pause future occurrences, update it to enabled=false. pause_all disables every enabled schedule (all agents, not only yours) and returns {changed, schedule_ids}; resume_all re-enables exactly the ones pause_all paused and leaves individually paused ones paused.",
+			"delete (schedule_id) removes the schedule; deleting one already gone succeeds. Work it already queued can finish. To pause future occurrences, update it to enabled=false. pause_all disables every enabled schedule (all agents, not only yours) and returns {changed, schedule_ids}; resume_all re-enables exactly the ones pause_all paused and leaves individually paused ones paused.",
 		InputSchema: json.RawMessage(inputSchema),
 	}
 }

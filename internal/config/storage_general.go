@@ -160,22 +160,15 @@ func (a *Authority) SaveStorageSettings(ctx context.Context, settings seam.Stora
 	if len(changed) == 0 {
 		return before, changed, nil, nil
 	}
-	const attempts = 4
-	for attempt := 1; ; attempt++ {
-		receipt, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "admin-storage", Patch: seam.ConfigPatch{Storage: cloneStorage(&settings)}})
-		if err != nil {
-			return before, nil, nil, err
-		}
-		if receipt.Outcome == "applied" {
-			a.log.Info("storage settings saved", slog.String("module", "config"), slog.Any("changed", changed), slog.Any("changes", storageChanges(before, settings, changed)), slog.Any("resulting_revision", receipt.ResultingRevision))
-			return settings, changed, nil, nil
-		}
-		if receipt.ErrorCode == seam.CodeConfigStale && attempt < attempts {
-			a.log.Info("storage settings save retried on the newer configuration", slog.String("module", "config"), slog.Int("attempt", attempt), slog.Uint64("observed_revision", receipt.ObservedRevision))
-			continue
-		}
+	receipt, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "admin-storage", Patch: seam.ConfigPatch{Storage: cloneStorage(&settings)}})
+	if err != nil {
+		return before, nil, nil, err
+	}
+	if receipt.Outcome != "applied" {
 		return before, nil, nil, seam.TypedError{Code: receipt.ErrorCode, Message: receipt.Message}
 	}
+	a.log.Info("storage settings saved", slog.String("module", "config"), slog.Any("changed", changed), slog.Any("changes", storageChanges(before, settings, changed)), slog.Any("resulting_revision", receipt.ResultingRevision))
+	return settings, changed, nil, nil
 }
 
 var _ seam.StorageSettingsControl = (*Authority)(nil)

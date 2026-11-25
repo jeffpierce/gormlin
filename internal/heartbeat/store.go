@@ -151,7 +151,11 @@ func (s *Store) scheduleView(item *seam.HeartbeatSchedule) seam.HeartbeatSchedul
 func (s *Store) scheduleLocked(principal, id string) (*seam.HeartbeatSchedule, error) {
 	item, ok := s.schedules[id]
 	if !ok {
-		return nil, fmt.Errorf("heartbeat: schedule %q not found", id)
+		// Plain words on screen; the schedule id is in the caller's log line.
+		return nil, seam.TypedError{Code: seam.CodeConfigItemMissing, Phase: seam.PhaseValidation, Retryability: seam.RetryNever,
+			Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message:         "That schedule no longer exists; it may have been deleted. Create it again to keep it.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "heartbeat", Type: "schedule_missing"}}
 	}
 	return item, nil
 }

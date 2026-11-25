@@ -22,7 +22,7 @@ type Deps struct {
 	MapResult  MapResult
 	ReadResult func(context.Context, seam.ToolResultReadRequest) (seam.ToolResultReadReply, error)
 	// Config is the settings authority Admin saves through; add, update and
-	// remove send their whole-list mcp_servers patch to it.
+	// remove send it one per-item mcp_server patch.
 	Config seam.ConfigControl
 	Log    *slog.Logger
 }

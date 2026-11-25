@@ -19,6 +19,8 @@ func (s *Service) Create(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			s.Logger.Info("heartbeat.create_refused", "module", "heartbeat", "receipt", true, "agent_id", current.StandingAgentID, "cause", err.Error())
 			return seam.HeartbeatSchedule{}, err
 		}
-		return s.returned(s.Store.Create(ctx, endpoint.PrincipalID, current))
+		saved, err := s.Store.Create(ctx, endpoint.PrincipalID, current)
+		s.logScheduleItem(seam.ConfigItemAdd, cmd.CommandID, saved.ScheduleID, 0, saved.Revision, itemOutcome(err), err)
+		return s.returned(saved, err)
 	}
 }

@@ -13,6 +13,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 	// Update and the comparison below recheck the schedule under the writer.
 	before, err := s.Store.Read(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 	if err != nil {
+		s.logScheduleItem(seam.ConfigItemEdit, cmd.CommandID, cmd.ScheduleID, 0, 0, itemOutcome(err), err)
 		return seam.HeartbeatSchedule{}, err
 	}
 	pausing := !cmd.Enabled && sameScheduleTarget(before, cmd)
@@ -43,12 +44,22 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 				return seam.HeartbeatSchedule{}, e
 			}
 		}
-		return s.returned(s.Store.Update(ctx, endpoint.PrincipalID, current))
+		saved, e := s.Store.Update(ctx, endpoint.PrincipalID, current)
+		s.logScheduleItem(seam.ConfigItemEdit, cmd.CommandID, cmd.ScheduleID, before.Revision, saved.Revision, itemOutcome(e), e)
+		return s.returned(saved, e)
 	}
 }
 
+// Delete removes one schedule by id. A schedule already gone is a success:
+// the operator's intent (no such schedule) already holds.
 func (s *Service) Delete(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleDelete) error {
-	return s.Store.Delete(ctx, endpoint.PrincipalID, cmd)
+	err := s.Store.Delete(ctx, endpoint.PrincipalID, cmd)
+	if scheduleMissing(err) {
+		s.logScheduleItem(seam.ConfigItemRemove, cmd.CommandID, cmd.ScheduleID, 0, 0, "already_removed", nil)
+		return nil
+	}
+	s.logScheduleItem(seam.ConfigItemRemove, cmd.CommandID, cmd.ScheduleID, 0, 0, itemOutcome(err), err)
+	return err
 }
 
 func (s *Service) PauseAll(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.HeartbeatBulkResult, error) {

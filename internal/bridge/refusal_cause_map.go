@@ -47,6 +47,7 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeBindingMissing:      seam.RefusalTargetNotFound,
 	seam.CodeConversationMissing: seam.RefusalTargetNotFound,
 	seam.CodeJobMissing:          seam.RefusalTargetNotFound,
+	seam.CodeConfigItemMissing:   seam.RefusalTargetNotFound,
 
 	// Credential, policy, and the far side.
 	seam.CodeCredentialUnavailable:  seam.RefusalCredentialUnavailable,

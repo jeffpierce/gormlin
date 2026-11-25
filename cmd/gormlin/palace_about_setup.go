@@ -53,23 +53,15 @@ func setupAboutRole(ctx context.Context, palace *palacestore.Store, authority *c
 		return
 	}
 	next := append(seam.ClonePalaceProfiles(profiles), seam.SetupAboutProfile())
-	snapshot, err := authority.Read(ctx)
-	receipt := seam.ConfigApplyReceipt{}
-	if err == nil {
-		receipt, err = authority.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "palace-about-setup",
-			ExpectedRevision: snapshot.Revision, Patch: seam.ConfigPatch{PalaceProfiles: &next}})
-	}
-	if err != nil || receipt.Outcome != "applied" {
+	receipt, err := authority.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "palace-about-setup",
+		Patch: seam.ConfigPatch{PalaceProfiles: &next}})
+	if err != nil || receipt.Outcome != "applied" || receipt.ResultingRevision == nil {
 		log.Warn("palace about role not routed", append(attrs, "database_outcome", outcome, "outcome", receipt.Outcome,
 			"error_code", receipt.ErrorCode, "read_or_apply_failed", err != nil, "effect", "the about database exists unrouted")...)
 		return
 	}
-	revision := snapshot.Revision
-	if receipt.ResultingRevision != nil {
-		revision = *receipt.ResultingRevision
-	}
 	log.Info("palace about role routed at setup", append(attrs, "receipt", true, "database_outcome", outcome,
-		"config_revision", revision)...)
+		"config_revision", *receipt.ResultingRevision)...)
 }
 
 // databaseHoldingMemories names a database other than agents that holds a

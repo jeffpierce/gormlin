@@ -115,9 +115,8 @@ func (b *browserWiring) storePagePermission(ctx context.Context, edit seam.PageP
 	if b.pageAccess.config == nil || b.pageAccess.current == nil {
 		return errors.New("configuration authority is not wired to the browser")
 	}
-	_, revision := b.pageAccess.current()
 	receipt, err := b.pageAccess.config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
-		ExpectedRevision: revision, Patch: seam.ConfigPatch{PagePermission: &edit},
+		Patch:  seam.ConfigPatch{PagePermission: &edit},
 		Source: "browser-page-permission", Endpoint: &b.ownerEndpoint})
 	if err != nil {
 		return err

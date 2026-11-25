@@ -27,11 +27,13 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 			return seam.ConfigApplyReceipt{}, err
 		}
 	}
-	prepared, resolved, err := a.config.PrepareCurrentControlChange(ctx, cmd)
+	prepared, err := a.config.PrepareCurrentControlChange(ctx, cmd)
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
-	cmd = resolved
+	// The live revision the change was prepared on; the runtime candidate is
+	// pinned to it so config and runtime publish the same revision.
+	base := prepared.BaseRevision()
 	next, changes := prepared.Snapshot()
 	if !changes {
 		return a.commitReceiptOnly(ctx, prepared)
@@ -43,13 +45,13 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if providerConfigChanged(prior.Config, next.Config) {
 		return a.applyProviderConfig(ctx, prepared, cmd, next)
 	}
-	candidate, err := a.runtime.PrepareRevision(ctx, cmd.ExpectedRevision, next.Revision)
+	candidate, err := a.runtime.PrepareRevision(ctx, base, next.Revision)
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
 	var receipt seam.ConfigApplyReceipt
 	commitEntered := false
-	state, activationErr := a.runtime.Activate(ctx, cmd.ExpectedRevision, candidate, func(ctx context.Context, proposal providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
+	state, activationErr := a.runtime.Activate(ctx, base, candidate, func(ctx context.Context, proposal providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
 		commitEntered = true
 		receipt, err = a.config.ApplyPreparedControl(ctx, prepared)
 		if err != nil {
@@ -65,8 +67,8 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		return receipt, activationErr
 	}
 	if state == providerruntime.CommitPending {
-		a.pending = &pendingControl{prepared: prepared, expected: cmd.ExpectedRevision, next: next}
-		a.log.Error("provider settings commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.CommandID, "expected_revision", cmd.ExpectedRevision, "proposed_revision", next.Revision)
+		a.pending = &pendingControl{prepared: prepared, expected: base, next: next}
+		a.log.Error("provider settings commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.CommandID, "base_revision", base, "proposed_revision", next.Revision)
 		return receipt, activationErr
 	}
 	if state != providerruntime.Committed {
@@ -88,7 +90,7 @@ func (a *Authority) applyProviderConfig(ctx context.Context, prepared *config.Pr
 		return seam.ConfigApplyReceipt{}, failure("provider_plan_unavailable")
 	}
 	planSnapshot := next
-	planSnapshot.Revision = cmd.ExpectedRevision
+	planSnapshot.Revision = prepared.BaseRevision()
 	plan, err := a.providers.PlanConfig(ctx, planSnapshot, cmd)
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err

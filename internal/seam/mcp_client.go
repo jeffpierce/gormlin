@@ -47,8 +47,8 @@ type MCPSandbox struct {
 
 // MCPServerView never returns literal environment values. Environment is nil
 // in its embedded configuration; only their names may be shown to an editor.
-// An omitted Environment in a whole-list patch preserves the existing map for
-// the exact server name; an explicit empty map clears it.
+// An omitted Environment in an add or edit (MCPServerItemPatch) preserves the
+// existing map for the exact server name; an explicit empty map clears it.
 type MCPServerView struct {
 	MCPServerConfig
 	EnvironmentKeys []string `json:"environment_keys,omitempty"`

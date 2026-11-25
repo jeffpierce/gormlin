@@ -13,11 +13,11 @@ import (
 
 func TestMCPServerPatchPreservesOmittedEnvironmentAndClearsExplicitEmpty(t *testing.T) {
 	current := []seam.MCPServerConfig{{Name: "remote", Enabled: true, Transport: "stdio", Command: "node", Environment: map[string]string{"TOKEN": "do-not-return"}}}
-	updated, err := applyMCPServersPatch(current, []seam.MCPServerPatch{{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "stdio", Command: "node"}}})
+	updated, err := applyMCPServerItem(current, editMCP("remote", seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "stdio", Command: "node"}}))
 	if err != nil || updated[0].Environment["TOKEN"] != "do-not-return" {
 		t.Fatalf("omitted environment was not preserved by exact name: %+v, %v", updated, err)
 	}
-	cleared, err := applyMCPServersPatch(updated, []seam.MCPServerPatch{{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "stdio", Command: "node", Environment: map[string]string{}}}})
+	cleared, err := applyMCPServerItem(updated, editMCP("remote", seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "stdio", Command: "node", Environment: map[string]string{}}}))
 	if err != nil || cleared[0].Environment == nil || len(cleared[0].Environment) != 0 {
 		t.Fatalf("explicit empty environment did not clear literals: %+v, %v", cleared, err)
 	}
@@ -42,17 +42,17 @@ func TestMCPServerURLProjectionRedactsSensitivePartsAndPreservesPath(t *testing.
 
 func TestMCPServerPatchPreservesExactSavedURLAndNeverStoresMarker(t *testing.T) {
 	current := []seam.MCPServerConfig{{Name: "remote", Enabled: true, Transport: "streamable-http", URL: "https://user:secret@example.test/mcp?token=hidden"}}
-	patch := []seam.MCPServerPatch{{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "streamable-http", URL: "https://example.test/mcp"}, PreserveURL: true}}
-	updated, err := applyMCPServersPatch(current, patch)
+	patch := seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "streamable-http", URL: "https://example.test/mcp"}, PreserveURL: true}
+	updated, err := applyMCPServerItem(current, editMCP("remote", patch))
 	if err != nil || updated[0].URL != current[0].URL {
 		t.Fatalf("preserved URL = %+v, %v", updated, err)
 	}
-	newServer := []seam.MCPServerPatch{{MCPServerConfig: seam.MCPServerConfig{Name: "new", Enabled: true, Transport: "streamable-http", URL: "https://example.test/mcp"}, PreserveURL: true}}
-	if _, err := applyMCPServersPatch(current, newServer); err == nil {
+	newServer := seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: "new", Enabled: true, Transport: "streamable-http", URL: "https://example.test/mcp"}, PreserveURL: true}
+	if _, err := applyMCPServerItem(current, seam.MCPServerItemPatch{Op: seam.ConfigItemAdd, Name: "new", Server: &newServer}); err == nil {
 		t.Fatal("preserve_url for an unknown exact server name was accepted")
 	}
-	plain := []seam.MCPServerPatch{{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "streamable-http", URL: "https://fresh.test/mcp"}}}
-	updated, err = applyMCPServersPatch(current, plain)
+	plain := seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: "remote", Enabled: true, Transport: "streamable-http", URL: "https://fresh.test/mcp"}}
+	updated, err = applyMCPServerItem(current, editMCP("remote", plain))
 	if err != nil || updated[0].URL != "https://fresh.test/mcp" {
 		t.Fatalf("edited URL = %+v, %v", updated, err)
 	}

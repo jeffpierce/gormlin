@@ -140,13 +140,9 @@ func TestNewProfileGetsTheAboutDatabaseRouted(t *testing.T) {
 
 func completeSetup(t *testing.T, authority *config.Authority, name string) {
 	t.Helper()
-	view, err := authority.ReadConfig(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
 	done := seam.OnboardingPreference("completed")
 	receipt, err := authority.ApplyConfig(context.Background(), seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "test",
-		ExpectedRevision: view.Revision, Patch: seam.ConfigPatch{General: &seam.GeneralPatch{Onboarding: &done, PersonName: &name}}})
+		Patch: seam.ConfigPatch{General: &seam.GeneralPatch{Onboarding: &done, PersonName: &name}}})
 	if err != nil || receipt.Outcome != "applied" {
 		t.Fatalf("complete setup: %+v %v", receipt, err)
 	}
