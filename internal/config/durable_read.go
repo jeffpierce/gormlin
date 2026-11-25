@@ -32,6 +32,32 @@ func ReadActiveRevision(_ context.Context, revision uint64) (Snapshot, error) {
 	return a.revisionSnapshot(revision)
 }
 
+// ReadCurrent returns the live configuration for work that was started against
+// observed. Settings that changed in between (even unrelated ones, such as a
+// debug module) do not refuse the work: it runs on the live settings, and the
+// difference is logged. The checks that matter (the binding, account and
+// credential identities) are made by the callers against this snapshot.
+func ReadCurrent(_ context.Context, observed uint64, operation string) (Snapshot, error) {
+	a, err := liveAuthority("revision_authority_unopened")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return a.readCurrent(observed, operation)
+}
+
+func (a *Authority) readCurrent(observed uint64, operation string) (Snapshot, error) {
+	snapshot, err := a.activeSnapshot()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if observed != snapshot.Revision && a.log != nil {
+		a.log.Info("configuration moved on; acting on the current revision", "module", "config",
+			"operation", operation, "observed_revision", observed, "live_revision", snapshot.Revision,
+			"effect", "used the live settings; the older revision is only recorded")
+	}
+	return snapshot, nil
+}
+
 // ReadRevision returns the live configuration when revision is the live
 // revision; an older revision is gone.
 func (a *Authority) ReadRevision(_ context.Context, revision uint64) (Snapshot, error) {

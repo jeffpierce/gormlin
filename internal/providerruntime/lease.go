@@ -6,7 +6,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (r *Registry) Acquire(ctx context.Context, expectedRevision uint64, bindingID seam.OpaqueID, mode seam.ExecutionMode) (*Lease, error) {
+// Acquire leases the active binding. observedRevision is the configuration
+// revision the caller saw; it is not a precondition. The registry has one
+// global revision counter, so any saved setting (a debug module, a thinking
+// level) would otherwise refuse every in-flight lease. The binding, mode,
+// credential-expiry and resource checks below are what protect the account
+// that is billed, and they run against the active registry.
+func (r *Registry) Acquire(ctx context.Context, observedRevision uint64, bindingID seam.OpaqueID, mode seam.ExecutionMode) (*Lease, error) {
 	ctx = contextOrBackground(ctx)
 	if err := r.takeGate(ctx); err != nil {
 		return nil, err
@@ -19,9 +25,6 @@ func (r *Registry) Acquire(ctx context.Context, expectedRevision uint64, binding
 	}
 	if r.pending != nil {
 		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "Gormlin is checking which provider settings were saved. Try again shortly.")
-	}
-	if expectedRevision != r.activeRevision || expectedRevision == 0 {
-		return nil, runtimeError("ERR-RUNTIME-REVISION-STALE", "requested revision is not active")
 	}
 	binding, ok := r.active[bindingID]
 	if !ok {
@@ -36,6 +39,11 @@ func (r *Registry) Acquire(ctx context.Context, expectedRevision uint64, binding
 	state := r.activeResources[resourceKey(binding.Binding)]
 	if state == nil || !state.active || state.status != resourceActive {
 		return nil, runtimeError("ERR-RUNTIME-RESOURCE-UNAVAILABLE", "active route resource is unavailable")
+	}
+	if observedRevision != r.activeRevision && r.log != nil {
+		r.log.Info("provider lease taken on the active revision", "module", "providerruntime",
+			"binding_id", bindingID, "observed_revision", observedRevision, "active_revision", r.activeRevision,
+			"effect", "leased from the active registry; the older revision is only recorded")
 	}
 	state.leaseCount++
 	return &Lease{registry: r, binding: copyBinding(binding), resource: state}, nil
