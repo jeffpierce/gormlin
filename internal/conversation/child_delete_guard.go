@@ -30,7 +30,7 @@ func (s *Store) VerifyChildJobDeletion(ctx context.Context, job jobfiles.Job) er
 		return fmt.Errorf("check child activity: %w", err)
 	}
 	if active {
-		return fmt.Errorf("the child still has an active turn")
+		return seam.TypedError{Code: seam.CodeJobDenied, CauseType: seam.RefusalBusy, Message: "The child still has an active turn."}
 	}
 	undelivered := s.undeliveredChildResults(ctx, rec)
 	if len(undelivered) > 0 && jobfiles.UnattendedDelete(ctx) {

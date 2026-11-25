@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Delete removes a job and its log, active or archived.
 func (s *Service) Delete(id, by string) error { return s.DeleteContext(context.Background(), id, by) }
 
 func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
-	return s.deleteContext(ctx, id, by, nil, false)
+	return s.deleteContext(ctx, id, by, nil, "", false)
 }
 
 // DeleteArchived is the delete the storage sweep uses. It removes a job only if the job is in the
@@ -27,7 +28,7 @@ func (s *Service) DeleteArchived(ctx context.Context, id, by string, archivedBef
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
-	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, &archivedBefore, false)
+	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, &archivedBefore, "", false)
 }
 
 func (s *Service) archiveGateRefusal(ctx context.Context, id string, inArchive bool, before time.Time) error {
@@ -45,7 +46,7 @@ func (s *Service) archiveGateRefusal(ctx context.Context, id string, inArchive b
 }
 
 // quiet (DeleteFinished) writes the per-job receipt and refusal at DEBUG and skips the goal references read.
-func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefore *time.Time, quiet bool) error {
+func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefore *time.Time, month string, quiet bool) error {
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
@@ -63,6 +64,13 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 	var noticeExisting, attempted, settled bool
 	fail := func(action, id, by string, err error) error {
 		diagnostic = func() { s.fail(action, id, by, err) }
+		if month != "" {
+			var typed seam.TypedError
+			if errors.As(err, &typed) && typed.Code == seam.CodeJobDenied {
+				err = archiveJobKept(typed.Message)
+				diagnostic = func() { s.fail(action, id, by, err) }
+			}
+		}
 		if quiet {
 			diagnostic = func() {
 				s.log.Debug("job lifecycle action refused", "module", "jobs", "action", action, "job_id", id, "by", by, "cause", err.Error())
@@ -128,6 +136,9 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 		var err error
 		var inArchive bool
 		job, inArchive, err = s.find(id)
+		if err == nil && month != "" && !inArchive {
+			return fail("delete", id, by, archiveJobKept("The job is no longer archived in this month."))
+		}
 		if err == nil && archivedBefore != nil {
 			// An early refusal that skips the guards of a job that is not due; CommitArchived decides again under the placement lock.
 			if refusal := s.archiveGateRefusal(ctx, id, inArchive, *archivedBefore); refusal != nil {
@@ -137,6 +148,9 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 		if err != nil {
 			if !jobfiles.IsMissing(err) {
 				return fail("delete", id, by, err)
+			}
+			if month != "" && s.pendingDeleteNotices[id] == nil {
+				return fail("delete", id, by, archiveJobGone())
 			}
 			// The envelope is already gone: an earlier delete got that far. Remove whatever it left beside it.
 			left := s.pendingDeleteNotices[id]
@@ -162,7 +176,11 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 	}
 	if !pending {
 		if job.State == jobfiles.StateRunning || job.State == jobfiles.StateHeld {
-			return fail("delete", id, by, fmt.Errorf("job %s is still %s; stop it before it can be deleted", id, job.State))
+			err := fmt.Errorf("job %s is still %s; stop it before it can be deleted", id, job.State)
+			if month != "" {
+				err = archiveJobKept(err.Error())
+			}
+			return fail("delete", id, by, err)
 		}
 		// A finished job deletes (gormlin:189): only running or held is refused, above. A kind that registered
 		// its own check (child, embedding setup) still runs it; the others have none.
@@ -196,6 +214,14 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 		attempted = true
 		if archivedBefore != nil {
 			notifyFiles, err = verification.CommitArchived(job, by, *archivedBefore)
+		} else if month != "" {
+			notifyFiles, err = verification.CommitInArchiveMonth(job, by, month)
+			switch {
+			case errors.Is(err, jobfiles.ErrNotArchived), errors.Is(err, jobfiles.ErrArchiveMonthChanged):
+				err = archiveJobKept("The job is no longer archived in this month.")
+			case jobfiles.IsMissing(err):
+				err = archiveJobGone()
+			}
 		} else {
 			notifyFiles, err = verification.Commit(job, by)
 		}

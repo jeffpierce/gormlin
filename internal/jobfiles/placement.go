@@ -52,13 +52,6 @@ func (s *Store) ReadRetained(id string) (Job, bool, error) {
 	return job, homeArchived(folder), err
 }
 
-// readRetainedHinted is ReadRetained for a caller that listed id in kind's folder (it looks there first).
-func (s *Store) readRetainedHinted(id, kind string) (Job, bool, error) {
-	defer s.lockFor("retained read")()
-	job, folder, err := s.readRetainedLocked(id, kind)
-	return job, homeArchived(folder), err
-}
-
 // sidecarPathLocked is where id's sidecar of ext is: beside the envelope, or in the kind's other folder when a
 // move left it there.
 func (s *Store) sidecarPathLocked(id, ext string) (string, error) {

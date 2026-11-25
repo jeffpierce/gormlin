@@ -139,7 +139,7 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := 0
-	_, err := s.ScanArchived(ctx, func(_ Job, itemErr error) error {
+	_, err := s.ScanArchived(ctx, func(_ Job, _ string, itemErr error) error {
 		if itemErr != nil {
 			t.Fatal(itemErr)
 		}
@@ -177,7 +177,7 @@ func TestDAGReplayArchiveVisibilityPreservesStrictCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	var observed error
-	_, err = s.ScanArchived(ctx, func(_ Job, itemErr error) error { observed = itemErr; return nil })
+	_, err = s.ScanArchived(ctx, func(_ Job, _ string, itemErr error) error { observed = itemErr; return nil })
 	if err != nil || !errors.Is(observed, ErrDAGReplayUnconfirmed) {
 		t.Fatalf("corrupt internal fact hidden: %v %v", observed, err)
 	}

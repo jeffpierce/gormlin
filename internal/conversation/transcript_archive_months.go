@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -43,18 +44,37 @@ func archiveRootOf(dir string) string {
 	return dir
 }
 
-// archiveMonthDirs lists the month folders of archiveRoot, oldest first. A folder that cannot be read has none.
+func archiveMonthPath(root, month string) string { return filepath.Join(root, month) }
+
+// archiveMonthDirs lists the month folders of archiveRoot, oldest first.
 func archiveMonthDirs(archiveRoot string) []string {
+	x := archiveIndexFor(archiveRoot)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.readMonthDirsLocked(archiveRoot)
+}
+
+// readMonthDirsLocked reconciles known months with the directory entries on disk.
+func (x *transcriptArchiveIndex) readMonthDirsLocked(archiveRoot string) []string {
 	entries, err := os.ReadDir(archiveRoot)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Default().Info("conversation archive months could not be listed", "module", string(seam.ModuleConversation), "cause", err.Error())
 		return nil
 	}
 	var dirs []string
+	present := make(map[string]bool)
 	for _, entry := range entries {
 		if entry.IsDir() && jobfiles.IsArchiveMonth(entry.Name()) {
-			dirs = append(dirs, filepath.Join(archiveRoot, entry.Name()))
+			present[entry.Name()] = true
+			dirs = append(dirs, archiveMonthPath(archiveRoot, entry.Name()))
 		}
 	}
+	for month := range x.months {
+		if !present[month] {
+			x.forgetMonthLocked(month)
+		}
+	}
+	x.months = present
 	sort.Strings(dirs)
 	return dirs
 }
@@ -74,12 +94,17 @@ type transcriptArchiveIndex struct {
 	mu     sync.Mutex
 	loaded bool
 	where  map[string]string // gen-<hex>.jsonl -> YYYY-MM
+	months map[string]bool
 }
 
 var transcriptArchiveIndexes sync.Map // summaryBookKey(archive root) -> *transcriptArchiveIndex
 
 func archiveIndexFor(archiveRoot string) *transcriptArchiveIndex {
-	value, _ := transcriptArchiveIndexes.LoadOrStore(summaryBookKey(archiveRoot), &transcriptArchiveIndex{where: map[string]string{}})
+	key := summaryBookKey(archiveRoot)
+	if value, ok := transcriptArchiveIndexes.Load(key); ok {
+		return value.(*transcriptArchiveIndex)
+	}
+	value, _ := transcriptArchiveIndexes.LoadOrStore(key, &transcriptArchiveIndex{where: map[string]string{}, months: map[string]bool{}})
 	return value.(*transcriptArchiveIndex)
 }
 
@@ -90,9 +115,14 @@ func (x *transcriptArchiveIndex) loadLocked(archiveRoot string) {
 	}
 	x.loaded = true
 	started := time.Now()
-	for _, dir := range archiveMonthDirs(archiveRoot) {
+	for _, dir := range x.readMonthDirsLocked(archiveRoot) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				x.forgetMonthLocked(filepath.Base(dir))
+			} else {
+				slog.Default().Info("conversation archive month could not be listed", "module", string(seam.ModuleConversation), "month", filepath.Base(dir), "cause", err.Error())
+			}
 			continue
 		}
 		for _, entry := range entries {
@@ -105,6 +135,19 @@ func (x *transcriptArchiveIndex) loadLocked(archiveRoot string) {
 		slog.Default().Debug("conversation archive months read", "module", string(seam.ModuleConversation), "transcripts", len(x.where),
 			"elapsed_us", time.Since(started).Microseconds())
 	}
+}
+
+func (x *transcriptArchiveIndex) forgetMonthLocked(month string) {
+	if !x.months[month] {
+		return
+	}
+	delete(x.months, month)
+	for name, dir := range x.where {
+		if dir == month {
+			delete(x.where, name)
+		}
+	}
+	slog.Default().Info("conversation archive month folder is gone", "module", string(seam.ModuleConversation), "month", month, "cause", "folder_missing")
 }
 
 // archivedPlainName is the plain transcript name an archive folder entry stands for ("" for anything else).
@@ -124,13 +167,19 @@ func archivedPlainName(entry os.DirEntry) string {
 func archiveDirOf(archiveRoot, conversationID string) string {
 	x := archiveIndexFor(archiveRoot)
 	x.mu.Lock()
+	defer x.mu.Unlock()
 	x.loadLocked(archiveRoot)
-	month := x.where[transcriptFileName(conversationID)]
-	x.mu.Unlock()
+	name := transcriptFileName(conversationID)
+	month := x.where[name]
 	if month == "" {
 		return archiveRoot
 	}
-	return filepath.Join(archiveRoot, month)
+	dir := archiveMonthPath(archiveRoot, month)
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		x.forgetMonthLocked(month)
+		return archiveRoot
+	}
+	return dir
 }
 
 // noteArchivedMonth records that conversationID's archived transcript is (or is going) in month.
@@ -139,6 +188,7 @@ func noteArchivedMonth(archiveRoot, conversationID, month string) {
 	x.mu.Lock()
 	x.loadLocked(archiveRoot)
 	x.where[transcriptFileName(conversationID)] = month
+	x.months[month] = true
 	x.mu.Unlock()
 }
 
@@ -154,13 +204,27 @@ func forgetArchivedMonth(archiveRoot, conversationID string) {
 func observeArchived(archiveRoot, plainName, month string) {
 	x := archiveIndexFor(archiveRoot)
 	x.mu.Lock()
+	defer x.mu.Unlock()
 	x.loadLocked(archiveRoot)
+	if x.where[plainName] == month {
+		return
+	}
+	// A flat directory snapshot can be older than the mover's rename. Verify
+	// the entry before changing the index that the mover just updated.
+	if _, err := statTranscript(filepath.Join(archiveMonthPath(archiveRoot, month), plainName)); err != nil {
+		return
+	}
 	if month == "" {
+		if prior := x.where[plainName]; prior != "" {
+			if _, err := statTranscript(filepath.Join(archiveMonthPath(archiveRoot, prior), plainName)); !errors.Is(err, os.ErrNotExist) {
+				return
+			}
+		}
 		delete(x.where, plainName)
 	} else {
 		x.where[plainName] = month
+		x.months[month] = true
 	}
-	x.mu.Unlock()
 }
 
 // archiveMonthFor is the month an archive of a conversation last active at lastActivity goes into; fallback (the
@@ -172,11 +236,27 @@ func archiveMonthFor(lastActivity, fallback time.Time) string {
 	return jobfiles.MonthOf(lastActivity)
 }
 
-// archivedMonthOf is the month folder an archived conversation lies in now ("" while it is still flat, not yet filed).
-func (f *TranscriptFiles) archivedMonthOf(conversationID string) string {
-	dir := archiveDirOf(f.archiveRoot(), conversationID)
-	if isArchiveMonthDir(dir) {
-		return filepath.Base(dir)
+// archiveMetadata is shared by the archived list and a month's per-item delete.
+func (f *TranscriptFiles) archiveMetadata(id string, facts conversationFacts) (month, archivedAt string) {
+	plain, err := f.archivePath(id)
+	if err != nil {
+		return "", ""
 	}
-	return ""
+	var fileTime time.Time
+	if info, statErr := os.Stat(plain + gzSuffix); statErr == nil {
+		fileTime = info.ModTime()
+		archivedAt = fileTime.UTC().Format(time.RFC3339Nano)
+	} else if info, statErr := os.Stat(plain); statErr == nil {
+		fileTime = info.ModTime()
+	}
+	dir := filepath.Dir(plain)
+	if isArchiveMonthDir(dir) {
+		return filepath.Base(dir), archivedAt
+	}
+	return archiveMonthFor(facts.UpdatedAt, fileTime), archivedAt
+}
+
+func (f *TranscriptFiles) archiveListMonth(id string, facts conversationFacts) string {
+	month, _ := f.archiveMetadata(id, facts)
+	return month
 }

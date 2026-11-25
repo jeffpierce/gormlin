@@ -21,6 +21,8 @@ import { useAdminSearchFocus } from './useAdminSearchFocus';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import { GeneralPanel } from './GeneralPanel';
 import { StoragePanel } from './StoragePanel';
+import { StorageArchives } from './StorageArchives';
+import type { ConversationArchiveActions } from '../shell/useConversationArchive';
 import { SecureBrowsingPanel } from './SecureBrowsingPanel';
 import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, SessionsAdminPanel, ToolsAdminPanel } from './AdminRuntimePanels';
 import { AlertsCeilingsSurface } from '../control-plane/AlertsCeilingsSurface';
@@ -72,6 +74,7 @@ export interface AdminViewProps {
   readonly bindings?: HostReady['bindings'];
   readonly onNewAgentConversation?: (definition: StandingAgentDefinition) => Promise<void> | void;
   readonly onResumeConversation?: (conversationId: string) => Promise<void>;
+  readonly conversationArchive?: ConversationArchiveActions;
   readonly commandJobs?: ReactNode;
   readonly runListObservation?: DAGJobsRunListObservation;
   readonly teamsChannels?: ReactNode;
@@ -92,7 +95,7 @@ export interface AdminViewProps {
   readonly onSectionChange?: (section: AdminSection) => void;
 }
 
-export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, holdsOpen, onHoldsOpenChange, jobRunsOpen, onJobRunsOpenChange, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
+export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, conversationArchive, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, holdsOpen, onHoldsOpenChange, jobRunsOpen, onJobRunsOpenChange, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
   const [localSection, setLocalSection] = useState<AdminSection>('general');
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
@@ -140,7 +143,8 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'teamsChannels' && teamsChannels}
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p title="Review configured request ceilings and observed account attribution.">Review request limits and observed account usage.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}
-        {activeSection === 'storage' && <StoragePanel client={client} />}
+        {activeSection === 'storage' && <StoragePanel client={client} archives={conversationArchive && onResumeConversation &&
+          <StorageArchives client={client} conversations={conversationArchive} onOpenConversation={onResumeConversation} />} />}
         {activeSection === 'diagnostics' && <DiagnosticsSection client={client} active reply={diagnosticsState.reply} error={diagnosticsState.error} unseen={diagnosticsCount} />}
         {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1></header><DAGHolds client={client} open={holdsOpen} onOpenChange={onHoldsOpenChange} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} open={jobRunsOpen} onOpenChange={onJobRunsOpenChange} />{commandJobs}</section>}
         {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}

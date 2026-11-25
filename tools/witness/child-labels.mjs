@@ -52,8 +52,14 @@ export async function childLabels(ctx) {
   const tRestart2 = ctx.log.mark();
   let removed = 'none';
   await ctx.restartApp(async (dataRoot) => {
-    const file = path.join(dataRoot, 'jobs', 'archive', 'child', `${jobID}.json`);
-    if (jobID && fs.existsSync(file)) { fs.rmSync(file); removed = file; }
+    if (!jobID) throw new Error('child archive did not identify the saved job');
+    const archive = path.join(dataRoot, 'jobs', 'archive', 'child');
+    const months = fs.readdirSync(archive).filter((dir) => /^\d{4}-\d{2}$/.test(dir));
+    const file = [...months.map((month) => path.join(archive, month)), archive]
+      .map((dir) => path.join(dir, `${jobID}.json`)).find((candidate) => fs.existsSync(candidate));
+    if (!file) throw new Error(`archived child file is missing: ${jobID}`);
+    fs.rmSync(file);
+    removed = file;
   });
   const deletedLabel = await cardLabel(ctx, 'after-delete-restart');
   const plain = await untilLine(ctx, tRestart2, (r) => r.msg === 'conversation.child.result_label_plain', 10000);

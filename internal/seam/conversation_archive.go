@@ -10,6 +10,11 @@ const (
 	SchemaConversationArchived  = "gormlin.conversation.archived.v1"
 )
 
+const (
+	CodeArchiveDeleteKept Code = "ERR-ARCHIVE-DELETE-KEPT"
+	CodeArchiveItemGone   Code = "ERR-ARCHIVE-ITEM-GONE"
+)
+
 // ArchiveAction is what an archive-surface command did.
 type ArchiveAction string
 
@@ -24,6 +29,7 @@ const (
 // ActingOperationID is the running reply whose tool asked, set by the host.
 type ConversationArchiveCommand struct {
 	ConversationID    OpaqueID `json:"conversation_id"`
+	ArchiveMonth      string   `json:"archive_month,omitempty"`
 	By                string   `json:"by"`
 	ActingOperationID OpaqueID `json:"-"`
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"sort"
 	"time"
 
@@ -24,7 +23,7 @@ const archivePageSize = 100
 // it was archived (the compressed file's time, written once when it was archived).
 //
 // It holds no store-wide lock: each archived chat is read under its own transcript lock only
-// (archivedRowFacts), so a person's archive, restore or delete of another chat never waits for the
+// (readArchivedRow), so a person's archive, restore or delete of another chat never waits for the
 // list. A chat that cannot be read (half copied, damaged, deleted meanwhile) is left out of the
 // list and logged; every other chat is still listed.
 func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (out seam.ArchivedConversationList, err error) {
@@ -56,9 +55,9 @@ func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (o
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		facts, ok := s.archivedRowFacts(ctx, files, view, id)
+		row, ok := s.readArchivedRow(ctx, files, view, id)
 		if ok {
-			rows = append(rows, archivedRowOf(files, facts))
+			rows = append(rows, row)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -99,16 +98,8 @@ type archivedRow struct {
 // archivedRowOf reads where the chat lies now: its month folder (else its last activity's month) and the time of
 // its compressed file (empty for a plain archive made before compression: that file's time is its last append).
 func archivedRowOf(files *TranscriptFiles, facts conversationFacts) archivedRow {
-	row := archivedRow{facts: facts, month: files.archivedMonthOf(string(facts.ConversationID))}
-	if row.month == "" {
-		row.month = archiveMonthFor(facts.UpdatedAt, facts.CreatedAt)
-	}
-	if plain, err := files.archivePath(string(facts.ConversationID)); err == nil {
-		if info, statErr := os.Stat(plain + gzSuffix); statErr == nil {
-			row.archivedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
-		}
-	}
-	return row
+	month, archivedAt := files.archiveMetadata(string(facts.ConversationID), facts)
+	return archivedRow{facts: facts, month: month, archivedAt: archivedAt}
 }
 
 // before orders the list: newest month first, then the most recently active, then by id.

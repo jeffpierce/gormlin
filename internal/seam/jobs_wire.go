@@ -34,7 +34,8 @@ type JobsListRequest struct {
 
 // JobFileRequest names the one job file an archive, unarchive or delete acts on.
 type JobFileRequest struct {
-	JobID string `json:"job_id"`
+	JobID        string `json:"job_id"`
+	ArchiveMonth string `json:"archive_month,omitempty"`
 }
 
 // ArchivedChildReviewReply is a principal-qualified read of one archived child.

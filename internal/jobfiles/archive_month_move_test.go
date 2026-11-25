@@ -21,7 +21,11 @@ func TestFlatArchiveIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.T
 		t.Fatal(err)
 	}
 	for id, at := range map[string]time.Time{"old": october, "new": november} {
-		raw, _ := json.Marshal(Job{ID: id, Kind: "child", State: StateDone, CreatedAt: at, UpdatedAt: at})
+		job := Job{ID: id, Kind: "child", State: StateDone, CreatedAt: november, UpdatedAt: at}
+		if id == "old" {
+			job.UpdatedAt = time.Time{}
+		}
+		raw, _ := json.Marshal(job)
 		if err := os.WriteFile(filepath.Join(flat, id+".json"), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -29,8 +33,13 @@ func TestFlatArchiveIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	if _, archived, err := s.ReadRetained("old"); err != nil || !archived {
-		t.Fatalf("a flat archived job before the move: archived=%v %v", archived, err)
+	// The previous process moved the stamp but stopped before renaming the envelope.
+	oldStamp := KindArchiveMonthFolder("child", MonthOf(october)) + "/old" + ArchiveStampExt
+	if err := s.files.WriteJSON(oldStamp, archiveStamp{ArchivedAt: october}); err != nil {
+		t.Fatal(err)
+	}
+	if _, placement, err := s.ReadArchived(context.Background(), "old"); err != nil || placement.Month != MonthOf(october) || !placement.ArchivedAt.Equal(october) {
+		t.Fatalf("the split archive's month and date before the move: %+v %v", placement, err)
 	}
 	report, err := s.MoveArchiveIntoMonths(context.Background(), "command")
 	if err != nil || report.Moved != 2 || report.Months[MonthOf(october)] != 1 || report.Months[MonthOf(november)] != 1 {
@@ -47,7 +56,7 @@ func TestFlatArchiveIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.T
 			t.Fatalf("%s after the move: archived=%v %v", id, archived, err)
 		}
 	}
-	if again, err := s.MoveArchiveIntoMonths(context.Background()); err != nil || again.Listed != 0 {
+	if again, err := s.MoveArchiveIntoMonths(context.Background()); err != nil || again.Listed != 0 || again.AlreadyMonthly != 2 {
 		t.Fatalf("a second pass found %+v: %v", again, err)
 	}
 	if err := os.RemoveAll(filepath.Join(flat, MonthOf(october))); err != nil { // a person deletes a month by hand

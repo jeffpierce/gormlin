@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,12 +36,25 @@ func TestArchivedChatIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.
 	if list, err = s.ListArchivedConversationPage(ctx, ""); err != nil || len(list.Conversations) != 1 {
 		t.Fatalf("a flat archived chat is not listed: %+v %v", list.Conversations, err)
 	}
+	// A legacy gzip without a summary still carries its last activity in the
+	// transcript. Make its archive time a different month to distinguish them.
+	lastYear := time.Now().AddDate(-1, 0, 0)
+	if err := os.Chtimes(filepath.Join(files.archiveRoot(), name), lastYear, lastYear); err != nil {
+		t.Fatal(err)
+	}
+	flatSummary := filepath.Join(files.archiveRoot(), summaryFolder, strings.TrimSuffix(filepath.Base(archived), ".jsonl")+".json")
+	if err := os.Remove(flatSummary); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	report, err := s.MoveArchiveIntoMonths(ctx)
 	if err != nil || report.Moved != 1 || report.Failed != 0 {
 		t.Fatalf("move report %+v: %v", report, err)
 	}
 	if _, err := os.Stat(filepath.Join(files.archiveRoot(), month, name)); err != nil {
 		t.Fatalf("not filed into %s: %v", month, err)
+	}
+	if again, err := s.MoveArchiveIntoMonths(ctx); err != nil || again.Moved != 0 || again.AlreadyMonthly != 1 {
+		t.Fatalf("second move report %+v: %v", again, err)
 	}
 	if list, err = s.ListArchivedConversationPage(ctx, ""); err != nil || len(list.Conversations) != 1 || list.Conversations[0].Month != month {
 		t.Fatalf("archived list after the move: %+v %v", list.Conversations, err)

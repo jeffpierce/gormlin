@@ -55,6 +55,7 @@ export interface JobFileReceipt {
 
 export interface JobFileRequest {
   readonly job_id: string;
+  readonly archive_month?: string;
 }
 
 export interface OrphanJobSidecars {

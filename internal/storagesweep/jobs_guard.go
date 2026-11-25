@@ -35,14 +35,18 @@ func (p *pass) archivedItemBytes(kind, id, folder string) int64 {
 	if folder != "" {
 		return p.itemBytes(folder, id)
 	}
-	if size := p.itemBytes(jobfiles.KindArchiveFolder(kind), id); size > 0 {
+	flat := jobfiles.KindArchiveFolder(kind)
+	if size := p.itemBytes(flat, id); size > 0 {
 		return size
 	}
-	archive := filepath.Join(p.s.cfg.Files.Root(), filepath.FromSlash(jobfiles.KindArchiveFolder(kind)))
-	matches, _ := filepath.Glob(filepath.Join(archive, "*", id+".json")) // a job id holds no pattern characters
-	for _, match := range matches {
-		if month := filepath.Base(filepath.Dir(match)); jobfiles.IsArchiveMonth(month) {
-			return p.itemBytes(jobfiles.KindArchiveMonthFolder(kind, month), id)
+	folders, err := jobfiles.KindArchiveFolders(p.s.cfg.Files, kind)
+	if err != nil {
+		p.s.cfg.Log.Debug("storage sweep: archived job size unavailable", "module", "storage", "job_id", id, "kind", kind, "cause", err.Error())
+		return 0
+	}
+	for _, home := range folders[1:] {
+		if size := p.itemBytes(home, id); size > 0 {
+			return size
 		}
 	}
 	return 0

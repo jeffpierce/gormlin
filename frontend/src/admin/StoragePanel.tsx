@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { StorageReply, StorageSettings } from '../bridge/storageClient';
 import { CodedMessage } from '../shell/CodedMessage';
@@ -43,7 +43,7 @@ function SweepResult({ reply }: { readonly reply: StorageReply }) {
 }
 
 /** Admin > Storage: when finished commands are deleted, when other old jobs and conversations are archived and when archived ones are deleted, how much room each area takes, and a Run now button. */
-export function StoragePanel({ client }: { readonly client: HostClient }) {
+export function StoragePanel({ client, archives }: { readonly client: HostClient; readonly archives?: ReactNode }) {
   const [reply, setReply] = useState<StorageReply | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [problems, setProblems] = useState<Problems>({});
@@ -142,5 +142,6 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
         {sweep && <SweepResult reply={sweep} />}
       </div>
     </>}
+    {archives}
   </section>;
 }

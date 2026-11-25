@@ -132,6 +132,9 @@ func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool,
 		return "", false, fmt.Errorf("work replay: unrecognized transcript filename in %s", filepath.Base(dir))
 	}
 	info, infoErr := entry.Info()
+	if errors.Is(infoErr, os.ErrNotExist) && isArchiveRoot(archiveRootOf(dir)) {
+		return "", false, nil
+	}
 	if infoErr != nil || !info.Mode().IsRegular() {
 		return "", false, fmt.Errorf("work replay: invalid transcript file in %s: %v", filepath.Base(dir), infoErr)
 	}

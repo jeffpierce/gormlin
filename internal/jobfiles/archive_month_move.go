@@ -10,8 +10,8 @@ import (
 )
 
 // Jobs archived before month folders existed lie flat in jobs/archive/<kind>/. MoveArchiveIntoMonths files each one
-// into jobs/archive/<kind>/<YYYY-MM>/ (JobArchiveMonth: its last activity, else when it was created, else its archive
-// stamp). It runs once per start, in the background after the chat has painted (cmd/gormlin archive_months.go).
+// into jobs/archive/<kind>/<YYYY-MM>/ (last activity, or archive time when unknown).
+// It runs once per start, in the background after the chat has painted (cmd/gormlin archive_months.go).
 //
 // The approach is the kind-folder migration's (layout_migrate.go), one job at a time: every step is a rename on one
 // volume, a file is in its old place or its new one, never both and never neither, and a rename never replaces a
@@ -23,10 +23,10 @@ import (
 
 // ArchiveMonthReport is what one MoveArchiveIntoMonths did.
 type ArchiveMonthReport struct {
-	Listed, Moved, Busy, Gone, Failed int
-	Months                            map[string]int // month -> jobs moved into it
-	Skipped                           []string       // kinds left flat
-	FailedSample                      []string       // the first few failures, "id: cause"
+	Listed, Moved, AlreadyMonthly, Busy, Gone, Failed int
+	Months                                            map[string]int // month -> jobs moved into it
+	Skipped                                           []string       // kinds left flat
+	FailedSample                                      []string       // the first few failures, "id: cause"
 }
 
 // archiveMoveRest is how long the mover rests after each job, so the jobs-home lock is free between jobs.
@@ -35,14 +35,15 @@ const archiveMoveRest = 2 * time.Millisecond
 // MoveArchiveIntoMonths files every flat archived job of every kind except skip into its month folder and logs one
 // INFO receipt. Only a failure to list a kind's flat folder is returned; each job's own failure is counted, sampled
 // and left where it is (still read there).
-func (s *Store) MoveArchiveIntoMonths(ctx context.Context, skip ...string) (ArchiveMonthReport, error) {
-	report := ArchiveMonthReport{Months: map[string]int{}}
+func (s *Store) MoveArchiveIntoMonths(ctx context.Context, skip ...string) (report ArchiveMonthReport, result error) {
+	report.Months = map[string]int{}
+	started := time.Now()
+	defer func() { s.logArchiveMonths(report, started, result) }()
 	finish, err := s.beginUse()
 	if err != nil {
 		return report, err
 	}
 	defer finish()
-	started := time.Now()
 	kinds, err := s.knownKinds(true)
 	if err != nil {
 		return report, err
@@ -52,9 +53,25 @@ func (s *Store) MoveArchiveIntoMonths(ctx context.Context, skip ...string) (Arch
 		skipped[kind] = true
 	}
 	for _, kind := range kinds {
-		names, err := s.files.List(KindArchiveFolder(kind), ".json")
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return report, err
+		}
+		homes := s.archiveHomes(kind)
+		for _, folder := range homes[1:] {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+			names, listErr := s.files.List(folder, ".json")
+			if listErr != nil {
+				s.archiveMoveFailed(&report, folder, listErr)
+				continue
+			}
+			report.AlreadyMonthly += len(names)
+		}
+		names, err := s.files.List(homes[0], ".json")
+		if err != nil {
+			s.archiveMoveFailed(&report, homes[0], err)
+			continue
 		}
 		if len(names) == 0 {
 			continue
@@ -65,7 +82,6 @@ func (s *Store) MoveArchiveIntoMonths(ctx context.Context, skip ...string) (Arch
 		}
 		for _, name := range names {
 			if err := ctx.Err(); err != nil {
-				s.logArchiveMonths(report, started, err)
 				return report, err
 			}
 			report.Listed++
@@ -73,13 +89,13 @@ func (s *Store) MoveArchiveIntoMonths(ctx context.Context, skip ...string) (Arch
 			time.Sleep(archiveMoveRest)
 		}
 	}
-	s.logArchiveMonths(report, started, nil)
 	return report, nil
 }
 
 // moveIntoMonth files one flat archived job, counting what happened in report.
 func (s *Store) moveIntoMonth(kind, id string, report *ArchiveMonthReport) {
 	if !validID.MatchString(id) {
+		s.archiveMoveFailed(report, id, fmt.Errorf("invalid job ID"))
 		return
 	}
 	lease, err := s.tryBeginPlacement(id)
@@ -120,15 +136,16 @@ func (s *Store) moveIntoMonthLocked(kind, id string) (string, error) {
 	if folder != flat {
 		return "", nil
 	}
-	fallback, stampErr := s.archivedAtLocked(flat, id)
-	if stampErr != nil {
-		fallback = s.nowLocked()
+	if job.Kind != kind {
+		return "", fmt.Errorf("envelope kind %q differs from folder kind %q", job.Kind, kind)
 	}
-	month := JobArchiveMonth(job, fallback)
+	month := s.archivePlacementLocked(job, flat).Month
 	to := KindArchiveMonthFolder(kind, month)
-	s.noteArchivedIn(kind, id, month)
+	if err := s.prepareArchiveMonth(kind, id, month); err != nil {
+		return "", err
+	}
 	s.noteSidecarsLocked(id)
-	s.dropScannedLocked(scanKey(flat, id))
+	s.noteRetainedChangeLocked(id, kind)
 	for _, ext := range append(append([]string(nil), Sidecars...), ArchiveStampExt, ".json") { // the envelope last
 		if err := s.moveNoReplace(flat+"/"+id+ext, to+"/"+id+ext); err != nil {
 			return "", fmt.Errorf("move %s%s into %s (what moved stays there and is read there; the rest is moved next start): %w", id, ext, to, err)
@@ -158,21 +175,17 @@ func (s *Store) archiveMoveFailed(report *ArchiveMonthReport, id string, err err
 	s.log.Debug("jobs archive month move: job left flat", "module", "jobs", "job_id", id, "cause", err.Error())
 }
 
-// logArchiveMonths is the pass's receipt: one INFO line when it listed anything, else DEBUG.
+// logArchiveMonths is the pass's INFO receipt, including boots with no flat files to move.
 func (s *Store) logArchiveMonths(r ArchiveMonthReport, started time.Time, stopped error) {
 	months := make([]string, 0, len(r.Months))
 	for month, n := range r.Months {
 		months = append(months, fmt.Sprintf("%s=%d", month, n))
 	}
 	sort.Strings(months)
-	args := []any{"module", "jobs", "listed", r.Listed, "moved", r.Moved, "months", months, "busy", r.Busy, "gone", r.Gone,
+	args := []any{"module", "jobs", "listed", r.Listed, "moved", r.Moved, "already_monthly", r.AlreadyMonthly, "months", months, "busy", r.Busy, "gone", r.Gone,
 		"failed", r.Failed, "failed_sample", r.FailedSample, "skipped_kinds", r.Skipped, "elapsed_ms", time.Since(started).Milliseconds()}
 	if stopped != nil {
 		args = append(args, "stopped", stopped.Error(), "effect", "the rest is filed at the next start")
-	}
-	if r.Listed == 0 && stopped == nil {
-		s.log.Debug("jobs archive filed by month: nothing was flat", args...)
-		return
 	}
 	s.log.Info("jobs archive filed by month", args...)
 }

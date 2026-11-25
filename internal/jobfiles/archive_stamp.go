@@ -50,8 +50,8 @@ func archiveStampRel(home, id string) string {
 }
 
 // writeArchiveStampLocked records that id is being archived into home now. The caller holds mu.
-func (s *Store) writeArchiveStampLocked(home, id string) error {
-	return s.files.WriteJSON(archiveStampRel(home, id), archiveStamp{ArchivedAt: s.nowLocked()})
+func (s *Store) writeArchiveStampLocked(home, id string, at time.Time) error {
+	return s.files.WriteJSON(archiveStampRel(home, id), archiveStamp{ArchivedAt: at})
 }
 
 // removeArchiveStampLocked removes id's stamp in home; a stamp that is already gone is fine. The caller holds mu.
@@ -97,16 +97,28 @@ func (s *Store) ArchivedAt(ctx context.Context, id string) (time.Time, error) {
 	return s.archivedAtLocked(folder, id)
 }
 
+var ErrArchiveMonthChanged = errors.New("the job is no longer archived in this month")
+
 // archiveGate is what a deletion that may only remove an archived job requires, checked under mu.
-type archiveGate struct{ before time.Time }
+type archiveGate struct {
+	before time.Time
+	month  string
+}
 
 // check refuses unless the envelope in folder is archived and was archived before the gate's time.
-func (g *archiveGate) check(s *Store, id, folder string) error {
+func (g *archiveGate) check(s *Store, job Job, folder string) error {
+	id := job.ID
 	if g == nil {
 		return nil
 	}
 	if !homeArchived(folder) {
 		return fmt.Errorf("job %s: %w", id, ErrNotArchived)
+	}
+	if g.month != "" {
+		if s.archivePlacementLocked(job, folder).Month != g.month {
+			return fmt.Errorf("job %s: %w", id, ErrArchiveMonthChanged)
+		}
+		return nil
 	}
 	at, err := s.archivedAtLocked(folder, id)
 	if err != nil {

@@ -31,15 +31,17 @@ func historyPath(files *filestore.Store, id string) (string, error) {
 	if _, statErr := os.Stat(active); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 		return active, nil
 	}
-	if archive, err := files.Path(jobfiles.KindArchiveFolder(KindGoal)); err == nil {
-		if _, statErr := os.Stat(filepath.Join(archive, id+HistoryExt)); statErr == nil {
-			return filepath.Join(archive, id+HistoryExt), nil
+	folders, err := jobfiles.KindArchiveFolders(files, KindGoal)
+	if err != nil {
+		return "", err
+	}
+	for _, folder := range folders {
+		archive, err := files.Path(folder + "/" + id + HistoryExt)
+		if err != nil {
+			return "", err
 		}
-		matches, _ := filepath.Glob(filepath.Join(archive, "*", id+HistoryExt)) // a goal id holds no pattern characters
-		for _, match := range matches {
-			if jobfiles.IsArchiveMonth(filepath.Base(filepath.Dir(match))) {
-				return match, nil
-			}
+		if _, err = os.Stat(archive); err == nil || !errors.Is(err, os.ErrNotExist) {
+			return archive, err
 		}
 	}
 	return active, nil

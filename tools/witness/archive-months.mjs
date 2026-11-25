@@ -2,14 +2,15 @@
 //  1. make two chats and two finished subagents (mock WITNESS_CHILD), archive the chats from the picker and the
 //     children from the Board: each lands in transcripts/archive/<this month>/ or jobs/archive/child/<this month>/;
 //  2. stop; put one chat and one child back flat, as an earlier version archived them, dated last month (the child's
-//     updated_at, the chat's saved summary); start: the boot movers file them into <last month>/ and log their
+//     updated_at, the chat's journal timestamps); start: the boot movers file them into <last month>/ and log their
 //     receipts; Board > Archived jobs and the picker's Archived list group by month;
 //  3. press Delete this month for last month in both lists: each item goes through its own delete, the result is
 //     said in plain words, and the month's files are gone;
-//  4. stop; delete this month's folders by hand (rm -r); start: both lists are empty and the boot logs no WARN or
-//     ERROR about the archive.
+//  4. delete this month's folders by hand, refresh, then restart: both lists are empty, with INFO receipts and
+//     no archive WARN or ERROR.
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { sleep } from './lib.mjs';
 import { sendPrompt, untilLine, untilTrue, report } from './scenarios.mjs';
 
@@ -19,34 +20,35 @@ const lastMonthDay = () => { const d = new Date(); d.setDate(1); d.setMonth(d.ge
 const ls = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 const archiveWords = /archiv|month|stamp|summar|transcript|leftover/i;
 
-async function newChat(ctx, text) {
-  const composer = ctx.page.getByLabel('Message', { exact: true });
-  await composer.fill('/new');
-  await ctx.page.getByRole('button', { name: 'Send message' }).click();
-  await sleep(3000);
-  const replies = await ctx.page.getByText('mock reply').count();
-  await sendPrompt(ctx, text);
-  await untilTrue(async () => (await ctx.page.getByText('mock reply').count()) > replies, 30000, eply to '${text}').catch(() => {});
-  await sleep(1500);
+const picker = (page) => page.locator('[data-session-picker]');
+
+async function newChat(ctx, title) {
+  const { page } = ctx;
+  const composer = page.getByLabel('Message', { exact: true });
+  if (!(await composer.isVisible())) await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await picker(page).click();
+  await page.getByRole('button', { name: 'New prime conversation' }).click();
+  await sleep(2500);
+  await sendPrompt(ctx, title);
+  await page.getByText('mock reply').last().waitFor({ state: 'visible' });
+  await picker(page).click();
+  const current = page.locator('.conversationWorkflowControls__item').filter({ has: page.locator('[aria-current="true"]') });
+  await current.locator('.conversationWorkflowControls__more').click();
+  await current.getByRole('button', { name: /^Rename / }).click();
+  await page.getByRole('textbox', { name: /^Rename / }).fill(title);
+  await page.getByRole('button', { name: /^Save name for / }).click();
+  await current.getByText(title, { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
 }
 
-// Archive the first conversation of the picker that is not the current one.
-async function archiveOneChat(ctx) {
+async function archiveOneChat(ctx, title) {
   const { page } = ctx;
-  await page.getByRole('button', { name: /^All conversations/ }).first().click();
-  await sleep(1000);
-  const items = page.locator('.conversationWorkflowControls__item');
-  for (let i = 0; i < await items.count(); i++) {
-    const row = items.nth(i).locator('.conversationWorkflowControls__row');
-    if (await row.getAttribute('aria-current')) continue;
-    await items.nth(i).locator('.conversationWorkflowControls__more').click();
-    await sleep(500);
-    await items.nth(i).getByRole('button', { name: /^Archive / }).click();
-    await sleep(2500);
-    break;
-  }
-  await page.keyboard.press('Escape').catch(() => {});
-  await sleep(500);
+  await picker(page).click();
+  const row = page.locator('.conversationWorkflowControls__item').filter({ hasText: title });
+  await row.locator('.conversationWorkflowControls__more').click();
+  await row.getByRole('button', { name: `Archive ${title}`, exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
 }
 
 async function openBoardArchived(ctx) {
@@ -66,7 +68,7 @@ async function openChatArchived(ctx) {
   await sleep(800);
   let toggle = page.getByRole('button', { name: /^Archived.$|^Hide archived$/ });
   if (!(await toggle.first().isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: /^All conversations/ }).first().click();
+    await picker(page).click();
     await sleep(800);
     toggle = page.getByRole('button', { name: /^Archived.$|^Hide archived$/ });
   }
@@ -94,14 +96,16 @@ export async function archiveMonths(ctx) {
   const thisMonth = monthOf(new Date());
   const last = lastMonthDay();
   const lastMonth = monthOf(last);
+  const thisLabel = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
   const lastLabel = last.toLocaleString('en-US', { month: 'long', year: 'numeric' });
   const t0 = ctx.log.mark();
 
   // 1. Two chats and two finished subagents, archived through the UI.
-  for (const step of ['a', 'b']) await newChat(ctx, `witness archive months chat ${step}`);
+  const titles = ['Archive witness One', 'Archive witness Two'];
+  for (const title of titles) await newChat(ctx, title);
   for (const step of ['one', 'two']) {
     await sendPrompt(ctx, `witness archive months ${step} WITNESS_CHILD`);
-    await page.locator('[aria-label^="Child result from"]').nth(step === 'one' ? 0 : 1).waitFor({ state: 'visible', timeout: 60000 }).catch(() => {});
+    await page.locator('[aria-label^="Child result from"]').nth(step === 'one' ? 0 : 1).waitFor({ state: 'visible', timeout: 60000 });
     await sleep(2000);
   }
   await page.getByRole('button', { name: 'Board' }).first().click();
@@ -112,7 +116,7 @@ export async function archiveMonths(ctx) {
     await sleep(2500);
   }
   await newChat(ctx, 'witness archive months current chat');
-  for (let k = 0; k < 2; k++) await archiveOneChat(ctx);
+  for (const title of titles) await archiveOneChat(ctx, title);
   const chatMonth = path.join(root, 'transcripts', 'archive', thisMonth);
   const childMonth = path.join(root, 'jobs', 'archive', 'child', thisMonth);
   await untilTrue(() => ls(chatMonth).filter((f) => f.endsWith('.jsonl.gz')).length >= 2 && ls(childMonth).filter((f) => f.endsWith('.json')).length >= 2, 30000, 'two chats and two children in this month\'s folders');
@@ -126,16 +130,20 @@ export async function archiveMonths(ctx) {
     const chatFlat = path.join(root, 'transcripts', 'archive');
     flatChat = afterArchive.chats[0];
     fs.renameSync(path.join(chatMonth, flatChat), path.join(chatFlat, flatChat));
-    fs.utimesSync(path.join(chatFlat, flatChat), last, last); // the mover's fallback when no summary was saved yet
+    const transcript = path.join(chatFlat, flatChat);
+    const archivedAt = fs.statSync(transcript).mtime;
+    const oldActivity = last.toISOString();
+    const journal = gunzipSync(fs.readFileSync(transcript)).toString().trimEnd().split('\n').map((line) => {
+      const entry = JSON.parse(line);
+      entry.at = oldActivity;
+      if (entry.fact === 'root') entry.value.created_at = oldActivity;
+      return JSON.stringify(entry);
+    });
+    fs.writeFileSync(transcript, gzipSync(journal.join('\n') + '\n'));
+    fs.utimesSync(transcript, archivedAt, archivedAt);
     const summaryName = flatChat.replace(/\.jsonl\.gz$/, '.json');
     const summary = path.join(chatMonth, 'summaries', summaryName);
-    if (fs.existsSync(summary)) {
-      const sum = JSON.parse(fs.readFileSync(summary, 'utf8'));
-      if (sum.facts) sum.facts.UpdatedAt = last.toISOString();
-      fs.mkdirSync(path.join(chatFlat, 'summaries'), { recursive: true });
-      fs.writeFileSync(path.join(chatFlat, 'summaries', summaryName), JSON.stringify(sum));
-      fs.rmSync(summary);
-    }
+    if (fs.existsSync(summary)) fs.rmSync(summary); // derive the last message time from the transcript
     flatChild = afterArchive.children[0].replace(/\.json$/, '');
     const childFlat = path.join(root, 'jobs', 'archive', 'child');
     for (const f of ls(childMonth).filter((f) => f.startsWith(`${flatChild}.`))) fs.renameSync(path.join(childMonth, f), path.join(childFlat, f));
@@ -154,36 +162,50 @@ export async function archiveMonths(ctx) {
   const board = await openBoardArchived(ctx);
   await ctx.shot('archive-months-board-grouped');
   const boardGrouped = await text(board);
+  for (const label of [thisLabel, lastLabel]) await board.getByRole('group', { name: label, exact: true }).waitFor();
   const boardDelete = await deleteMonth(ctx, board, lastLabel);
   await sleep(1500);
   await ctx.shot('archive-months-board-after-delete');
   const chats = await openChatArchived(ctx);
   await ctx.shot('archive-months-chats-grouped');
   const chatsGrouped = await text(chats);
+  for (const label of [thisLabel, lastLabel]) await chats.getByRole('group', { name: label, exact: true }).waitFor();
   const chatsDelete = await deleteMonth(ctx, chats, lastLabel);
   await sleep(1500);
   await ctx.shot('archive-months-chats-after-delete');
   const lastMonthLeft = { chat: ls(path.join(root, 'transcripts', 'archive', lastMonth)).filter((f) => f.startsWith('gen-')), child: ls(path.join(root, 'jobs', 'archive', 'child', lastMonth)).filter((f) => f.endsWith('.json')) };
 
-  // 4. This month's folders deleted by hand while the app is stopped.
-  const tBoot2 = ctx.log.mark();
-  await ctx.restartApp(() => {
-    fs.rmSync(chatMonth, { recursive: true, force: true });
-    fs.rmSync(childMonth, { recursive: true, force: true });
-  });
-  await sleep(8000); // the after-publish work (movers, child labels, the work command index) runs meanwhile
+  // Delete by hand while the folders are known, then refresh and restart.
+  const handDelete = ctx.log.mark();
+  fs.rmSync(chatMonth, { recursive: true });
+  fs.rmSync(childMonth, { recursive: true });
+  await chats.getByRole('button', { name: 'Refresh archived conversations' }).click();
+  await chats.getByText('No archived conversations.').waitFor();
+  await openBoardArchived(ctx);
+  await board.getByText('Nothing is archived.').waitFor();
+  const vanishedChat = await untilLine(ctx, handDelete, (r) => r.level === 'INFO' && r.msg === 'conversation archive month folder is gone' && r.month === thisMonth, 15000);
+  const vanishedJob = await untilLine(ctx, handDelete, (r) => r.level === 'INFO' && r.msg === 'jobs archive month folders gone, forgotten' && r.kind === 'child' && r.months.includes(thisMonth), 15000);
+  await ctx.restartApp();
   const boardEnd = await text(await openBoardArchived(ctx));
   await ctx.shot('archive-months-board-after-hand-delete');
   const chatsEnd = await text(await openChatArchived(ctx));
   await ctx.shot('archive-months-chats-after-hand-delete');
-  const warns = ctx.log.after(tBoot2).filter((r) => r.level === 'WARN' || r.level === 'ERROR');
+  const warns = ctx.log.after(handDelete).filter((r) => r.level === 'WARN' || r.level === 'ERROR');
   const archiveWarns = warns.filter((r) => archiveWords.test(JSON.stringify(r)));
 
+  const boot = ctx.log.after(tBoot1);
+  const firstBoot = boot.filter((r) => r.session_id === jobsMoved?.session_id);
+  const paint = firstBoot.find((r) => r.event === 'chat.first_paint' && r.hook_wired && r['ui.outcome'] === 'ok');
+  const monthDeletes = boot.filter((r) => r.msg === 'archive.month.deleted' && r['ui.month'] === lastMonth);
   report(ctx, 'archive-months', t0, {
     this_month: thisMonth, last_month: lastMonth,
+    migration_boot_session: jobsMoved?.session_id,
+    migration_boot_painted: paint ? JSON.stringify(paint) : 'missing',
+    delete_receipts: JSON.stringify(monthDeletes),
+    vanished_chat_info: Boolean(vanishedChat), vanished_job_info: Boolean(vanishedJob),
     archived_into_this_month: `chats=${afterArchive.chats.length} children=${afterArchive.children.length}`,
-    jobs_receipt: jobsMoved ? `listed=${jobsMoved.listed} moved=${jobsMoved.moved} months=${JSON.stringify(jobsMoved.months)} failed=${jobsMoved.failed} skipped_kinds=${JSON.stringify(jobsMoved.skipped_kinds)} elapsed_ms=${jobsMoved.elapsed_ms}` : 'NO jobs archive filed by month line within 60 s',
-    chats_receipt: chatsMoved ? `listed=${chatsMoved.listed} moved=${chatsMoved.moved} months=${JSON.stringify(chatsMoved.months)} failed=${chatsMoved.failed} elapsed_ms=${chatsMoved.elapsed_ms}` : 'NO conversation archive filed by month line within 60 s',
+    jobs_receipt: jobsMoved ? `listed=${jobsMoved.listed} moved=${jobsMoved.moved} already_monthly=${jobsMoved.already_monthly} months=${JSON.stringify(jobsMoved.months)} failed=${jobsMoved.failed} skipped_kinds=${JSON.stringify(jobsMoved.skipped_kinds)} elapsed_ms=${jobsMoved.elapsed_ms}` : 'NO jobs archive filed by month line within 60 s',
+    chats_receipt: chatsMoved ? `listed=${chatsMoved.listed} moved=${chatsMoved.moved} already_monthly=${chatsMoved.already_monthly} months=${JSON.stringify(chatsMoved.months)} failed=${chatsMoved.failed} elapsed_ms=${chatsMoved.elapsed_ms}` : 'NO conversation archive filed by month line within 60 s',
     filed_into_last_month: `chat=${filed.chat} child=${filed.child}`,
     board_grouped: boardGrouped.slice(0, 600),
     board_delete_month: boardDelete || 'no result line',
@@ -195,7 +217,9 @@ export async function archiveMonths(ctx) {
     warn_error_after_hand_delete_boot: warns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
     archive_warns_after_hand_delete_boot: archiveWarns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
   });
-  const ok = jobsMoved?.moved >= 1 && chatsMoved?.moved >= 1 && filed.chat && filed.child && /Deleted 1 of 1/.test(boardDelete) && /Deleted 1 of 1/.test(chatsDelete)
+  const ok = paint && vanishedChat && vanishedJob && monthDeletes.length === 2
+    && monthDeletes.every((r) => r['ui.deleted'] === 1 && r['ui.kept'] === 0 && r['ui.failed'] === 0)
+    && jobsMoved?.moved === 1 && jobsMoved.already_monthly >= 1 && chatsMoved?.moved === 1 && chatsMoved.already_monthly >= 1 && filed.chat && filed.child && /Deleted 1 of 1/.test(boardDelete) && /Deleted 1 of 1/.test(chatsDelete)
     && lastMonthLeft.chat.length === 0 && lastMonthLeft.child.length === 0 && /Nothing is archived/.test(boardEnd) && /No archived conversations/.test(chatsEnd) && archiveWarns.length === 0;
   if (!ok) throw new Error('archive-months: a step did not do what it should; see the lines above');
 }

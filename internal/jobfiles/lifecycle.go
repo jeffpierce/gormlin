@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"time"
 )
 
 // ArchiveFolder holds archived jobs, one folder per kind (KindArchiveFolder) and in it one per month
@@ -99,16 +100,16 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 		return nil, err
 	}
 	to = KindFolder(job.Kind)
-	archivedIn := s.archivedHome(job.Kind, id) // where its archive stamp is, when it is leaving the archive
-	if homeArchived(from) {
-		archivedIn = from
-	}
+	var archivedAt time.Time
 	if archive {
 		to = from
 		if !homeArchived(from) { // a repeat of an archive that finished leaves the job in its month
-			month := JobArchiveMonth(job, s.nowLocked())
+			archivedAt = s.nowLocked()
+			month := JobArchiveMonth(job, archivedAt)
 			to = KindArchiveMonthFolder(job.Kind, month)
-			s.noteArchivedIn(job.Kind, id, month) // before any file moves: a lookup meanwhile finds each file
+			if err := s.prepareArchiveMonth(job.Kind, id, month); err != nil {
+				return nil, fmt.Errorf("prepare archive folder for job %s: %w", id, err)
+			}
 		}
 	}
 	if !archive && homeArchived(from) {
@@ -136,7 +137,7 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	// preceded by the archive stamp, so the envelope only ever lands beside a stamp of this very move.
 	if from != to {
 		if archive {
-			if err := s.writeArchiveStampLocked(to, id); err != nil {
+			if err := s.writeArchiveStampLocked(to, id, archivedAt); err != nil {
 				return nil, fmt.Errorf("record when job %s was archived (sidecars moved, envelope kept; retry): %w", id, err)
 			}
 		}
@@ -147,9 +148,11 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	if !archive {
 		// Back in the active view: it is no longer archived, so its archive time goes. A failure here is
 		// harmless to the job (only an archived envelope's stamp is read) and the next archive overwrites it.
-		if err := s.removeArchiveStampLocked(archivedIn, id); err != nil {
-			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
-				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
+		for _, home := range s.idArchiveHomes(job.Kind, id) {
+			if err := s.removeArchiveStampLocked(home, id); err != nil {
+				s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "folder", home,
+					"cause", err.Error(), "effect", "the stamp is ignored while the job is active")
+			}
 		}
 		s.forgetArchived(job.Kind, id)
 	} else {
@@ -235,7 +238,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	if expected != nil && !reflect.DeepEqual(job, *expected) {
 		return fmt.Errorf("job %s changed while its retained result was checked; retry deletion", id)
 	}
-	if err := gate.check(s, id, folder); err != nil { // decided here, under the lock that places the job
+	if err := gate.check(s, job, folder); err != nil { // decided here, under the lock that places the job
 		return err
 	}
 	if err := refuseLive(job, "deleted"); err != nil {

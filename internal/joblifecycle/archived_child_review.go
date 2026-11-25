@@ -16,7 +16,7 @@ type archivedChildAuthorizer interface {
 // of the capped archive list. The caller supplies host-stamped principal.
 func (s *Service) ReadArchivedChildReview(ctx context.Context, principal seam.OpaqueID, id string) (seam.ArchivedChildReviewReply, error) {
 	var out seam.ArchivedChildReviewReply
-	missing := seam.TypedError{Code: seam.CodeJobMissing, Message: "The archived child could not be verified for this operator."}
+	missing := seam.TypedError{Code: seam.CodeJobMissing, Message: "This archived child is unavailable."}
 	if s == nil || s.jobs == nil || principal == "" || id == "" {
 		return out, missing
 	}
@@ -25,8 +25,8 @@ func (s *Service) ReadArchivedChildReview(ctx context.Context, principal seam.Op
 		return out, missing
 	}
 	defer finish()
-	job, archived, err := s.jobs.ReadRetained(id)
-	if err != nil || !archived || job.Kind != "child" {
+	job, placement, err := s.jobs.ReadArchived(ctx, id)
+	if err != nil || job.Kind != "child" {
 		return out, missing
 	}
 	s.mu.Lock()
@@ -50,8 +50,10 @@ func (s *Service) ReadArchivedChildReview(ctx context.Context, principal seam.Op
 	readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	review, reviewErr := reviewer.ArchivedJobDeliveryReview(readCtx, job)
-	row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
-		Month: jobfiles.JobArchiveMonth(job, job.CreatedAt)}
+	row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Month: placement.Month}
+	if at := placement.ArchivedAt; !at.IsZero() {
+		row.ArchivedAt = &at
+	}
 	if reviewErr != nil {
 		row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
 	} else {

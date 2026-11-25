@@ -238,6 +238,10 @@ type jobReadFailure struct {
 
 func (s *Store) logReadFailures(failures []jobReadFailure) {
 	for _, failure := range failures {
+		if homeArchived(failure.file) && IsMissing(failure.err) {
+			s.log.Info("archived job file left out of listing", "module", "jobs", "file", failure.file, "cause", failure.err)
+			continue
+		}
 		s.log.Error("job file unreadable", "module", "jobs", "file", failure.file, "error", failure.err.Error(), "effect", "job skipped; it will not appear in Jobs")
 	}
 }

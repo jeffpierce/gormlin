@@ -45,6 +45,9 @@ func (x *workCommandIndex) build() {
 				}
 				transcripts++
 				read, gz, readErr := x.indexTranscript(string(id), filepath.Join(dir, transcriptFileName(string(id))))
+				if i > 0 && errors.Is(readErr, os.ErrNotExist) {
+					continue // an archived file was removed after its directory was read
+				}
 				bytesRead += read
 				if gz {
 					compressed++

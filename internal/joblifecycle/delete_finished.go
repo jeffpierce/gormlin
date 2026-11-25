@@ -17,5 +17,5 @@ func (s *Service) DeleteFinished(ctx context.Context, id, by string) error {
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
-	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, nil, true)
+	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, nil, "", true)
 }

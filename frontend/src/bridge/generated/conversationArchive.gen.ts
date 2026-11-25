@@ -28,6 +28,7 @@ export interface ArchivedConversationList {
 
 export interface ConversationArchiveCommand {
   readonly conversation_id: string;
+  readonly archive_month?: string;
   readonly by: string;
 }
 

@@ -7,11 +7,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
 // Archived jobs are kept by month (ruling gormlin:198): jobs/archive/<kind>/<YYYY-MM>/<id>.json, with the job's
 // sidecars and its .archived stamp beside it. The month is the local calendar month of the job's last activity
-// (UpdatedAt; CreatedAt when that is unset; the time of archiving when both are), so a person can delete a whole
+// (UpdatedAt, or the time of archiving when unknown), so a person can delete a whole
 // month of old work by hand, and the Archived view groups by the same month. The month folder sits under the kind
 // folder, never directly under jobs/archive/, where every folder name is read as a kind (checkKind).
 //
@@ -25,8 +27,7 @@ import (
 // did with one archive folder (the active folder, the flat archive folder and the job's month folder).
 //
 // A person may delete files or a whole month folder by hand at any time. A lookup then stats a missing path and
-// finds no job there, which is what it finds for any job that is gone; a listing skips a missing folder and forgets
-// the months whose folder is gone (DEBUG line), so no WARN, no error and no retry follows a hand delete.
+// finds no job there; a listing skips a missing folder and logs it at INFO.
 
 var monthFolderName = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 
@@ -36,14 +37,10 @@ func IsArchiveMonth(name string) bool { return monthFolderName.MatchString(name)
 // MonthOf is the month folder name of t in local time: what a person sees in their calendar.
 func MonthOf(t time.Time) string { return t.Local().Format("2006-01") }
 
-// JobArchiveMonth is the month job is filed under: its last activity (UpdatedAt), else when it was created, else
-// fallback (the time it is archived, or its archive stamp for a job archived before months existed).
+// JobArchiveMonth is the month of the last activity, or the archive time if unknown.
 func JobArchiveMonth(job Job, fallback time.Time) string {
-	switch {
-	case !job.UpdatedAt.IsZero():
+	if !job.UpdatedAt.IsZero() {
 		return MonthOf(job.UpdatedAt)
-	case !job.CreatedAt.IsZero():
-		return MonthOf(job.CreatedAt)
 	}
 	return MonthOf(fallback)
 }
@@ -74,7 +71,11 @@ func (s *Store) monthsOfLocked(kind string) *kindMonths {
 	km := &kindMonths{months: map[string]bool{}, where: map[string]string{}}
 	m.kinds[kind] = km
 	started := time.Now()
-	for _, month := range s.readMonthNames(kind) {
+	names, err := s.readMonthNames(kind)
+	if err != nil {
+		return km
+	}
+	for _, month := range names {
 		s.readMonthIDs(kind, month, km)
 	}
 	if len(km.months) > 0 {
@@ -85,18 +86,39 @@ func (s *Store) monthsOfLocked(kind string) *kindMonths {
 }
 
 // readMonthNames lists the month folders in kind's archive folder ("" when there is none).
-func (s *Store) readMonthNames(kind string) []string {
-	abs, err := s.files.Path(KindArchiveFolder(kind))
+func (s *Store) readMonthNames(kind string) ([]string, error) {
+	names, err := archiveMonthNames(s.files, kind)
 	if err != nil {
-		return nil
+		s.log.Debug("jobs archive months not listed", "module", "jobs", "kind", kind, "cause", err.Error(),
+			"effect", "only the flat archive folder is read until the next listing")
+	}
+	return names, err
+}
+
+// KindArchiveFolders lists the flat and monthly archive folders for file-only readers.
+func KindArchiveFolders(files *filestore.Store, kind string) ([]string, error) {
+	months, err := archiveMonthNames(files, kind)
+	if err != nil {
+		return nil, err
+	}
+	folders := []string{KindArchiveFolder(kind)}
+	for _, month := range months {
+		folders = append(folders, KindArchiveMonthFolder(kind, month))
+	}
+	return folders, nil
+}
+
+func archiveMonthNames(files *filestore.Store, kind string) ([]string, error) {
+	abs, err := files.Path(KindArchiveFolder(kind))
+	if err != nil {
+		return nil, err
 	}
 	entries, err := os.ReadDir(abs)
+	if IsMissing(err) {
+		return nil, nil
+	}
 	if err != nil {
-		if !IsMissing(err) {
-			s.log.Debug("jobs archive months not listed", "module", "jobs", "kind", kind, "cause", err.Error(),
-				"effect", "only the flat archive folder is read until the next listing")
-		}
-		return nil
+		return nil, err
 	}
 	var names []string
 	for _, entry := range entries {
@@ -104,7 +126,7 @@ func (s *Store) readMonthNames(kind string) []string {
 			names = append(names, entry.Name())
 		}
 	}
-	return names
+	return names, nil
 }
 
 // readMonthIDs records month and the id of every file in its folder (envelopes, sidecars, stamps).
@@ -146,10 +168,16 @@ var archivedFileExts = append([]string{".json"}, leftoverExts...)
 // folders are read again from disk (a listing already reads every folder it returns), so a month a person deleted by
 // hand is forgotten here and one this process does not know yet is read.
 func (s *Store) archiveHomes(kind string) []string {
-	names := s.readMonthNames(kind)
 	m := &s.months
 	m.mu.Lock()
 	km := s.monthsOfLocked(kind)
+	names, err := s.readMonthNames(kind)
+	if err != nil {
+		// An inaccessible parent is not evidence that its month folders vanished.
+		for month := range km.months {
+			names = append(names, month)
+		}
+	}
 	present := make(map[string]bool, len(names))
 	for _, month := range names {
 		present[month] = true
@@ -173,8 +201,8 @@ func (s *Store) archiveHomes(kind string) []string {
 	}
 	m.mu.Unlock()
 	if len(gone) > 0 {
-		s.log.Debug("jobs archive month folders gone, forgotten", "module", "jobs", "kind", kind, "months", gone,
-			"cause", "the folder is no longer there (deleted by hand)", "effect", "its jobs are not listed; nothing else reads them")
+		s.log.Info("jobs archive month folders gone, forgotten", "module", "jobs", "kind", kind, "months", gone,
+			"cause", "the folders are no longer on disk")
 	}
 	sort.Strings(names)
 	homes := make([]string, 0, len(names)+1)
@@ -203,14 +231,6 @@ func (s *Store) archivedHome(kind, id string) string {
 	return KindArchiveMonthFolder(kind, month)
 }
 
-// placedHome is the folder id's envelope is in when it is active (archived false) or archived (archived true).
-func (s *Store) placedHome(kind, id string, archived bool) string {
-	if archived {
-		return s.archivedHome(kind, id)
-	}
-	return KindFolder(kind)
-}
-
 // idHomes is every folder that can hold id's files: the active folder, the flat archive folder and its month folder.
 func (s *Store) idHomes(kind, id string) []string {
 	homes := []string{KindFolder(kind), KindArchiveFolder(kind)}
@@ -223,15 +243,23 @@ func (s *Store) idHomes(kind, id string) []string {
 // idArchiveHomes is idHomes without the active folder.
 func (s *Store) idArchiveHomes(kind, id string) []string { return s.idHomes(kind, id)[1:] }
 
-// noteArchivedIn records that id's files go into (or are in) month. It is called before the first file moves, so a
-// lookup during the move finds every file wherever it is.
-func (s *Store) noteArchivedIn(kind, id, month string) {
+// prepareArchiveMonth creates the folder and indexes the destination together. Listings cannot
+// discard the destination from the index between preparation and the first rename.
+func (s *Store) prepareArchiveMonth(kind, id, month string) error {
 	m := &s.months
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	km := s.monthsOfLocked(kind)
+	dir, err := s.files.Path(KindArchiveMonthFolder(kind, month))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	km.months[month] = true
 	km.where[id] = month
-	m.mu.Unlock()
+	return nil
 }
 
 // forgetArchived drops id's month once its files left the archive (restored or deleted).
