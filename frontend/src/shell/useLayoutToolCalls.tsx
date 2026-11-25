@@ -84,6 +84,7 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
           resultMetadata={toolCall.kind === 'live-tool-call' ? toolCall.resultMetadata : undefined}
           originalResult={toolCall.kind === 'live-tool-call' ? toolCall.originalResult : undefined}
           structuredContent={toolCall.kind === 'live-tool-call' ? toolCall.structuredContent : undefined}
+          historyRef={toolCall.kind === 'live-tool-call' ? toolCall.historyRef : undefined}
           action={toolCall.kind === 'live-tool-call' && FOREGROUND_JOB_TOOLS.has(toolCall.name) ? <BackgroundRowAction toolCall={toolCall} /> : undefined}
           spokenState={human?.movedToBackground ? 'moved to the background' : undefined}
           expanded={expanded.has(segment.id)}

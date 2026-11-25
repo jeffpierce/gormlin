@@ -41,23 +41,9 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 				}
 				break // Ignore only a torn final JSONL line.
 			}
-			var line transcriptFileLine
-			body := bytes.TrimSuffix(raw, []byte{'\n'})
-			if err := json.Unmarshal(body, &line); err != nil {
-				return nil, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
-			}
-			// Historical writers sometimes stated the operation only on the
-			// envelope or only on its message. Missing is not conflicting evidence.
-			if line.Kind == "message" && line.Message != nil {
-				if line.OperationID == "" {
-					line.OperationID = line.Message.OperationID
-				}
-				if line.Message.OperationID == "" {
-					line.Message.OperationID = line.OperationID
-				}
-			}
-			if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
-				return nil, fmt.Errorf("validate conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
+			line, err := decodeTranscriptLine(raw, lineNumber, conversationID, transcriptID)
+			if err != nil {
+				return nil, err
 			}
 			if _, exists := state.byID[line.EntryID]; exists {
 				return nil, fmt.Errorf("conversation transcript %q repeats entry %s", transcriptID, line.EntryID)
@@ -73,6 +59,31 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 		}
 	}
 	return state, nil
+}
+
+// decodeTranscriptLine reads and validates one complete line (its newline is
+// optional). The whole-file load and a read of one line at a known offset
+// (transcript_line_index.go) share it, so both accept exactly the same lines.
+func decodeTranscriptLine(raw []byte, lineNumber int, conversationID, transcriptID string) (transcriptFileLine, error) {
+	var line transcriptFileLine
+	body := bytes.TrimSuffix(raw, []byte{'\n'})
+	if err := json.Unmarshal(body, &line); err != nil {
+		return line, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
+	}
+	// Historical writers sometimes stated the operation only on the
+	// envelope or only on its message. Missing is not conflicting evidence.
+	if line.Kind == "message" && line.Message != nil {
+		if line.OperationID == "" {
+			line.OperationID = line.Message.OperationID
+		}
+		if line.Message.OperationID == "" {
+			line.Message.OperationID = line.OperationID
+		}
+	}
+	if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
+		return line, fmt.Errorf("validate conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
+	}
+	return line, nil
 }
 
 func validateTranscriptLine(line transcriptFileLine, conversationID, transcriptID string) error {
