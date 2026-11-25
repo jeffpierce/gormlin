@@ -42,7 +42,8 @@ func (s *Store) retainLate(st attemptState, o seam.UsageObservation) error {
 		v.FirstEvidenceID = event
 	}
 	v.LatestEvidenceID = event
-	if promoteLateObservation(v, o) {
+	promoted, cause := promoteLateObservation(v, o)
+	if promoted {
 		v.LastObservationID = event
 		v.LastSource = o.Source
 		v.LastObservedAt = &o.ObservedAt
@@ -55,30 +56,36 @@ func (s *Store) retainLate(st attemptState, o seam.UsageObservation) error {
 	v.Reason = "late_native_usage_retained"
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: late native evidence retained", "module", "usage", "operation_id", v.Attribution.OperationID, "attempt_id", v.Attribution.AttemptID, "event_id", event, "source", o.Source, "scope", o.Scope, "coverage", v.Coverage, "reason", v.Reason)
+	s.log.Info("usage: late native evidence retained", "module", "usage", "operation_id", v.Attribution.OperationID, "attempt_id", v.Attribution.AttemptID, "event_id", event, "source", o.Source, "scope", o.Scope, "coverage", v.Coverage, "reason", v.Reason,
+		"promoted", promoted, "not_promoted_cause", cause)
 	return nil
 }
 
 // A late event stays in memory even if it cannot become the latest request
-// observation. The projection advances only for a complete, newer snapshot of
-// the same native turn with nondecreasing thread counters.
-func promoteLateObservation(v seam.UsageAttemptView, next seam.UsageObservation) bool {
+// observation. The projection advances only for a complete snapshot of the
+// same native turn with nondecreasing thread counters. Newer means arrived
+// later: events are applied one at a time in arrival order (Store.opMu), so a
+// clock step back between two snapshots does not drop the later one; the
+// counters, not the timestamps, catch a stale snapshot.
+func promoteLateObservation(v seam.UsageAttemptView, next seam.UsageObservation) (bool, string) {
 	if !next.Complete || next.ProviderSession == nil || next.ProviderSession.ProviderSessionID == "" ||
 		next.ProviderSession.ProviderTurnID == "" || next.ObservedAt.IsZero() {
-		return false
+		return false, "late_snapshot_incomplete"
 	}
 	previous := v.LastObservation
 	if previous == nil {
-		return true
+		return true, ""
 	}
 	if previous.Scope != next.Scope || previous.Source != next.Source ||
 		previous.ProviderSession == nil ||
 		previous.ProviderSession.ProviderSessionID != next.ProviderSession.ProviderSessionID ||
-		previous.ProviderSession.ProviderTurnID != next.ProviderSession.ProviderTurnID ||
-		previous.ObservedAt.After(next.ObservedAt) || !monotonic(previous.Counters, next.Counters) {
-		return false
+		previous.ProviderSession.ProviderTurnID != next.ProviderSession.ProviderTurnID {
+		return false, "late_snapshot_other_turn"
 	}
-	return true
+	if !monotonic(previous.Counters, next.Counters) {
+		return false, "late_snapshot_counters_decreased"
+	}
+	return true, ""
 }
 
 var _ seam.LateUsageWriter = (*Store)(nil)

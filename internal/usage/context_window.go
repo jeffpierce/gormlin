@@ -19,7 +19,9 @@ func (s *Store) LatestConversationAttempt(ctx context.Context, conversationID se
 }
 
 // RecentConversationAttempts returns up to limit newest admitted conversation
-// requests, newest first, with the same filter as LatestConversationAttempt.
+// requests, newest first by sequence (conversation generation, then dispatch
+// ordinal; a clock step back cannot reorder them), with the same filter as
+// LatestConversationAttempt.
 func (s *Store) RecentConversationAttempts(ctx context.Context, conversationID seam.OpaqueID, limit int) ([]seam.UsageAttemptView, error) {
 	if conversationID == "" {
 		return nil, errors.New("context conversation is required")
@@ -31,6 +33,7 @@ func (s *Store) RecentConversationAttempts(ctx context.Context, conversationID s
 		a := st.view.Attribution
 		return a.ConversationID == conversationID && seam.MeasuresConversationContext(a.Purpose)
 	})
+	newestContextFirst(states)
 	if len(states) > limit {
 		states = states[:limit]
 	}

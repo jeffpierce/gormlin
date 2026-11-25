@@ -8,7 +8,9 @@ import (
 )
 
 // PreviousCompletedContextAttempt reads only completed usage from the same
-// conversation and logical model selection, before the supplied admission.
+// conversation and logical model selection, sent before the supplied request.
+// "Before" is by sequence (seam.ContextAttemptBefore), so a clock step back
+// between the two admissions cannot hide the prior count from the meter.
 func (s *Store) PreviousCompletedContextAttempt(ctx context.Context, latest seam.UsageAttribution) (*seam.UsageAttemptView, error) {
 	if latest.ConversationID == "" || latest.AttemptID == "" || latest.AdmittedAt.IsZero() {
 		return nil, errors.New("context fallback scope is incomplete")
@@ -24,7 +26,7 @@ func (s *Store) PreviousCompletedContextAttempt(ctx context.Context, latest seam
 		if a.ConversationID != latest.ConversationID || a.AttemptID == latest.AttemptID || v.FinishedAt == nil {
 			return false
 		}
-		if a.AdmittedAt.After(latest.AdmittedAt) || (a.AdmittedAt.Equal(latest.AdmittedAt) && a.AttemptID >= latest.AttemptID) {
+		if before, _ := seam.ContextAttemptBefore(a, latest); !before {
 			return false
 		}
 		if !seam.MeasuresConversationContext(a.Purpose) || !completedInputObservation(v.LastObservation) {
@@ -45,7 +47,13 @@ func (s *Store) PreviousCompletedContextAttempt(ctx context.Context, latest seam
 	if len(states) == 0 {
 		return nil, nil
 	}
+	newestContextFirst(states)
 	view := states[0].view
+	_, basis := seam.ContextAttemptBefore(view.Attribution, latest)
+	s.log.Debug("usage: prior context request chosen", "module", "usage", "conversation_id", latest.ConversationID,
+		"attempt_id", latest.AttemptID, "generation", latest.Generation, "dispatch_ordinal", latest.DispatchOrdinal,
+		"prior_attempt_id", view.Attribution.AttemptID, "prior_generation", view.Attribution.Generation,
+		"prior_dispatch_ordinal", view.Attribution.DispatchOrdinal, "order_basis", basis, "candidates", len(states))
 	return &view, nil
 }
 

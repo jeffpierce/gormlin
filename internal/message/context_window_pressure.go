@@ -39,7 +39,7 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		}
 	}
 	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
-		if predatesCheckpoint(m, checkpoint) {
+		if order := a.checkpointOrder(job, m, checkpoint, "preparation"); order.Predates {
 			// The last counted request ran before this chat was compacted, so its
 			// count is the old, larger context. Count the prepared request (saved
 			// summary plus what came after) against the same window instead.
@@ -53,7 +53,9 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 				"checkpoint_id", checkpoint.ID, "checkpoint_created_at", checkpoint.CreatedAt,
 				"stale_usage_attempt_id", stale.AttemptID, "stale_usage_observed_at", stale.ObservedAt,
 				"stale_input_tokens", observedCounterValue(stale.InputTokens), "estimated_input_tokens", estimate,
-				"window_tokens", observedCounterValue(m.WindowTokens),
+				"window_tokens", observedCounterValue(m.WindowTokens), "order_basis", order.Basis,
+				"stale_generation", order.AttemptGeneration, "covered_generation", order.CoveredGeneration,
+				"stale_dispatch_ordinal", order.AttemptOrdinal, "summary_dispatch_ordinal", order.SummaryOrdinal,
 				"effect", "keyframe and compaction decision use the estimate of the compacted request")
 		}
 		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
@@ -104,14 +106,6 @@ func (a *Authority) preparationWindow(ctx context.Context, req seam.DispatchRequ
 // keyframe, the automatic decision and the Chat meter all replace it with an
 // estimate of the compacted request rather than show the old size as current.
 const ReasonObservationPredatesCheckpoint = "request_observation_predates_checkpoint"
-
-// predatesCheckpoint: a provider count observed at or before the checkpoint
-// describes the prompt the checkpoint replaced. A local estimate is computed
-// from the prepared (already compacted) request and never predates it.
-func predatesCheckpoint(m seam.ContextWindowMeasurement, checkpoint *seam.ContextCheckpoint) bool {
-	return checkpoint != nil && m.MeasurementSource != seam.ContextMeasurementLocalEstimate &&
-		m.ObservedAt != nil && !m.ObservedAt.After(checkpoint.CreatedAt)
-}
 
 func freshConversation(history seam.Transcript, m seam.ContextWindowMeasurement) bool {
 	return m.Reason == "no_request_observed" && len(history.Entries) == 0 &&

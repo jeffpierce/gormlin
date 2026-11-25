@@ -15,7 +15,14 @@ import (
 // active, native-owned or changing state can leave it explicitly unavailable. The window
 // comes from one rule: a single model's own window, or for a pool or Auto the
 // tightest usable capacity among its admissible members (WindowScope names it).
+// A change in where the reading comes from is logged once (noteMeterSource).
 func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest, live seam.UsageLiveProjection) seam.ContextWindowMeasurement {
+	m := measureContextWindow(ctx, deps, req, live)
+	noteMeterSource(deps, m)
+	return m
+}
+
+func measureContextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest, live seam.UsageLiveProjection) seam.ContextWindowMeasurement {
 	if req.SelectedRouteModel == nil && req.SelectedBindingID != "" &&
 		(live.SelectedBinding == nil || live.SelectedBinding.ModelBindingID != req.SelectedBindingID) {
 		return contextwindow.Unavailable(req.ContextConversationID, "selected_binding_mismatch")
@@ -95,9 +102,11 @@ func applyBudget(ctx context.Context, deps Deps, target contextwindow.Target, me
 // was compacted as its current size. Until the next request is counted, the
 // meter shows Gormlin's estimate of that request (saved summary plus what came
 // after); when no estimate can be made yet, it shows no figure and says why.
+// Before/after is decided by sequence (message.ObservationPredatesCheckpoint),
+// so a clock step back cannot bring the old count back.
 func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target, m seam.ContextWindowMeasurement) seam.ContextWindowMeasurement {
 	reader, wired := deps.Authority.(seam.UsageContextCheckpointReader)
-	if !wired || m.ObservedAt == nil {
+	if !wired {
 		return m
 	}
 	started := time.Now()
@@ -110,7 +119,9 @@ func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target
 		}
 		return m
 	}
-	if checkpoint == nil || m.ObservedAt.After(checkpoint.CreatedAt) {
+	order := message.ObservationPredatesCheckpoint(deps.Usage, m, checkpoint)
+	message.LogCheckpointOrder(deps.Log, "bridge", "context_meter", target.ConversationID, m, checkpoint, order)
+	if !order.Predates {
 		return m
 	}
 	prior := m
@@ -124,10 +135,14 @@ func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target
 		estimate.Status, estimate.InputTokens, estimate.AttemptID, estimate.ObservedAt = seam.ContextStatusUnavailable, nil, "", nil
 	}
 	if deps.Log != nil {
-		deps.Log.Info("context meter after compaction", "module", "bridge", "conversation_id", target.ConversationID,
+		// Every meter read lands here while the count predates the summary: DEBUG.
+		// The change of the meter's source is the INFO line (noteMeterSource).
+		deps.Log.Debug("context meter after compaction", "module", "bridge", "conversation_id", target.ConversationID,
 			"checkpoint_id", checkpoint.ID, "checkpoint_created_at", checkpoint.CreatedAt,
 			"stale_usage_attempt_id", m.AttemptID, "stale_usage_observed_at", m.ObservedAt,
 			"stale_input_tokens", tokenCount(m.InputTokens), "estimate_input_tokens", tokenCount(estimate.InputTokens),
+			"order_basis", order.Basis, "stale_generation", order.AttemptGeneration, "covered_generation", order.CoveredGeneration,
+			"stale_dispatch_ordinal", order.AttemptOrdinal, "summary_dispatch_ordinal", order.SummaryOrdinal,
 			"outcome", outcome, "read_ms", time.Since(started).Milliseconds())
 	}
 	return estimate

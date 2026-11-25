@@ -45,9 +45,11 @@ func (a *Authority) observedContextSummaryRequired(job *dispatchJob,
 			// already reflects any checkpoint.
 			prefix = "local_estimate"
 		}
-		if checkpoint != nil && m.ObservedAt != nil && !m.ObservedAt.After(checkpoint.CreatedAt) {
+		if checkpoint != nil && a.checkpointOrder(job, m, checkpoint, "automatic_summary_decision").Predates {
 			// A checkpoint changes the prompt view. Wait for its actual following
 			// request rather than repeatedly compacting a pre-checkpoint reading.
+			// Ordered by sequence: a clock step back cannot make the old count
+			// look newer and pay for a second compaction.
 			reason = ReasonObservationPredatesCheckpoint
 		} else {
 			required = policy.AutoSummarize(decision, *m.InputTokens)

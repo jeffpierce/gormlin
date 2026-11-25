@@ -26,10 +26,11 @@ func resolveModelWindow(ctx context.Context, reader seam.UsageContextReader, inv
 		if err != nil {
 			return nil, "request_window_read_failed"
 		}
+		// Earlier in this operation by dispatch ordinal, not by the clock.
 		if previous != nil && previous.Attribution.OperationID == view.Attribution.OperationID &&
 			previous.Attribution.ConversationID == view.Attribution.ConversationID &&
 			previous.Attribution.AttemptID != view.Attribution.AttemptID &&
-			!previous.Attribution.AdmittedAt.After(view.Attribution.AdmittedAt) &&
+			earlierRequest(previous.Attribution, view.Attribution) &&
 			previous.Attribution.SelectedRouteModel != nil &&
 			seam.SameRouteModelSelection(previous.Attribution.SelectedRouteModel.RouteModelIntent, choice) {
 			if evidence := retainedWindow(previous.Attribution); evidence != nil {
@@ -42,6 +43,11 @@ func resolveModelWindow(ctx context.Context, reader seam.UsageContextReader, inv
 		return nil, reason
 	}
 	return &windowEvidence{window: window, observed: window.ObservedAt}, ""
+}
+
+func earlierRequest(previous, latest seam.UsageAttribution) bool {
+	before, _ := seam.ContextAttemptBefore(previous, latest)
+	return before
 }
 
 func retainedWindow(a seam.UsageAttribution) *windowEvidence {
