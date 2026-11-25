@@ -58,6 +58,11 @@ type WorkerRosterPage struct {
 	NextCursor string            `json:"next_cursor,omitempty"`
 	ObservedAt time.Time         `json:"observed_at"`
 	Available  bool              `json:"available"`
+	// Loading is true when the host is still reading the retained jobs behind this page (right after start, or
+	// while it is busy) and answered with what it already had: Rows may be empty or from an earlier read.
+	// LoadingNote says so in plain words; the host pushes the jobs topic when the read finishes.
+	Loading     bool   `json:"loading,omitempty"`
+	LoadingNote string `json:"loading_note,omitempty"`
 }
 
 type WorkerRosterReader interface {

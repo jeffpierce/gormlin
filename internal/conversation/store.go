@@ -40,6 +40,7 @@ type Store struct {
 	commandJobActivity         seam.CommandJobActivityReader
 	workerRosterProducer       func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error)
 	rosterChecks               rosterBodyChecks
+	rosterFlights              rosterFlights // worker_roster_budget.go
 	inboxSourcePolicy          InboxSourcePolicy
 	currentEndpoint            *seam.SurfaceEndpoint
 	globalWorkMu               sync.Mutex

@@ -57,6 +57,8 @@ export interface BoardWorkInput {
  * Each source fails on its own: one unreadable source never hides the others. */
 export function useBoardWork({ client, active, operations, catalog, runs, refreshRuns }: BoardWorkInput) {
   const [roster, setRoster] = useState<readonly WorkerRosterRow[]>([]);
+  // The host's plain-words note while it is still loading the child agents after start; empty once it has them.
+  const [rosterLoading, setRosterLoading] = useState('');
   const [jobs, setJobs] = useState<readonly JobRecord[]>([]);
   const [setupSnapshot, setSetupSnapshot] = useState<{ client: HostClient; jobs: readonly OllamaSetupJob[]; staleIds: readonly string[] }>();
   const setupSnapshotRef = useRef(setupSnapshot);
@@ -105,7 +107,11 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     });
     // Goals refresh in this same loop as every other kind (the Board has no goal event to follow).
     const goals1 = guard('goals', readBoardGoals(client, catalogRef.current), setGoalRows);
-    const roster1 = guard('roster', readBoardRoster(client), setRoster);
+    const roster1 = guard('roster', readBoardRoster(client), (read) => {
+      setRosterLoading(read.loadingNote);
+      // A loading answer carries what the host already had: it never replaces rows the Board already shows. The host pushes when the read finishes.
+      setRoster((shown) => (read.loadingNote && shown.length > 0 ? shown : read.rows));
+    });
     const beat1 = guard('heartbeat', (async () => {
       const schedules = (await client.heartbeatList()).filter((item) => item.last_occurrence_id);
       const found: { schedule: HeartbeatSchedule; occurrence: HeartbeatOccurrence }[] = [];
@@ -238,7 +244,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     }
   }, [client, read, refreshRuns, archived, setupIsCurrent]);
 
-  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
+  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }
