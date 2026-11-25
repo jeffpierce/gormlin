@@ -56,14 +56,12 @@ func validateRecoveryRetirementReceipt(receipt *recoveryRetirementReceipt) error
 	if receipt == nil || receipt.SchemaVersion != recoveryRetirementSchema ||
 		!boundedIdentity(string(receipt.ReceiptID), 512) || !boundedIdentity(string(receipt.RecoveryEventID), 512) ||
 		!boundedIdentity(string(receipt.QualifiedObservationID), 512) || receipt.CreatedAt.IsZero() ||
-		receipt.Request.CommandID == "" || receipt.Request.ConversationID == "" || receipt.Request.ExpectedHeadID == "" ||
-		receipt.Request.AttemptOperationID == "" || receipt.Request.ObservationID == "" ||
+		receipt.Request.CommandID == "" || receipt.Request.ConversationID == "" || receipt.Request.AttemptOperationID == "" ||
 		!boundedIdentity(string(receipt.Request.CommandID), 512) || !boundedIdentity(string(receipt.Request.ConversationID), 512) ||
-		!boundedIdentity(string(receipt.Request.ExpectedHeadID), 512) || !boundedIdentity(string(receipt.Request.AttemptOperationID), 512) ||
-		!boundedIdentity(string(receipt.Request.ObservationID), 512) || receipt.Outcome == "" {
+		!boundedIdentity(string(receipt.Request.AttemptOperationID), 512) || receipt.Outcome == "" {
 		return admissionProtocol("recovery_retirement_receipt", "The recovery retirement receipt is incomplete.")
 	}
-	if receipt.Request.ExpectedGeneration < 0 || receipt.Outcome != seam.OutcomeCancelled && receipt.Outcome != seam.OutcomeFailed && receipt.Outcome != seam.OutcomeHeld {
+	if receipt.Outcome != seam.OutcomeCancelled && receipt.Outcome != seam.OutcomeFailed && receipt.Outcome != seam.OutcomeHeld {
 		return admissionProtocol("recovery_retirement_outcome", "The recovery retirement outcome is invalid.")
 	}
 	if receipt.Outcome == seam.OutcomeHeld && receipt.ReasonCode != "completed_reply_not_adopted" {
@@ -84,7 +82,7 @@ func recoveryRetirementOutcome(observation seam.RecoveryObservation) (seam.Outco
 	case "completed":
 		return seam.OutcomeHeld, "completed_reply_not_adopted", nil
 	default:
-		return "", "", admissionProtocol("recovery_retirement_state", "The recovery observation is not a supported terminal state.")
+		return "", "", recoveryRefused(seam.CodeUnsafeRetry, "recovery_retirement_state", recoveryUnconfirmed)
 	}
 }
 

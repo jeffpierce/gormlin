@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -35,8 +34,14 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 		return reply, err
 	}
 	reply.HeadID, reply.Generation = seam.OpaqueID(head.HeadID), int(head.Generation)
-	if reply.HeadID != request.ExpectedHeadID || reply.Generation != request.ExpectedGeneration {
-		return reply, errors.New("recovery conversation head changed")
+	// The head the inspection was taken at may have moved since (another reply
+	// committed). Retiring this attempt does not depend on it: the grant below
+	// names the head read here, and the fresh inspection proves the provider
+	// turn ended. Log the move; do not refuse.
+	if reply.HeadID != request.HeadID || reply.Generation != request.Generation {
+		s.log.Info("conversation.recovery_retirement.head_moved", "module", "conversation", "decision", "retire_at_current_head",
+			"operation_id", request.AttemptOperationID, "command_id", request.CommandID, "conversation_id", request.ConversationID,
+			"inspected_head_id", request.HeadID, "inspected_generation", request.Generation, "head_id", reply.HeadID, "generation", reply.Generation)
 	}
 	_, observation, _, err = validateRecoveryRetirementEvidence(ctx, request, observation, view)
 	if err != nil {
@@ -75,8 +80,8 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 	f.mu.Unlock()
 	s.log.Info("conversation.recovery_retirement.persisted", "module", "conversation", "code", "recovery_retirement_persisted", "receipt", true,
 		"operation_id", request.AttemptOperationID, "command_id", request.CommandID, "recovery_event_id", reply.RecoveryEventID,
-		"retirement_receipt_id", retirement.ReceiptID, "conversation_id", request.ConversationID, "head_id", request.ExpectedHeadID,
-		"generation", request.ExpectedGeneration, "qualified_observation_id", retirement.QualifiedObservationID,
+		"retirement_receipt_id", retirement.ReceiptID, "conversation_id", request.ConversationID, "head_id", head.HeadID,
+		"generation", head.Generation, "qualified_observation_id", retirement.QualifiedObservationID,
 		"remote_state", observation.State, "outcome", retirement.Outcome)
 	return reply, nil
 }

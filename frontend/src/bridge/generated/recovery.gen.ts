@@ -69,10 +69,7 @@ export interface RecoveryContinueReply {
 export interface RecoveryContinueRequest {
   readonly command_id: string;
   readonly conversation_id: string;
-  readonly expected_head_id: string;
-  readonly expected_generation: number;
   readonly attempt_operation_id: string;
-  readonly observation_id: string;
 }
 
 export interface RecoveryInspectReply {
