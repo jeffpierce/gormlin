@@ -170,7 +170,13 @@ type GoalContinuationDecision struct {
 	Admission            *GoalContinuationAdmission            `json:"admission,omitempty"`
 	InboxBinding         *GoalContinuationInboxBinding         `json:"inbox_binding,omitempty"`
 	RecoveryObservations []GoalContinuationRecoveryObservation `json:"recovery_observations,omitempty"`
-	RecordedAt           time.Time                             `json:"recorded_at"`
+	// BootEpoch is the boot of the process that recorded the decision: it,
+	// not RecordedAt, says whether a previous process or this one made it.
+	// Empty on decisions from builds before boot epochs and on the shutdown
+	// boundary a boot records for the previous process; both mean a previous
+	// process. RecordedAt is for display and logs.
+	BootEpoch  OpaqueID  `json:"boot_epoch,omitempty"`
+	RecordedAt time.Time `json:"recorded_at"`
 }
 
 // GoalContinuationRecoveryObservation is append-only evidence about host
@@ -242,11 +248,14 @@ type GoalTargetResolver interface {
 }
 
 type GoalCancellationObservation struct {
-	GoalID      OpaqueID  `json:"goal_id"`
-	OperationID OpaqueID  `json:"operation_id"`
-	State       string    `json:"state"`
-	Cause       string    `json:"cause,omitempty"`
-	ObservedAt  time.Time `json:"observed_at"`
+	GoalID      OpaqueID `json:"goal_id"`
+	OperationID OpaqueID `json:"operation_id"`
+	State       string   `json:"state"`
+	Cause       string   `json:"cause,omitempty"`
+	// BootEpoch is the boot of the process that recorded this observation;
+	// empty (older builds) means a previous process. The goal store sets it.
+	BootEpoch  OpaqueID  `json:"boot_epoch,omitempty"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 type GoalCancellationObserver interface {

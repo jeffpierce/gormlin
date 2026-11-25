@@ -25,8 +25,9 @@ type ContinuationRecoveryPage struct {
 }
 
 // ListUnboundContinuationRecovery lists continuation decisions made by this
-// process whose inbox item was never bound. Inbox items end with the process,
-// so a decision from an earlier run is never a recovery candidate.
+// process (its boot epoch; boot_epoch.go) whose inbox item was never bound.
+// Inbox items end with the process, so a decision from an earlier run is
+// never a recovery candidate.
 func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, standing seam.OpaqueID, cursor string, limit int) (ContinuationRecoveryPage, error) {
 	if limit == 0 {
 		limit = 50
@@ -48,14 +49,19 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		created string
 	}
 	var items []found
+	previousProcess := 0
 	for _, g := range goals {
 		if g.body.StandingAgentID != standing {
 			continue
 		}
 		for _, d := range g.body.Decisions {
 			created := stamp(d.RecordedAt)
-			if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" || d.InboxBinding != nil || d.RecordedAt.Before(s.started) ||
+			if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" || d.InboxBinding != nil ||
 				(afterID != "" && !afterGoalCursor(d.RecordedAt, string(d.DecisionID), afterTime, afterID)) {
+				continue
+			}
+			if s.fromPreviousProcess(d.BootEpoch) {
+				previousProcess++
 				continue
 			}
 			if _, bound := s.ops.bindingForDecision(d.DecisionID); bound || hasSupersededRecovery(g, d.DecisionID) {
@@ -70,6 +76,11 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		}
 		return items[i].d.DecisionID < items[j].d.DecisionID
 	})
+	if cursor == "" && (len(items) > 0 || previousProcess > 0) {
+		s.logEvent("goal continuation recovery ordered by boot epoch", "standing_agent_id", standing, "boot_epoch", s.epoch, "ordered_by", "boot_epoch",
+			"this_process_unbound", len(items), "previous_process_skipped", previousProcess,
+			"effect", "this process's unbound continuations are recovered; a previous process's ended with its inbox")
+	}
 	more := len(items) > limit
 	if more {
 		items = items[:limit]

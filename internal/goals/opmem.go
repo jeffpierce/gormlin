@@ -17,7 +17,10 @@ type opMemory struct {
 	snapshots  map[seam.OpaqueID]seam.GoalExecutionSnapshot
 	selections map[seam.OpaqueID]selectionRecord
 	dagSources map[seam.OpaqueID]seam.DAGGoalSource
-	bindings   map[seam.OpaqueID]inboxBinding // by inbox item id
+	// dagOrder is each Jobs source's put sequence (dagNext counts them): which worker was captured last is append order, not CapturedAt.
+	dagOrder map[seam.OpaqueID]uint64
+	dagNext  uint64
+	bindings map[seam.OpaqueID]inboxBinding // by inbox item id
 }
 
 // selectionRecord is the result of selecting a goal for an operation when no
@@ -49,6 +52,7 @@ func newOpMemory() *opMemory {
 		snapshots:  map[seam.OpaqueID]seam.GoalExecutionSnapshot{},
 		selections: map[seam.OpaqueID]selectionRecord{},
 		dagSources: map[seam.OpaqueID]seam.DAGGoalSource{},
+		dagOrder:   map[seam.OpaqueID]uint64{},
 		bindings:   map[seam.OpaqueID]inboxBinding{},
 	}
 }

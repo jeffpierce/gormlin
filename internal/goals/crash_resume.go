@@ -9,8 +9,9 @@ import (
 
 // crashResumeRecord is a goal's lifetime record of the one automatic resume a
 // boot gives it after Gormlin crashed while it was active: resume once, then
-// block. Count never goes down; OwedAt is the boot that granted the resume,
-// and the continuation is owed while no decision has been recorded since.
+// block. Count never goes down; OwedAt is when a boot granted the resume (for
+// display), and the continuation is owed while no decision has been appended
+// since.
 type crashResumeRecord struct {
 	Count            int           `json:"crash_resume_count"`
 	OwedAt           time.Time     `json:"owed_at"`
@@ -32,16 +33,20 @@ type restartClaim struct {
 	At          time.Time
 	OperationID seam.OpaqueID
 	Crash       bool
+	// OrderedBy names what decided the claim, for its receipt.
+	OrderedBy string
 }
 
-// crashResumeOwed reports the crash resume a boot granted before bootedAt
-// that no decision has taken up yet.
-func crashResumeOwed(g *goal, bootedAt time.Time) (restartClaim, bool) {
+// crashResumeOwed reports a granted crash resume no decision has taken up
+// yet. Grants are made only by the boot settle, so a pending one is owed to
+// whichever process reads it.
+func crashResumeOwed(g *goal) (restartClaim, bool) {
 	c := g.body.CrashResume
-	if g.body.State != seam.GoalActive || !crashResumePending(g) || !c.OwedAt.Before(bootedAt) {
-		return restartClaim{}, false
+	pending, orderedBy := crashResumeOrder(g)
+	if g.body.State != seam.GoalActive || !pending {
+		return restartClaim{OrderedBy: orderedBy}, false
 	}
-	return restartClaim{At: c.OwedAt, OperationID: c.PriorOperationID, Crash: true}, true
+	return restartClaim{At: c.OwedAt, OperationID: c.PriorOperationID, Crash: true, OrderedBy: orderedBy}, true
 }
 
 // settleActiveGoalAtBoot handles an active goal when the previous process did
@@ -60,7 +65,8 @@ func settleActiveGoalAtBoot(g *goal, now time.Time, previous PreviousExit, log *
 		before = g.body.CrashResume.Count
 	}
 	receipt := func(outcome, effect string, after int) {
-		log.Info("goal crash boot decision", "module", "goals", "receipt", true, "goal_id", g.id(), "goal_revision", g.revision(),
+		_, orderedBy := crashResumeOrder(g)
+		log.Info("goal crash boot decision", "module", "goals", "receipt", true, "goal_id", g.id(), "goal_revision", g.revision(), "ordered_by", orderedBy,
 			"prior_decision", prior, "prior_operation_id", priorOp, "crash_resume_count_before", before,
 			"crash_resume_count_after", after, "outcome", outcome, "state", g.body.State,
 			"previous_clean_exit", previous.cleanLabel(), "previous_restart_requested", previous.RestartRequested,
@@ -96,13 +102,28 @@ func settleActiveGoalAtBoot(g *goal, now time.Time, previous PreviousExit, log *
 
 // crashResumePending reports a granted crash resume no decision followed.
 func crashResumePending(g *goal) bool {
+	pending, _ := crashResumeOrder(g)
+	return pending
+}
+
+// crashResumeOrder decides by append order whether a decision followed the
+// grant, and names how. A grant from a build before DecisionsAtGrant predates
+// every decision that carries a boot epoch (those builds stamped neither), so
+// any stamped decision takes it up; only a grant with no stamped decision
+// after it falls back to the wall-clock stamps those builds compared.
+func crashResumeOrder(g *goal) (bool, string) {
 	c := g.body.CrashResume
 	if c == nil || c.OwedAt.IsZero() {
-		return false
+		return false, "no_crash_resume"
 	}
 	n := len(g.body.Decisions)
 	if c.DecisionsAtGrant != nil {
-		return n <= *c.DecisionsAtGrant
+		return n <= *c.DecisionsAtGrant, "decisions_at_grant"
 	}
-	return n == 0 || g.body.Decisions[n-1].RecordedAt.Before(c.OwedAt)
+	for _, d := range g.body.Decisions {
+		if d.BootEpoch != "" {
+			return false, "boot_epoch_after_legacy_grant"
+		}
+	}
+	return n == 0 || g.body.Decisions[n-1].RecordedAt.Before(c.OwedAt), "recorded_at_legacy_grant"
 }

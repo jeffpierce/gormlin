@@ -129,7 +129,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		for _, ref := range refs {
 			if ref.OperationID != "" && !hasCancellation(g, ref.OperationID) {
 				g.body.Cancellations = append(g.body.Cancellations, seam.GoalCancellationObservation{
-					GoalID: g.id(), OperationID: ref.OperationID, State: "dispatch_pending", ObservedAt: now})
+					GoalID: g.id(), OperationID: ref.OperationID, State: "dispatch_pending", BootEpoch: s.epoch, ObservedAt: now})
 			}
 		}
 	}

@@ -7,29 +7,33 @@ import (
 )
 
 // hostInterrupted reports whether the goal is active and owed one
-// continuation by this process's boot: its latest decision is the
-// interruption a previous process's shutdown recorded (before this process
-// started), or a boot granted it its one resume after a crash and no decision
-// has followed (crash_resume.go). The decision a continuation makes follows
-// it and ends the claim, which is what makes the resume happen once.
-func hostInterrupted(g *goal, bootedAt time.Time) (restartClaim, bool) {
+// continuation by this process's boot (epoch): its latest decision is the
+// interruption a previous process's shutdown recorded (a boot epoch other
+// than this one; boot_epoch.go), or a boot granted it its one resume after a
+// crash and no decision has followed (crash_resume.go). The decision a
+// continuation makes follows it and ends the claim, which is what makes the
+// resume happen once. This process's own shutdown boundary is never claimed
+// by this process.
+func hostInterrupted(g *goal, epoch seam.OpaqueID) (restartClaim, bool) {
 	n := len(g.body.Decisions)
 	if g.body.State != seam.GoalActive {
-		return restartClaim{}, false
+		return restartClaim{OrderedBy: "goal_not_active"}, false
 	}
 	if n > 0 {
-		if d := g.body.Decisions[n-1]; d.Outcome == seam.GoalBoundaryInterruptedByHostShutdown && d.RecordedAt.Before(bootedAt) {
-			return restartClaim{At: d.RecordedAt, OperationID: d.BoundaryOperationID}, true
+		if d := g.body.Decisions[n-1]; d.Outcome == seam.GoalBoundaryInterruptedByHostShutdown && d.BootEpoch != epoch {
+			return restartClaim{At: d.RecordedAt, OperationID: d.BoundaryOperationID, OrderedBy: "boot_epoch"}, true
 		}
 	}
-	return crashResumeOwed(g, bootedAt)
+	return crashResumeOwed(g)
 }
 
 // BootEpoch names this process's boot, for the receipt of a goal it resumed.
 func (s *Store) BootEpoch() seam.OpaqueID { return s.epoch }
 
 // Record a clean boot's missing shutdown boundary so the existing restart
-// check-in can claim it once. Old inbox items end with their process.
+// check-in can claim it once. Old inbox items end with their process. The
+// boundary is the previous process's, so it carries no boot epoch (the
+// previous process's epoch is not known); `at` is for display only.
 func recordOrderlyBootContinuation(g *goal, latest *seam.GoalContinuationDecision, at time.Time) {
 	target := seam.GoalTarget{
 		PrincipalID: g.body.PrincipalID, StandingAgentID: g.body.StandingAgentID,

@@ -95,9 +95,13 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 	if !ok {
 		return seam.GoalExecutionCaptureReply{}, nil
 	}
+	// The newest capture wins, by the order the workers' sources were put
+	// (oldest first), never by CapturedAt: the clock can step back.
 	var best seam.GoalExecutionSnapshot
-	sourceOps, sawSource := s.ops.dagSourceOperations(runID, origin, child.parent)
-	for _, op := range sourceOps {
+	var bestSeq uint64
+	matched := 0
+	sourceOps, seqs, sawSource := s.ops.dagSourceOperations(runID, origin, child.parent)
+	for i, op := range sourceOps {
 		snap, found, err := s.snapshotFor(op)
 		if err != nil {
 			return seam.GoalExecutionCaptureReply{}, err
@@ -105,9 +109,12 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 		if !found || snap.GoalID != child.goal || snap.GoalRevision != child.revision || snap.ParentOperationID != child.parent || snap.WorkRole != "delegated" {
 			continue
 		}
-		if best.OperationID == "" || snap.CapturedAt.After(best.CapturedAt) {
-			best = snap
-		}
+		best, bestSeq = snap, seqs[i]
+		matched++
+	}
+	if matched > 1 {
+		s.logEvent("goal dag worker snapshot chosen", "goal_id", child.goal, "run_id", runID, "work_origin_id", origin,
+			"candidates", matched, "chosen_operation_id", best.OperationID, "chosen_source_sequence", bestSeq, "ordered_by", "source_put_sequence")
 	}
 	if best.OperationID == "" {
 		if !sawSource {

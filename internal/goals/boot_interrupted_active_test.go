@@ -241,7 +241,7 @@ func TestBootSettlementRereadsAnAlreadyControlledGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.settleListedGoalAtBoot(seam.OpaqueID(listed[0].ID), PreviousExit{}, s.started.Add(-time.Nanosecond)); err != nil {
+	if _, err := s.settleListedGoalAtBoot(seam.OpaqueID(listed[0].ID), PreviousExit{}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	g, err := s.load(paused.GoalID)

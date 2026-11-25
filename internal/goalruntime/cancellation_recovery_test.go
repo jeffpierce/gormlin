@@ -39,22 +39,28 @@ func TestStaleCancellationRecoveryPreservesUnconfirmedObservation(t *testing.T) 
 		t.Fatal(err)
 	}
 	prior := "Cancellation returned not_found; the exact operation was unavailable and cancellation was not confirmed."
-	cutoff := time.Now().UTC()
+	// The previous process recorded these; its clock ran a minute ahead of the next boot's, which must not matter.
+	ahead := time.Now().UTC().Add(time.Minute)
 	for _, c := range []seam.GoalCancellationObservation{
-		{OperationID: "not-found", State: "dispatch_pending", Cause: prior, ObservedAt: cutoff.Add(-time.Minute)},
-		{OperationID: "pending", State: "dispatch_pending", ObservedAt: cutoff.Add(-time.Minute)},
-		{OperationID: "requested", State: "requested", ObservedAt: cutoff.Add(-time.Minute)},
-		{OperationID: "terminal", State: "requested", ObservedAt: cutoff.Add(-time.Minute)},
-		{OperationID: "unreadable", State: "dispatch_pending", Cause: "original evidence", ObservedAt: cutoff.Add(-time.Minute)},
-		{OperationID: "recent", State: "dispatch_pending", ObservedAt: cutoff.Add(time.Minute)},
+		{OperationID: "not-found", State: "dispatch_pending", Cause: prior, ObservedAt: ahead},
+		{OperationID: "pending", State: "dispatch_pending", ObservedAt: ahead},
+		{OperationID: "requested", State: "requested", ObservedAt: ahead},
+		{OperationID: "terminal", State: "requested", ObservedAt: ahead},
+		{OperationID: "unreadable", State: "dispatch_pending", Cause: "original evidence", ObservedAt: ahead},
 	} {
 		c.GoalID = created.GoalID
 		if err := r.RecordGoalCancellation(ctx, c); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Restart: the next process records its own pending Stop, with an earlier clock reading.
+	r = New(goals.NewStore(h, originalTarget{}, nil), nil)
+	recent := seam.GoalCancellationObservation{GoalID: created.GoalID, OperationID: "recent", State: "dispatch_pending", ObservedAt: ahead.Add(-2 * time.Minute)}
+	if err := r.RecordGoalCancellation(ctx, recent); err != nil {
+		t.Fatal(err)
+	}
 	r.SetGoalOperationStateReader(cancellationRecoveryReader{})
-	if err := r.SettleStaleCancellations(ctx, "p1", cutoff, nil); err == nil || !strings.Contains(err.Error(), "synthetic transcript read failure") {
+	if err := r.SettleStaleCancellations(ctx, "p1", nil); err == nil || !strings.Contains(err.Error(), "synthetic transcript read failure") {
 		t.Fatalf("recovery error = %v", err)
 	}
 	// Read through a new store to verify the retained goal-file projection.

@@ -101,7 +101,6 @@ func TestContinuationRecoveryUsesChronologicalBoundaries(t *testing.T) {
 	}
 	s := NewStore(h, nil, nil)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.started = base
 	coord := seam.ConversationCoordinate{ConversationID: "c", StandingAgentID: "a", HeadID: "h"}
 	spec := seam.GoalSpec{Objective: "test", Target: seam.GoalTarget{StandingAgentID: "a", Original: coord}}
 	created, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "create", Action: seam.GoalCreate, Spec: &spec}, seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p", DirectHumanRequest: true})
@@ -113,8 +112,8 @@ func TestContinuationRecoveryUsesChronologicalBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.body.Decisions = []seam.GoalContinuationDecision{
-		{DecisionID: "first", Outcome: seam.GoalBoundaryContinueReady, ContinuationCommand: "cmd1", RecordedAt: base.Add(100 * time.Millisecond)},
-		{DecisionID: "second", Outcome: seam.GoalBoundaryContinueReady, ContinuationCommand: "cmd2", RecordedAt: base.Add(110 * time.Millisecond)},
+		{DecisionID: "first", Outcome: seam.GoalBoundaryContinueReady, ContinuationCommand: "cmd1", BootEpoch: s.epoch, RecordedAt: base.Add(100 * time.Millisecond)},
+		{DecisionID: "second", Outcome: seam.GoalBoundaryContinueReady, ContinuationCommand: "cmd2", BootEpoch: s.epoch, RecordedAt: base.Add(110 * time.Millisecond)},
 	}
 	if err := s.save(g); err != nil {
 		t.Fatal(err)

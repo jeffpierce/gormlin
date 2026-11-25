@@ -114,6 +114,7 @@ export interface GoalCancellationObservation {
   readonly operation_id: string;
   readonly state: string;
   readonly cause?: string;
+  readonly boot_epoch?: string;
   readonly observed_at: string;
 }
 
@@ -194,6 +195,7 @@ export interface GoalContinuationDecision {
   readonly admission?: GoalContinuationAdmission;
   readonly inbox_binding?: GoalContinuationInboxBinding;
   readonly recovery_observations?: readonly GoalContinuationRecoveryObservation[];
+  readonly boot_epoch?: string;
   readonly recorded_at: string;
 }
 

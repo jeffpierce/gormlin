@@ -27,10 +27,13 @@ type Store struct {
 	log             *slog.Logger
 	coverageStarter seam.GoalAcceptedWorkStarter
 
-	started time.Time
-	// epoch names this process's boot: a goal interrupted by the previous process's shutdown is continued under it.
+	// epoch names this process's boot. Every decision and cancellation
+	// observation records it, and comparing it is how the store tells a
+	// previous process's records from this one's (boot_epoch.go).
 	epoch seam.OpaqueID
-	ops   *opMemory
+	// bootUnstamped counts what the boot settle read with no epoch (boot_epoch.go).
+	bootUnstamped unstampedTally
+	ops           *opMemory
 	// locks are the per-goal and per-operation locks; cross are the few locks for decisions that span goals (goal_locks.go).
 	locks goalLocks
 	cross crossGoal
@@ -70,7 +73,7 @@ func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), epoch: seam.NewOpaqueID(), ops: newOpMemory()}
+	s := &Store{homes: l, resolver: resolver, log: log, epoch: seam.NewOpaqueID(), ops: newOpMemory()}
 	if l != nil {
 		s.hist = newHistoryStore(l.Files, log)
 		processHistory.Store(s.hist)

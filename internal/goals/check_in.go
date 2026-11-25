@@ -51,7 +51,7 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 				IdleSince: receipt.CreatedAt, StartupResume: receipt})
 			continue
 		}
-		if claim, ok := hostInterrupted(g, s.started); ok {
+		if claim, ok := hostInterrupted(g, s.epoch); ok {
 			candidate := CheckInCandidate{GoalID: g.id(), PrincipalID: g.body.PrincipalID, IdleSince: claim.At,
 				HostRestart: true, InterruptedOperationID: claim.OperationID, BootEpoch: s.epoch, Crash: claim.Crash}
 			if g.body.CrashResume != nil {
@@ -101,7 +101,7 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 			}
 			continue
 		}
-		if claim, ok := hostInterrupted(g, s.started); ok {
+		if claim, ok := hostInterrupted(g, s.epoch); ok {
 			// Due at once: the moment is the interruption itself, already past.
 			if next.IsZero() || claim.At.Before(next) {
 				next = claim.At
