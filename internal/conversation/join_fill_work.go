@@ -55,7 +55,7 @@ func joinChildOutcomeCandidates(_ context.Context, origin seam.OpaqueID, afterKe
 	ops := invocationOperationsLocked(origin)
 	registered := registeredOperationsLocked()
 	work.mu.Unlock()
-	if stopped && operatorStopOwnsResult(stop.receipt) {
+	if stopped && operatorStopOwnsResult(stop) {
 		add(childSourceOperatorStop, stop.receipt.LatestOperationID, stop.receipt.StopID, "")
 	}
 	for _, op := range ops {

@@ -139,8 +139,9 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, adm
 		receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,
 			WorkOriginID: origin, Producer: p.identity, Child: admission.Child, Parent: admission.Destination,
 			LatestOperationID: seam.OpaqueID(latest.OperationID), InvocationSequence: latest.Invocation.Sequence, CreatedAt: time.Now().UTC()}
+		mark := stopJournalMark(receipt.LatestOperationID)
 		work.mu.Lock()
-		work.stops[origin] = workStopEntry{receipt: receipt}
+		work.stops[origin] = workStopEntry{receipt: receipt, journalMark: mark}
 		work.mu.Unlock()
 		signalWork(WorkChangeStop)
 		return receipt, latest.Invocation, nil

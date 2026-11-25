@@ -32,6 +32,7 @@ export function deliveryText(delivery: Delivery): string {
   if (reason === 'job_result_delivery_unknown') return 'Delivery may have reached the conversation; inspect its history before retrying';
   if (reason === 'job_result_source_evidence_unavailable') return 'Original job source evidence is unavailable; the result is retained and will be checked again';
   if (reason === 'job_result_withdrawn') return 'The result was removed from the conversation and will not be sent again';
+  if (reason === 'job_result_parent_deleted') return 'Its conversation was deleted, so the result was not sent; it stays here';
   const cause = reason.includes(':') ? reason.slice(reason.indexOf(':') + 1) : '';
   return `Not sent yet; retrying${cause ? ` (${reasonText(cause)})` : ''}`;
 }

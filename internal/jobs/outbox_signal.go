@@ -89,13 +89,53 @@ func (s *Store) QueuedJobResults(ctx context.Context, limit int) ([]seam.JobResu
 			s.queued.overflow.Store(false)
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.queuedRowsLocked(limit)
+	return s.queuedRows(limit)
 }
 
-// queuedRowsLocked revalidates and returns the pending and held outbox rows. The caller holds mu.
+// queuedRows is queuedRowsLocked under mu, with one DEBUG line (written after mu is released) naming the
+// outbox sequences the rows were ordered by.
+func (s *Store) queuedRows(limit int) ([]seam.JobResultOutboxRecord, error) {
+	s.mu.Lock()
+	rows, err := s.queuedRowsLocked(limit)
+	var first, last uint64
+	if len(rows) > 0 {
+		first, last = s.outboxOrder.seq[rows[0].ResultID], s.outboxOrder.seq[rows[len(rows)-1].ResultID]
+	}
+	queued := len(s.outbox)
+	s.mu.Unlock()
+	if len(rows) > 0 {
+		s.log.Debug("job result outbox read in queue order", "module", "jobs", "rows", len(rows), "queued", queued,
+			"first_sequence", first, "last_sequence", last, "first_result_id", rows[0].ResultID)
+	}
+	return rows, err
+}
+
+// outboxOrder numbers results in the order they entered the in-process outbox, so the deliverer hands a
+// parent its child results in the order they were queued. A row's UpdatedAt is a wall clock (and, for a row
+// rebuilt from its job file, the job's own time): it is for display, never for order.
+type outboxOrder struct {
+	next uint64
+	seq  map[seam.OpaqueID]uint64
+}
+
+// noteOutboxQueuedLocked gives a result that just entered s.outbox the next outbox sequence. The caller holds mu.
+func (s *Store) noteOutboxQueuedLocked(id seam.OpaqueID) {
+	o := &s.outboxOrder
+	if o.seq == nil {
+		o.seq = map[seam.OpaqueID]uint64{}
+	}
+	o.next++
+	o.seq[id] = o.next
+}
+
+// queuedRowsLocked revalidates and returns the pending and held outbox rows in outbox sequence order. The
+// caller holds mu.
 func (s *Store) queuedRowsLocked(limit int) ([]seam.JobResultOutboxRecord, error) {
+	for id := range s.outboxOrder.seq {
+		if _, queued := s.outbox[id]; !queued {
+			delete(s.outboxOrder.seq, id) // left the outbox (delivered, held, archived)
+		}
+	}
 	pending := make([]seam.JobResultOutboxRecord, 0)
 	for _, r := range s.outbox {
 		_, current, err := s.retainedOutboxRow(*r)
@@ -107,9 +147,10 @@ func (s *Store) queuedRowsLocked(limit int) ([]seam.JobResultOutboxRecord, error
 			pending = append(pending, current)
 		}
 	}
+	seq := s.outboxOrder.seq
 	sort.Slice(pending, func(i, j int) bool {
-		if !pending[i].UpdatedAt.Equal(pending[j].UpdatedAt) {
-			return pending[i].UpdatedAt.Before(pending[j].UpdatedAt)
+		if a, b := seq[pending[i].ResultID], seq[pending[j].ResultID]; a != b {
+			return a < b
 		}
 		return pending[i].ResultID < pending[j].ResultID
 	})

@@ -6,16 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // UnclaimedInboxItems reads every transcript whose summary names a queued
-// message with no settlement and returns, in original order, unclaimed
-// content as delivery-unknown, never runnable pending work. Each item belongs
-// to the conversation holding its file. scanned counts the transcripts known.
+// message with no settlement and returns unclaimed content as
+// delivery-unknown, never runnable pending work. Each item belongs to the
+// conversation holding its file; one conversation's items keep the order of
+// their queue lines in its transcript. Neither CreatedAt (a wall clock) nor
+// ArrivalSequence (a per-process counter that restarts at every start, shared
+// by all conversations) can order items written by different starts, so no
+// sort is applied. scanned counts the transcripts known.
 func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.InboxItem, scanned, failed int, err error) {
 	entries, err := f.summaries(ctx)
 	if err != nil {
@@ -41,12 +44,6 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 			slog.Error("inbox restore failed for a transcript", "module", "conversation", "conversation_id", entry.id, "cause", scanErr.Error())
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
-			return out[i].CreatedAt.Before(out[j].CreatedAt)
-		}
-		return out[i].ArrivalSequence < out[j].ArrivalSequence
-	})
 	return out, scanned, failed, nil
 }
 

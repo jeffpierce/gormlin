@@ -73,9 +73,7 @@ func (s *Store) PendingJobResults(ctx context.Context, limit int) ([]seam.JobRes
 	if _, err := s.refillOutbox(ctx); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.queuedRowsLocked(limit)
+	return s.queuedRows(limit)
 }
 
 func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.OpaqueID, expectedRevision int64, delivery seam.JobResultDelivery) (seam.JobResultOutboxRecord, error) {

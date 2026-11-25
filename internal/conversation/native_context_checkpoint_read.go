@@ -15,13 +15,11 @@ func (s *Store) LoadNativeContextCheckpoint(ctx context.Context, target seam.Con
 		return nil, err
 	}
 	live.mu.Lock()
+	// live.checkpoints is append order: the last match is the newest (order, not record times).
 	var found *seam.NativeContextCheckpoint
 	for i := range live.checkpoints {
 		c := &live.checkpoints[i]
-		if c.ConversationID != target.ConversationID || c.HeadID != target.HeadID || c.Generation != target.Generation || c.SourceReceiptID != sourceReceiptID {
-			continue
-		}
-		if found == nil || !c.CreatedAt.Before(found.CreatedAt) {
+		if c.ConversationID == target.ConversationID && c.HeadID == target.HeadID && c.Generation == target.Generation && c.SourceReceiptID == sourceReceiptID {
 			found = c
 		}
 	}
