@@ -21,8 +21,8 @@ func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
 // was archived again later, or has no recorded archive time, is refused with an error that satisfies
 // errors.Is for jobfiles.ErrNotArchived, ErrArchivedTooRecently or ErrArchiveAgeUnknown, and nothing is
 // removed. The placement is read and the removal committed under the same locks that place the job, so
-// there is no gap in which a restore can be missed. Every guard of the kind still runs, in unattended
-// mode (jobfiles.UnattendedDelete): a result that was not delivered refuses the delete.
+// there is no gap in which a restore can be missed. A kind's own delete check (a child's running turn or
+// undelivered result, a setup job's unconfirmed cleanup) runs in unattended mode (jobfiles.UnattendedDelete).
 func (s *Service) DeleteArchived(ctx context.Context, id, by string, archivedBefore time.Time) error {
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
@@ -158,10 +158,9 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 		if job.State == jobfiles.StateRunning || job.State == jobfiles.StateHeld {
 			return fail("delete", id, by, fmt.Errorf("job %s is still %s; stop it before it can be deleted", id, job.State))
 		}
+		// A finished job deletes (gormlin:189): only running or held is refused, above. A kind that registered
+		// its own check (child, embedding setup) still runs it; the others have none.
 		guards := s.deleteGuards[job.Kind]
-		if len(guards) == 0 {
-			return fail("delete", id, by, fmt.Errorf("cannot verify retained results for %s job %s; its owner is unavailable", job.Kind, id))
-		}
 		verification, err := s.jobs.BeginDeleteVerification(id)
 		if err != nil {
 			return fail("delete", id, by, err)
@@ -176,23 +175,8 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 			}
 		}
 		if verificationErr != nil {
-			return fail("delete", id, by, fmt.Errorf("cannot delete job %s until its owed result is preserved or transferred; keep or archive it while ownership is unverified: %w", id, verificationErr))
+			return fail("delete", id, by, fmt.Errorf("job %s was not deleted: %w", id, verificationErr))
 		}
-		var releaseFence func()
-		if fence := s.deleteFences[job.Kind]; fence != nil {
-			releaseFence, err = fence(ctx, job)
-			if err != nil {
-				if releaseFence != nil {
-					releaseFence()
-				}
-				return fail("delete", id, by, fmt.Errorf("cannot protect the retained result for job %s; keep or archive it: %w", id, err))
-			}
-		}
-		defer func() {
-			if releaseFence != nil {
-				releaseFence()
-			}
-		}()
 		if err = ctx.Err(); err != nil {
 			return fail("delete", id, by, err)
 		}
@@ -208,10 +192,6 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 			notifyFiles, err = verification.CommitArchived(job, by, *archivedBefore)
 		} else {
 			notifyFiles, err = verification.Commit(job, by)
-		}
-		if releaseFence != nil {
-			releaseFence()
-			releaseFence = nil
 		}
 		if err != nil {
 			// A nil file notification is the delete owner's explicit proof
@@ -249,6 +229,6 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 	}
 	delete(s.pendingDeletes, id)
 	settled = true
-	diagnostic = func() { s.done("delete", job, by) }
+	diagnostic = func() { s.logDeleted(ctx, job, by) }
 	return nil
 }

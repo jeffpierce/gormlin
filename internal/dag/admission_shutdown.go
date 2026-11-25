@@ -58,16 +58,18 @@ func (s *Store) ReleaseHeldAdmissions() []ShutdownUse {
 	return released
 }
 
-// PendingShutdownUses reports what the named drain ("admission",
-// "worktree_offer" or "deletion_guard") still waits on: the total number of
-// entered uses and, for admissions, the ones that can be named.
+// PendingShutdownUses reports what the named drain ("admission" or
+// "worktree_offer") still waits on: the total number of entered uses and,
+// for admissions, the ones that can be named.
 func (s *Store) PendingShutdownUses(drain string) (total int, named []ShutdownUse) {
-	book := &s.deletionGuardUses
+	var book *deletionGuardUseBook
 	switch drain {
 	case "admission":
 		book = &s.admissionUses
 	case "worktree_offer":
 		book = &s.worktreeOfferUses
+	default:
+		return 0, nil
 	}
 	book.mu.Lock()
 	total = len(book.uses)

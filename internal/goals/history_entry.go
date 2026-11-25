@@ -32,7 +32,7 @@ func newHistoryStore(files *filestore.Store, log *slog.Logger) *historyStore {
 }
 
 // processHistory is the history store of the goal Store built last in this process. The functions the jobs
-// lifecycle calls with only a job file in hand (VerifyJobDeletion, VerifyCommandJobDisposition) read a retained
+// lifecycle and storage sweep call with only a job file in hand (JobReferences, AllChildHolds) read a retained
 // goal's history through it; they have no Store to ask.
 var processHistory atomic.Pointer[historyStore]
 

@@ -32,7 +32,7 @@ The cleanup leaves these alone and says why in its receipt:
 - **Command jobs**: a job whose result is still owed to a conversation, running, held or interrupted jobs.
 - **A restored item** is not archived again until it is as old as the setting counted from the restore.
 - **DAG command records** are not archived or deleted at all: a repeat of an old DAG command is answered from its record instead of starting the work again.
-- Deleting also keeps an archived child that a goal still lists, an archived conversation that a running child still reads, and anything whose owner refuses.
+- Deleting also keeps an archived child or command job that a goal still lists, an archived conversation that a running child still reads, and anything whose owner refuses.
 
 The cleanup also steps aside for you. A pass never waits behind something you are doing: if a conversation action (an archive, a delete, a model change) is running at that moment, that conversation is skipped (`catalog_action_busy`) and tried again at the next pass.
 

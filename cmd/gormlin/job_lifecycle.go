@@ -38,21 +38,11 @@ func newJobLifecycle(l *homes.Homes, commandJobs *jobcontrol.Authority, log *slo
 	if err := svc.RegisterArchivePrincipal(goals.KindGoal, goals.ArchivePrincipal); err != nil {
 		return nil, err
 	}
-	if err := svc.RegisterDeleteGuard(goals.KindGoal, goals.VerifyJobDeletion); err != nil {
-		return nil, err
-	}
-	if err := svc.RegisterDeleteGuard(jobs.KindCommand, func(ctx context.Context, job jobfiles.Job) error {
-		return goals.VerifyCommandJobDisposition(ctx, l.Jobs, job)
-	}); err != nil {
-		return nil, err
-	}
-	// Until the conversation owner is composed, a transferred foreground
-	// result cannot be pinned through the deletion commit.
-	if err := svc.SetDeleteFence(jobs.KindCommand, func(ctx context.Context, job jobfiles.Job) (func(), error) {
-		return nil, jobs.VerifyDeleteResult(ctx, job, nil)
-	}); err != nil {
-		return nil, err
-	}
+	// A finished command job or goal deletes on request (gormlin:189); the "job deleted" line names the goals
+	// whose records still list it.
+	svc.SetDeleteReferences(func(ctx context.Context, job jobfiles.Job) ([]string, error) {
+		return goals.JobReferences(ctx, l.Jobs, job.ID)
+	})
 	return svc, nil
 }
 
@@ -90,18 +80,10 @@ func registerChildJobs(svc *joblifecycle.Service, store *conversation.Store) err
 	if err := svc.RegisterArchivePrincipal(conversation.ChildJobKind, conversation.ArchivedChildPrincipal); err != nil {
 		return err
 	}
-	if err := svc.RegisterDeleteGuard(conversation.ChildJobKind, store.VerifyChildJobDeletion); err != nil {
-		return err
-	}
-	return svc.SetDeleteFence(jobs.KindCommand, func(ctx context.Context, job jobfiles.Job) (func(), error) {
-		result, err := jobs.DeleteResultToPreserve(job)
-		if err != nil || result == nil {
-			return nil, err
-		}
-		return store.ProtectJobResultForDeletion(ctx, svc.JobFiles(), *result)
-	})
+	return svc.RegisterDeleteGuard(conversation.ChildJobKind, store.VerifyChildJobDeletion)
 }
 
 func registerDAGJobs(svc *joblifecycle.Service, store *dag.Store, slot **joblifecycle.KindRegistration) error {
-	return svc.RegisterOwnedKindInto(dag.KindDAG, store, dag.ArchivePrincipal, store.VerifyJobDeletion, slot)
+	// A finished DAG run, goal-tagged or not, has no delete check of its own (gormlin:189).
+	return svc.RegisterOwnedKindInto(dag.KindDAG, store, dag.ArchivePrincipal, nil, slot)
 }

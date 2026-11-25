@@ -29,7 +29,7 @@ func (h *lifecycleReentryHandler) WithAttrs([]slog.Attr) slog.Handler       { re
 func (h *lifecycleReentryHandler) WithGroup(string) slog.Handler            { return h }
 func (h *lifecycleReentryHandler) Handle(ctx context.Context, record slog.Record) error {
 	switch record.Message {
-	case "command job dropped from memory", "job lifecycle action", "job lifecycle action refused", "job placement completed", "job deleted":
+	case "command job dropped from memory", "job lifecycle action", "job lifecycle action refused", "job placement completed", "job deleted", "job deleted, references left":
 	default:
 		return nil
 	}
@@ -107,7 +107,7 @@ func TestCommandLifecycleReceiptsReenterOwners(t *testing.T) {
 	}
 	probe.mu.Lock()
 	defer probe.mu.Unlock()
-	if probe.err != nil || probe.seen["command job dropped from memory"] != 2 || probe.seen["job lifecycle action"] != 2 || probe.seen["job lifecycle action refused"] != 1 || probe.seen["job placement completed"] != 1 || probe.seen["job deleted"] != 1 {
+	if probe.err != nil || probe.seen["command job dropped from memory"] != 2 || probe.seen["job lifecycle action"] != 1 || probe.seen["job deleted, references left"] != 1 || probe.seen["job lifecycle action refused"] != 1 || probe.seen["job placement completed"] != 1 || probe.seen["job deleted"] != 1 {
 		t.Fatal(fmt.Errorf("receipt/reentry mismatch: counts=%v error=%w", probe.seen, probe.err))
 	}
 }

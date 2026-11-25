@@ -47,12 +47,3 @@ func (w storageWork) Holds(ctx context.Context, all bool) (storagesweep.Holds, e
 func (w storageWork) ChildSettled(ctx context.Context, job jobfiles.Job) error {
 	return w.store.VerifyChildJobDeletion(jobfiles.WithUnattendedDelete(ctx), job)
 }
-
-// DeleteContext reads the command jobs the goals hold as child work once, for a batch of command-job deletes.
-func (w storageWork) DeleteContext(ctx context.Context) (context.Context, error) {
-	idx, err := goals.BuildCommandChildren(ctx, w.files)
-	if err != nil {
-		return ctx, err
-	}
-	return goals.WithCommandChildren(ctx, idx), nil
-}

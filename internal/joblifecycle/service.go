@@ -56,7 +56,7 @@ type Service struct {
 	mu                      sync.Mutex
 	syncers                 map[string]Syncer
 	deleteGuards            map[string][]DeleteGuard
-	deleteFences            map[string]DeleteFence
+	deleteRefs              DeleteReferences
 	pendingDeletes          map[string]jobfiles.Job // Retry owner reconciliation after the final envelope removal.
 	pendingPlacementNotices map[string]*lifecycleNotification
 	pendingDeleteNotices    map[string]*lifecycleNotification
@@ -71,7 +71,7 @@ func New(jobs *jobfiles.Store, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{jobs: jobs, log: log, syncers: map[string]Syncer{}, deleteGuards: map[string][]DeleteGuard{}, deleteFences: map[string]DeleteFence{}, pendingDeletes: map[string]jobfiles.Job{}, pendingPlacementNotices: map[string]*lifecycleNotification{}, pendingDeleteNotices: map[string]*lifecycleNotification{}, archivePrincipals: map[string]func(jobfiles.Job) (seam.OpaqueID, error){}, archiveCursorKey: []byte(seam.NewOpaqueID())}
+	return &Service{jobs: jobs, log: log, syncers: map[string]Syncer{}, deleteGuards: map[string][]DeleteGuard{}, pendingDeletes: map[string]jobfiles.Job{}, pendingPlacementNotices: map[string]*lifecycleNotification{}, pendingDeleteNotices: map[string]*lifecycleNotification{}, archivePrincipals: map[string]func(jobfiles.Job) (seam.OpaqueID, error){}, archiveCursorKey: []byte(seam.NewOpaqueID())}
 }
 
 // RegisterArchivePrincipal binds each kind's retained owner qualification.
@@ -95,30 +95,12 @@ func (s *Service) RegisterArchivePrincipal(kind string, read func(jobfiles.Job) 
 // JobFiles returns the exact jobs authority this service commits through.
 func (s *Service) JobFiles() *jobfiles.Store { return s.jobs }
 
-// DeleteGuard proves that deleting one exact retained envelope will not remove
-// an owed result. Verification runs without the jobfiles placement lock.
+// DeleteGuard is a kind's own reason not to delete one finished job (a child
+// with a turn still running, a setup job whose cleanup is unconfirmed). It runs
+// without the jobfiles placement lock. A kind with none deletes on request.
 type DeleteGuard func(context.Context, jobfiles.Job) error
 
-// DeleteFence performs the kind's local evidence recheck while acquiring any
-// owner lease needed to keep that evidence stable until final file removal.
-// It returns a release called before owner reconciliation or notifications.
-type DeleteFence func(context.Context, jobfiles.Job) (release func(), err error)
-
-// SetDeleteFence composes or replaces one kind's evidence owner.
-func (s *Service) SetDeleteFence(kind string, fence DeleteFence) error {
-	if kind == "" || fence == nil {
-		return fmt.Errorf("job deletion fence requires a kind and owner")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ownedKinds[kind] != nil {
-		return fmt.Errorf("job deletion fence belongs to an owned registration")
-	}
-	s.deleteFences[kind] = fence
-	return nil
-}
-
-// RegisterDeleteGuard adds a kind owner's evidence to the deletion path.
+// RegisterDeleteGuard adds a kind owner's check to the deletion path.
 func (s *Service) RegisterDeleteGuard(kind string, guard DeleteGuard) error {
 	if kind == "" || guard == nil {
 		return fmt.Errorf("job deletion verification requires a kind and owner")

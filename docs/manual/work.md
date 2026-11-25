@@ -88,7 +88,7 @@ Clicking a run's name opens its detail underneath the lists (see [Run detail](#r
 The heading is **Recent jobs** with a count and the empty text is "No finished jobs or runs yet." It lists the 20 most recently finished rows. Rows backed by a job file add two buttons:
 
 - **Archive** moves the job out of this list into the archive. Nothing is lost.
-- **Delete** asks "Delete <name> and its log for good?" with **Delete for good** and **Keep**.
+- **Delete** asks "Delete <name> and its log for good?" with **Delete for good** and **Keep**. Any finished job deletes, including one a goal used: the goal keeps its own record and lists the job by id. Only a job that is still running or held is refused; stop it first.
 
 A job worker has no file of its own, so its Archive and Delete are greyed out with the note "A job worker has no job file of its own; archive or delete its run instead."
 
