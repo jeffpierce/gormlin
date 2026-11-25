@@ -31,6 +31,7 @@ type Handler struct {
 	selection *atomic.Pointer[moduleSelection]
 	level     *atomic.Int32
 	verbose   *verbosity
+	hold      *bootHold // boot_hold.go; shared by every derived handler
 
 	module    string
 	hasModule bool
@@ -50,7 +51,7 @@ func New(next ...slog.Handler) *Handler {
 	copy(sinks, next)
 	level := &atomic.Int32{}
 	level.Store(int32(slog.LevelWarn))
-	return &Handler{next: sinks, selection: selection, level: level, verbose: &verbosity{}}
+	return &Handler{next: sinks, selection: selection, level: level, verbose: &verbosity{}, hold: &bootHold{}}
 }
 
 // SetLevel changes the minimum record level for every derived handler (default
@@ -104,7 +105,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		// record (never drop it), and emit one warning describing the defect.
 		h.warnMissingModule(ctx, r.Message)
 	} else if !h.admit(state, r.Level) && !CrashEvidence(r.Message) {
-		return nil
+		return h.hold.keep(ctx, h, r, state) // held only while the boot waits for the configured level
 	}
 
 	return h.forward(ctx, r)
@@ -222,6 +223,7 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		selection: h.selection,
 		level:     h.level,
 		verbose:   h.verbose,
+		hold:      h.hold,
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
@@ -251,6 +253,7 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 		selection: h.selection,
 		level:     h.level,
 		verbose:   h.verbose,
+		hold:      h.hold,
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,

@@ -124,6 +124,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// Verbose logging (level below WARN or a debug module on) caps rolled log
 	// segments; the slot hands the state to every sink it publishes.
 	applyLaunchLevel(handler, flags)
+	handler.HoldBelowFloor(diag.DefaultBootHoldLimit) // until the configured level is read (boot_hold.go)
 	handler.OnVerboseChange(fileSink.SetVerbose)
 	handler.SetModules(flags.debugModules)
 	log := slog.New(handler).With("session_id", sessionID)
@@ -151,8 +152,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 
 	// Reuse the captured seed; never resolve a different identity after claim.
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "config-seed",
-		"fields", len(sources))
+	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "config-seed", "fields", len(sources))
 
 	// Stage: homes open. Transcripts, settings, the usage log and job
 	// files live under the data root; nothing is read until used.

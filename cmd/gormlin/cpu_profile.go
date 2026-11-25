@@ -22,8 +22,12 @@ const cpuProfileFilePrefix = "cpu-"
 // next to the JSON log; `go tool pprof -top <executable> <file>` reads it. A
 // receipt names the path. Without the flag (armed false), or with a negative
 // start, nothing is armed.
-// Only Go threads are sampled: the runtime receipt's process_cpu_s against
-// go_cpu_s says how much processor time the profile cannot see.
+// Only Go threads are sampled; the browser engine's own threads are not. On
+// Windows the sampler counts a Go thread that waits inside a system call or
+// native call (runtime.cgocall: a file open, WaitForSingleObject, a pipe
+// read) as running, so there the profile's seconds are thread time, waiting
+// included, not processor time: process_cpu_s in the runtime receipt is the
+// processor time.
 func armCPUProfile(log *slog.Logger, logsDir string, armed bool, afterSeconds, forSeconds int) {
 	if !armed || afterSeconds < 0 {
 		return
