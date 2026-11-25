@@ -26,11 +26,14 @@ func retainPendingMeasurement(ctx context.Context, reader seam.UsageContextReade
 		}
 		prior := previous.Attribution
 		// Defend against a malformed optional reader returning another chat or
-		// looping on the same/newer admission. Model/account checks also remain
-		// inside measureAttempt; a prior observation never changes the target.
+		// looping on the same/newer request. "Newer" is the reader's own
+		// sequence order (generation, dispatch ordinal), never the clock, so a
+		// clock step back does not turn a true prior into a scope mismatch.
+		// Model/account checks also remain inside measureAttempt; a prior
+		// observation never changes the target.
+		before, _ := seam.ContextAttemptBefore(prior, cursor)
 		if prior.ConversationID != cursor.ConversationID || prior.AttemptID == "" ||
-			prior.AttemptID == cursor.AttemptID || prior.AdmittedAt.After(cursor.AdmittedAt) ||
-			(prior.AdmittedAt.Equal(cursor.AdmittedAt) && prior.AttemptID >= cursor.AttemptID) || previous.FinishedAt == nil {
+			prior.AttemptID == cursor.AttemptID || !before || previous.FinishedAt == nil {
 			return Unavailable(target.ConversationID, "prior_context_scope_mismatch")
 		}
 		measurement := measureAttempt(ctx, reader, inventory, target, previous)

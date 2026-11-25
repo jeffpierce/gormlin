@@ -29,8 +29,10 @@ func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextW
 		o.ProviderSession.ProviderTurnID != view.ProviderSession.ProviderTurnID ||
 		(o.ProviderSession.ProviderGeneration != nil && view.ProviderSession.ProviderGeneration != nil &&
 			*o.ProviderSession.ProviderGeneration != *view.ProviderSession.ProviderGeneration) ||
-		o.ObservedAt.IsZero() ||
-		o.ObservedAt.Before(a.AdmittedAt) || o.Last == nil || o.Last.InputTokens == nil ||
+		// The event belongs to this request by its provider turn identity above,
+		// not by comparing its clock with the admission's: a clock step back
+		// between the two must not discard the turn's count.
+		o.ObservedAt.IsZero() || o.Last == nil || o.Last.InputTokens == nil ||
 		*o.Last.InputTokens < 0 {
 		return unavailable("native_turn_usage_unavailable")
 	}

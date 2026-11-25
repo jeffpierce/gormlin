@@ -39,6 +39,12 @@ type Request struct {
 	AgentRun     *seam.OpaqueID `json:"agent_run,omitempty"`
 	Purpose      string         `json:"purpose,omitempty"`
 	RequestedBy  string         `json:"requested_by,omitempty"`
+	// Generation is the conversation's committed generation the request was
+	// made on and DispatchOrdinal its 1-based place among its operation's
+	// requests: the context meter orders a conversation's requests by them, not
+	// by the clock. A line without dispatch_ordinal predates them.
+	Generation      int `json:"generation,omitempty"`
+	DispatchOrdinal int `json:"dispatch_ordinal,omitempty"`
 
 	Account         seam.OpaqueID      `json:"account"`
 	AccountLabel    string             `json:"account_label,omitempty"`

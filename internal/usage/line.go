@@ -20,6 +20,7 @@ func lineFor(st attemptState, cost *usagelog.Cost) usagelog.Line {
 	r := &usagelog.Request{
 		Attempt: a.AttemptID, Operation: a.OperationID, Conversation: a.ConversationID,
 		Agent: a.StandingAgentID, AgentRun: a.AgentRunID, Purpose: a.Purpose, RequestedBy: a.RequestedBy,
+		Generation: a.Generation, DispatchOrdinal: a.DispatchOrdinal,
 		Account: b.AccountID, AccountLabel: a.Metadata.AccountLabel, Vendor: a.Metadata.VendorID,
 		Route: b.RouteInstanceID, RouteGeneration: b.RouteGeneration, RouteType: b.RouteTypeID,
 		Binding: b.ModelBindingID, Model: b.VendorModelID, Mode: b.ExecutionMode,
@@ -51,6 +52,7 @@ func stateFromLine(line usagelog.Line) attemptState {
 	a := seam.UsageAttribution{
 		AttemptID: r.Attempt, OperationID: r.Operation, ConversationID: r.Conversation,
 		StandingAgentID: r.Agent, AgentRunID: r.AgentRun, Purpose: r.Purpose, RequestedBy: r.RequestedBy,
+		Generation: r.Generation, DispatchOrdinal: r.DispatchOrdinal,
 		SelectedBinding: seam.BindingCoordinate{ModelBindingID: r.Binding, AccountID: r.Account,
 			RouteInstanceID: r.Route, RouteTypeID: r.RouteType, RouteGeneration: r.RouteGeneration,
 			VendorModelID: r.Model, ExecutionMode: r.Mode},
