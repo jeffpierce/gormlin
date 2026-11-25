@@ -38,7 +38,10 @@ the `task_id` from status and act on the task's current attempt (an
 resolved current attempt` when it differs). `stop_run` takes the selected `run_id`
 alone, with no revision. `cancel` and `stop_run` act at once: the live workers are
 asked to stop first (log `DAG stop acting first`, then `DAG stop delivered to
-attempt` per attempt) and the saved record follows. A repeat is a success with the
+attempt` per attempt) and the saved record follows; if another job's file write
+holds the jobs store at that moment (usually the stopped worker's own job), the
+save waits for it rather than failing (log `DAG control fence waited for another
+job write`). A repeat is a success with the
 disposition `already_stopping`, `already_cancelling` or `already_terminal`. A retry
 queues a fresh attempt after failure, cancellation, interruption or a child that
 never started. `retry_queued` confirms the saved request. Use `status` to see the

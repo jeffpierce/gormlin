@@ -66,6 +66,12 @@ func (s *Store) beginExactRunWrite(id seam.OpaqueID) (func(), error) {
 // persistExactRun compares and replaces the exact active envelope under the
 // caller's placement owner and runLock. Read back only after a failed write.
 func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]func(), publish bool) (attempted bool, err error) {
+	return s.persistExactRunWait(expected, run, notices, publish, nil)
+}
+
+// persistExactRunWait is persistExactRun for a control fence (wait non-nil),
+// which waits out a busy jobs-home lock instead of failing (run_fence_wait.go).
+func (s *Store) persistExactRunWait(expected jobfiles.Job, run *runDoc, notices *[]func(), publish bool, wait *fenceWait) (attempted bool, err error) {
 	started := time.Now()
 	outcome := "refused"
 	var write *runWriteAttempt
@@ -114,7 +120,7 @@ func (s *Store) persistExactRun(expected jobfiles.Job, run *runDoc, notices *[]f
 		projection = run
 	}
 	outcome = "writer_panicked"
-	matched, entered, err := writePinnedRunAttempt(ctx, write)
+	matched, entered, err := s.writeFenceAttempt(ctx, write, wait, notices)
 	if matched {
 		outcome = "saved"
 		return false, s.publishConfirmedRun(ctx, projection, nil)

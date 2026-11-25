@@ -91,7 +91,7 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 	var notices []func()
 	defer s.flushControlNotices(&notices)
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: "cancel_requested"}
-	err := s.mutateRun(cmd.RunID, true, func(r *runDoc) error {
+	err := s.mutateRunWait(cmd.RunID, true, controlFence(cmd), func(r *runDoc) error {
 		if cmd.Endpoint.PrincipalID != "" {
 			if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {
 				return err

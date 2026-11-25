@@ -202,6 +202,10 @@ func TestClaimPartialMultiItemCancellation(t *testing.T) {
 	if err := s.claimInboxStart(ctx, cmd, op); !errors.Is(err, context.Canceled) {
 		t.Fatalf("claim cancellation: %v", err)
 	}
+	// The abort is decided in memory before claimInboxStart returns; its
+	// transcript record is written by the background writer (it logs
+	// conversation.inbox.claim_record_settled when done).
+	claimSettleWG.Wait()
 	goalRows, err := s.strictInboxClaimHistory(context.Background(), target.ConversationID, goalWakeFactName)
 	if err != nil {
 		t.Fatal(err)

@@ -57,6 +57,12 @@ func (s *Store) mutateWithNotices(id seam.OpaqueID, fn func(*runDoc) error, defe
 }
 
 func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, deferred *[]func()) (result error) {
+	return s.mutateRunWait(id, exact, nil, fn, deferred)
+}
+
+// mutateRunWait with a non-nil wait is an exact write of a Stop or Cancel
+// fence: it waits out another job's file write rather than failing busy.
+func (s *Store) mutateRunWait(id seam.OpaqueID, exact bool, wait *fenceWait, fn func(*runDoc) error, deferred *[]func()) (result error) {
 	var notices []func()
 	var attemptedHere bool
 	defer func() {
@@ -120,7 +126,7 @@ func (s *Store) mutateRun(id seam.OpaqueID, exact bool, fn func(*runDoc) error, 
 	}
 	var adopted *runDoc
 	if exact {
-		attemptedHere, err = s.persistExactRun(expected, c, &notices, true)
+		attemptedHere, err = s.persistExactRunWait(expected, c, &notices, true, wait)
 	} else {
 		attemptedHere, adopted, err = s.persistRunFile(c, r, &notices)
 	}
