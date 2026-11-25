@@ -45,7 +45,12 @@ func (s *Store) recordRunGoal(ctx context.Context, run *runDoc) error {
 	}
 	snap := reply.Snapshot
 	if snap.WorkRole == "delegated" && (snap.ParentOperationID == "" || snap.WorkOriginID == "") {
-		return invalid("goal_runs_delegated_lineage", "A delegated Jobs caller lacks its exact goal parent and child-origin link.")
+		// Only the snapshot's lineage is incomplete; the goal itself is known, and the run
+		// records nothing but the goal id and revision. Refusing would stop real work.
+		s.log.Warn("DAG run goal lineage incomplete: delegated caller lacks its goal parent or child-origin link", "module", "dag",
+			"run_id", run.RunID, "goal_id", snap.GoalID, "caller_operation_id", run.CallerOperationID,
+			"parent_operation_id", snap.ParentOperationID, "work_origin_id", snap.WorkOriginID,
+			"cause", "goal_runs_delegated_lineage", "effect", "the run is created and attributed to the goal")
 	}
 	run.GoalID, run.GoalRevision = snap.GoalID, snap.GoalRevision
 	s.log.Info("DAG run attributed to goal", "module", "dag", "run_id", run.RunID, "goal_id", run.GoalID,

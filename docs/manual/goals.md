@@ -143,8 +143,8 @@ Work that was started outside the goal can be added to it. The agent does this w
 
 Rules the host applies:
 
-- Only a running job can be added. A run that already finished is refused ("only a running job can be added to a goal").
-- A job belongs to one goal. One that belongs to another goal is refused with that goal named.
+- A Jobs run that already finished is left as it is: there is nothing left for the goal to wait on or stop, so nothing changes (the log says `DAG run goal tag skipped: the run already finished`). A command job that already finished is still refused ("only a running job can be added to a goal").
+- A job belongs to one goal. Adding a Jobs run that belongs to another goal moves it to this one (the log line `DAG run attributed to goal` says `attribution=moved` and names the goal it left). A command job of another goal is still refused with that goal named.
 - The goal must be active.
 - Adding the same job twice does nothing.
 

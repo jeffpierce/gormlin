@@ -127,8 +127,6 @@ export interface DAGHoldRuling {
 export interface DAGHoldRulingCommand {
   readonly command_id: string;
   readonly trace_id: string;
-  readonly expected_revision?: number;
-  readonly expected_config_revision?: number;
   readonly run_id: string;
   readonly task_id: string;
   readonly expected_attempt_id?: string;

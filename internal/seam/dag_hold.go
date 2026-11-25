@@ -68,18 +68,16 @@ type DAGHoldSnapshot struct {
 	ApprovalUnavailableReason string                 `json:"approval_unavailable_reason,omitempty"`
 }
 type DAGHoldRulingCommand struct {
-	Endpoint               SurfaceEndpoint `json:"-"`
-	CommandID              OpaqueID        `json:"command_id"`
-	TraceID                OpaqueID        `json:"trace_id"`
-	ExpectedRevision       int64           `json:"expected_revision,omitempty"`
-	ExpectedConfigRevision uint64          `json:"expected_config_revision,omitempty"`
-	RunID                  OpaqueID        `json:"run_id"`
-	TaskID                 OpaqueID        `json:"task_id"`
-	ExpectedAttemptID      OpaqueID        `json:"expected_attempt_id,omitempty"` // optional hint; the ruling lands on the task's current open hold
-	HoldID                 OpaqueID        `json:"hold_id,omitempty"`             // optional hint, same
-	Action                 DAGHoldAction   `json:"action"`
-	Reply                  string          `json:"reply,omitempty"`
-	ProposalID             OpaqueID        `json:"proposal_id,omitempty"`
+	Endpoint          SurfaceEndpoint `json:"-"`
+	CommandID         OpaqueID        `json:"command_id"`
+	TraceID           OpaqueID        `json:"trace_id"`
+	RunID             OpaqueID        `json:"run_id"`
+	TaskID            OpaqueID        `json:"task_id"`
+	ExpectedAttemptID OpaqueID        `json:"expected_attempt_id,omitempty"` // optional hint; the ruling lands on the task's current open hold
+	HoldID            OpaqueID        `json:"hold_id,omitempty"`             // optional hint, same
+	Action            DAGHoldAction   `json:"action"`
+	Reply             string          `json:"reply,omitempty"`
+	ProposalID        OpaqueID        `json:"proposal_id,omitempty"`
 }
 type DAGHoldMutation struct {
 	SchemaVersion  string      `json:"schema_version"`

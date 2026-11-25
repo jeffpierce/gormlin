@@ -18,8 +18,12 @@ func (s *Store) prepareGUIWorkspace(ctx context.Context, cmd seam.DAGCreateComma
 	if err != nil {
 		return nil, err
 	}
+	// Settings saved between the create's configuration read and this one only
+	// mean the workspace was read a moment later; the run keeps what was read.
 	if revision.String() != strconv.FormatUint(cmd.ExpectedConfigRevision, 10) {
-		return nil, typed(seam.CodeConfigStale, seam.PhaseValidation, "workspace_config_changed", "Workspace configuration changed before job creation.")
+		s.log.Info("DAG create read the workspace at a newer configuration revision", "module", "dag", "command_id", cmd.CommandID,
+			"conversation_id", cmd.ConversationID, "create_config_revision", cmd.ExpectedConfigRevision, "workspace_config_revision", revision.String(),
+			"workspace_source", selected.Source, "effect", "the run uses the workspace as read now")
 	}
 	return &seam.DAGRunWorkspace{Selection: selected, ConfigRevision: revision}, nil
 }
