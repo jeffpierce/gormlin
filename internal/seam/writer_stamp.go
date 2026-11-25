@@ -34,6 +34,10 @@ const WriterNotRecordedLabel = "writer not recorded"
 //   - FaceRole: for a face only, the standing agent whose tools the face serves
 //     (the face's configured role). The Palace role guard reads it to tell a face
 //     serving Prime from any other face. Empty for every non-face writer.
+//   - Provenance, Refusal: the host's verdict on whether this in-app writer is Prime's own
+//     conversation or delegated work (tools.PrimeMutationAuthority), stamped by the Palace
+//     memory tool on a save. Refusal is empty when allowed. The role guard reads them so a
+//     DAG task or spawned agent running as Prime cannot write roles. Empty for every other writer.
 //   - OperationID: the host operation, or for a face a process-independent id.
 //   - UsageAttemptID, Model, Route: the exact admitted provider attempt. A face
 //     leaves these empty because it can't know the caller's model.
@@ -41,6 +45,8 @@ type WriterStamp struct {
 	Kind           string `json:"kind"`
 	Principal      string `json:"principal,omitempty"`
 	FaceRole       string `json:"face_role,omitempty"`
+	Provenance     string `json:"provenance,omitempty"`
+	Refusal        string `json:"refusal,omitempty"`
 	OperationID    string `json:"operation_id,omitempty"`
 	UsageAttemptID string `json:"usage_attempt_id,omitempty"`
 	Model          string `json:"model,omitempty"`

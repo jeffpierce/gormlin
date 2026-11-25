@@ -24,7 +24,7 @@ func TestOnlyPrimeWritesRoleToolLists(t *testing.T) {
 	other := saveAgentEntry(t, s, ctx, "role", "other role", "No list here.")
 
 	worker := roleWriterCtx("agent:worker", seam.WriterKindLocalGUI)
-	prime := roleWriterCtx(string(seam.StandingAgentID), seam.WriterKindLocalGUI)
+	prime := seam.WithWriter(context.Background(), seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: string(seam.StandingAgentID), Provenance: "primary_prime_turn", OperationID: "op"})
 
 	widen := seam.PalaceMemory{ID: role, MemoryType: "role", Subject: "worker role", Content: "tools[1]: *\nDo the work."}
 	if _, err := s.Set(worker, AgentsDatabase, widen); err == nil || !strings.Contains(err.Error(), string(seam.CodeRoleWriteDenied)) {
