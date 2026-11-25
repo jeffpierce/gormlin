@@ -6,13 +6,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Four scanned frames keep the batch within the LAN message bound even at the journal payload limit.
-const viewerFramePageLimit = 4
+// A page is cut by bytes, not by a fixed frame count: up to viewerFramePageFrames scanned
+// frames, trimmed to about the caller's byte budget (always at least one frame, so a single
+// large frame still goes out whole, well under the LAN message bound).
+const viewerFramePageFrames = 100
 
 // ReadViewerFramePage reads a projected journal page for a host-owned viewer
 // coordinate. The publisher owns the viewer lifetime and the decision to post
 // the returned snapshot.
-func ReadViewerFramePage(ctx context.Context, deps Deps, coord seam.AttachmentCoordinate, after int64) (seam.ConversationFramePage, error) {
+func ReadViewerFramePage(ctx context.Context, deps Deps, coord seam.AttachmentCoordinate, after int64, maxBytes int) (seam.ConversationFramePage, error) {
 	var empty seam.ConversationFramePage
 	if deps.Endpoint == nil || *deps.Endpoint != coord.Endpoint {
 		return empty, viewerFramePageError(seam.CodeAttachmentStale, "viewer_endpoint_mismatch", "The frame page requires this viewer's host endpoint.")
@@ -43,10 +45,11 @@ func ReadViewerFramePage(ctx context.Context, deps Deps, coord seam.AttachmentCo
 	if err := validate(); err != nil {
 		return empty, err
 	}
-	page, err := deps.Journal.ReadFrames(ctx, coord, after, viewerFramePageLimit)
+	page, err := deps.Journal.ReadFrames(ctx, coord, after, viewerFramePageFrames)
 	if err != nil {
 		return empty, err
 	}
+	trimFramePageBytes(&page, maxBytes)
 	page.Frames, err = pageFrames(page.Frames)
 	if err != nil {
 		return empty, err
@@ -55,6 +58,22 @@ func ReadViewerFramePage(ctx context.Context, deps Deps, coord seam.AttachmentCo
 		return empty, err
 	}
 	return page, nil
+}
+
+// trimFramePageBytes keeps the leading frames whose payloads fit maxBytes. The cut page
+// reports has_more and a through sequence at its last frame, so the next page resumes
+// exactly after it; scanned frames past the cut are read again then.
+func trimFramePageBytes(page *seam.ConversationFramePage, maxBytes int) {
+	size := 0
+	for i, f := range page.Frames {
+		size += len(f.Payload)
+		if size > maxBytes && i > 0 {
+			page.Frames = page.Frames[:i]
+			page.ThroughSequence = page.Frames[i-1].ConversationSequence
+			page.HasMore = true
+			return
+		}
+	}
 }
 
 func viewerFramePageError(code seam.Code, cause, message string) error {
