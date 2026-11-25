@@ -24,10 +24,12 @@ const (
 
 // JobsListRequest is the page's request for one page of command jobs. Limit is
 // the page size (the host defaults and bounds it); Cursor is the job ID the
-// previous page ended before.
+// previous page ended before. State narrows the list: empty is every job, "unfinished" (JobListUnfinished)
+// is only the jobs that have not ended, however old they are.
 type JobsListRequest struct {
 	Limit  int      `json:"limit"`
 	Cursor OpaqueID `json:"cursor"`
+	State  string   `json:"state,omitempty"`
 }
 
 // JobFileRequest names the one job file an archive, unarchive or delete acts on.

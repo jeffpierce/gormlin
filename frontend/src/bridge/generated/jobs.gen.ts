@@ -182,4 +182,5 @@ export interface JobTerminalResult {
 export interface JobsListRequest {
   readonly limit: number;
   readonly cursor: string;
+  readonly state?: string;
 }

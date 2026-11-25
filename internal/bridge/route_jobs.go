@@ -95,7 +95,7 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		if err := decode(&q); err != nil {
 			return nil, err
 		}
-		return deps.Jobs.List(ctx, actor, seam.JobListQuery{Limit: q.Limit, BeforeJobID: q.Cursor})
+		return deps.Jobs.List(ctx, actor, seam.JobListQuery{Limit: q.Limit, BeforeJobID: q.Cursor, State: q.State})
 	case SchemaJobsStatus:
 		var q seam.JobTarget
 		if err := decode(&q); err != nil {
