@@ -119,7 +119,11 @@ func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {
 	}
 }
 
-func NewStore(db *homes.Homes, objectStore objects.Store,
+// NewStore reads a run's command jobs through jobStore, the process's one command-job store (the job authority's).
+// It must be that one: a jobs.Store keeps its own copy of the archived command jobs, so a second store over the
+// same homes reads all of the archive again at boot, beside the first, and holds a second copy. nil (tests, a
+// caller with no job authority) gives the run artifacts a store of their own over db.
+func NewStore(db *homes.Homes, objectStore objects.Store, jobStore *jobs.Store,
 	callers seam.RunArtifactCallerQualifier, editor EditorReader, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
@@ -127,7 +131,9 @@ func NewStore(db *homes.Homes, objectStore objects.Store,
 	// Command jobs are read from the job files of its homes.
 	s := &Store{mem: newMemory(), sources: unavailableSources{}, objects: objectStore, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
 	if db != nil {
-		jobStore := jobs.NewStore(db, log)
+		if jobStore == nil {
+			jobStore = jobs.NewStore(db, log)
+		}
 		s.jobs = commandJobs{Store: jobStore, out: joboutput.NewStore(db, objectStore, jobStore, log)}
 		if db.Jobs != nil {
 			s.stamps = db.Jobs

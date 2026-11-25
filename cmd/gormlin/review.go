@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
+	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -56,7 +57,14 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		storeAuthority.SetTaskTitleReader(workers)
 		storeAuthority.SetRunOwnerTier(runOwnerTier(workers, d.configAuthority))
 		store := storeAuthority.UseAgentNames(d.configAuthority)
-		retained.artifacts = runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
+		// The run artifacts read command jobs through the job authority's own store, so the archive is read once
+		// per boot, not once per store (each jobs.Store keeps its own archived copy and warms it).
+		commandJobs, shared := w.jobs.Store.(*jobs.Store)
+		if !shared {
+			w.log.Warn("run artifacts use their own command-job store", "module", "jobs", "cause", "the job authority's store is not a *jobs.Store",
+				"effect", "the archived command jobs are read and kept twice")
+		}
+		retained.artifacts = runartifacts.NewStore(d.homes, *w.objects, commandJobs, workers, func() runartifacts.EditorConfig {
 			snapshot := d.configAuthority.Current()
 			executable, arguments, _ := editorCommand(w.log, snapshot.Config.EditorExecutable, snapshot.Config.EditorArguments, uint64(snapshot.Revision))
 			return runartifacts.EditorConfig{Executable: executable, Arguments: arguments, Revision: uint64(snapshot.Revision)}

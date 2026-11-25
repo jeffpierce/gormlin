@@ -19,7 +19,9 @@ import (
 // share-delete access, so thousands of these reads in a row (the archive warm-up, two job stores at boot) never
 // make another reader or a control write wait behind a disk read. An archived file is immutable while it stays
 // in the archive; a result is remembered only with the file's size and modification time and is used again only
-// while the file still has them. lock_held_us is logged per call (Debug; Warn when it passes 50 ms).
+// while the file still has them. Each call logs lock_wait_us (waiting for the mutex) and lock_held_us (holding
+// it) separately: Debug when the call took 5 ms or more (lockNoted), Warn only when the wait passed 50 ms (then the
+// holder's own "jobs home lock held long" line names who made it wait).
 func (s *Store) ReadRetainedKind(id, kind string) (job Job, archived, hasBody bool, err error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -30,22 +32,34 @@ func (s *Store) ReadRetainedKind(id, kind string) (job Job, archived, hasBody bo
 		return Job{}, false, false, err
 	}
 	started := time.Now()
-	var held time.Duration
+	var wait, held time.Duration
+	lock := func() {
+		asked := time.Now()
+		s.mu.Lock()
+		wait += time.Since(asked)
+	}
+	unlock := func(got time.Time) {
+		held += time.Since(got)
+		s.mu.Unlock()
+	}
 	cache := "off"
 	defer func() {
-		level := s.log.Debug
-		if held > 50*time.Millisecond {
-			level = s.log.Warn
+		elapsed := time.Since(started)
+		switch {
+		case wait > lockSlow:
+			s.log.Warn("retained job read", "module", "jobs", "job_id", id, "kind", kind, "archived", archived, "cache", cache,
+				"lock_wait_us", wait.Microseconds(), "lock_held_us", held.Microseconds(), "elapsed_us", elapsed.Microseconds(), "ok", err == nil,
+				"effect", "this read waited for another holder of the jobs-home mutex")
+		case elapsed >= lockNoted || err != nil:
+			s.log.Debug("retained job read", "module", "jobs", "job_id", id, "kind", kind, "archived", archived, "cache", cache,
+				"lock_wait_us", wait.Microseconds(), "lock_held_us", held.Microseconds(), "elapsed_us", elapsed.Microseconds(), "ok", err == nil)
 		}
-		level("retained job read", "module", "jobs", "job_id", id, "kind", kind, "archived", archived, "cache", cache,
-			"lock_held_us", held.Microseconds(), "elapsed_us", time.Since(started).Microseconds(), "ok", err == nil)
 	}()
 	for attempt := 0; ; attempt++ {
-		heldFrom := time.Now()
-		s.mu.Lock()
+		lock()
+		got := time.Now()
 		folder, ferr := s.jobFolderLocked(id)
-		s.mu.Unlock()
-		held += time.Since(heldFrom)
+		unlock(got)
 		if ferr != nil {
 			return Job{}, false, false, ferr
 		}
@@ -66,11 +80,10 @@ func (s *Store) ReadRetainedKind(id, kind string) (job Job, archived, hasBody bo
 			return Job{}, false, false, err
 		}
 		if folder == ArchiveFolder && identity.known {
-			heldFrom = time.Now()
-			s.mu.Lock()
+			lock()
+			got := time.Now()
 			s.keepKindReadLocked(id, kind, identity, job, hasBody)
-			s.mu.Unlock()
-			held += time.Since(heldFrom)
+			unlock(got)
 		}
 		return job, folder == ArchiveFolder, hasBody, nil
 	}

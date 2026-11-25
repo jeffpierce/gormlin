@@ -48,8 +48,7 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 	if err := knownSidecar(ext); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("sidecar list " + ext)()
 	ids, err := s.listSidecarsLocked(ext)
 	if err != nil {
 		return nil, err
@@ -60,7 +59,7 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 
 // ReadSidecar decodes a job's sidecar into v, from the active folder or, when
 // the job is archived, from jobs/archive/. A missing sidecar satisfies
-// errors.Is(err, os.ErrNotExist).
+// errors.Is(err, os.ErrNotExist). It reads under the mutex (see ReadRetained for why); its hold is logged.
 func (s *Store) ReadSidecar(id, ext string, v any) error {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -73,8 +72,7 @@ func (s *Store) ReadSidecar(id, ext string, v any) error {
 	if _, err := path(id); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("sidecar read " + ext)()
 	rel, err := s.sidecarPathLocked(id, ext)
 	if err != nil {
 		return err
@@ -98,8 +96,7 @@ func (s *Store) WriteSidecar(id, ext string, v any) error {
 	if _, err := path(id); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("sidecar write " + ext)()
 	if err := s.authorizeIDMutationLocked(id); err != nil {
 		return err
 	}
@@ -126,8 +123,7 @@ func (s *Store) WithSidecarPath(id, ext string, use func(string) error) error {
 	if _, err := path(id); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("sidecar use " + ext)()
 	if err := s.authorizeIDMutationLocked(id); err != nil {
 		return err
 	}

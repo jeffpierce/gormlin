@@ -116,8 +116,7 @@ func (s *Store) Read(id string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockFor("read")() // read under the mutex: see ReadRetained for why
 	var job Job
 	err = s.files.ReadJSON(rel, &job)
 	return job, err

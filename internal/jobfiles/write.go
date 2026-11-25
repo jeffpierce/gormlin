@@ -101,10 +101,10 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		return false, err
 	}
 	lockStarted := time.Now()
-	s.mu.Lock()
+	unlock := s.lockFor("envelope write " + job.Kind) // the hold includes the file write and its sync
 	lockWait := time.Since(lockStarted)
 	committed := false
-	defer s.mu.Unlock()
+	defer unlock()
 	// Only an earlier write of this same job that is still inside its file I/O is waited for.
 	waitStarted := time.Now()
 	if err := s.awaitSameFileLocked(job.ID); err != nil {
