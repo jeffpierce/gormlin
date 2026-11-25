@@ -26,6 +26,10 @@ func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter, 
 		return seam.JobRecord{}, err
 	}
 	s.active[record.JobTarget] = struct{}{}
+	if up := record.Producer.Upstream; up != nil && up.RunID != "" {
+		s.log.Debug("command job stamped with its DAG run", "job_id", record.JobID, "run_id", up.RunID, "task_id", up.TaskID,
+			"attempt_id", up.AttemptID, "effect", "the run's Jobs view and evidence list this command's output")
+	}
 	return record, nil
 }
 
