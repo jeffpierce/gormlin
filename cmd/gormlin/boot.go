@@ -116,7 +116,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		return failBoot(ctx, early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
 	initialFileSink, err := diag.NewRetainedFileSink(logPath, "json", diag.DefaultLogFileMaxBytes,
-		diag.DefaultLogRetentionBudgetBytes, diag.MaxLogRetentionAge) // the saved age applies at config-authority (logging_config.go)
+		diag.MaxLogRetentionBudgetBytes, diag.MaxLogRetentionAge) // the saved budget and age apply at config-authority (logging_config.go)
 	if err != nil {
 		return failBoot(ctx, early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}

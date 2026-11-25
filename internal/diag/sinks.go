@@ -40,6 +40,10 @@ const DefaultLogRetentionAge = 30 * 24 * time.Hour
 // is read and applied.
 const MaxLogRetentionAge = 3650 * 24 * time.Hour
 
+// MaxLogRetentionBudgetBytes is the largest size budget Admin accepts (65536 MiB). Boot opens the first sink with it,
+// like MaxLogRetentionAge, so a start never prunes logs a larger saved budget should keep.
+const MaxLogRetentionBudgetBytes int64 = 65536 << 20
+
 // NewStderrSink returns a synchronous, human-readable slog handler. The standard
 // text handler emits time, level, message, and attrs, including module.
 func NewStderrSink(w io.Writer) slog.Handler {
