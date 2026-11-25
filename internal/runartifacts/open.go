@@ -40,40 +40,28 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 
 func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand, config EditorConfig) (seam.RunArtifactsOpenReceipt, objects.Ref, *seam.RunArtifactAction, error) {
 	receipt := seam.RunArtifactsOpenReceipt{CommandID: command.CommandID, RunID: command.RunID, ArtifactID: command.ArtifactID, SourceID: command.SourceID, LocationID: command.LocationID}
-	snap, ok := s.mem.snapshot(command.SnapshotID, command.RunID)
-	if !ok {
-		s.log.InfoContext(ctx, "run artifact action refused", "receipt", true, "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")
-		return receipt, objects.Ref{}, nil, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
-	}
-	var file seam.RunArtifactFile
-	found := false
-	for _, entry := range snap.Snapshot.Files {
-		if entry.ArtifactID == command.ArtifactID {
-			file, found = entry, true
-			break
-		}
-	}
-	if !found {
-		return receipt, objects.Ref{}, nil, artifactError("open_stale_action", "The selected artifact is not in this exact snapshot.")
-	}
-	if file.Action == nil || file.Action.SourceID != command.SourceID || file.Action.Kind != command.Action || (file.Action.VersionID != "" && file.Action.VersionID != command.VersionID) || (file.Action.LocationID != "" && file.Action.LocationID != command.LocationID) {
-		return receipt, objects.Ref{}, nil, artifactError("open_stale_action", "The selected artifact action no longer matches this exact snapshot source.")
+	snap, file, err := s.openTarget(ctx, command)
+	if err != nil {
+		return receipt, objects.Ref{}, nil, err
 	}
 	action := file.Action
 	if action.Path == "" {
 		action.Path = file.Path
 	}
+	snapshotID := snap.Snapshot.SnapshotID
+	if action.SourceID != command.SourceID {
+		receipt.SourceID, receipt.LocationID = action.SourceID, action.LocationID
+	}
 	var ref objects.Ref
 	if command.Action == "open" {
-		var err error
-		ref, err = s.sourceObject(ctx, snap.Principal, command.RunID, command.SnapshotID, action)
+		ref, err = s.sourceObject(ctx, snap.Principal, command.RunID, snapshotID, action)
 		if err != nil {
 			return receipt, ref, nil, err
 		}
 	}
 	receipt.State = "launching"
-	s.mem.addOpen(&openRecord{Principal: endpoint.PrincipalID, Run: command.RunID, Snapshot: command.SnapshotID, Artifact: command.ArtifactID,
-		Source: command.SourceID, CommandID: command.CommandID, ConfigRevision: config.Revision, State: "launching", Receipt: receipt, Created: time.Now().UTC()})
+	s.mem.addOpen(&openRecord{Principal: endpoint.PrincipalID, Run: command.RunID, Snapshot: snapshotID, Artifact: command.ArtifactID,
+		Source: receipt.SourceID, CommandID: command.CommandID, ConfigRevision: config.Revision, State: "launching", Receipt: receipt, Created: time.Now().UTC()})
 	s.openChanged(command.RunID)
 	return receipt, ref, action, nil
 }
@@ -86,10 +74,15 @@ func (s *Store) loadDiff(ctx context.Context, endpoint seam.SurfaceEndpoint, act
 	if err != nil {
 		return receipt, err
 	}
-	if result.Diff == nil || result.Proposal == nil || result.Proposal.ID != action.ProposalID || result.Proposal.Revision != action.Revision || result.Proposal.Digest != action.Digest {
-		return receipt, artifactError("review_diff_stale", "The exact proposal diff no longer matches this artifact action.")
+	if result.Diff == nil || result.Proposal == nil || result.Proposal.ID != action.ProposalID {
+		return receipt, artifactError("review_diff_missing", "The change for this file could not be loaded.")
 	}
-	receipt.Effect, receipt.State, receipt.ProposalID, receipt.Revision, receipt.Digest, receipt.Path, receipt.LocationID, receipt.Diff = "review_diff_loaded", "loaded", action.ProposalID, action.Revision, action.Digest, action.Path, action.LocationID, result.Diff
+	// Viewing shows the proposal as it is now; approving it checks currency at apply time.
+	if result.Proposal.Revision != action.Revision || result.Proposal.Digest != action.Digest {
+		s.log.InfoContext(ctx, "run artifact diff moved", "receipt", true, "run_id", receipt.RunID, "command_id", receipt.CommandID, "proposal_id", action.ProposalID,
+			"requested_revision", action.Revision, "revision", result.Proposal.Revision, "requested_digest", action.Digest, "digest", result.Proposal.Digest, "decision", "snapshot_moved")
+	}
+	receipt.Effect, receipt.State, receipt.ProposalID, receipt.Revision, receipt.Digest, receipt.Path, receipt.LocationID, receipt.Diff = "review_diff_loaded", "loaded", action.ProposalID, result.Proposal.Revision, result.Proposal.Digest, action.Path, action.LocationID, result.Diff
 	return receipt, nil
 }
 

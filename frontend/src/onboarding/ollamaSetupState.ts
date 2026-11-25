@@ -4,12 +4,12 @@ import type { OllamaSetupConsent, OllamaSetupJob, OllamaSetupResource } from '..
 import type { UIEventInput } from '../bridge/uiEventClient';
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { ollamaSetupCauseText, setupCause } from './setupDiagnostics';
-import { definiteStartRefusal, ollamaSetupAction, ollamaSetupConfigurationError, ollamaSetupRunning, setupJobNeedsReview, setupJobPersistencePending } from './ollamaSetupFacts';
+import { definiteStartRefusal, ollamaSetupConfigurationError, ollamaSetupRunning, setupJobNeedsReview, setupJobPersistencePending } from './ollamaSetupFacts';
 export { ollamaSetupAction, ollamaSetupConfigurationError, ollamaSetupContinueLabel, ollamaSetupReady, ollamaSetupRunning, setupJobNeedsReview, setupJobPersistencePending } from './ollamaSetupFacts';
 
 type Client = Pick<HostClient, 'readOllamaEmbeddingSetup' | 'startOllamaEmbeddingSetup' | 'cancelOllamaEmbeddingSetup' | 'listOllamaSetupJobs' | 'acknowledgeOllamaSetupJob' | 'retryOllamaSetupPersistence' | 'recoverOllamaSetupProcess' | 'subscribeEvents' | 'uiEvent' | 'lastReady' | 'hostState' | 'subscribeHostReady'>;
 export interface OllamaSetupView {
-  readonly reply?: LocalModelSnapshot; readonly reading: boolean; readonly cancelling: boolean; readonly error: string; readonly version: number;
+  readonly reply?: LocalModelSnapshot; readonly reading: boolean; readonly starting: boolean; readonly cancelling: boolean; readonly error: string; readonly version: number;
   readonly jobs: readonly OllamaSetupJob[]; readonly jobsLoading: boolean; readonly jobsError: string; readonly jobsNextCursor?: string;
 }
 
@@ -36,6 +36,7 @@ export class OllamaSetupOwner {
   private scope?: string;
   private generation = 0;
   private busy = false;
+  private starting = false;
   private cancelling = false;
   private refresh = false;
   private error = '';
@@ -48,7 +49,7 @@ export class OllamaSetupOwner {
   constructor(private readonly client: Client, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) { this.scope = hostScope(client); }
 
   snapshot(): OllamaSetupView {
-    return { reply: this.reply, reading: this.busy, cancelling: this.cancelling, error: this.error, version: this.version, jobs: this.jobs, jobsLoading: this.jobsLoading, jobsError: this.jobsError, jobsNextCursor: this.jobsNextCursor };
+    return { reply: this.reply, reading: this.busy, starting: this.starting, cancelling: this.cancelling, error: this.error, version: this.version, jobs: this.jobs, jobsLoading: this.jobsLoading, jobsError: this.jobsError, jobsNextCursor: this.jobsNextCursor };
   }
   subscribe(listener: (state: OllamaSetupView, urgent?: boolean) => void): () => void {
     this.listeners.add(listener);
@@ -171,17 +172,13 @@ export class OllamaSetupOwner {
     } finally { this.busy = false; if (this.listeners.size && (this.refresh || epoch !== this.epoch || generation !== this.generation)) void this.observe(); else this.publish(); }
   }
 
+  /** The click acts: the host resolves the endpoint and model from its configuration (gormlin:154 S2-35), so a read in
+   * progress or an older shown state never holds it. Only a second press while this start is on its way is ignored. */
   async start(consent: OllamaSetupConsent): Promise<void> {
-    if (!this.listeners.size || this.busy || ollamaSetupConfigurationError(this.reply) || ollamaSetupRunning(this.reply)) return;
-    const shown = this.reply;
-    if (!shown || ollamaSetupAction(shown.setup_state) !== consent.setup_action || shown.config_revision !== consent.expected_config_revision ||
-      shown.endpoint !== consent.expected_endpoint || shown.setup_state?.configured_model !== consent.expected_model) {
-      // What the person accepted is no longer what the host reports: show the current state and let them choose again.
-      this.report({ level: 'info', event: 'ollama.setup_start_skipped', surface: 'shell', cause: 'consent_not_current', fields: { action: consent.setup_action } });
-      this.read(); return;
-    }
+    if (!this.listeners.size || this.starting || ollamaSetupConfigurationError(this.reply) || ollamaSetupRunning(this.reply)) return;
     const id = this.mint(), epoch = this.epoch, generation = this.generation;
-    this.operationID = id; this.busy = true; this.error = ''; this.publish();
+    this.operationID = id; this.starting = true; this.error = ''; this.publish();
+    this.report({ level: 'info', event: 'ollama.setup_start_sent', surface: 'shell', operation_id: id, fields: { action: consent.setup_action } });
     const current = () => this.listeners.size > 0 && epoch === this.epoch && generation === this.generation;
     try {
       const reply = await this.client.startOllamaEmbeddingSetup(id, consent);
@@ -192,7 +189,7 @@ export class OllamaSetupOwner {
       // A reply that never arrived may follow an accepted start: the operation is read back by this command id.
       this.refresh = true; if (definiteStartRefusal(cause) && generation === this.generation) this.operationID = undefined;
       if (current()) this.failed(cause);
-    } finally { this.busy = false; this.publish(); if (this.listeners.size) { void this.readJobs(); if (this.refresh || epoch !== this.epoch) void this.observe(); } }
+    } finally { this.starting = false; this.publish(); if (this.listeners.size) { void this.readJobs(); if (this.refresh || epoch !== this.epoch) void this.observe(); } }
   }
 
   /** Cancel does not wait for a read in progress: only a second press while one cancel is on its way is ignored. */

@@ -2,13 +2,10 @@ import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
 import type { LocalModelCommand, LocalModelOperation, LocalModelQuery, LocalModelSnapshot } from './generated/onboardingLocal.gen';
 import type { ClientRequest } from './clientRequests';
 
-// Comparison-only facts from the specific prompt the user accepted. The host
-// resolves the target independently and refuses if these facts have changed.
+// The setup action the person clicked. The host resolves the endpoint and model
+// from its embedding configuration when the click arrives.
 export interface OllamaSetupConsent {
   readonly setup_action: 'install' | 'start' | 'pull';
-  readonly expected_config_revision: number;
-  readonly expected_endpoint: string;
-  readonly expected_model: string;
 }
 
 // Host-owned retained jobs. A version identifies the exact reviewed envelope.
@@ -44,8 +41,7 @@ export interface OnboardingLocalClient {
 }
 
 // Replies are typed by the generated wire layer, not re-validated; the host
-// resolves the endpoint and model independently; consent facts only fence the
-// previously displayed host observation.
+// resolves the setup endpoint and model itself.
 export function onboardingLocalRequests(request: ClientRequest): OnboardingLocalClient {
   const query = async (payload: LocalModelQuery, deadlineMs: number) =>
     (await request('query', OnboardingLocalModelsSchema, { ...payload }, [OnboardingLocalModelsSchema], deadlineMs)) as LocalModelSnapshot;

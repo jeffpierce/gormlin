@@ -22,8 +22,9 @@ type Entries interface {
 	ListRetiredStandingAgents(ctx context.Context) ([]seam.RetiredStandingAgent, error)
 }
 
-// Service needs all three collaborators: without the activity readers it could
-// not prove the agent idle, so a missing one refuses the retire.
+// Service retires through Entries. Turns and Jobs only name the work still
+// running in the retire receipt; a missing or failing reader never blocks a
+// retire (gormlin:154 S4-26: retire is an archive that restore reverses).
 type Service struct {
 	Entries Entries
 	Turns   seam.AgentActivityReader
@@ -62,22 +63,25 @@ func stamped(ctx context.Context, op string) context.Context {
 	return seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: op + "_standing_agent"})
 }
 
-// RetireStandingAgent refuses Prime, refuses while the agent has a running
-// turn or job (naming them), then archives its entries.
+// RetireStandingAgent refuses Prime, then archives the agent's entries. Work
+// the agent still has running does not block it: the retire acts first, then
+// the receipt names that work (WARN) so it can be finished or cancelled.
 func (s *Service) RetireStandingAgent(ctx context.Context, id seam.OpaqueID) (seam.StandingAgentRetirement, error) {
 	if id == seam.StandingAgentID {
 		return seam.StandingAgentRetirement{}, s.refused("retire", id, refuse(seam.CodeAgentProtected, "prime_cannot_be_retired", "Prime ("+string(id)+") cannot be retired."))
-	}
-	if busy, err := s.busy(ctx, id); err != nil {
-		return seam.StandingAgentRetirement{}, s.refused("retire", id, err)
-	} else if busy != "" {
-		return seam.StandingAgentRetirement{}, s.refused("retire", id, refuse(seam.CodeAgentBusy, "agent_busy", fmt.Sprintf("%s cannot be retired while it has %s. Let them finish or cancel them, then retire it.", id, busy)))
 	}
 	out, err := s.Entries.ArchiveStandingAgent(stamped(ctx, "retire"), id)
 	if err != nil {
 		return seam.StandingAgentRetirement{}, s.refused("retire", id, err)
 	}
-	s.receipt("agent retired", id, "outcome", "retired", "agent_def_entry", out.AgentDefEntry, "entries_archived", out.Entries)
+	running, unread := s.runningWork(ctx, id)
+	args := []any{"module", "agents", "receipt", true, "standing_agent_id", id, "outcome", "retired",
+		"agent_def_entry", out.AgentDefEntry, "entries_archived", out.Entries, "running_work", running, "activity_unread", unread}
+	if running != "" {
+		s.Log.Warn("agent retired with work still running", append(args, "effect", "that work keeps running until it finishes or is cancelled; restore returns the agent to the roster")...)
+	} else {
+		s.Log.Info("agent retired", args...)
+	}
 	return out, nil
 }
 
@@ -95,28 +99,33 @@ func (s *Service) ListRetiredStandingAgents(ctx context.Context) ([]seam.Retired
 	return s.Entries.ListRetiredStandingAgents(ctx)
 }
 
-// busy describes the agent's running turns and jobs, or "" when it has none.
-// It errors when idleness cannot be proven (reader missing, unavailable or
-// truncated): an unprovable idle is never treated as idle.
-func (s *Service) busy(ctx context.Context, id seam.OpaqueID) (string, error) {
-	if s.Turns == nil || s.Jobs == nil {
-		return "", refuse(seam.CodeAgentBusy, "activity_reader_missing", "Retiring is unavailable: this host cannot see running turns and jobs.")
+// runningWork names the agent's running turns and jobs for the retire receipt
+// ("" when none were seen). unread says which activity could not be read or
+// was partial; that is logged, never a refusal.
+func (s *Service) runningWork(ctx context.Context, id seam.OpaqueID) (string, string) {
+	var parts, unread []string
+	var work seam.AgentActivitySnapshot
+	if s.Turns == nil {
+		unread = append(unread, "turns: no reader")
+	} else if w, err := s.Turns.ReadAgentWork(ctx, id); err != nil {
+		unread = append(unread, "turns: "+err.Error())
+	} else {
+		work = w
+		if !w.Available || w.Closing || w.Truncated {
+			unread = append(unread, fmt.Sprintf("turns: available=%t closing=%t truncated=%t", w.Available, w.Closing, w.Truncated))
+		}
 	}
-	work, err := s.Turns.ReadAgentWork(ctx, id)
-	if err != nil {
-		return "", refuse(seam.CodeAgentBusy, "turn_activity_unreadable", "Running turns could not be read: "+err.Error())
+	var jobs seam.CommandJobActivitySnapshot
+	if s.Jobs == nil {
+		unread = append(unread, "jobs: no reader")
+	} else if j, err := s.Jobs.ReadActiveCommandJobs(ctx); err != nil {
+		unread = append(unread, "jobs: "+err.Error())
+	} else {
+		jobs = j
+		if !j.Available || j.Closing || j.Truncated {
+			unread = append(unread, fmt.Sprintf("jobs: available=%t closing=%t truncated=%t", j.Available, j.Closing, j.Truncated))
+		}
 	}
-	if !work.Available || work.Closing || work.Truncated {
-		return "", refuse(seam.CodeAgentBusy, "turn_activity_unprovable", "Running turns cannot be proven absent right now (activity unavailable, closing or truncated).")
-	}
-	jobs, err := s.Jobs.ReadActiveCommandJobs(ctx)
-	if err != nil {
-		return "", refuse(seam.CodeAgentBusy, "job_activity_unreadable", "Running jobs could not be read: "+err.Error())
-	}
-	if !jobs.Available || jobs.Closing || jobs.Truncated {
-		return "", refuse(seam.CodeAgentBusy, "job_activity_unprovable", "Running jobs cannot be proven absent right now (activity unavailable, closing or truncated).")
-	}
-	var parts []string
 	if len(work.Operations) > 0 {
 		var ops []string
 		for _, op := range work.Operations {
@@ -133,5 +142,5 @@ func (s *Service) busy(ctx context.Context, id seam.OpaqueID) (string, error) {
 	if len(running) > 0 {
 		parts = append(parts, fmt.Sprintf("%d running job(s): %s", len(running), strings.Join(running, ", ")))
 	}
-	return strings.Join(parts, " and "), nil
+	return strings.Join(parts, " and "), strings.Join(unread, "; ")
 }

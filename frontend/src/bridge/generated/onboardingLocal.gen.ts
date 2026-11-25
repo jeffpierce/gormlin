@@ -20,9 +20,6 @@ export interface LocalModelCommand {
   readonly model_binding_id?: string;
   readonly model?: string;
   readonly setup_action?: string;
-  readonly expected_config_revision?: number;
-  readonly expected_endpoint?: string;
-  readonly expected_model?: string;
   readonly job_id?: string;
   readonly expected_version?: string;
   readonly resource_id?: string;

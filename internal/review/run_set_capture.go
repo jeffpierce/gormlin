@@ -32,7 +32,13 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	if err != nil {
 		return out, err
 	}
-	if err = validateRunSetSource(source, endpoint, command.SourceSet); err != nil {
+	// The catalog answers with the run's current source set when the one the
+	// operator saw moved on (runartifacts logs decision=snapshot_moved); the
+	// proposal records the set it actually captured. Approval checks currency.
+	if source.Reference.RunID != command.SourceSet.RunID {
+		return out, runSetAuthorityError("run_set_reference", "The review source set belongs to a different job run.")
+	}
+	if err = validateRunSetSource(source, endpoint, source.Reference); err != nil {
 		return out, err
 	}
 	captured, err := captureRunSet(ctx, source)

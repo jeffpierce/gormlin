@@ -25,9 +25,9 @@ func TestEmbeddingSetupLifecycleAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
-		return 2, "http://127.0.0.1:11434", "embed", nil
+		return 0, "", "", errors.New("embedding configuration withheld by this test")
 	})
-	consent := seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 1, Endpoint: "http://127.0.0.1:11434", Model: "embed"}
+	consent := seam.LocalModelSetupConsent{Action: "pull"}
 	check := func(want string) {
 		t.Helper()
 		_, err := owner.StartEmbeddingSetupForPrincipal(ctx, "principal", "command", consent)
@@ -41,8 +41,8 @@ func TestEmbeddingSetupLifecycleAdmission(t *testing.T) {
 	if err := enableEmbeddingSetupJobs(svc, owner, store); err != nil {
 		t.Fatal(err)
 	}
-	// The mismatched synthetic revision stops before any process or network effect.
-	check("configuration_changed")
+	// Past the storage gate, the withheld configuration stops the start before any process or network effect.
+	check("config_unavailable")
 }
 
 func TestEmbeddingSetupLifecycleRegistrationFailureStaysDisabled(t *testing.T) {
@@ -64,7 +64,7 @@ func TestEmbeddingSetupLifecycleRegistrationFailureStaysDisabled(t *testing.T) {
 	if err := enableEmbeddingSetupJobs(svc, owner, store); err == nil {
 		t.Fatal("duplicate owner accepted")
 	}
-	consent := seam.LocalModelSetupConsent{Action: "pull", ConfigRevision: 1, Endpoint: "http://127.0.0.1:11434", Model: "embed"}
+	consent := seam.LocalModelSetupConsent{Action: "pull"}
 	_, err = owner.StartEmbeddingSetupForPrincipal(ctx, "principal", "command", consent)
 	var cause *onboardinglocal.Error
 	if !errors.As(err, &cause) || cause.Cause != "setup_storage_unavailable" {

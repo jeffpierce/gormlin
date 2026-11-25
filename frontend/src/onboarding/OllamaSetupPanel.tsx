@@ -20,7 +20,7 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
   const configurationError = ollamaSetupConfigurationError(reply);
   const interrupted = operation?.kind === 'embedding_setup' && (String(operation.status) === 'interrupted' || operation.cause === 'outcome_unknown');
   const otherTarget = operation?.kind === 'embedding_setup' && !running && (Boolean(configurationError) || operation.endpoint !== reply?.endpoint || operation.model !== state?.configured_model);
-  const startDisabled = setup.reading || Boolean(configurationError) || !canConsent;
+  const startDisabled = setup.starting || Boolean(configurationError) || !canConsent;
   return <section className="setup__question" aria-label="Ollama embedding setup">
     <h2 ref={heading} tabIndex={heading ? -1 : undefined}>Prepare Ollama embeddings?</h2>
     <p>Vector search needs an embedding-capable model on the configured Ollama server. A model listing does not test that capability.</p>
@@ -33,7 +33,7 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
     {state && <>
       <p>Configured Ollama server: <code>{reply?.endpoint}</code></p>
       <p>Configured embedding model: <strong>{state.configured_model}</strong></p>
-      <OnboardingStateRow state={stateFor(prepared ? 'completed' : running || setup.reading ? 'loading' : state.cause ? 'unavailable' : 'pending')}
+      <OnboardingStateRow state={stateFor(prepared ? 'completed' : running || setup.reading || setup.starting ? 'loading' : state.cause ? 'unavailable' : 'pending')}
         line={prepared ? 'The configured server lists the model with a digest' : running ? stages[operation?.stage ?? ''] ?? 'Preparing Ollama embeddings'
           : remote ? 'The configured model is routed remotely' : state.daemon_state === 'reachable' ? state.embedding_state === 'missing' ? 'The model is not listed on the configured server' : 'The model has not been observed' : state.install_state === 'missing' ? 'Ollama is not installed' : 'Ollama has not connected'}
         cause={state.cause ? ollamaSetupCauseText(setupCause({ code: state.cause })) : undefined} />
@@ -53,8 +53,8 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
     <div className="setup__actions">
       {running && <button type="button" aria-disabled={setup.cancelling} onClick={() => { if (!setup.cancelling) void setup.cancel(); }}>{setup.cancelling ? 'Cancelling embedding setup' : 'Cancel embedding setup'}</button>}
       {!running && action && <button type="button" className="setup__primary" aria-disabled={startDisabled} onClick={() => {
-        if (startDisabled || !reply || !state) return;
-        void setup.start({ setup_action: action, expected_config_revision: reply.config_revision, expected_endpoint: reply.endpoint, expected_model: state.configured_model });
+        if (startDisabled) return;
+        void setup.start({ setup_action: action });
       }}>{action === 'install' ? 'Install Ollama and pull model' : action === 'pull' ? 'Pull embedding model' : 'Start Ollama and prepare model'}</button>}
     </div>
   </section>;

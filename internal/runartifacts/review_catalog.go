@@ -24,18 +24,17 @@ func (s *Store) ValidateRunReviewSet(ctx context.Context, endpoint seam.SurfaceE
 
 func (s *Store) resolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	out := seam.RunReviewSetSource{Reference: ref, Repositories: []seam.RunReviewRepositorySource{}}
-	snap, ok := s.mem.snapshot(ref.SnapshotID, ref.RunID)
-	if !ok {
-		return out, artifactError("review_set_stale", "The exact catalog snapshot is no longer available; query the run again.")
-	}
-	run, err := s.sources.ReadRun(ctx, ref.RunID)
+	snap, err := s.reviewSetSnapshot(ctx, ref)
 	if err != nil {
 		return out, err
 	}
 	c := snap.Snapshot
-	setAvailable := c.UncommittedCount != nil && *c.UncommittedCount > 0 && c.SourceSetID != ""
-	if !setAvailable || c.SourceSetID != ref.SourceSetID || c.SourceSetDigest == "" || c.SourceSetDigest != ref.Digest {
-		return out, artifactError("review_set_stale", "The exact complete catalog source set is unavailable or changed.")
+	if c.SnapshotID != ref.SnapshotID || c.SourceSetID != ref.SourceSetID || c.SourceSetDigest != ref.Digest {
+		out.Reference = seam.RunReviewSetRef{RunID: ref.RunID, SnapshotID: c.SnapshotID, SourceSetID: c.SourceSetID, CatalogRevision: c.Revision, Digest: c.SourceSetDigest}
+	}
+	run, err := s.sources.ReadRun(ctx, ref.RunID)
+	if err != nil {
+		return out, err
 	}
 	principal := string(snap.Principal)
 	out.Parent = seam.ConversationCoordinate{ConversationID: seam.OpaqueID(run.ParentConversationID), StandingAgentID: seam.OpaqueID(run.ParentStandingAgentID), HeadID: seam.OpaqueID(run.ParentHeadID), Generation: int(run.ParentGeneration)}
@@ -72,6 +71,34 @@ func (s *Store) resolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEn
 		return out, artifactError("review_set_empty", "The exact snapshot has no complete uncommitted repository source set.")
 	}
 	return out, nil
+}
+
+// reviewSetSnapshot is the snapshot holding the run's uncommitted source set.
+// When the one the operator saw is gone or no longer matches, the run's
+// current set answers and the move is logged (gormlin:154 S4-21: capturing a
+// set for review applies nothing; approval checks currency at apply time).
+func (s *Store) reviewSetSnapshot(ctx context.Context, ref seam.RunReviewSetRef) (snapshotRecord, error) {
+	snap, held := s.mem.snapshot(ref.SnapshotID, ref.RunID)
+	if held && hasSourceSet(snap.Snapshot) && snap.Snapshot.SourceSetID == ref.SourceSetID && snap.Snapshot.SourceSetDigest == ref.Digest {
+		return snap, nil
+	}
+	current, err := s.currentRecord(ctx, ref.RunID)
+	if err != nil {
+		return snapshotRecord{}, err
+	}
+	c := current.Snapshot
+	if !hasSourceSet(c) {
+		s.log.InfoContext(ctx, "run review set refused", "receipt", true, "run_id", ref.RunID, "requested_snapshot_id", ref.SnapshotID, "requested_snapshot_held", held,
+			"snapshot_id", c.SnapshotID, "uncommitted_known", c.UncommittedCount != nil, "decision", "review_set_empty")
+		return snapshotRecord{}, artifactError("review_set_empty", "This job has no uncommitted changes to review now.")
+	}
+	s.log.InfoContext(ctx, "run review set moved", "receipt", true, "run_id", ref.RunID, "requested_snapshot_id", ref.SnapshotID, "requested_snapshot_held", held,
+		"snapshot_id", c.SnapshotID, "requested_source_set_id", ref.SourceSetID, "source_set_id", c.SourceSetID, "requested_digest", ref.Digest, "digest", c.SourceSetDigest, "decision", "snapshot_moved")
+	return current, nil
+}
+
+func hasSourceSet(c catalogSnapshot) bool {
+	return c.UncommittedCount != nil && *c.UncommittedCount > 0 && c.SourceSetID != "" && c.SourceSetDigest != ""
 }
 
 func (s *Store) reviewSourceDigest(ctx context.Context, principal string, run seam.OpaqueID, repository, location, path string, source seam.RunArtifactSourceRef) (string, error) {

@@ -124,7 +124,7 @@ type heldDiff struct{ entered, release chan struct{} }
 func (h heldDiff) Query(context.Context, seam.SurfaceEndpoint, seam.ReviewQuery) (seam.ReviewReply, error) {
 	close(h.entered)
 	<-h.release
-	return seam.ReviewReply{}, artifactError("review_diff_stale", "The proposal changed before its diff could load.")
+	return seam.ReviewReply{}, artifactError("review_diff_missing", "The change for this file could not be loaded.")
 }
 func TestCatalogTruthLiveDiffRefresh(t *testing.T) {
 	s := truthStore(t)
@@ -145,7 +145,7 @@ func TestCatalogTruthLiveDiffRefresh(t *testing.T) {
 	if len(got.OpenReceipts) != 1 || got.OpenReceipts[0].State != "launching" {
 		t.Fatalf("live receipt: %+v", got.OpenReceipts)
 	}
-	if receipt.State != "failed" || receipt.ErrorCode != "review_diff_stale" || receipt.ErrorRemedy == "" {
+	if receipt.State != "failed" || receipt.ErrorCode != "review_diff_missing" || receipt.ErrorRemedy == "" {
 		t.Fatalf("diff failure: %+v", receipt)
 	}
 	if after := truthQuery(t, s); after.OpenReceipts[0].State != "failed" {

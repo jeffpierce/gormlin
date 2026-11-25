@@ -44,9 +44,6 @@ type LocalModelCommand struct {
 	ModelBindingID         string           `json:"model_binding_id,omitempty"`
 	Model                  string           `json:"model,omitempty"`
 	SetupAction            string           `json:"setup_action,omitempty"`
-	ExpectedConfigRevision uint64           `json:"expected_config_revision,omitempty"`
-	ExpectedEndpoint       string           `json:"expected_endpoint,omitempty"`
-	ExpectedModel          string           `json:"expected_model,omitempty"`
 	JobID                  string           `json:"job_id,omitempty"`
 	ExpectedVersion        string           `json:"expected_version,omitempty"`
 	ResourceID             string           `json:"resource_id,omitempty"`
@@ -238,8 +235,10 @@ type LocalModelEmbeddingConfig func(context.Context) (revision uint64, endpoint,
 // binding. It never accepts an endpoint or model from the page.
 type LocalModelTargetReader func(context.Context, string) (revision uint64, endpoint string, model string, err error)
 
-// LocalModelSetupConsent records what the operator saw and approved. It is
-// compared with host-owned configuration and observation; it never selects a target.
+// LocalModelSetupConsent records one setup: Action is what the operator
+// clicked; ConfigRevision, Endpoint and Model are the target the host resolved
+// from its embedding configuration when the click arrived. The running setup
+// compares them with configuration as it goes.
 type LocalModelSetupConsent struct {
 	Action         string `json:"action"`
 	ConfigRevision uint64 `json:"config_revision"`
