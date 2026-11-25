@@ -5,9 +5,9 @@ import './providerAccounts.css';
 
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 
-export function ProviderAccountShortname({ client, accountId, accountLabel, value, explicit, revision, onSaved }: {
+export function ProviderAccountShortname({ client, accountId, accountLabel, value, explicit, onSaved }: {
   readonly client: HostClient; readonly accountId: string; readonly accountLabel: string; readonly value: string; readonly explicit: boolean;
-  readonly revision: number; readonly onSaved: () => Promise<boolean>;
+  readonly onSaved: () => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
@@ -20,7 +20,7 @@ export function ProviderAccountShortname({ client, accountId, accountLabel, valu
     }
     setBusy(true); setMessage('');
     try {
-      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
+      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(),
         patch: { account_shortname: { account_id: accountId, shortname: draft } } });
       if (receipt.outcome !== 'applied') {
         setMessage((receipt.message || receipt.outcome)); return;

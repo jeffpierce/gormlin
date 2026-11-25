@@ -20,7 +20,7 @@ type Pending = { readonly action: 'create'; readonly command: HeartbeatScheduleC
   | { readonly action: 'release'; readonly command: HeartbeatReleaseCommand; readonly scheduleID: string };
 const message = (v: unknown) => v instanceof Error ? v.message : v && typeof v === 'object' && 'message' in v ? String(v.message) : 'The host could not confirm the heartbeat request.';
 const codeOf = (v: unknown): string | undefined => v && typeof v === 'object' && 'code' in v && typeof (v as { code?: unknown }).code === 'string' ? (v as { code: string }).code : undefined;
-const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-CONFIG-ITEM-MISSING', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
+const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-ITEM-MISSING', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
 const definitiveRejection = (v: unknown): boolean => { const code = codeOf(v); return code !== undefined && definitiveCodes.has(code); };
 // One attempt. A failure that is not a definitive refusal leaves the outcome unknown: the caller records it so the operator's
 // own Save reuses the same command id. Nothing is retried automatically.
@@ -210,7 +210,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       if (editing && (prepared.destination.conversation_id !== editing.destination.conversation_id || prepared.destination.standing_agent_id !== ownerAgent)) throw new Error('The saved heartbeat target could not be confirmed.');
       const provenance = editing?.route_model ? { route_model: editing.route_model } : editing?.binding ? { binding: editing.binding } : {};
       const command: HeartbeatScheduleCreate = { ...provenance, command_id: crypto.randomUUID(), standing_agent_id: ownerAgent,
-        destination: prepared.destination, expected_config_revision: prepared.config_revision,
+        destination: prepared.destination,
         ...timing, prompt: { blocks: [{ type: 'text', text: prompt }] }, enabled,
         first_due_at: new Date(Date.now() + ('interval_seconds' in timing ? timing.interval_seconds * 1000 : 0)).toISOString() };
       if (editing) {

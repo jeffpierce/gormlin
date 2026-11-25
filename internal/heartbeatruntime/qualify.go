@@ -55,7 +55,7 @@ func sameCoordinate(a, b seam.ConversationCoordinate) bool {
 	return a.ConversationID == b.ConversationID && a.StandingAgentID == b.StandingAgentID && a.HeadID == b.HeadID && a.Generation == b.Generation
 }
 
-func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate, expected uint64) error {
+func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate) error {
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}
@@ -83,8 +83,8 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	return nil
 }
 
-func (s *Service) qualifySchedule(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate, expected uint64) error {
-	if err := s.qualifyTarget(ctx, prepared, agent, destination, expected); err != nil {
+func (s *Service) qualifySchedule(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate) error {
+	if err := s.qualifyTarget(ctx, prepared, agent, destination); err != nil {
 		return err
 	}
 	route, err := s.Conversations.ReadAgentRoute(ctx, agent)

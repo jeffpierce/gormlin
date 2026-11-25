@@ -20,14 +20,15 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 	{
 		current := cmd
 		var prepared *config.PreparedStandingAgent
-		if pausing {
-			current.ExpectedConfigRevision = before.ExpectedConfigRevision
-		} else {
+		// A pause keeps the revision the schedule was last qualified at; any other
+		// save is qualified against the live revision.
+		revision := before.ExpectedConfigRevision
+		if !pausing {
 			snapshot, ready, route, e := s.scheduleChoice(ctx, cmd.StandingAgentID, cmd.RouteModel)
 			if e != nil {
 				return seam.HeartbeatSchedule{}, e
 			}
-			current.ExpectedConfigRevision, current.RouteModel, prepared = snapshot.Revision, route, ready
+			revision, current.RouteModel, prepared = snapshot.Revision, route, ready
 		}
 		existing, e := s.Store.ReadSchedule(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 		if e != nil {
@@ -39,12 +40,12 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			if existing.StandingAgentID == current.StandingAgentID && existing.Destination.ConversationID == current.Destination.ConversationID {
 				qualify = s.qualifyTarget
 			}
-			if e = qualify(ctx, prepared, current.StandingAgentID, current.Destination, current.ExpectedConfigRevision); e != nil {
+			if e = qualify(ctx, prepared, current.StandingAgentID, current.Destination); e != nil {
 				s.Logger.Info("heartbeat.update_refused", "module", "heartbeat", "receipt", true, "schedule_id", cmd.ScheduleID, "cause", e.Error())
 				return seam.HeartbeatSchedule{}, e
 			}
 		}
-		saved, e := s.Store.Update(ctx, endpoint.PrincipalID, current)
+		saved, e := s.Store.Update(ctx, endpoint.PrincipalID, current, revision)
 		s.logScheduleItem(seam.ConfigItemEdit, cmd.CommandID, cmd.ScheduleID, before.Revision, saved.Revision, itemOutcome(e), e)
 		return s.returned(saved, e)
 	}

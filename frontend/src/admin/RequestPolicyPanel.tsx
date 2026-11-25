@@ -185,7 +185,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
     if (!start || !end || new Date(end).valueOf() <= new Date(start).valueOf()) { setError('Enter an explicit UTC period with end after start.'); return; }
     setBusy(true); setError(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end, ...periodField(draft.period) } } });
+      const receipt = await client.applyConfig({ patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end, ...periodField(draft.period) } } });
       if (receipt.outcome !== 'applied') { setError((receipt.message || receipt.outcome)); setStatus('Your draft is still here.'); return; }
       const consumerMessage = receipt.consumer_errors.length > 0 ? receipt.consumer_errors.join('; ') : '';
       await loadConfig(false);

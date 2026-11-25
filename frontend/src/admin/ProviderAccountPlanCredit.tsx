@@ -11,10 +11,9 @@ const PLAN_OPTIONS: readonly { value: PlanChoice; label: string }[] = [
   { value: 'max', label: 'Max' }, { value: 'team', label: 'Team' }, { value: 'custom', label: 'Custom' },
 ];
 
-export function ProviderAccountPlanCredit({ client, account, revision, onSaved }: {
+export function ProviderAccountPlanCredit({ client, account, onSaved }: {
   readonly client: HostClient;
   readonly account: ProviderTopologyAccount;
-  readonly revision: number;
   readonly onSaved: () => Promise<unknown>;
 }) {
   const [plan, setPlan] = useState<PlanChoice>(account.plan_credit_plan ?? '');
@@ -29,7 +28,7 @@ export function ProviderAccountPlanCredit({ client, account, revision, onSaved }
   }, [account.plan_credit_plan, account.plan_credit_billing_day, account.plan_credit_custom_amount]);
 
   const save = async () => {
-    if (busy || revision <= 0) return;
+    if (busy) return;
     const day = billingDay.trim() === '' ? undefined : Number(billingDay);
     if (day !== undefined && (!Number.isInteger(day) || day < 1 || day > 31)) { setMessage('Billing day must be from 1 to 31.'); return; }
     if (plan === 'custom' && (!isFiniteMoneyDecimal(customAmount) || Number(customAmount) <= 0)) {
@@ -37,7 +36,7 @@ export function ProviderAccountPlanCredit({ client, account, revision, onSaved }
     }
     setBusy(true); setMessage('');
     try {
-      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
+      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(),
         patch: { account_plan_credit: { account_id: account.account_id, plan, ...(plan ? (day === undefined ? {} : { billing_day: day }) : {}),
           ...(plan === 'custom' ? { custom_amount: customAmount } : {}) } } });
       if (receipt.outcome !== 'applied') { setMessage((receipt.message || receipt.outcome)); return; }
@@ -49,14 +48,14 @@ export function ProviderAccountPlanCredit({ client, account, revision, onSaved }
 
   return <div className="providerAccounts__planCredit">
     <div className="providerAccounts__planCreditControls">
-      <label>Ollama plan<select value={plan} disabled={busy || revision <= 0} onChange={(event) => setPlan(event.target.value as PlanChoice)}>
+      <label>Ollama plan<select value={plan} disabled={busy} onChange={(event) => setPlan(event.target.value as PlanChoice)}>
         {PLAN_OPTIONS.map((option) => <option key={option.value || 'unset'} value={option.value}>{option.label}</option>)}
       </select></label>
-      {plan !== '' && <label>Billing day<input type="number" min={1} max={31} value={billingDay} disabled={busy || revision <= 0}
+      {plan !== '' && <label>Billing day<input type="number" min={1} max={31} value={billingDay} disabled={busy}
         aria-label={`Ollama billing day for ${account.label}`} onChange={(event) => setBillingDay(event.target.value)} /></label>}
-      {plan === 'custom' && <label>Monthly credit (USD)<input inputMode="decimal" value={customAmount} disabled={busy || revision <= 0}
+      {plan === 'custom' && <label>Monthly credit (USD)<input inputMode="decimal" value={customAmount} disabled={busy}
         aria-label={`Custom monthly Ollama credit for ${account.label}`} onChange={(event) => setCustomAmount(event.target.value)} /></label>}
-      <button type="button" className="providerAccounts__smallAction" disabled={busy || revision <= 0} onClick={() => void save()}>Save plan credit</button>
+      <button type="button" className="providerAccounts__smallAction" disabled={busy} onClick={() => void save()}>Save plan credit</button>
     </div>
     {message && <span role="status" className="providerAccounts__meta">{message}</span>}
   </div>;

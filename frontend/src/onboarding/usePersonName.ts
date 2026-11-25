@@ -72,9 +72,7 @@ export function usePersonName(client: HostClient, active: boolean): PersonNameFi
     if (personNameProblem(name) !== '') return false;
     setSaving(true); setError('');
     try {
-      // The agent-name and thinking-level writes before this one move the settings revision, so read it fresh.
-      const config = await client.readConfig();
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: { person_name: name } } });
+      const receipt = await client.applyConfig({ patch: { general: { person_name: name } } });
       if (receipt.outcome !== 'applied') throw { code: receipt.error_code ?? receipt.outcome };
       reporter.current?.report({ level: 'info', event: 'onboarding.person_name_saved', surface: 'onboarding', fields: facts(name) });
       if (alive.current) { setSaved(name); setValue(name); }

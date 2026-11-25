@@ -9,7 +9,7 @@ export interface AccessTierMutation {
   readonly apply: (tier: PermissionTier | null, current: ResolvedPermissionTier | null) => void;
 }
 
-/** Writes one conversation tier through the same revisioned authority Admin uses. */
+/** Writes one conversation tier through the same config authority Admin uses. */
 export function useAccessTierMutation(client: HostClient, conversationId: string, announce: (priority: 'assertive' | 'polite', message: string) => void): AccessTierMutation {
   const [state, setState] = useState({ conversationId, busy: false, error: null as string | null });
   const epoch = useRef(0);
@@ -22,7 +22,7 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
     const commandId = crypto.randomUUID();
     setState({ conversationId: id, busy: true, error: null });
     // The host remembers the tier a conversation leaves for Plan, whichever path changed it.
-    void client.applyConfig({ command_id: commandId, expected_revision: current.config_revision,
+    void client.applyConfig({ command_id: commandId,
       patch: { conversation_permission_tier: { conversation_id: id, ...(tier === null ? {} : { tier }) } } })
       .then((receipt) => {
         if (receipt.outcome !== 'applied') {

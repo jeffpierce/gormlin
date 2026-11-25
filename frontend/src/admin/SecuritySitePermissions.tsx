@@ -7,20 +7,19 @@ import { permissionLabel, permissionRuleNote, securePermissionScopeNote } from '
 interface Props {
   readonly client: HostClient;
   readonly rules: readonly PagePermissionRule[];
-  readonly revision: number;
   readonly reload: () => Promise<void>;
 }
 
 const decisionText = (decision: string): string => decision === 'allow' ? 'Allowed' : decision === 'block' ? 'Blocked' : `Unreadable (${decision})`;
 
 /** Stored ordinary-browsing decisions. Forget removes a choice as its own config revision; native effects remain separate. */
-export function SecuritySitePermissions({ client, rules, revision, reload }: Props) {
+export function SecuritySitePermissions({ client, rules, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const forget = async (rule: PagePermissionRule) => {
     setBusy(true); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: revision, patch: { page_permission: { origin: rule.origin, permission: rule.permission } } });
+      const receipt = await client.applyConfig({ patch: { page_permission: { origin: rule.origin, permission: rule.permission } } });
       if (receipt.outcome !== 'applied') { setStatus((receipt.message || receipt.outcome)); return; }
       setStatus(`Forgot ${permissionLabel(rule.permission)} for ${rule.origin} (revision ${receipt.resulting_revision ?? 'unchanged'}).`); await reload();
     } catch (cause) { setStatus(adminErrorText(cause, 'The site permission could not be forgotten.')); }

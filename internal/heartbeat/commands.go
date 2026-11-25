@@ -8,7 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleCreate) (out seam.HeartbeatSchedule, err error) {
+// Create saves a new schedule. configRevision is the live configuration revision the
+// caller qualified it against (heartbeatruntime stamps it; no caller supplies it), saved as
+// the schedule's provenance.
+func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleCreate, configRevision uint64) (out seam.HeartbeatSchedule, err error) {
 	if err = s.valid(); err != nil || !validID(principal) {
 		return out, errors.New("heartbeat: create identity is invalid")
 	}
@@ -30,7 +33,7 @@ func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 		}
 		due = due.UTC()
 	}
-	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, timing, cmd.Prompt, due); err != nil {
+	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, configRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
 	}
 	s.mu.Lock()
@@ -47,7 +50,7 @@ func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	if count >= maxSchedules {
 		return out, errors.New("heartbeat: schedule limit reached")
 	}
-	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, IntervalSeconds: cmd.IntervalSeconds, Cron: cmd.Cron, Trigger: timing.Trigger(), Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: due, CreatedAt: now, UpdatedAt: now}
+	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: configRevision, IntervalSeconds: cmd.IntervalSeconds, Cron: cmd.Cron, Trigger: timing.Trigger(), Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: due, CreatedAt: now, UpdatedAt: now}
 	s.schedules[string(item.ScheduleID)] = item
 	if err = s.persistLocked(); err != nil {
 		delete(s.schedules, string(item.ScheduleID))
@@ -84,7 +87,8 @@ func (s *Store) Delete(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	return nil
 }
 
-func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (out seam.HeartbeatSchedule, err error) {
+// Update replaces one schedule's settings; configRevision is as for Create.
+func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate, configRevision uint64) (out seam.HeartbeatSchedule, err error) {
 	if err = s.valid(); err != nil || !validID(principal) || !validID(cmd.ScheduleID) {
 		return out, errors.New("heartbeat: update identity is invalid")
 	}
@@ -107,7 +111,7 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 		// had made due and the scheduler had not claimed yet.
 		due = time.Time{}
 	}
-	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, timing, cmd.Prompt, due); err != nil {
+	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, configRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
 	}
 	s.mu.Lock()
@@ -136,7 +140,7 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	}
 	item.Revision++
 	item.StandingAgentID, item.Destination, item.Binding, item.RouteModel = cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel
-	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
+	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = configRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
 	item.Trigger = timing.Trigger()
 	item.NextDueAt, item.UpdatedAt = due, time.Now().UTC()
 	if err = s.persistLocked(); err != nil {

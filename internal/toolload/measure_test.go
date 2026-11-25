@@ -49,6 +49,15 @@ import (
 // definitions only; handlers are not exercised here.
 func catalog(t *testing.T) []seam.ToolDefinition {
 	t.Helper()
+	var out []seam.ToolDefinition
+	for _, d := range palace.ModelFacingDefinitions(catalogRegistry(t).Definitions()) {
+		out = append(out, seam.ToolDefinition{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema})
+	}
+	return out
+}
+
+func catalogRegistry(t *testing.T) *tools.Registry {
+	t.Helper()
 	registry := tools.NewRegistry()
 	noop := func(_ context.Context, _ tools.ToolCall) (string, error) { return "", nil }
 	for _, d := range []tools.ToolDefinition{palacememory.Definition(), palacerecall.Definition()} {
@@ -90,11 +99,7 @@ func catalog(t *testing.T) []seam.ToolDefinition {
 	mount(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"list": "recent_actions", "detail": "recent_action_detail"}, Def: actionlog.Definition()})
 	mount(tools.IntrospectFamily, tools.Member{Prefix: "skill_", Def: skill.Definition()})
 	mount(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"controlled": "compact_controlled", "summarize": "compact_summarize"}, Def: contextcompact.Definition()})
-	var out []seam.ToolDefinition
-	for _, d := range palace.ModelFacingDefinitions(registry.Definitions()) {
-		out = append(out, seam.ToolDefinition{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema})
-	}
-	return out
+	return registry
 }
 
 func anthropicBody(t *testing.T, defs []seam.ToolDefinition, deferred map[string]bool) []byte {

@@ -55,6 +55,8 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
 	{"dag", "merge_conflict_read"}: ActionExternal, {"dag", "merge_conflict_refresh"}: ActionExternal, {"dag", "merge_conflict_resolve"}: ActionExternal,
 	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "accept_anyway"}: ActionExternal, {"dag", "retry_at"}: ActionExternal, {"dag", "cancel_task"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
+	// Answering a worker's hold is a ruling on someone else's task, like accept_anyway/retry_at/cancel_task.
+	{"dag", "rule_hold"}:     ActionExternal,
 	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,
 	{"notify", "send"}:   ActionExternal,
 	{"dag", "task_hold"}: ActionExternal,
@@ -79,6 +81,8 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"jobs", "goal_read"}: ActionRead, {"jobs", "goal_create"}: ActionExternal, {"jobs", "goal_revise"}: ActionExternal,
 	{"jobs", "goal_progress"}: ActionExternal, {"jobs", "goal_block"}: ActionExternal, {"jobs", "goal_complete"}: ActionExternal,
 	{"jobs", "goal_pause"}: ActionExternal, {"jobs", "goal_stop"}: ActionExternal, {"jobs", "goal_resume"}: ActionExternal, {"jobs", "goal_tag"}: ActionExternal,
+	// Moving a goal to another chat changes who continues it, like goal_pause/goal_resume.
+	{"jobs", "goal_move"}:       ActionExternal,
 	{"agents", "schedule_list"}: ActionRead, {"agents", "schedule_create"}: ActionExternal, {"agents", "schedule_update"}: ActionExternal,
 	{"agents", "schedule_pause_all"}: ActionExternal, {"agents", "schedule_resume_all"}: ActionExternal, {"agents", "schedule_delete"}: ActionExternal,
 	{"agents", "list"}: ActionRead, {"agents", "get"}: ActionRead, {"agents", "retired"}: ActionRead,
@@ -114,15 +118,25 @@ func ActionClass(family, action string) ActionClassName {
 	return ActionExternal
 }
 
+// UnclassifiedActions lists the family/action pairs def exposes that
+// actionClassTable does not name; each would run under the external class.
+func UnclassifiedActions(def ToolDefinition) []ActionKey {
+	var out []ActionKey
+	for _, pair := range definitionActionPairs(def) {
+		if _, ok := actionClassTable[pair]; !ok {
+			out = append(out, pair)
+		}
+	}
+	return out
+}
+
 func warnUnclassifiedDefinition(def ToolDefinition, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
 	}
-	for _, pair := range definitionActionPairs(def) {
-		if _, ok := actionClassTable[pair]; !ok {
-			log.Warn("tool action class unclassified", "module", "tools", "effect", "the action runs under the external class", "family", pair.Family,
-				"action", pair.Action, "default_class", ActionExternal)
-		}
+	for _, pair := range UnclassifiedActions(def) {
+		log.Warn("tool action class unclassified", "module", "tools", "effect", "the action runs under the external class", "family", pair.Family,
+			"action", pair.Action, "default_class", ActionExternal)
 	}
 }
 

@@ -75,7 +75,7 @@ export function SkillsDirectorySettings({ client, visible = true }: {
     if (!editor.base) return;
     setBusy(true); setError(null); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: editor.base.revision, patch: { skills_directories: directories } });
+      const receipt = await client.applyConfig({ patch: { skills_directories: directories } });
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
         setError((receipt.message || receipt.outcome));
         return;

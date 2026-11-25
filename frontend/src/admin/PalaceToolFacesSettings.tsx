@@ -100,7 +100,7 @@ function FaceEditor({ face, index, runtime, savedFace, live, disabled, onChange,
 export function PalaceToolFacesSettings({ client, ready, visible = true }: {
   readonly client: HostClient; readonly ready?: HostReady | null; readonly visible?: boolean;
 }) {
-  const [revision, setRevision] = useState(0); const [saved, setSaved] = useState<FaceDraft[]>([]);
+  const [saved, setSaved] = useState<FaceDraft[]>([]);
   const [draft, setDraft] = useState<FaceDraft[]>([]); const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -139,7 +139,6 @@ export function PalaceToolFacesSettings({ client, ready, visible = true }: {
           if (mayReset && editVersion === version.current) {
             const rows = faceToDraft(config.value.palace_tool_faces);
             const current = () => guard.isCurrent() && editVersion === version.current;
-            setRevision(previous => current() ? config.value.revision : previous);
             setSaved(previous => current() ? rows : previous);
             setDraft(previous => current() ? cloneDrafts(rows) : previous);
           }
@@ -195,7 +194,7 @@ export function PalaceToolFacesSettings({ client, ready, visible = true }: {
     setBusy(true); setError(null); setStatus(null);
     try {
       const serializedFaces = facesForSave(draft);
-      const receipt = await client.applyConfig({ expected_revision: revision, patch: { palace_tool_faces: serializedFaces } });
+      const receipt = await client.applyConfig({ patch: { palace_tool_faces: serializedFaces } });
       if (!current()) return;
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
         setError(previous => current() ? (receipt.message || receipt.outcome) : previous); return;
