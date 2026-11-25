@@ -298,6 +298,6 @@ export function useConversationJournal(client: HostClient,
     }
   }, [readParts]);
   const finishRecovery = useCallback(() => { managedBusy.current = false; }, []);
-  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll, loadOlderHistory, readFrames, request };
+  return { finishRecovery, prepareRecovery, hydrateGuarded, drainRecovery, park, controllers, current, write, mutate, ingest, hydrate, poll, loadOlderHistory };
 }
 export type ConversationJournal = ReturnType<typeof useConversationJournal>;

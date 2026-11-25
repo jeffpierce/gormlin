@@ -10,8 +10,7 @@ type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'> & Partial<Pic
  * Sequences are per (topic, scope) and advance by one per push. A sequence that is not exactly the
  * previous one plus one means a push was missed (or the host restarted the scope): it is logged as one
  * state.push.gap record (INFO, poll module) and onChange(scope, 'gap') runs the same single resync read.
- * A new endpoint (a reconnect) is a new publisher whose sequences start again at 1, so HostReady for another
- * endpoint clears the remembered sequences instead of reporting a gap. The subscriber has no polling timer.
+ * The subscriber has no polling timer.
  *
  * The host retains/coalesces failed posts and retries with bounded backoff until transport acceptance
  * or permanent page retirement. Each attempt advances the sequence, so recovery can surface a gap.
@@ -21,12 +20,7 @@ type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'> & Partial<Pic
 export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
   onChange: (scope: string, reason: StateTopicReason) => void): () => void {
   const last = new Map<string, number>();
-  let endpoint: string | undefined;
-  const stopReady = client.subscribeHostReady?.((ready) => {
-    const next = ready.endpoint?.endpoint_id;
-    if (next !== endpoint) { endpoint = next; last.clear(); }
-  });
-  const stopEvents = client.subscribeEvents((event) => {
+  return client.subscribeEvents((event) => {
     if (event.schema_version !== SchemaStateChanged) return;
     const body = event.payload;
     if (body.topic !== topic || typeof body.scope !== 'string' || typeof body.sequence !== 'number'
@@ -38,7 +32,6 @@ export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
       fields: { topic, scope, expected: previous + 1, got } }).catch(() => undefined);
     onChange(scope, 'gap');
   });
-  return () => { stopReady?.(); stopEvents(); };
 }
 
 /** A topic whose pushes count for one scope only, beside topics that take PushedReadOptions.scope. */

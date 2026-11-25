@@ -3,10 +3,9 @@ import test from 'node:test';
 import { events, load, resetEvents, stubs } from './tabTestKit.mjs';
 
 const timings = await load('./conversationOpenTimings.ts');
-const viewerResume = await load('./viewerResume.ts', { './conversationOpenTimings': timings });
 const { createConversationTabRecovery } = await import(await load('./conversationTabRecovery.ts', {
   '../bridge/reconnectController': stubs.reconnectController, './attachTimeline': stubs.attachTimeline, './conversationOpenTimings': timings,
-  './desktopHostReady': await load('./desktopHostReady.ts'), './viewerResume': viewerResume,
+  './desktopHostReady': await load('./desktopHostReady.ts'),
 }));
 
 const ref = (value) => ({ current: value });
@@ -45,11 +44,10 @@ test('a managed reconnect restores the active tab with one resume and one hydrat
   assert.equal(refs.stateAvailable.current, true);
   assert.deepEqual(calls.complete, ['a']);
   const names = events().map((entry) => entry.event);
-  assert.deepEqual(names, ['chat.restore.started', 'chat.restore.tabs_listed', 'chat.restore.active_resumed', 'chat.restore.active_hydrated', 'viewer.resume', 'chat.restore.rest_done']);
+  assert.deepEqual(names, ['chat.restore.started', 'chat.restore.tabs_listed', 'chat.restore.active_resumed', 'chat.restore.active_hydrated', 'chat.restore.rest_done']);
   const byName = (name) => events().find((entry) => entry.event === name);
   assert.equal(byName('chat.restore.tabs_listed').fields.tabs, 3); assert.equal(byName('chat.restore.tabs_listed').fields.opened, 1);
   for (const key of ['ms', 'ms_resume', 'ms_hydrate', 'ms_parts']) assert.equal(typeof byName('chat.restore.active_hydrated').fields[key], 'number', key);
-  assert.deepEqual({ ...byName('viewer.resume').fields, ms: 0 }, { decision: 'full_attach', cause: 'not_hydrated', cursor: 0, ms: 0 }, 'a never-read tab is a full attach, with its cause');
   assert.equal(byName('chat.restore.rest_done').fields.opened, 1);
 });
 

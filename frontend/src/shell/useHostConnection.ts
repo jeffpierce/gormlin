@@ -4,8 +4,6 @@ import { ReconnectFailure, type RecoveryContext } from '../bridge/reconnectContr
 import { typedErrorOf } from './transcriptModel';
 import { SchemaStateChanged } from '../bridge/generated/stateChanged.gen';
 import { isFullReadyUpgrade } from './desktopHostReady';
-import { markAttached, reportConnectTiming } from '../bridge/connectTiming';
-import { afterPaint } from './viewerResume';
 export type RecoveryView = 'board' | 'jobs' | 'admin';
 export type RefreshVisibleView = (epoch: number, context: RecoveryContext) => Promise<void>;
 /** B12 supplies all three readers and the current mounted/visible set.
@@ -40,15 +38,11 @@ async function waitForFullReady(client: HostClient, early: HostReady, context: R
   }
 }
 
-const causeOf = (error: unknown): string => error instanceof ReconnectFailure ? error.kind : typedErrorOf(error)?.code ?? 'required-read-failed';
-
 export function useHostConnection(options: {
   client: HostClient; views?: HostViewRecovery;
   installReady(ready: HostReady): void;
   prepareRecovery(context: RecoveryContext): void;
   recoverTabs(context: RecoveryContext): Promise<void>;
-  /** Saves the tab list and settles the strip; runs after the chat has painted, beside the other reads. */
-  finishTabs?(context: RecoveryContext): Promise<void>;
   refreshCatalog(context: RecoveryContext): Promise<unknown>;
   finishRecovery(): void;
   drainJournal(context: RecoveryContext): Promise<void>;
@@ -74,15 +68,8 @@ export function useHostConnection(options: {
       if (!ready.endpoint?.endpoint_id) throw new ReconnectFailure('protocol', 'Recovery HostReady has no endpoint.');
       owner.installReady(ready);
       owner.prepareRecovery(context);
-      // The chat attaches first (full hydrate or a resume from the cursor); everything else waits for it to paint.
       stage = 'tabs'; await owner.recoverTabs(context); check();
-      markAttached(epoch);
-      stage = 'paint'; await afterPaint(); check();
-      reportConnectTiming(owner.client, epoch);
-      let finish = owner.finishTabs;
       if (ready.chat_only) {
-        // The chat-only host cannot answer model-choice reads yet: the tab list is saved before waiting for the full host.
-        stage = 'window-state'; await finish?.(context); check(); finish = undefined;
         stage = 'full-ready';
         const full = await waitForFullReady(owner.client, ready, context);
         check();
@@ -92,23 +79,17 @@ export function useHostConnection(options: {
       do {
         observed = dirty;
         const names = [...new Set(views.mountedViews())]; mounted = names.join(',');
-        // Model choice and notices (the journal drain), the saved tab list, the catalog and every mounted view read
-        // in parallel. Each one that fails is logged with its stage; the first failure fails the recovery.
-        const reads: Array<[string, () => Promise<unknown>]> = [['journal', () => owner.drainJournal(context)],
-          ['catalog', () => owner.refreshCatalog(context)], ...names.map((name): [string, () => Promise<unknown>] =>
-            [name, () => views.refresh[name](epoch, context)])];
-        if (finish) reads.push(['window-state', () => finish!(context)]);
-        finish = undefined;
-        const results = await Promise.allSettled(reads.map(([, read]) => read()));
-        const failures = results.flatMap((result, index) => result.status === 'rejected' ? [{ stage: reads[index][0], error: result.reason }] : []);
-        for (const failed of failures.slice(1)) console.warn('host.views.recovery_failed', { epoch, stage: failed.stage, cause: causeOf(failed.error) });
-        if (failures.length > 0) { stage = failures[0].stage; throw failures[0].error; }
-        check();
+        stage = 'catalog'; await owner.refreshCatalog(context); check();
+        for (const name of names) {
+          check(); stage = name; await views.refresh[name](epoch, context); check();
+        }
+        stage = 'journal'; await owner.drainJournal(context); check();
       } while (observed !== dirty || mounted !== [...new Set(views.mountedViews())].join(','));
       check(); owner.finishRecovery();
       console.info('host.views.recovered', { epoch, hostIncarnation: context.hostIncarnation });
     } catch (error) {
-      console.warn('host.views.recovery_failed', { epoch, stage, cause: causeOf(error) });
+      console.warn('host.views.recovery_failed', { epoch, stage,
+        cause: error instanceof ReconnectFailure ? error.kind : typedErrorOf(error)?.code ?? 'required-read-failed' });
       throw error;
     } finally { stop(); }
   }, []);
