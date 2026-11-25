@@ -10,14 +10,16 @@ import (
 
 // installStorageSweeper composes the cleanup service and hands it to the Admin > Storage route
 // (bridge.Deps.StorageSweeper), so "Run now" and the sizes reach the same sweeper the hourly pass uses.
-// This release archives finished command jobs only, and only ones whose result was never detached: the sweep's
-// rule (storagesweep archiveRule) refuses any job with a waiter transfer or a result delivery, so the sweep
-// needs no view of which results are still owed. A person's manual archive is the path that can meet an owed
-// result; the job lifecycle asks the command job store (RefuseArchive) on that path.
+// The sweep archives finished command jobs whose result was never detached (its rule, storagesweep archiveRule,
+// refuses any job with a waiter transfer or a result delivery), finished child, DAG and goal jobs nothing uses any
+// more (storageWork asks the goals, the unfinished runs and the conversation store), and idle conversations; and
+// it deletes what was archived longer than the person's delete settings (0 = never). A person's manual archive is
+// the path that can meet an owed result; the job lifecycle asks the command job store (RefuseArchive) on that path.
 func (c *normalComposition) installStorageSweeper() {
 	w, d := c.w, c.d
 	sweeper, err := storagesweep.New(storagesweep.Config{
 		Context: w.ctx, Jobs: d.homes.Jobs, Files: d.homes.Files, Lifecycle: w.jobFiles,
+		Transcripts: w.store, Work: storageWork{files: d.homes.Jobs, store: w.store},
 		Settings: d.configAuthority, Log: w.log, Pause: 2 * time.Millisecond, Evidence: runEvidencePruner(c.normal.runArtifacts),
 	})
 	if err != nil {

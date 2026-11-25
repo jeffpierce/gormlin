@@ -15,29 +15,46 @@ func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArch
 
 // archivePlan is what the storage sweep adds to an archive: a compressed copy made before any lock was
 // taken, and a last look at whether the conversation may still be archived, made under the locks.
+// tryLock says hub.action is tried, not waited for (a sweep gives way to whatever holds it); rep is the reply
+// the sweep already built from the conversation's facts, so nothing is parsed under the lock to name it.
 type archivePlan struct {
 	pre     *precompressed
 	recheck func(files *TranscriptFiles) error
+	tryLock bool
+	rep     *seam.ConversationArchiveReply
 }
 
 func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, sizes *archiveSizes, plan *archivePlan) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
-	hub.action.Lock()
+	if plan != nil && plan.tryLock {
+		if !hub.action.TryLock() {
+			s.log.Info("conversation: archive by the storage sweep skipped", "module", "conversation", "conversation_id", cmd.ConversationID, "by", cmd.By,
+				"decision", "skip_in_use", "cause", "catalog_action_busy", "checked", "before_hub_action", "effect", "left in place; the next pass tries again")
+			return seam.ConversationArchiveReply{}, &ArchiveBusyError{ConversationID: cmd.ConversationID, Reasons: []string{"catalog_action_busy"}}
+		}
+	} else {
+		hub.action.Lock()
+	}
 	defer hub.action.Unlock()
 	files, err := s.archiveFiles()
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
-	facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
-	if err != nil {
-		return s.refuseArchive("archive", cmd, err)
-	}
-	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-	if archived {
-		s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
-		return rep, nil
+	var rep seam.ConversationArchiveReply
+	if plan != nil && plan.rep != nil {
+		rep = *plan.rep // the sweep named the active conversation before the lock; moving it fails if it is gone
+	} else {
+		facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
+		if err != nil {
+			return s.refuseArchive("archive", cmd, err)
+		}
+		rep = seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+		if archived {
+			s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
+			return rep, nil
+		}
 	}
 	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
 	if err != nil {

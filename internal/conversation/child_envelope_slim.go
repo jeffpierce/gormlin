@@ -183,6 +183,7 @@ func (s *Store) adoptSlimmed(st *childState, origin seam.OpaqueID, slim map[seam
 
 // childSlimPass is the one-line account of a pass over the finished children.
 type childSlimPass struct {
+	Candidates              int // finished children whose books held a run or brief big enough to cut
 	Jobs, Results, Briefs   int
 	BytesBefore, BytesAfter int64
 	Skipped                 map[string]int
@@ -192,7 +193,8 @@ type childSlimPass struct {
 // SlimChildEnvelopes makes one pass over the finished children known to this
 // process, cutting each file that holds a run or a brief its transcript also
 // holds. It runs off every request path, one job at a time, and logs one INFO
-// when it cut or skipped anything. A job that fails is a WARN with its cause
+// receipt every pass, including one that found nothing to cut (candidates=0), so a
+// quiet log means the pass did not run. A job that fails is a WARN with its cause
 // and is tried again next pass.
 func (s *Store) SlimChildEnvelopes(ctx context.Context) (childSlimPass, error) {
 	pass := childSlimPass{Skipped: map[string]int{}}
@@ -204,7 +206,9 @@ func (s *Store) SlimChildEnvelopes(ctx context.Context) (childSlimPass, error) {
 		return pass, err
 	}
 	started := time.Now()
-	for _, origin := range s.slimCandidates(st) {
+	candidates := s.slimCandidates(st)
+	pass.Candidates = len(candidates)
+	for _, origin := range candidates {
 		if err = ctx.Err(); err != nil {
 			break
 		}
@@ -229,17 +233,9 @@ func (s *Store) SlimChildEnvelopes(ctx context.Context) (childSlimPass, error) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	skipped := 0
-	for reason, n := range pass.Skipped {
-		if reason != slimSkipNothingToCut && reason != slimSkipNotFinished {
-			skipped += n
-		}
-	}
-	if pass.Jobs > 0 || skipped > 0 || pass.Failed > 0 {
-		s.log.Info("child results slimmed", "module", "conversation", "jobs", pass.Jobs, "results", pass.Results, "briefs", pass.Briefs,
-			"bytes_before", pass.BytesBefore, "bytes_after", pass.BytesAfter, "skipped_by_reason", pass.Skipped, "failed", pass.Failed,
-			"elapsed_ms", time.Since(started).Milliseconds())
-	}
+	s.log.Info("child results slimmed", "module", "conversation", "receipt", true, "candidates", pass.Candidates, "changed", pass.Jobs > 0, "jobs", pass.Jobs, "results", pass.Results, "briefs", pass.Briefs,
+		"bytes_before", pass.BytesBefore, "bytes_after", pass.BytesAfter, "skipped_by_reason", pass.Skipped, "failed", pass.Failed,
+		"elapsed_ms", time.Since(started).Milliseconds())
 	return pass, err
 }
 

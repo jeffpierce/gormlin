@@ -34,15 +34,15 @@ function SweepResult({ reply }: { readonly reply: StorageReply }) {
   const sweep = reply.sweep;
   if (!sweep) return reply.message ? <p role="status" className="storage__result">{reply.message}</p> : null;
   return <div role="status" className="storage__result">
-    <p>{sweep.message || `Archived ${sweep.archived}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
-    <p className="storage__help">Took {(sweep.elapsed_ms / 1000).toFixed(1)} s. Hot storage went from {formatBytes(sweep.bytes_before)} to {formatBytes(sweep.bytes_after)}.</p>
+    <p>{sweep.message || `Archived ${sweep.archived}${sweep.deleted ? `, deleted ${sweep.deleted}` : ''}${sweep.failed ? `, ${sweep.failed} failed (they will be tried again next pass)` : ''}.`}</p>
+    <p className="storage__help">Took {(sweep.elapsed_ms / 1000).toFixed(1)} s. The items it touched took {formatBytes(sweep.bytes_before)} and now take {formatBytes(sweep.bytes_after)}.</p>
     {sweep.kinds.length > 0 && <ul>{sweep.kinds.map((kind) => <li key={kind.kind}>
-      <strong>{kindWord(kind.kind)}</strong>: {kind.deleted > 0 ? `removed ${kind.deleted}` : `archived ${kind.archived}`}{kind.failed ? `, failed ${kind.failed}` : ''}
+      <strong>{kindWord(kind.kind)}</strong>: {[kind.archived || !kind.deleted ? `archived ${kind.archived}` : '', kind.deleted ? `deleted ${kind.deleted}` : ''].filter(Boolean).join(', ')}{kind.failed ? `, failed ${kind.failed}` : ''}
       {kind.skipped.length > 0 && <> — left alone: {kind.skipped.map((skip) => `${skip.count} ${skipWord(skip.reason)}`).join(', ')}</>}</li>)}</ul>}
   </div>;
 }
 
-/** Admin > Storage: when finished command jobs are archived, how much room each area takes, and a Run now button. */
+/** Admin > Storage: when old jobs and conversations are archived and when archived ones are deleted, how much room each area takes, and a Run now button. */
 export function StoragePanel({ client }: { readonly client: HostClient }) {
   const [reply, setReply] = useState<StorageReply | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
@@ -93,18 +93,23 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
     finally { if (mounted.current) setBusy(null); }
   };
   const dirty = Boolean(reply && drafts && (prune === reply.settings.keep_superseded_run_transcripts || STORAGE_FIELDS.some((field) => drafts[field.key].trim() !== String(reply.settings[field.key]))));
-  const renderFields = () => reply && drafts && STORAGE_FIELDS.map((field) =>
+  const renderFields = (group: StorageFieldSpec['group']) => reply && drafts && STORAGE_FIELDS.filter((field) => field.group === group).map((field) =>
     <Field key={field.key} spec={field} value={drafts[field.key]} problem={problems[field.key]} saved={reply.settings[field.key]} defaultValue={reply.defaults[field.key]}
       disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
   return <section className="adminView__section storage" aria-labelledby="admin-storage-heading">
     <header className="adminView__pageHeader"><h1 id="admin-storage-heading">Storage</h1>
-      <p>Finished command jobs are archived: moved out of the way as they are, and they stay readable and listed. A change here takes effect at the next cleanup pass; no restart needed. Other kinds and deletion come in a later release.</p></header>
+      <p>Old finished jobs and idle conversations are archived: moved out of the way, still listed and readable, and you can restore them. Archived ones can then be deleted for good after the time you set. 0 means never. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
     {error && <p role="alert" className="storage__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="storage__help">{status}</p>}
     {!reply || !drafts ? <p className="storage__help">Reading storage settings.</p> : <>
       <div className="adminRuntime__card storage__card">
         <h2>Archive</h2>
-        {renderFields()}
+        {renderFields('archive')}
+      </div>
+      <div className="adminRuntime__card storage__card storage__delete">
+        <h2>Delete archived items</h2>
+        <p className="storage__warning">Deleting is permanent and only ever applies to items that are already archived, counted from the day they were archived. The default keeps archived conversations and child, DAG and goal jobs forever.</p>
+        {renderFields('delete')}
       </div>
       <div className="adminRuntime__card storage__card">
         <h2>Run evidence copies</h2>

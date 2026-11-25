@@ -182,12 +182,6 @@ func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiv
 }
 
 func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID) (seam.ConversationArchiveReply, error) {
-	return s.deleteQuietGated(ctx, cmd, lineage, nil)
-}
-
-// deleteQuietGated is deleteQuiet with an optional gate run under hub.action once the conversation's place
-// (active or archived) is known and before anything is removed. A gate that returns an error refuses the delete.
-func (s *Store) deleteQuietGated(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, gate func(files *TranscriptFiles, archived bool) error) (seam.ConversationArchiveReply, error) {
 	// The catalog push goes out after hub.action is released (deferred calls run last-in first).
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -202,11 +196,6 @@ func (s *Store) deleteQuietGated(ctx context.Context, cmd seam.ConversationArchi
 		return s.refuseArchive("delete", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-	if gate != nil {
-		if err = gate(files, archived); err != nil {
-			return s.refuseArchive("delete", cmd, err)
-		}
-	}
 	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)

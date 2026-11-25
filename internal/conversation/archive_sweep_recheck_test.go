@@ -132,14 +132,14 @@ func TestDeleteArchivedTranscriptOnlyAfterItsArchiveAgePassed(t *testing.T) {
 	ctx := context.Background()
 	s, from, files := sweepTarget(t)
 	cutoff := time.Now().Add(-30 * 24 * time.Hour)
-	if err := s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff); !errors.Is(err, ErrTranscriptNotArchived) {
+	if _, err := s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff); !errors.Is(err, ErrTranscriptNotArchived) {
 		t.Fatalf("an active conversation = %v, want ErrTranscriptNotArchived", err)
 	}
 	if _, err := s.ArchiveForStorageSweep(ctx, from.ConversationID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	gz := mustArchivePath(t, files, string(from.ConversationID)) + gzSuffix
-	if err := s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff); !errors.Is(err, ErrTranscriptArchivedRecently) {
+	if _, err := s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff); !errors.Is(err, ErrTranscriptArchivedRecently) {
 		t.Fatalf("a conversation archived just now = %v, want ErrTranscriptArchivedRecently", err)
 	}
 	rows, err := s.ArchivedTranscripts(ctx)
@@ -150,8 +150,9 @@ func TestDeleteArchivedTranscriptOnlyAfterItsArchiveAgePassed(t *testing.T) {
 	if err = os.Chtimes(gz, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff); err != nil {
-		t.Fatalf("an archive 40 days old was not deleted: %v", err)
+	freed, err := s.DeleteArchivedForStorageSweep(ctx, from.ConversationID, cutoff)
+	if err != nil || freed <= 0 {
+		t.Fatalf("an archive 40 days old was not deleted: freed %d, %v", freed, err)
 	}
 	if _, statErr := os.Stat(gz); statErr == nil {
 		t.Fatal("the archived transcript is still there")

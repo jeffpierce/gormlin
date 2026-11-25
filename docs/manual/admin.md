@@ -17,6 +17,7 @@ Admin has a rail of sections on the left and the open section on the right. The 
 | Integrations | Web search key, Palace tool faces, Palace profiles, route pools, MCP servers, Discord, skills directories | [Integrations](admin-integrations.md) |
 | Credentials | The credential references behind your accounts | [Providers and Credentials](admin-providers.md#credentials) |
 | Diagnostics | Recent problems, build identity, debug modules, storage and the settings file | [Diagnostics and Runs](admin-diagnostics.md) |
+| Storage | When old jobs and conversations are archived, when archived ones are deleted, how much room each takes, and a Run now button | [Storage](admin-storage.md) |
 | Usage & limits | Request, time and money ceilings, and published model prices | [Usage and limits](admin-limits.md) |
 | Alerts & Ceilings | Which events reach you, and the state of each ceiling | [Usage and limits](admin-limits.md#alerts--ceilings) |
 | Runs & worker controls | Holds, job runs, stop diagnostics, command jobs | [Diagnostics and Runs](admin-diagnostics.md#runs--worker-controls) |

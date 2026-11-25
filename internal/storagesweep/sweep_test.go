@@ -11,9 +11,9 @@ import (
 
 const day = 24 * time.Hour
 
-// Only finished command jobs are archived; every other kind stays where it is however old it is, and nothing is
-// ever deleted by the pass, even with every delete threshold set.
-func TestOnlyCommandJobsAreArchivedAndNothingIsDeleted(t *testing.T) {
+// With no owner access composed for work jobs, only finished command jobs are archived; every other kind stays where
+// it is however old it is. An archived command job is deleted once its archive time is older than the delete setting.
+func TestWithoutWorkOwnersOnlyCommandJobsAreSwept(t *testing.T) {
 	e := newEnv(t)
 	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 1, ArchiveTranscriptsAfterDays: 1,
 		DeleteArchivedCommandJobsAfterDays: 1, DeleteArchivedWorkJobsAfterDays: 1, DeleteArchivedTranscriptsAfterDays: 1})
@@ -36,11 +36,16 @@ func TestOnlyCommandJobsAreArchivedAndNothingIsDeleted(t *testing.T) {
 	if len(r.Kinds) != 1 || r.Kinds[0].Kind != "command" || r.Archived != 1 || r.Deleted != 0 {
 		t.Fatalf("reply: %+v", r)
 	}
-	// Another pass a year later: the archived job is still there, and nothing else moved.
+	// Another pass a year later: the archived command job is deleted (archived over 1 day ago), nothing else moved.
 	e.advance(400 * day)
-	e.sweep()
-	if !e.archived("cmd") || e.life.calls("archive ") != 1 {
-		t.Fatalf("an archived job was deleted or touched again (calls: %v)", e.life.log)
+	r = e.sweep()
+	if e.archived("cmd") || e.hot("cmd") || e.life.calls("archive ") != 1 || kindRow(t, r, "command").Deleted != 1 || r.Deleted != 1 {
+		t.Fatalf("the archived job was not deleted, or something was archived again (calls: %v, reply %+v)\n%s", e.life.log, r, e.logs.String())
+	}
+	for _, id := range []string{"kid", "run", "goal1", "replay"} {
+		if !e.hot(id) || e.archived(id) {
+			t.Fatalf("%s was touched with no work owner composed", id)
+		}
 	}
 }
 

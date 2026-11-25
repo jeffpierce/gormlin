@@ -30,6 +30,7 @@ Use the contents list to move between pages. In the app, press `/` to search the
 - [Tools and Security](admin-tools.md)
 - [Secure browsing](admin-secure-browsing.md)
 - [Usage and limits](admin-limits.md)
+- [Storage](admin-storage.md): archive old jobs and conversations, delete archived ones after a time you choose.
 - [Diagnostics and Runs](admin-diagnostics.md)
 
 ## When something goes wrong

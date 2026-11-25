@@ -68,37 +68,108 @@ func (s *Store) ArchivedTranscripts(ctx context.Context) ([]ArchivedTranscript, 
 	return out, nil
 }
 
-// DeleteArchivedForStorageSweep deletes an archived conversation for the storage sweep, never waiting. It
-// removes the transcript only if the conversation is archived right now and was archived before archivedBefore,
-// decided under hub.action, the conversation's choice shard and its lineage lease, together with the checks
-// every delete makes (a child run that still reads it as a source refuses). An active conversation, one with
-// no recorded archive time, and one archived more recently come back as ErrTranscriptNotArchived,
-// ErrTranscriptArchiveAgeUnknown and ErrTranscriptArchivedRecently, and nothing is removed.
-func (s *Store) DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) error {
+// DeleteArchivedForStorageSweep deletes an archived conversation for the storage sweep. It removes the
+// transcript only if the conversation is archived right now and was archived before archivedBefore, with the
+// checks every delete makes (a child run that still reads it as a source refuses). An active conversation, one
+// with no recorded archive time, and one archived more recently come back as ErrTranscriptNotArchived,
+// ErrTranscriptArchiveAgeUnknown and ErrTranscriptArchivedRecently, and nothing is removed. It returns the
+// size of the compressed file it removed.
+//
+// hub.action is tried, never waited for (a person's own archive, delete or route change goes first; the error is
+// then errCatalogActionBusy and the next pass tries again), and nothing is read or parsed while it is held: the
+// archived file's age, the lineage and the child-source check are made before it, and under it the file is only
+// compared with what was checked (same size and time, so it was not restored and archived again) and removed.
+func (s *Store) DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) (int64, error) {
 	cmd := seam.ConversationArchiveCommand{ConversationID: id, By: StorageSweepActor}
+	files, err := s.archiveFiles()
+	if err != nil {
+		return 0, err
+	}
+	checked, err := archivedFileAt(files, id, archivedBefore)
+	if err != nil {
+		return 0, err
+	}
 	lineage, err := s.archiveWorkLineage(ctx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	gate := func(files *TranscriptFiles, archived bool) error {
-		if !archived {
-			return ErrTranscriptNotArchived
-		}
-		archive, pathErr := files.archivePath(string(id))
-		if pathErr != nil {
-			return pathErr
-		}
-		info, statErr := os.Stat(archive + gzSuffix)
-		switch {
-		case statErr != nil:
-			return fmt.Errorf("%w: %v", ErrTranscriptArchiveAgeUnknown, statErr)
-		case !info.ModTime().Before(archivedBefore):
-			return fmt.Errorf("%w (archived %s)", ErrTranscriptArchivedRecently, info.ModTime().Format(time.RFC3339))
-		}
-		return nil
+	if err = s.refuseRetainedChildSourceDeletion(ctx, id); err != nil {
+		return 0, err
 	}
-	if _, err = s.deleteQuietGated(ctx, cmd, lineage, gate); errors.Is(err, errLineageStillWriting) {
-		return fmt.Errorf("conversation %s has work writing into it again; tried again next pass", id)
+	ctx, flushNotifications := stateNotificationScope(ctx)
+	defer flushNotifications()
+	if !hub.action.TryLock() {
+		s.log.Info("conversation: delete by the storage sweep skipped", "module", "conversation", "conversation_id", id, "by", cmd.By,
+			"decision", "skip_in_use", "cause", "catalog_action_busy", "effect", "left in place; the next pass tries again")
+		return 0, ErrCatalogActionBusy
 	}
-	return err
+	defer hub.action.Unlock()
+	now, err := archivedFileAt(files, id, archivedBefore)
+	if err != nil {
+		return 0, err
+	}
+	if now.Size() != checked.Size() || !now.ModTime().Equal(checked.ModTime()) {
+		return 0, fmt.Errorf("%w: the archived file changed while it was checked", ErrTranscriptNotArchived)
+	}
+	if agents, routeErr := hub.agentsRoutedTo(id); routeErr != nil || len(agents) > 0 {
+		if routeErr != nil {
+			return 0, fmt.Errorf("read agent routes: %w", routeErr)
+		}
+		return 0, &ArchiveBusyError{ConversationID: id, Reasons: []string{"agent_main"}} // an agent still routes to it: a person decides
+	}
+	release, err := acquireChoiceTransaction(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	releaseLease, err := s.lockArchiveLineage(ctx, id, lineage, "delete")
+	if errors.Is(err, errLineageStillWriting) {
+		return 0, fmt.Errorf("conversation %s has work writing into it again; tried again next pass", id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer releaseLease()
+	if _, err = files.removeTranscript(string(id)); err != nil {
+		return 0, err
+	}
+	dropped, err := dropConversationState(id, true)
+	hub.bumpCatalog(ctx)
+	s.logArchive("deleted", cmd, seam.ConversationArchiveReply{ConversationID: id, Action: "delete"}, "was_archived", true, "archived_at", now.ModTime().Format(time.RFC3339),
+		"bytes_freed", now.Size(), "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)
+	if err != nil {
+		return now.Size(), fmt.Errorf("deleted, but its saved state could not be cleaned: %w", err)
+	}
+	return now.Size(), nil
+}
+
+// ErrCatalogActionBusy is why the storage sweep did not touch a conversation: another catalog action held
+// hub.action at that moment. Nothing was changed.
+var ErrCatalogActionBusy = errors.New("another conversation action is running; the sweep gives way to it")
+
+// archivedFileAt is the compressed archive file of id when the conversation is archived, was archived before
+// archivedBefore, and has a recorded archive time (a plain archive made before compression has none).
+func archivedFileAt(files *TranscriptFiles, id seam.OpaqueID, archivedBefore time.Time) (os.FileInfo, error) {
+	archive, err := files.archivePath(string(id))
+	if err != nil {
+		return nil, err
+	}
+	if _, statErr := os.Stat(archive); statErr == nil {
+		return nil, fmt.Errorf("%w (a plain archive: %v)", ErrTranscriptArchiveAgeUnknown, archive)
+	}
+	info, statErr := os.Stat(archive + gzSuffix)
+	switch {
+	case errors.Is(statErr, os.ErrNotExist):
+		return nil, ErrTranscriptNotArchived
+	case statErr != nil:
+		return nil, fmt.Errorf("%w: %v", ErrTranscriptArchiveAgeUnknown, statErr)
+	case !info.ModTime().Before(archivedBefore):
+		return nil, fmt.Errorf("%w (archived %s)", ErrTranscriptArchivedRecently, info.ModTime().Format(time.RFC3339))
+	}
+	if active, _, pathErr := files.path(string(id)); pathErr == nil {
+		if _, statErr := os.Stat(active); statErr == nil {
+			return nil, fmt.Errorf("%w: an active transcript exists", ErrTranscriptNotArchived)
+		}
+	}
+	return info, nil
 }
