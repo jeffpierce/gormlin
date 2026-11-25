@@ -80,8 +80,11 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 				req.ParentConversationID, req.Cursor, req.Limit, err, time.Since(started))
 			log.Warn("worker roster read failed", attrs...)
 			// The reply carries the same cause the log names, so the Board's
-			// "Child agents" line says why, not only that, the read failed.
-			r.replyError(env, seam.CodeRouteUnavailable, "Spawned worker roster could not be read: "+cause, log)
+			// "Child agents" line says why, not only that, the read failed. Its
+			// code is the typed error's own (a missing chat is
+			// ERR-CONVERSATION-MISSING, gormlin_bugs:290); only an untyped
+			// failure is reported as the route being unavailable.
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Spawned worker roster could not be read: "+cause, log)
 			return
 		}
 		log.Debug("worker roster read completed", "module", string(seam.ModuleBridge),

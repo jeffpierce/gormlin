@@ -109,12 +109,15 @@ export function childStopNotice(reply: WorkerRosterStopOutcome): string {
   return '';
 }
 
+export const CHAT_GONE = 'Its chat was deleted or archived.';
+
 export function rosterRow(row: WorkerRosterRow): BoardRow {
   const dag = row.upstream !== undefined;
   const stoppable = canStopChild(row);
   return { key: `child:${row.work_origin_id}`, live: isActiveRoster(row), kind: dag ? 'dag-worker' : 'child', ...(dag ? {} : { jobId: row.work_origin_id }), name: row.title || row.standing_agent_id,
     ...opState(row.state), task: row.error?.message || row.title || row.standing_agent_id, startedAt: row.accepted_at ?? row.created_at, endedAt: row.finished_at,
-    conversationId: row.current_target?.conversation_id ?? row.conversation_id, noTabReason: '',
+    // A child whose chat a person deleted or archived is still listed from its job record; it has no tab to open.
+    conversationId: row.current_target?.conversation_id ?? (row.chat_gone ? undefined : row.conversation_id), noTabReason: row.chat_gone ? CHAT_GONE : '',
     ...(row.upstream ? { runId: row.upstream.run_id } : {}),
     stop: stoppable ? { kind: 'child', row } : { kind: 'none', reason: 'This worker is not running.' } };
 }

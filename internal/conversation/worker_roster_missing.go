@@ -45,6 +45,9 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 	}
 	target, err := readCoordinate(ctx, enrollment.Target.ConversationID)
 	if err != nil {
+		if s.rosterTargetGone(ctx, row, enrollment.Target.ConversationID, err) {
+			return operatorStop, nil
+		}
 		return nil, err
 	}
 	if target.StandingAgentID != enrollment.Target.StandingAgentID {
@@ -67,6 +70,9 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 			}
 			successor, err := readCoordinate(ctx, committed.ConversationID)
 			if err != nil {
+				if s.rosterTargetGone(ctx, row, committed.ConversationID, err) {
+					return operatorStop, nil
+				}
 				return nil, err
 			}
 			if successor.StandingAgentID != committed.StandingAgentID {
