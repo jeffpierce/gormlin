@@ -239,7 +239,12 @@ scenarios['browser-download'] = async (ctx) => {
     mock_served: fs.existsSync(ctx.mockLog) && fs.readFileSync(ctx.mockLog, 'utf8').includes(`"name":"${name}"`),
   });
 };
-// fs read of a PNG: the model's next request carries the image itself, not a refusal.
+// fs read of a PNG returns an image, not a refusal. What the model's next request carries depends on the route:
+// the harness's custom host speaks Chat Completions, whose tool messages are text only
+// (internal/provider/openai/image_delivery.go), so the request holds the image's saved reference as text
+// ("[image attachment was not attached as media to this model; media type ...; reference gormlin-objects://...]").
+// Routes that carry tool images (Responses, Anthropic, Gemini, Codex) put the image itself in the request;
+// has_image shows that when the mock is ever served that way.
 scenarios['image-read'] = async (ctx) => {
   const t0 = Date.now();
   await ctx.shot('image-read-source'); // the PNG this scenario reads
@@ -252,10 +257,15 @@ scenarios['image-read'] = async (ctx) => {
     return after !== null;
   }, 30000, 'the request after the fs read').catch(() => {});
   const line = await recordLine(ctx, t0, /fs read (returned image|refused)/, 2000);
+  // The tool result text the model was sent for that call (the mock logs it as a tool-result row).
+  const rows = fs.readFileSync(ctx.mockLog, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  const sent = rows.reverse().find((r) => r.kind === 'tool-result' && /image\/png/.test(r.content || ''));
+  const reference = sent && /image attachment was not attached as media to this model; media type image\/png; \d+ bytes; reference gormlin-objects:\/\//.test(sent.content);
   await ctx.shot('image-read-after');
   report(ctx, 'image-read', t0, {
     fs_read: line ? `${line.msg} ${line.media_type || ''} ${line.size_bytes || ''}` : 'no fs read receipt',
     next_request_has_image: after ? after.has_image : 'no request after the tool result',
+    next_request_image_reference: after && after.has_image ? 'n/a (image sent as media)' : reference ? 'yes (text reference with media type, size and object URI)' : 'NO: the model got neither the image nor its reference',
   });
 };
 
@@ -346,6 +356,9 @@ scenarios['phone-attach'] = async (ctx) => {
   await ctx.shot('phone-attach-after');
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await page.setViewportSize(before);
+  // The slow reply streams for ~25 s and the upload is ready after a few. A goal created by the next scenario would
+  // queue behind this still-running turn (a chat runs one turn at a time), so wait until the turn is saved.
+  await untilTrue(() => ctx.log.since(t0).some((r) => r.msg === 'message: committed'), 60000, 'the slow reply to finish').catch(() => {});
   report(ctx, 'phone-attach', t0, {
     upload: ready ? `${ready.msg} after ${Date.parse(ready.time) - t0} ms` : 'no ready receipt within 90 s',
     remote_sessions_dropped: dropped.length ? dropped.map((r) => r.cause).join(' | ').slice(0, 300) : 0,
