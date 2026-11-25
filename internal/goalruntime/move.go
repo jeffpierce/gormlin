@@ -2,6 +2,7 @@ package goalruntime
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,6 +17,12 @@ import (
 func (r *Runtime) continueMovedGoal(ctx context.Context, moved seam.GoalReceipt, caller seam.GoalCommandContext) error {
 	page, err := r.store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: moved.GoalID, PrincipalID: caller.PrincipalID, Limit: 1, Projection: seam.GoalReadCurrent})
 	if err != nil || len(page.Goals) != 1 {
+		cause := fmt.Sprintf("the moved goal read returned %d goals", len(page.Goals))
+		if err != nil {
+			cause = err.Error()
+		}
+		slog.Default().Warn("goal move did not continue the goal in its new chat", "module", "goals", "receipt", true, "goal_id", moved.GoalID,
+			"move_command_id", moved.CommandID, "outcome", "goal_unreadable", "cause", cause, "effect", "the goal is in its new chat; no turn started; Resume continues it")
 		return err
 	}
 	goal := page.Goals[0]
@@ -26,11 +33,29 @@ func (r *Runtime) continueMovedGoal(ctx context.Context, moved seam.GoalReceipt,
 		return nil
 	}
 	resume := seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: seam.NewOpaqueID(), Action: seam.GoalResume, GoalID: moved.GoalID}
-	_, err = r.ApplyGoal(ctx, resume, caller)
-	slog.Default().Info("goal move continued the goal in its new chat", "module", "goals", "receipt", true, "goal_id", moved.GoalID,
-		"move_command_id", moved.CommandID, "resume_command_id", resume.CommandID, "was_blocked", chainBlocked, "follow_up_error", err)
-	if _, waiting := err.(ResumeNotStarted); waiting {
-		return nil
-	}
+	_, effect, err := r.applyGoal(ctx, resume, caller)
+	logMoveFollowUp(moved, resume.CommandID, chainBlocked, effect, err)
 	return err
+}
+
+// logMoveFollowUp says what the move's Resume did. Only a turn that started,
+// or a running turn or queued input the goal joined, continued the goal.
+func logMoveFollowUp(moved seam.GoalReceipt, resumeCommand seam.OpaqueID, wasBlocked bool, effect kickoffEffect, err error) {
+	attrs := []any{"module", "goals", "receipt", true, "goal_id", moved.GoalID, "move_command_id", moved.CommandID,
+		"resume_command_id", resumeCommand, "was_blocked", wasBlocked, "kickoff", effect.Disposition}
+	switch {
+	case err != nil:
+		slog.Default().Warn("goal move did not continue the goal in its new chat", append(attrs, "outcome", "follow_up_failed",
+			"cause", err.Error(), "effect", "the goal is in its new chat; no turn started; Resume tries again")...)
+	case effect.Disposition == "started_or_nothing_to_start":
+		slog.Default().Info("goal move continued the goal in its new chat", append(attrs, "outcome", "turn_started")...)
+	case effect.Joined:
+		slog.Default().Info("goal move continued the goal in its new chat", append(attrs, "outcome", "joined", "cause", effect.Cause)...)
+	default:
+		cause := effect.Cause
+		if cause == "" {
+			cause = effect.Skipped
+		}
+		slog.Default().Info("goal move saved the Resume; no turn started yet", append(attrs, "outcome", "not_started", "cause", cause)...)
+	}
 }

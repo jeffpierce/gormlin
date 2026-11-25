@@ -57,7 +57,7 @@ const schemaTemplate = `{
     "permissions": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: permitted tools. On create each entry names a tool subject your role grants and this conversation's access mode allows: a family (\"exec\") or family.action (\"fs.write\", \"palace_memory.save\"). Anything else is refused; put other limits under constraints."},
     "budgets": {
       "type": "array",
-      "description": "create/revise only: goal budgets. observed_tokens counts tokens not read from cache (new input, cache writes and output). Budgets are checked at each turn boundary against what has been measured so far.",
+      "description": "create/revise only: goal budgets. observed_tokens counts tokens not read from cache (new input, cache writes and output). elapsed_time counts seconds the goal was active while the host ran; paused, blocked or stopped time, sleep and host downtime are not counted. Budgets are checked at each turn boundary against what has been measured so far.",
       "items": {
         "type": "object",
         "additionalProperties": false,

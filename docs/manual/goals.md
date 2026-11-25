@@ -101,7 +101,7 @@ Add as many budgets as you like. Each is a **Measure**, a **Limit** and a unit:
 
 | Measure | Unit |
 |---|---|
-| Elapsed time | seconds |
+| Elapsed time | seconds the goal was active while Gormlin ran. Time it was paused, blocked, out of budget or stopped, time the computer slept, time Gormlin was not running and clock changes are not counted. |
 | Tokens not read from cache | tokens: new input, cache writes and output. Conversation re-read from cache is not counted. |
 | Spend | a three-letter currency such as USD, plus **Cost basis**: **Estimated API cost** (see the note below) |
 
@@ -117,7 +117,7 @@ If the budget is why a goal stopped, **Edit** the limit before you **Resume**, o
 
 Open **Usage, valuation, and completion snapshots** on a card for:
 
-- elapsed time and token counters (**Total tokens**, **Input**, **Output**, **Cache read**, **Cache write**, **Reasoning**);
+- elapsed time (the same active time an elapsed-time budget counts; not shown for a goal from before Gormlin counted active time) and token counters (**Total tokens**, **Input**, **Output**, **Cache read**, **Cache write**, **Reasoning**);
 - **Primary and delegated work**, split by role;
 - **Exact route breakdown**, which account, route and model each part used;
 - **Valuation coverage**, with spend shown as **API-equivalent estimate (counterfactual)**, **Estimated API cost** or **Actual billed cost**;

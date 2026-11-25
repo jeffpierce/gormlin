@@ -143,6 +143,9 @@ func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.Goal
 		return seam.GoalReadReply{}, err
 	}
 	r.attachRuns(ctx, &page)
+	for _, goal := range page.Goals {
+		r.noteGoalState(goal.GoalID, goal.State, "goal_read")
+	}
 	if page.Projection == seam.GoalReadCurrent || page.History != nil {
 		return page, nil
 	}
@@ -163,18 +166,27 @@ func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.Goal
 }
 
 func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller seam.GoalCommandContext) (seam.GoalReceipt, error) {
+	receipt, _, err := r.applyGoal(ctx, command, caller)
+	return receipt, err
+}
+
+// applyGoal is ApplyGoal that also says what the kickoff after a saved Create
+// or Resume did (kickoff_effect.go); a goal move reports it (move.go).
+func (r *Runtime) applyGoal(ctx context.Context, command seam.GoalCommand, caller seam.GoalCommandContext) (seam.GoalReceipt, kickoffEffect, error) {
 	if r == nil || r.store == nil {
-		return seam.GoalReceipt{}, fmt.Errorf("goal runtime is unavailable")
+		return seam.GoalReceipt{}, kickoffEffect{}, fmt.Errorf("goal runtime is unavailable")
 	}
 	if command.Action == seam.GoalStop {
-		return r.stopGoal(ctx, command, caller)
+		receipt, err := r.stopGoal(ctx, command, caller)
+		return receipt, kickoffEffect{Skipped: "stop starts no turn"}, err
 	}
 	arrived := time.Now()
 	logControlArrived(command, caller)
 	receipt, err := r.store.ApplyGoal(ctx, command, caller)
 	if err != nil {
-		return receipt, err
+		return receipt, kickoffEffect{}, err
 	}
+	r.noteGoalState(receipt.GoalID, receipt.State, "goal_command_"+string(receipt.Action))
 	if command.Action == seam.GoalComplete {
 		_, snapshotErr := r.RecordCompletionAccounting(ctx, caller.PrincipalID, receipt.GoalID, receipt.ReceiptID, false)
 		err = errors.Join(err, snapshotErr)
@@ -187,26 +199,16 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 		}
 	}
 	if receipt.Action == seam.GoalMove {
-		return receipt, errors.Join(err, r.continueMovedGoal(ctx, receipt, caller))
+		return receipt, kickoffEffect{}, errors.Join(err, r.continueMovedGoal(ctx, receipt, caller))
 	}
-	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive && !r.creatingOperationObserves(ctx, receipt, caller) {
-		switch kickoff := r.kickoff(ctx, receipt, caller).(type) {
-		case ResumeNotStarted:
-			logControlEffect(receipt, "not_started", kickoff.Cause, arrived)
-		case resumeStateChanged:
-			err = kickoff
-			logControlEffect(receipt, "state_changed", kickoff.Error(), arrived)
-		case nil:
-			logControlEffect(receipt, "started_or_nothing_to_start", "", arrived)
-		default:
-			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			recordErr := r.store.RecordCommandContinuationFailure(recordCtx, receipt, kickoff.Error())
-			cancel()
-			err = errors.Join(err, kickoff, recordErr)
-			logControlEffect(receipt, "failed", err.Error(), arrived)
-		}
+	if skipped := r.kickoffSkipped(ctx, receipt, caller); skipped != "" {
+		return receipt, kickoffEffect{Skipped: skipped}, err
 	}
-	return receipt, err
+	effect, kickoffErr := r.runKickoff(ctx, receipt, caller, arrived)
+	if err == nil {
+		return receipt, effect, kickoffErr
+	}
+	return receipt, effect, errors.Join(err, kickoffErr)
 }
 
 func (r *Runtime) stopEffectsContextFor(source context.Context) (context.Context, func()) {
