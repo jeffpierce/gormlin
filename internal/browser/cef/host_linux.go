@@ -188,7 +188,9 @@ func (h *Host) Start(ctx context.Context) error {
 		loop.engineState = cefEngineActive
 		h.log.Info("cef.host.signals", "module", moduleBrowser, "receipt", true,
 			"effect", "Go quit-signal handlers restored after CEF initialization",
-			"replaced_mask", int(C.shim_signals_replaced()), "mask_bits", "1=SIGTERM 2=SIGINT")
+			"replaced_mask", int(C.shim_signals_replaced()), "mask_bits", "1=SIGTERM 2=SIGINT",
+			"onstack_added", onstackAddedSignals(),
+			"onstack_effect", "CEF signal handlers now run on the thread's signal stack, not on a goroutine stack")
 		h.log.Info("cef.host.start", "module", moduleBrowser, "receipt", true,
 			"thread_id", h.threadID, "content_cache_path", opts.CachePath,
 			"shell_cache_path", opts.ShellCachePath,

@@ -253,6 +253,7 @@ int shim_start(const unsigned short* content, int content_len,
   goCefInitializeEntering(shim_lifecycle_epoch);
   int initialized = p_cef_initialize(&args, &settings, g_app, NULL);
   shim_signal_restore();
+  shim_signal_onstack();
   if (!initialized) return -2;
   shim_lifecycle_initialized();
   if (!shim_contexts_start(content, content_len, shell, shell_len)) return -4;
@@ -263,3 +264,5 @@ int shim_start(const unsigned short* content, int content_len,
 void shim_do_work(void) { if (p_cef_do_message_loop_work) p_cef_do_message_loop_work(); shim_lifecycle_poll_windows(); }
 
 int shim_signals_replaced(void) { return shim_signal_restored(); }
+
+unsigned long long shim_signals_onstack_added(void) { return shim_signal_onstack_added(); }
