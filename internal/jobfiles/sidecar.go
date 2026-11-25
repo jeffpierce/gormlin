@@ -48,8 +48,7 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 	if err := knownSidecar(ext); err != nil {
 		return nil, err
 	}
-	defer s.lockFor("sidecar list " + ext)()
-	ids, err := s.listSidecarsLocked(ext)
+	ids, err := s.listSidecars(ext) // holds the mutex only to copy the set (index_sidecars.go)
 	if err != nil {
 		return nil, err
 	}
