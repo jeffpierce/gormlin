@@ -5,6 +5,7 @@ import { createReconnectController, ReconnectFailure, type ReconnectConnection, 
   type ReconnectStatus, type RecoveryContext } from './reconnectController';
 import { createSocketChannel, type ChannelStatus, type SocketHostChannel } from './socketChannel';
 import { createTransport, type Transport } from './transport';
+import { markConnecting, markHostReady, markSocketOpen } from './connectTiming';
 
 type RecoveryCallback = (epoch: number, context: RecoveryContext) => Promise<void>;
 type CapturedReady = Readonly<{ epoch: number; hostIncarnation: string; ready: HostReady }>;
@@ -38,8 +39,11 @@ export function createBrowserBootstrap(options: {
 
   const controller = createReconnectController({ client, refreshViews: options.refreshViews,
     async connect(attempt): Promise<ReconnectConnection> {
+      markConnecting(attempt.epoch);
       const channel = createSocketChannel(url, { maxMessageBytes: 64 * 1024 * 1024,
         maxBufferedBytes: 64 * 1024 * 1024 }, attempt.epoch);
+      // The channel drops its listeners when it closes, so this needs no unsubscribe.
+      channel.subscribeStatus((state) => { if (state.phase === 'open') markSocketOpen(attempt.epoch); });
       let installed = false;
       let stopReady = () => {};
       let readyValue: CapturedReady | undefined;
@@ -72,6 +76,7 @@ export function createBrowserBootstrap(options: {
             const incarnation = payload?.host_incarnation;
             if (!ready || typeof incarnation !== 'string' || !incarnation) return;
             readyValue = { epoch: attempt.epoch, hostIncarnation: incarnation, ready };
+            markHostReady(attempt.epoch);
             captured = readyValue;
             cleanup(); resolveReady?.(readyValue); resolveReady = undefined; rejectReady = undefined;
           });

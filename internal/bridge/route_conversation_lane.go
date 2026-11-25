@@ -111,6 +111,10 @@ func (r *Router) runConversation(ctx context.Context, env Envelope, deps Deps, l
 		if r.viewerFrames != nil {
 			r.viewerFrames.watch(reply)
 		}
+	} else if frames, ok := body.(seam.ConversationFramePage); ok {
+		if r.viewerFrames != nil {
+			r.viewerFrames.watchFramesRead(env, frames, log)
+		}
 	} else if page, ok := body.(seam.ConversationHistoryPage); ok {
 		logConversationHistoryServed(log, env, deps, page, payload, queue, read)
 	}

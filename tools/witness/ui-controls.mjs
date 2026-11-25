@@ -16,6 +16,9 @@ import { createRequire } from 'node:module';
 import { startXvfb, startApp, HostLog, sleep, freePort } from './lib.mjs';
 import { startMockModel } from './mock-model.mjs';
 import { scenarios } from './scenarios.mjs';
+import { phoneResume } from './phone-resume.mjs';
+
+scenarios['phone-resume'] = phoneResume;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);
@@ -58,6 +61,10 @@ const results = [];
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // The page's own console (bridge.reconnect, host.views.*, viewer.resume ...) is the only record of a client-side close.
+  const consoleLog = path.join(outDir, 'page-console.log');
+  page.on('console', (m) => fs.appendFileSync(consoleLog, `${new Date().toISOString()} ${m.type()} ${m.text()}\n`));
+  page.on('pageerror', (e) => fs.appendFileSync(consoleLog, `${new Date().toISOString()} pageerror ${e.message}\n`));
   let n = 0;
   const shot = async (label) => { const f = path.join(outDir, `${String(++n).padStart(2, '0')}-${label}.png`); await page.screenshot({ path: f }); console.log(`screenshot ${f}`); };
   const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl') };

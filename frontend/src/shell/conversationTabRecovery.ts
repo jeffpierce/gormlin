@@ -7,6 +7,7 @@ import type { ConversationController } from './conversationControllerState';
 import { attachEvent, markReady } from './attachTimeline';
 import { beginOpenTimings, takeOpenTimings } from './conversationOpenTimings';
 import { isFullReadyUpgrade } from './desktopHostReady';
+import { decideResume, type ResumeDecision } from './viewerResume';
 
 export type TabEffectGuard = Readonly<{ context?: RecoveryContext; selectionEpoch: number; isCurrent(): boolean; check(): void }>;
 type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | null; selectionEpoch: number }>;
@@ -15,6 +16,8 @@ type DesiredTabSnapshot = Readonly<{ ids: readonly string[]; activeId: string | 
 export type GuardedTabHydrate = (id: string, guard: TabEffectGuard) => Promise<void>;
 type Ref<T> = MutableRefObject<T>;
 export type TabOpenState = Pick<ConversationMutationReply, 'conversation' | 'attachment' | 'presentation_updates' | 'presentation_revision' | 'muted'>;
+/** Run once the chat has painted: saves the window's tab list and marks the tabs settled. */
+export type FinishTabs = () => Promise<void>;
 
 export function createConversationTabRecovery(refs: {
   client: HostClient; readyRef: Ref<HostReady | null>; alive: Ref<boolean>;
@@ -50,10 +53,11 @@ export function createConversationTabRecovery(refs: {
     guard.check();
   };
   return {
-    capture, isRecovering: () => recovering,
+    capture, isRecovering: () => recovering && !(context?.signal.aborted ?? false),
+    /** deferSave: restore the active tab only, and hand back the rest (save, settle) as FinishTabs to run after paint. */
     async recover(next: RecoveryContext,
-      open: (mutation: TabOpenState, title: string, activate: false, guard: TabEffectGuard) => Promise<void>,
-      complete: (active: string | null) => void, activeRestored?: (id: string) => void): Promise<void> {
+      open: (mutation: TabOpenState, title: string, activate: false, guard: TabEffectGuard, resume?: ResumeDecision) => Promise<void>,
+      complete: (active: string | null) => void, activeRestored?: (id: string) => void, deferSave = false): Promise<FinishTabs | undefined> {
       if (next.signal.aborted || !next.isCurrent()) throw new ReconnectFailure('transient', 'Recovery attempt expired.');
       context = next; generation += 1;
       const guard = capture();
@@ -63,8 +67,9 @@ export function createConversationTabRecovery(refs: {
       markReady(ready);
       attachEvent(refs.client, ready, 'chat.restore.started', { path: 'managed' });
       let listed = false, usedReadyAttachment = false;
+      const end = () => { if (context === next) recovering = false; };
       const wanted = (ids: readonly string[], activeId: string | null) => activeId !== null && ids.includes(activeId) && !restored.has(activeId);
-      try {
+      const loop = async (finishing: boolean): Promise<'done' | 'deferred'> => {
         for (;;) {
           guard.check();
           const desired = snapshot();
@@ -88,6 +93,7 @@ export function createConversationTabRecovery(refs: {
               : await refs.client.conversationResume({ conversation_id: id });
             guard.check();
             if (!refs.order.current.includes(id)) continue;
+            const decision = decideResume(refs.current.current[id], mutation.conversation, mutation.attachment, next);
             const msResume = Math.round(performance.now() - begun);
             attachEvent(refs.client, ready, 'chat.restore.active_resumed', {
               ms: Math.round(performance.now() - started), source: fromReady ? 'host_ready' : 'resume',
@@ -99,7 +105,7 @@ export function createConversationTabRecovery(refs: {
               check() { guard.check(); if (!refs.order.current.includes(id))
                 throw new ReconnectFailure('transient', 'Tab was closed during recovery.'); } };
             try {
-              await open(mutation, refs.current.current[id]?.title ?? 'Conversation', false, memberGuard);
+              await open(mutation, refs.current.current[id]?.title ?? 'Conversation', false, memberGuard, decision);
             } catch (error) {
               guard.check();
               if (refs.order.current.includes(id)) throw error;
@@ -110,12 +116,15 @@ export function createConversationTabRecovery(refs: {
               attachEvent(refs.client, ready, 'chat.restore.active_hydrated', { ok: true,
                 transcript_messages: refs.current.current[id]?.messages.length ?? 0, ms: Math.round(performance.now() - begun),
                 ...takeOpenTimings(id, msResume) }, id);
+              attachEvent(refs.client, ready, 'viewer.resume', { decision: decision.resume ? 'resumed' : 'full_attach', cause: decision.cause,
+                cursor: decision.cursor, ms: Math.round(performance.now() - begun) }, id);
               activeRestored?.(id);
             }
           }
           const latest = snapshot();
           // A tab the person chose while this ran is the active one now: restore it too, then list the rest.
           if (wanted(latest.ids, latest.activeId)) continue;
+          if (deferSave && !finishing) return 'deferred';
           await save(guard, latest);
           const after = snapshot();
           if (after.selectionEpoch !== latest.selectionEpoch || after.ids.join('\0') !== latest.ids.join('\0')) continue;
@@ -125,13 +134,19 @@ export function createConversationTabRecovery(refs: {
           attachEvent(refs.client, ready, 'chat.restore.rest_done', { tabs: after.ids.length, opened: restored.size,
             ms: Math.round(performance.now() - started), path: 'managed' });
           console.info('conversation.tabs.recovered', { epoch: next.epoch, count: after.ids.length });
-          return;
+          return 'done';
         }
-      } catch (error) {
-        console.warn('conversation.tabs.recovery.failed', { epoch: next.epoch,
-          cause: error instanceof ReconnectFailure ? error.kind : 'request-failed' });
-        throw error; // Original evidence travels to the coordinator, never logged as arbitrary text.
-      } finally { if (context === next) recovering = false; }
+      };
+      const guarded = async (finishing: boolean) => {
+        try { return await loop(finishing); } catch (error) {
+          console.warn('conversation.tabs.recovery.failed', { epoch: next.epoch,
+            cause: error instanceof ReconnectFailure ? error.kind : 'request-failed' });
+          end();
+          throw error; // Original evidence travels to the coordinator, never logged as arbitrary text.
+        }
+      };
+      if (await guarded(false) === 'done') { end(); return undefined; }
+      return async () => { await guarded(true); end(); };
     },
   };
 }
