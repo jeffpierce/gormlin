@@ -13,18 +13,23 @@ func childResultDeclaration(resultID seam.OpaqueID) *seam.InboxChildResult {
 }
 
 // ReadChildResultLabel names the child a published result came from, derived
-// from the child's origin record on each read. It authorizes like the
-// observation read: the result must be captured by a child this host admitted.
+// from the child's origin record on each read. An active child's result is
+// authorized like the observation read. A result no active child holds is
+// named from its archived child's record, or with a plain label when that
+// record is gone (child_result_label_archived.go).
 func (s *Store) ReadChildResultLabel(ctx context.Context, request seam.ChildResultObservationRequest) (seam.ChildResultLabel, error) {
 	var out seam.ChildResultLabel
 	if s == nil || s.homes == nil || !boundedIdentity(string(request.ResultID), 512) {
 		return out, admissionProtocol("child_label_identity", "The child result label identity is invalid.")
 	}
 	producer, err := s.navigationProducer(request.ResultID)
-	if err != nil {
-		return out, err
+	var obs seam.ChildResultObservation
+	if err == nil {
+		obs, err = readChildResult(ctx, producer, request.ResultID)
 	}
-	obs, err := readChildResult(ctx, producer, request.ResultID)
+	if childResultMissing(err) {
+		return s.readFallbackChildResultLabel(ctx, request.ResultID)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -33,18 +38,13 @@ func (s *Store) ReadChildResultLabel(ctx context.Context, request seam.ChildResu
 		return out, err
 	}
 	st.mu.Lock()
-	title := st.origins[obs.ChildWorkOriginID].Command.Title
-	st.mu.Unlock()
-	agent, source := string(obs.Child.StandingAgentID), "agent_id"
-	if name, nameErr := s.agentDisplayName(ctx, obs.Child.StandingAgentID); nameErr != nil {
-		childLog(s).Debug("conversation.child.result_label_agent_unnamed", "module", "conversation", "result_id", obs.ResultID,
-			"standing_agent_id", obs.Child.StandingAgentID, "cause", nameErr.Error(), "effect", "the label names the agent by its id")
-	} else if name != "" {
-		agent, source = name, "display_name"
+	rec, record := st.origins[obs.ChildWorkOriginID], "active"
+	if _, active := st.origins[obs.ChildWorkOriginID]; !active {
+		rec, record = st.recoveredOrigins[obs.ChildWorkOriginID], "recovered" // an archived child projected for a recovery read
 	}
-	childLog(s).Debug("conversation.child.result_label_read", "module", "conversation", "result_id", obs.ResultID,
-		"child_conversation_id", obs.Child.ConversationID, "title_present", title != "", "agent_source", source)
-	return seam.ChildResultLabel{SchemaVersion: seam.ChildResultLabelSchema, ResultID: obs.ResultID, Title: title, Agent: agent}, nil
+	title := rec.Command.Title
+	st.mu.Unlock()
+	return s.childResultLabel(ctx, obs.ResultID, title, obs.Child.StandingAgentID, obs.Child.ConversationID, record), nil
 }
 
 // declareLegacyChildResults is part of the operator's hydration projection,

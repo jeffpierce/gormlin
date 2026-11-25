@@ -22,6 +22,7 @@ import { phoneRetry } from './phone-retry.mjs';
 import { goalMoveBackground } from './goal-move-background.mjs';
 import { dagEvidence } from './dag-evidence.mjs';
 import { commandSweep } from './command-sweep.mjs';
+import { childLabels } from './child-labels.mjs';
 
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
@@ -29,6 +30,7 @@ scenarios['phone-retry'] = phoneRetry;
 scenarios['goal-move-background'] = goalMoveBackground;
 scenarios['dag-evidence'] = dagEvidence;
 scenarios['command-sweep'] = commandSweep;
+scenarios['child-labels'] = childLabels;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);
@@ -77,16 +79,20 @@ try {
   page.on('pageerror', (e) => fs.appendFileSync(consoleLog, `${new Date().toISOString()} pageerror ${e.message}\n`));
   let n = 0;
   const shot = async (label) => { const f = path.join(outDir, `${String(++n).padStart(2, '0')}-${label}.png`); await page.screenshot({ path: f }); console.log(`screenshot ${f}`); };
-  // restartApp stops the app, runs change() on its data root while it is down, starts it again on the same root and port, and reloads the page.
+  // restartApp stops the app, runs change(dataRoot) on its data root while it is down (a person's by-hand change; may be
+  // omitted), starts it again on the same root and port, waits for this boot's own ready lines, and reloads the page.
   const restartApp = async (change) => {
     await app.stop();
-    await change();
+    if (change) await change(dataRoot);
     const log = new HostLog(dataRoot);
-    const before = log.mark(); // startApp finds the first boot's ready lines; this boot's come after the mark
+    const m = log.mark(); // startApp's own waits read the whole log and would find the first boot's lines
     app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
-    for (const end = Date.now() + 90000; !log.after(before).some((r) => r.msg === 'remote listener serving');) {
-      if (Date.now() > end) throw new Error('the restarted app never served its remote view');
-      await sleep(250);
+    for (const [msg, stage] of [['window receipt', 'host-ready'], ['remote listener serving', undefined]]) {
+      const end = Date.now() + 90000;
+      while (!log.after(m).some((r) => r.msg === msg && (stage === undefined || r.stage === stage))) {
+        if (Date.now() > end) throw new Error(`restart: no '${msg}' after the restart within 90 s`);
+        await sleep(250);
+      }
     }
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.getByLabel('Message', { exact: true }).waitFor({ timeout: 60000 });
