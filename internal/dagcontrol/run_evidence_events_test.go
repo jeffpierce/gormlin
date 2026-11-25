@@ -22,12 +22,12 @@ func TestRunEvidenceRefreshIsIdleUntilARunMoves(t *testing.T) {
 		scans.Add(1)
 		return []seam.DAGRunSummary{{RunID: "run-1", Sequence: 1, State: "running", Revision: 1}}, false, nil
 	}
-	refresh := func(context.Context, seam.OpaqueID) error {
+	refresh := func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
 		refreshes.Add(1)
 		if failNext.Swap(false) {
-			return errors.New("synthetic transcript read failure")
+			return RunEvidenceOutcome{}, errors.New("synthetic transcript read failure")
 		}
-		return nil
+		return RunEvidenceOutcome{}, nil
 	}
 	wake := make(chan struct{}, 1)
 	done := startRunEvidenceRefresh(ctx, scan, refresh, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), wake, nil)

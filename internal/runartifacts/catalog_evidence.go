@@ -11,6 +11,7 @@ import (
 // currentEvidence returns the run's evidence part: the cached one when nothing
 // it was built from has changed (catalog_parts.go says what does), else a new one.
 func (s *Store) currentEvidence(ctx context.Context, run seam.OpaqueID, principal string, prior *evidencePart, refresh bool, trace *catalogTrace) *evidencePart {
+	s.loadEvidenceRecords() // a finished run's exports from an earlier start
 	generation := s.evidenceGeneration(run)
 	started := time.Now()
 	logs, logErr := s.sources.LogExports(ctx, principal, run)

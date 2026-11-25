@@ -63,6 +63,7 @@ type Store struct {
 	confirming atomic.Bool // a background check of a list served without the full index is waiting (fast_list.go)
 
 	archived archivedQuiet // archived job list and DAG evidence (outbox_archived.go)
+	runs     runIndex      // command jobs by DAG run (run_index.go)
 }
 
 var _ seam.JobRepository = (*Store)(nil)
@@ -166,7 +167,10 @@ func (s *Store) writeBody(b body, onlyAbsent, deferred bool) error {
 		return err
 	}
 	if !deferred {
-		return storeErr("write job file", s.jobs.Write(job))
+		if err = s.jobs.Write(job); err == nil {
+			s.runs.add(b.Record)
+		}
+		return storeErr("write job file", err)
 	}
 	var notify func()
 	defer func() {
@@ -182,6 +186,9 @@ func (s *Store) writeBody(b body, onlyAbsent, deferred bool) error {
 		}
 	} else {
 		err = s.jobs.WriteDeferred(job, &notify)
+	}
+	if err == nil {
+		s.runs.add(b.Record)
 	}
 	return storeErr("write job file", err)
 }

@@ -49,6 +49,7 @@ func (s *Store) PruneTranscriptSnapshots(ctx context.Context, minAge, pause time
 	if err != nil {
 		return report, err
 	}
+	s.loadEvidenceRecords() // so held names the recorded exports of earlier starts too
 	held := s.mem.heldDigests()
 	runState := map[seam.OpaqueID]string{} // per run: "ended", "live" or "unknown"
 	groups := map[string][]*copyFile{}

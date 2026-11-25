@@ -126,34 +126,4 @@ func (s *Store) Active(context.Context) ([]seam.JobRecord, error) {
 	return jobs, nil
 }
 
-// JobsForRun returns the jobs started by a DAG run, oldest first, including those the storage sweep archived: the
-// run's evidence and history list them.
-func (s *Store) JobsForRun(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
-	s.mu.Lock()
-	all, err := s.all()
-	s.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	records := make([]seam.JobRecord, 0, len(all))
-	for _, b := range all {
-		records = append(records, b.Record)
-	}
-	records, err = s.withArchived(ctx, records)
-	if err != nil {
-		return nil, err
-	}
-	jobs := make([]seam.JobRecord, 0)
-	for _, r := range records {
-		if r.Producer.Upstream != nil && r.Producer.Upstream.RunID == run {
-			jobs = append(jobs, r)
-		}
-	}
-	sort.SliceStable(jobs, func(i, j int) bool {
-		if !jobs[i].CreatedAt.Equal(jobs[j].CreatedAt) {
-			return jobs[i].CreatedAt.Before(jobs[j].CreatedAt)
-		}
-		return jobs[i].JobID < jobs[j].JobID
-	})
-	return jobs, nil
-}
+// JobsForRun is in run_index.go.

@@ -14,14 +14,16 @@ type runEvidenceScan func(context.Context, int64, int) ([]seam.DAGRunSummary, bo
 type runEvidenceRefresh struct {
 	ctx      context.Context
 	scan     runEvidenceScan
-	refresh  func(context.Context, seam.OpaqueID) error
+	refresh  func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error)
 	await    runEvidenceAwait // nil: nothing to wait for before a sweep
 	log      *slog.Logger
 	wake     <-chan struct{}
 	ready    <-chan struct{}
 	failures map[seam.OpaqueID]string
 	// refreshed holds, per finished run, the revision its evidence was last
-	// refreshed at; such a run is not refreshed again until it changes.
+	// refreshed at in this process; such a run is not refreshed again until it
+	// changes. Across starts the run artifacts' own record does the same: a
+	// finished run recorded at its revision is not read (outcome Unchanged).
 	refreshed   map[seam.OpaqueID]int64
 	scanFailure string     // the current discovery failure, logged once
 	tally       sweepTally // this sweep's counts (run_evidence_wait.go)
@@ -36,7 +38,7 @@ type runEvidenceRefresh struct {
 // application refreshes nothing. No file export blocks the
 // execution/cancellation loop or enters its backoff. The source owner
 // qualifies terminal/drained resources before exporting them.
-func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh func(context.Context, seam.OpaqueID) error, await runEvidenceAwait, log *slog.Logger, wake, ready <-chan struct{}) <-chan struct{} {
+func startRunEvidenceRefresh(ctx context.Context, scan runEvidenceScan, refresh func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error), await runEvidenceAwait, log *slog.Logger, wake, ready <-chan struct{}) <-chan struct{} {
 	if refresh == nil {
 		return nil
 	}
@@ -120,6 +122,7 @@ func (r *runEvidenceRefresh) sweep() bool {
 			if r.ctx.Err() != nil {
 				return true
 			}
+			r.tally.considered++
 			if revision, done := r.refreshed[run.RunID]; done && revision == run.Revision && finishedRun(run.State) {
 				r.tally.skipped++
 				continue
@@ -135,9 +138,7 @@ func (r *runEvidenceRefresh) sweep() bool {
 			} else {
 				delete(r.refreshed, run.RunID)
 			}
-			if refreshed {
-				r.tally.refreshed++
-			} else {
+			if !refreshed {
 				r.tally.failed++
 			}
 			ok = ok && refreshed
@@ -149,10 +150,13 @@ func (r *runEvidenceRefresh) sweep() bool {
 	}
 }
 
-// observe refreshes one run's evidence and reports whether it succeeded.
+// observe refreshes one run's evidence, counts what it did, and reports whether it succeeded.
 func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) bool {
 	began := time.Now()
-	err := r.refresh(ctx, run)
+	outcome, err := r.refresh(ctx, run)
+	if err == nil {
+		r.tally.count(outcome)
+	}
 	if errors.Is(err, context.Canceled) && r.ctx.Err() != nil {
 		return false
 	}

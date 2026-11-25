@@ -30,6 +30,7 @@ type Store struct {
 	transcriptStatus   map[seam.OpaqueID][]seam.RunArtifactIssue
 	tally              transcriptTally // transcript_refs.go
 	mem                *memory
+	records            evidenceRecords // evidence_record.go: finished runs' exports, on disk
 	sources            RunSources
 	objects            objects.Store
 	callers            seam.RunArtifactCallerQualifier

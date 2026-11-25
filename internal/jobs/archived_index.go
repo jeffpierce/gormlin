@@ -8,8 +8,8 @@ import (
 )
 
 // archivedRecords returns the record of every archived command job, reading each one this process has not read yet
-// (outbox_archived.go keeps what it found). It is for callers that may wait: a DAG run's evidence (JobsForRun) and
-// the background warm-up (WarmArchived). The job list never calls it (archivedCached). It takes no Store lock while
+// (outbox_archived.go keeps what it found). It is for callers that may wait: the one fill of the jobs-by-run index
+// (buildRunIndex) and the background warm-up (WarmArchived). The job list never calls it (archivedCached). It takes no Store lock while
 // it reads: callers merge it with the hot jobs they already hold, and a job that moved between the two reads
 // appears in both, never in neither (the hot list is read first), so callers drop duplicates by job id.
 func (s *Store) archivedRecords(ctx context.Context) (records []seam.JobRecord, read int, err error) {
@@ -125,16 +125,6 @@ func (s *Store) warmArchivedOnce(ctx context.Context) int {
 		s.log.Info("archived command jobs indexed", "module", "jobs", "receipt", true, "read", read, "command_jobs", len(records), "elapsed_ms", time.Since(start).Milliseconds())
 	}
 	return read
-}
-
-// withArchived adds the archived command jobs to hot, dropping any that is in both. It waits for the archive to
-// be read: only callers that may wait use it (JobsForRun).
-func (s *Store) withArchived(ctx context.Context, hot []seam.JobRecord) ([]seam.JobRecord, error) {
-	archived, _, err := s.archivedRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return mergeArchived(hot, archived), nil
 }
 
 // withArchivedCached adds the archived command jobs read so far to hot and never waits for a read; if some archived

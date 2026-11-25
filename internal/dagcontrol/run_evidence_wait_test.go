@@ -33,7 +33,7 @@ func TestRunEvidenceSweepWaitsForTheArchivedJobIndex(t *testing.T) {
 		return 0, 0, nil
 	}
 	wake := make(chan struct{}, 1)
-	done := startRunEvidenceRefresh(ctx, scan, func(context.Context, seam.OpaqueID) error { return nil }, await,
+	done := startRunEvidenceRefresh(ctx, scan, func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) { return RunEvidenceOutcome{}, nil }, await,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), wake, nil)
 	defer func() { cancel(); <-done }()
 	time.Sleep(300 * time.Millisecond)
@@ -54,7 +54,7 @@ func TestRunEvidenceWaitEndsWhenTheServiceStops(t *testing.T) {
 	done := startRunEvidenceRefresh(ctx, func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) {
 		scans.Add(1)
 		return nil, false, nil
-	}, func(context.Context, seam.OpaqueID) error { return nil }, await, slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}), nil)
+	}, func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) { return RunEvidenceOutcome{}, nil }, await, slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}), nil)
 	time.Sleep(100 * time.Millisecond)
 	cancel()
 	select {
