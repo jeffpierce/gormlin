@@ -81,6 +81,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	l := a.dispatchLog(req)
 	logRoute(ctx, l, a)
 	opts := requestOptions(ctx, l, a.settings.Dialect)
+	opts.Log = a.log // the image record names its own operation, route and model
 	body, err := openai.EncodeChatRequest(req, a.definitions, opts)
 	if err != nil {
 		var refusal *provider.RequestRefusal

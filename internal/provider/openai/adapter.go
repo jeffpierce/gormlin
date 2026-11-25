@@ -109,6 +109,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	// Only now does the request go out; any refusal above sent nothing.
 	a.logReasoningOmissions(ctx, req, replay)
 	a.logImageReplay(ctx, req, replay)
+	logChatToolImages(ctx, a.log, req, replay.toolImages)
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
 		obs.warn(err)

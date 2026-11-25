@@ -6,7 +6,8 @@
 //   WITNESS_GOAL <secs>  -> in a goal's objective: each continuation turn runs `sleep <secs>`
 //   WITNESS_DAG <secs>   -> loads the dag tool, then submits a one-task run whose task runs
 //                           `sleep <secs>` (the worker's prompt carries WITNESS_EXEC <secs>)
-//   WITNESS_IMAGE <path> -> one fs read of <path> (an image); the next request logs has_image
+//   WITNESS_IMAGE <path> -> one fs read of <path> (an image); the next request logs has_image,
+//                           image_after_tool and the part types it received (shapes)
 //   WITNESS_COMPACT      -> calls introspect compact_controlled with a handoff that carries
 //                           WITNESS_HANDOFF_MARKER (the next request should hold the marker
 //                           and no longer hold the WITNESS_COMPACT prompt)
@@ -58,10 +59,13 @@ function text(m) {
 
 function chat(body, res, log) {
   const msgs = body.messages || [];
-  const last = msgs[msgs.length - 1] || {};
+  // On Chat Completions a tool round's images follow its tool messages as one user message of image_url parts
+  // (internal/provider/openai/chat_tool_images.go); that message belongs to the tool round, not a new prompt.
+  const imageAfterTool = (i) => msgs[i]?.role === 'user' && msgs[i - 1]?.role === 'tool' && Array.isArray(msgs[i].content) && msgs[i].content.some((p) => p.type === 'image_url');
+  const last = msgs[imageAfterTool(msgs.length - 1) ? msgs.length - 2 : msgs.length - 1] || {};
   const tools = body.tools || [];
   const execTool = tools.map((t) => t.function).find((f) => f && f.name === 'exec');
-  const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
+  const lastUser = msgs.filter((m, i) => m.role === 'user' && !imageAfterTool(i)).pop();
   let prompt = text(lastUser);
   // A goal continuation prompt carries no objective text; the objective ("WITNESS_GOAL <secs>") sits earlier in the context.
   if (/Continue the active goal/.test(prompt)) {
@@ -78,7 +82,10 @@ function chat(body, res, log) {
   const everything = msgs.map(text).join('\n');
   log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
-    has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')) });
+    has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')),
+    image_after_tool: msgs.some((m, i) => imageAfterTool(i)),
+    // role:content part types of every message since the latest prompt (string content reads 'string')
+    shapes: thisTurn.map((m) => m.role + ':' + (Array.isArray(m.content) ? m.content.map((p) => p.type).join('+') : typeof m.content)) });
   const download = /WITNESS_DOWNLOAD (\S+)/.exec(prompt);
   if (body.stream && download && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'browser'))) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });

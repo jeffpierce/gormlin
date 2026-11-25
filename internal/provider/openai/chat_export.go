@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"io"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,6 +24,10 @@ type ChatRequestOptions struct {
 	OmitStreamUsage bool
 	// Extra top-level body fields (for example provider routing preferences).
 	Extra map[string]any
+	// Log receives the per-request image record: user attachments and
+	// tool-result images sent as user image parts, or tool-result images
+	// withheld with their cause. Nil writes none.
+	Log *slog.Logger
 }
 
 func (o ChatRequestOptions) tokenLimitParam() string {
@@ -36,8 +41,37 @@ func (o ChatRequestOptions) tokenLimitParam() string {
 // the same local refusals as the OpenAI adapter (invalid tool definition,
 // unanswered tool call, bad parameter) before anything is sent.
 func EncodeChatRequest(req seam.DispatchRequest, definitions func() []seam.ToolDefinition, opts ChatRequestOptions) ([]byte, error) {
-	body, _, err := encodeRequestWith(req, definitions, opts)
+	body, replay, err := encodeRequestWith(req, definitions, opts)
+	if err == nil {
+		logChatToolImages(context.Background(), opts.Log, req, replay.toolImages)
+	}
 	return body, err
+}
+
+// ModelReportsImageInput reports that the bound model's retained input
+// modalities list "image". An unreported list is false.
+func ModelReportsImageInput(req seam.DispatchRequest) bool {
+	accepts, _ := modelImageInputFact(req)
+	return accepts
+}
+
+// DeliversChatToolResultImages is the tool-result image rule for a Chat
+// Completions host whose models are not known in advance: images go as user
+// image parts only to a model the host reports as taking images, so an
+// automatic tool round never fails on an image the user did not attach.
+// Otherwise it logs the withheld images (model_no_vision or
+// model_vision_unreported) and the authority sends their text references.
+func DeliversChatToolResultImages(log *slog.Logger, req seam.DispatchRequest) bool {
+	accepts, known := modelImageInputFact(req)
+	if accepts {
+		return true
+	}
+	cause := "model_no_vision"
+	if !known {
+		cause = "model_vision_unreported"
+	}
+	logToolResultImagesWithheld(context.Background(), log, req, cause)
+	return false
 }
 
 // ChatUsage is the Chat Completions usage object.
