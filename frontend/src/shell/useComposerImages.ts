@@ -179,10 +179,25 @@ export function useComposerImages(
   const enqueue = useCallback((image: ComposerImage) => {
     queue.current = queue.current.then(() => run(image)).catch(() => undefined);
   }, [run]);
-  const addFiles = useCallback((files: readonly File[], capture: ImageChooserCapture | null): string | null => {
-    if (capture === null) { attachReceipt('batch_dropped', { reason: 'no_capture', ...describeFiles(files) }); return null; }
+  const addFiles = useCallback((files: readonly File[], picked: ImageChooserCapture | null): string | null => {
+    if (picked === null) { attachReceipt('batch_dropped', { reason: 'no_capture', ...describeFiles(files) }); return null; }
+    let capture = picked;
     const item = current.current[capture.controllerId];
-    if (!captureStillValid(item, capture)) { attachReceipt('batch_dropped', { reason: 'capture_stale', ...describeFiles(files) }); return null; }
+    if (item === undefined || item.attachment == null) {
+      const message = 'Nothing was attached because this chat is no longer open. Open it and attach the files again.';
+      reportActiveUIEvent({ level: 'warn', event: 'composer.attach.batch_refused', surface: 'chat', conversation_id: capture.conversation_id,
+        cause: 'chat_not_open', fields: { module: 'shell.composer', decision: 'refuse', ...describeFiles(files) } });
+      announce?.('assertive', message); return message;
+    }
+    // The attachment moved (reconnect, reopen) between the pick and now: the files go to this chat's current draft.
+    if (!captureStillValid(item, capture)) {
+      const rebound = rebindCapture(capture, { ...item, attachment: item.attachment }, uuid('draft'));
+      reportActiveUIEvent({ level: 'info', event: 'composer.attach.capture_rebound', surface: 'chat', conversation_id: rebound.conversation_id,
+        cause: 'attachment_changed', fields: { module: 'shell.composer', decision: 'attach_to_current_draft',
+          from_attachment_revision: capture.attachment_revision, to_attachment_revision: rebound.attachment_revision,
+          same_attachment: capture.attachment_id === rebound.attachment_id, ...describeFiles(files) } });
+      capture = rebound;
+    }
     const selected = Array.from(files);
     const refusal = refuseBatch(selected, item.images);
     if (refusal !== null) { attachReceipt('batch_refused', { reason: refusal.slice(0, 120), ...describeFiles(selected) }); announce?.('assertive', refusal); return refusal; }

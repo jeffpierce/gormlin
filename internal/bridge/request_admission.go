@@ -13,7 +13,8 @@ type requestAdmission struct {
 }
 
 // The capability is captured from decoded purpose, never a lane/correlation ID.
-// Queued startup requests retain this exact canceled epoch across a later Stay.
+// A request captured in an epoch a declined close (Stay) cancelled is rebound
+// to the live epoch in beginRequest; only a close still in progress refuses it.
 func (l *Lanes) captureRequest(env Envelope) Envelope {
 	return l.captureRequestFrom(env, nil)
 }
@@ -46,9 +47,24 @@ func (l *Lanes) beginRequest(env Envelope) (Envelope, func(), bool) {
 	env = l.captureRequest(env)
 	l.mu.Lock()
 	a := env.admission
-	if l.closed || a.ctx.Err() != nil || (l.closing && !a.closeSafe) {
+	if l.closed || (l.closing && !a.closeSafe) {
+		closed, closing := l.closed, l.closing
 		l.mu.Unlock()
+		l.log.Info("bridge: request refused, application closing", "module", string(seam.ModuleBridge),
+			"correlation_id", env.CorrelationID, "schema", env.SchemaVersion, "closed", closed, "closing", closing)
 		return env, func() {}, false
+	}
+	if a.ctx.Err() != nil {
+		// Not closed and not closing, so the captured epoch was cancelled by a
+		// close the person declined (Stay). The request is live in this epoch.
+		live := l.jobCtx
+		if a.closeSafe {
+			live = l.lifetime
+		}
+		a = &requestAdmission{ctx: live, closeSafe: a.closeSafe}
+		env.admission = a
+		l.log.Info("bridge: request rebound to live epoch after declined close", "module", string(seam.ModuleBridge),
+			"correlation_id", env.CorrelationID, "schema", env.SchemaVersion, "close_safe", a.closeSafe)
 	}
 	l.allIngress++
 	if !a.closeSafe {

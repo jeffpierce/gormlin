@@ -141,8 +141,14 @@ func (s *Store) checkExactInboxTarget(ctx context.Context, cmd *seam.InboxSubmit
 	if err != nil {
 		return err
 	}
+	// The attachment resolved at page ingress is an observation, as for a plain
+	// send: a chat closed and reopened since then sends on the current one.
 	if current.AttachmentID != cmd.AttachmentID {
-		return catalogError(seam.CodeAttachmentStale, "conversation_reopened", "This chat was closed and reopened. Try sending again.")
+		s.log.Info("conversation.inbox.attachment_rebound", "module", "conversation",
+			"conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "mode", cmd.Mode,
+			"ingress_attachment_id", cmd.AttachmentID, "current_attachment_id", current.AttachmentID,
+			"current_attachment_revision", current.AttachmentRevision, "cause", "conversation_reopened",
+			"effect", "the message is sent on the chat's current attachment")
 	}
 	cmd.AttachmentCoordinate = current
 	return nil

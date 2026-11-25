@@ -94,7 +94,7 @@ func (r *Router) handleEnvelope(env Envelope, deps Deps) {
 		var admitted bool
 		env, finish, admitted = deps.Lanes.beginRequest(env)
 		if !admitted {
-			r.replyError(env, seam.CodeCancelled, "The request belongs to a closing or cancelled work epoch.", r.log)
+			r.replyError(env, seam.CodeCancelled, "The application is closing.", r.log)
 			return
 		}
 		defer finish()
