@@ -31,6 +31,7 @@ type rootAuthority struct {
 	indexDropCause      string      // why the index was last dropped; read by the next build
 	indexReadHook       func()      // tests only: runs once per build before files are read
 	indexTrigger        string      // who asked for the next build (logged); empty = first listing
+	afterIndex          []func()    // run once, each in its own goroutine, after the next index swap (fast_list.go)
 	dagSummary          dagSummaryState
 	aset                activeSetState         // the unfinished jobs, kept on disk (active_set.go)
 	sidecarSets         map[string]*sidecarSet // per extension: ids with a sidecar, by home (index_sidecars.go)
@@ -46,6 +47,8 @@ type rootAuthority struct {
 	retainedRevision    uint64
 	scanned             map[string]scannedEnvelope // envelopes kept between scans (retained_scan_cache.go)
 	scanReads           uint64
+	kindReads           map[string]keptKind // archived ReadRetainedKind results by id (retained_kind_cache.go)
+	kindReadBytes       int64
 	finalization        map[string]*finalizationWatch
 	kindProjections     map[string]any // inert holders; the caller retains a root lease
 	kindOperations      map[kindOperationKey]*KindOperation

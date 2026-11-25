@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
@@ -115,12 +116,12 @@ func (s *Store) visitRetained(ctx context.Context, listing retainedListing, kind
 
 // resolveRetained answers one listed entry: from the envelope a scan kept when
 // the file still has the identity it was read with, and otherwise by reading
-// the file. The raw bytes are read under the store lock, exactly as every other
-// read of a job file is, because on Windows a writer cannot rename over a file
-// a reader has open, and the lock is what keeps readers and writers of one file
-// apart. Nothing slow runs under it: the JSON is decoded after the lock is
-// released, and a file of another kind than the scan asked for is read only for
-// its envelope fields (the first few KB), however large its body is. ok is false
+// the file. The store lock is held only for the kept-entry check and the scan
+// sequence number; the file is opened and read outside it (readRawEnvelope
+// shares delete access, so a writer can still rename over it and the reader sees
+// one whole version). A file written after `since` is noted in scanChanged and is
+// not kept. A file of another kind than the scan asked for is read only for its
+// envelope fields (the first few KB), however large its body is. ok is false
 // when the file is gone from both homes. A scan that does not read the archive (withArchive false) leaves a file that
 // moved into the archive after it was listed unopened and counts it in counts.ArchivedSkipped.
 func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes bool, kind string, withArchive bool, counts *RetainedScanCounts) (item RetainedEntry, ok bool) {
@@ -128,16 +129,20 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 	if !bothHomes {
 		info, _ = listed.Info()
 	}
+	heldFrom := time.Now()
 	s.mu.Lock()
 	if info != nil {
 		if kept, found := s.keptScanLocked(folder, id, info, kind); found {
 			s.mu.Unlock()
 			counts.Kept++
+			counts.LockHeld += time.Since(heldFrom)
 			return kept, true
 		}
 	}
 	since := s.scanSeq
-	raw := s.readRawEnvelopeLocked(folder, id, bothHomes, kind, false)
+	s.mu.Unlock()
+	counts.LockHeld += time.Since(heldFrom)
+	raw := s.readRawEnvelope(folder, id, bothHomes, kind, false)
 	if raw.gone && !bothHomes {
 		// Moved between homes since the listing: read it where it is now.
 		other := ArchiveFolder
@@ -146,27 +151,27 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 		}
 		if other == ArchiveFolder && !withArchive {
 			// It moved into the archive since the listing; this scan never opens archived envelopes.
-			s.mu.Unlock()
 			counts.ArchivedSkipped++
 			return RetainedEntry{ID: id}, false
 		}
-		if moved := s.readRawEnvelopeLocked(other, id, false, kind, false); !moved.gone {
+		if moved := s.readRawEnvelope(other, id, false, kind, false); !moved.gone {
 			raw, folder, info = moved, other, nil // the listing's identity belongs to the other home
 			counts.Moved++
 		}
 	}
-	s.mu.Unlock()
 	if raw.gone {
 		counts.Gone++
 		return RetainedEntry{ID: id, Archived: folder == ArchiveFolder}, false
 	}
 	counts.Read++
 	item = raw.decode(folder, id)
+	heldFrom = time.Now()
 	s.mu.Lock()
 	if s.scanChanged[id] <= since { // not rewritten, moved or deleted since the bytes were read
 		s.keepScanLocked(folder, id, info, &item)
 	}
 	s.mu.Unlock()
+	counts.LockHeld += time.Since(heldFrom)
 	return item, true
 }
 
@@ -188,7 +193,9 @@ type rawEnvelope struct {
 
 // strictHeader refuses, instead of reading it whole, a file larger than the header read whose first bytes are not a job
 // envelope header: a caller that reads files it has no reason to trust (the archive) must not pay for the whole of one.
-func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind string, strictHeader bool) (raw rawEnvelope) {
+// It takes no lock: the file is opened with share-delete access (openExactEnvelope), so a concurrent atomic replace or
+// move is neither blocked by this read nor seen half-done.
+func (s *Store) readRawEnvelope(folder, id string, bothHomes bool, kind string, strictHeader bool) (raw rawEnvelope) {
 	if bothHomes {
 		return rawEnvelope{both: true}
 	}
@@ -196,7 +203,7 @@ func (s *Store) readRawEnvelopeLocked(folder, id string, bothHomes bool, kind st
 	if err != nil {
 		return rawEnvelope{err: err}
 	}
-	file, err := os.Open(abs)
+	file, err := openExactEnvelope(abs)
 	if errors.Is(err, os.ErrNotExist) {
 		return rawEnvelope{gone: true}
 	}

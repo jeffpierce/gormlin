@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -58,6 +59,8 @@ type Store struct {
 	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 
 	skipped sync.Map // job id to the last decode error logged for it
+
+	confirming atomic.Bool // a background check of a list served without the full index is waiting (fast_list.go)
 
 	archived archivedQuiet // archived job list and DAG evidence (outbox_archived.go)
 }

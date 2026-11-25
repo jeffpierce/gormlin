@@ -34,12 +34,16 @@ type RetainedScanCounts struct {
 	// StampMoved is true when some job was written, moved or deleted while the
 	// scan ran. It is information for a log line, never a reason to fail or restart.
 	StampMoved bool
+	// LockHeld is the total time the scan held the jobs-home mutex (kept-entry checks and cache stores; the
+	// files themselves are read outside it).
+	LockHeld time.Duration
 }
 
 func scanKey(folder, id string) string { return folder + "/" + id }
 
 // forgetScannedLocked drops what scans kept for id in both homes.
 func (root *rootAuthority) forgetScannedLocked(id string) {
+	root.forgetKindReadLocked(id)
 	delete(root.scanned, scanKey(Folder, id))
 	delete(root.scanned, scanKey(ArchiveFolder, id))
 }

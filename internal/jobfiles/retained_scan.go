@@ -3,6 +3,7 @@ package jobfiles
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -119,6 +120,7 @@ func (s *Store) ScanRetainedHot(ctx context.Context, kind string, visit func(Ret
 
 func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
 	var counts RetainedScanCounts
+	scanStarted := time.Now()
 	if ctx == nil || visit == nil {
 		return RetainedStamp{}, counts, errors.New("retained scan requires a context and visitor")
 	}
@@ -141,6 +143,8 @@ func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool,
 		return start, counts, err
 	}
 	counts.StampMoved = s.RetainedStamp() != start
+	s.log.Debug("retained jobs scan", "module", "jobs", "kind", kind, "archive", withArchive, "listed", counts.Listed, "read", counts.Read,
+		"kept", counts.Kept, "archived_skipped", counts.ArchivedSkipped, "lock_held_ms", counts.LockHeld.Milliseconds(), "elapsed_ms", time.Since(scanStarted).Milliseconds())
 	if counts.Moved != 0 || counts.Gone != 0 {
 		s.log.Info("retained jobs scan: files moved or deleted while it ran", "module", "jobs", "kind", kind, "listed", counts.Listed,
 			"moved", counts.Moved, "gone", counts.Gone, "effect", "moved files were read from their new home, deleted ones left out; the scan is complete as of now")

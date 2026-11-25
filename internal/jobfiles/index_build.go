@@ -123,7 +123,12 @@ func (s *Store) runBuild(b *indexBuild) (err error) {
 	activeSetLog := s.asetAdoptLocked(built.index, built.bytes, started)
 	held := time.Since(lockStart)
 	close(b.done)
+	afterBuilt := s.afterIndex
+	s.afterIndex = nil
 	s.mu.Unlock()
+	for _, fn := range afterBuilt {
+		go fn() // callers that served a listing without the index and asked to be told (AfterIndexBuilt)
+	}
 	unreadable := 0
 	for _, failure := range built.failures {
 		if _, overlaid := b.overlay[strings.TrimSuffix(failure.name, ".json")]; overlaid {

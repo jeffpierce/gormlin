@@ -68,16 +68,19 @@ func (s *Store) loadRuns(notices *[]func()) (staged map[seam.OpaqueID]*runDoc, e
 	var files, runs int
 	var bodyBytes int64
 	var listDuration time.Duration
+	source, via, cause := "index", "index", ""
 	defer func() {
 		if err == nil && staged == nil {
 			return
 		}
 		elapsed := time.Since(started)
 		*notices = append(*notices, func() {
-			fields := []any{"module", "dag", "receipt", true, "files", files, "runs", runs, "body_bytes", bodyBytes,
-				"list_ms", listDuration.Milliseconds(), "elapsed_ms", elapsed.Milliseconds()}
+			// source is fast when the runs were read without waiting for the full jobs index (via names what
+			// named the files); rows is the number of runs now in the registry.
+			fields := []any{"module", "dag", "receipt", true, "source", source, "via", via, "cause", cause, "files", files, "runs", runs,
+				"rows", runs, "body_bytes", bodyBytes, "list_ms", listDuration.Milliseconds(), "elapsed_ms", elapsed.Milliseconds()}
 			if err != nil {
-				s.log.Warn("dag runs load failed", append(fields, "cause", err)...)
+				s.log.Warn("dag runs load failed", append(fields, "error", err)...)
 				return
 			}
 			s.log.Info("dag runs loaded", fields...)
@@ -87,30 +90,55 @@ func (s *Store) loadRuns(notices *[]func()) (staged map[seam.OpaqueID]*runDoc, e
 	if err != nil {
 		return nil, err
 	}
-	list, err := jobs.List(kindDAG)
+	fast, err := jobs.ListKindFast(kindDAG)
 	listDuration = time.Since(started)
 	if err != nil {
 		return nil, err
+	}
+	list := fast.Jobs
+	via, cause = fast.Source, fast.Cause
+	if fast.Source != "index" {
+		source = "fast"
 	}
 	files = len(list)
 	staged = make(map[seam.OpaqueID]*runDoc, files)
 	for _, job := range list {
 		bodyBytes += int64(len(job.Body))
-		run, err := decodeRun(job)
-		if err != nil {
-			*notices = append(*notices, func() {
-				s.log.Error("dag run file unreadable", "module", "dag", "job_id", job.ID, "error", err.Error(), "effect", "run skipped at load")
-			})
-			continue
+		if run, ok := s.stageLoadedRun(job, notices); ok {
+			staged[run.RunID] = run
 		}
-		state := envelopeState(run)
-		if (run.StopRequested && !terminalGoalDAGRun(run.State)) || job.State != state || job.Cause != runCause(run, state) {
-			run = s.repairLoadedRun(job, run, notices)
-		}
-		staged[run.RunID] = run
 	}
 	runs = len(staged)
+	if source == "fast" {
+		// What was just loaded is checked against the full index once it exists (boot builds it in the
+		// background). The notice runs after the registry is published and the registry lock is released.
+		served := make(map[string]struct{}, len(staged))
+		for id := range staged {
+			served[string(id)] = struct{}{}
+		}
+		*notices = append(*notices, func() {
+			jobs.AfterIndexBuilt(func() { s.confirmRunsAgainstIndex(served, started) })
+		})
+	}
 	return staged, nil
+}
+
+// stageLoadedRun decodes one run file and, when the file disagrees with the run it holds (a stop that was
+// requested but never settled, or an envelope state or cause that does not match), repairs it. ok is false for a
+// file that cannot be decoded; it is logged and the run is skipped.
+func (s *Store) stageLoadedRun(job jobfiles.Job, notices *[]func()) (*runDoc, bool) {
+	run, err := decodeRun(job)
+	if err != nil {
+		*notices = append(*notices, func() {
+			s.log.Error("dag run file unreadable", "module", "dag", "job_id", job.ID, "error", err.Error(), "effect", "run skipped at load")
+		})
+		return nil, false
+	}
+	state := envelopeState(run)
+	if (run.StopRequested && !terminalGoalDAGRun(run.State)) || job.State != state || job.Cause != runCause(run, state) {
+		run = s.repairLoadedRun(job, run, notices)
+	}
+	return run, true
 }
 
 func (s *Store) repairLoadedRun(job jobfiles.Job, run *runDoc, notices *[]func()) *runDoc {
