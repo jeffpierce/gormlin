@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { performance } from 'node:perf_hooks';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export { sleep };
@@ -31,20 +32,50 @@ export async function startXvfb() {
   throw new Error('no free Xvfb display between :90 and :109');
 }
 
+// The harness's own monotonic clock (ms). Date.now() and the log's time field are wall clock,
+// and the WSL wall clock steps backwards by seconds during runs (dmesg: 'Time jumped backwards').
+export const mono = () => performance.now();
+
+const parse = (text) => {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    try { out.push(JSON.parse(line)); } catch { /* a half-written tail line */ }
+  }
+  return out;
+};
+
 // The jsonl diagnostic log of a data root, read fresh on every call.
 export class HostLog {
-  constructor(dataRoot) { this.file = path.join(dataRoot, 'logs', 'gormlin.log.jsonl'); }
-  all() {
-    if (!fs.existsSync(this.file)) return [];
-    const out = [];
-    for (const line of fs.readFileSync(this.file, 'utf8').split('\n')) {
-      if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch { /* a half-written tail line */ }
-    }
-    return out;
+  constructor(dataRoot) { this.file = path.join(dataRoot, 'logs', 'gormlin.log.jsonl'); this.rotationSeen = false; }
+  all() { return fs.existsSync(this.file) ? parse(fs.readFileSync(this.file, 'utf8')) : []; }
+  // A point in the log, taken when the harness acts: the file's length then, plus both clocks.
+  // Lines are later selected by their position after it, never by their time field: after a
+  // backwards clock step, lines written BEFORE the action carry later times than lines after it.
+  mark() {
+    const st = fs.existsSync(this.file) ? fs.statSync(this.file) : null;
+    return { offset: st ? st.size : 0, ino: st ? st.ino : null, mono: mono(), wall: Date.now() };
   }
-  // The log's time field carries the local UTC offset, so compare instants, not strings.
-  since(ms) { return this.all().filter((r) => Date.parse(r.time) >= ms); }
+  // Records written after the mark, in file order.
+  after(m) {
+    if (!m || typeof m.offset !== 'number') throw new Error('HostLog.after needs a mark from HostLog.mark(), not a time');
+    if (!fs.existsSync(this.file)) return [];
+    const st = fs.statSync(this.file);
+    const buf = fs.readFileSync(this.file);
+    if (st.ino !== m.ino || buf.length < m.offset) {
+      // The host rotated its log since the mark: the lines between the mark and the rotation are
+      // in a compressed segment this reader does not open. Say so once instead of guessing.
+      if (!this.rotationSeen) console.log(`host log: ${this.file} was rotated after a mark; lines written between that mark and the rotation are not read`);
+      this.rotationSeen = true;
+      return parse(buf.toString('utf8'));
+    }
+    let start = m.offset;
+    if (start > 0 && buf[start - 1] !== 0x0a) { // the mark fell inside a line being written: that line began before the action
+      const nl = buf.indexOf(0x0a, start);
+      start = nl < 0 ? buf.length : nl + 1;
+    }
+    return parse(buf.subarray(start).toString('utf8'));
+  }
   async waitFor(pred, timeoutMs, what) {
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
@@ -78,11 +109,34 @@ export async function startApp({ pkg, dataRoot, port, display, outDir, extraArgs
   };
 }
 
+// How far the wall clock moved against the monotonic clock since the mark (0 when it did not step).
+export const clockStepMs = (m) => Math.round((Date.now() - m.wall) - (mono() - m.mono));
+
+// Milliseconds from the mark to a record's own timestamp. Both ends are wall clock, so the number
+// is wrong if the clock stepped since the mark; the value says so rather than passing as a timing.
+export function logClockMs(m, rec) {
+  const ms = Date.parse(rec.time) - m.wall;
+  const step = clockStepMs(m);
+  return Math.abs(step) > 50 ? `${ms} (INVALID: the wall clock stepped ${step} ms since the click)` : ms;
+}
+
+// Places where a log's time field goes backwards by more than minMs from one line to the next.
+// Concurrent writers interleave by a few ms; seconds is the clock moving (or a line stamped
+// with an older time; the harness's own per-scenario clock check tells the two apart).
+export function backwardSteps(records, minMs = 250) {
+  const steps = [];
+  for (let i = 1; i < records.length; i++) {
+    const back = Date.parse(records[i - 1].time) - Date.parse(records[i].time);
+    if (back > minMs) steps.push({ record: i + 1, at: records[i].time, back_ms: back, msg: records[i].msg });
+  }
+  return steps;
+}
+
 // Timing fields a control route logs; the witness prints whichever are present.
 const TIMING_KEYS = ['queue_ms', 'waited_ms', 'kill_ms', 'serve_ms', 'save_ms', 'elapsed_ms', 'request_ms', 'disposition', 'outcome', 'cause'];
 const ID_KEYS = ['operation_id', 'target_operation_id', 'job_id', 'run_id', 'task_id', 'goal_id', 'conversation_id', 'command_id', 'intent', 'action', 'lane'];
 
-// Records since `iso` that look like a control route (or any record carrying a
+// Records (in file order) that look like a control route (or any record carrying a
 // control-style timing), as one printable line each.
 export function controlLines(records, patterns) {
   const re = patterns instanceof RegExp ? patterns : /stop|cancel|interrupt|control|background|pause|resume|send.?now|abandon/i;
