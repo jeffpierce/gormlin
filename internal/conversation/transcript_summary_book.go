@@ -218,6 +218,7 @@ func (f *TranscriptFiles) noteAppendedLocked(id, path string, state *transcriptF
 	if err == nil {
 		sum = summarizeState(id, state)
 		sum.Size, sum.ModTime = info.Size(), info.ModTime().UnixNano()
+		f.noteCachedSize(id, state, info.Size()) // the parse cache's budget counts the grown file
 	}
 	b.mu.Lock()
 	b.gen[id]++

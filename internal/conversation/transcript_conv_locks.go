@@ -139,25 +139,41 @@ func (f *TranscriptFiles) acquire(mu *sync.Mutex, id, site, kind string, holder 
 // change a conversation's state does so under that conversation's state lock;
 // the helpers never take a conversation lock.
 
+// openState is the parse cache's copy of the conversation, nil when it holds
+// none. A hit counts as a use for the cache's least-recently-used order.
 func (f *TranscriptFiles) openState(id string) *transcriptFileState {
 	f.mapMu.Lock()
 	defer f.mapMu.Unlock()
-	return f.open[id]
+	state := f.open[id]
+	if state != nil {
+		f.cache.touchLocked(id)
+	}
+	return state
 }
 
-func (f *TranscriptFiles) putOpen(id string, state *transcriptFileState) {
+// putOpen keeps a parsed state of bytes transcript bytes in the cache; a
+// cache over its budget then drops what is least recently used and not in use.
+func (f *TranscriptFiles) putOpen(id string, state *transcriptFileState, bytes int64) {
 	f.mapMu.Lock()
-	defer f.mapMu.Unlock()
 	if f.open == nil {
 		f.open = make(map[string]*transcriptFileState)
 	}
 	f.open[id] = state
+	over := f.cache.putLocked(id, state, bytes)
+	f.mapMu.Unlock()
+	if over {
+		f.startEviction()
+	}
 }
 
+// dropOpen forgets the conversation's parsed state for good (archive, restore,
+// delete): the next parse derives everything again.
 func (f *TranscriptFiles) dropOpen(id string) {
 	f.mapMu.Lock()
 	defer f.mapMu.Unlock()
 	delete(f.open, id)
+	f.cache.dropLocked(id)
+	delete(f.cache.evicted, id)
 }
 
 // dropOpenIf drops the parsed state only while it is still the one the caller
@@ -169,6 +185,7 @@ func (f *TranscriptFiles) dropOpenIf(id string, seen *transcriptFileState) bool 
 		return false
 	}
 	delete(f.open, id)
+	f.cache.dropLocked(id)
 	return true
 }
 

@@ -65,6 +65,5 @@ func (f *TranscriptFiles) historicalWake(ctx context.Context, id, source string)
 		return nil, fmt.Errorf("historical wake evidence unavailable for %q: %w", id, err)
 	}
 	// Reuse the canonical committed projection without changing its semantics.
-	view := &TranscriptFiles{root: f.root, open: map[string]*transcriptFileState{id: state}, quiet: true}
-	return view.wakeBySourceRef(ctx, id, source)
+	return f.viewOf(id, state).wakeBySourceRef(ctx, id, source)
 }

@@ -102,11 +102,17 @@ type TranscriptFiles struct {
 	// locks are the per-conversation commit and state locks
 	// (transcript_conv_locks.go); there is no store-wide transcript lock.
 	locks convLocks
-	// mapMu guards open and syncing and nothing else. It is held for map
+	// mapMu guards open, cache and syncing and nothing else. It is held for map
 	// operations only, never across I/O or a conversation lock; use the
 	// accessors in transcript_conv_locks.go.
-	mapMu   sync.Mutex
+	mapMu sync.Mutex
+	// open is the parse cache: transcripts parsed in this process, bounded by
+	// transcript bytes (transcript_parse_cache.go). A cached state is exactly
+	// its file's lines, so a dropped one is parsed again when next asked for.
+	// Being cached says nothing about a conversation being in use; that is
+	// liveTranscriptPins (transcript_live_pins.go).
 	open    map[string]*transcriptFileState
+	cache   parseCache
 	syncing map[string]bool // a background Sync retry is running for this conversation (transcript_sync_retry.go)
 	// quiet marks the read-only view of transcripts/archive/: loading it
 	// registers no Discord routes.
@@ -170,24 +176,44 @@ func digestID(value string) string {
 // a second request for the same conversation waits for the first, and no other
 // conversation waits for either.
 func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, string, string, error) {
+	state, path, transcriptID, _, err := f.stateParsed(conversationID)
+	return state, path, transcriptID, err
+}
+
+// stateParsed is state that also says whether this call parsed the file
+// because the cache did not hold it.
+//
+// A conversation the cache dropped (transcript_parse_cache.go) gets back
+// what its first parse in this process derived: the inbox identities retained
+// from earlier hosts, and no second registration of its Discord facts, so a
+// dropped and re-read transcript answers exactly as the kept one did.
+func (f *TranscriptFiles) stateParsed(conversationID string) (*transcriptFileState, string, string, bool, error) {
 	path, transcriptID, err := f.path(conversationID)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", false, err
 	}
 	if state := f.openState(conversationID); state != nil {
-		return state, path, transcriptID, nil
+		return state, path, transcriptID, false, nil
 	}
 	parseStarted := time.Now()
 	state, err := loadTranscriptFile(path, conversationID, transcriptID)
 	f.loads.Add(1)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", false, err
 	}
-	f.logParsed(conversationID, path, state, time.Since(parseStarted))
-	indexLoadedInboxIdentities(state)
-	f.putOpen(conversationID, state)
-	if !f.quiet {
+	bytes := transcriptFileBytes(path)
+	memo, reread := f.takeEvicted(conversationID)
+	cacheOutcome := parseKept
+	if reread {
+		cacheOutcome = parseKeptAgain
+		state.loadedInboxIdentities, state.loadedInboxIdentityError = memo.inboxIDs, memo.inboxErr
+	} else {
+		indexLoadedInboxIdentities(state)
+	}
+	f.logParsed(conversationID, bytes, state, time.Since(parseStarted), cacheOutcome)
+	f.putOpen(conversationID, state, bytes)
+	if !f.quiet && !reread {
 		noteDiscordDeliveredLines(conversationID, state)
 	}
-	return state, path, transcriptID, nil
+	return state, path, transcriptID, true, nil
 }
