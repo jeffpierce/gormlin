@@ -17,6 +17,7 @@ func (w *windowStartup) prepareChatReadiness() bridge.Deps {
 	w.store.SetInboxSourcePolicy(w.goalStore.InboxLifecycleCause)
 	w.goalStore.SetMoveModelChoiceInheritor(w.store)
 	w.startupGoals = goalruntime.New(w.goalStore, dagMessageCancel{w})
+	w.startupGoals.SetActiveTimeHome(w.d.homes) // shared with the normal runtime over the same goal store
 	w.startupGoals.SetGoalChildAttributionSourceReader(w.store)
 	w.startupGoals.SetGoalOperationStateReader(w.store)
 	w.startupGoals.SetChildStopper(goalChildStopper(w.ctx, w.store, dagMessageCancel{w}, w.startupGoals))

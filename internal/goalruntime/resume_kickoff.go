@@ -22,7 +22,11 @@ var _ GoalContinuationSelection = func(context.Context, seam.GoalTarget) (seam.R
 
 // ResumeNotStarted describes a successful Resume with no new turn to admit.
 // The control receipt records why, and the caller receives the saved Resume.
-type ResumeNotStarted struct{ Cause string }
+// Joined: the goal goes on in a turn already running or input already queued.
+type ResumeNotStarted struct {
+	Cause  string
+	Joined bool
+}
 
 func (e ResumeNotStarted) Error() string { return e.Cause }
 
@@ -119,7 +123,7 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 	case seam.GoalBoundaryAwaitProvider:
 		return resumeWaiting(receipt, d, "waiting_for_provider", "No turn started: the model provider was unavailable on the last turn and the goal is waiting to try again; it continues by itself.")
 	case seam.GoalBoundaryJoinInbox:
-		return resumeWaiting(receipt, d, "joined_queued_input", fmt.Sprintf("No new turn was queued: the conversation already has %d queued item(s) that carry the goal forward when delivered.", len(d.ExistingInboxItems)))
+		return resumeWaiting(receipt, d, joinedQueuedInput, fmt.Sprintf("No new turn was queued: the conversation already has %d queued item(s) that carry the goal forward when delivered.", len(d.ExistingInboxItems)))
 	}
 	return r.resumeUnboundOutcome(ctx, receipt, view.Target.PrincipalID, d)
 }
@@ -177,8 +181,10 @@ func resumeWaiting(receipt seam.GoalReceipt, d *seam.GoalContinuationDecision, c
 	slog.Default().Info("goal resume continuation waiting", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
 		"receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision, "decision_id", d.DecisionID, "stage", "continuation_outcome", "cause", cause, "cause_code", code,
 		"outcome", d.Outcome, "effect", "resume saved; no turn queued")
-	return ResumeNotStarted{Cause: cause}
+	return ResumeNotStarted{Cause: cause, Joined: code == joinedQueuedInput}
 }
+
+const joinedQueuedInput = "joined_queued_input"
 
 func resumeFailed(receipt seam.GoalReceipt, stage string, err error) error {
 	slog.Default().Warn("goal resume refused", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,

@@ -6,11 +6,12 @@ import (
 )
 
 // GoalAcceptedWorkQuery asks the conversation authority for durable accepted
-// provider operations across this exact goal target chain since creation.
+// provider operations across this exact goal target chain since creation. The
+// goal's place in the chain is its start marker (StartToken) or, without one,
+// the conversation generation of Target.Original, never a wall-clock time.
 type GoalAcceptedWorkQuery struct {
 	GoalID     OpaqueID   `json:"goal_id"`
 	Target     GoalTarget `json:"target"`
-	CreatedAt  time.Time  `json:"created_at"`
 	StartToken OpaqueID   `json:"start_token,omitempty"`
 }
 

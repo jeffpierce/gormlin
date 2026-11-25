@@ -23,10 +23,12 @@ const (
 	// HistoryExt is a goal's append-only history, jobs/goal/<id>.history (JSON lines).
 	// Like the others it is not ".json", so no listing reads it as an envelope.
 	HistoryExt = ".history"
+	// ActiveTimeExt is a goal's saved active time, jobs/goal/<id>.activetime (goalruntime/active_time.go).
+	ActiveTimeExt = ".activetime"
 )
 
 // Sidecars is every sidecar extension a job can carry.
-var Sidecars = []string{LogExt, ReviewExt, DAGLogExportsExt, CommandActionsExt, HistoryExt}
+var Sidecars = []string{LogExt, ReviewExt, DAGLogExportsExt, CommandActionsExt, HistoryExt, ActiveTimeExt}
 
 func knownSidecar(ext string) error {
 	for _, known := range Sidecars {

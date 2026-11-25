@@ -7,7 +7,6 @@ import (
 	"hash/fnv"
 	"sort"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -156,7 +155,6 @@ func coveragePriorUnfinished(ctx context.Context, files *TranscriptFiles, target
 
 type goalAcceptedOperation struct {
 	conversation string
-	at           time.Time
 }
 
 // strictCoverageState first reconciles any uncertain append under the writer
@@ -174,7 +172,8 @@ func strictCoverageState(files *TranscriptFiles, conversation string) (*transcri
 
 // collectGoalAdmissions reads the actual file strictly. Normal replay tolerates
 // a torn tail; a coverage observation must not silently treat it as complete.
-func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversation seam.OpaqueID, operations map[string]goalAcceptedOperation) error {
+// It keeps the admissions accepted at conversation generation from or later.
+func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversation seam.OpaqueID, from int64, operations map[string]goalAcceptedOperation) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -190,27 +189,21 @@ func collectGoalAdmissions(ctx context.Context, files *TranscriptFiles, conversa
 			continue
 		}
 		var accepted struct {
-			OperationID    string    `json:"operation_id"`
-			ConversationID string    `json:"conversation_id"`
-			CreatedAt      time.Time `json:"created_at"`
+			OperationID    string `json:"operation_id"`
+			ConversationID string `json:"conversation_id"`
 		}
 		if err := json.Unmarshal(line.Accepted, &accepted); err != nil ||
-			accepted.OperationID != line.OperationID || accepted.ConversationID != string(conversation) || accepted.CreatedAt.IsZero() {
-			return fmt.Errorf("conversation: retained admission identity or acceptance time is unavailable")
+			accepted.OperationID != line.OperationID || accepted.ConversationID != string(conversation) {
+			return fmt.Errorf("conversation: retained admission identity is unavailable")
 		}
 		if prior, ok := operations[line.OperationID]; ok && prior.conversation != string(conversation) {
 			return fmt.Errorf("conversation: retained admission operation is present in multiple conversations")
 		}
-		mergeGoalAdmission(operations, line.OperationID, string(conversation), accepted.CreatedAt)
+		if line.ConversationGeneration >= from {
+			operations[line.OperationID] = goalAcceptedOperation{conversation: string(conversation)}
+		}
 	}
 	return nil
-}
-
-func mergeGoalAdmission(operations map[string]goalAcceptedOperation, id, conversation string, at time.Time) {
-	prior, exists := operations[id]
-	if !exists || (prior.at.IsZero() && !at.IsZero()) || (!at.IsZero() && at.Before(prior.at)) {
-		operations[id] = goalAcceptedOperation{conversation: conversation, at: at}
-	}
 }
 
 // coveredGoalAdmissions folds an exact goal marker in the original transcript,

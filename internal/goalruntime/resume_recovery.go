@@ -31,7 +31,7 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 	}
 	d, err := r.store.ResumeRecoveryCandidate(ctx, principal, receipt)
 	if errors.Is(err, goals.ErrContinuationInactive) {
-		return true, ResumeNotStarted{Cause: "a continuation already took over"}
+		return true, ResumeNotStarted{Cause: "a continuation already took over", Joined: true}
 	}
 	if err != nil || d == nil {
 		return false, err
@@ -111,7 +111,7 @@ func resumeAlreadyRunning(receipt seam.GoalReceipt, d seam.GoalContinuationDecis
 	slog.Default().Info("goal resume continuation already running", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
 		"resume_revision", receipt.Revision, "receipt_id", receipt.ReceiptID, "decision_id", d.DecisionID, "running_operation_id", running, "detail", detail,
 		"effect", "resume saved and the goal is active; no second continuation started; the running turn decides the next step when it ends")
-	return ResumeNotStarted{Cause: "a continuation is already running"}
+	return ResumeNotStarted{Cause: "a continuation is already running", Joined: true}
 }
 
 // supersedeDeadContinuation records, on the goal and in the log, that the saved

@@ -17,8 +17,9 @@ func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at tim
 	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "unavailable", Reason: "canonical usage authority is not composed",
 		Attempts: []seam.GoalAttemptAccounting{}, RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{},
 		UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...), Efficiency: seam.GoalEfficiencyAccounting{State: "separate", Reason: "Efficiency assessments are available in the separate goal efficiency view."}}
-	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
-	out.ElapsedSeconds = &seconds
+	// Elapsed time is the goal's active time (active_time.go), the number its elapsed-time budget counts.
+	active := r.activeSeconds(view)
+	out.ElapsedSeconds = active
 	ids := membershipIDs(view.UsageMemberships)
 	if r.usage == nil {
 		return out
@@ -43,6 +44,7 @@ func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at tim
 		}
 	}
 	out = makeAccounting(view, attempts, values, at)
+	out.ElapsedSeconds = active
 	if pricingUnavailable {
 		out.Reason = "canonical usage is available; pricing valuation read failed"
 	}
@@ -53,8 +55,6 @@ func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values
 	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "complete", Attempts: []seam.GoalAttemptAccounting{},
 		RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{}, UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...),
 		Efficiency: seam.GoalEfficiencyAccounting{State: "separate", Reason: "Efficiency assessments are available in the separate goal efficiency view."}}
-	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
-	out.ElapsedSeconds = &seconds
 	if len(view.UsageMemberships) == 0 && len(view.UnallocatedUsageAttemptIDs) == 0 {
 		out.Coverage = "unavailable"
 		out.Reason = "goal has no attributed usage attempts"
@@ -277,8 +277,12 @@ func (r *Runtime) RecordCompletionAccounting(ctx context.Context, principal, goa
 	view.UsageAttemptIDs = ids
 	state := "provisional"
 	accounting := r.accountingView(ctx, view, time.Now().UTC())
-	elapsed := strconv.FormatInt(int64(receiptView.CreatedAt.Sub(view.CreatedAt).Seconds()), 10)
-	accounting.ElapsedSeconds = &elapsed
+	if accounting.ElapsedSeconds == nil {
+		// A goal completed before active time was counted keeps the elapsed figure its snapshots were
+		// taken with, so the boot reconcile finds the same evidence and appends no new snapshot.
+		elapsed := strconv.FormatInt(int64(receiptView.CreatedAt.Sub(view.CreatedAt).Seconds()), 10)
+		accounting.ElapsedSeconds = &elapsed
+	}
 	reason := "completion claim recorded before terminal usage settlement"
 	if settlementObserved {
 		if ready, why := r.completionAccountingReady(ctx, principal, receiptView, view, *accounting); ready {

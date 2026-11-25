@@ -10,7 +10,7 @@ import (
 
 func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAcceptedWorkQuery) (seam.GoalAcceptedWorkHistory, error) {
 	out := seam.GoalAcceptedWorkHistory{ObservedAt: time.Now().UTC()}
-	if s == nil || query.GoalID == "" || query.CreatedAt.IsZero() {
+	if s == nil || query.GoalID == "" {
 		return out, fmt.Errorf("conversation: exact goal work scope is required")
 	}
 	target := query.Target
@@ -94,9 +94,17 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 			"cause_type", fmt.Sprintf("%T", coverageErr), "cause", coverageErr.Error())
 		operations = make(map[string]goalAcceptedOperation)
 	}
+	// Without the start marker, the goal's place in its chat is the head it was
+	// created on: an admission accepted at that conversation generation or later
+	// came after it, whatever its wall-clock time. A successor chat began after.
+	since := int64(target.Original.Generation)
 	readFailed := false
-	for _, coordinate := range coordinates {
-		if err := collectGoalAdmissions(ctx, files, coordinate.ConversationID, operations); err != nil {
+	for index, coordinate := range coordinates {
+		from := int64(0)
+		if index == 0 {
+			from = since
+		}
+		if err := collectGoalAdmissions(ctx, files, coordinate.ConversationID, from, operations); err != nil {
 			if ctx.Err() != nil {
 				return out, ctx.Err()
 			}
@@ -116,17 +124,14 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		}
 		return false
 	}) {
-		at := in.Accepted.CreatedAt
-		if at.IsZero() {
-			at = in.AcceptedAt
+		if in.ConversationID == string(target.Original.ConversationID) && in.ExpectedGeneration < since {
+			continue
 		}
-		mergeGoalAdmission(operations, in.OperationID, in.ConversationID, at)
-	}
-	for _, operation := range operations {
-		if !operation.at.IsZero() && !operation.at.Before(query.CreatedAt) {
-			out.AcceptedOperationCount++
+		if _, seen := operations[in.OperationID]; !seen {
+			operations[in.OperationID] = goalAcceptedOperation{conversation: in.ConversationID}
 		}
 	}
+	out.AcceptedOperationCount = uint64(len(operations))
 	// Old transcript formats have no durable coverage watermark. A missing
 	// admission is not proof that no operation was accepted, even if every
 	// retained line was read. Do not make a complete-zero budget claim.
@@ -135,7 +140,7 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		out.Reason = "durable conversation admission history could not be read completely"
 	}
 	s.log.Debug("goal.accepted_work.observed", "module", "conversation", "goal_id", query.GoalID,
-		"target_conversations", len(coordinates), "accepted_operations", out.AcceptedOperationCount,
+		"target_conversations", len(coordinates), "counted_from_generation", since, "accepted_operations", out.AcceptedOperationCount,
 		"complete", out.Complete, "reason", out.Reason)
 	return out, nil
 }

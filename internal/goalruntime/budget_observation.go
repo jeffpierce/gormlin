@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,13 +12,13 @@ import (
 
 func (r *Runtime) budgetObservations(ctx context.Context, view seam.GoalView, at time.Time) []seam.GoalBudgetObservation {
 	out := make([]seam.GoalBudgetObservation, 0, len(view.Spec.Budgets))
+	// Every boundary banks the goal's active time, budget or not: the goal view shows it.
+	active := r.boundaryActiveTime(view)
 	for _, selected := range view.Spec.Budgets {
 		var observation seam.GoalBudgetObservation
 		switch selected.Kind {
 		case seam.GoalBudgetElapsed:
-			seconds := strconv.FormatInt(int64(time.Since(view.CreatedAt).Seconds()), 10)
-			observation = seam.GoalBudgetObservation{BudgetID: selected.BudgetID, Unit: selected.Unit, State: "within_limit", Coverage: "complete",
-				ObservedValue: &seconds, ObservedAt: at, Counts: "seconds since the goal was created"}
+			observation = elapsedBudget(selected, active, at)
 		case seam.GoalBudgetTokens:
 			observation = r.tokenBudget(ctx, selected, view, at)
 		case seam.GoalBudgetSpend:
@@ -96,7 +95,7 @@ func emptyUsageObservation(ctx context.Context, runtime *Runtime, budget seam.Go
 		return unproven("goal-owned work or attribution evidence exists without a linked request", "goal_work_evidence", nil)
 	}
 	history, err := conversationReader.ReadGoalAcceptedWork(ctx, seam.GoalAcceptedWorkQuery{
-		GoalID: view.GoalID, Target: view.Target, CreatedAt: evidence.CreatedAt, StartToken: evidence.AcceptedWorkStart,
+		GoalID: view.GoalID, Target: view.Target, StartToken: evidence.AcceptedWorkStart,
 	})
 	if err != nil {
 		return unproven("exact conversation-chain accepted-work history is incomplete", "conversation_history", err)
