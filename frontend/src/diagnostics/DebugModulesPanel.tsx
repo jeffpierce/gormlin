@@ -8,7 +8,7 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
   const [config, setConfig] = useState<ConfigView | null>(null); const [draft, setDraft] = useState<string[]>([]);
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [error, setError] = useState('');
   const lifecycle = useRef(0); const saving = useRef(false); const edited = useRef(false);
-  const pending = useRef<{ command_id: string; expected_revision: number; patch: { debug_modules: string[] } } | null>(null);
+  const pending = useRef<{ command_id: string; patch: { debug_modules: string[] } } | null>(null);
   const modules = config?.debug_module_registry ?? [];
   const dirty = useMemo(() => JSON.stringify([...draft].sort()) !== JSON.stringify([...(config?.debug_modules ?? [])].sort()), [draft, config]);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
     if (!config || !dirty || saving.current) return;
     const epoch = lifecycle.current; const live = () => lifecycle.current === epoch;
     saving.current = true; setBusy(true); setError(''); setMessage('');
-    const command = pending.current ?? { command_id: crypto.randomUUID(), expected_revision: config.revision, patch: { debug_modules: [...draft] } };
+    const command = pending.current ?? { command_id: crypto.randomUUID(), patch: { debug_modules: [...draft] } };
     pending.current = command;
     try {
       const receipt = await client.applyConfig(command);

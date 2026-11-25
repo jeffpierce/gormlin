@@ -150,7 +150,6 @@ export interface HeartbeatScheduleCreate {
   readonly destination: ConversationCoordinate;
   readonly binding?: WorkBindingIntent;
   readonly route_model?: RouteModelCoordinate;
-  readonly expected_config_revision: number;
   readonly interval_seconds?: number;
   readonly cron?: string;
   readonly trigger?: HeartbeatTrigger;
@@ -177,7 +176,6 @@ export interface HeartbeatScheduleUpdate {
   readonly destination: ConversationCoordinate;
   readonly binding?: WorkBindingIntent;
   readonly route_model?: RouteModelCoordinate;
-  readonly expected_config_revision: number;
   readonly interval_seconds?: number;
   readonly cron?: string;
   readonly trigger?: HeartbeatTrigger;

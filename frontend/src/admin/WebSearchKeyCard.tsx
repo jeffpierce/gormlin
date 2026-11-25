@@ -12,7 +12,6 @@ export function WebSearchKeyCard({ client, visible = true }: {
 }) {
   const id = useId();
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [revision, setRevision] = useState<number | null>(null);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -21,7 +20,6 @@ export function WebSearchKeyCard({ client, visible = true }: {
   const controller = useRef<PushedReadController | null>(null);
   const current = useRef({ client, visible });
   current.current = { client, visible };
-  const base = useRef<number | null>(null);
   const draft = useRef('');
   const draftGeneration = useRef(0);
   const pending = useRef(false);
@@ -32,11 +30,8 @@ export function WebSearchKeyCard({ client, visible = true }: {
       try {
         const view = await client.readConfig();
         guard.check();
-        // Keep the edit base frozen while a secret or command is retained.
-        if (draft.current === '' && !pending.current) base.current = view.revision;
         setConfigured(previous => guard.isCurrent()
           ? view.general.web_search_brave_key_configured : previous);
-        setRevision(previous => guard.isCurrent() ? view.revision : previous);
         setReadError(previous => guard.isCurrent() ? null : previous);
         console.info('admin.web-search-key.read', {
           reader: 'admin.web-search-key', epoch: guard.epoch, cause: 'config-read-complete',
@@ -81,7 +76,7 @@ export function WebSearchKeyCard({ client, visible = true }: {
   }, [client, visible, invalidate]);
 
   const apply = async (value: string, done: string) => {
-    if (pending.current || base.current === null || !visible) return;
+    if (pending.current || !visible) return;
     const owner = controller.current, generation = commandGeneration.current;
     if (!owner) return;
     const submittedDraft = draft.current, submittedDraftGeneration = draftGeneration.current;
@@ -90,9 +85,7 @@ export function WebSearchKeyCard({ client, visible = true }: {
     pending.current = true;
     setBusy(true); setError(null); setStatus(null);
     try {
-      const receipt = await client.applyConfig({
-        expected_revision: base.current, patch: { general: { web_search_brave_key: value } },
-      });
+      const receipt = await client.applyConfig({ patch: { general: { web_search_brave_key: value } } });
       if (!isCurrent()) return;
       if (receipt.outcome !== 'applied') {
         setError(previous => isCurrent()
@@ -106,7 +99,6 @@ export function WebSearchKeyCard({ client, visible = true }: {
       if (draft.current === submittedDraft && draftGeneration.current === submittedDraftGeneration) {
         draft.current = '';
         setKey(previous => isCurrent() && draftGeneration.current === submittedDraftGeneration ? '' : previous);
-        if (receipt.resulting_revision !== null) base.current = receipt.resulting_revision;
       }
       setStatus(previous => isCurrent() ? done : previous);
       try {
@@ -139,14 +131,13 @@ export function WebSearchKeyCard({ client, visible = true }: {
       <label htmlFor={`${id}-key`}>{configured ? 'Replace Brave API key' : 'Brave API key'}</label>
       <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} value={key}
         onChange={(event) => {
-          if (draft.current === '') base.current = revision;
           draftGeneration.current++;
           draft.current = event.target.value; setKey(event.target.value); setStatus(null);
         }} disabled={busy || configured === null} />
       <button type="submit" disabled={busy || key === '' || configured === null} title={key === '' ? 'Type a key first.' : undefined}>{busy ? 'Saving…' : 'Save key'}</button>
       <button type="button" disabled={busy || key === ''} onClick={() => {
         draftGeneration.current++;
-        draft.current = ''; setKey(''); base.current = revision; setStatus(null); setError(null);
+        draft.current = ''; setKey(''); setStatus(null); setError(null);
       }}>Discard typed key</button>
       {configured && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.')) void apply('', 'Brave key removed.'); }}>Remove key</button>}
       <button type="button" disabled={busy || !visible} onClick={() => { void controller.current?.refresh().catch(() => undefined); }}>Refresh</button>

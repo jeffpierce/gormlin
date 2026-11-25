@@ -20,8 +20,8 @@ func TestScheduleDeleteKeepsClaimedOccurrence(t *testing.T) {
 	now := time.Now().UTC()
 	schedule, err := store.Create(ctx, owner, seam.HeartbeatScheduleCreate{
 		StandingAgentID: "agent", Destination: destination, IntervalSeconds: 60, Prompt: seam.TextContent("check"),
-		ExpectedConfigRevision: 1, FirstDueAt: now, Enabled: true,
-	})
+		FirstDueAt: now, Enabled: true,
+	}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,8 +33,8 @@ func TestScheduleDeleteKeepsClaimedOccurrence(t *testing.T) {
 	}
 
 	update := seam.HeartbeatScheduleUpdate{CommandID: "update", ScheduleID: schedule.ScheduleID, StandingAgentID: "agent",
-		Destination: destination, ExpectedConfigRevision: 1, IntervalSeconds: 60, Prompt: seam.TextContent("updated check"), Enabled: true}
-	saved, err := store.Update(ctx, owner, update)
+		Destination: destination, IntervalSeconds: 60, Prompt: seam.TextContent("updated check"), Enabled: true}
+	saved, err := store.Update(ctx, owner, update, 1)
 	if err != nil || saved.Revision <= schedule.Revision || saved.LastOccurrenceID != claim.Occurrence.OccurrenceID {
 		t.Fatalf("update did not preserve the already-claimed occurrence: %+v, %v", saved, err)
 	}

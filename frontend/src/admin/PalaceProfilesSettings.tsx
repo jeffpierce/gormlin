@@ -15,7 +15,7 @@ interface ProfileDraft extends Omit<PalaceProfile, 'databases' | 'roles'> {
   readonly draftKey: string; readonly databasesText: string; readonly rolesDefined: boolean; readonly roleDraft: Record<RoleName, string>;
 }
 interface SavedProfilesSnapshot {
-  readonly revision: number; readonly rows: ProfileDraft[]; readonly profileStatus: PalaceProfileStatus;
+  readonly rows: ProfileDraft[]; readonly profileStatus: PalaceProfileStatus;
 }
 const roleToken = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const draftsFrom = (profiles: readonly PalaceProfile[]): ProfileDraft[] => profiles.map((profile) => ({
@@ -128,7 +128,7 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
       try {
         const view = await client.readConfig();
         guard.check();
-        const snapshot = { revision: view.revision, rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
+        const snapshot = { rows: draftsFrom(view.palace_profile_status.desired), profileStatus: view.palace_profile_status };
         observed.current = { snapshot, current: guard.isCurrent };
         const resetAllowed = reset > cancelledReset.current;
         setEditor(previous => {
@@ -174,7 +174,7 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
       // Retry validates the saved list, then sends that exact observed value,
       // not the editor's older base or a reconstructed/normalized replacement.
       const desired = retrySaved && snapshot ? snapshot.profileStatus.desired : profiles;
-      const receipt = await client.applyConfig({ expected_revision: snapshot?.revision ?? 0, patch: { palace_profiles: desired } });
+      const receipt = await client.applyConfig({ patch: { palace_profiles: desired } });
       if (!current()) return;
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(previous => current() ? (receipt.message || receipt.outcome) : previous); return; }
       // The earlier read is now known to predate this save. Until readback
@@ -198,7 +198,7 @@ export function PalaceProfilesSettings({ client, visible = true }: { readonly cl
   return <section className="palaceProfiles" aria-labelledby="palace-profiles-heading">
     <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p title="Configure literal database names for the six bootstrap roles.">Map each bootstrap role to an exact database name.</p></header>
     <div className="palaceProfiles__list">{draft.map((profile) => <ProfileEditor key={profile.draftKey} profile={profile} disabled={locked} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === profile.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== profile.draftKey))} />)}</div>
-    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void reload()}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus(`Loaded saved Palace profiles at revision ${latestSaved.revision}.`); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
+    <div className="palaceProfiles__actions"><span>{editorStatus}</span><button type="button" disabled={locked} onClick={() => void reload()}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty || !latestSaved} onClick={() => { if (latestSaved) { loadSaved(latestSaved); setError(null); setStatus('Loaded the saved Palace profiles.'); } }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
     {profileStatus && nativeStatusText(profileStatus) !== '' && <p role="status">{nativeStatusText(profileStatus)}</p>}
     {retry && !dirty && <button type="button" disabled={locked} onClick={() => void save(true)}>Retry saved profiles</button>}
     {error && <p className="palaceProfiles__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}

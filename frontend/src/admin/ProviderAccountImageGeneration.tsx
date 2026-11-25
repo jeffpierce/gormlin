@@ -10,9 +10,9 @@ import './providerAccounts.css';
  * ordinary configuration command (account_image_generation); when it is off,
  * the model is told to answer an image request with the Admin path.
  */
-export function ProviderAccountImageGeneration({ client, accountId, accountLabel, value, revision, onSaved }: {
+export function ProviderAccountImageGeneration({ client, accountId, accountLabel, value, onSaved }: {
   readonly client: HostClient; readonly accountId: string; readonly accountLabel: string; readonly value: boolean;
-  readonly revision: number; readonly onSaved: () => Promise<boolean>;
+  readonly onSaved: () => Promise<boolean>;
 }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
 
@@ -20,7 +20,7 @@ export function ProviderAccountImageGeneration({ client, accountId, accountLabel
     if (busy) return;
     setBusy(true); setMessage('');
     try {
-      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(), expected_revision: revision,
+      const receipt = await client.applyConfig({ command_id: crypto.randomUUID(),
         patch: { account_image_generation: { account_id: accountId, image_generation: next } } });
       if (receipt.outcome !== 'applied') { setMessage((receipt.message || receipt.outcome)); return; }
       const saved = next ? 'Image generation on for new messages.' : 'Image generation off.';
@@ -30,7 +30,7 @@ export function ProviderAccountImageGeneration({ client, accountId, accountLabel
   };
 
   return <span className="providerAccounts__shortname">
-    <label><input type="checkbox" checked={value} disabled={busy || revision <= 0}
+    <label><input type="checkbox" checked={value} disabled={busy}
       aria-label={`Let models generate images on ${accountLabel}`} onChange={(event) => void save(event.target.checked)} />
       Let models generate images</label>
     <span className="providerAccounts__meta" title={value

@@ -78,8 +78,8 @@ func createSchedule(t *testing.T, store *heartbeat.Store, principal seam.OpaqueI
 	t.Helper()
 	agent := seam.OpaqueID("agent-1")
 	created, err := store.Create(context.Background(), principal, seam.HeartbeatScheduleCreate{CommandID: seam.NewOpaqueID(), StandingAgentID: agent,
-		Destination:            seam.ConversationCoordinate{ConversationID: "conversation-1", StandingAgentID: agent, HeadID: "head-1"},
-		ExpectedConfigRevision: 1, IntervalSeconds: 3600, Prompt: seam.TextContent("check in"), Enabled: true, FirstDueAt: due})
+		Destination:     seam.ConversationCoordinate{ConversationID: "conversation-1", StandingAgentID: agent, HeadID: "head-1"},
+		IntervalSeconds: 3600, Prompt: seam.TextContent("check in"), Enabled: true, FirstDueAt: due}, 1)
 	if err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}

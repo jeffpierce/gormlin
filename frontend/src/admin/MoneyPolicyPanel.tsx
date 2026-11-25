@@ -58,7 +58,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     if (!start || !end || Date.parse(end) <= Date.parse(start)) { onError('Enter an explicit UTC period with end after start.'); return; }
     setBusy(true); onError(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { money_limit: {
+      const receipt = await client.applyConfig({ patch: { money_limit: {
         policy_id: draft.policyId, scope: selectedRule?.scope ?? target.scope, enabled: draft.enabled,
         limit_amount: amount, currency, window_start: start, window_end: end, ...periodField(draft.period),
       } } });

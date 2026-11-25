@@ -106,7 +106,7 @@ export function ExecRuntimesSettings({ client, visible = true }: {
       if (value) overrides[id] = value;
     }
     try {
-      const receipt = await client.applyConfig({ expected_revision: capturedBase.revision, patch: { exec_runtimes: overrides } });
+      const receipt = await client.applyConfig({ patch: { exec_runtimes: overrides } });
       if (!current()) return;
       if (receipt.outcome !== 'applied') {
         setError(previous => current() ? (receipt.message || receipt.outcome) : previous);

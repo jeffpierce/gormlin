@@ -135,7 +135,7 @@ func create(ctx context.Context, cfg Config, agent seam.OpaqueID, p request) (an
 		return nil, err
 	}
 	cmd := seam.HeartbeatScheduleCreate{CommandID: seam.NewOpaqueID(), StandingAgentID: agent, Destination: prepared.Destination,
-		ExpectedConfigRevision: prepared.ConfigRevision, Prompt: seam.TextContent(*p.Prompt), FirstDueAt: time.Now()}
+		Prompt: seam.TextContent(*p.Prompt), FirstDueAt: time.Now()}
 	if p.triggerGiven() {
 		if cmd.Trigger, err = triggerFrom(p, nil); err != nil {
 			return nil, err
@@ -177,7 +177,7 @@ func update(ctx context.Context, cfg Config, p request) (any, error) {
 	}
 	cmd := seam.HeartbeatScheduleUpdate{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID,
 		StandingAgentID: s.StandingAgentID, Destination: s.Destination, Binding: s.Binding, RouteModel: s.RouteModel,
-		ExpectedConfigRevision: s.ExpectedConfigRevision, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Trigger: s.Trigger, Prompt: s.Prompt, Enabled: s.Enabled}
+		IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Trigger: s.Trigger, Prompt: s.Prompt, Enabled: s.Enabled}
 	if p.triggerGiven() {
 		if cmd.Trigger, err = triggerFrom(p, s.Trigger); err != nil {
 			return nil, err

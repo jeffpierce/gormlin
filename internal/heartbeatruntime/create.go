@@ -13,13 +13,13 @@ func (s *Service) Create(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			return seam.HeartbeatSchedule{}, err
 		}
 		current := cmd
-		current.ExpectedConfigRevision, current.RouteModel = snapshot.Revision, route
+		current.RouteModel = route
 		// Qualify before saving: a refused target must leave no schedule behind.
-		if err = s.qualifySchedule(ctx, prepared, current.StandingAgentID, current.Destination, snapshot.Revision); err != nil {
+		if err = s.qualifySchedule(ctx, prepared, current.StandingAgentID, current.Destination); err != nil {
 			s.Logger.Info("heartbeat.create_refused", "module", "heartbeat", "receipt", true, "agent_id", current.StandingAgentID, "cause", err.Error())
 			return seam.HeartbeatSchedule{}, err
 		}
-		saved, err := s.Store.Create(ctx, endpoint.PrincipalID, current)
+		saved, err := s.Store.Create(ctx, endpoint.PrincipalID, current, snapshot.Revision)
 		s.logScheduleItem(seam.ConfigItemAdd, cmd.CommandID, saved.ScheduleID, 0, saved.Revision, itemOutcome(err), err)
 		return s.returned(saved, err)
 	}

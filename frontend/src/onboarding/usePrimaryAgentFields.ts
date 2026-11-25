@@ -94,9 +94,7 @@ export function usePrimaryAgentFields(client: HostClient, active: boolean): Prim
       }
       step = 'thinking_level';
       if (levelChanged) {
-        // The name write can move the settings revision, so the level is applied against a fresh read.
-        const config = await client.readConfig();
-        const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: { thinking_level: level } } });
+        const receipt = await client.applyConfig({ patch: { general: { thinking_level: level } } });
         if (receipt.outcome !== 'applied') throw { code: receipt.error_code ?? receipt.outcome };
       }
       reporter.current?.report({ level: 'info', event: 'onboarding.primary_agent_saved', surface: 'onboarding',

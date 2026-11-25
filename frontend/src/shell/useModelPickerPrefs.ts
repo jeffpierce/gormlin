@@ -23,13 +23,13 @@ export interface ModelPickerPrefsController {
 export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPickerPrefsController {
   const [prefs, setPrefs] = useState<PickerPrefs>(EMPTY_PICKER_PREFS);
   const [error, setError] = useState('');
-  const confirmed = useRef<{ prefs: PickerPrefs; revision: number }>({ prefs: EMPTY_PICKER_PREFS, revision: 0 });
+  const confirmed = useRef<{ prefs: PickerPrefs }>({ prefs: EMPTY_PICKER_PREFS });
   const queue = useRef<Promise<void>>(Promise.resolve());
 
   const read = useCallback(async () => {
     const view = await client.readConfig();
     const next = fromWire(view.model_picker ?? { pinned: [], recent: [] });
-    confirmed.current = { prefs: next, revision: view.revision };
+    confirmed.current = { prefs: next };
     setPrefs(next);
   }, [client]);
 
@@ -47,9 +47,9 @@ export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPi
       const next = change(confirmed.current.prefs);
       setPrefs(next);
       try {
-        const receipt = await client.applyConfig({ expected_revision: confirmed.current.revision, patch: { model_picker: toWire(next) } });
+        const receipt = await client.applyConfig({ patch: { model_picker: toWire(next) } });
         if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) throw new Error(receipt.message || 'The host did not apply the change.');
-        confirmed.current = { prefs: next, revision: receipt.resulting_revision };
+        confirmed.current = { prefs: next };
         setError('');
       } catch (cause) {
         setError(`Pins and recent models were not saved: ${cause instanceof Error ? cause.message : 'host unavailable'}`);

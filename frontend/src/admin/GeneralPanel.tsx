@@ -246,7 +246,7 @@ export function GeneralPanel({ client, displayControls, headerAction, onUnsavedC
         ...(toggles.showThinking !== null && toggleDirty('showThinking') ? { show_thinking_by_default: toggles.showThinking } : {}),
         ...(toggles.sidebarCollapsed !== null && toggleDirty('sidebarCollapsed') ? { browser_sidebar_collapsed_by_default: toggles.sidebarCollapsed } : {}),
       };
-      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: patch } });
+      const receipt = await client.applyConfig({ patch: { general: patch } });
       if (receipt.outcome !== 'applied') { setError((receipt.message || receipt.outcome)); return; }
       setStatus('General settings saved.');
       try { await load(); } catch (cause) { setError(`Settings were saved, but readback failed: ${errorText(cause)}`); return; }

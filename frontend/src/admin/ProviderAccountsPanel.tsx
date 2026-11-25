@@ -119,16 +119,16 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
       </summary>
       <div className="providerAccounts__accountSettings">
         {shortname ? <ProviderAccountShortname client={client} accountId={row.account.account_id} accountLabel={shortname.shortname} value={shortname.shortname}
-          explicit={shortname.shortname_explicit} revision={shortnameRevision} onSaved={onShortnameSaved} />
+          explicit={shortname.shortname_explicit} onSaved={onShortnameSaved} />
           : <span className="providerAccounts__meta">Account shortname {accountConfigLabelMissing(row.account.account_id, shortnameRevision)}</span>}
         {shortname && row.routes.some(({ route }) => route.route_type_id === 'RT-OPENAI-API-HTTP') &&
           <ProviderAccountFullWindow client={client} accountId={row.account.account_id} accountLabel={shortname.shortname}
-            value={shortname.full_input_window} revision={shortnameRevision} onSaved={onShortnameSaved} />}
+            value={shortname.full_input_window} onSaved={onShortnameSaved} />}
         {shortname && row.routes.some(({ route }) => route.route_type_id === 'RT-OPENAI-API-HTTP') &&
           <ProviderAccountImageGeneration client={client} accountId={row.account.account_id} accountLabel={shortname.shortname}
-            value={shortname.image_generation} revision={shortnameRevision} onSaved={onShortnameSaved} />}
+            value={shortname.image_generation} onSaved={onShortnameSaved} />}
         {ollamaSubscription &&
-          <ProviderAccountPlanCredit client={client} account={row.account} revision={revision} onSaved={refreshTopology} />}
+          <ProviderAccountPlanCredit client={client} account={row.account} onSaved={refreshTopology} />}
         <ProviderAccountActions client={client} row={row} source={source} onChanged={onChanged} />
       </div>
       {compatRoute?.route.compat && <CompatAccountSection client={client} accountID={row.account.account_id} compat={compatRoute.route.compat}

@@ -28,17 +28,19 @@ const (
 // Binding and RouteModel are optional saved provenance; the shared inbox turn
 // resolves the conversation's current provider selection when it runs.
 type HeartbeatSchedule struct {
-	SchemaVersion          string                 `json:"schema_version"`
-	ScheduleID             OpaqueID               `json:"schedule_id"`
-	PrincipalID            OpaqueID               `json:"principal_id"`
-	Revision               int64                  `json:"revision"`
-	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
-	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding,omitzero"`
-	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
-	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
-	Cron                   string                 `json:"cron,omitempty"`
+	SchemaVersion   string                 `json:"schema_version"`
+	ScheduleID      OpaqueID               `json:"schedule_id"`
+	PrincipalID     OpaqueID               `json:"principal_id"`
+	Revision        int64                  `json:"revision"`
+	StandingAgentID OpaqueID               `json:"standing_agent_id"`
+	Destination     ConversationCoordinate `json:"destination"`
+	Binding         WorkBindingIntent      `json:"binding,omitzero"`
+	RouteModel      *RouteModelCoordinate  `json:"route_model,omitempty"`
+	// ExpectedConfigRevision is the configuration revision the host last qualified
+	// this schedule against: host-stamped provenance, never sent by a caller.
+	ExpectedConfigRevision uint64 `json:"expected_config_revision"`
+	IntervalSeconds        int64  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
+	Cron                   string `json:"cron,omitempty"`
 	// Trigger is the third kind of timing (heartbeat_trigger.go). A trigger
 	// schedule's NextDueAt is the zero time ("not due") until a notice fires
 	// it, and goes back to zero when it is claimed.
@@ -84,19 +86,21 @@ type HeartbeatBulkResult struct {
 	ScheduleIDs []OpaqueID `json:"schedule_ids"`
 }
 
+// HeartbeatScheduleCreate carries no configuration revision: the host qualifies
+// the schedule against the live revision and saves that as its provenance
+// (HeartbeatSchedule.ExpectedConfigRevision).
 type HeartbeatScheduleCreate struct {
-	CommandID              OpaqueID               `json:"command_id"`
-	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
-	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding,omitzero"`
-	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
-	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
-	Cron                   string                 `json:"cron,omitempty"`
-	Trigger                *HeartbeatTrigger      `json:"trigger,omitempty"`
-	Prompt                 Content                `json:"prompt"`
-	Enabled                bool                   `json:"enabled"`
-	FirstDueAt             time.Time              `json:"first_due_at"` // ignored for cron and trigger schedules
+	CommandID       OpaqueID               `json:"command_id"`
+	StandingAgentID OpaqueID               `json:"standing_agent_id"`
+	Destination     ConversationCoordinate `json:"destination"`
+	Binding         WorkBindingIntent      `json:"binding,omitzero"`
+	RouteModel      *RouteModelCoordinate  `json:"route_model,omitempty"`
+	IntervalSeconds int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
+	Cron            string                 `json:"cron,omitempty"`
+	Trigger         *HeartbeatTrigger      `json:"trigger,omitempty"`
+	Prompt          Content                `json:"prompt"`
+	Enabled         bool                   `json:"enabled"`
+	FirstDueAt      time.Time              `json:"first_due_at"` // ignored for cron and trigger schedules
 }
 
 // HeartbeatScheduleDelete removes the exact schedule in the caller's scope.
@@ -105,20 +109,20 @@ type HeartbeatScheduleDelete struct {
 	ScheduleID OpaqueID `json:"schedule_id"`
 }
 
+// HeartbeatScheduleUpdate, like Create, carries no configuration revision.
 type HeartbeatScheduleUpdate struct {
-	CommandID              OpaqueID               `json:"command_id"`
-	ScheduleID             OpaqueID               `json:"schedule_id"`
-	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
-	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding,omitzero"`
-	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
-	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
-	Cron                   string                 `json:"cron,omitempty"`
-	Trigger                *HeartbeatTrigger      `json:"trigger,omitempty"`
-	Prompt                 Content                `json:"prompt"`
-	Enabled                bool                   `json:"enabled"`
-	NextDueAt              *time.Time             `json:"next_due_at,omitempty"` // refused for trigger schedules
+	CommandID       OpaqueID               `json:"command_id"`
+	ScheduleID      OpaqueID               `json:"schedule_id"`
+	StandingAgentID OpaqueID               `json:"standing_agent_id"`
+	Destination     ConversationCoordinate `json:"destination"`
+	Binding         WorkBindingIntent      `json:"binding,omitzero"`
+	RouteModel      *RouteModelCoordinate  `json:"route_model,omitempty"`
+	IntervalSeconds int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds, Cron or Trigger
+	Cron            string                 `json:"cron,omitempty"`
+	Trigger         *HeartbeatTrigger      `json:"trigger,omitempty"`
+	Prompt          Content                `json:"prompt"`
+	Enabled         bool                   `json:"enabled"`
+	NextDueAt       *time.Time             `json:"next_due_at,omitempty"` // refused for trigger schedules
 }
 
 type HeartbeatScheduleClaim struct {

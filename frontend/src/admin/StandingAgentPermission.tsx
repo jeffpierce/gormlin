@@ -16,7 +16,7 @@ export function StandingAgentPermission({ client, config, agentID, onRefresh, di
   const save = async () => {
     setBusy(true); setStatus(''); setError('');
     try {
-      const result = await client.applyConfig({ expected_revision: config.revision,
+      const result = await client.applyConfig({
         patch: { standing_agent_permission_tier: { standing_agent_id: agentID, ...(tier ? { tier } : {}) } } });
       if (result.outcome !== 'applied') throw new Error(result.message);
       const fresh = await client.readConfig();

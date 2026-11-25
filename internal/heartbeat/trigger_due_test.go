@@ -21,8 +21,8 @@ func TestTriggerScheduleIsNotDueUntilFired(t *testing.T) {
 	s := NewStore(h, nil)
 	dest := seam.ConversationCoordinate{ConversationID: "c", StandingAgentID: "a", HeadID: "h"}
 	trig := &seam.HeartbeatTrigger{Kind: seam.HeartbeatTriggerMCPResource, Server: "srv", URI: "x://r"}
-	sch, err := s.Create(ctx, p, seam.HeartbeatScheduleCreate{StandingAgentID: "a", Destination: dest, ExpectedConfigRevision: 1,
-		Trigger: trig, Prompt: seam.TextContent("go"), Enabled: true, FirstDueAt: time.Now().Add(-time.Hour)})
+	sch, err := s.Create(ctx, p, seam.HeartbeatScheduleCreate{StandingAgentID: "a", Destination: dest,
+		Trigger: trig, Prompt: seam.TextContent("go"), Enabled: true, FirstDueAt: time.Now().Add(-time.Hour)}, 1)
 	if err != nil || !sch.NextDueAt.IsZero() {
 		t.Fatalf("create: %v next_due_at=%v", err, sch.NextDueAt)
 	}

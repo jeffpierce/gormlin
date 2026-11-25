@@ -75,8 +75,7 @@ export function ReviewAttributionSettings({ client, visible = true }: {
     if (!editor.base || busy) return;
     setBusy(true); setError(null); setStatus(null);
     try {
-      const receipt = await client.applyConfig({ expected_revision: editor.base.revision,
-        patch: { review_co_author_lines: parseLines(editor.text) } });
+      const receipt = await client.applyConfig({ patch: { review_co_author_lines: parseLines(editor.text) } });
       if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
         setError((receipt.message || receipt.outcome));
         return;
