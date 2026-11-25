@@ -31,8 +31,9 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam
 }
 
 // ValidatePreparedCredentialMutation checks the exact candidate before its joined
-// publication. ApplyPreparedProviderCommand still enforces the provider-state
-// revision CAS (S4-3, awaiting a ruling).
+// publication. When settings moved since preparation, ApplyPreparedProviderCommand
+// does not refuse: the delta is re-applied to the live settings (S4-3 ruling;
+// provider_command_apply.go, provideractivation provider_delta.go).
 func (a *Authority) ValidatePreparedCredentialMutation(p *PreparedProviderCommand, request seam.CredentialConfigValidationRequest) error {
 	if p == nil || p.authority != a || p.candidate == nil {
 		return credentialConfigMismatch("credential_candidate_owner")

@@ -273,6 +273,14 @@ When a route's model list cannot be read (Ollama is off, a key is refused, the p
 - WARN `source models route discovery unavailable` (module `providerhost`) is the reply to the screen that asked, with the same `observation_id`.
 - WARN `request_policy.inventory.refresh_partial` comes from Admin's Policy limits form; `ui.route_causes` lists each failed route as `route_instance_id:cause_type:cause_detail`.
 
+### A turn did not see its skills
+
+Every turn reads its skill catalog from the live settings, even when a setting was saved after the message was accepted.
+
+- INFO `message: skill catalog captured` (module `message`) with `operation_id`, `skill_count` and `catalog_digest`: the skills that turn had.
+- INFO `configuration moved on; acting on the current revision` (module `config`) with `operation` `skill_catalog`, `observed_revision` and `live_revision`: a save landed between accepting the message and reading its skills; the turn used the live settings.
+- WARN `message: skill catalog unavailable`, `effect` "this turn runs without the skill catalog": the catalog itself could not be read; `cause_type` names why.
+
 ### A Claude or Codex account stops working: sign-in expired
 
 Gormlin reads the Claude sign-in that Claude Code keeps (a file, or on macOS the keychain) and refreshes it when it is close to expiring. Look for these in the log, all under module `credential`:

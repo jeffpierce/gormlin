@@ -45,7 +45,7 @@ func (r *Router) routeProviderModels(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	request, valid := decodeProviderModels(env)
 	if !valid {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Model discovery requires a bounded exact binding and a positive revision for refresh.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Model discovery requires a bounded exact binding.", log)
 		return
 	}
 	job := func(ctx context.Context) {
@@ -107,7 +107,7 @@ func providerModelsExecute(ctx context.Context, schema string, request providerM
 		// Coordinator owns its 30-second provider deadline and bounded local
 		// persistence after cancellation. Readback receives a separate five seconds.
 		refreshCtx, cancel := context.WithCancel(ctx)
-		observation, err := discovery.Refresh(refreshCtx, request.ExpectedRevision, request.Binding)
+		observation, err := discovery.Refresh(refreshCtx, request.Binding)
 		cancel()
 		if observation.ID == "" {
 			if err == nil {
@@ -165,8 +165,7 @@ func decodeProviderModels(env Envelope) (providerModelsRequest, bool) {
 			return request, false
 		}
 	}
-	return request, b.RouteGeneration > 0 && b.ExecutionMode.Valid() &&
-		(env.SchemaVersion != SchemaProviderModelsRefresh || request.ExpectedRevision > 0)
+	return request, b.RouteGeneration > 0 && b.ExecutionMode.Valid()
 }
 
 func providerModelsError(err error) (seam.Code, string) {
@@ -176,7 +175,7 @@ func providerModelsError(err error) (seam.Code, string) {
 		case "route_busy", "refresh_capacity":
 			return seam.CodeAdmissionQueueFull, "Model discovery is already active for this route or at capacity. Read saved state, then retry."
 		case "invalid_binding":
-			return seam.CodeProtocolUnqualified, "Model discovery requires an exact binding and current configuration revision."
+			return seam.CodeProtocolUnqualified, "Model discovery requires an exact binding."
 		case "persistence_failed":
 			return seam.CodeRouteUnavailable, "The discovery observation could not be confirmed durable. Read saved inventory before another refresh."
 		}

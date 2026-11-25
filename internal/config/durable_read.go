@@ -45,6 +45,12 @@ func ReadCurrent(_ context.Context, observed uint64, operation string) (Snapshot
 	return a.readCurrent(observed, operation)
 }
 
+// ReadCurrent is the package ReadCurrent on this authority: the live
+// configuration for work accepted at observed, with a moved revision logged.
+func (a *Authority) ReadCurrent(_ context.Context, observed uint64, operation string) (Snapshot, error) {
+	return a.readCurrent(observed, operation)
+}
+
 func (a *Authority) readCurrent(observed uint64, operation string) (Snapshot, error) {
 	snapshot, err := a.activeSnapshot()
 	if err != nil {

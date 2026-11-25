@@ -110,14 +110,14 @@ func (a *Authority) ResolveStandingAgentBinding(ctx context.Context, revision se
 		return seam.BindingCoordinate{}, agentUnavailable("binding_unavailable")
 	}
 	var bindings []seam.BindingCoordinate
+	// The binding is looked up in the live settings; a save after the turn
+	// was accepted is logged by readCurrent. A removed binding still refuses below.
 	snapshot := a.Current()
 	if a.homes != nil {
-		snapshot, err = a.revisionSnapshot(number)
+		snapshot, err = a.readCurrent(number, "standing_agent_binding")
 		if err != nil {
 			return seam.BindingCoordinate{}, err
 		}
-	} else if snapshot.Revision != number {
-		return seam.BindingCoordinate{}, agentUnavailable("config_revision_unavailable")
 	}
 	for _, binding := range snapshot.Config.Bindings {
 		bindings = append(bindings, binding.Coordinate)

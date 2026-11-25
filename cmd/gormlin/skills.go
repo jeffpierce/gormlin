@@ -16,7 +16,9 @@ func skillCatalogReader(authority *config.Authority) func(context.Context, seam.
 		if err != nil {
 			return nil, err
 		}
-		snapshot, err := authority.ReadRevision(ctx, number)
+		// The catalog comes from the live settings: a save after the turn was
+		// accepted (any setting) must not leave the turn without its skills.
+		snapshot, err := authority.ReadCurrent(ctx, number, "skill_catalog")
 		if err != nil {
 			return nil, err
 		}

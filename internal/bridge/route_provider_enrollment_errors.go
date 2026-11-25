@@ -10,8 +10,8 @@ import (
 )
 
 const providerEnrollmentPayloadLimit = 16 << 10
-const providerEnrollmentCredentialRefreshMessage = "The selected subscription account needs a credential refresh. Refresh it in the owning vendor app, then Retry same enrollment."
-const providerEnrollmentNativeUnavailableMessage = "The selected Codex executable is unavailable. Restore or install it at the exact recorded path, then Retry same enrollment. To choose a different path, read current provider state and clear the retained request first."
+const providerEnrollmentCredentialRefreshMessage = "This subscription account needs to sign in again. Sign in to it in the vendor's own app, then try again."
+const providerEnrollmentNativeUnavailableMessage = "The Codex program could not be found at the path you chose. Install it at that path, then try again."
 const providerEnrollmentNativeMismatchMessage = "This host has already prepared a different Codex executable. Existing work keeps its original executable. Use that same path, or restart Gormlin before preparing a different executable when no enabled Codex route conflicts."
 
 func enrollmentText(value string, limit int, required bool) bool {
@@ -24,7 +24,7 @@ func enrollmentText(value string, limit int, required bool) bool {
 func providerEnrollmentError(err error) (seam.Code, string) {
 	code := typedCode(err, seam.CodeRouteUnavailable)
 	if message, ok := managedHomeEnrollmentMessage(err); ok {
-		return code, message + " Keep the exact command and request for Retry same enrollment or readback; no replacement command was created."
+		return code, message
 	}
 	if code == seam.CodeRouteUnavailable {
 		switch providerEnrollmentCause(err) {
@@ -37,15 +37,14 @@ func providerEnrollmentError(err error) (seam.Code, string) {
 	if code == seam.CodeCredentialUnavailable && providerEnrollmentCause(err) == "credential_refresh_required" {
 		return code, providerEnrollmentCredentialRefreshMessage
 	}
+	// The code and cause go to the log at the caller (provider route enrollment refused).
 	switch code {
-	case seam.CodeConfigStale:
-		return code, "Configuration changed before provider enrollment. Keep the exact command and request, refresh, then retry or read back."
 	case seam.CodeConfigConflict, seam.CodeCommitConflict:
-		return code, "Provider enrollment could not be confirmed after a configuration conflict. Keep the exact command and request for retry or readback."
+		return code, "Settings changed while this provider was being saved, so it may not have been added. Check Providers, then try again if it is missing."
 	case seam.CodeProtocolUnqualified:
-		return code, "Provider enrollment was refused by host validation. Keep the exact command and request; no replacement command was created."
+		return code, "Some details for this provider connection are not valid. Check them and try again."
 	default:
-		return code, "Provider enrollment was not confirmed. Keep the exact command and request for retry or readback; no replacement command was created."
+		return code, "This provider connection did not finish. Check Providers, then try again if it is missing."
 	}
 }
 

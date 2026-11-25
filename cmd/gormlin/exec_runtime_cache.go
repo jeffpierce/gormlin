@@ -120,7 +120,9 @@ func (c *execRuntimeCache) readState(ctx context.Context, revision uint64) (seam
 	if c.config == nil {
 		return seam.ExecRuntimeSnapshot{}, fmt.Errorf("configuration revision reader is unavailable")
 	}
-	snapshot, err := c.config.ReadRevision(ctx, revision)
+	// Admin reads the runtime table of the live settings; a save between the
+	// view's config read and this one is logged, not an error.
+	snapshot, err := c.config.ReadCurrent(ctx, revision, "exec_runtime_state")
 	if err != nil {
 		return seam.ExecRuntimeSnapshot{}, err
 	}
