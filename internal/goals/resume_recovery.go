@@ -16,7 +16,9 @@ func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.Opaq
 	if err != nil {
 		return nil, err
 	}
-	return resumeCandidate(g, principal, receipt)
+	d, err := resumeCandidate(g, principal, receipt)
+	s.logResumeOrder(g, receipt, d, err)
+	return d, err
 }
 
 func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
@@ -39,11 +41,13 @@ func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt)
 		return nil, nil
 	}
 	d := g.body.Decisions[len(g.body.Decisions)-1]
-	if !d.RecordedAt.Before(receipt.CreatedAt) {
-		if startup {
-			return nil, ErrContinuationInactive
-		}
-		return nil, fmt.Errorf("goals: a newer continuation decision changed the resume scope")
+	// Ordered by goal revision, never wall time (resume_order.go). A decision
+	// made after this Resume was saved (a turn or child that ended, a check-in)
+	// already owns the goal's next step: the Resume joins it, starting nothing
+	// and blocking nothing.
+	if decisionFollowsReceipt(d, receipt) {
+		return nil, fmt.Errorf("a later decision owns the next step (decision %s, %s, at goal revision %d; Resume at revision %d): %w",
+			d.DecisionID, d.Outcome, d.GoalRevision, receipt.Revision, ErrContinuationInactive)
 	}
 	if d.Admission != nil || d.Outcome == seam.GoalBoundaryJoinInbox {
 		return &d, nil

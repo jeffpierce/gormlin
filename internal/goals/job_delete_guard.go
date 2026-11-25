@@ -41,14 +41,15 @@ func VerifyJobDeletion(ctx context.Context, job jobfiles.Job) error {
 			return fmt.Errorf("goal child %s has an unverified disposition", child.WorkOriginID)
 		}
 	}
-	for _, d := range g.body.Decisions {
+	for i, d := range g.body.Decisions {
 		if d.Admission != nil {
 			if d.DecisionID == "" || d.Admission.GoalID != g.id() || d.Admission.DecisionID != d.DecisionID || d.Admission.OperationID == "" || d.Admission.InboxItemID == "" || d.Admission.ReceiptID == "" {
 				return fmt.Errorf("goal continuation %s has incomplete or inconsistent admission evidence", d.DecisionID)
 			}
 			finished := false
-			for _, later := range g.body.Decisions {
-				if later.BoundaryOperationID == d.Admission.OperationID && later.RecordedAt.After(d.RecordedAt) {
+			// Later means appended after it, not stamped later: the clock can step back.
+			for _, later := range g.body.Decisions[i+1:] {
+				if later.BoundaryOperationID == d.Admission.OperationID {
 					finished = true
 					break
 				}

@@ -16,6 +16,10 @@ type crashResumeRecord struct {
 	OwedAt           time.Time     `json:"owed_at"`
 	PriorDecision    string        `json:"prior_decision,omitempty"`
 	PriorOperationID seam.OpaqueID `json:"prior_operation_id,omitempty"`
+	// DecisionsAtGrant is how many decisions the goal had at the grant: a
+	// decision appended since takes the resume up (append order, not wall
+	// time). Nil on records from older builds, which compare OwedAt.
+	DecisionsAtGrant *int `json:"decisions_at_grant,omitempty"`
 }
 
 // crashRepeatCause is the blocker cause of a goal crash-cut a second time.
@@ -79,7 +83,8 @@ func settleActiveGoalAtBoot(g *goal, now time.Time, previous PreviousExit, log *
 		recordOrderlyBootContinuation(g, latest, now)
 		return true
 	case before == 0:
-		g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: now, PriorDecision: prior, PriorOperationID: priorOp}
+		granted := len(g.body.Decisions)
+		g.body.CrashResume = &crashResumeRecord{Count: 1, OwedAt: now, PriorDecision: prior, PriorOperationID: priorOp, DecisionsAtGrant: &granted}
 		receipt("resumed_after_crash", "the previous run ended without an orderly shutdown; the goal stays active and its agent takes one turn to check its state and continue", 1)
 		return true
 	default:
@@ -96,5 +101,8 @@ func crashResumePending(g *goal) bool {
 		return false
 	}
 	n := len(g.body.Decisions)
+	if c.DecisionsAtGrant != nil {
+		return n <= *c.DecisionsAtGrant
+	}
 	return n == 0 || g.body.Decisions[n-1].RecordedAt.Before(c.OwedAt)
 }

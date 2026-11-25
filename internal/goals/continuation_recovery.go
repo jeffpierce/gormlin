@@ -80,7 +80,7 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 		switch {
 		case item.g.body.State != seam.GoalActive:
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "goal_not_active", "The goal is no longer active."
-		case hasLaterGoalBoundary(item.g, item.d.RecordedAt, item.d.DecisionID):
+		case hasLaterGoalBoundary(item.g, item.d.DecisionID):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_goal_boundary", "A later goal boundary superseded this continuation intent."
 		case hasLaterLifecycleCommand(item.g, item.d.GoalRevision):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_lifecycle_command", "A later pause, stop, resume, or completion superseded this continuation intent."
@@ -113,13 +113,11 @@ func hasSupersededRecovery(g *goal, decision seam.OpaqueID) bool {
 	return false
 }
 
-func hasLaterGoalBoundary(g *goal, created time.Time, decision seam.OpaqueID) bool {
-	for _, d := range g.body.Decisions {
-		if afterGoalCursor(d.RecordedAt, string(d.DecisionID), created, string(decision)) {
-			return true
-		}
-	}
-	return false
+// hasLaterGoalBoundary reports a decision appended after this one (list
+// order, not wall time: the clock can step back).
+func hasLaterGoalBoundary(g *goal, decision seam.OpaqueID) bool {
+	i := decisionIndex(g, decision)
+	return i >= 0 && i < len(g.body.Decisions)-1
 }
 
 func hasLaterLifecycleCommand(g *goal, revision uint64) bool {

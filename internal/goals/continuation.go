@@ -48,10 +48,13 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			}
 			startup := receipt.ReceiptID != "" && g.body.StartupResumeReceipt == receipt.ReceiptID
 			if (!startup && receipt.Revision != g.revision()) || g.body.State != seam.GoalActive {
+				s.logEvent("goal resume boundary skipped", append(resumeOrderAttrs(g, receipt, -1), "cause", "goal_changed_after_resume")...)
 				return seam.GoalContinuationDecision{}, ErrContinuationInactive
 			}
-			for _, prior := range g.body.Decisions {
-				if !prior.RecordedAt.Before(receipt.CreatedAt) {
+			// Ordered by goal revision, never wall time (resume_order.go).
+			for i, prior := range g.body.Decisions {
+				if decisionFollowsReceipt(prior, receipt) {
+					s.logEvent("goal resume boundary skipped", append(resumeOrderAttrs(g, receipt, i), "cause", "later_decision_owns_next_step")...)
 					return seam.GoalContinuationDecision{}, ErrContinuationInactive
 				}
 			}
