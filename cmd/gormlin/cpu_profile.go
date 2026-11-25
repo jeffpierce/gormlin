@@ -17,19 +17,24 @@ const cpuProfileFilePrefix = "cpu-"
 // (diagnostics only, --cpu-profile-after-seconds and --cpu-profile-seconds).
 // An application that is busy while nothing is happening cannot say why from
 // its log: the work that costs the time is the work nobody thought to log.
-// The capture starts N seconds after boot, runs for the given length, and
-// lands next to the JSON log; `go tool pprof -top <executable> <file>` reads
-// it. A receipt names the path. A zero or negative start arms nothing.
-func armCPUProfile(log *slog.Logger, logsDir string, afterSeconds, forSeconds int) {
-	if afterSeconds <= 0 {
+// The capture starts N seconds after boot (0 = at once, when the log file
+// opens, so the boot itself is in it), runs for the given length, and lands
+// next to the JSON log; `go tool pprof -top <executable> <file>` reads it. A
+// receipt names the path. Without the flag (armed false), or with a negative
+// start, nothing is armed.
+// Only Go threads are sampled: the runtime receipt's process_cpu_s against
+// go_cpu_s says how much processor time the profile cannot see.
+func armCPUProfile(log *slog.Logger, logsDir string, armed bool, afterSeconds, forSeconds int) {
+	if !armed || afterSeconds < 0 {
 		return
 	}
 	if forSeconds <= 0 {
 		forSeconds = 30
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "cpu-profile-armed",
-		"after_seconds", afterSeconds, "for_seconds", forSeconds, "dir", logsDir)
-	time.AfterFunc(time.Duration(afterSeconds)*time.Second, func() {
+		"after_seconds", afterSeconds, "for_seconds", forSeconds, "dir", logsDir,
+		"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
+	start := func() {
 		path := filepath.Join(logsDir, fmt.Sprintf("%s%d.pprof", cpuProfileFilePrefix, time.Now().Unix()))
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err == nil {
@@ -47,7 +52,13 @@ func armCPUProfile(log *slog.Logger, logsDir string, afterSeconds, forSeconds in
 			pprof.StopCPUProfile()
 			closeErr := file.Close()
 			log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "cpu-profile",
-				"path", path, "seconds", forSeconds, "close_error", fmt.Sprint(closeErr))
+				"path", path, "seconds", forSeconds, "close_error", fmt.Sprint(closeErr),
+				"elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds())
 		})
-	})
+	}
+	if afterSeconds == 0 {
+		start()
+		return
+	}
+	time.AfterFunc(time.Duration(afterSeconds)*time.Second, start)
 }

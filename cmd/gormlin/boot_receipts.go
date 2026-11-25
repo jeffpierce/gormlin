@@ -11,7 +11,7 @@ import (
 )
 
 // logSinkReceipts writes the receipts that open the log file's session and arms
-// the process-level diagnostics (goroutine dump, CPU profile, crash output). It
+// the process-level diagnostics (goroutine dump, CPU and heap profiles, runtime receipts, crash output). It
 // returns true when the crash-output harvest reported a previous Go runtime
 // crash. Moved out of boot() to keep that file under the house line limit.
 func logSinkReceipts(log *slog.Logger, flags cliFlags, profile bootProfile, dataRoot string, sources []config.Source,
@@ -35,6 +35,8 @@ func logSinkReceipts(log *slog.Logger, flags cliFlags, profile bootProfile, data
 	reportStaleInstanceSocket(log, instance)
 	reportLaunchConsole(log)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
-	armCPUProfile(log, logsDir, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
+	armCPUProfile(log, logsDir, flags.cpuProfileSet, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
+	armHeapProfiles(log, logsDir, flags.heapProfileSeconds)
+	armRuntimeReceipts(log)
 	return armCrashOutput(log, logsDir, sessionID, instance.Primary() && !flags.noWindow)
 }

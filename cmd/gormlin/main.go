@@ -48,7 +48,10 @@ type cliFlags struct {
 	exitAfterSeconds           int
 	dumpGoroutinesAfterSeconds int
 	cpuProfileAfterSeconds     int
+	cpuProfileSet              bool // --cpu-profile-after-seconds was given; only then is a profile armed
 	cpuProfileSeconds          int
+	heapProfileAt              string // --heap-profile-at-seconds as typed
+	heapProfileSeconds         []int  // parsed from heapProfileAt by run()
 	// The Palace tool face's operational-mode flags (toolface.go). They seed
 	// the face selection `palace.tool_face` will own; every receipt records
 	// launch-flag as its source rather than claiming a stored value.
@@ -132,8 +135,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.IntVar(&flags.dumpGoroutinesAfterSeconds, "dump-goroutines-after-seconds", 0,
 		"diagnostics only: write every goroutine's stack to <data-root>/logs/goroutines-<unix>.txt N seconds after boot (0 = never)")
 	fs.IntVar(&flags.cpuProfileAfterSeconds, "cpu-profile-after-seconds", 0,
-		"diagnostics only: start a CPU profile N seconds after boot, written to <data-root>/logs/cpu-<unix>.pprof (0 = never)")
+		"diagnostics only: start a CPU profile N seconds after boot, written to <data-root>/logs/cpu-<unix>.pprof (0 = from boot; omitted = never)")
 	fs.IntVar(&flags.cpuProfileSeconds, "cpu-profile-seconds", 30, "diagnostics only: how long the CPU profile runs")
+	fs.StringVar(&flags.heapProfileAt, "heap-profile-at-seconds", "",
+		"diagnostics only: write a heap profile at each of these seconds after boot (comma-separated, e.g. 30,120,300) to <data-root>/logs/heap-<n>s-<unix>.pprof")
 	fs.Usage = func() { printUsage(fs) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -148,6 +153,8 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 			flags.debugSet = true
 		case "log-level":
 			flags.logLevelSet = true
+		case "cpu-profile-after-seconds":
+			flags.cpuProfileSet = true
 		}
 	})
 	// A link, an HTML file or a notification click the OS hands over never
@@ -197,6 +204,12 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	if flags.autorunStage != "" && flags.autorunStage != "browser" {
 		fmt.Fprintf(stderr, "gormlin: unknown --autorun-stage %q (valid: browser)\n", flags.autorunStage)
 		return exitUsage
+	}
+	if seconds, err := parseHeapProfileSeconds(flags.heapProfileAt); err != nil {
+		fmt.Fprintf(stderr, "gormlin: %v\n", err)
+		return exitUsage
+	} else {
+		flags.heapProfileSeconds = seconds
 	}
 	if flags.logLevelSet {
 		level, err := diag.ParseLevel(flags.logLevel)

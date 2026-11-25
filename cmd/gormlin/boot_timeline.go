@@ -95,4 +95,7 @@ func (t *bootTimeline) attach(log *slog.Logger) {
 func emitBootStamp(log *slog.Logger, s bootStamp) {
 	log.Info("boot stage timing", "module", "cli", "receipt", true, "stage", s.stage,
 		"stage_ms", s.took.Milliseconds(), "elapsed_ms_since_process_start", s.sinceStart.Milliseconds())
+	if runtimeMilestones[s.stage] {
+		writeRuntimeReceipt(log, s.stage) // heap, GC and CPU at this boot milestone (runtime_receipt.go)
+	}
 }

@@ -327,6 +327,12 @@ gormlin --dump-goroutines-after-seconds 60
 
 Sixty seconds after boot Gormlin writes `logs/goroutines-<unix time>.txt` holding the stack of every running task and logs `boot receipt` stage `goroutine-dump` with the `path`, `bytes` and `goroutines` count. Send the file with your report. `--exit-after-seconds N` closes Gormlin N seconds after boot (0 means immediately).
 
+### Gormlin is busy or large while nothing is happening
+
+The log says what the process itself costs. At boot (`boot receipt` with `stage` `runtime` and `trigger` `armed`, `homes-open` or `window-handoff`) and every three minutes after (`runtime receipt`, `trigger` `periodic`) it records the Go heap (`heap_live_bytes` is what is still reachable, `heap_inuse_bytes` and `heap_sys_bytes` what is held from the system), `gc_count`, `gc_pause_total_ms`, `goroutines`, and processor time: `process_cpu_s_since_start` for the whole process, browser engine included, and `go_cpu_s_since_start`, the Go runtime's own estimate for Go code. The periodic one also gives the interval: `interval_process_cpu_s` over `interval_s`, and `interval_gc_share_of_go_cpu`, how much of Go's processor time went to collecting garbage. It is a WARN, with `effect` `host_memory_high` or `host_cpu_spent_collecting_garbage`, when the heap in use passes 2 GB or that share passes 25%.
+
+To see where the time or memory goes, start Gormlin from a terminal with `--cpu-profile-after-seconds 0 --cpu-profile-seconds 120` (a CPU profile of the first two minutes) and `--heap-profile-at-seconds 30,120,300` (heap profiles at those seconds). They land in the logs folder; their `boot receipt` lines (`stage` `cpu-profile`, `heap-profile`) give the paths. Send them with your report.
+
 ### Gormlin did not pick up a setting from `gormlin.json`
 
 Open Diagnostics, Storage and settings file. It shows the result of the last read, and lists any skipped key with the reason. In the log the WARN is `configuration file key skipped` (`effect`: the skipped key is not applied; the rest of the file input is). An unknown key reads `"<key>" is not a gormlin.json setting; did you mean "<key>"?`. A file that is not valid JSON reads `gormlin.json is not valid JSON at line N, column M`.
