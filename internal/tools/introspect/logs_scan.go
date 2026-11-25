@@ -2,96 +2,110 @@ package introspect
 
 import (
 	"bufio"
-	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strconv"
-	"strings"
-	"time"
 )
 
-const maxLogLineBytes = 2 << 20
+const (
+	maxLogLineBytes = 2 << 20
+	cancelEveryN    = 1024 // lines between cancellation checks inside a file
+)
+
+// Why a scan ended before every file was read.
+const (
+	stoppedByLimit    = "limit"
+	stoppedByDeadline = "deadline"
+	stoppedByCancel   = "cancel"
+)
+
+type lineMatcher interface{ Match([]byte) bool }
 
 type scanStats struct {
 	matches     int
-	malformed   int
 	unknownTime int
 	unavailable int
-	opened      int // opened for a content scan
-	skipped     int // verified and excluded before reading contents
+	opened      int   // files read
+	skipped     int   // excluded by name/time range without being opened
+	bytes       int64 // bytes read from disk
+	stoppedBy   string
 }
 
-// logScanProgress reports cumulative stats at entry and after each attempted file.
+// logScanProgress reports cumulative stats at entry and after each file.
 // It runs on the scanner goroutine and should return promptly.
 type logScanProgress func(processed, total int, stats scanStats)
 
-func scanLogs(ctx context.Context, files []logFile, limit int, filter interface{ MatchString(string) bool }, window logWindow, progress logScanProgress) ([]string, scanStats, error) {
+// scanLogs reads files (newest first) until limit lines are collected, ctx
+// ends or the files run out. Cancel and deadline return what was found so far
+// with stats.stoppedBy set; only real read failures return an error. Lines
+// come back newest first.
+func scanLogs(ctx context.Context, files []logFile, limit int, filter lineMatcher, window logWindow, progress logScanProgress) ([]string, scanStats, error) {
 	lines := make([]string, 0, limit)
 	var total scanStats
 	if progress != nil {
 		progress(0, len(files), total)
 	}
 	for index, file := range files {
-		if err := ctx.Err(); err != nil {
-			return nil, total, err
+		if reason := stopReason(ctx); reason != "" {
+			total.stoppedBy = reason
+			break
 		}
-		keep := limit - len(lines)
-		found, stats, err := scanOneLog(ctx, file, keep, filter, window)
+		if window.skips(files, index) {
+			total.skipped++
+			continue
+		}
+		if len(lines) >= limit {
+			total.stoppedBy = stoppedByLimit
+			break
+		}
+		found, stats, err := scanOneLog(ctx, file, limit-len(lines), filter, window)
 		total.matches += stats.matches
-		total.malformed += stats.malformed
 		total.unknownTime += stats.unknownTime
 		total.unavailable += stats.unavailable
 		total.opened += stats.opened
-		total.skipped += stats.skipped
+		total.bytes += stats.bytes
+		lines = append(lines, found...)
 		if progress != nil {
 			progress(index+1, len(files), total)
 		}
 		if err != nil {
-			return nil, total, err
-		}
-		for _, line := range found {
-			if len(lines) == limit {
+			if reason := stopReason(ctx); reason != "" {
+				total.stoppedBy = reason
 				break
 			}
-			lines = append(lines, line)
+			return nil, total, err
 		}
 	}
-	return lines, total, ctx.Err()
+	if total.stoppedBy == "" && total.matches > len(lines) {
+		total.stoppedBy = stoppedByLimit // older matches inside the last file read were dropped
+	}
+	return lines, total, nil
 }
 
-func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ MatchString(string) bool }, window logWindow) (_ []string, stats scanStats, scanErr error) {
-	file, info, err := openRegular(item.path)
+func stopReason(ctx context.Context) string {
+	switch err := ctx.Err(); {
+	case err == nil:
+		return ""
+	case errors.Is(err, context.DeadlineExceeded):
+		return stoppedByDeadline
+	default:
+		return stoppedByCancel
+	}
+}
+
+// scanOneLog returns the newest keep matching lines of one file, newest first.
+// On cancel it returns the matches seen so far together with the context error.
+func scanOneLog(ctx context.Context, item logFile, keep int, filter lineMatcher, window logWindow) (_ []string, stats scanStats, scanErr error) {
+	file, _, err := openRegular(item.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, scanStats{unavailable: 1}, nil
 	}
 	if err != nil {
 		return nil, stats, err
 	}
-
-	var identity logIdentity
-	var bounds logRange
-	learnBounds := false
-	if item.closed && window.enabled {
-		var verified bool
-		identity, verified = identifyLog(file, info)
-		if verified {
-			cached, found := logRanges.lookup(item.path, identity)
-			if found && cached.outside(window) {
-				if err := file.Close(); err != nil {
-					return nil, stats, fmt.Errorf("close Gormlin log after validating cached range: %w", err)
-				}
-				stats.skipped = 1
-				return nil, stats, ctx.Err()
-			}
-			learnBounds = !found
-		}
-	}
 	stats.opened = 1
-	reader, err := openLogReader(ctx, file, item.compressed)
+	reader, err := openLogReader(ctx, file, item.compressed, &stats.bytes)
 	if err != nil {
 		return nil, stats, err
 	}
@@ -99,177 +113,64 @@ func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ M
 		if err := reader.Close(); err != nil {
 			scanErr = errors.Join(scanErr, fmt.Errorf("close Gormlin log: %w", err))
 		}
-		if scanErr == nil && learnBounds && bounds.set && ctx.Err() == nil {
-			logRanges.publish(ctx, item.path, identity, bounds)
-		}
 	}()
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
-	selected := make([]string, 0, keep)
+	ring := newLineRing(keep)
+	seen := 0
 	for scanner.Scan() {
-		if err := ctx.Err(); err != nil {
-			return nil, stats, err
-		}
-		line := scanner.Text()
-		if line == "" {
-			continue
-		}
-		textLog := strings.HasPrefix(strings.TrimSpace(line), "time=") || strings.HasPrefix(strings.TrimSpace(line), "level=")
-		if !json.Valid([]byte(line)) && !textLog {
-			stats.malformed++
-			learnBounds = false
-			continue
-		}
-		var stamp time.Time
-		var usable bool
-		checked := learnBounds
-		if checked {
-			stamp, usable = logTimestamp(line)
-			// Leave malformed or unstamped segments on the normal scan path
-			// so their diagnostic counts retain the same meaning.
-			learnBounds = usable
-			if usable {
-				bounds.include(stamp)
+		if seen++; seen%cancelEveryN == 0 {
+			if err := ctx.Err(); err != nil {
+				return ring.newestFirst(), stats, err
 			}
 		}
-		if filter != nil && !filter.MatchString(line) {
+		line := scanner.Bytes()
+		if len(line) == 0 || (filter != nil && !filter.Match(line)) {
 			continue
 		}
 		if window.enabled {
-			if !checked {
-				stamp, usable = logTimestamp(line)
-			}
+			stamp, usable := lineTime(line)
 			if !usable {
 				stats.unknownTime++
 				continue
 			}
-			if (!window.since.IsZero() && stamp.Before(window.since)) || (!window.until.IsZero() && stamp.After(window.until)) {
+			if !window.contains(stamp) {
 				continue
 			}
 		}
 		stats.matches++
-		if keep > 0 {
-			if len(selected) < keep {
-				selected = append(selected, line)
-			} else {
-				copy(selected, selected[1:])
-				selected[len(selected)-1] = line
-			}
-		}
+		ring.add(line)
 	}
 	if err := scanner.Err(); err != nil {
+		if ctx.Err() != nil {
+			return ring.newestFirst(), stats, ctx.Err()
+		}
 		return nil, stats, fmt.Errorf("scan Gormlin log line: %w", err)
 	}
-	for left, right := 0, len(selected)-1; left < right; left, right = left+1, right-1 {
-		selected[left], selected[right] = selected[right], selected[left]
-	}
-	return selected, stats, nil
+	return ring.newestFirst(), stats, nil
 }
 
-func openLogReader(ctx context.Context, file *os.File, compressed bool) (io.ReadCloser, error) {
-	raw := cancelLogReader{ctx: ctx, Reader: file}
-	if !compressed {
-		return &joinedReadCloser{Reader: raw, closers: []io.Closer{file}}, nil
-	}
-	reader, err := gzip.NewReader(raw)
-	if err != nil {
-		return nil, fmt.Errorf("open compressed Gormlin log segment: %w", errors.Join(err, file.Close()))
-	}
-	return &joinedReadCloser{Reader: reader, closers: []io.Closer{reader, file}}, nil
+// lineRing keeps the last n lines added, reusing its buffers.
+type lineRing struct {
+	buf   [][]byte
+	next  int
+	count int
 }
 
-type cancelLogReader struct {
-	ctx context.Context
-	io.Reader
+func newLineRing(n int) *lineRing { return &lineRing{buf: make([][]byte, n)} }
+
+func (r *lineRing) add(line []byte) {
+	r.buf[r.next] = append(r.buf[r.next][:0], line...)
+	r.next = (r.next + 1) % len(r.buf)
+	if r.count < len(r.buf) {
+		r.count++
+	}
 }
 
-func (r cancelLogReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
+func (r *lineRing) newestFirst() []string {
+	out := make([]string, 0, r.count)
+	for i := 1; i <= r.count; i++ {
+		out = append(out, string(r.buf[(r.next-i+len(r.buf))%len(r.buf)]))
 	}
-	return r.Reader.Read(p)
-}
-
-func openRegular(path string) (*os.File, os.FileInfo, error) {
-	before, err := os.Lstat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("Gormlin log path is not a regular file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	after, err := file.Stat()
-	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
-		_ = file.Close()
-		if err != nil {
-			return nil, nil, err
-		}
-		return nil, nil, fmt.Errorf("Gormlin log path changed during open")
-	}
-	return file, after, nil
-}
-
-func regularFileSize(path string) (int64, bool, error) {
-	file, info, err := openRegular(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, err
-	}
-	_ = file.Close()
-	return info.Size(), true, nil
-}
-
-type joinedReadCloser struct {
-	io.Reader
-	closers []io.Closer
-}
-
-func (r *joinedReadCloser) Close() error {
-	var first error
-	for _, closer := range r.closers {
-		if err := closer.Close(); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
-}
-
-func logTimestamp(line string) (time.Time, bool) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(line), &fields); err != nil {
-		for _, field := range strings.Fields(line) {
-			if !strings.HasPrefix(field, "time=") {
-				continue
-			}
-			value := strings.TrimPrefix(field, "time=")
-			if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
-				if unquoted, err := strconv.Unquote(value); err == nil {
-					value = unquoted
-				}
-			}
-			stamp, err := time.Parse(time.RFC3339Nano, value)
-			return stamp, err == nil
-		}
-		return time.Time{}, false
-	}
-	for _, key := range []string{"time", "timestamp", "created_at"} {
-		raw, ok := fields[key]
-		if !ok {
-			continue
-		}
-		var value string
-		if json.Unmarshal(raw, &value) == nil {
-			stamp, err := time.Parse(time.RFC3339Nano, value)
-			if err == nil {
-				return stamp, true
-			}
-		}
-	}
-	return time.Time{}, false
+	return out
 }

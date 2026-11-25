@@ -132,7 +132,7 @@ func legacyTimeRange(ctx context.Context, item logFile) (_ time.Time, _ time.Tim
 	if err != nil {
 		return time.Time{}, time.Time{}, false, err
 	}
-	reader, err := openLogReader(ctx, file, item.compressed)
+	reader, err := openLogReader(ctx, file, item.compressed, nil)
 	if err != nil {
 		return time.Time{}, time.Time{}, false, err
 	}
