@@ -46,3 +46,29 @@ func TestPrimeMutationInboxProvenanceFromDispatch(t *testing.T) {
 		}
 	}
 }
+
+// The Palace save path stamps the host's verdict on the dispatch stamp: a DAG
+// task running as Prime carries a refusal, Prime's own turn does not.
+func TestPalaceWriterStampCarriesPrimeVerdict(t *testing.T) {
+	authority := &Authority{store: &primeProvenanceStore{}, log: slog.New(slog.DiscardHandler)}
+	for _, tc := range []struct {
+		name, provenance, refusal string
+		origin                    *seam.AcceptedOrigin
+	}{
+		{"primary turn", "primary_prime_turn", "", &seam.AcceptedOrigin{Kind: "local-gui",
+			AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "prime", AttachmentID: "attachment"}}},
+		{"dag task as prime", "dag_worker", "delegated_work", &seam.AcceptedOrigin{Kind: "work",
+			AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "dag"},
+			Work:                 &seam.AcceptedWorkOrigin{OriginKind: "child", Producer: seam.WorkProducerIdentity{Kind: seam.DAGRunWorkProducerKind}}}},
+	} {
+		job := &dispatchJob{cmd: seam.SendCommand{StandingAgentID: seam.StandingAgentID, ConversationID: tc.origin.ConversationID, Origin: tc.origin},
+			op: &opState{operationID: "op"}}
+		ctx, cancel := dispatchToolContext(authority, job)
+		ctx = tools.WithPrimeProvenance(ctx)
+		cancel(nil)
+		stamp, ok := seam.WriterFrom(ctx)
+		if !ok || stamp.Principal != string(seam.StandingAgentID) || stamp.Provenance != tc.provenance || stamp.Refusal != tc.refusal {
+			t.Fatalf("%s: stamp = %+v ok=%v, want provenance %q refusal %q", tc.name, stamp, ok, tc.provenance, tc.refusal)
+		}
+	}
+}

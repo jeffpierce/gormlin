@@ -96,6 +96,9 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			}
 			return boundedJSON(getResult{Database: p.Database, Memory: memory, ContentRange: contentRange})
 		case "save", "delete":
+			// The role guard needs provenance, not just the principal: a DAG task or
+			// spawned agent can run as Prime (gormlin_bugs:258).
+			ctx = tools.WithPrimeProvenance(ctx)
 			receipt, callErr := service.MutateMemory(ctx, p.Mutation())
 			if callErr != nil {
 				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
