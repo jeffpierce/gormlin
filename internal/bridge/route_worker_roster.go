@@ -61,7 +61,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if req.Limit == 0 {
-		req.Limit = 30
+		req.Limit = 50
 	}
 	if req.Limit < 1 || req.Limit > 50 {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Worker roster page size must be 1..50.", log)

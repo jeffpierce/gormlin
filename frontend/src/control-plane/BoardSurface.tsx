@@ -4,6 +4,7 @@ import type { ConversationCatalogEntry } from '../bridge/generated/conversation.
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { BoardWorkLists } from './BoardWorkLists';
 import { useBoardWork } from './useBoardWork';
+import { RECENT_PAGE } from './useBoardRecentPages';
 import { DAGHolds } from '../dag/DAGHolds';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
@@ -91,7 +92,8 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     {run && !snapshot?.runs.some((item) => item.run_id === run.run_id) && <option value={run.run_id}>{run.title || run.run_id} · {runStateLabel(run.state)}</option>}
   </select></label>;
   return <section className="boardSurface" aria-label="Board control plane">
-    <BoardSummaryCards recent={work.recent} rulings={rulings} />
+    {/* Failed recently counts the newest page only: rows Show more paged in are not recent failures. */}
+    <BoardSummaryCards recent={work.recent.slice(0, RECENT_PAGE)} rulings={rulings} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
       initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length} onShowRun={selectRun} onOpenConversation={onOpenConversation}

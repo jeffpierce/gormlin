@@ -1,4 +1,5 @@
 import { BoardArchived } from './BoardArchived';
+import { BoardRecentMore } from './BoardRecentMore';
 import { BoardWorkRow } from './BoardWorkRow';
 import type { BoardRow } from './boardWork';
 import type { useBoardWork } from './useBoardWork';
@@ -40,6 +41,7 @@ export function BoardWorkLists(props: BoardWorkListsProps) {
     {work.recent.length > 0 && <section className="boardWork" aria-labelledby="board-recent-heading">
       <h3 id="board-recent-heading">Recent jobs <span className="boardWork__count">{work.recent.length}</span></h3>
       <Table rows={work.recent} recent props={props} now={now} />
+      <BoardRecentMore recent={work.recentMore} />
     </section>}
     {Object.entries(work.fileErrors).filter(([key]) => !key.startsWith('setup:') && ![...work.active, ...work.recent].some((row) => row.key === key)).map(([key, message]) =>
       <p className="boardSurface__error" role="alert" key={key}>{message} <button type="button" disabled={work.fileBusy.has(key)} onClick={() => work.retryFile(key)}>Retry</button></p>)}

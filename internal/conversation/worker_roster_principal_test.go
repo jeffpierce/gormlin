@@ -60,11 +60,11 @@ func TestWorkerRosterPrincipalBeforePagination(t *testing.T) {
 	s, _ := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "a", "parent-a"), rosterOwner("other", "b", "parent-b"), rosterOwner("p", "c", "parent-c")})
 	ctx := context.Background()
 	first, err := s.ReadWorkerRoster(ctx, "p", "", "", 1)
-	if err != nil || len(first.Rows) != 1 || first.Rows[0].WorkOriginID != rosterFixtureID(t, 0) || first.NextCursor == "" {
+	if err != nil || len(first.Rows) != 1 || first.Rows[0].WorkOriginID != rosterFixtureID(t, 2) || first.NextCursor == "" { // newest first
 		t.Fatalf("first: %+v %v", first, err)
 	}
 	second, err := s.ReadWorkerRoster(ctx, "p", "", first.NextCursor, 1)
-	if err != nil || len(second.Rows) != 1 || second.Rows[0].WorkOriginID != rosterFixtureID(t, 2) || second.NextCursor != "" {
+	if err != nil || len(second.Rows) != 1 || second.Rows[0].WorkOriginID != rosterFixtureID(t, 0) || second.NextCursor != "" {
 		t.Fatalf("second: %+v %v", second, err)
 	}
 	other, err := s.ReadWorkerRoster(ctx, "other", "", "", 1)

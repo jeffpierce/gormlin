@@ -17,7 +17,8 @@ import (
 // list is read (agents at work) are not damage: the roster shows what the
 // process holds, and a change during the read is shown by the next read.
 //
-// Every page checks the whole retained inventory, at the cost of what changed:
+// A walk's first page checks the whole retained inventory and the walk's later
+// pages use that check (worker_roster_walk.go). The check costs what changed:
 // the jobs home opens only files that changed since a scan last read them, and
 // a child body already checked at that same read is not decoded again. The
 // active assignment envelopes the scan saw are returned for the rows; when the

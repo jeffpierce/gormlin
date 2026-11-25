@@ -85,7 +85,7 @@ Clicking a run's name opens its detail underneath the lists (see [Run detail](#r
 
 ### Recent jobs
 
-The heading is **Recent jobs** with a count and the empty text is "No finished jobs or runs yet." It lists the 20 most recently finished rows. Rows backed by a job file add two buttons:
+The heading is **Recent jobs** with a count and the empty text is "No finished jobs or runs yet." It lists the 20 most recently finished rows. **Show more** at the bottom adds the next 20 older rows below the ones already shown, so the list stays where you were reading; when the Board has shown everything it read, it asks Gormlin for older command jobs, 100 at a time. When there is nothing older it reads "No older runs". **Failed recently** counts only the newest 20. Rows backed by a job file add two buttons:
 
 - **Archive** moves the job out of this list into the archive. Nothing is lost.
 - **Delete** asks "Delete <name> and its log for good?" with **Delete for good** and **Keep**.

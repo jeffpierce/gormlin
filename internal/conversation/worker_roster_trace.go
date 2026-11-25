@@ -24,6 +24,9 @@ type rosterTrace struct {
 	decoded int // child bodies decoded by this read
 	kept    int // child bodies already checked at the same read of their file
 	opened  int // rows whose assignment job file was opened for the row
+	// inventoryFrom is computed (this page read the inventory), walk (it used its walk's) or walk_expired.
+	inventoryFrom string
+	walkID        string
 }
 
 // rosterBodyChecks are the child assignment bodies a roster scan decoded,
@@ -70,6 +73,6 @@ func (s *Store) logRosterRead(principal, parent seam.OpaqueID, cursor string, li
 		"rows", len(page.Rows), "next_cursor_present", page.NextCursor != "",
 		"job_files_known", trace.scan.Listed, "job_files_read", trace.scan.Read, "job_files_kept", trace.scan.Kept, "archived_files_skipped", trace.scan.ArchivedSkipped,
 		"child_bodies_decoded", trace.decoded, "child_bodies_kept", trace.kept, "row_job_files_opened", trace.opened,
-		"jobs_revision", fmt.Sprintf("%s:%d", trace.stamp.Epoch, trace.stamp.Revision),
+		"jobs_revision", fmt.Sprintf("%s:%d", trace.stamp.Epoch, trace.stamp.Revision), "walk_id", trace.walkID, "inventory_source", trace.inventoryFrom,
 		"assignments_ms", trace.listed.Milliseconds(), "inventory_ms", trace.scanned.Milliseconds(), "elapsed_ms", elapsed.Milliseconds())
 }

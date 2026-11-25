@@ -14,8 +14,10 @@ import (
 )
 
 // Saved child assignments at fractional-second boundaries must all remain
-// reachable through the same cursor used by the Board's roster reader.
-func TestWorkerRosterPagesContinueInChronologicalOrder(t *testing.T) {
+// reachable through the same cursor used by the Board's roster reader, newest
+// first, and only the walk's first page reads the retained inventory (the
+// Board re-read it on every page, ~12 scans of every child job per refresh).
+func TestWorkerRosterPagesContinueNewestFirstOnOneInventory(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	h, err := homes.Open(root, nil)
@@ -47,15 +49,22 @@ func TestWorkerRosterPagesContinueInChronologicalOrder(t *testing.T) {
 	}
 	cursor := ""
 	for i := 0; i < 3; i++ {
-		page, err := s.ReadWorkerRoster(ctx, "p", "", cursor, 1)
+		trace := &rosterTrace{}
+		page, err := s.readWorkerRosterPage(ctx, "p", "", cursor, 1, trace)
 		if err != nil || len(page.Rows) != 1 {
 			t.Fatalf("page %d: %+v, %v", i, page, err)
 		}
-		want := seam.OpaqueID(fmt.Sprintf("cursor-child-%d", i))
+		if wantFrom := map[bool]string{true: "computed", false: "walk"}[i == 0]; trace.inventoryFrom != wantFrom || (i > 0 && trace.scan.Listed != 0) {
+			t.Fatalf("page %d inventory from %q (listed %d), want %q", i, trace.inventoryFrom, trace.scan.Listed, wantFrom)
+		}
+		want := seam.OpaqueID(fmt.Sprintf("cursor-child-%d", 2-i))
 		if page.Rows[0].WorkOriginID != want || (i < 2) != (page.NextCursor != "") {
 			t.Fatalf("page %d: %+v, want %s", i, page, want)
 		}
 		cursor = page.NextCursor
+	}
+	if kept := len(s.rosterFlights.walks.byID); kept != 0 {
+		t.Fatalf("a finished walk is still kept (%d)", kept)
 	}
 	if _, err := s.ReadWorkerRoster(ctx, "p", "", "not-a-time|child", 1); err == nil {
 		t.Fatal("malformed timestamp cursor accepted")

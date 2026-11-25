@@ -9,9 +9,9 @@ const jobKey = (job: JobRecord) => `${job.job_id}/${job.job_attempt_id}`;
  * The Board's jobs: every job that has not ended, however old, plus the newest page for Recent.
  * The host answers the first from its active set, so the cost does not grow with the retained jobs.
  * The newest page is read in the same round and wins when a job is in both: a job that ended between
- * the two reads shows as ended, not as running.
+ * the two reads shows as ended, not as running. nextCursor is where the newest page ended: Recent's Show more reads older jobs from there.
  */
-export async function readBoardJobs(client: HostClient): Promise<JobRecord[]> {
+export async function readBoardJobs(client: HostClient): Promise<{ rows: JobRecord[]; nextCursor?: string }> {
   const started = performance.now();
   const unfinished: JobRecord[] = [];
   const cursors = new Set<string>();
@@ -36,13 +36,14 @@ export async function readBoardJobs(client: HostClient): Promise<JobRecord[]> {
   const rows = [...byKey.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.job_id < b.job_id ? 1 : -1));
   reportActiveUIEvent({ level: 'debug', event: 'board.jobs.read', surface: 'board',
     fields: { pages, rows: rows.length, unfinished: unfinished.length, newest: newest.jobs.length, elapsed_ms: Math.round(performance.now() - started) } });
-  return rows;
+  return { rows, nextCursor: newest.next_cursor || undefined };
 }
 
 /**
  * loadingNote is the host's plain-words answer that the list is still loading after start; rows are then what it already had.
- * Every page is read: the host lists children oldest first and has no cheap way to list only the active ones
- * (a child's state is read from its own invocation record), so the first page alone would show the oldest children and hide the newest.
+ * Every page is read: the host lists children newest first but has no cheap way to list only the active ones (a child's state
+ * is read from its own invocation record), and an active child can be older than the first page. The host reads its retained
+ * inventory once per walk (the cursor names the walk), so the later pages cost only their rows.
  */
 export async function readBoardRoster(client: HostClient): Promise<{ rows: WorkerRosterRow[]; loadingNote: string }> {
   const started = performance.now();

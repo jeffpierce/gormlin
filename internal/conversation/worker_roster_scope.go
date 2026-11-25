@@ -13,6 +13,8 @@ type workerRosterCursor struct {
 	ParentConversationID seam.OpaqueID `json:"parent_conversation_id"`
 	CreatedAt            string        `json:"created_at"`
 	WorkOriginID         seam.OpaqueID `json:"work_origin_id"`
+	// WalkID names the walk this cursor continues (worker_roster_walk.go): its pages share one inventory.
+	WalkID string `json:"walk_id,omitempty"`
 }
 
 func parseWorkerRosterCursor(raw string, principal, parent seam.OpaqueID) (workerRosterCursor, error) {
