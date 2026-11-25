@@ -124,6 +124,12 @@ function chat(body, res, log) {
     if (!tools.some((t) => t.function?.name === 'dag')) return call('tool_search', { query: 'select:dag' });
     return call('dag', { action: 'spec_submit', title: `witness run ${mode[1]}`, tasks: [{ key: 't1', title: 'witness long task', standing_agent_id: process.env.WITNESS_AGENT || 'agent:prime:main', instructions: `witness task WITNESS_EXEC ${mode[1]}`, depends_on: [] }] });
   }
+  // WITNESS_CHILD: spawn one subagent (its own turn gets the plain 'mock reply'); its result comes back as a card.
+  if (/WITNESS_CHILD/.test(prompt) && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'spawn_agent'))) {
+    const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
+    if (!tools.some((t) => t.function?.name === 'spawn_agent')) return call('tool_search', { query: 'select:spawn_agent' });
+    return call('spawn_agent', { standing_agent_id: process.env.WITNESS_AGENT || 'agent:prime:main', title: 'witness child labels', input: 'witness child task: reply in one line' });
+  }
   if (/WITNESS_COMPACT/.test(prompt) && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'introspect' && /compact_controlled/.test(c.function?.arguments || '')))) {
     const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
     if (!tools.some((t) => t.function?.name === 'introspect')) return call('tool_search', { query: 'select:introspect' });

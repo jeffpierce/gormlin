@@ -53,6 +53,7 @@ checks that the same chat continues and the next request carries the handoff, no
 | `phone-retry` | phone view Retry while its connection is refused | reconnects; host log has ui event `bridge.runtime.restart` with `ui.who=Retry button`, cause and `ui.sent_after_reconnect_ms` |
 | `goal-count-closed` | in-chat goal line Pause, Resume, Stop goal with the Goals panel closed | the closed Goals button's count follows each press; with `goals` in `--debug`, its reads are `current`, not `detail` |
 | `dag-evidence` | Jobs tab, the finished run's row | the worker's command output is listed under LOGS & TRANSCRIPTS (`job-output-...json`, `exit 0`); host log has `run output evidence exported` for the run |
+| `child-labels` | Board "Archive" on a finished subagent (mock `WITNESS_CHILD` spawns it), then two host restarts, the second after deleting the archived child job file | the parent chat's worker-result card keeps the child's title and agent after the archive and restart (`conversation.child.result_label_archive_read found=true`), says "a worker" once the file is gone (`conversation.child.result_label_plain`, INFO), and no `child result label unavailable` / `transcript.child_result_label_unavailable` line appears. Uses `ctx.restartApp` (same data root and port) |
 | `goal-move-background` | row "Run in background", then Goals "Move to this chat", then the job ends | the goal waits after the move, continues in the new chat when its job ends, no held child wake |
 
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
