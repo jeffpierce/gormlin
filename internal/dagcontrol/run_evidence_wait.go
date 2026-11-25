@@ -37,17 +37,44 @@ func (r *runEvidenceRefresh) awaitSources() bool {
 	return true
 }
 
-// sweepTally is what one sweep did. Each refreshed run re-reads its conversations and exports a transcript copy
-// whenever one changed (runartifacts: "run transcript evidence exported"), so runs_refreshed is the number to
-// compare with the export lines.
-type sweepTally struct{ refreshed, failed, skipped int }
+// RunEvidenceOutcome is what one run's refresh did (runartifacts.RefreshOutcome, adapted by composition).
+type RunEvidenceOutcome struct {
+	Unchanged bool   // the run ended and its evidence, recorded on disk at an earlier start, is at its current revision
+	Bytes     int64  // bytes the refresh copied
+	Recorded  bool   // the run ended and its evidence record was written
+	Pending   string // why a run that ended was not recorded; it is exported again at the next start
+}
 
-// logSweep writes the sweep's one line when it refreshed or failed a run; a sweep that only skipped finished
-// runs is the idle case and stays silent.
-func (r *runEvidenceRefresh) logSweep(began time.Time) {
-	if r.tally.refreshed+r.tally.failed == 0 || r.ctx.Err() != nil {
+// sweepTally is what one sweep did. considered is every run the scan returned; skipped is a finished run this
+// process already refreshed at its revision; unchanged is a finished run whose evidence an earlier start recorded at
+// its revision (nothing read or copied); exported is a run whose evidence was read and copied where it changed
+// (runartifacts: "run transcript evidence exported" per copy); notRecorded is the part of exported that ended but
+// left something pending (runartifacts: "run evidence not recorded" names the cause).
+type sweepTally struct {
+	considered, skipped, unchanged, exported, notRecorded, failed int
+	bytes                                                         int64
+}
+
+func (t *sweepTally) count(o RunEvidenceOutcome) {
+	if o.Unchanged {
+		t.unchanged++
 		return
 	}
-	r.log.Info("Jobs run evidence sweep finished", "source", "run_artifacts", "woken_by", r.woken, "runs_refreshed", r.tally.refreshed,
-		"runs_failed", r.tally.failed, "runs_skipped_finished", r.tally.skipped, "elapsed_ms", time.Since(began).Milliseconds())
+	t.exported++
+	t.bytes += o.Bytes
+	if o.Pending != "" {
+		t.notRecorded++
+	}
+}
+
+// logSweep writes the sweep's receipt: always for the catch-up sweep at start, and for a later sweep when it
+// read any run. A sweep that only skipped finished runs is the idle case and stays silent.
+func (r *runEvidenceRefresh) logSweep(began time.Time) {
+	t := r.tally
+	if r.ctx.Err() != nil || (r.woken != "catch_up" && t.unchanged+t.exported+t.failed == 0) {
+		return
+	}
+	r.log.Info("Jobs run evidence sweep finished", "receipt", true, "source", "run_artifacts", "woken_by", r.woken, "runs_considered", t.considered,
+		"runs_skipped_unchanged", t.unchanged, "runs_skipped_finished", t.skipped, "runs_exported", t.exported, "runs_not_recorded", t.notRecorded,
+		"runs_failed", t.failed, "bytes", t.bytes, "elapsed_ms", time.Since(began).Milliseconds())
 }

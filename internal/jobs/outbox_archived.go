@@ -59,6 +59,7 @@ func (s *Store) readArchived(id string) (b body, command, ok bool) {
 	}
 	s.archived.records[id] = b.Record
 	s.archived.mu.Unlock()
+	s.runs.add(b.Record)
 	return b, true, true
 }
 

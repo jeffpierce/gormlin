@@ -3,11 +3,9 @@ package runartifacts
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -125,29 +123,3 @@ func exitCode(exit *seam.JobProcessExit) *int {
 	return &value
 }
 func mustJSON(value any) string { raw, _ := json.Marshal(value); return strings.TrimSpace(string(raw)) }
-
-func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) error {
-	if s == nil || s.mem == nil || s.jobs == nil || runID == "" {
-		return fmt.Errorf("run artifacts: invalid evidence refresh target")
-	}
-	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
-		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
-	} else if err != nil && missingConversation(err) {
-		// One target is gone; independent targets may already have exported.
-		s.settleOnGone("transcript:"+string(runID), "run transcript evidence incomplete: a conversation no longer exists", append([]any{"run_id", runID}, errorAttrs(err)...)...)
-	} else if err != nil {
-		s.warnOnTransition("transcript:"+string(runID), "run transcript evidence refresh incomplete", append([]any{"run_id", runID}, errorAttrs(err)...)...)
-	} else {
-		s.noted.Recover(s.log, "transcript:"+string(runID), "run transcript evidence refresh recovered", "run_id", runID, "receipt", true)
-	}
-	jobs, err := s.jobs.JobsForRun(ctx, runID)
-	if err != nil {
-		return err
-	}
-	for _, job := range jobs {
-		if _, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID}); err != nil && !isArtifactCause(err, "evidence_incomplete") {
-			s.warnOnTransition("output:"+string(runID)+":"+string(job.JobID), "run output evidence refresh incomplete", append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)...)
-		}
-	}
-	return nil
-}

@@ -59,7 +59,22 @@ func (s *Store) captureTranscript(ctx context.Context, info RunInfo, target seam
 	if !info.Finished() {
 		return s.referenceTranscript(ctx, info, target)
 	}
-	ref, transcript, err := s.putTranscript(ctx, target)
+	body, transcript, err := s.encodeTranscript(ctx, target)
+	if err != nil {
+		return err
+	}
+	// Copied only when the bytes differ from the copy the run already has: the object store is not written and
+	// re-verified for a transcript that did not change.
+	if sum := digest(body); s.mem.hasTranscriptDigest(seam.OpaqueID(info.Principal), target.RunID, target.ConversationID, target.AttemptID, sum) {
+		if s.mem.dropReference(target.RunID, target.ConversationID, target.AttemptID) {
+			s.evidenceChanged(target.RunID)
+		}
+		s.noteTranscript(tallyUnchanged, 0)
+		s.log.DebugContext(ctx, "run transcript evidence decision", "run_id", target.RunID, "conversation_id", target.ConversationID, "decision", "unchanged",
+			"reason", "same_digest", "digest", sum, "run_state", info.State)
+		return nil
+	}
+	ref, err := s.objects.Put(ctx, body, "application/json")
 	if err != nil {
 		return err
 	}
@@ -86,9 +101,19 @@ func (s *Store) loadTargetTranscript(ctx context.Context, target seam.RunTranscr
 
 // putTranscript reads the conversation as it is now and stores it in the object store.
 func (s *Store) putTranscript(ctx context.Context, target seam.RunTranscriptTarget) (objects.Ref, seam.Transcript, error) {
-	transcript, err := s.loadTargetTranscript(ctx, target)
+	body, transcript, err := s.encodeTranscript(ctx, target)
 	if err != nil {
 		return objects.Ref{}, seam.Transcript{}, err
+	}
+	ref, putErr := s.objects.Put(ctx, body, "application/json")
+	return ref, transcript, putErr
+}
+
+// encodeTranscript reads the conversation as it is now and encodes the copy of it the object store keeps.
+func (s *Store) encodeTranscript(ctx context.Context, target seam.RunTranscriptTarget) ([]byte, seam.Transcript, error) {
+	transcript, err := s.loadTargetTranscript(ctx, target)
+	if err != nil {
+		return nil, seam.Transcript{}, err
 	}
 	body, marshalErr := json.Marshal(struct {
 		Schema     string                   `json:"schema"`
@@ -98,25 +123,18 @@ func (s *Store) putTranscript(ctx context.Context, target seam.RunTranscriptTarg
 		Transcript seam.Transcript          `json:"transcript"`
 	}{transcriptSchema, target, transcript.Conversation.HeadID, transcript.Conversation.Generation, transcript})
 	if marshalErr != nil {
-		return objects.Ref{}, seam.Transcript{}, marshalErr
+		return nil, seam.Transcript{}, marshalErr
 	}
-	ref, putErr := s.objects.Put(ctx, body, "application/json")
-	return ref, transcript, putErr
+	return body, transcript, nil
 }
 
-// storeTranscriptExport records the one copy of a finished run's transcript. A reference taken while
+// storeTranscriptExport records the one copy of a finished run's transcript (captureTranscript has already found its
+// digest new to the run). A reference taken while
 // the run was live is upgraded in place, keeping its source id, so a snapshot of the catalog that
 // names it still opens. The object store holds the bytes; the readable view under
 // run-artifacts/retained is made when the operator opens the file (materializeObject), not here.
 func (s *Store) storeTranscriptExport(ctx context.Context, info RunInfo, target seam.RunTranscriptTarget, ref objects.Ref, transcript seam.Transcript) error {
 	principal := seam.OpaqueID(info.Principal)
-	if s.mem.hasTranscriptDigest(principal, target.RunID, target.ConversationID, target.AttemptID, ref.Digest) {
-		if s.mem.dropReference(target.RunID, target.ConversationID, target.AttemptID) {
-			s.evidenceChanged(target.RunID)
-		}
-		s.noteTranscript(tallyUnchanged, 0)
-		return nil
-	}
 	name := transcriptName(target.ConversationID, transcript.Conversation.Generation, transcript.Conversation.HeadID)
 	if err := s.transcriptTargets.ValidateRunTranscriptTarget(ctx, target); err != nil {
 		return err

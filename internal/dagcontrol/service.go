@@ -27,7 +27,7 @@ type Config struct {
 	// message operation. Cold control then saves the same run fence directly.
 	MessageRegistryReady func() bool
 	Logger               *slog.Logger
-	RefreshRunEvidence   func(context.Context, seam.OpaqueID) error
+	RefreshRunEvidence   func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error)
 	// AwaitEvidenceSources, when set, is called before every evidence sweep and returns once the retained history a
 	// refresh reads is in memory (run_evidence_wait.go).
 	AwaitEvidenceSources runEvidenceAwait

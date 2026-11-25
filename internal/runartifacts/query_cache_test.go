@@ -114,13 +114,19 @@ func TestCatalogChangesInvalidateTheirPart(t *testing.T) {
 	t.Logf("publication: %s", f.lastRead())
 }
 
+// writeRunJob starts a command job of the run through the command-job store, the one writer of command job files
+// (its jobs-by-run index learns of the job from that write), and gives it output.
 func (f *costFixture) writeRunJob(t *testing.T, id string) {
 	t.Helper()
-	record := seam.JobRecord{JobTarget: seam.JobTarget{JobID: seam.OpaqueID(id), JobAttemptID: seam.OpaqueID(id + "-a")}, State: seam.JobTerminal, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	record.Producer = seam.JobProducer{PrincipalID: "p", HostID: "host", Kind: "tool", Upstream: &seam.JobUpstream{RunID: costRun}}
-	record.Output = &seam.JobOutputCoverage{JobTarget: record.JobTarget, RetainedBytes: 1, ReservedBytes: 2, ReservedChunks: 1, LossReasons: []string{}}
-	body, _ := json.Marshal(map[string]any{"record": record})
-	if err := f.homes.Jobs.Write(jobfiles.Job{ID: id, Kind: "command", State: jobfiles.StateDone, CreatedAt: time.Now(), Body: body}); err != nil {
+	ctx := context.Background()
+	store := f.store.jobs.(commandJobs).Store
+	admitted, err := store.Admit(ctx, seam.JobStartIntent{Producer: seam.JobProducer{PrincipalID: "p", HostID: "host", Kind: "tool",
+		OperationID: seam.OpaqueID(id + "-op"), ToolCallID: seam.OpaqueID(id + "-call"), Upstream: &seam.JobUpstream{RunID: costRun}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := admitted.Job.JobTarget
+	if err = store.RecordOutput(ctx, target, seam.JobOutputCoverage{JobTarget: target, RetainedBytes: 1, ReservedBytes: 2, ReservedChunks: 1, LossReasons: []string{}}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -12,11 +12,12 @@ import (
 
 type stateSources struct {
 	truthSources
-	state string
+	state    string
+	revision int64 // 0 reads as 1
 }
 
 func (s *stateSources) ReadRun(context.Context, seam.OpaqueID) (RunInfo, error) {
-	return RunInfo{Principal: "p", Revision: 1, State: s.state}, nil
+	return RunInfo{Principal: "p", Revision: max(s.revision, 1), State: s.state}, nil
 }
 
 // movingTranscripts is a conversation that grows on every read, like a run's worker mid-turn.

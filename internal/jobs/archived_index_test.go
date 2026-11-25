@@ -101,7 +101,8 @@ func TestArchivedCommandJobsStayInTheJobListAndARunsJobs(t *testing.T) {
 	}
 }
 
-// The archive is read once per process: after the first call only what was archived since is opened.
+// The archive is read once per process: the first call fills the jobs-by-run index from it; a job written since is
+// in the index from its write, so a later call neither lists nor opens the archive again (gormlin_bugs:270).
 func TestArchivedJobsAreOpenedOncePerProcess(t *testing.T) {
 	r := newArchiveRig(t)
 	ctx := context.Background()
@@ -123,8 +124,8 @@ func TestArchivedJobsAreOpenedOncePerProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.s.JobsForRun(ctx, "run1")
-	if err != nil || len(got) != 6 || !strings.Contains(r.logs.String(), "read=1") {
-		t.Fatalf("only the newly archived job should be read: %d jobs %v\n%s", len(got), err, r.logs.String())
+	if err != nil || len(got) != 6 || strings.Contains(r.logs.String(), "archived command jobs read") {
+		t.Fatalf("the run's jobs should come from the index, the new one included, without reading the archive: %d jobs %v\n%s", len(got), err, r.logs.String())
 	}
 }
 
