@@ -25,13 +25,14 @@ type PolicyParkRaiseLimits struct {
 }
 
 // PolicyParkRuleRequest is the gormlin.policy_park.rule.v1 command.
+// A raise applies to the current settings (config PrepareCurrentControlChange);
+// it carries no revision to compare.
 type PolicyParkRuleRequest struct {
-	SchemaVersion          string                 `json:"schema_version"`
-	CommandID              OpaqueID               `json:"command_id"`
-	ParkID                 OpaqueID               `json:"park_id"`
-	Action                 PolicyParkAction       `json:"action"`
-	Raise                  *PolicyParkRaiseLimits `json:"raise,omitempty"`
-	ObservedConfigRevision uint64                 `json:"observed_config_revision,omitempty"`
+	SchemaVersion string                 `json:"schema_version"`
+	CommandID     OpaqueID               `json:"command_id"`
+	ParkID        OpaqueID               `json:"park_id"`
+	Action        PolicyParkAction       `json:"action"`
+	Raise         *PolicyParkRaiseLimits `json:"raise,omitempty"`
 }
 
 // PolicyParksReadReply answers a policy park read.

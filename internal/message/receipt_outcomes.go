@@ -38,10 +38,12 @@ func isTypedError(err error) bool {
 // enum. ERR-CANCELLED is the only code that reports Cancelled; everything
 // else that is not completed reports Failed, except ERR-STREAM-TERMINAL-LOST
 // and ERR-UNSAFE-RETRY, which report Uncertain because the classifier could
-// not confirm what the provider actually did.
+// not confirm what the provider actually did. Only a ceiling the person set
+// and a goal that is not active hold; ERR-POLICY-UNAVAILABLE is a failure with
+// its cause (Jeff's ruling gormlin:189), never a hold waiting for a ruling.
 func wireOutcomeFor(code seam.Code) seam.Outcome {
 	switch code {
-	case seam.CodeRequestLimit, seam.CodeTimeLimit, seam.CodeMoneyLimit, seam.CodePolicyUnavailable, seam.CodeGoalNotActive:
+	case seam.CodeRequestLimit, seam.CodeTimeLimit, seam.CodeMoneyLimit, seam.CodeGoalNotActive:
 		return seam.OutcomeHeld
 	case seam.CodeCancelled:
 		return seam.OutcomeCancelled

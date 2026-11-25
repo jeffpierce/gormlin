@@ -32,6 +32,8 @@ type policyRuling struct {
 	owner   policyParkOwner
 	digest  string
 	store   *Store
+	// seq orders rulings by when this process recorded them.
+	seq uint64
 }
 
 type policyRegistry struct {
@@ -39,6 +41,8 @@ type policyRegistry struct {
 	holds     map[seam.OpaqueID]*policyHold
 	rulings   map[seam.OpaqueID]*policyRuling
 	overrides map[seam.OpaqueID][]seam.PolicyRuleOverride
+	// rulingSeq is the last ruling sequence handed out.
+	rulingSeq uint64
 }
 
 var policyHolds = &policyRegistry{holds: map[seam.OpaqueID]*policyHold{}, rulings: map[seam.OpaqueID]*policyRuling{},

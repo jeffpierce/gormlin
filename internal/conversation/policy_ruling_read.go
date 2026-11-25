@@ -40,7 +40,8 @@ func policyRulingWork(g *policyRuling) PolicyRulingWork {
 	out := PolicyRulingWork{Command: command, Receipt: g.receipt}
 	if command.Action == seam.PolicyParkRaise {
 		endpoint := g.owner.Endpoint
-		out.ConfigCommand = &seam.ConfigApplyCommand{CommandID: g.receipt.ConfigCommandID, ExpectedRevision: command.ObservedConfigRevision,
+		// The config authority applies the patch to its current revision.
+		out.ConfigCommand = &seam.ConfigApplyCommand{CommandID: g.receipt.ConfigCommandID,
 			Patch: *command.Raise, Source: "policy_park_ruling", Endpoint: &endpoint}
 	}
 	return out

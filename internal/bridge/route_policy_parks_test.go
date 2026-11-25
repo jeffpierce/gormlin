@@ -36,13 +36,13 @@ func TestPolicyParkRaiseCarriesEstimatedMoneyCeiling(t *testing.T) {
 
 	router.handle(string(KindCommand), rawEnvelope(t, SchemaPolicyParkRule, "raise-money", map[string]any{
 		"schema_version": SchemaPolicyParkRule, "command_id": "command-money", "park_id": "park", "action": "raise",
-		"raise": map[string]any{"money_limit": money}, "observed_config_revision": 7,
+		"raise": map[string]any{"money_limit": money},
 	}), deps)
 	select {
 	case command := <-got:
 		raise := command.Raise
 		if raise == nil || raise.MoneyLimit == nil || raise.MoneyLimit.LimitAmount != "25.50" || raise.MoneyLimit.Currency != "USD" ||
-			raise.RequestLimit != nil || raise.TimeLimit != nil || command.ObservedConfigRevision != 7 {
+			raise.RequestLimit != nil || raise.TimeLimit != nil {
 			t.Fatalf("money raise reached the authority as %+v", command)
 		}
 	case <-time.After(2 * time.Second):
