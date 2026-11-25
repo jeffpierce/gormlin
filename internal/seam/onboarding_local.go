@@ -38,15 +38,15 @@ type LocalModelQuery struct {
 // needs command_id and model; cancel needs operation_id; embedding setup takes
 // command_id only.
 type LocalModelCommand struct {
-	Action                 LocalModelAction `json:"action"`
-	CommandID              string           `json:"command_id,omitempty"`
-	OperationID            string           `json:"operation_id,omitempty"`
-	ModelBindingID         string           `json:"model_binding_id,omitempty"`
-	Model                  string           `json:"model,omitempty"`
-	SetupAction            string           `json:"setup_action,omitempty"`
-	JobID                  string           `json:"job_id,omitempty"`
-	ExpectedVersion        string           `json:"expected_version,omitempty"`
-	ResourceID             string           `json:"resource_id,omitempty"`
+	Action          LocalModelAction `json:"action"`
+	CommandID       string           `json:"command_id,omitempty"`
+	OperationID     string           `json:"operation_id,omitempty"`
+	ModelBindingID  string           `json:"model_binding_id,omitempty"`
+	Model           string           `json:"model,omitempty"`
+	SetupAction     string           `json:"setup_action,omitempty"`
+	JobID           string           `json:"job_id,omitempty"`
+	ExpectedVersion string           `json:"expected_version,omitempty"`
+	ResourceID      string           `json:"resource_id,omitempty"`
 }
 
 // LocalModelSetupResource exposes only an opaque setup resource and the
