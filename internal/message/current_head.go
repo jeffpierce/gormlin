@@ -9,8 +9,8 @@ import (
 
 // admitCurrentHead resolves caller observations before any durable acceptance
 // or provider effect. Only a rolled-back head race repeats this admission; the
-// selected provider and logical operation remain unchanged. After admission,
-// loadDispatchHistory still fences the exact immutable accepted coordinates.
+// selected provider and logical operation remain unchanged. A head that moves
+// after admission is followed again at dispatch (loadDispatchHistory).
 func (a *Authority) admitCurrentHead(ctx context.Context, job *dispatchJob, accepted seam.Accepted, admit admissionFunc, log *slog.Logger) (seam.Accepted, *seam.Accepted, error) {
 	observedHead, observedGeneration := job.cmd.ConversationHeadID, job.cmd.ExpectedConversationGeneration
 	for {

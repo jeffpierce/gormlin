@@ -7,11 +7,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// loadDispatchHistory reads one durable snapshot, fenced to the coordinates
-// already accepted. The owning dispatch worker keeps this snapshot through
-// all tool continuations; it never reloads newer history into an existing
-// turn.
-func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendCommand, log *slog.Logger) (seam.Transcript, *seam.TypedError) {
+// loadDispatchHistory reads one durable snapshot of the accepted conversation.
+// The owning dispatch worker keeps this snapshot through all tool
+// continuations; it never reloads newer history into an existing turn.
+//
+// rebase: when the head moved after the message was accepted (something else
+// landed first), the message is sent on the current head, after what landed:
+// cmd moves to the observed head and generation, so the reply commits on top
+// of it (S3-31, ruling gormlin:199). A policy restore passes false: its
+// prepared request was built on the exact accepted history.
+func (a *Authority) loadDispatchHistory(ctx context.Context, cmd *seam.SendCommand, rebase bool, log *slog.Logger) (seam.Transcript, *seam.TypedError) {
 	transcript, err := a.store.LoadTranscript(ctx, cmd.ConversationID)
 	if err != nil {
 		log.WarnContext(ctx, "message: conversation history could not be read", "receipt", true,
@@ -24,19 +29,28 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 			Message:         "The conversation history could not be read, so the message was not sent.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "load_transcript_failed", Message: err.Error()}}
 	}
-	// Kept: the accepted coordinates are already durable and the reply commits at
-	// exactly this generation (commitPairCore returns StaleGenerationError
-	// otherwise). Running against a newer head would pay for a turn whose reply
-	// can never be saved, so it is refused before any provider call.
+	// The reply commits at exactly cmd's generation (commitPairCore returns
+	// StaleGenerationError otherwise), so a rebase moves cmd with the history.
 	c := transcript.Conversation
-	reason := "generation_mismatch"
-	if err != nil {
-		reason = "load_transcript_failed"
+	moved := c.HeadID != cmd.ConversationHeadID || c.Generation != cmd.ExpectedConversationGeneration
+	owner := c.ConversationID == cmd.ConversationID && c.StandingAgentID == cmd.StandingAgentID
+	if moved && owner && rebase {
+		log.Info("message: conversation moved before dispatch; sending on the current head", "receipt", true, "decision_point", "context_assembly",
+			"conversation_id", cmd.ConversationID, "command_id", cmd.CommandID,
+			"old_head", cmd.ConversationHeadID, "new_head", c.HeadID,
+			"old_generation", cmd.ExpectedConversationGeneration, "new_generation", c.Generation,
+			"effect", "the message is sent after what landed and its reply is saved on the current head")
+		cmd.ConversationHeadID, cmd.ExpectedConversationGeneration = c.HeadID, c.Generation
+		cmd.Causal.ConversationHeadID = c.HeadID
+		moved = false
 	}
-	if err != nil || c.ConversationID != cmd.ConversationID || c.StandingAgentID != cmd.StandingAgentID ||
-		c.HeadID != cmd.ConversationHeadID || c.Generation != cmd.ExpectedConversationGeneration {
-		log.Log(ctx, warnWhen(reason == "load_transcript_failed"), "message: history snapshot rejected before dispatch", "receipt", true,
-			"effect", "the turn did not start and nothing was charged; its reply could not be saved on top of the newer history, so the person sends again from the latest head", "decision_point", "context_assembly",
+	reason := "generation_mismatch"
+	if !owner {
+		reason = "owner_mismatch"
+	}
+	if moved || !owner {
+		log.Warn("message: history snapshot rejected before dispatch", "receipt", true,
+			"effect", "the turn did not start and nothing was charged", "decision_point", "context_assembly",
 			"reason", reason, "conversation_id", cmd.ConversationID,
 			"expected_head", cmd.ConversationHeadID, "observed_head", c.HeadID,
 			"expected_generation", cmd.ExpectedConversationGeneration, "observed_generation", c.Generation)

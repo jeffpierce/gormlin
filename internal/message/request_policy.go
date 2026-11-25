@@ -27,12 +27,23 @@ func policyUnavailable(err error) seam.TypedError {
 // code (conversation busy, missing, ...) keeps it, so its outcome class is its
 // own; only an untyped error becomes "policy could not be checked"
 // (gormlin_bugs:284: that label now ends as a failure, not a hold).
+//
+// A ceiling that could not be READ never reaches here: the usage store admits
+// the request and logs usage.policy.unavailable_continued (gormlin:189 #7).
+// The untyped errors left are an attempt that already exists (a repeated paid
+// request), an incomplete attribution (no credential or billing lane), or a
+// parked turn whose consent could not be qualified; none of them can be sent.
 func (a *Authority) admissionFailure(job *dispatchJob, err error) seam.TypedError {
 	typed, known := policyFailure(err)
 	if known {
 		return typed
 	}
 	if typed.Code == "" {
+		if a.log != nil {
+			a.log.Warn("message: usage admission failed; request not sent", "module", "message", "receipt", true, "decision_point", "usage_admission",
+				"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
+				"cause_type", typedCauseType(err), "cause", err.Error(), "effect", "no provider request was sent")
+		}
 		return policyUnavailable(err)
 	}
 	if a.log != nil {
