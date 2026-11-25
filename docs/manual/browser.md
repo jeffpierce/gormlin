@@ -163,7 +163,7 @@ A page with unsaved work, such as a half-filled form or an unsaved editor, can a
 
 - **Closing a tab asks first**: the close mark, Ctrl+W (Cmd+W on a Mac), **Close tab** and **Close other tabs**. **Leave** closes the tab. **Stay** keeps the tab with everything typed in it. A tab that asks while you are looking at another comes to the front so you can answer it; with **Close other tabs**, each tab that asks comes up in turn. Tabs with nothing to lose close without asking.
 - **Quitting asks every tab the same way.** On Windows and Linux, closing the Gormlin window asks each open tab; the window closes once every tab has agreed. **Stay** on any tab cancels the quit: Gormlin stays open and usable, the tab you stayed on keeps its work, and tabs that had already closed are in **Reopen closed tab**. On a Mac, if such a prompt cancels a quit, Gormlin stays open and usable; a later quit starts fresh.
-- When an agent closes a tab that asks, the question is the agent's to answer while it has the wheel. Take the wheel to answer it yourself.
+- When an agent closes a tab that asks, the agent can answer the question, and so can you: your **Leave** or **Stay** acts at once, even while the agent is browsing.
 - File-chooser dialogs the page opens are Chromium's own.
 
 ## Secure tabs
@@ -232,7 +232,7 @@ When an agent reads the page it sees form fields as they are now, the way you se
 
 After `type_into_selector`, Gormlin reports the readback separately from the typing action. A sensitive or unreadable field returns `readback_status: withheld` with a reason and no value. An ordinary empty field is reported as an observed empty value. If the readback is stale, unavailable or fails, its status explains that; it does not mean the authorized typing or submit was withheld.
 
-Only one party types and clicks at a time. While the human owns input, the address field and buttons work normally and agents wait. When an agent starts a browser action it takes ownership and you see a banner under the toolbar, "Browser input ownership":
+Your toolbar always works. The address field, Back, Forward, Reload, Stop, Home, new tab, closing and switching tabs, find, zoom, and the answers to page dialogs and permission prompts act the moment you use them, even while an agent is browsing. The agent's next browser action is then not done; it is told you used the browser and re-reads the page before it acts again. Typing and clicking inside the page itself is one party at a time. When an agent starts a browser action it takes ownership of the page and you see a banner under the toolbar, "Browser input ownership":
 
 - "**name is browsing**" (for the main agent, "prime is browsing"), plus a line of progress such as what page it is reading.
 - Other states read "Human controls input", "Input ownership changing" and "Browser input unavailable".

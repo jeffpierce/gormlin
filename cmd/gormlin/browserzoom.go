@@ -12,9 +12,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// applyPageZoom serializes a keyboard zoom with tab changes and presentation
-// updates. The CEF call carries the exact human ownership revision to the
-// native effect boundary, where it is checked again immediately before zoom.
+// applyPageZoom serializes a zoom with tab changes and presentation updates.
+// It is the person's own action, so browser input ownership never refuses it
+// (gormlin:189): the toolbar caller marks a driving agent first.
 // source is page_key, chrome_command or browser_chrome (keyboardZoomSource).
 func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, action, receiptID, source string) error {
 	b.presentationMu.Lock()
@@ -38,9 +38,6 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 	if !visible {
 		return b.pageZoomRejected(fields, "stage_not_visible", errors.New("page stage is not visible"))
 	}
-	if b.ownership == nil || owner.State != "human" {
-		return b.pageZoomRejected(fields, "human_does_not_own_input", errors.New("human does not own browser input"))
-	}
 	if adapter == nil || adapter.host == nil {
 		return b.pageZoomRejected(fields, "native_zoom_unavailable", errors.New("native browser host unavailable"))
 	}
@@ -52,8 +49,7 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 	if err != nil {
 		return b.pageZoomRejected(fields, "zoom_observation_failed", err)
 	}
-	guarded := cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
-	after, err := adapter.host.ZoomContext(guarded, handle, nativeAction, nil)
+	after, err := adapter.host.ZoomContext(ctx, handle, nativeAction, nil)
 	if err != nil {
 		fields = append(fields, "old_level", before.Level, "old_factor", before.Factor,
 			"old_epoch", before.Epoch, "outcome", "rejected", "error", err.Error())

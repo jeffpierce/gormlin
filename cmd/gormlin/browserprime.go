@@ -40,7 +40,7 @@ func (b *browserWiring) controlAnswerPrime(ctx context.Context, cmd bridge.Brows
 		"answer_id", cmd.AnswerID, "state", state.State, "operation_id", state.OperationID,
 		"operation_state", state.OperationState, "destination_conversation_id", state.Destination.ConversationID,
 		"source_conversation_id", state.Source.ConversationID, "source_operation_id", state.Source.OperationID,
-		"endpoint_id", cmd.Endpoint.EndpointID, "target_id", cmd.TargetID, "generation", cmd.Generation)
+		"endpoint_id", cmd.Endpoint.EndpointID, "target_id", result.TargetID, "generation", result.Generation)
 	return result
 }
 
@@ -53,6 +53,6 @@ func (b *browserWiring) logAnswerPrimeRejected(cmd bridge.BrowserControlEvent, r
 	}
 	b.log.Warn("browser.answer.forward.rejected", "effect", effect, "module", string(seam.ModuleBrowser), "receipt", true,
 		"action", cmd.Action, "answer_id", cmd.AnswerID, "endpoint_id", cmd.Endpoint.EndpointID,
-		"target_id", cmd.TargetID, "generation", cmd.Generation,
+		"target_id", result.TargetID, "generation", result.Generation,
 		"error_code", result.ErrorCode, "error", result.Error)
 }

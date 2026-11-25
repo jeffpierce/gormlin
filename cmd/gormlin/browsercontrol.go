@@ -4,14 +4,18 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
-	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
+// BrowserControl runs one operator control from the Browser chrome. A control
+// acts on the tab showing when it arrives and never waits on, or is refused by,
+// browser input ownership: while an agent drives, the person's click acts at
+// once and the driving operation is told so on its next browser call
+// (gormlin:189). Only a missing page or a closing browser refuses it.
 func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserControlEvent) (bridge.BrowserControlResult, error) {
 	if cmd.Action == bridge.BrowserActionStop {
-		return b.stopSelectedBrowserLoad(ctx), nil
+		return b.stopSelectedBrowserLoad(ctx, cmd), nil
 	}
 	if !bridge.CloseSafeBrowserAction(cmd.Action) {
 		finish, err := b.retainOrdinaryWork(ctx)
@@ -25,7 +29,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	answerPalace := cmd.Action == bridge.BrowserActionSaveAnswerPalace || cmd.Action == bridge.BrowserActionAnswerPalaceState
 	answerPrime := cmd.Action == bridge.BrowserActionPrepareAnswerPrime || cmd.Action == bridge.BrowserActionAnswerPrimeState
 	libraryEdit := cmd.Action == bridge.BrowserActionBookmarkRemove || cmd.Action == bridge.BrowserActionHistoryRemove || cmd.Action == bridge.BrowserActionHistoryClear
-	libraryAction := answerMetadata || historyRead || answerPalace || answerPrime || libraryEdit
 	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
 	dialogAnswer := cmd.Action == bridge.BrowserActionJSDialogAccept || cmd.Action == bridge.BrowserActionJSDialogDismiss
 	nongrantingReply := cmd.Action == bridge.BrowserActionPagePermissionDismiss
@@ -45,7 +48,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	b.populateLibraryLocked(&result)
 	// A new tab acts on no tab, so it stays available when none is attached.
 	newTab := cmd.Action == bridge.BrowserActionNewTab || cmd.Action == bridge.BrowserActionNewSecureTab
-	currentToolbarTarget := bridge.BrowserToolbarCurrentTarget(cmd.Action)
 	closing := b.shuttingDown || b.workClosing
 	switchRecovery := false
 	if cmd.Action == bridge.BrowserActionSwitchTab && !closing {
@@ -53,14 +55,10 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		switchRecovery = tab != nil && tab.Key.Valid()
 	}
 	targetAvailable := b.attached || newTab || dialogAnswer || nongrantingReply || switchRecovery
-	matchesTarget := currentToolbarTarget || (cmd.TargetID == b.targetID && cmd.Generation == b.generation)
-	valid := cmd.Action == bridge.BrowserActionState || intervention || (targetAvailable && matchesTarget)
-	if valid && !currentToolbarTarget && !dialogAnswer && !nongrantingReply && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
-		valid = false
-	}
+	valid := cmd.Action == bridge.BrowserActionState || intervention || targetAvailable
 	targetCause := ""
 	if !valid {
-		targetCause = b.controlTargetCauseLocked(cmd, newTab)
+		targetCause = b.controlTargetCauseLocked()
 	}
 	b.mu.Unlock()
 	result.SessionSave = b.sessionSaveStatus()
@@ -77,8 +75,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		return result, nil
 	}
 	if !valid {
-		result.Outcome = "rejected"
-		result.ErrorCode = "invalid_target"
+		result.Outcome, result.ErrorCode, result.Error = "rejected", "browser_not_attached", targetCause
 		b.logControlRefused(cmd, binding, owner, result.ErrorCode, targetCause)
 		return result, nil
 	}
@@ -90,7 +87,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.Outcome, result.ErrorCode = "rejected", "browser_closing"
 		return result, nil
 	}
-	if (dialogAnswer || nongrantingReply) && (closing || owner.State == "human") {
+	if (dialogAnswer || nongrantingReply) && closing {
 		return b.controlRetainedPrompt(ctx, cmd, result), nil
 	}
 	if historyRead {
@@ -111,20 +108,12 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if ownershipAction(string(cmd.Action)) {
 		return b.controlOwnership(ctx, cmd, result), nil
 	}
-	if b.ownership == nil || owner.State != "human" {
-		result.Outcome = "rejected"
-		result.ErrorCode = "human_does_not_own_input"
-		result.Error = ownerRefusalText(owner.State)
-		if newTab {
-			result.Error = "New tab refused: " + result.Error
-		}
-		b.logControlRefused(cmd, binding, owner, result.ErrorCode, "owner_state="+string(owner.State))
-		return result, nil
-	}
+	// The control acts on the tab showing now, read here, not on one the page named.
 	b.mu.Lock()
-	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
-	if currentToolbarTarget {
-		binding = browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	binding = browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	tabID := cmd.TabID
+	if tabID == "" {
+		tabID = b.activeTabID
 	}
 	admissionErr := b.admitOrdinaryMutationLocked(ctx)
 	b.mu.Unlock()
@@ -132,17 +121,14 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.Outcome, result.ErrorCode, result.Error = "rejected", "browser_closing", admissionErr.Error()
 		return result, nil
 	}
-	if !currentToolbarTarget && !unchanged {
-		result.Outcome, result.ErrorCode = "rejected", "stale_target"
-		b.logControlRefused(cmd, binding, owner, result.ErrorCode, "active_tab_changed_during_check")
-		return result, nil
-	}
+	marked := b.operatorActed(cmd.Action, tabID)
+	defer func() { b.logControlActed(cmd, tabID, owner, marked, result) }()
 	reject := func(code string, err error) (bridge.BrowserControlResult, error) {
 		result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
 		b.logControlRefused(cmd, binding, owner, code, err.Error())
 		return result, nil
 	}
-	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
+	ctx = withBrowserTarget(ctx, binding)
 	switch cmd.Action {
 	case bridge.BrowserActionNewTab, bridge.BrowserActionNewSecureTab:
 		_, err := b.createTabWith(ctx, b.newTabURL(cmd.URL, "control_"+string(cmd.Action), true), false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})

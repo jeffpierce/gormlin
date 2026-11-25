@@ -9,9 +9,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-func (b *browserWiring) stopSelectedBrowserLoad(ctx context.Context) bridge.BrowserControlResult {
+// stopSelectedBrowserLoad stops the load of the tab showing now. Like every
+// operator control it acts while an agent drives, and marks that agent.
+func (b *browserWiring) stopSelectedBrowserLoad(ctx context.Context, cmd bridge.BrowserControlEvent) bridge.BrowserControlResult {
+	owner := b.ownerSnapshot()
 	b.mu.Lock()
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	tabID := b.activeTabID
 	var key cef.BrowserKey
 	if tab := b.tabs[binding.handle]; b.attached && b.adapter != nil && b.adapter.host != nil && tab != nil {
 		key = tab.Key
@@ -19,7 +23,9 @@ func (b *browserWiring) stopSelectedBrowserLoad(ctx context.Context) bridge.Brow
 	b.mu.Unlock()
 
 	result := bridge.BrowserControlResult{Action: bridge.BrowserActionStop, Outcome: seam.BrowserOutcomeAccepted}
+	marked := seam.OpaqueID("")
 	if key.Valid() {
+		marked = b.operatorActed(bridge.BrowserActionStop, tabID)
 		ctx = withBrowserTarget(tools.WithOrigin(ctx, b.toolbarOrigin), binding)
 		nav := b.issueBrowserNavigation(ctx, bridge.BrowserActionStop, "", &key)
 		result.Navigation = &nav
@@ -37,5 +43,8 @@ func (b *browserWiring) stopSelectedBrowserLoad(ctx context.Context) bridge.Brow
 	result.Observation = b.observationLocked()
 	b.populateLibraryLocked(&result)
 	b.mu.Unlock()
+	if key.Valid() {
+		b.logControlActed(cmd, tabID, owner, marked, result)
+	}
 	return result
 }

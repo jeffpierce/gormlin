@@ -80,7 +80,7 @@ func TestOwnershipWatchIsIdleWithoutAnAgentOwner(t *testing.T) {
 func TestOwnershipWatchReleasesWhenTheOperationEnds(t *testing.T) {
 	a, _ := newWatchedAuthority(t)
 	lifetime := make(chan struct{})
-	if _, err := a.Acquire(context.Background(), testActor(), lifetime); err != nil {
+	if _, err := a.Acquire(context.Background(), testActor(), "", lifetime); err != nil {
 		t.Fatal(err)
 	}
 	if s := a.Snapshot(); s.State != "agent" {
@@ -101,7 +101,7 @@ func TestOwnershipWatchReleasesAtLeaseExpiry(t *testing.T) {
 	t.Cleanup(func() { leaseDuration = prior })
 	a, _ := newWatchedAuthority(t)
 	acquired := time.Now()
-	if _, err := a.Acquire(context.Background(), testActor(), make(chan struct{})); err != nil {
+	if _, err := a.Acquire(context.Background(), testActor(), "", make(chan struct{})); err != nil {
 		t.Fatal(err)
 	}
 	waitForState(t, a, "human", "lease_expired", 2*time.Second)

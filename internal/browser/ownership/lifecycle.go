@@ -16,14 +16,11 @@ func (a *Authority) persist(before seam.BrowserOwnership, after *seam.BrowserOwn
 	}
 	changedAt := time.Now().UTC()
 	after.ChangedAt = &changedAt
-	a.mu.RLock()
-	eligible := a.eligibleAfter
-	a.mu.RUnlock()
 	// Acquiring/renewing a lease never rewrites the persistent manual latch.
 	settings := before.AutoAcquire != after.AutoAcquire || cause == "new_requests_allowed" || cause == "native_or_receipt_failure" || strings.HasSuffix(cause, "_requested")
 	var err error
 	if settings {
-		err = a.persistLatch(after.Revision, after.AutoAcquire, eligible, cause)
+		err = a.persistLatch(after.Revision, after.AutoAcquire, cause)
 	}
 	a.log.Info("browser ownership transition", "module", "browser", "target_id", a.target, "generation", a.generation,
 		"revision", after.Revision, "from_state", before.State, "state", after.State, "cause", cause, "switch_written", settings && err == nil)
@@ -75,7 +72,7 @@ func (a *Authority) fail(s seam.BrowserOwnership, cause error) error {
 	s.Cause = "native_or_receipt_failure"
 	s.EffectUnobserved = true
 	a.setLocked(s)
-	intent := *a.newLatchLocked(s.Revision, false, a.eligibleAfter, "native_or_receipt_failure", false)
+	intent := *a.newLatchLocked(s.Revision, false, "native_or_receipt_failure", false)
 	a.mu.Unlock()
 	a.notify()
 	// Persist the safe off preference when possible; a settings failure cannot

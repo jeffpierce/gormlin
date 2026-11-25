@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { useBrowserControl } from '../browser/browserControl';
 
 /**
- * Transcript links use the same observed target and ownership as Browser controls.
+ * Transcript links open like any Browser control: on the person's click, even while an agent drives.
  * A file: URL reaches here only from the host, which checked the file and built it.
  */
 export function useTranscriptLinks({ browser, openBrowser, selectPage, reportError, announce }: {
@@ -20,9 +20,6 @@ export function useTranscriptLinks({ browser, openBrowser, selectPage, reportErr
     if (!/^(https?:\/\/|file:\/\/\/)/i.test(url)) { fail('This link needs an absolute HTTP or HTTPS address.'); return; }
     if (!browser.state.attached || !browser.state.target_id || browser.state.generation === null) {
       fail('Browser is not attached yet. Try the link again when Browser is available.'); return;
-    }
-    if (browser.state.input_owner.state !== 'human') {
-      fail('Browser input is unavailable until human ownership is observed. Open Browser to review its current owner.'); return;
     }
     reportError(null); selectPage(); openBrowser();
     announce('polite', 'Opening link in a new Browser tab.');

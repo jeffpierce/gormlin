@@ -131,7 +131,7 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 		return nil
 	}
 	if action == "stop_loading" {
-		result := b.stopSelectedBrowserLoad(ctx)
+		result := b.stopSelectedBrowserLoad(ctx, bridge.BrowserControlEvent{Action: bridge.BrowserActionStop})
 		if result.Outcome == "issued" || result.Outcome == "accepted" {
 			return nil
 		}

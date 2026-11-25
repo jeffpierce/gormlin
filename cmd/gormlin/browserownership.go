@@ -84,7 +84,7 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if err := b.admitWebMCPInteraction(binding.handle, action, e.OperationID, e.ToolCallID); err != nil {
 		return nil, err
 	}
-	guard, err := b.ownership.Acquire(ctx, actor, e.OperationDone)
+	guard, err := b.ownership.Acquire(ctx, actor, latestHumanInput(e), e.OperationDone)
 	if err != nil {
 		return refuse("ownership_refused", err)
 	}
@@ -100,6 +100,17 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	}
 	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)
 	return guarded, nil
+}
+
+// latestHumanInput is the newest human message this operation has received:
+// the Allow agent grant is ordered against it, not against a clock.
+func latestHumanInput(e tools.ExecutionContext) seam.OpaqueID {
+	if e.LatestHumanInput != nil {
+		if latest := e.LatestHumanInput(); latest != "" {
+			return latest
+		}
+	}
+	return e.HumanSourceMessageID
 }
 
 func ownershipAction(action string) bool {
@@ -162,7 +173,6 @@ func (b *browserWiring) logOwnershipControl(cmd bridge.BrowserControlEvent, resu
 		durabilityFailure = "settings_write_failed"
 	}
 	b.log.Info("browser ownership control", "module", "browser", "receipt", true, "action", cmd.Action,
-		"requested_target_id", cmd.TargetID, "requested_generation", cmd.Generation,
 		"target_id", result.TargetID, "generation", result.Generation,
 		"resolved_operation_id", resolved, "outcome", result.Outcome, "revision", result.InputOwner.Revision,
 		"error_code", result.ErrorCode, "error", result.Error,
