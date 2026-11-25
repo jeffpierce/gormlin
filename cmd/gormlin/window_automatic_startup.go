@@ -42,7 +42,12 @@ func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
 	}
 	defer finish()
 	if w.d.bootStores != nil && w.d.usage == nil {
+		waitStart := time.Now()
 		stores, err := w.d.bootStores.waitAll(ctx)
+		// Usage replay (usage-store span) is the usual last store to finish; this says how long startup
+		// had to wait for it after the window was ready.
+		w.log.Info("boot stage timing", "module", "cli", "receipt", true, "stage", "startup-waited-for-boot-stores",
+			"waited_ms", time.Since(waitStart).Milliseconds(), "elapsed_ms_since_process_start", bootClock.sinceProcessStart().Milliseconds(), "ok", err == nil)
 		if err != nil {
 			return "boot_stores", err
 		}

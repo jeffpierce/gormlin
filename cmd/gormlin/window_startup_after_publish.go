@@ -13,7 +13,9 @@ import "time"
 //   - the job-result recovery pass reads the parent transcripts of finished jobs
 //     (jobcomposition.go);
 //   - the native toast, taskbar badge and Discord alert deliveries prime and start
-//     (alerts_start.go).
+//     (alerts_start.go);
+//   - the Palace index's boot recovery scan, which decodes every Palace file
+//     (palace_index_recovery; internal/palace/index_resume_boot.go).
 //   - the storage cleanup's scheduled passes (first one a few minutes in, then hourly;
 //     storage_sweep.go).
 //
@@ -46,6 +48,9 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		}()
 	}
 	w.afterPublishTask("alert_deliveries", func() { c.toastDelivery.startAfterPublish(w.ctx, w.log) })
+	if normal.palaceIndex != nil {
+		w.afterPublishTask("palace_index_recovery", normal.palaceIndex.RecoverAtBoot) // settles runs a previous owner left live; logs reconcile_ms/resume_ms/auto_scan_ms
+	}
 	w.startStorageSweep(c) // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
 }
 

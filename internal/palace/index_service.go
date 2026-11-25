@@ -45,16 +45,31 @@ type indexWorkerHandle struct {
 	preparing *indexPreparation
 }
 
+// NewIndexService builds the service and settles what the previous owner left
+// behind before it returns (RecoverAtBoot).
 func NewIndexService(ctx context.Context, store *Store) *IndexService {
+	s := newIndexService(ctx, store)
+	s.RecoverAtBoot()
+	return s
+}
+
+// NewIndexServiceDeferred builds the service without the boot recovery scan, which
+// decodes every database file (about 0.45 s on a 10 MB Palace) and is not needed to
+// show a chat. Saves already wake automatic embedding; the caller runs
+// RecoverAtBoot once the first window is published. Until it has run, index reads
+// and commands settle a run whose owner is gone themselves (reconcileMissingOwnerLocked).
+func NewIndexServiceDeferred(ctx context.Context, store *Store) *IndexService {
+	s := newIndexService(ctx, store)
+	s.attachAuto()
+	return s
+}
+
+func newIndexService(ctx context.Context, store *Store) *IndexService {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	owned, cancel := context.WithCancel(ctx)
-	s := &IndexService{store: store, ctx: owned, cancel: cancel, active: map[string]*indexWorkerHandle{}, autoActive: map[string]bool{}, runtimeErrors: map[string]string{}, unresolvedDatabases: map[string]struct{}{}}
-	s.reconcileOwnerLoss()
-	s.resumeInterrupted()
-	s.registerAuto()
-	return s
+	return &IndexService{store: store, ctx: owned, cancel: cancel, active: map[string]*indexWorkerHandle{}, autoActive: map[string]bool{}, runtimeErrors: map[string]string{}, unresolvedDatabases: map[string]struct{}{}}
 }
 func (s *IndexService) Close() error {
 	if s == nil {

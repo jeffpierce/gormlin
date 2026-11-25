@@ -39,7 +39,9 @@ func (w *windowStartup) configureNormalPalace(d windowDeps, normal *windowNormal
 	})
 	toolspalacememory.Register(w.registry, palace)
 	toolspalacesemantic.Register(w.registry, palace)
-	palaceIndex := palacestore.NewIndexService(w.ctx, palace)
+	// The boot recovery scan decodes every Palace file (about 0.45 s); it runs after the
+	// first window is published (startAfterPublish, palace_index_recovery).
+	palaceIndex := palacestore.NewIndexServiceDeferred(w.ctx, palace)
 	palaceSide := composeWindowPalace(w.registry, palace, palaceIndex, d, w.log)
 	normal.palaceBootstrap = palaceSide.bootstrap
 	// Save the index immediately so every later composition failure stops it.
