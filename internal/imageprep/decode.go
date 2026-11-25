@@ -1,4 +1,4 @@
-package fs
+package imageprep
 
 import (
 	"bytes"
@@ -12,11 +12,11 @@ import (
 	"github.com/gen2brain/heic"
 )
 
-// decodeAny decodes with the registered formats, then the cases they miss:
+// DecodeAny decodes with the registered formats, then the cases they miss:
 // ISO containers branded mif1/msf1 (most phone HEIC files register under no
 // format) and the BMP variants golang.org/x/image/bmp leaves out (16-bit and
 // bit-field BMPs, which Windows itself writes).
-func decodeAny(data []byte) (image.Image, string, error) {
+func DecodeAny(data []byte) (image.Image, string, error) {
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err == nil {
 		return img, format, nil

@@ -27,10 +27,8 @@ var textTypes = map[string]string{
 func classify(filename string, data []byte) (imageInfo, error) {
 	detected := http.DetectContentType(data)
 	switch {
-	case detected == "image/png" || detected == "image/jpeg" || detected == "image/gif" || detected == "image/webp":
+	case strings.HasPrefix(detected, "image/") || isPhoneImage(data) || isTIFF(data):
 		return inspect(data)
-	case strings.HasPrefix(detected, "image/"):
-		return imageInfo{}, imageFailure{"unsupported_type", "images of type " + detected + " cannot be attached; PNG, JPEG, GIF and WebP are supported"}
 	case detected == "application/pdf":
 		return imageInfo{kind: seam.ContentBlockDocument, mediaType: "application/pdf"}, nil
 	}
@@ -44,6 +42,11 @@ func classify(filename string, data []byte) (imageInfo, error) {
 		return imageInfo{kind: seam.ContentBlockDocument, mediaType: mediaType}, nil
 	}
 	return imageInfo{}, imageFailure{"unsupported_type", "files of type " + detected + " cannot be attached; images, PDFs and UTF-8 text files are supported"}
+}
+
+// isTIFF: content sniffing calls TIFF application/octet-stream.
+func isTIFF(data []byte) bool {
+	return len(data) >= 4 && (string(data[:4]) == "II*\x00" || string(data[:4]) == "MM\x00*")
 }
 
 func containsNUL(data []byte) bool {

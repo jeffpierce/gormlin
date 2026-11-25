@@ -10,7 +10,7 @@ import (
 
 func (s *Service) begin(owner string, req Request) (Reply, error) {
 	if strings.TrimSpace(req.RequestID) == "" || req.Size <= 0 || req.Size > MaxFileBytes {
-		return Reply{}, protocolError("invalid_metadata", "attachment size must be 1 byte to 8 MiB and a request id is required")
+		return Reply{}, protocolError("invalid_metadata", "attachment size must be 1 byte to 32 MiB and a request id is required")
 	}
 	s.expire()
 	filename := safeBasename(req.Filename)

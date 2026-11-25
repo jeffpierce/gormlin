@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/imageprep"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	it "github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -14,7 +15,7 @@ import (
 // harness_screenshot and computer_use return theirs: the bytes go to the
 // object store and the result carries an image block the provider adapter
 // attaches for the model to look at. A format or size a provider does not
-// take is converted first (read_image_convert.go). A model that cannot take
+// take is converted first (internal/imageprep, shared with attachments). A model that cannot take
 // images gets the block's text form from the adapter, never a silent drop.
 
 type imageObjectsKey struct{}
@@ -34,7 +35,7 @@ func imageObjectsFrom(ctx context.Context) *objects.Store {
 }
 
 // maxImageReadBytes is the largest single image providers accept as input.
-const maxImageReadBytes = 5 << 20
+const maxImageReadBytes = imageprep.MaxBytes
 
 // maxImageFileBytes bounds an image file read before it is scaled down.
 const maxImageFileBytes = 64 << 20
@@ -71,26 +72,26 @@ func readImage(ctx context.Context, rawPath, kind string, data []byte, fileHash 
 	if store == nil || !isImageFile(kind, data) {
 		return it.ToolResult{}, false, nil
 	}
-	prepared, err := prepareImage(data)
+	prepared, err := imageprep.Prepare(data)
 	if err != nil {
 		slog.Default().InfoContext(ctx, "fs read refused image", "module", fsModule, "operation_id", op, "decision", "refused_image",
 			"cause", err, "detected_type", kind, "size_bytes", len(data), "receipt", true)
 		return it.ToolResult{}, true, newToolError(CodeBinary, "This "+kind+" could not be opened as an image", err)
 	}
-	ref, err := store.Put(ctx, prepared.data, prepared.mediaType)
+	ref, err := store.Put(ctx, prepared.Data, prepared.MediaType)
 	if err != nil {
 		slog.Default().WarnContext(ctx, "fs read image not saved", "module", fsModule, "operation_id", op, "decision", "refused_image",
-			"cause", err, "media_type", prepared.mediaType, "size_bytes", len(prepared.data), "effect", "the image is not shown to the model")
+			"cause", err, "media_type", prepared.MediaType, "size_bytes", len(prepared.Data), "effect", "the image is not shown to the model")
 		return it.ToolResult{}, true, newToolError(CodeBinary, "The image could not be saved for viewing", err)
 	}
 	uri := store.URI(ref)
-	image := it.ImageResult(prepared.data, prepared.mediaType)
+	image := it.ImageResult(prepared.Data, prepared.MediaType)
 	image.Blocks[0].URI, image.Blocks[0].Data = uri, nil
-	fields := map[string]any{"path": rawPath, "media_type": prepared.mediaType, "size_bytes": len(prepared.data),
-		"width": prepared.width, "height": prepared.height, "hash": fileHash, "uri": uri, "untrusted_pixels": true}
-	if prepared.converted {
-		fields["converted_from"] = map[string]any{"format": prepared.sourceFormat, "size_bytes": len(data),
-			"width": prepared.sourceW, "height": prepared.sourceH}
+	fields := map[string]any{"path": rawPath, "media_type": prepared.MediaType, "size_bytes": len(prepared.Data),
+		"width": prepared.Width, "height": prepared.Height, "hash": fileHash, "uri": uri, "untrusted_pixels": true}
+	if prepared.Converted {
+		fields["converted_from"] = map[string]any{"format": prepared.SourceFormat, "size_bytes": len(data),
+			"width": prepared.SourceW, "height": prepared.SourceH}
 	}
 	meta, err := jsonResult(fields)
 	if err != nil {
@@ -98,8 +99,8 @@ func readImage(ctx context.Context, rawPath, kind string, data []byte, fileHash 
 	}
 	meta.Blocks = append(image.Blocks, meta.Blocks...)
 	slog.Default().InfoContext(ctx, "fs read returned image", "module", fsModule, "operation_id", op, "decision", "image",
-		"media_type", prepared.mediaType, "size_bytes", len(prepared.data), "source_format", prepared.sourceFormat,
-		"source_bytes", len(data), "converted", prepared.converted, "conversion_cause", prepared.conversionCause,
-		"width", prepared.width, "height", prepared.height, "uri", uri, "receipt", true)
+		"media_type", prepared.MediaType, "size_bytes", len(prepared.Data), "source_format", prepared.SourceFormat,
+		"source_bytes", len(data), "converted", prepared.Converted, "conversion_cause", prepared.ConversionCause,
+		"orientation", prepared.Orientation, "width", prepared.Width, "height", prepared.Height, "uri", uri, "receipt", true)
 	return meta, true, nil
 }

@@ -6,11 +6,10 @@ package imageimport
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 const (
-	// MaxImageBytes is the largest image: the Anthropic per-image limit.
-	MaxImageBytes = 7_500_000
-	// MaxFileBytes is the largest attachment of any kind (8 MiB), the
-	// reference product's per-file limit. An image is held to MaxImageBytes.
-	MaxFileBytes  = 8 << 20
+	// MaxFileBytes is the largest attachment of any kind (32 MiB, what the big
+	// chat apps take). An image of any size is scaled to what a provider takes
+	// after upload (internal/imageprep), so it has no smaller limit of its own.
+	MaxFileBytes  = 32 << 20
 	MaxChunkBytes = 256 * 1024
 )
 

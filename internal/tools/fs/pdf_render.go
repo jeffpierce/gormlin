@@ -3,6 +3,7 @@ package fs
 import (
 	"context"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/imageprep"
 	"log/slog"
 	"strings"
 	"sync"
@@ -99,7 +100,7 @@ func readPDFPages(ctx context.Context, rawPath string, data []byte, pages, fileH
 		if err != nil {
 			return it.ToolResult{}, true, newToolError(CodeBinary, fmt.Sprintf("page %d could not be rendered", page), err)
 		}
-		encoded, mediaType, err := encodeForModel(scaleToFit(rendered.Result.RenderedImage, renderedPageSide))
+		encoded, mediaType, err := imageprep.EncodeForModel(imageprep.ScaleToFit(rendered.Result.RenderedImage, renderedPageSide))
 		rendered.CleanupFunc()
 		if err != nil {
 			return it.ToolResult{}, true, err

@@ -53,6 +53,15 @@ func (s *Service) process(ss *session) {
 		s.fail(ss, "object_store", "image object store is unavailable")
 		return
 	}
+	if p := info.prepared; p != nil {
+		if p.Converted {
+			s.log.Info("attachment image converted", "module", "imageimport", "upload_id", ss.id, "filename", logName(ss.filename),
+				"cause", p.ConversionCause, "source_format", p.SourceFormat, "source_bytes", len(data), "source_width", p.SourceW,
+				"source_height", p.SourceH, "orientation", p.Orientation, "media_type", p.MediaType, "bytes", len(p.Data),
+				"width", p.Width, "height", p.Height)
+		}
+		data = p.Data
+	}
 	ref, err := s.store.Put(ss.ctx, data, info.mediaType)
 	if err != nil {
 		ss.mu.Lock()

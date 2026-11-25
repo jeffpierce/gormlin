@@ -1,50 +1,54 @@
 package imageimport
 
 import (
-	"bytes"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"path/filepath"
 	"strings"
 	"unicode"
 
+	"github.com/jeffpierce/gormlin/internal/imageprep"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-const maxImagePixels int64 = 16 * 1024 * 1024
 
 type imageInfo struct {
 	kind      seam.ContentBlockType
 	mediaType string
 	width     int
 	height    int
+	// prepared is set for an image: what is stored and sent (the upload itself,
+	// or the photo scaled and re-encoded so a provider takes it).
+	prepared *imageprep.Prepared
 }
 
 type imageFailure struct{ code, message string }
 
 func (e imageFailure) Error() string { return e.message }
 
+// inspect turns any image a phone or desktop produces (a 48-megapixel photo,
+// HEIC, AVIF, BMP, TIFF, ICO) into one a provider takes, the same way fs read
+// does (internal/imageprep). An image is refused only when it cannot be
+// decoded at all, or is too big to open safely (over 256 megapixels).
 func inspect(data []byte) (imageInfo, error) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	prepared, err := imageprep.Prepare(data)
 	if err != nil {
-		return imageInfo{}, imageFailure{"invalid_image", "image bytes are not a supported format"}
+		return imageInfo{}, imageFailure{"invalid_image", "This image could not be opened: " + err.Error()}
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
-		return imageInfo{}, imageFailure{"image_dimensions", "image dimensions exceed the supported limit"}
+	if prepared.Width <= 0 || prepared.Height <= 0 {
+		return imageInfo{}, imageFailure{"invalid_image", "This image has no pixels."}
 	}
-	mediaType, ok := map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[strings.ToLower(format)]
-	if !ok {
-		return imageInfo{}, imageFailure{"invalid_image", "image bytes are not a supported format"}
+	return imageInfo{kind: seam.ContentBlockImage, mediaType: prepared.MediaType, width: prepared.Width, height: prepared.Height, prepared: &prepared}, nil
+}
+
+// isPhoneImage: an ISO media container branded HEIC/HEIF or AVIF, which
+// content sniffing does not call an image.
+func isPhoneImage(data []byte) bool {
+	if len(data) < 12 || string(data[4:8]) != "ftyp" {
+		return false
 	}
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-		return imageInfo{}, imageFailure{"invalid_image", "image bytes could not be decoded"}
+	switch string(data[8:12]) {
+	case "avif", "avis", "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1":
+		return true
 	}
-	if int64(len(data)) > MaxImageBytes {
-		return imageInfo{}, imageFailure{"image_too_large", "image is larger than the 7,500,000 byte image limit"}
-	}
-	return imageInfo{kind: seam.ContentBlockImage, mediaType: mediaType, width: cfg.Width, height: cfg.Height}, nil
+	return false
 }
 
 func safeBasename(name string) string {

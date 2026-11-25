@@ -10,12 +10,11 @@ import type { ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ConversationJournal } from './useConversationJournal';
 import { rebindCapture } from './viewerResume';
 
-// The host (internal/imageimport) enforces the same per-file limits: 8 MiB for
-// any file, 7,500,000 bytes for an image.
-const MAX_FILE = 8 * 1024 * 1024;
-const MAX_IMAGE = 7_500_000;
+// The host (internal/imageimport) enforces the same per-file limit, 32 MiB. An image has no smaller limit:
+// the host scales a big photo to what the model takes after it arrives (internal/imageprep).
+const MAX_FILE = 32 * 1024 * 1024;
 const MAX_FILES = 8;
-const MAX_TOTAL = 20 * 1024 * 1024;
+const MAX_TOTAL = 64 * 1024 * 1024;
 const CHUNK = 256 * 1024;
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type Update = (image: ComposerImage) => ComposerImage;
@@ -36,10 +35,9 @@ function captureStillValid(item: ConversationController | undefined, capture: Im
 const mib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 /** Whole-batch refusal: nothing is attached unless every file fits. Names the offending files. */
 function refuseBatch(selected: readonly File[], existing: readonly ComposerImage[]): string | null {
-  const limit = (file: File): number => (file.type.startsWith('image/') ? MAX_IMAGE : MAX_FILE);
-  const oversized = selected.filter((file) => file.size > limit(file));
+  const oversized = selected.filter((file) => file.size > MAX_FILE);
   if (oversized.length > 0) {
-    return `Nothing was attached. Too large: ${oversized.map((file) => `${file.name || 'Unnamed file'} (${mib(file.size)}, limit ${mib(limit(file))})`).join(', ')}.`;
+    return `Nothing was attached. Too large: ${oversized.map((file) => `${file.name || 'Unnamed file'} (${mib(file.size)}, limit ${mib(MAX_FILE)})`).join(', ')}.`;
   }
   const empty = selected.filter((file) => file.size === 0);
   if (empty.length > 0) return `Nothing was attached. Empty: ${empty.map((file) => file.name || 'Unnamed file').join(', ')}.`;

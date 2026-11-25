@@ -1,4 +1,4 @@
-package fs
+package imageprep
 
 import (
 	"bytes"
@@ -38,16 +38,16 @@ func TestPrepareImageConvertsWhatProvidersRefuse(t *testing.T) {
 		}
 	}
 	for name, data := range cases {
-		got, err := prepareImage(data)
+		got, err := Prepare(data)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if _, ok := map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}[got.mediaType]; !ok ||
-			len(got.data) > maxImageReadBytes || got.width > maxPassThroughSide || got.height > maxPassThroughSide {
-			t.Errorf("%s: unusable result %s %dx%d %d bytes", name, got.mediaType, got.width, got.height, len(got.data))
+		if _, ok := map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}[got.MediaType]; !ok ||
+			len(got.Data) > MaxBytes || got.Width > PassThroughSide || got.Height > PassThroughSide {
+			t.Errorf("%s: unusable result %s %dx%d %d bytes", name, got.MediaType, got.Width, got.Height, len(got.Data))
 		}
-		t.Logf("%s: %s %dx%d -> %s %dx%d converted=%v cause=%s", name, got.sourceFormat, got.sourceW, got.sourceH,
-			got.mediaType, got.width, got.height, got.converted, got.conversionCause)
+		t.Logf("%s: %s %dx%d -> %s %dx%d converted=%v cause=%s", name, got.SourceFormat, got.SourceW, got.SourceH,
+			got.MediaType, got.Width, got.Height, got.Converted, got.ConversionCause)
 	}
 }
