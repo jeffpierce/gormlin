@@ -24,6 +24,10 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 			Message:         "The conversation history could not be read, so the message was not sent.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "load_transcript_failed", Message: err.Error()}}
 	}
+	// Kept: the accepted coordinates are already durable and the reply commits at
+	// exactly this generation (commitPairCore returns StaleGenerationError
+	// otherwise). Running against a newer head would pay for a turn whose reply
+	// can never be saved, so it is refused before any provider call.
 	c := transcript.Conversation
 	reason := "generation_mismatch"
 	if err != nil {
@@ -32,7 +36,7 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 	if err != nil || c.ConversationID != cmd.ConversationID || c.StandingAgentID != cmd.StandingAgentID ||
 		c.HeadID != cmd.ConversationHeadID || c.Generation != cmd.ExpectedConversationGeneration {
 		log.Log(ctx, warnWhen(reason == "load_transcript_failed"), "message: history snapshot rejected before dispatch", "receipt", true,
-			"effect", "the send is refused as stale and the caller retries with the current head", "decision_point", "context_assembly",
+			"effect", "the turn did not start and nothing was charged; its reply could not be saved on top of the newer history, so the person sends again from the latest head", "decision_point", "context_assembly",
 			"reason", reason, "conversation_id", cmd.ConversationID,
 			"expected_head", cmd.ConversationHeadID, "observed_head", c.HeadID,
 			"expected_generation", cmd.ExpectedConversationGeneration, "observed_generation", c.Generation)
@@ -40,7 +44,7 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 			Code: seam.CodeGenerationStale, Phase: seam.PhaseValidation,
 			Retryability: seam.RetrySafeNow, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
-			Message:         "The conversation changed before this message was sent. Try sending again.",
+			Message:         "The conversation changed while this message was waiting to send, so nothing was sent or charged. Send it again to continue from the latest messages.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: reason},
 		}
 	}

@@ -2,7 +2,7 @@ package message
 
 import "time"
 
-// dispatchLoop starts accepted work in FIFO admission order. There is no
+// dispatchLoop starts accepted work in admission order. There is no
 // dispatch ceiling; each operation has its own lifetime and cancel function.
 func (a *Authority) dispatchLoop() {
 	defer a.workerWG.Done()
@@ -17,18 +17,9 @@ func (a *Authority) dispatchLoop() {
 				return
 			}
 		}
-		<-job.ready
-		log := a.logWith(job.op.operationID, job.op.traceID)
-		log.Info("message: command dequeued", "decision_point", "dispatch_start",
-			"queue_depth", a.queueDepth(), "queue_wait_ms", time.Since(job.queuedAt).Milliseconds(), "bound", 0)
-		select {
-		case <-a.stopCh:
-			a.mu.Lock()
-			job.op.cancelRequested = true
-			a.mu.Unlock()
-			a.notifyWork(job.op.conversationID) // reads as cancelling
-		default:
-		}
+		// The loop only pops and hands off. Each job waits for its own accepted
+		// event inside its own goroutine, so a slow accepted-event write for one
+		// conversation never holds back another conversation's turn.
 		a.mu.Lock()
 		job.op.executionActive = true
 		a.mu.Unlock()
@@ -36,6 +27,20 @@ func (a *Authority) dispatchLoop() {
 		a.activeWG.Add(1)
 		go func() {
 			defer a.activeWG.Done()
+			readyWaitStart := time.Now()
+			<-job.ready
+			log := a.logWith(job.op.operationID, job.op.traceID)
+			log.Info("message: command dequeued", "decision_point", "dispatch_start",
+				"queue_depth", a.queueDepth(), "queue_wait_ms", time.Since(job.queuedAt).Milliseconds(),
+				"accepted_publish_wait_ms", time.Since(readyWaitStart).Milliseconds(), "bound", 0)
+			select {
+			case <-a.stopCh:
+				a.mu.Lock()
+				job.op.cancelRequested = true
+				a.mu.Unlock()
+				a.notifyWork(job.op.conversationID) // reads as cancelling
+			default:
+			}
 			a.runDispatch(job)
 			a.finishDispatchExecution(job.op)
 		}()
