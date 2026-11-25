@@ -7,6 +7,7 @@ import { typedErrorOf, typedErrorRow } from './transcriptModel';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import { mergeNoticeHistory } from './conversationNotices';
 import { causeTypeOf } from '../bridge/refusalCause';
+import { attachEvent } from './attachTimeline';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type TerminalResult = (envelope: Record<string, unknown>) => void;
@@ -58,10 +59,11 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     const routeChoice = item?.selectedRouteModel ?? null;
     const readyImages = browserContext ? [] : item?.images.filter((image) => image.state === 'ready' && image.canonical !== undefined) ?? [];
     const blockedImages = !browserContext && (item?.images.some((image) => image.state !== 'ready' || image.canonical === undefined) ?? false);
-    if (id === null || item === undefined || !item.hydrated || routeChoice === null) {
-      announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.');
-      return null;
-    }
+    if (id === null || item === undefined) { announce?.('assertive', 'Open a conversation before sending.'); return null; }
+    if (routeChoice === null) { announce?.('assertive', 'Choose a model before sending.'); return null; }
+    // An early send (saved messages still loading) goes now: the host sends to the
+    // conversation's current attachment and current head, and logs both.
+    if (!item.hydrated) attachEvent(client, ready, 'chat.send.before_hydration', { has_attachment: item.attachment !== null }, id);
     if (blockedImages) { announce?.('assertive', 'Remove or resolve the attached images before sending.'); return null; }
     if (text.trim() === '' && readyImages.length === 0) { announce?.('assertive', 'Add a message or image before sending.'); return null; }
     const requestID = crypto.randomUUID(); const submittedDraft = item.draft;
@@ -105,7 +107,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       void poll(id);
     });
     return requestID;
-  }, [activeID, announce, client, consume, current, ingest, mutate, notice, onAcceptedInput, poll]);
+  }, [activeID, announce, client, consume, current, ingest, mutate, notice, onAcceptedInput, poll, ready]);
   const sendBrowserAsk = useCallback((text: string, observedURL: string, conversationId?: string): string | null => {
     const url = observedURL.trim();
     // A question about no page (empty URL) is sent as the prompt alone.
