@@ -69,10 +69,15 @@ func (s *Store) goalJobs() ([]jobfiles.Job, error) {
 			return nil, err
 		}
 		started := time.Now()
-		list, err := jobs.List(KindGoal)
+		source := "sidecars"
+		list, err := s.fastGoalJobs(jobs)
 		if err != nil {
-			c.build.Unlock()
-			return nil, err
+			s.log.Warn("goal list without the jobs index failed; asking the index", "module", "goals", "cause", err.Error(), "effect", "this read waits for the jobs index")
+			source = "index"
+			if list, err = jobs.List(KindGoal); err != nil {
+				c.build.Unlock()
+				return nil, err
+			}
 		}
 		c.mu.Lock()
 		if c.gen == gen || attempt >= 2 {
@@ -83,7 +88,10 @@ func (s *Store) goalJobs() ([]jobfiles.Job, error) {
 					c.jobs[job.ID] = job
 					bytes += len(job.Body)
 				}
-				s.logEvent("goal cache built", "goals", len(list), "bytes", bytes, "elapsed_ms", time.Since(started).Milliseconds())
+				s.logEvent("goal cache built", "goals", len(list), "bytes", bytes, "elapsed_ms", time.Since(started).Milliseconds(), "source", source)
+				if source == "sidecars" {
+					go s.verifyGoalList(jobs, len(list))
+				}
 			}
 			c.mu.Unlock()
 			c.build.Unlock()

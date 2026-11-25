@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -41,9 +42,10 @@ func (r *Runtime) ReconcileUsageAttributionPage(ctx context.Context, cursor stri
 func (r *Runtime) ReconcileUsageAttribution(ctx context.Context, limit int) error {
 	r.tally.reset()
 	var failures []error
-	for ctx.Err() == nil {
+	for pass := 1; ctx.Err() == nil; pass++ {
 		productivePass := false
 		r.tally.startPass()
+		passStarted := time.Now()
 		for cursor := ""; ctx.Err() == nil; {
 			next, productive, err := r.ReconcileUsageAttributionPage(ctx, cursor, limit)
 			productivePass = productivePass || productive
@@ -59,6 +61,9 @@ func (r *Runtime) ReconcileUsageAttribution(ctx context.Context, limit int) erro
 			}
 			cursor = next
 		}
+		counts := r.tally.counts()
+		slog.Default().Info("goal usage attribution recovery pass", "module", "goals", "pass", pass, "candidates", counts.Candidates, "newly_attributed_so_far", counts.NewlyAttributed,
+			"already_attributed", counts.AlreadyAttributed, "productive", productivePass, "another_pass", productivePass, "elapsed_ms", time.Since(passStarted).Milliseconds())
 		if !productivePass {
 			return errors.Join(errors.Join(failures...), ctx.Err())
 		}

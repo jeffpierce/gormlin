@@ -23,11 +23,14 @@ func linkedParentSnapshot(g *goal, c childRecord) (seam.GoalExecutionSnapshot, b
 }
 
 // parentSnapshotOf returns the live snapshot of a child link's parent
-// operation, or the one the goal file's link makes exact.
+// operation, or the one the goal file's link makes exact. It is for attribution
+// recovery, which compares only the snapshot's goal, revision, scope, role, origin and spec; so it takes the
+// in-memory snapshot as it is and does not read the goal file again for the activation receipt that
+// snapshotFor resolves. That read ran once per child attempt under the goal's write lock and made one recovery
+// batch hold the lock for ~1 s at boot.
 func (s *Store) parentSnapshotOf(g *goal, c childRecord) (snap seam.GoalExecutionSnapshot, rebuilt, ok bool, err error) {
-	snap, found, err := s.snapshotFor(c.ParentOperationID)
-	if err != nil || found {
-		return snap, false, found, err
+	if snap, found := s.ops.snapshot(c.ParentOperationID); found {
+		return snap, false, true, nil
 	}
 	snap, ok = linkedParentSnapshot(g, c)
 	return snap, true, ok, nil

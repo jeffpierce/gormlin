@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -25,17 +26,43 @@ func (s *Store) RecordGoalUsageAttributionRepairs(ctx context.Context, repairs [
 		return changes, err
 	}
 	goalID := first.Candidate.GoalID
+	asked := time.Now()
 	// A repair decides which goal an attempt belongs to across every goal (link lock), then writes this one.
 	s.cross.link.Lock()
 	defer s.cross.link.Unlock()
-	defer s.lockGoal(goalID, "attribution_repairs")()
-	g, err := s.load(goalID)
-	if err != nil {
-		return changes, err
-	}
+	unlock, goalWait := s.lockGoalTimed(goalID, "attribution_repairs")
+	defer unlock()
+	locked := time.Now()
 	var failures []error
 	var observed []seam.GoalUsageAttributionRepair
-	applied := 0
+	applied, saved := 0, false
+	// One line per pass, where its outcome is known: what the pass changed, how long it waited for the locks and
+	// how long it held them. Quiet passes (nothing changed, no failure, under 50 ms) are counted by the recovery
+	// run's own summary instead of logged one by one.
+	defer func() {
+		changed := 0
+		for _, c := range changes {
+			if c {
+				changed++
+			}
+		}
+		hold := time.Since(locked)
+		if changed == 0 && len(failures) == 0 && hold < 50*time.Millisecond {
+			return
+		}
+		attrs := []any{"goal_id", goalID, "work_origin_id", first.Candidate.WorkOriginID, "disposition", first.Disposition, "rows", len(repairs),
+			"applied", applied, "changed", changed, "failed", len(failures), "goal_saved", saved, "wait_ms", locked.Sub(asked).Milliseconds(),
+			"goal_lock_wait_ms", goalWait.Milliseconds(), "elapsed_ms", hold.Milliseconds()}
+		if len(failures) > 0 {
+			attrs = append(attrs, "cause", errors.Join(failures...).Error())
+		}
+		s.logEvent("goal usage attribution repair pass", attrs...)
+	}()
+	g, err := s.load(goalID)
+	if err != nil {
+		failures = append(failures, err)
+		return changes, err
+	}
 	for i, repair := range repairs {
 		if i > 0 {
 			if err = validateAttributionRepair(&repair); err == nil && repair.Candidate.GoalID != goalID {
@@ -66,8 +93,10 @@ func (s *Store) RecordGoalUsageAttributionRepairs(ctx context.Context, repairs [
 		for i := range changes {
 			changes[i] = false
 		}
-		return changes, errors.Join(append(failures, err)...)
+		failures = append(failures, err)
+		return changes, errors.Join(failures...)
 	}
+	saved = true
 	for _, done := range observed {
 		c := done.Candidate
 		s.logEvent("goal child usage attribution recovery observed", "goal_id", c.GoalID, "goal_revision", c.GoalRevision,
