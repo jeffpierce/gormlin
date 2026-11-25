@@ -20,10 +20,10 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam
 	if err != nil || revision == 0 || strconv.FormatUint(revision, 10) != request.ConfigRevision.String() {
 		return credentialConfigMismatch("credential_config_revision")
 	}
-	if err := a.checkRevision(revision); err != nil {
-		return err
-	}
-	snapshot, err := a.revisionSnapshot(revision)
+	// The credential is checked against the live settings, whatever revision the
+	// request was built on; the identity checks below are what stop a secret
+	// being written against the wrong account.
+	snapshot, err := a.readCurrent(revision, "credential_mutation:"+request.Action)
 	if err != nil {
 		return err
 	}
@@ -31,7 +31,8 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam
 }
 
 // ValidatePreparedCredentialMutation checks the exact candidate before its joined
-// publication. ApplyPreparedProviderCommand still enforces the live revision CAS.
+// publication. ApplyPreparedProviderCommand still enforces the provider-state
+// revision CAS (S4-3, awaiting a ruling).
 func (a *Authority) ValidatePreparedCredentialMutation(p *PreparedProviderCommand, request seam.CredentialConfigValidationRequest) error {
 	if p == nil || p.authority != a || p.candidate == nil {
 		return credentialConfigMismatch("credential_candidate_owner")

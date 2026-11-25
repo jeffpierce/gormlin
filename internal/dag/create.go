@@ -73,10 +73,6 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	}
 	stage = "agent_preparation"
 	agents := s.prepareCreateAgents(ctx, cmd)
-	stage = "validate_endpoint"
-	if err = config.CheckRevision(ctx, cmd.ExpectedConfigRevision); err != nil {
-		return out, err
-	}
 	stage = "parent_attachment"
 	attachment, parent, err := s.createParent(ctx, cmd)
 	if err != nil {
@@ -87,7 +83,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 		return out, err
 	}
 	stage = "binding_validation"
-	snap, err := config.ReadActiveRevision(ctx, cmd.ExpectedConfigRevision)
+	snap, err := config.ReadCurrent(ctx, cmd.ExpectedConfigRevision, "dag_create")
 	if err != nil {
 		return out, err
 	}

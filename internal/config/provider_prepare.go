@@ -91,8 +91,16 @@ func (a *Authority) ApplyPreparedProvider(ctx context.Context, candidate *Prepar
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if err := a.checkRevision(candidate.expected); err != nil {
-		return 0, err
+	// This candidate carries the whole provider state. Publishing it over a
+	// newer revision would silently drop whatever that revision added, so this
+	// compare stays until the whole-state-versus-delta ruling (S4-3). Unlike the
+	// generic gate it says plainly what happened and logs both revisions.
+	if live := a.Current().Revision; live != candidate.expected {
+		if a.log != nil {
+			a.log.Info("provider publication refused: provider candidate is older than the live settings", "module", "config",
+				"prepared_revision", candidate.expected, "live_revision", live, "cause", "provider_revision_changed")
+		}
+		return 0, configError(seam.CodeConfigStale, "provider_revision_changed", "Another change to providers landed first, so your edit was not applied. Open Providers and make it again.")
 	}
 	if err := a.publishLocked(candidate.next, ""); err != nil {
 		return 0, err
