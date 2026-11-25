@@ -150,7 +150,7 @@ func pairForAssistant(bodies transcriptBodyIndex, assistant transcriptFileLine) 
 // committedSnapshot is the committed head and messages, each message a copy
 // the caller owns and may change.
 func (f *TranscriptFiles) committedSnapshot(ctx context.Context, conversationID string) (Head, []Message, error) {
-	return f.committedMessages(ctx, conversationID, true)
+	return f.committedMessages(ctx, conversationID, true, "committed_snapshot")
 }
 
 // committedView is committedSnapshot for a reader that only reads: its
@@ -159,14 +159,20 @@ func (f *TranscriptFiles) committedSnapshot(ctx context.Context, conversationID 
 // must not change any part of them. The hydrate reply uses it: it encodes the
 // messages and drops them.
 func (f *TranscriptFiles) committedView(ctx context.Context, conversationID string) (Head, []Message, error) {
-	return f.committedMessages(ctx, conversationID, false)
+	return f.committedMessages(ctx, conversationID, false, "hydrate")
 }
 
-func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool) (Head, []Message, error) {
+// committedViewFor is committedView for a reader that is not an open chat; site
+// names it in the parse log (transcript_parse_log.go).
+func (f *TranscriptFiles) committedViewFor(ctx context.Context, conversationID, site string) (Head, []Message, error) {
+	return f.committedMessages(ctx, conversationID, false, site)
+}
+
+func (f *TranscriptFiles) committedMessages(ctx context.Context, conversationID string, detach bool, site string) (Head, []Message, error) {
 	if err := ctx.Err(); err != nil {
 		return Head{}, nil, err
 	}
-	defer f.lockConv(conversationID, "committed_snapshot")()
+	defer f.lockConv(conversationID, site)()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return Head{}, nil, err
