@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
-	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -123,7 +122,7 @@ func (b *browserWiring) activeTabLoading() bool {
 // nothing here: the published keyboard receipt is what asks the frontend to
 // show the find bar, history trail, downloads panel or bookmarks list. The
 // shell's search also needs the keyboard back in the shell first.
-func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID string, ownerRevision uint64, binding browserTargetBinding) error {
+func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID string, binding browserTargetBinding) error {
 	if action == shellSearchAction {
 		return b.focusShellForSearch(ctx, tabID)
 	}
@@ -137,7 +136,8 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 		}
 		return fmt.Errorf("stop loading was %s: %s", result.Outcome, result.ErrorCode)
 	}
-	guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(ownerRevision)), binding)
+	// The person's shortcut is not fenced by input ownership (gormlin:189 #4).
+	guarded := withBrowserTarget(ctx, binding)
 	switch {
 	case action == "next_tab":
 		return b.switchTabBy(guarded, tabID, 1)

@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -10,12 +11,14 @@ import (
 )
 
 // TabCreationReceipt reports host tab registration and native issuance. It does
-// not associate the new tab with a completed document or HTTP request.
+// not associate the new tab with a completed document or HTTP request. The
+// operation, tool call and configuration ids are for the log; the agent sees
+// what happened.
 type TabCreationReceipt struct {
-	OperationID       seam.OpaqueID       `json:"operation_id"`
-	ParentOperationID seam.OpaqueID       `json:"parent_operation_id"`
-	ToolCallID        string              `json:"tool_call_id"`
-	ConfigRevision    seam.ConfigRevision `json:"config_revision"`
+	OperationID       seam.OpaqueID       `json:"-"`
+	ParentOperationID seam.OpaqueID       `json:"-"`
+	ToolCallID        string              `json:"-"`
+	ConfigRevision    seam.ConfigRevision `json:"-"`
 	Action            string              `json:"action"`
 	RequestedURL      string              `json:"requested_url"`
 	TargetID          string              `json:"target_id"`
@@ -56,6 +59,10 @@ func (f *Family) newTab(ctx context.Context, params map[string]any) (tools.ToolR
 		return tools.ToolResult{}, newError(CodeUnknown, "new_tab", "tab owner is unavailable", nil)
 	}
 	receipt := f.NewTab(ctx, url)
+	slog.InfoContext(ctx, "browser new tab settled", "module", FamilyModule, "receipt", true,
+		"operation_id", receipt.OperationID, "parent_operation_id", receipt.ParentOperationID,
+		"tool_call_id", receipt.ToolCallID, "config_revision", receipt.ConfigRevision,
+		"tab_id", receipt.TabID, "outcome", receipt.Outcome, "error_code", receipt.ErrorCode)
 	result, err := tools.JSONResult(receipt)
 	if err != nil {
 		return result, err

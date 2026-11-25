@@ -128,7 +128,7 @@ Browser keys follow Chrome. They work in two situations:
 - Focus is in the Browser toolbar or one of its panels (handled by the app).
 - Focus is in the web page itself (handled by the Gormlin host).
 
-When focus is in the page, tab and navigation keys only work while you, not an agent, have control of the Browser. Panels that only open something (History, Downloads, Bookmarks) and the keys that move focus out of the page always work. See [Browser](browser.md) for control handoff.
+These keys always work, even while an agent is browsing: like your toolbar clicks, they act at once, and the agent's next browser action is not done; it is told you used the browser and re-reads the page. See [Browser](browser.md) for control handoff.
 
 | Keys | What it does |
 | --- | --- |

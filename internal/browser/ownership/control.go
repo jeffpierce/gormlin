@@ -28,7 +28,9 @@ func controlError(err error, valid bool) error {
 // exact stamped endpoint incarnation. Takeover and Stop resolve current state
 // under the owner lock; the operator's click is never refused because the
 // displayed owner moved. Handback resumes the displaced operation recorded in
-// the live state, so it cannot revive a different run.
+// the live state, so it cannot revive a different run. Allow agent and
+// handback wait out an in-flight transition, and a click that finds nothing
+// to do is a logged no-op, never a refusal (gormlin:154).
 func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
 	if !a.beginOperation() {
 		return controlError(fmt.Errorf("browser ownership: authority is shutting down"), false)
@@ -70,8 +72,13 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 		a.notify()
 		return controlError(a.finishRelease(s, action, false), true)
 	}
+	// Allow agent and Watch it work wait for an in-flight transition (bounded by
+	// its 5 s native step) instead of refusing the click.
 	if !a.enter() {
-		return controlError(fmt.Errorf("browser ownership: transition_busy"), false)
+		started := time.Now()
+		a.serial <- struct{}{}
+		a.log.Info("browser ownership control waited for a transition", "module", "browser", "action", action,
+			"endpoint_id", caller.EndpointID, "waited_ms", time.Since(started).Milliseconds())
 	}
 	defer a.leave()
 	a.mu.Lock()
@@ -80,8 +87,11 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 	switch action {
 	case "allow_agent":
 		if s.State != "human" {
+			// An agent drives or input is changing hands: the click came from a
+			// screen that is already out of date, so it changes nothing.
 			a.mu.Unlock()
-			return controlError(fmt.Errorf("browser ownership: human_control_required"), true)
+			a.controlNoop(action, caller, s, "input_not_with_the_person")
+			return nil
 		}
 		// The grant covers work that asks for the browser with a human message
 		// newer than this grant; ordered by this sequence, never by a clock.
@@ -110,7 +120,8 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 		// admitted: a withdrawn ingress cannot be handed the wheel back.
 		if s.State != "human" || !s.Resumable || s.PreviousOwner == nil || done(a.previousDone) {
 			a.mu.Unlock()
-			return controlError(fmt.Errorf("browser ownership: operation_no_longer_resumable"), true)
+			a.controlNoop(action, caller, s, "operation_no_longer_resumable")
+			return nil
 		}
 		s.Revision++
 		s.State = "transition"
@@ -131,6 +142,18 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 		a.mu.Unlock()
 		return controlError(fmt.Errorf("browser ownership: unknown_control"), true)
 	}
+}
+
+// controlNoop is the receipt for an operator Allow agent / Watch it work that
+// found nothing to do; the refreshed state the caller publishes shows why.
+func (a *Authority) controlNoop(action string, caller seam.SurfaceEndpoint, s seam.BrowserOwnership, cause string) {
+	previous := seam.OpaqueID("")
+	if s.PreviousOwner != nil {
+		previous = s.PreviousOwner.OperationID
+	}
+	a.log.Info("browser ownership control no-op", "module", "browser", "receipt", true, "action", action,
+		"endpoint_id", caller.EndpointID, "cause", cause, "state", string(s.State), "revision", s.Revision,
+		"auto_acquire", s.AutoAcquire, "resumable", s.Resumable, "previous_operation_id", previous)
 }
 
 // Caller holds mu. The transition is already visible when this returns.
