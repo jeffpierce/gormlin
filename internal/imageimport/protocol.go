@@ -6,10 +6,10 @@ package imageimport
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 const (
-	// MaxFileBytes is the largest attachment of any kind (32 MiB, what the big
-	// chat apps take). An image of any size is scaled to what a provider takes
+	// MaxFileBytes is the largest attachment of any kind (128 MiB: a 200 MP
+	// phone JPEG is 30-60 MB). An image is scaled to what a provider takes
 	// after upload (internal/imageprep), so it has no smaller limit of its own.
-	MaxFileBytes  = 32 << 20
+	MaxFileBytes  = 128 << 20
 	MaxChunkBytes = 256 * 1024
 )
 

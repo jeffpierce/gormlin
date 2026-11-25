@@ -81,7 +81,7 @@ What Gormlin accepts is decided by the file's contents, not its name:
 - PDF files.
 - UTF-8 text files. The extension only labels the type (for example `.md`, `.json`, `.csv`, `.go`); any text file without a known extension is stored as plain text. A file with binary content is refused with a message naming what it looked like.
 
-Limits for one message: at most 8 files, 32 MiB per file, and 64 MiB in total. A photo of any size or shape your phone makes (including 48-megapixel shots and HEIC) is attached: Gormlin scales it down to what the model reads (2048 px on the long side) and keeps it upright. The check is all or nothing: if any file is too large, empty, or would push you past the limits, nothing is attached and the message names the files at fault.
+Limits for one message: at most 8 files, 128 MiB per file, and 256 MiB in total. A photo of any size or shape your phone makes (including 200-megapixel shots and HEIC) is attached: Gormlin scales it down to what the model reads (2048 px on the long side) and keeps it upright. The check is all or nothing: if any file is too large, empty, or would push you past the limits, nothing is attached and the message names the files at fault.
 
 Each attached file shows as a chip under the box with a state: "Uploading N%", "Processing", "Ready", "Failed" or "Aborted", and a **Remove** button. You cannot send while a file is still uploading or if one has failed; remove the failed one to continue. Images show a preview and their size in pixels.
 

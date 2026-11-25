@@ -51,7 +51,7 @@ static int cause_is_allowed(const unsigned short* cause, int length) {
     SHIM_UTF16_LITERAL("effect_execution_failed"),
     SHIM_UTF16_LITERAL("download_image_no_result"),
     SHIM_UTF16_LITERAL("png_encoding_unavailable"),
-    SHIM_UTF16_LITERAL("png_exceeds_16mib"),
+    SHIM_UTF16_LITERAL("png_too_large"),
     SHIM_UTF16_LITERAL("renderer_message_refused"),
     SHIM_UTF16_LITERAL("clipboard_write_failed")
   };
@@ -140,7 +140,7 @@ static int CEF_CALLBACK clipboard_result_execute(cef_v8handler_t* self,
       !text_is(outcome, outcome_len, ok, 2) &&
       !text_is(outcome, outcome_len, failed, 6)) goto done;
   if (!cause_is_allowed(cause, cause_len) || png_bytes < 0 ||
-      png_bytes > 16 * 1024 * 1024 || width < 0 || height < 0) goto done;
+      png_bytes > 128 * 1024 * 1024 || width < 0 || height < 0) goto done;
   current = p_cef_v8context_get_current_context();
   if (current == NULL) goto done;
   frame = current->get_frame(current);

@@ -4,7 +4,8 @@
 #include "include/capi/cef_image_capi.h"
 
 #define IMAGE_OPERATION_CAP 128
-#define IMAGE_PNG_CAP (16 * 1024 * 1024)
+/* Copy image takes any image a page shows, up to a 200 MP phone photo as PNG; the base64 form still fits one renderer message. */
+#define IMAGE_PNG_CAP (128 * 1024 * 1024)
 #define IMAGE_BASE64_CAP (((IMAGE_PNG_CAP + 2) / 3) * 4)
 
 typedef struct {
@@ -94,7 +95,7 @@ static void CEF_CALLBACK image_download_finished(
   const unsigned short* too_large = SHIM_UTF16_LITERAL("image_too_large");
   const unsigned short* no_image_cause = SHIM_UTF16_LITERAL("download_image_no_result");
   const unsigned short* png_encode_cause = SHIM_UTF16_LITERAL("png_encoding_unavailable");
-  const unsigned short* too_large_cause = SHIM_UTF16_LITERAL("png_exceeds_16mib");
+  const unsigned short* too_large_cause = SHIM_UTF16_LITERAL("png_too_large");
   const unsigned short* send_cause = SHIM_UTF16_LITERAL("renderer_message_refused");
   int outcome_len = 0, cause_len = 0;
   const unsigned short *outcome = empty, *cause = empty;

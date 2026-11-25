@@ -28,9 +28,10 @@ const (
 	MaxBytes        = 5 << 20
 	PassThroughSide = 8000
 	ConvertedSide   = 2048
-	// MaxPixels refuses only what cannot be opened safely: a decode of more
-	// than 256 megapixels needs over a gigabyte of memory. No camera makes one.
-	MaxPixels = 256 << 20
+	// MaxPixels refuses only what cannot be opened safely. A 200 MP phone photo
+	// (Samsung Ultra, 16320x12240) decodes to ~300 MB; 512 MP leaves room for
+	// stitched panoramas while keeping a decode under ~2 GB in the worst format.
+	MaxPixels = 512 << 20
 )
 
 var passThroughTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}

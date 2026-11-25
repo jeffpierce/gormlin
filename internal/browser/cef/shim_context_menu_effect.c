@@ -203,7 +203,7 @@ int shim_context_menu_browser_message(cef_browser_t* browser,
       shim_read_arg_int(args, 6, &height) != 1) goto malformed;
   if ((action != SHIM_CONTEXT_CLIPBOARD_IMAGE &&
        action != SHIM_CONTEXT_CLIPBOARD_TEXT) || png_bytes < 0 ||
-      png_bytes > 16 * 1024 * 1024 || width < 0 || height < 0) goto malformed;
+      png_bytes > 128 * 1024 * 1024 || width < 0 || height < 0) goto malformed;
   if (!utf16_matches(outcome, outcome_len, ok, 2) &&
       !utf16_matches(outcome, outcome_len, failed, 6) &&
       !utf16_matches(outcome, outcome_len, unavailable, 16) &&

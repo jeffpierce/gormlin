@@ -121,7 +121,7 @@ func contextClipboardCause(value string) string {
 	case "NotAllowedError", "SecurityError", "DataError", "TypeError",
 		"InvalidStateError", "AbortError", "TimeoutError", "UnknownError",
 		"ClipboardError", "clipboard_api_unavailable", "download_image_no_result",
-		"png_encoding_unavailable", "png_exceeds_16mib", "renderer_message_refused",
+		"png_encoding_unavailable", "png_too_large", "renderer_message_refused",
 		"clipboard_write_failed", "renderer_context_unavailable",
 		"effect_script_unavailable", "report_callback_unavailable",
 		"effect_argument_unavailable", "effect_execution_failed":

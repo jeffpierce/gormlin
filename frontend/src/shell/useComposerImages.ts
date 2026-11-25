@@ -10,11 +10,11 @@ import type { ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ConversationJournal } from './useConversationJournal';
 import { rebindCapture } from './viewerResume';
 
-// The host (internal/imageimport) enforces the same per-file limit, 32 MiB. An image has no smaller limit:
+// The host (internal/imageimport) enforces the same per-file limit, 128 MiB (a 200 MP phone JPEG is 30-60 MB). An image has no smaller limit:
 // the host scales a big photo to what the model takes after it arrives (internal/imageprep).
-const MAX_FILE = 32 * 1024 * 1024;
+const MAX_FILE = 128 * 1024 * 1024;
 const MAX_FILES = 8;
-const MAX_TOTAL = 64 * 1024 * 1024;
+const MAX_TOTAL = 256 * 1024 * 1024;
 const CHUNK = 256 * 1024;
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type Update = (image: ComposerImage) => ComposerImage;

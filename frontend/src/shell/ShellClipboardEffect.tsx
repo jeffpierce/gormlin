@@ -62,9 +62,9 @@ export function clipboardFailureNotice(action: ClipboardAction, cause: string): 
     clipboard_api_unavailable: 'Clipboard writing is unavailable in this view.',
     download_image_no_result: 'The image could not be downloaded.',
     png_encoding_unavailable: 'The image could not be converted to PNG.',
-    png_exceeds_16mib: 'The image is larger than 16 MiB.',
+    png_too_large: 'The image is larger than 128 MiB as PNG.',
     image_unavailable: 'The image could not be downloaded.',
-    image_too_large: 'The image is larger than 16 MiB.',
+    image_too_large: 'The image is larger than 128 MiB as PNG.',
     renderer_effect_unavailable: 'The browser could not start this clipboard action.',
     stale_command_target: 'The context-menu target changed before this action could run.',
   };
