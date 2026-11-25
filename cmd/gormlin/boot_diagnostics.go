@@ -59,9 +59,11 @@ func applyLoggingLevel(log *slog.Logger, handler *diag.Handler, snapshot config.
 	level, err := diag.ParseLevel(snapshot.Config.LoggingLevel)
 	if err != nil {
 		log.Error("diagnostic level rejected", "module", "config", "revision", snapshot.Revision, "level", snapshot.Config.LoggingLevel, "effect", "level unchanged", "cause", err.Error())
+		releaseBootHold(log, handler, false, "configured level rejected; held boot records judged at the launch level")
 		return err
 	}
 	handler.SetLevel(level)
+	releaseBootHold(log, handler, false, "configured level applied") // boot_hold.go
 	if !last.changed(snapshot.Config.LoggingLevel) {
 		return nil
 	}

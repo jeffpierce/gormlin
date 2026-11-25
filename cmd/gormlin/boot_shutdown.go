@@ -68,6 +68,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterHomesClose ...func()) int {
 	code := exitFailure
 	outcome := "boot_failed"
+	releaseBootHold(log, nil, true, "boot ended before the configured level was read") // boot_hold.go
 	if bootCancellationOnly(err) && ctx.Err() != nil {
 		code, outcome = exitOK, "boot_cancelled"
 		log.Info("boot cancelled", "module", "cli", "receipt", true, "stage", stage,

@@ -9,11 +9,15 @@ import (
 )
 
 // The runtime receipt says what the host process itself is costing: Go heap,
-// garbage collection, goroutines, and processor time split into what Go code
-// used and what the whole process used (the CEF browser process lives in this
-// same executable, so a gap between the two is native, not Go, work). A host
-// that is busy or large while nothing happens could not say so from its log
-// before this. At the boot milestones it is a "boot receipt" (stage runtime),
+// garbage collection, goroutines, processor time the whole process used
+// (process_cpu_s: kernel plus user time of every thread, Go and CEF), and how
+// long Go's GOMAXPROCS slots were busy (go_busy_s). go_busy_s is not processor
+// time: it is the Go runtime's /cpu/classes total minus idle, which counts a
+// slot as busy while its goroutine waits in a system call or native call
+// (a file open, a pipe read), so it can exceed process_cpu_s; the runtime
+// itself says to compare it only with its own classes, as the GC share does.
+// A host that is busy or large while nothing happens could not say so from
+// its log before this. At the boot milestones it is a "boot receipt" (stage runtime),
 // which every log level keeps like the other boot receipts; after that it is
 // a "runtime receipt" every runtimeReceiptInterval, at INFO, and at WARN when
 // heap or collector cost crosses the thresholds below.
@@ -22,11 +26,11 @@ const (
 	// runtimeWarnHeapInuse is far above a healthy host's working heap (a few
 	// hundred MB); crossing it means something is holding data it should not.
 	runtimeWarnHeapInuse = 2 << 30
-	// runtimeWarnGCShare is the collector's share of the processor time Go used
-	// since the previous receipt; above it, allocation churn is the cost.
+	// runtimeWarnGCShare is the collector's share of Go's busy time since the
+	// previous receipt; above it, allocation churn is the cost.
 	runtimeWarnGCShare = 0.25
-	// runtimeGCShareMinCPU is the Go processor time an interval needs before
-	// its collector share is judged; over a few milliseconds the share is noise.
+	// runtimeGCShareMinCPU is the Go busy time an interval needs before its
+	// collector share is judged; over a few milliseconds the share is noise.
 	runtimeGCShareMinCPU = 1.0
 )
 
@@ -105,7 +109,7 @@ func writeRuntimeReceipt(log *slog.Logger, trigger string) {
 		"gc_count", mem.NumGC, "gc_cpu_fraction_since_start", mem.GCCPUFraction,
 		"gc_pause_total_ms", mem.PauseTotalNs / uint64(time.Millisecond),
 		"goroutines", runtime.NumGoroutine(), "gomaxprocs", runtime.GOMAXPROCS(0),
-		"go_cpu_s_since_start", now.goBusy}
+		"go_busy_s_since_start", now.goBusy}
 	if procOK {
 		attrs = append(attrs, "process_cpu_s_since_start", now.procCPU)
 	}
@@ -120,7 +124,7 @@ func writeRuntimeReceipt(log *slog.Logger, trigger string) {
 		if goUsed >= runtimeGCShareMinCPU {
 			gcShare = (now.gcCPU - prev.gcCPU) / goUsed
 		}
-		attrs = append(attrs, "interval_s", wall, "interval_go_cpu_s", goUsed, "interval_gc_share_of_go_cpu", gcShare)
+		attrs = append(attrs, "interval_s", wall, "interval_go_busy_s", goUsed, "interval_gc_share_of_go_busy", gcShare)
 		if procOK {
 			attrs = append(attrs, "interval_process_cpu_s", now.procCPU-prev.procCPU)
 		}
