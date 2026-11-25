@@ -62,11 +62,8 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	mark := time.Now()
 	s.mu.Lock()
 	openLockWait = time.Since(mark)
-	home, err := s.uniqueLocked(attempted.ID, ".json")
-	wantedHome := Folder
-	if archived {
-		wantedHome = ArchiveFolder
-	}
+	home, err := s.uniqueLocked(attempted.ID, ".json", attempted.Kind)
+	wantedHome := homeFor(attempted.Kind, archived)
 	if err != nil || home != wantedHome {
 		s.mu.Unlock()
 		if err != nil {
@@ -137,7 +134,7 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	s.mu.Lock()
 	publishLockWait = time.Since(mark)
 	defer s.mu.Unlock()
-	home, err = s.uniqueLocked(attempted.ID, ".json")
+	home, err = s.uniqueLocked(attempted.ID, ".json", attempted.Kind)
 	if err != nil || home != wantedHome {
 		return false, fmt.Errorf("job %s replacement placement changed: %v", attempted.ID, err)
 	}

@@ -104,7 +104,7 @@ func TestWorkerRosterUnknownAndUnreadableAssignmentsAreVisible(t *testing.T) {
 	})
 	t.Run("unreadable child", func(t *testing.T) {
 		s, h := rosterPrincipalFixture(t, nil)
-		if err := h.Files.WriteJSON("jobs/broken.json", jobfiles.Job{ID: "broken", Kind: childJobKind, State: jobfiles.StateDone, Body: json.RawMessage(`"invalid"`)}); err != nil {
+		if err := h.Files.WriteJSON("jobs/child/broken.json", jobfiles.Job{ID: "broken", Kind: childJobKind, State: jobfiles.StateDone, Body: json.RawMessage(`"invalid"`)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.ReadWorkerRoster(context.Background(), "p", "", "", 10); err == nil {

@@ -27,7 +27,7 @@ func fileBytes(t *testing.T, h *homes.Homes, id seam.OpaqueID) int {
 
 func sidecarBytes(t *testing.T, h *homes.Homes, id seam.OpaqueID) int64 {
 	t.Helper()
-	info, err := os.Stat(filepath.Join(h.Files.Root(), jobfiles.Folder, string(id)+HistoryExt))
+	info, err := os.Stat(filepath.Join(h.Files.Root(), jobfiles.KindFolder(KindGoal), string(id)+HistoryExt))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func legacyGoalFile(t *testing.T, h *homes.Homes, g *goal, attempts int) {
 	if err = h.Jobs.Write(job); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(filepath.Join(h.Files.Root(), jobfiles.Folder, string(g.id())+HistoryExt))
+	_ = os.Remove(filepath.Join(h.Files.Root(), jobfiles.KindFolder(KindGoal), string(g.id())+HistoryExt))
 }
 
 // An older goal file that holds its history inline is split once: the file becomes small, the history moves to
@@ -229,7 +229,7 @@ func TestInterruptedSaveKeepsUsageRowsAndDropsTheStateChange(t *testing.T) {
 		tail = append(tail, line...)
 	}
 	tail = append(tail, `{"l":"receipts","i":9`...) // a torn last line
-	path := filepath.Join(h.Files.Root(), jobfiles.Folder, string(goal.GoalID)+HistoryExt)
+	path := filepath.Join(h.Files.Root(), jobfiles.KindFolder(KindGoal), string(goal.GoalID)+HistoryExt)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)

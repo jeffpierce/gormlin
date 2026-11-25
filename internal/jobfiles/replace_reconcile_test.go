@@ -32,7 +32,7 @@ func TestConfirmActiveReplacementExactAndUnknown(t *testing.T) {
 	if err = s.Unarchive("child"); err != nil {
 		t.Fatal(err)
 	}
-	name, err := files.Path("jobs/child.json")
+	name, err := files.Path("jobs/child/child.json")
 	if err != nil {
 		t.Fatal(err)
 	}

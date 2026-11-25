@@ -2,6 +2,7 @@ package jobfiles
 
 import (
 	"io/fs"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,8 @@ type scannedEnvelope struct {
 	size    int64
 	modTime time.Time
 	entry   RetainedEntry
+	kind    string // the kind folder it was listed in
+	cost    int64  // what it counts against the bounds
 }
 
 // RetainedScanCounts is what one scan did: the envelope files it listed, the
@@ -29,6 +32,8 @@ type RetainedScanCounts struct {
 	Kept   int
 	Moved  int
 	Gone   int
+	// NotKept is how many entries read were not kept for the next scan because the cache bounds were full.
+	NotKept int
 	// ArchivedSkipped is how many archived envelopes ScanRetainedHot named without opening.
 	ArchivedSkipped int
 	// StampMoved is true when some job was written, moved or deleted while the
@@ -41,11 +46,40 @@ type RetainedScanCounts struct {
 
 func scanKey(folder, id string) string { return folder + "/" + id }
 
-// forgetScannedLocked drops what scans kept for id in both homes.
-func (root *rootAuthority) forgetScannedLocked(id string) {
-	root.forgetKindReadLocked(id)
-	delete(root.scanned, scanKey(Folder, id))
-	delete(root.scanned, scanKey(ArchiveFolder, id))
+// The kept entries are bounded by the bodies they hold. Scans that repeat are of one kind each (the goal list,
+// the child roster and closeout checks, a conversation's pending command results); every kind's folder may keep
+// up to scanKindBytes and all together up to scanCacheBytes, and a single body larger than scanEntryBytes is never
+// kept. An entry that does not fit is simply read again by the next scan (counts.NotKept). Before the kind
+// folders a scan of any kind read every job, and this cache held all their bodies (214 MB live heap).
+const (
+	scanCacheBytes = 64 << 20
+	scanKindBytes  = 24 << 20
+	scanEntryBytes = 4 << 20
+	scanEntryCost  = 512 // the map entry and envelope fields besides the body
+)
+
+func scanCost(entry *RetainedEntry) int64 { return int64(len(entry.Job.Body)) + scanEntryCost }
+
+// dropScannedLocked forgets one kept entry and what it counted against the bounds.
+func (root *rootAuthority) dropScannedLocked(key string) {
+	kept, ok := root.scanned[key]
+	if !ok {
+		return
+	}
+	delete(root.scanned, key)
+	root.scannedBytes -= kept.cost
+	root.scannedKindBytes[kept.kind] -= kept.cost
+}
+
+// forgetScannedLocked drops what scans kept for id in both of its kind's folders.
+func (root *rootAuthority) forgetScannedLocked(id, kind string) {
+	root.dropScannedLocked(scanKey(KindFolder(kind), id))
+	root.dropScannedLocked(scanKey(KindArchiveFolder(kind), id))
+}
+
+// scanCacheSizeLocked is how many entries are kept and the bytes they count.
+func (root *rootAuthority) scanCacheSizeLocked() (int, int64) {
+	return len(root.scanned), root.scannedBytes
 }
 
 // keptScanLocked is the entry kept for folder/id when the file still has the
@@ -61,25 +95,38 @@ func (root *rootAuthority) keptScanLocked(folder, id string, info fs.FileInfo, k
 	return kept.entry, true
 }
 
-// keepScanLocked keeps an entry read from a file whose content alone decided
-// it. A placement problem depends on the other home, so it is never kept.
-func (root *rootAuthority) keepScanLocked(folder, id string, info fs.FileInfo, entry *RetainedEntry) {
+// keepScanLocked keeps an entry read from a file whose content alone decided it, within the bounds; false when
+// it was not kept. A placement problem depends on the other home, so it is never kept.
+func (root *rootAuthority) keepScanLocked(folder, id string, info fs.FileInfo, entry *RetainedEntry) bool {
 	if info == nil || entry.Problem == RetainedAmbiguous || entry.Problem == RetainedInvalidIdentity {
-		return
+		return true // not a cacheable read at all; not counted as left out
 	}
+	key, kind, cost := scanKey(folder, id), homeKind(folder), scanCost(entry)
+	root.dropScannedLocked(key)
 	if root.scanned == nil {
 		root.scanned = make(map[string]scannedEnvelope)
+		root.scannedKindBytes = make(map[string]int64)
+	}
+	if cost > scanEntryBytes || root.scannedKindBytes[kind]+cost > scanKindBytes || root.scannedBytes+cost > scanCacheBytes {
+		return false
 	}
 	root.scanReads++
 	entry.ReadSeq = root.scanReads
-	root.scanned[scanKey(folder, id)] = scannedEnvelope{size: info.Size(), modTime: info.ModTime(), entry: *entry}
+	root.scanned[key] = scannedEnvelope{size: info.Size(), modTime: info.ModTime(), entry: *entry, kind: kind, cost: cost}
+	root.scannedBytes += cost
+	root.scannedKindBytes[kind] += cost
+	return true
 }
 
-// pruneScannedLocked drops entries for files a complete listing no longer has.
-func (root *rootAuthority) pruneScannedLocked(listed map[string]struct{}) {
+// pruneScannedLocked drops entries for files of the folders a complete listing read (homes) that it no longer has.
+func (root *rootAuthority) pruneScannedLocked(listed map[string]struct{}, homes []string) {
+	read := make(map[string]bool, len(homes))
+	for _, home := range homes {
+		read[home] = true
+	}
 	for key := range root.scanned {
-		if _, ok := listed[key]; !ok {
-			delete(root.scanned, key)
+		if _, ok := listed[key]; !ok && read[key[:strings.LastIndexByte(key, '/')]] {
+			root.dropScannedLocked(key)
 		}
 	}
 }

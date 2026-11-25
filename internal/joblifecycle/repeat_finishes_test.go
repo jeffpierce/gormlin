@@ -118,7 +118,7 @@ func TestDeleteRepeatCleansLeftoverSidecarAndFinishesOwner(t *testing.T) {
 	svc.mu.Lock()
 	svc.pendingDeleteNotices["a"] = &lifecycleNotification{job: job, mark: mark, release: release}
 	svc.mu.Unlock()
-	sidecar, err := files.Path(jobfiles.Folder + "/a" + jobfiles.ReviewExt)
+	sidecar, err := files.Path(jobfiles.KindFolder("setup-fixture") + "/a" + jobfiles.ReviewExt)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 
 func createDamagedActionHistory(t *testing.T, root string, target seam.JobTarget) string {
 	t.Helper()
-	dir := filepath.Join(root, "jobs", string(target.JobID)+".actions")
+	dir := filepath.Join(root, "jobs", "command", string(target.JobID)+".actions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

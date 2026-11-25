@@ -18,9 +18,8 @@ func (s *Store) existingPlanGoal(command seam.GoalCommand, caller seam.GoalComma
 	job, err := s.homes.Jobs.Read(origin.GoalID)
 	if jobfiles.IsMissing(err) {
 		// A named archived job must not be silently recreated in the active folder.
-		var archived jobfiles.Job
-		archiveErr := s.homes.Files.ReadJSON(jobfiles.ArchiveFolder+"/"+origin.GoalID+".json", &archived)
-		if archiveErr == nil {
+		_, archived, archiveErr := s.homes.Jobs.ReadRetained(origin.GoalID)
+		if archiveErr == nil && archived {
 			return seam.GoalReceipt{}, false, fmt.Errorf("plan goal %s is archived; it was not recreated", origin.GoalID)
 		}
 		if !jobfiles.IsMissing(archiveErr) {

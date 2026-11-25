@@ -4,7 +4,7 @@ package jobfiles
 // Mediated same-ID creation, placement and sidecar mutation therefore wait or
 // fail while this inspection runs without the shared root mutex.
 func (s *Store) inspectPinnedAbsent(id string) (bool, error) {
-	home, err := s.uniqueLocked(id, ".json")
+	home, err := s.uniqueLocked(id, ".json", "")
 	if err != nil {
 		return false, err
 	}

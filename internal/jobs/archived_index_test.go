@@ -141,7 +141,7 @@ func TestArchiveIndexDoesNotOpenBodiesOfOtherKinds(t *testing.T) {
 		if err := r.h.Jobs.Archive(id); err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(r.h.Files.Root(), "jobs", "archive", id+".json")
+		path := filepath.Join(r.h.Files.Root(), "jobs", "archive", "child", id+".json")
 		if err := os.Truncate(path, 20<<10); err != nil {
 			t.Fatal(err)
 		}
@@ -158,8 +158,8 @@ func TestArchiveIndexDoesNotOpenBodiesOfOtherKinds(t *testing.T) {
 	if strings.Contains(r.logs.String(), "unreadable") {
 		t.Fatalf("an archived job of another kind was decoded:\n%s", r.logs.String())
 	}
-	if _, cached := r.s.archived.foreign["kid1"]; !cached {
-		t.Fatalf("the other kind was not remembered (it would be opened again by every index pass): %v", r.s.archived.foreign)
+	if _, listed := r.s.archived.foreign["kid1"]; listed {
+		t.Fatalf("an archived child was listed by the command index (only jobs/archive/command is read): %v", r.s.archived.foreign)
 	}
 	r.logs.Reset()
 	if _, _, err := r.s.archivedRecords(ctx); err != nil || strings.Contains(r.logs.String(), "read=") {

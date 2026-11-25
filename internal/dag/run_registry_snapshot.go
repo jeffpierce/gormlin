@@ -24,7 +24,7 @@ func stageRunRegistry(ctx context.Context, jobs *jobfiles.Store) (*stagedRunRegi
 		return nil, fmt.Errorf("DAG retained inventory is unavailable")
 	}
 	stage := &stagedRunRegistry{runs: make(map[seam.OpaqueID]*runDoc), envelopes: make(map[seam.OpaqueID]jobfiles.Job), bootRepairs: make(map[seam.OpaqueID]bool)}
-	stamp, err := jobs.ScanRetained(ctx, func(entry jobfiles.RetainedEntry) error {
+	stamp, _, err := jobs.ScanRetainedHot(ctx, kindDAG, func(entry jobfiles.RetainedEntry) error { // the DAG folder only; archived runs are not staged
 		if entry.Problem != "" {
 			return fmt.Errorf("the retained Jobs inventory is unavailable: %s", entry.Problem)
 		}

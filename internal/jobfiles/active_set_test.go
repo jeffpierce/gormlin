@@ -124,7 +124,7 @@ func TestActiveSetEqualsFullBuildAcrossEveryKindOfChange(t *testing.T) {
 	if line := logs.logLine(t, "jobs active set loaded"); line == nil || line["source"] != "rebuilt" || line["cause"] != "no active set file" {
 		t.Fatalf("first load = %v", line)
 	}
-	if line := logs.logLine(t, "jobs index built"); line == nil || line["trigger"] != "active_set_rebuild" {
+	if line := logs.logLine(t, "jobs index built for every kind"); line == nil || line["trigger"] != "active_set_rebuild" {
 		t.Fatalf("index build trigger = %v", line)
 	}
 
@@ -218,7 +218,7 @@ func TestActiveSetEqualsFullBuildAcrossEveryKindOfChange(t *testing.T) {
 		break
 	}
 	assertAllViews(t, "after replace-reconcile", s)
-	if n := logs.count("jobs index built"); n != 1 {
+	if n := logs.count("jobs index built for every kind"); n != 1 {
 		t.Fatalf("the index was built %d times; only the first listing may build it", n)
 	}
 

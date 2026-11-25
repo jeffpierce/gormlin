@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// KindGoal is the jobs-home kind of a goal file: jobs/<goal id>.json.
+// KindGoal is the jobs-home kind of a goal file: jobs/goal/<goal id>.json.
 const KindGoal = "goal"
 
 // goalBody is one goal's state as the program works with it: the current state (what the goal file holds) and
@@ -20,17 +20,17 @@ const KindGoal = "goal"
 // append-only sidecar (history_lists.go). Every list only grows, and a record's position in its list is its
 // stable place in history paging.
 type goalBody struct {
-	PlanOrigin        *seam.GoalPlanOrigin        `json:"plan_origin,omitempty"`
-	PrincipalID       seam.OpaqueID               `json:"principal_id"`
-	StandingAgentID   seam.OpaqueID               `json:"standing_agent_id"`
-	Original          seam.ConversationCoordinate `json:"original_target"`
+	PlanOrigin      *seam.GoalPlanOrigin        `json:"plan_origin,omitempty"`
+	PrincipalID     seam.OpaqueID               `json:"principal_id"`
+	StandingAgentID seam.OpaqueID               `json:"standing_agent_id"`
+	Original        seam.ConversationCoordinate `json:"original_target"`
 	// MovedFrom lists the chats the goal was moved away from (move.go): a turn
 	// still running in one of them hands the goal's next turn to its new chat.
-	MovedFrom []seam.OpaqueID `json:"moved_from,omitempty"`
-	AcceptedWorkStart seam.OpaqueID               `json:"accepted_work_start,omitempty"`
-	Spec              seam.GoalSpec               `json:"spec"`
-	State             seam.GoalState              `json:"state"`
-	Blocker           *seam.GoalBlocker           `json:"blocker,omitempty"`
+	MovedFrom         []seam.OpaqueID   `json:"moved_from,omitempty"`
+	AcceptedWorkStart seam.OpaqueID     `json:"accepted_work_start,omitempty"`
+	Spec              seam.GoalSpec     `json:"spec"`
+	State             seam.GoalState    `json:"state"`
+	Blocker           *seam.GoalBlocker `json:"blocker,omitempty"`
 	// CrashResume counts the automatic resumes after a crash (crash_resume.go).
 	CrashResume          *crashResumeRecord `json:"crash_resume,omitempty"`
 	StartupResumeReceipt seam.OpaqueID      `json:"startup_resume_receipt,omitempty"`

@@ -9,7 +9,7 @@ import (
 )
 
 // commandJobs reads a run's command jobs from their job files and their
-// output from jobs/<id>.log.
+// output from jobs/command/<id>.log.
 type commandJobs struct {
 	*jobs.Store
 	out *joboutput.Store

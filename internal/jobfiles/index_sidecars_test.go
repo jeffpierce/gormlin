@@ -37,17 +37,17 @@ func listSidecarsByStat(t *testing.T, s *Store, ext string) []string {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	names, err := s.files.List(Folder, ".json")
+	active, err := s.activeIDs()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, name := range names {
-		id := strings.TrimSuffix(name, ".json")
-		if _, err := s.jobFolderLocked(id); err != nil {
+	for _, id := range active {
+		folder, err := s.jobFolderLocked(id, "")
+		if err != nil {
 			t.Fatal(err)
 		}
-		home, err := s.uniqueLocked(id, ext)
+		home, err := s.uniqueInKind(id, ext, homeKind(folder))
 		if err != nil {
 			t.Fatal(err)
 		}

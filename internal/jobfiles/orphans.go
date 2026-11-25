@@ -22,30 +22,36 @@ func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 	if limit < 1 || limit > 500 {
 		return nil, 0, fmt.Errorf("orphan sidecar limit must be 1..500")
 	}
+	kinds, err := s.knownKinds(true)
+	if err != nil {
+		return nil, 0, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	groups := map[string][]string{}
-	for _, folder := range []string{Folder, ArchiveFolder} {
-		for _, ext := range Sidecars {
-			names, err := s.files.List(folder, ext)
-			if err != nil {
-				return nil, 0, err
-			}
-			for _, name := range names {
-				id := strings.TrimSuffix(name, ext)
-				if !validID.MatchString(id) {
-					continue
-				}
-				active, err := s.exists(Folder + "/" + id + ".json")
+	for _, kind := range kinds {
+		for _, folder := range [2]string{KindFolder(kind), KindArchiveFolder(kind)} {
+			for _, ext := range Sidecars {
+				names, err := s.files.List(folder, ext)
 				if err != nil {
 					return nil, 0, err
 				}
-				archived, err := s.exists(ArchiveFolder + "/" + id + ".json")
-				if err != nil {
-					return nil, 0, err
-				}
-				if !active && !archived {
-					groups[id] = append(groups[id], folder+"/"+name)
+				for _, name := range names {
+					id := strings.TrimSuffix(name, ext)
+					if !validID.MatchString(id) {
+						continue
+					}
+					active, err := s.exists(KindFolder(kind) + "/" + id + ".json")
+					if err != nil {
+						return nil, 0, err
+					}
+					archived, err := s.exists(KindArchiveFolder(kind) + "/" + id + ".json")
+					if err != nil {
+						return nil, 0, err
+					}
+					if !active && !archived {
+						groups[id] = append(groups[id], folder+"/"+name)
+					}
 				}
 			}
 		}
@@ -114,12 +120,20 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	if len(s.kindFences) != 0 {
 		return fmt.Errorf("orphan %s has no retained kind; its owner cannot be verified while a kind fence is active", id)
 	}
-	home, err := s.uniqueLocked(id, ".json")
+	home, err := s.uniqueLocked(id, ".json", "")
 	if err != nil {
 		return err
 	}
 	if home != "" {
 		return fmt.Errorf("job %s has an envelope; use normal job deletion", id)
+	}
+	kinds, err := s.knownKinds(true)
+	if err != nil {
+		return err
+	}
+	var folders []string
+	for _, kind := range kinds {
+		folders = append(folders, KindFolder(kind), KindArchiveFolder(kind))
 	}
 	*notify = func() {
 		defer finish()
@@ -134,7 +148,7 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	transferred = true
 	s.noteFinalizationMutationLocked(id)
 	s.noteSidecarsLocked(id)
-	for _, folder := range []string{Folder, ArchiveFolder} {
+	for _, folder := range folders {
 		for _, ext := range Sidecars {
 			rel := folder + "/" + id + ext
 			exists, err := s.exists(rel)

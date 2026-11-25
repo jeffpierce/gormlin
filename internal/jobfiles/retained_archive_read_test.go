@@ -14,7 +14,7 @@ func TestHotScanSkipsAFileThatMovedIntoTheArchiveAfterItWasListed(t *testing.T) 
 		writeDone(t, s, id)
 	}
 	ctx := context.Background()
-	listing, err := s.listRetained(ctx)
+	listing, err := s.listRetained(ctx, "command")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestHotScanSkipsAFileThatMovedIntoTheArchiveAfterItWasListed(t *testing.T) 
 	if err = s.Unarchive("moves"); err != nil {
 		t.Fatal(err)
 	}
-	listing, _ = s.listRetained(ctx)
+	listing, _ = s.listRetained(ctx, "command")
 	if err = s.Archive("moves"); err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import (
 
 // Which ids carry a sidecar of one extension is kept in memory so
 // ListSidecars never stats two paths per job under Store.mu. A set is read from
-// the two folders the first time its extension is listed (without mu, redone
+// every kind's two folders the first time its extension is listed (without mu, redone
 // if a sidecar changed meanwhile) and afterwards follows every sidecar write,
 // move and delete the Store performs. Every sidecar write goes through
 // WriteSidecar, WithSidecarPath or BeginSidecarMutation; each marks the id so
@@ -43,10 +43,18 @@ func (s *Store) noteSidecarsLocked(id string) {
 	}
 }
 
-// scanSidecars reads the two folders for ext. It takes no lock.
+// scanSidecars reads every kind's two folders for ext. It takes no lock.
 func (s *Store) scanSidecars(ext string) (map[string]uint8, error) {
 	homes := map[string]uint8{}
-	for folder, bit := range map[string]uint8{Folder: homeActive, ArchiveFolder: homeArchive} {
+	kinds, err := s.knownKinds(true)
+	if err != nil {
+		return nil, err
+	}
+	folders := map[string]uint8{}
+	for _, kind := range kinds {
+		folders[KindFolder(kind)], folders[KindArchiveFolder(kind)] = homeActive, homeArchive
+	}
+	for folder, bit := range folders {
 		abs, err := s.files.Path(folder)
 		if err != nil {
 			return nil, err
@@ -99,15 +107,9 @@ func (s *Store) sidecarSetLocked(ext string) (*sidecarSet, error) {
 	}
 	set := s.sidecarSets[ext]
 	for id := range set.dirty {
-		var mask uint8
-		for folder, bit := range map[string]uint8{Folder: homeActive, ArchiveFolder: homeArchive} {
-			ok, err := s.exists(folder + "/" + id + ext)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				mask |= bit
-			}
+		mask, err := s.sidecarMaskLocked(id, ext)
+		if err != nil {
+			return nil, err
 		}
 		if mask == 0 {
 			delete(set.homes, id)
@@ -129,14 +131,14 @@ func (s *Store) listSidecarsLocked(ext string) ([]string, error) {
 	}
 	ids := make([]string, 0, len(set.homes))
 	for id, mask := range set.homes {
-		folder, err := s.jobFolderLocked(id)
+		folder, err := s.jobFolderLocked(id, s.kindHintLocked(id))
 		if err != nil {
 			if IsMissing(err) {
 				continue // a sidecar with no envelope is an orphan, not a member
 			}
 			return nil, err
 		}
-		if folder != Folder {
+		if homeArchived(folder) {
 			continue
 		}
 		if mask == homeActive|homeArchive {

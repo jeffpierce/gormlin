@@ -71,7 +71,7 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 			builtAt, built = p.s.cfg.Now(), 0
 		}
 		built++
-		size := p.itemBytes(jobfiles.ArchiveFolder, row.ID)
+		size := p.itemBytes(jobfiles.KindArchiveFolder(job.Kind), row.ID)
 		err = p.s.cfg.Lifecycle.DeleteArchived(ctx, row.ID, By, p.now.Add(-after))
 		switch {
 		case errors.Is(err, jobfiles.ErrNotArchived), errors.Is(err, jobfiles.ErrArchivedTooRecently), errors.Is(err, jobfiles.ErrArchiveAgeUnknown):

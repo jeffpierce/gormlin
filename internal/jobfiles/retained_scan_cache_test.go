@@ -99,7 +99,7 @@ func TestRetainedScanFollowsWrites(t *testing.T) {
 
 	// Another process rewrites one file and damages another.
 	external, _ := json.Marshal(Job{ID: "job-03", Kind: "synthetic", State: StateFailed, Title: "written elsewhere"})
-	path, _ := files.Path(Folder + "/job-03.json")
+	path, _ := files.Path(KindFolder("synthetic") + "/job-03.json")
 	if err = os.WriteFile(path, external, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRetainedScanFollowsWrites(t *testing.T) {
 	if err != nil || seen["job-03"].Job.Title != "written elsewhere" || counts.Read != 1 {
 		t.Fatalf("an outside write was not read: %+v %+v %v", seen["job-03"], counts, err)
 	}
-	damaged, _ := files.Path(Folder + "/job-04.json")
+	damaged, _ := files.Path(KindFolder("synthetic") + "/job-04.json")
 	if err = os.WriteFile(damaged, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}

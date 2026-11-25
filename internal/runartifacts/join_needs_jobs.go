@@ -49,7 +49,7 @@ func (o OwnedRunSources) Publications(ctx context.Context, run seam.OpaqueID) ([
 }
 
 // OwnedRunSources reads a run from its owners: the DAG run job
-// (jobs/<run>.json) and the review book's per-run file (review/<run>.json).
+// (jobs/dag/<run>.json) and the review book's per-run file (review/<run>.json).
 type OwnedRunSources struct {
 	Runs    *dag.Store
 	Reviews *review.Store

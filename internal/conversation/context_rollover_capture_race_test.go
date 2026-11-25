@@ -30,7 +30,7 @@ func TestRolloverPreparationCoordinatesCapture(t *testing.T) {
 			}
 			s := NewStore(h, logger)
 			conv, origin, first, operation, command := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
-			fault.path, fault.jobID = filepath.Join(root, "jobs", string(origin)+".json"), string(origin)
+			fault.path, fault.jobID = filepath.Join(root, "jobs", "child", string(origin)+".json"), string(origin)
 			child := seam.ConversationCoordinate{ConversationID: conv, StandingAgentID: "agent"}
 			parent := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: "parent", HeadID: seam.NewOpaqueID()}
 			identity := seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: seam.NewOpaqueID(), PrincipalID: "principal", ConversationID: parent.ConversationID, StandingAgentID: parent.StandingAgentID}

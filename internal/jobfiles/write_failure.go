@@ -73,14 +73,14 @@ func (s *Store) settleWriteFailure(f writeFailure) {
 	if closed {
 		return // the next start reads the file
 	}
-	var job Job
-	readErr := s.files.ReadJSON(f.home+"/"+f.id+".json", &job)
+	// Read without the store mutex, sharing delete (readEnvelopeFile), so a move of the file is not refused meanwhile.
+	job, _, readErr := s.readEnvelopeFile(f.home + "/" + f.id + ".json")
 	s.mu.Lock()
 	settled := s.rereads[f.id] == f.gen
 	if settled {
 		delete(s.rereads, f.id)
 		switch {
-		case f.home != Folder:
+		case homeArchived(f.home):
 			// An archived envelope is not in the index.
 		case readErr == nil:
 			// The compact catalog was invalidated on failure and reads the
@@ -88,7 +88,7 @@ func (s *Store) settleWriteFailure(f writeFailure) {
 			// a move or delete of the same file.
 			s.indexPutEnvelopeLocked(job, false)
 		case errors.Is(readErr, os.ErrNotExist):
-			s.indexRemoveLocked(f.id, "")
+			s.indexRemoveLocked(f.id, f.kind)
 		default:
 			// The set may now be behind the file: stop trusting it (the index itself stays).
 			s.asetDropLocked("job file could not be re-read after a failed write: " + readErr.Error())

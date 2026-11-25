@@ -43,7 +43,7 @@ func (s *Store) authorizeIDMutationLocked(id string) error {
 	// Reserve the deterministic replay namespace even if no other kind fence
 	// is active; an absent envelope is not permission to remove its evidence.
 	if strings.HasPrefix(id, "drc_") {
-		job, _, err := s.readRetainedLocked(id)
+		job, _, err := s.readRetainedLocked(id, DAGReplayKind)
 		if err != nil {
 			return fmt.Errorf("job %s kind cannot be verified before mutation: %w", id, err)
 		}
@@ -54,7 +54,7 @@ func (s *Store) authorizeIDMutationLocked(id string) error {
 	if len(s.kindFences) == 0 {
 		return nil
 	}
-	job, _, err := s.readRetainedLocked(id)
+	job, _, err := s.readRetainedLocked(id, s.kindHintLocked(id))
 	if err != nil {
 		return fmt.Errorf("job %s kind cannot be verified before mutation: %w", id, err)
 	}

@@ -41,7 +41,7 @@ func TestCloseoutScansArchivedRetainedResults(t *testing.T) {
 	if err := s.JobDropped(string(origin), false); err != nil {
 		t.Fatal(err)
 	}
-	damaged := filepath.Join(root, "jobs", "damaged.json")
+	damaged := filepath.Join(root, "jobs", "child", "damaged.json")
 	if err := os.WriteFile(damaged, []byte("{broken"), 0600); err != nil {
 		t.Fatal(err)
 	}

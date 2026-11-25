@@ -68,7 +68,7 @@ func TestArchiveRecordsWhenAndUnarchiveClearsIt(t *testing.T) {
 	if err = s.Unarchive("a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, "jobs", "archive", "a"+ArchiveStampExt)); statErr == nil {
+	if _, statErr := os.Stat(filepath.Join(root, KindArchiveFolder("command"), "a"+ArchiveStampExt)); statErr == nil {
 		t.Fatal("the archive time was kept after the job was restored")
 	}
 	if _, err = s.ArchivedAt(context.Background(), "a"); !errors.Is(err, ErrNotArchived) {
@@ -109,7 +109,7 @@ func TestCommitArchivedDecidesUnderTheLock(t *testing.T) {
 	if err := deleteArchivedBefore(t, s, job, clock.now); !errors.Is(err, ErrArchivedTooRecently) { // archived at exactly the cutoff is not before it
 		t.Fatalf("archived at the cutoff = %v, want ErrArchivedTooRecently", err)
 	}
-	if err := os.Remove(filepath.Join(root, "jobs", "archive", "a"+ArchiveStampExt)); err != nil {
+	if err := os.Remove(filepath.Join(root, KindArchiveFolder("command"), "a"+ArchiveStampExt)); err != nil {
 		t.Fatal(err)
 	}
 	if err := deleteArchivedBefore(t, s, job, clock.now.Add(time.Hour)); !errors.Is(err, ErrArchiveAgeUnknown) {
@@ -132,7 +132,7 @@ func TestCommitArchivedDecidesUnderTheLock(t *testing.T) {
 	if _, _, err := s.ReadRetained("a"); !IsMissing(err) {
 		t.Fatalf("the job is still there: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, "jobs", "archive", "a"+ArchiveStampExt)); statErr == nil {
+	if _, statErr := os.Stat(filepath.Join(root, KindArchiveFolder("command"), "a"+ArchiveStampExt)); statErr == nil {
 		t.Fatal("the archive time outlived the job")
 	}
 }
@@ -159,7 +159,7 @@ func TestScanRetainedHotNeverOpensTheArchive(t *testing.T) {
 	if err != nil || len(visited) != 2 || counts.ArchivedSkipped != 3 || counts.Listed != 2 {
 		t.Fatalf("visited %v, counts %+v, %v", visited, counts, err)
 	}
-	ids, err := s.ArchivedIDs(context.Background())
+	ids, err := s.ArchivedIDs(context.Background(), "")
 	if err != nil || len(ids) != 3 {
 		t.Fatalf("archived ids: %v %v", ids, err)
 	}
@@ -175,7 +175,7 @@ func TestArchiveStampsListsStampedAndCountsTheRest(t *testing.T) {
 	if err := s.Archive("legacy"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, "jobs", "archive", "legacy"+ArchiveStampExt)); err != nil {
+	if err := os.Remove(filepath.Join(root, KindArchiveFolder("command"), "legacy"+ArchiveStampExt)); err != nil {
 		t.Fatal(err)
 	}
 	rows, unstamped, err := s.ArchiveStamps(context.Background())

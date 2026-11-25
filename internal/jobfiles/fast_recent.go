@@ -26,7 +26,8 @@ type recentCandidate struct {
 // unread. It fails (and the caller uses the index) when the folder cannot be listed or the open limit is reached.
 func (s *Store) recentOfKind(kind string, want int, have []Job) ([]Job, recentStats, error) {
 	var stats recentStats
-	dir, err := s.files.Path(Folder)
+	folder := KindFolder(kind)
+	dir, err := s.files.Path(folder)
 	if err != nil {
 		return nil, stats, err
 	}
@@ -35,7 +36,7 @@ func (s *Store) recentOfKind(kind string, want int, have []Job) ([]Job, recentSt
 		return nil, recentStats{complete: true}, nil
 	}
 	if err != nil {
-		return nil, stats, fmt.Errorf("list %s: %w", Folder, err)
+		return nil, stats, fmt.Errorf("list %s: %w", folder, err)
 	}
 	known := make(map[string]struct{}, len(have))
 	created := make([]time.Time, 0, len(have)+want)
@@ -78,7 +79,7 @@ func (s *Store) recentOfKind(kind string, want int, have []Job) ([]Job, recentSt
 		job, match, err := s.readKindFile(cand.id, kind)
 		switch {
 		case err != nil:
-			s.log.Error("job file unreadable", "module", "jobs", "file", Folder+"/"+cand.id+".json", "error", err.Error(),
+			s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+cand.id+".json", "error", err.Error(),
 				"effect", "job skipped; it will not appear in Jobs until the full index reads it")
 		case match:
 			found = append(found, job)
@@ -92,7 +93,7 @@ func (s *Store) recentOfKind(kind string, want int, have []Job) ([]Job, recentSt
 // readKindFile reads one active file for a job of kind. match is false for a job of another kind (read only as far
 // as its header when the file is large) and for a file that moved away since it was listed.
 func (s *Store) readKindFile(id, kind string) (job Job, match bool, err error) {
-	raw := s.readRawEnvelope(Folder, id, false, kind, false)
+	raw := s.readRawEnvelope(KindFolder(kind), id, false, kind, false)
 	switch {
 	case raw.gone, raw.headerOnly:
 		return Job{}, false, nil
@@ -100,7 +101,7 @@ func (s *Store) readKindFile(id, kind string) (job Job, match bool, err error) {
 		return Job{}, false, raw.err
 	}
 	if err := json.Unmarshal(raw.data, &job); err != nil {
-		return Job{}, false, fmt.Errorf("decode %s/%s.json: %w", Folder, id, err)
+		return Job{}, false, fmt.Errorf("decode %s/%s.json: %w", KindFolder(kind), id, err)
 	}
 	if job.ID != id || job.Kind == "" || job.State == "" {
 		return Job{}, false, fmt.Errorf("job %s has an invalid envelope", id)

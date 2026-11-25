@@ -169,7 +169,7 @@ func TestActionJournalIndexRecoveryAndPartialArchive(t *testing.T) {
 	if _, err = s.Settle(ctx, job.JobTarget, job.Owner, seam.JobSettlement{Outcome: seam.JobCancelled, ReasonCode: "cancelled", NoProcessCreated: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err = h.Files.Move(jobfiles.Folder+"/"+string(job.JobID)+jobfiles.CommandActionsExt, jobfiles.ArchiveFolder+"/"+string(job.JobID)+jobfiles.CommandActionsExt); err != nil {
+	if err = h.Files.Move(jobfiles.KindFolder(Kind)+"/"+string(job.JobID)+jobfiles.CommandActionsExt, jobfiles.KindArchiveFolder(Kind)+"/"+string(job.JobID)+jobfiles.CommandActionsExt); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Jobs.Archive(string(job.JobID)); err != nil {

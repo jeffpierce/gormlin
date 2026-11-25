@@ -22,7 +22,7 @@ func TestFastListsDoNotBuildTheIndex(t *testing.T) {
 		if err := first.Write(Job{ID: id, Kind: kind, State: state, CreatedAt: created, UpdatedAt: created, Body: body}); err != nil {
 			t.Fatal(err)
 		}
-		abs, err := files.Path(Folder + "/" + id + ".json")
+		abs, err := files.Path(KindFolder(kind) + "/" + id + ".json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +81,7 @@ func TestFastListsDoNotBuildTheIndex(t *testing.T) {
 			t.Fatalf("newest fast list lacks %s: %v", id, have)
 		}
 	}
-	if newest.Opened > 15 || newest.Listed != 60+8+3+1 {
+	if newest.Opened > 15 || newest.Listed != 60+1 { // the command folder only: goal and dag files are not listed
 		t.Fatalf("newest opened %d of %d files; want a handful", newest.Opened, newest.Listed)
 	}
 	if indexBuilt() {

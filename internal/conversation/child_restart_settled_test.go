@@ -167,7 +167,7 @@ func markCloseout(t *testing.T, p *restartProfile, c restartChild) {
 
 func (p *restartProfile) jobFile(t *testing.T, origin seam.OpaqueID) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(p.root, "jobs", string(origin)+".json"))
+	raw, err := os.ReadFile(filepath.Join(p.root, "jobs", "child", string(origin)+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

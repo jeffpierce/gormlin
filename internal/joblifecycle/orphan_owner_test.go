@@ -16,7 +16,7 @@ func TestOrphanDeleteExcludesFreshOwnerAndNotifiesAfterServiceUnlock(t *testing.
 	}
 	jobs := jobfiles.New(files, nil)
 	defer jobs.Close()
-	if err = files.WriteJSON(jobfiles.Folder+"/one"+jobfiles.ReviewExt, "preserve"); err != nil {
+	if err = files.WriteJSON(jobfiles.KindFolder("fixture")+"/one"+jobfiles.ReviewExt, "preserve"); err != nil {
 		t.Fatal(err)
 	}
 	svc := New(jobs, nil)
@@ -29,7 +29,7 @@ func TestOrphanDeleteExcludesFreshOwnerAndNotifiesAfterServiceUnlock(t *testing.
 		t.Fatal("orphan delete ignored fresh owner")
 	}
 	var retained string
-	if err = files.ReadJSON(jobfiles.Folder+"/one"+jobfiles.ReviewExt, &retained); err != nil || retained != "preserve" {
+	if err = files.ReadJSON(jobfiles.KindFolder("fixture")+"/one"+jobfiles.ReviewExt, &retained); err != nil || retained != "preserve" {
 		ownerDone()
 		t.Fatalf("orphan evidence changed: %q %v", retained, err)
 	}
@@ -45,7 +45,7 @@ func TestOrphanDeleteExcludesFreshOwnerAndNotifiesAfterServiceUnlock(t *testing.
 	case <-time.After(5 * time.Second):
 		t.Fatal("orphan notification reentry blocked on service or placement owner")
 	}
-	if err = files.ReadJSON(jobfiles.Folder+"/one"+jobfiles.ReviewExt, &retained); !jobfiles.IsMissing(err) {
+	if err = files.ReadJSON(jobfiles.KindFolder("fixture")+"/one"+jobfiles.ReviewExt, &retained); !jobfiles.IsMissing(err) {
 		t.Fatalf("orphan was not removed: %v", err)
 	}
 }

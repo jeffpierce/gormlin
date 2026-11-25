@@ -41,7 +41,7 @@ func (s *Store) BuildIndexInBackground(trigger string) <-chan error {
 		}
 		defer finish()
 		s.mu.Lock()
-		if s.active == nil && s.build == nil && trigger != "" {
+		if !s.allIndexed && trigger != "" {
 			s.indexTrigger = trigger
 		}
 		err = s.awaitActiveLocked()

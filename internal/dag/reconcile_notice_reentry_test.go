@@ -73,7 +73,7 @@ func TestReconcileDiagnosticReentersAfterMutation(t *testing.T) {
 			case "write_error":
 				// An unreadable retained envelope refuses the run write after
 				// the hold was prepared, before the writer is entered.
-				name, err := h.Files.Path("jobs/run.json")
+				name, err := h.Files.Path("jobs/dag/run.json")
 				if err != nil {
 					t.Fatal(err)
 				}

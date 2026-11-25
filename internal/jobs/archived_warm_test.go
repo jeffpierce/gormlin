@@ -110,7 +110,7 @@ func TestAnUnrecognisedArchivedFileIsNotReadWholeAndNotRetried(t *testing.T) {
 	if err := r.h.Jobs.Archive("ok"); err != nil {
 		t.Fatal(err)
 	}
-	junk := filepath.Join(r.h.Files.Root(), "jobs", "archive", "junk.json")
+	junk := filepath.Join(r.h.Files.Root(), "jobs", "archive", "command", "junk.json")
 	if err := os.WriteFile(junk, []byte(strings.Repeat("not json at all ", 8<<10)), 0o600); err != nil {
 		t.Fatal(err)
 	}

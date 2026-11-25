@@ -116,7 +116,7 @@ Gormlin creates it on first run. It is plain files you can read, copy and back u
 | --- | --- |
 | `settings.json` | Your settings, written by Gormlin |
 | `gormlin.json` | Your own overrides, written by you and never by Gormlin. A key inside a section of `gormlin.json` replaces the same key of `settings.json`. |
-| `jobs/<id>.json` and `jobs/<id>.log` | One record and one output log per [job](work.md) |
+| `jobs/<kind>/<id>.json` and `jobs/<kind>/<id>.log` | One record and one output log per [job](work.md), in a folder per kind of job (`command`, `child`, `dag`, `goal`, ...) |
 | `usage/<YYYY-MM>.jsonl` | The usage log, one file per month: one line per provider request with its account, model, tokens, estimated cost and outcome, why the provider ended the turn when it said (`stop_reason`), and for Ollama on this computer where Ollama said the model ran (`destination`: `local` or `remote`) |
 | `transcripts/` | Conversation history, appended as JSON Lines, one file per conversation |
 | `logs/` | `gormlin.log.jsonl` (the diagnostic log), `cef.log` (the browser), `jobguard.log.jsonl` (job processes), and goroutine dumps when you ask for them. See [Troubleshooting](troubleshooting.md). |

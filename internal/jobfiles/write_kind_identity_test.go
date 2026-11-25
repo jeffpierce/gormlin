@@ -62,7 +62,7 @@ func TestGenericWritePreservesUnreadableRetainedIdentity(t *testing.T) {
 	if err := s.Write(Job{ID: "broken", Kind: "dag", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	path, err := s.files.Path("jobs/broken.json")
+	path, err := s.files.Path("jobs/dag/broken.json")
 	if err != nil {
 		t.Fatal(err)
 	}

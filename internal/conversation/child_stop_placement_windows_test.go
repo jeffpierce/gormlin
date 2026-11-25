@@ -16,7 +16,7 @@ import (
 // the original assignment. Releasing it permits the exact receipt to retry.
 func TestChildStopWriteFailureRetainsReceiptAndRetries(t *testing.T) {
 	s, _, producer, origin := childStopPlacementFixture(t, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
-	path, err := s.homes.Files.Path(filepath.Join(jobfiles.Folder, string(origin)+".json"))
+	path, err := s.homes.Files.Path(filepath.Join(jobfiles.KindFolder(childJobKind), string(origin)+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

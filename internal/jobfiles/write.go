@@ -119,18 +119,18 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	if reservation != nil {
 		// Lost-update guard: the control transition applies only to the job state it was built from.
-		current, home, err := s.readRetainedLocked(job.ID)
+		current, home, err := s.readRetainedLocked(job.ID, job.Kind)
 		if err != nil {
 			return false, err
 		}
-		if home != Folder || !reflect.DeepEqual(current, reservation.expected) {
+		if home != KindFolder(job.Kind) || !reflect.DeepEqual(current, reservation.expected) {
 			return false, ErrFinalizationChanged
 		}
 	}
 	if _, deleted := s.retired[job.ID]; deleted {
 		return false, fmt.Errorf("job %s was deleted; stale owner cannot recreate it", job.ID)
 	}
-	home, err := s.uniqueLocked(job.ID, ".json")
+	home, err := s.uniqueLocked(job.ID, ".json", job.Kind)
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +141,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 		// An ID names one retained job across both homes. A writer of a
 		// different kind must not replace that owner's envelope, including
 		// when the collision was discovered in the archived home.
-		current, _, err := s.readRetainedLocked(job.ID)
+		current, _, err := s.readRetainedLocked(job.ID, job.Kind)
 		if err != nil {
 			return false, fmt.Errorf("read retained job %s before replacement: %w", job.ID, err)
 		}
@@ -153,7 +153,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	// stamp move, no active-set or retained-scan churn, no change notice. Not while a
 	// failed write of this job is being re-read: the file may differ from the index.
 	_, rereading := s.rereads[job.ID]
-	if reservation == nil && !onlyAbsent && home == Folder && !rereading && s.unchangedLocked(job) {
+	if reservation == nil && !onlyAbsent && home == KindFolder(job.Kind) && !rereading && s.unchangedLocked(job) {
 		unchanged = true
 		return false, nil
 	}
@@ -183,12 +183,12 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if home == "" {
 		s.inventoryVersion++
 	}
-	if home == ArchiveFolder {
+	if homeArchived(home) {
 		s.archiveRevision++
 	}
 	writeHome := home
 	if writeHome == "" {
-		writeHome = Folder
+		writeHome = KindFolder(job.Kind)
 	}
 	writeStarted := time.Now()
 	if err := s.writeEnvelopeWithControlLocked(writeHome, job, reservation, nil); err != nil {
@@ -196,7 +196,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	indexStarted := time.Now()
 	envelopeWrite = indexStarted.Sub(writeStarted)
-	if home == ArchiveFolder {
+	if homeArchived(home) {
 		s.indexRemoveLocked(job.ID, job.Kind)
 	} else {
 		s.indexPutLocked(job)

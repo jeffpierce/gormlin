@@ -56,7 +56,8 @@ func (s *Store) Path(rel string) (string, error) {
 
 // WriteJSON replaces rel with v as indented JSON: a temp file in the same
 // folder is written, synced and renamed over the old one, so a reader sees the
-// old file or the new one, never a mix.
+// old file or the new one, never a mix. A rename refused because a reader still
+// has the old file open is retried for a bounded time (replace_retry.go).
 func (s *Store) WriteJSON(rel string, v any) error {
 	_, err := s.writeJSON(rel, v, false, nil)
 	return err
@@ -96,17 +97,11 @@ func (s *Store) writeJSON(rel string, v any, probe bool, afterProbe func()) (boo
 		err = closeErr
 	}
 	if err == nil {
-		if probe {
-			blocked, probeErr := replacementSharingProbe(path)
-			if blocked {
-				_ = os.Remove(tmp.Name())
-				return true, fmt.Errorf("replace %s was blocked before rename: %w", rel, probeErr)
-			}
+		var blocked bool
+		if blocked, err = s.replaceRetry(tmp.Name(), path, rel, probe, afterProbe); blocked {
+			_ = os.Remove(tmp.Name())
+			return true, fmt.Errorf("replace %s was blocked before rename: %w", rel, err)
 		}
-		if afterProbe != nil {
-			afterProbe()
-		}
-		err = os.Rename(tmp.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())

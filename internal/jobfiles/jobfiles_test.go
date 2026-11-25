@@ -21,7 +21,7 @@ func TestArchiveUnarchiveDeleteKeepTheActiveViewTrue(t *testing.T) {
 	if err := s.Write(Job{ID: "b", Kind: "dag", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	if err := files.AppendJSONL("jobs/b.log", "line"); err != nil {
+	if err := files.AppendJSONL(KindFolder("dag")+"/b.log", "line"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Archive("a"); err == nil {
@@ -36,7 +36,7 @@ func TestArchiveUnarchiveDeleteKeepTheActiveViewTrue(t *testing.T) {
 	if archived, _ := s.ListArchived(""); len(archived) != 1 || archived[0].ID != "b" {
 		t.Fatalf("archived = %v", archived)
 	}
-	if p, _ := s.LogPath("b"); p != "jobs/archive/b.log" {
+	if p, _ := s.LogPath("b"); p != "jobs/archive/dag/b.log" {
 		t.Fatalf("log path after archive = %s", p)
 	}
 	if err := s.Unarchive("b"); err != nil {

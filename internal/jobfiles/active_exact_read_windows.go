@@ -6,7 +6,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Share deletion so an exact read cannot interfere with atomic replacement.
+// Share deletion, so a read does not refuse a concurrent move (rename) of the file. It does not make a replace
+// safe: on Windows a rename that replaces this file is refused while the handle is open, even sharing delete, so
+// the replacing writer retries for a bounded time (filestore replaceRetry).
 func openExactEnvelope(name string) (*os.File, error) {
 	path, err := windows.UTF16PtrFromString(name)
 	if err != nil {

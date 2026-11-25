@@ -71,7 +71,7 @@ func TestChildStopSettlementFailureRetainsReceiptAndRetries(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Stop did not reach the owner barrier")
 	}
-	path, err := s.homes.Files.Path(filepath.Join(jobfiles.Folder, string(origin)+".json"))
+	path, err := s.homes.Files.Path(filepath.Join(jobfiles.KindFolder(childJobKind), string(origin)+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

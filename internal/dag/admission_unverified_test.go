@@ -69,7 +69,7 @@ func TestInsertAfterFailedRunWriteSucceeds(t *testing.T) {
 	if err := s.insert(run); err != nil {
 		t.Fatal(err)
 	}
-	name, err := s.homes.Files.Path("jobs/run.json")
+	name, err := s.homes.Files.Path("jobs/dag/run.json")
 	if err != nil {
 		t.Fatal(err)
 	}

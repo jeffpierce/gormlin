@@ -58,7 +58,7 @@ func (s *Store) noteRetainedChangeLocked(id, kind string) {
 	if kind == TrackedDAGKind {
 		s.dagSummary.generation++ // fence any background projection captured before this write
 	}
-	s.forgetScannedLocked(id)
+	s.forgetScannedLocked(id, kind)
 	if s.scanReaders > 0 {
 		if s.scanChanged == nil {
 			s.scanChanged = make(map[string]uint64)
@@ -86,7 +86,7 @@ func (s *Store) RetainedStamp() RetainedStamp {
 	return RetainedStamp{Epoch: s.retainedEpoch, Revision: s.retainedRevision}
 }
 
-// ScanRetained visits every entry of both homes. It takes the store lock only
+// ScanRetained visits every entry of both homes of every kind. It takes the store lock only
 // for each file's raw read and for its cache, never across the scan or a visit,
 // validates each physical filename and reports
 // unreadable, conflicting, or malformed entries rather than silently skipping
@@ -102,16 +102,15 @@ func (s *Store) ScanRetained(ctx context.Context, visit func(RetainedEntry) erro
 	return stamp, err
 }
 
-// ScanRetainedKind is ScanRetained for a caller that reads the bodies of one
-// kind: every entry is visited, but only entries of kind carry Job.Body (""
-// gives every entry its body), and the file of an entry of another kind is
-// read only as far as its envelope fields. It also reports what the scan opened.
+// ScanRetainedKind is ScanRetained over one kind's two folders ("" for every kind): a listing of one kind reads
+// that kind's folders and nothing else. A file in the kind's folder that holds a job of another kind (it was put
+// there by hand) is visited with its envelope fields only, read as far as them. It also reports what the scan opened.
 func (s *Store) ScanRetainedKind(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
 	return s.scanRetained(ctx, kind, true, visit)
 }
 
-// ScanRetainedHot is ScanRetainedKind over the active home only. The archive is listed (so a job present
-// in both homes is still reported as ambiguous) and counted in counts.ArchivedSkipped, but none of its
+// ScanRetainedHot is ScanRetainedKind over the kind's active folder only. Its archive folder is listed (so a job
+// present in both is still reported as ambiguous) and counted in counts.ArchivedSkipped, but none of its
 // envelopes is opened or decoded and none is visited. For a boot-time reader that bounds what the hot
 // directory holds and must not pay for what the storage sweep has moved out of it.
 func (s *Store) ScanRetainedHot(ctx context.Context, kind string, visit func(RetainedEntry) error) (RetainedStamp, RetainedScanCounts, error) {
@@ -132,7 +131,7 @@ func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool,
 	start := s.RetainedStamp()
 	s.scanBegin()
 	defer s.scanEnd()
-	listing, err := s.listRetained(ctx)
+	listing, err := s.listRetained(ctx, kind)
 	if err != nil {
 		return start, counts, err
 	}
@@ -143,8 +142,11 @@ func (s *Store) scanRetained(ctx context.Context, kind string, withArchive bool,
 		return start, counts, err
 	}
 	counts.StampMoved = s.RetainedStamp() != start
-	s.log.Debug("retained jobs scan", "module", "jobs", "kind", kind, "archive", withArchive, "caller", callerOutsideJobfiles(), "listed", counts.Listed, "read", counts.Read,
-		"kept", counts.Kept, "archived_skipped", counts.ArchivedSkipped, "lock_held_ms", counts.LockHeld.Milliseconds(), "elapsed_ms", time.Since(scanStarted).Milliseconds())
+	s.mu.Lock()
+	cacheEntries, cacheBytes := s.scanCacheSizeLocked()
+	s.mu.Unlock()
+	s.log.Debug("retained jobs scan", "module", "jobs", "kind", kind, "folders", len(listing.folders), "archive", withArchive, "caller", callerOutsideJobfiles(), "listed", counts.Listed, "read", counts.Read,
+		"kept", counts.Kept, "not_kept", counts.NotKept, "cache_entries", cacheEntries, "cache_bytes", cacheBytes, "archived_skipped", counts.ArchivedSkipped, "lock_held_ms", counts.LockHeld.Milliseconds(), "elapsed_ms", time.Since(scanStarted).Milliseconds())
 	if counts.Moved != 0 || counts.Gone != 0 {
 		s.log.Info("retained jobs scan: files moved or deleted while it ran", "module", "jobs", "kind", kind, "listed", counts.Listed,
 			"moved", counts.Moved, "gone", counts.Gone, "effect", "moved files were read from their new home, deleted ones left out; the scan is complete as of now")

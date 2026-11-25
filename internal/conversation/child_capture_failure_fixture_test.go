@@ -108,7 +108,7 @@ func checkFailedChildCapture(t *testing.T, ctx context.Context, s *Store, h *hom
 		<-resultCh
 		t.Fatalf("stalled capture became visible: %+v %v", page.Results, pageErr)
 	}
-	path, pathErr := h.Files.Path("jobs/" + string(origin) + ".json")
+	path, pathErr := h.Files.Path("jobs/child/" + string(origin) + ".json")
 	if pathErr == nil {
 		pathErr = os.Rename(path, path+".fixture-hold")
 	}

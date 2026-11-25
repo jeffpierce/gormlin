@@ -76,7 +76,7 @@ func TestAnchoredCancelStillRequestsStopWhenJournalCommitFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := admission.Job.JobTarget
-	path := filepath.Join(h.Files.Root(), "jobs", string(target.JobID)+".actions", "history.jsonl")
+	path := filepath.Join(h.Files.Root(), "jobs", "command", string(target.JobID)+".actions", "history.jsonl")
 	sink := &corruptActionOnSave{path: path}
 	h.Jobs.SetStateChangeSink(sink)
 	process := &observedStopProcess{stopped: make(chan struct{})}
@@ -128,7 +128,7 @@ func TestAnchoredDetachStillTransfersWhenJournalCommitFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := admission.Job.JobTarget
-	path := filepath.Join(h.Files.Root(), "jobs", string(target.JobID)+".actions", "history.jsonl")
+	path := filepath.Join(h.Files.Root(), "jobs", "command", string(target.JobID)+".actions", "history.jsonl")
 	sink := &corruptActionOnSave{path: path}
 	h.Jobs.SetStateChangeSink(sink)
 	e := &execution{transferred: make(chan struct{})}

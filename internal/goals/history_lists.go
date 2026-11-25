@@ -9,7 +9,7 @@ import (
 )
 
 // goalHistory is a goal's history: every record the goal has accumulated. It is NOT part of the goal file
-// (goalBody embeds it with json:"-"); it lives in the goal's append-only sidecar, jobs/<id>.history, one JSON
+// (goalBody embeds it with json:"-"); it lives in the goal's append-only sidecar, jobs/goal/<id>.history, one JSON
 // line per record (history_file.go). The json tags are the layout older goal files used when the history sat
 // inside the file; they are read once, to move that history to the sidecar (history_migrate.go).
 type goalHistory struct {

@@ -51,7 +51,7 @@ func (r *recordedLog) find(msg string) (map[string]string, bool) {
 // holding it does. The returned func lets go.
 func holdJobFile(t *testing.T, p *restartProfile, origin seam.OpaqueID) func() {
 	t.Helper()
-	path, err := p.h.Files.Path("jobs/" + string(origin) + ".json")
+	path, err := p.h.Files.Path("jobs/child/" + string(origin) + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}

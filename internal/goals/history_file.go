@@ -12,9 +12,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
-// HistoryExt is the goal history sidecar: jobs/<goal id>.history, beside the goal file. It is one of jobfiles'
+// HistoryExt is the goal history sidecar: jobs/goal/<goal id>.history, beside the goal file. It is one of jobfiles'
 // declared sidecars, so archive moves it with the goal, unarchive brings it back and delete removes it. The
-// reader below still looks in jobs/ and then jobs/archive/, so a goal archived by an older build reads whole.
+// reader below looks in jobs/goal/ and then jobs/archive/goal/.
 const HistoryExt = jobfiles.HistoryExt
 
 // historyPath is the sidecar's absolute path: the archive folder when only a file there exists, otherwise the
@@ -23,14 +23,14 @@ func historyPath(files *filestore.Store, id string) (string, error) {
 	if files == nil {
 		return "", fmt.Errorf("goals: authority unavailable")
 	}
-	active, err := files.Path(jobfiles.Folder + "/" + id + HistoryExt)
+	active, err := files.Path(jobfiles.KindFolder(KindGoal) + "/" + id + HistoryExt)
 	if err != nil {
 		return "", err
 	}
 	if _, statErr := os.Stat(active); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 		return active, nil
 	}
-	if archived, err := files.Path(jobfiles.ArchiveFolder + "/" + id + HistoryExt); err == nil {
+	if archived, err := files.Path(jobfiles.KindArchiveFolder(KindGoal) + "/" + id + HistoryExt); err == nil {
 		if _, statErr := os.Stat(archived); statErr == nil {
 			return archived, nil
 		}

@@ -6,21 +6,21 @@ import (
 	"sort"
 )
 
-// Sidecar extensions: files that belong to a job beside jobs/<id>.json. They
+// Sidecar extensions: files that belong to a job beside jobs/<kind>/<id>.json. They
 // move, archive and delete with the job file, and a missing sidecar is not an
 // error. Sidecars is the one declared list every lifecycle step follows.
 const (
-	// LogExt is the job's output log, jobs/<id>.log.
+	// LogExt is the job's output log, jobs/<kind>/<id>.log.
 	LogExt = ".log"
-	// ReviewExt holds a DAG run's review changesets, jobs/<run_id>.review.
-	// It is deliberately not ".json": Store.List reads every jobs/*.json as a
+	// ReviewExt holds a DAG run's review changesets, jobs/dag/<run_id>.review.
+	// It is deliberately not ".json": Store.List reads every jobs/<kind>/*.json as a
 	// job envelope, and a review file is not one.
 	ReviewExt = ".review"
 	// DAGLogExportsExt holds the append-only index of a run's published logs.
 	DAGLogExportsExt = ".logexports"
 	// CommandActionsExt keeps a command job's durable control history.
 	CommandActionsExt = ".actions"
-	// HistoryExt is a goal's append-only history, jobs/<id>.history (JSON lines).
+	// HistoryExt is a goal's append-only history, jobs/goal/<id>.history (JSON lines).
 	// Like the others it is not ".json", so no listing reads it as an envelope.
 	HistoryExt = ".history"
 )
@@ -57,8 +57,8 @@ func (s *Store) ListSidecars(ext string) ([]string, error) {
 	return ids, nil
 }
 
-// ReadSidecar decodes a job's sidecar into v, from the active folder or, when
-// the job is archived, from jobs/archive/. A missing sidecar satisfies
+// ReadSidecar decodes a job's sidecar into v, from its kind's active folder or, when
+// the job is archived, from jobs/archive/<kind>/. A missing sidecar satisfies
 // errors.Is(err, os.ErrNotExist). It reads under the mutex (see ReadRetained for why); its hold is logged.
 func (s *Store) ReadSidecar(id, ext string, v any) error {
 	finish, err := s.beginUse()
@@ -81,7 +81,7 @@ func (s *Store) ReadSidecar(id, ext string, v any) error {
 }
 
 // WriteSidecar replaces a job's sidecar with v, in the folder the job's file
-// lives in: active, or jobs/archive/ once archived. A job with no job file has
+// lives in: jobs/<kind>/, or jobs/archive/<kind>/ once archived. A job with no job file has
 // no folder to keep the sidecar beside, so the write is refused. Holding mu
 // keeps the folder choice and the write together against Archive.
 func (s *Store) WriteSidecar(id, ext string, v any) error {
@@ -141,9 +141,10 @@ func (s *Store) WithSidecarPath(id, ext string, use func(string) error) error {
 	return use(abs)
 }
 
-// jobFolderLocked names the folder holding jobs/<id>.json. The caller holds mu.
-func (s *Store) jobFolderLocked(id string) (string, error) {
-	folder, err := s.uniqueLocked(id, ".json")
+// jobFolderLocked names the folder holding id's envelope, looking in hint's folders first. The caller holds mu
+// (or the id's placement lease).
+func (s *Store) jobFolderLocked(id, hint string) (string, error) {
+	folder, err := s.uniqueLocked(id, ".json", hint)
 	if err != nil {
 		return "", err
 	}

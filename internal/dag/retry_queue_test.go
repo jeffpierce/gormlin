@@ -237,7 +237,7 @@ func TestQueuedRetryRefusesRunningChildAndCorruptHistory(t *testing.T) {
 	}
 	broken := begin.Job
 	broken.Body = []byte(`{}`)
-	if err := s.homes.Files.WriteJSON(jobfiles.Folder+"/"+broken.ID+".json", broken); err != nil {
+	if err := s.homes.Files.WriteJSON(jobfiles.KindFolder(broken.Kind)+"/"+broken.ID+".json", broken); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.QueuePlainRetry(ctx, cmd)

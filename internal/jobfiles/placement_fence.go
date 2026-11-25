@@ -73,15 +73,11 @@ func (p *PlacementLease) Release() {
 // readRetained uses the lease to stabilize placement during the keyed
 // filesystem read that other callers protect with the root mutex.
 func (p *PlacementLease) readRetained() (Job, string, error) {
-	return p.store.readRetainedLocked(p.id)
+	return p.store.readRetainedLocked(p.id, "")
 }
 
 // Move returns its notification separately so the caller can release both
 // placement and lifecycle ownership before invoking the sink.
 func (p *PlacementLease) Move(archive bool) (func(), error) {
-	to := Folder
-	if archive {
-		to = ArchiveFolder
-	}
-	return p.store.placeDeferred(p.id, to)
+	return p.store.placeDeferred(p.id, archive)
 }

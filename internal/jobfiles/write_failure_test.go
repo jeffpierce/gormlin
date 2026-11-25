@@ -180,7 +180,7 @@ func TestFailedWriteReReadsOnlyThatFileAndKeepsTheIndex(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if strings.Contains(logs.String(), "jobs index built") && strings.Count(logs.String(), "jobs index built") > 1 {
+	if strings.Count(logs.String(), `msg="jobs index built" `) > 1 { // one build of the dag kind
 		t.Fatalf("a failed write caused a second full index build:\n%s", logs.String())
 	}
 }

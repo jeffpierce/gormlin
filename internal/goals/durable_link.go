@@ -9,7 +9,7 @@ import (
 
 // linkedParentSnapshot rebuilds from the goal file the snapshot that a child
 // link names as its parent operation: the goal, the revision the link was made
-// at, that revision's spec, and the owner scope are all in jobs/<goal>.json.
+// at, that revision's spec, and the owner scope are all in jobs/goal/<goal>.json.
 // The in-process snapshot (opmem.go) is only the faster copy of this. The work
 // role and parent work origin of the parent operation are not in the goal
 // file, so they stay empty here rather than being guessed.

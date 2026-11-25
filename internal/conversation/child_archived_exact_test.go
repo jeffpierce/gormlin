@@ -43,7 +43,7 @@ func TestArchivedChildExactReviewBeyondCappedList(t *testing.T) {
 	for i := 0; i < 501; i++ {
 		id := fmt.Sprintf("newer-%03d", i)
 		newer := jobfiles.Job{ID: id, Kind: "goal", State: jobfiles.StateDone, CreatedAt: time.Date(2027, 1, 1, 0, 0, i, 0, time.UTC)}
-		if err = h.Files.WriteJSON(jobfiles.ArchiveFolder+"/"+id+".json", newer); err != nil {
+		if err = h.Files.WriteJSON(jobfiles.KindArchiveFolder(childJobKind)+"/"+id+".json", newer); err != nil {
 			t.Fatal(err)
 		}
 	}

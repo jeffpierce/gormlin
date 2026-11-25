@@ -13,7 +13,7 @@ import (
 // it reads: callers merge it with the hot jobs they already hold, and a job that moved between the two reads
 // appears in both, never in neither (the hot list is read first), so callers drop duplicates by job id.
 func (s *Store) archivedRecords(ctx context.Context) (records []seam.JobRecord, read int, err error) {
-	ids, err := s.jobs.ArchivedIDs(ctx)
+	ids, err := s.jobs.ArchivedIDs(ctx, Kind)
 	if err != nil {
 		return nil, 0, storeErr("list archived job files", err)
 	}
@@ -68,7 +68,7 @@ func (s *Store) archivedKnown(id string) (record seam.JobRecord, known, skip boo
 // panel never pays for the archive. unread counts archived jobs not read yet; a caller that sees any starts the
 // background warm-up, and the list is complete once it finishes.
 func (s *Store) archivedCached(ctx context.Context) (records []seam.JobRecord, unread int, err error) {
-	ids, err := s.jobs.ArchivedIDs(ctx)
+	ids, err := s.jobs.ArchivedIDs(ctx, Kind)
 	if err != nil {
 		return nil, 0, storeErr("list archived job files", err)
 	}

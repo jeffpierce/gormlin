@@ -16,7 +16,7 @@ import (
 )
 
 // Each DAG run keeps its review changesets (proposal, state, revert fields,
-// run-effect journal, run-set captures) in jobs/<run_id>.review, a sidecar of
+// run-effect journal, run-set captures) in jobs/dag/<run_id>.review, a sidecar of
 // the run's job file, so archiving or deleting the run carries them along.
 
 type proposalRow struct {

@@ -65,7 +65,8 @@ func TestScanAndListSucceedWhileOtherKindsAreWritten(t *testing.T) {
 		if err != nil {
 			t.Fatalf("round %d: scan failed while another kind was written: %v", round, err)
 		}
-		if withBody != 60 || foreign != 60 || counts.Listed != 120 {
+		// A kind's scan lists that kind's folders only: the beta jobs being written are never listed or opened.
+		if withBody != 60 || foreign != 0 || counts.Listed != 60 {
 			t.Fatalf("round %d: alpha with body %d, beta without %d, counts %+v", round, withBody, foreign, counts)
 		}
 		if jobs, err := s.List("alpha"); err != nil || len(jobs) != 60 {
@@ -94,7 +95,7 @@ func TestScanAndListSucceedAfterAFailedWrite(t *testing.T) {
 		t.Fatal("the injected failure did not happen")
 	}
 	visited := 0
-	if _, _, err := s.ScanRetainedKind(context.Background(), "alpha", func(e RetainedEntry) error { visited++; return nil }); err != nil || visited != 6 {
+	if _, _, err := s.ScanRetainedKind(context.Background(), "alpha", func(e RetainedEntry) error { visited++; return nil }); err != nil || visited != 5 {
 		t.Fatalf("scan after a failed write: %d %v", visited, err)
 	}
 	if jobs, err := s.List(""); err != nil || len(jobs) < 5 {
@@ -112,7 +113,7 @@ func TestScanAndListSucceedAfterAFailedWrite(t *testing.T) {
 // does not show in a scan of another kind, and does show in a scan that wants every body.
 func TestScanReadsOnlyTheEnvelopeOfOtherKinds(t *testing.T) {
 	s := scanFixture(t, map[string]int{"alpha": 1})
-	name, err := s.files.Path(Folder + "/beta-torn.json")
+	name, err := s.files.Path(KindFolder("alpha") + "/beta-torn.json") // a job of another kind in alpha's folder (put there by hand)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestScanLeavesOutAFileDeletedAfterTheListing(t *testing.T) {
 	_, counts, err := s.ScanRetainedKind(context.Background(), "alpha", func(e RetainedEntry) error {
 		if !deleted {
 			deleted = true
-			return s.files.Remove(Folder + "/alpha-002.json")
+			return s.files.Remove(KindFolder("alpha") + "/alpha-002.json")
 		}
 		return nil
 	})
@@ -217,7 +218,7 @@ func TestDeleteIsNotHeldByChargedOutput(t *testing.T) {
 		if err = s.Write(Job{ID: id, Kind: "command", State: StateDone, Body: raw}); err != nil {
 			t.Fatal(err)
 		}
-		if err = s.files.WriteJSON(Folder+"/"+id+LogExt, "output"); err != nil {
+		if err = s.files.WriteJSON(KindFolder("command")+"/"+id+LogExt, "output"); err != nil {
 			t.Fatal(err)
 		}
 		if err = s.Delete(id, "operator"); err != nil {
@@ -226,18 +227,18 @@ func TestDeleteIsNotHeldByChargedOutput(t *testing.T) {
 		if _, err = s.Read(id); !IsMissing(err) {
 			t.Fatalf("%s: still there: %v", id, err)
 		}
-		if ok, _ := s.exists(Folder + "/" + id + LogExt); ok {
+		if ok, _ := s.exists(KindFolder("command") + "/" + id + LogExt); ok {
 			t.Fatalf("%s: output log left behind", id)
 		}
 	}
 	// A leftover log with no job record is removed by a repeat of the delete.
-	if err := s.files.WriteJSON(Folder+"/orphan"+LogExt, "evidence"); err != nil {
+	if err := s.files.WriteJSON(KindFolder("command")+"/orphan"+LogExt, "evidence"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteOrphanSidecars("orphan", "operator"); err != nil {
 		t.Fatalf("orphan log held: %v", err)
 	}
-	if ok, _ := s.exists(Folder + "/orphan" + LogExt); ok {
+	if ok, _ := s.exists(KindFolder("command") + "/orphan" + LogExt); ok {
 		t.Fatal("orphan log left behind")
 	}
 }
@@ -254,19 +255,19 @@ func TestHistorySidecarFollowsArchiveAndDelete(t *testing.T) {
 	if err := s.Archive("goal"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.exists(ArchiveFolder + "/goal" + HistoryExt); !ok {
+	if ok, _ := s.exists(KindArchiveFolder("goal") + "/goal" + HistoryExt); !ok {
 		t.Fatal("history did not move with the archived job")
 	}
 	if err := s.Unarchive("goal"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.exists(Folder + "/goal" + HistoryExt); !ok {
+	if ok, _ := s.exists(KindFolder("goal") + "/goal" + HistoryExt); !ok {
 		t.Fatal("history did not come back")
 	}
 	if err := s.Delete("goal", "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.exists(Folder + "/goal" + HistoryExt); ok {
+	if ok, _ := s.exists(KindFolder("goal") + "/goal" + HistoryExt); ok {
 		t.Fatal("history left behind by the delete")
 	}
 }
@@ -277,7 +278,7 @@ func TestJobFileWrittenLogsItsSize(t *testing.T) {
 	if err := s.Write(Job{ID: "sized", Kind: "alpha", State: StateDone, Body: json.RawMessage(`{"a":1}`)}); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(s.files.Root() + "/" + Folder + "/sized.json")
+	info, err := os.Stat(s.files.Root() + "/" + KindFolder("alpha") + "/sized.json")
 	if err != nil {
 		t.Fatal(err)
 	}

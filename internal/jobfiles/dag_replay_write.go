@@ -42,7 +42,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 		return false, false, errReplayRetired
 	}
 	var home string
-	home, err = s.uniqueLocked(job.ID, ".json")
+	home, err = s.uniqueLocked(job.ID, ".json", job.Kind)
 	if err != nil {
 		return
 	}
@@ -58,7 +58,7 @@ func (s *Store) createDAGReplay(ctx context.Context, job Job, slot *DAGReplayBeg
 	s.noteFinalizationMutationLocked(job.ID)
 	s.noteRetainedChangeLocked(job.ID, job.Kind)
 	s.inventoryVersion++
-	entry, err := s.installEnvelopeAttemptLocked(Folder, job, nil, nil)
+	entry, err := s.installEnvelopeAttemptLocked(KindFolder(job.Kind), job, nil, nil)
 	if err != nil {
 		return false, false, err
 	}
@@ -155,7 +155,7 @@ func (s *Store) replaceDAGReplay(ctx context.Context, expected, next Job, slot *
 	if err != nil {
 		return err
 	}
-	if home != Folder || !reflect.DeepEqual(current, expected) {
+	if home != KindFolder(expected.Kind) || !reflect.DeepEqual(current, expected) {
 		return ErrFinalizationChanged
 	}
 	// The lease holds placement and excludes another replay replacement. A

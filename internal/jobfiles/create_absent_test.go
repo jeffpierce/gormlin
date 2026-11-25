@@ -102,7 +102,7 @@ func TestCreateIfAbsentRefusesOrphansAndReportsAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := New(files, nil)
-	if err = files.WriteJSON(ArchiveFolder+"/orphan"+LogExt, "preserve"); err != nil {
+	if err = files.WriteJSON(KindArchiveFolder("synthetic")+"/orphan"+LogExt, "preserve"); err != nil {
 		t.Fatal(err)
 	}
 	stamp := store.RetainedStamp()

@@ -17,30 +17,13 @@ func (s *Store) exists(rel string) (bool, error) {
 	return err == nil, err
 }
 
-// uniqueLocked never chooses between two retained copies. Preserve both and
-// require explicit repair rather than overwriting potentially different data.
-func (s *Store) uniqueLocked(id, ext string) (string, error) {
-	found := ""
-	for _, folder := range []string{Folder, ArchiveFolder} {
-		ok, err := s.exists(folder + "/" + id + ext)
-		if err != nil {
-			return "", err
-		}
-		if ok {
-			if found != "" {
-				return "", fmt.Errorf("job %s has conflicting %s copies in both homes; both preserved", id, ext)
-			}
-			found = folder
-		}
-	}
-	return found, nil
-}
-
-func (s *Store) readRetainedLocked(id string) (Job, string, error) {
+// readRetainedLocked reads id's envelope from whichever folder holds it, looking in hint's folders first ("" when
+// the caller does not know the kind). It returns the folder it was read from.
+func (s *Store) readRetainedLocked(id, hint string) (Job, string, error) {
 	if _, err := path(id); err != nil {
 		return Job{}, "", err
 	}
-	folder, err := s.jobFolderLocked(id)
+	folder, err := s.jobFolderLocked(id, hint)
 	if err != nil {
 		return Job{}, "", err
 	}
@@ -63,16 +46,25 @@ func (s *Store) ReadRetained(id string) (Job, bool, error) {
 	}
 	defer finish()
 	defer s.lockFor("retained read")()
-	job, folder, err := s.readRetainedLocked(id)
-	return job, folder == ArchiveFolder, err
+	job, folder, err := s.readRetainedLocked(id, s.kindHintLocked(id))
+	return job, homeArchived(folder), err
 }
 
+// readRetainedHinted is ReadRetained for a caller that listed id in kind's folder (it looks there first).
+func (s *Store) readRetainedHinted(id, kind string) (Job, bool, error) {
+	defer s.lockFor("retained read")()
+	job, folder, err := s.readRetainedLocked(id, kind)
+	return job, homeArchived(folder), err
+}
+
+// sidecarPathLocked is where id's sidecar of ext is: beside the envelope, or in the kind's other folder when a
+// move left it there.
 func (s *Store) sidecarPathLocked(id, ext string) (string, error) {
-	home, err := s.jobFolderLocked(id)
+	home, err := s.jobFolderLocked(id, s.kindHintLocked(id))
 	if err != nil {
 		return "", err
 	}
-	placed, err := s.uniqueLocked(id, ext)
+	placed, err := s.uniqueInKind(id, ext, homeKind(home))
 	if err != nil {
 		return "", err
 	}
@@ -112,12 +104,12 @@ func (s *Store) indexAfterMoveLocked(id, kind, to string, completed bool) {
 		s.dropIndexLocked("job move partially completed")
 		return
 	}
-	if to == ArchiveFolder {
+	if homeArchived(to) {
 		s.indexRemoveLocked(id, kind)
 		return
 	}
 	var job Job
-	if err := s.files.ReadJSON(Folder+"/"+id+".json", &job); err != nil {
+	if err := s.files.ReadJSON(to+"/"+id+".json", &job); err != nil {
 		if kind == TrackedDAGKind {
 			s.dagSummaryUncertainLocked(id, "unarchived run could not be read")
 		}
