@@ -51,6 +51,7 @@ type Store struct {
 	actions       map[seam.JobTarget][]seam.JobAction           // control progress, in-process only
 	outbox        map[seam.OpaqueID]*seam.JobResultOutboxRecord // pending result deliveries, in-process only
 	outboxByJob   map[seam.JobTarget]seam.OpaqueID
+	outboxOrder   outboxOrder // guarded by mu; the order results entered the outbox (outbox_signal.go)
 	rebuildMu     sync.Mutex
 	rebuildAt     int
 	observerMu    sync.RWMutex

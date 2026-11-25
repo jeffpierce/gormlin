@@ -67,6 +67,7 @@ func (s *Store) insertResult(result seam.JobTerminalResult, at time.Time) {
 	}
 	s.outbox[id] = &seam.JobResultOutboxRecord{ResultID: id, Result: result, State: seam.JobResultPending, CreatedAt: at, UpdatedAt: at}
 	s.outboxByJob[result.Source] = id
+	s.noteOutboxQueuedLocked(id)
 	s.afterMutation(func() {
 		s.log.Info("job result queued for the parent", "job_id", result.Source.JobID, "job_attempt_id", result.Source.JobAttemptID,
 			"result_id", id, "waiter_id", result.WaiterID, "outcome", result.Outcome, "decision", "pending_in_process")

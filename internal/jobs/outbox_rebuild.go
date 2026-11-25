@@ -197,6 +197,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 						}
 						s.outbox[row.ResultID] = &row
 						s.outboxByJob[r.JobTarget] = row.ResultID
+						s.noteOutboxQueuedLocked(row.ResultID)
 						active++
 						n++
 						enqueued = true
