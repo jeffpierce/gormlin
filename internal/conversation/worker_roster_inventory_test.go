@@ -69,12 +69,13 @@ func TestWorkerRosterScopesPendingRetainedDamage(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != id || page.Rows[0].State != seam.WorkerRosterUnavailable || page.Rows[0].Error == nil || page.NextCursor == "" {
-				t.Fatalf("pending %s: %+v %v", scenario, page, err)
+			// Newest first: the unrelated child (created after the pending one) is the first page.
+			if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != rosterFixtureID(t, 1) || page.Rows[0].State == seam.WorkerRosterUnavailable || page.NextCursor == "" {
+				t.Fatalf("unrelated %s: %+v %v", scenario, page, err)
 			}
 			second, err := s.ReadWorkerRoster(ctx, "p", "", page.NextCursor, 1)
-			if err != nil || len(second.Rows) != 1 || second.Rows[0].WorkOriginID != rosterFixtureID(t, 1) || second.Rows[0].State == seam.WorkerRosterUnavailable {
-				t.Fatalf("unrelated %s: %+v %v", scenario, second, err)
+			if err != nil || len(second.Rows) != 1 || second.Rows[0].WorkOriginID != id || second.Rows[0].State != seam.WorkerRosterUnavailable || second.Rows[0].Error == nil {
+				t.Fatalf("pending %s: %+v %v", scenario, second, err)
 			}
 		})
 	}

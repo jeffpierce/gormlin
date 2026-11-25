@@ -46,10 +46,11 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			return page, admissionProtocol("worker_roster_cursor", "The worker roster cursor is invalid.")
 		}
 	}
-	origins, scanned, err := s.workerRosterOrigins(ctx, trace)
+	walk, err := s.rosterWalkInventory(ctx, cursor.WalkID, trace)
 	if err != nil {
 		return page, err
 	}
+	origins, scanned := walk.origins, walk.envelopes
 	var scope map[seam.OpaqueID]bool
 	if parentConversationID != "" {
 		parents, scopeErr := recordedConversationPredecessors(ctx, parentConversationID)
@@ -69,7 +70,10 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		parentMeta       string
 	}
 	list := make([]item, 0, limit+1)
-	for _, rec := range origins {
+	// Newest first: origins are oldest first, and a reader that stops early (or a person who opens the list)
+	// sees the children started last. A cursor continues with the children created before its row.
+	for at := len(origins) - 1; at >= 0; at-- {
+		rec := origins[at]
 		if err := ctx.Err(); err != nil {
 			return page, err
 		}
@@ -87,7 +91,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		if scope != nil && !scope[adm.Source.ConversationID] {
 			continue
 		}
-		if cursor.CreatedAt != "" && !(adm.CreatedAt.After(after) || (adm.CreatedAt.Equal(after) && adm.WorkOriginID > cursor.WorkOriginID)) {
+		if cursor.CreatedAt != "" && !(adm.CreatedAt.Before(after) || (adm.CreatedAt.Equal(after) && adm.WorkOriginID < cursor.WorkOriginID)) {
 			continue
 		}
 		title, revision, parentMeta, metaErr := joinConversationMeta(ctx, adm.Child.ConversationID)
@@ -107,7 +111,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		list = list[:limit]
 		last := list[len(list)-1]
 		page.NextCursor, err = makeWorkerRosterCursor(workerRosterCursor{PrincipalID: principal, ParentConversationID: parentConversationID,
-			CreatedAt: last.created, WorkOriginID: last.rec.Admission.WorkOriginID})
+			CreatedAt: last.created, WorkOriginID: last.rec.Admission.WorkOriginID, WalkID: walk.id})
 		if err != nil {
 			return seam.WorkerRosterPage{}, err
 		}
@@ -228,6 +232,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 	if err := ctx.Err(); err != nil {
 		return seam.WorkerRosterPage{}, err
 	}
+	s.rosterWalkServed(walk, principal, parentConversationID, len(page.Rows), page.NextCursor != "")
 	return page, nil
 }
 

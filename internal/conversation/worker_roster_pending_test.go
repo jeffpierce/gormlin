@@ -49,13 +49,14 @@ func TestPendingCaptureScopesRosterAcrossSameRootStores(t *testing.T) {
 	if _, ok, err := peer.childOrigin(rosterFixtureID(t, 1)); err != nil || !ok {
 		t.Fatalf("unrelated origin: %v %v", ok, err)
 	}
+	// Newest first: the unrelated child (created after the pending one) is the first page.
 	page, err := s.ReadWorkerRoster(ctx, "p", "", "", 1)
-	if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != origin || page.Rows[0].State != seam.WorkerRosterUnavailable || page.Rows[0].Error == nil || page.NextCursor == "" {
-		t.Fatalf("pending page: %+v %v", page, err)
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != rosterFixtureID(t, 1) || page.Rows[0].State == seam.WorkerRosterUnavailable || page.NextCursor == "" {
+		t.Fatalf("unrelated page: %+v %v", page, err)
 	}
 	page, err = s.ReadWorkerRoster(ctx, "p", "", page.NextCursor, 1)
-	if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != rosterFixtureID(t, 1) || page.Rows[0].State == seam.WorkerRosterUnavailable {
-		t.Fatalf("unrelated page: %+v %v", page, err)
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].WorkOriginID != origin || page.Rows[0].State != seam.WorkerRosterUnavailable || page.Rows[0].Error == nil {
+		t.Fatalf("pending page: %+v %v", page, err)
 	}
 	lease.release()
 	page, err = s.ReadWorkerRoster(ctx, "p", "", "", 1)

@@ -14,7 +14,7 @@ export interface WorkerRosterClient {
 export function workerRosterRequests(request: ClientRequest): WorkerRosterClient {
   return {
     readWorkerRoster: async (cursor, parentConversationId) => {
-      const body: WorkerRosterRequest = { limit: 30, ...(cursor ? { cursor } : {}), ...(parentConversationId ? { parent_conversation_id: parentConversationId } : {}) };
+      const body: WorkerRosterRequest = { limit: 50, ...(cursor ? { cursor } : {}), ...(parentConversationId ? { parent_conversation_id: parentConversationId } : {}) };
       return (await request('query', WorkerRosterSchema, { ...body }, [WorkerRosterSchema], 10_000)) as WorkerRosterPage;
     },
     stopChild: async (workOriginId, operationId) => {

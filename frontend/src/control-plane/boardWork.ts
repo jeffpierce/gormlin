@@ -178,8 +178,12 @@ function formatHeartbeatInterval(seconds: number): string {
   return remainder === 0 ? `${minutes} min` : `${minutes} min ${remainder} sec`;
 }
 
-export const splitRows = (rows: readonly BoardRow[]) => ({ active: rows.filter((row) => row.live), recent: rows.filter((row) => !row.live)
-  .sort((a, b) => Date.parse(b.endedAt ?? b.startedAt ?? '') - Date.parse(a.endedAt ?? a.startedAt ?? '')).slice(0, 20) });
+/** Active rows, and the `limit` most recently finished (Recent's Show more raises it); recentTotal counts every finished row read. */
+export function splitRows(rows: readonly BoardRow[], limit = 20) {
+  const finished = rows.filter((row) => !row.live)
+    .sort((a, b) => Date.parse(b.endedAt ?? b.startedAt ?? '') - Date.parse(a.endedAt ?? a.startedAt ?? ''));
+  return { active: rows.filter((row) => row.live), recent: finished.slice(0, limit), recentTotal: finished.length };
+}
 
 export function elapsedText(from: string | undefined, to: string | undefined, now: number): string {
   const start = Date.parse(from ?? '');

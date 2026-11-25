@@ -12,6 +12,7 @@ import { setupAcknowledgmentBlocked } from './boardSetupStatus';
 import { useArchivedJobs } from './useArchivedJobs';
 import { readBoardGoals } from './boardGoals';
 import { readBoardJobs, readBoardRoster } from './boardWorkReads';
+import { useBoardRecentPages } from './useBoardRecentPages';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { controlDispositionText } from './controlDisposition';
 import { readFailureCause, reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
@@ -82,6 +83,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   // True while the host's first setup-history read is still running (it answered empty, not an error): the Board says so and asks again.
   const [setupReading, setSetupReading] = useState(false);
   catalogRef.current = catalog;
+  const recentPages = useBoardRecentPages(client);
+  const { noteNewest, forget: forgetOlder } = recentPages;
 
   const read = useCallback(async () => {
     const sequence = ++readSequence.current;
@@ -90,7 +93,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       promise.then((value) => { if (sequence === readSequence.current) { apply(value); reportBoardReadRecovered(source); } }, (cause) => {
         if (sequence === readSequence.current) reportBoardReadFailure(source, readFailureCause(cause));
       });
-    const jobs1 = guard('jobs', readBoardJobs(client), setJobs);
+    const jobs1 = guard('jobs', readBoardJobs(client), (read) => { setJobs(read.rows); noteNewest(read.rows, read.nextCursor); });
     const setup1 = readSetupJobs(client).then((value) => {
       if (sequence !== readSequence.current) return;
       if (value) { const next = { client, jobs: value, staleIds: [] as string[] }; setupSnapshotRef.current = next; setSetupSnapshot(next); setSetupReading(false); }
@@ -129,7 +132,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     })(), setBeats);
     await Promise.all([jobs1, setup1, roster1, beat1, goals1]);
     if (sequence === readSequence.current) setReadClient(client);
-  }, [client]);
+  }, [client, noteNewest]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -137,8 +140,10 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     return subscribePushedRead(client, ['jobs', 'global_work', 'heartbeat', 'onboarding.local'], read, { minGapMs: 1000 });
   }, [active, client, read]);
 
-  const boardJobs = useMemo(() => jobs.filter((job) => !isAgentStepJob(job)), [jobs]);
-  const agentStepJobs = jobs.length - boardJobs.length;
+  const { withOlder } = recentPages;
+  const allJobs = useMemo(() => withOlder(jobs), [withOlder, jobs]);
+  const boardJobs = useMemo(() => allJobs.filter((job) => !isAgentStepJob(job)), [allJobs]);
+  const agentStepJobs = allJobs.length - boardJobs.length;
   useEffect(() => {
     if (agentStepJobs > 0) reportActiveUIEvent({ level: 'info', event: 'board.agent_step_jobs.omitted', surface: 'board',
       fields: { omitted: agentStepJobs, listed: boardJobs.length, cause: 'producer.tool_call_id set: an agent exec tool step, not an agent', effect: 'left out of Active agents and Recent jobs; still listed in Jobs' } });
@@ -234,7 +239,7 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     setFileErrors((current) => { const next = { ...current }; delete next[row.key]; return next; });
     try {
       if (verb === 'Archive') await client.jobsArchive(row.jobId); else await client.jobsDelete(row.jobId);
-      failedFiles.current.delete(row.key);
+      failedFiles.current.delete(row.key); forgetOlder(row.jobId);
     } catch (cause) {
       failedFiles.current.set(row.key, { row, verb });
       setFileErrors((current) => ({ ...current, [row.key]: `${verb} failed: ${messageOf(cause, 'the host gave no reason')}` }));
@@ -242,9 +247,13 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
       await read(); refreshRuns(); archived.changed();
       setFileBusy((current) => { const next = new Set(current); next.delete(row.key); return next; });
     }
-  }, [client, read, refreshRuns, archived, setupIsCurrent]);
+  }, [client, read, refreshRuns, archived, setupIsCurrent, forgetOlder]);
 
-  return { ...splitRows(rows), loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
+  const split = useMemo(() => splitRows(rows, recentPages.limit), [rows, recentPages.limit]);
+  const { olderLeft, reading: readingOlder, error: olderError, showMore } = recentPages;
+  const recentMore = { more: split.recentTotal > split.recent.length || olderLeft, reading: readingOlder, error: olderError,
+    showMore: () => showMore(split.recentTotal) };
+  return { ...split, recentMore, loading: readClient !== client, busy, stopErrors, stop, goalAction, fileBusy, fileErrors, archived, setupJobs, setupReading, rosterLoading, setupStaleIds, setupIsCurrent, acknowledgeSetup,
     retryFile: (key: string) => { const failed = failedFiles.current.get(key); if (failed) void fileAction(failed.row, failed.verb); },
     archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

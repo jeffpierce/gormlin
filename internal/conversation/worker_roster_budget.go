@@ -46,6 +46,7 @@ type rosterFlights struct {
 	mu     sync.Mutex
 	active map[string]*rosterFlight
 	last   map[string]rosterLast
+	walks  rosterWalks // worker_roster_walk.go: one inventory per walk over every page
 }
 
 // ReadWorkerRoster reads one page of the principal's workers. The read runs on its own context so that a caller
