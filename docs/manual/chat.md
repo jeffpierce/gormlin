@@ -21,7 +21,9 @@ The message box says "Message…" until you type. It grows as you type, up to a 
 | Enter | Sends the message. While a reply is running, it queues the message instead. |
 | Shift+Enter | New line (inside a list item, a line break within the item). |
 | Enter in a list | Adds the next bullet or number. Enter on an empty item ends the list. Ctrl+Enter or Cmd+Enter sends from inside a list. |
-| Enter in a code block | New line in the block. Ctrl+Enter or Cmd+Enter sends. |
+| Enter in a code block | New line in the block. Enter three times at the end of the block (or the Down arrow) leaves it. Ctrl+Enter or Cmd+Enter sends. |
+| Enter in a quote or a heading | In a quote, a new line; Enter on an empty line leaves the quote. In a heading, the next paragraph. Ctrl+Enter or Cmd+Enter sends. |
+| Enter on the phone view (touch screen) | New line, always. The Send button sends (and **Send now** while a reply runs); Ctrl+Enter or Cmd+Enter from a hardware keyboard still sends. |
 | Tab and Shift+Tab in a list | Indent and outdent the item. Tab on a first item, and anywhere outside a list, moves focus on as usual. |
 | Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it (the hint under the box says so while you have text). |
 | Escape | Takes back a message that is still in its short hold (see below). If the box is empty and a reply is running, it stops the reply. |
@@ -167,6 +169,10 @@ Two actions create a new conversation beside the one you are in. Neither changes
 - **Branch from here** appears on a saved answer. It copies the exchanges up to that answer into a new conversation titled "Branch of ..." and opens it. The new tab says how many exchanges and about how much history were copied and which model it runs on. If the source had a context summary, it was not carried over, so the first message sends the whole copied history; use Summarize context first if it is long.
 - **Edit and resend** appears on a message you sent. It opens a new conversation that stops just before that message with its text in the composer. Nothing is sent until you press Send. Only the text comes back: images and other parts of the original are listed in the new tab as not carried over, and you attach them again if needed.
 - **Branch (empty, no history)** on a tab's right-click menu is different. It opens an empty conversation with that tab's agent, model and workspace and copies no messages. To carry context forward, keep working in the source chat and use "Hand off and continue in this chat".
+
+## Times on rows
+
+Each message and tool row shows the time it started. A row from today shows just the clock (`14:03`); a row from the last six days leads with the weekday (`Mon 14:03`), and an older one with its date (`Nov 14 14:03`, with the year when it is another year). Hover a time for the full date. A running turn or tool shows a live counter; on the phone view it counts from the host's clock, so a phone whose own clock is off still shows the true elapsed time.
 
 ## Links in replies
 

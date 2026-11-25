@@ -71,7 +71,9 @@ In the chat box, Esc has its own meaning (next section).
 | Enter | Send the message. If the agent is already working, the message is queued behind the current work. |
 | Shift+Enter | Start a new line (inside a list item, a line break within the item). |
 | Enter in a list | Next bullet or number; Enter on an empty item ends the list. Ctrl/Cmd+Enter sends from inside a list. |
-| Enter in a code block | New line in the block; Ctrl/Cmd+Enter sends. |
+| Enter in a code block | New line in the block; Enter three times at the end (or the Down arrow) leaves it; Ctrl/Cmd+Enter sends. |
+| Enter in a quote or heading | Quote: a new line, and Enter on an empty line leaves the quote. Heading: the next paragraph. Ctrl/Cmd+Enter sends. |
+| Enter on the phone view (touch screen) | New line; the Send button sends. Ctrl/Cmd+Enter from a hardware keyboard still sends. |
 | Tab / Shift+Tab in a list | Indent / outdent the item. Tab on a first item, and outside a list, moves focus on, so the box never traps the keyboard. |
 | Ctrl/Cmd+Enter | Send now and interrupt the agent's current work. The hint under the box says: "Enter queues; Ctrl or Cmd+Enter sends now and interrupts." |
 | Esc | If your last message is still in its brief hold before sending, cancel it and put the text and attachments back in the box ("Send cancelled. Message and attachments restored."). If the box has text or an attachment in it, nothing else happens. If the box is empty, Esc asks Gormlin to stop the current chat run. |

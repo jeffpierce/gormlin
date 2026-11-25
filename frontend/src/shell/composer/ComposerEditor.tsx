@@ -11,15 +11,17 @@ import type { ComposerFieldProps, FieldStructure } from './composerFieldTypes';
 import { reportActiveUIEvent } from '../../diagnostic/uiEvent';
 
 const DYNAMIC_ATTRIBUTES = ['role', 'aria-label', 'aria-multiline', 'aria-describedby', 'aria-disabled', 'aria-placeholder', 'tabindex',
-  'aria-expanded', 'aria-haspopup', 'aria-autocomplete', 'aria-controls', 'aria-activedescendant'] as const;
+  'aria-expanded', 'aria-haspopup', 'aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'enterkeyhint'] as const;
 
 function structureOf(editor: Editor): FieldStructure {
   if (editor.isActive('codeBlock')) return 'code';
-  return editor.isActive('listItem') ? 'list' : null;
+  if (editor.isActive('listItem')) return 'list';
+  if (editor.isActive('blockquote')) return 'quote';
+  return editor.isActive('heading') ? 'heading' : null;
 }
 
 /** The accessible name, role and state of the editor surface. A contenteditable is a textbox only if it says so. */
-function syncAttributes(dom: HTMLElement, { disabled, describedBy, placeholder, combobox }: Pick<ComposerFieldProps, 'disabled' | 'describedBy' | 'placeholder' | 'combobox'>): void {
+function syncAttributes(dom: HTMLElement, { disabled, describedBy, placeholder, combobox, enterKeyHint }: Pick<ComposerFieldProps, 'disabled' | 'describedBy' | 'placeholder' | 'combobox' | 'enterKeyHint'>): void {
   const wanted: Record<string, string | undefined> = combobox === null
     ? { role: 'textbox', 'aria-multiline': 'true' }
     : { role: 'combobox', ...combobox };
@@ -28,6 +30,7 @@ function syncAttributes(dom: HTMLElement, { disabled, describedBy, placeholder, 
   wanted['aria-disabled'] = disabled ? 'true' : undefined;
   wanted['aria-placeholder'] = placeholder;
   wanted.tabindex = disabled ? '-1' : '0';
+  wanted.enterkeyhint = enterKeyHint;
   for (const name of DYNAMIC_ATTRIBUTES) {
     const value = wanted[name];
     if (value === undefined) dom.removeAttribute(name); else if (dom.getAttribute(name) !== value) dom.setAttribute(name, value);

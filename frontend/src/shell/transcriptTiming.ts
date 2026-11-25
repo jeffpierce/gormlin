@@ -1,13 +1,28 @@
 // Pure time and duration text for transcript rows. No React, no clock reads:
-// callers pass the instants the host stamped on its frames.
+// callers pass the instants the host stamped on its frames. The one clock read is
+// `nowMs`, which only decides whether a row's day is today.
 
 const valid = (iso: string | undefined): iso is string => iso !== undefined && iso !== '' && Number.isFinite(Date.parse(iso));
 
-/** Local clock time, compact. Tool rows ask for seconds so a slow call can be eyeballed. */
-export function formatClock(iso: string | undefined, seconds = false): string {
+const DAY_MS = 86_400_000;
+const startOfDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+/** "" for today; "Mon" for the last six days; "Nov 14" (with the year when it is another year) for older or future days. */
+function dayLabel(at: Date, now: Date): string {
+  const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
+  if (days === 0) return '';
+  if (days >= 1 && days < 7) return at.toLocaleDateString([], { weekday: 'short' });
+  return at.toLocaleDateString([], at.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+/** Local clock time, compact, led by the day when it is not today ("Mon 14:03"). Tool rows ask for seconds so a slow call can be eyeballed. */
+export function formatClock(iso: string | undefined, seconds = false, nowMs: number = Date.now()): string {
   if (!valid(iso)) return '';
-  return new Date(iso).toLocaleTimeString([], seconds
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString([], seconds
     ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+  const day = dayLabel(at, new Date(nowMs));
+  return day === '' ? time : `${day} ${time}`;
 }
 
 /** The full local date and time, for hover text and the spoken label. */
