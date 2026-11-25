@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/assets"
@@ -34,12 +34,13 @@ func AssetHandler(fsys fs.FS) (http.Handler, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrAssetsUnavailable
 	}
+	cache := &assetCache{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveAsset(w, r, fsys)
+		serveAsset(w, r, fsys, cache)
 	}), nil
 }
 
-func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
+func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS, cache *assetCache) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -70,7 +71,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 		http.Error(w, "asset unavailable", http.StatusInternalServerError)
 		return
 	}
-	body, err := fs.ReadFile(fsys, name)
+	a, err := cache.load(fsys, name, info)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			http.NotFound(w, r)
@@ -80,15 +81,29 @@ func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 		http.Error(w, "asset unavailable", http.StatusInternalServerError)
 		return
 	}
-	contentType := mime.TypeByExtension(path.Ext(name))
-	if contentType == "" {
-		contentType = http.DetectContentType(body)
+	h := w.Header()
+	h.Set("Content-Type", a.ctype)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", a.cache)
+	h.Set("ETag", a.etag)
+	h.Add("Vary", "Accept-Encoding")
+	if etagMatches(r.Header.Get("If-None-Match"), a.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		slog.Default().Debug("lanui.asset.served", "module", "lanui", "asset", name, "status", http.StatusNotModified,
+			"cache", a.cache, "decision", "etag_match_not_modified")
+		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "no-store")
+	body, encoding := a.body, "identity"
+	if a.gz != nil && acceptsGzip(r) {
+		body, encoding = a.gz, "gzip"
+		h.Set("Content-Encoding", "gzip")
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
 	}
+	slog.Default().Debug("lanui.asset.served", "module", "lanui", "asset", name, "status", http.StatusOK,
+		"encoding", encoding, "bytes", len(body), "raw_bytes", len(a.body), "cache", a.cache, "hashed", a.hashed,
+		"gzip_available", a.gz != nil, "accept_encoding", r.Header.Get("Accept-Encoding"))
 }

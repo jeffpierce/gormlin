@@ -149,6 +149,25 @@ func (p *SocketPageChannel) PostToPage(_ seam.ModuleName, kind string, payload a
 	return nil
 }
 
+// QueuedBytes is what has been accepted for this socket but not yet written
+// out. The message being written still counts until its write returns.
+// A producer that can wait (the frame stream) reads this before posting so a
+// slow phone link delays frames instead of overflowing the queue, which closes
+// the session.
+func (p *SocketPageChannel) QueuedBytes() int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.queued
+}
+
+// QueuedMessages is the count of accepted, unwritten messages; the queue also
+// closes the session at its message limit, however small the messages are.
+func (p *SocketPageChannel) QueuedMessages() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.queuedMessages
+}
+
 // OnPageMessage registers the sole inbound bridge callback.
 func (p *SocketPageChannel) OnPageMessage(handler func(kind string, raw json.RawMessage)) {
 	p.mu.Lock()
