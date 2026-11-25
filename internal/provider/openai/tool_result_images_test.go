@@ -57,13 +57,6 @@ func TestToolResultImageGoesAsImagePartOnResponses(t *testing.T) {
 	if n, bytes := countImages(rawInputItems(t, raw)); n != 1 || bytes != 4 {
 		t.Fatalf("the request log would count %d images, %d bytes", n, bytes)
 	}
-
-	// Chat Completions tool messages are text only: the authority is told so.
-	chatOnly := req
-	chatOnly.Binding.VendorModelID = "gpt-4.1"
-	if (&Adapter{}).DeliversToolResultImagesFor(chatOnly) {
-		t.Fatal("a Chat Completions model is offered tool-result images it cannot be sent")
-	}
 }
 
 func rawInputItems(t *testing.T, raw []byte) []json.RawMessage {

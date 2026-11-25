@@ -26,6 +26,8 @@ type reasoningReplay struct {
 	// images and imageNotes count earlier model-produced images replayed as
 	// image_generation_call items or sent as text notes (request_generated_images.go).
 	images, imageNotes int
+	// toolImages: tool-result images sent or withheld on Chat Completions (chat_tool_images.go).
+	toolImages chatToolImageReport
 }
 
 const maxForeignModels = 8

@@ -239,12 +239,14 @@ scenarios['browser-download'] = async (ctx) => {
     mock_served: fs.existsSync(ctx.mockLog) && fs.readFileSync(ctx.mockLog, 'utf8').includes(`"name":"${name}"`),
   });
 };
-// fs read of a PNG returns an image, not a refusal. What the model's next request carries depends on the route:
-// the harness's custom host speaks Chat Completions, whose tool messages are text only
-// (internal/provider/openai/image_delivery.go), so the request holds the image's saved reference as text
-// ("[image attachment was not attached as media to this model; media type ...; reference gormlin-objects://...]").
-// Routes that carry tool images (Responses, Anthropic, Gemini, Codex) put the image itself in the request;
-// has_image shows that when the mock is ever served that way.
+// fs read of a PNG returns an image, not a refusal. On Chat Completions a tool round's images go as image_url parts
+// in ONE user message right after the tool messages, but only to a model its host lists as taking images
+// (internal/provider/openai/chat_tool_images.go, gormlin_bugs:261). The harness's host is kind "custom", whose
+// listing Gormlin reads no modalities from (internal/provider/compatinfo/list_decode.go reads them for OpenRouter
+// only), so witness-model's vision is unreported: host_image_line shows "tool-result images not sent to this model"
+// cause=model_vision_unreported, and the request holds the saved reference as text ("[image attachment was not
+// attached as media to this model; ...]"). On a vision route, image_after_tool, shapes (role:part types the mock
+// received) and tool_message_names_image show the image itself arriving after the tool message.
 scenarios['image-read'] = async (ctx) => {
   const t0 = ctx.log.mark();
   await ctx.shot('image-read-source'); // the PNG this scenario reads
@@ -265,6 +267,10 @@ scenarios['image-read'] = async (ctx) => {
   report(ctx, 'image-read', t0, {
     fs_read: line ? `${line.msg} ${line.media_type || ''} ${line.size_bytes || ''}` : 'no fs read receipt',
     next_request_has_image: after ? after.has_image : 'no request after the tool result',
+    next_request_image_after_tool: after ? after.image_after_tool : 'n/a',
+    next_request_shapes: after ? (after.shapes || []).join(' ') : 'n/a',
+    host_image_line: ((r) => r ? `${r.msg} delivery=${r.delivery} cause=${r.cause || ''} image_count=${r.image_count} bytes=${r.bytes} tool_call_ids=${r.tool_call_ids}` : 'NO chat completions tool-image line (sent/withheld/not sent)')(ctx.log.after(t0).find((r) => /tool-result images (sent|withheld|not sent)/.test(r.msg || ''))),
+    tool_message_names_image: sent ? /attached in the user message after the tool results/.test(sent.content) : 'no tool-result row',
     next_request_image_reference: after && after.has_image ? 'n/a (image sent as media)' : reference ? 'yes (text reference with media type, size and object URI)' : 'NO: the model got neither the image nor its reference',
   });
 };

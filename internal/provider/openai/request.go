@@ -26,6 +26,7 @@ type wireMessage struct {
 	ToolCallID     string            `json:"tool_call_id,omitempty"`
 	ResponsesItems []json.RawMessage `json:"responses_items,omitempty"`
 	Parts          []wirePart        `json:"parts,omitempty"`
+	toolImages     []chatToolImage   // Chat Completions only: sent in the user message after the tool messages
 }
 type wireTool struct {
 	Type     string `json:"type"`
@@ -102,7 +103,7 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 	}
 	var wireMessages any = b.messages
 	if !b.responses {
-		wireMessages = chatMessages(b.messages)
+		wireMessages = b.chatWireMessages()
 	}
 	body := map[string]any{"model": req.Binding.VendorModelID, "messages": wireMessages, "stream": req.Command.Stream}
 	if req.MaxTokens > 0 {
@@ -286,14 +287,9 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			b.answered[result.ToolCallID] = true
 			flush()
 			message := wireMessage{Role: "tool", ToolCallID: string(result.ToolCallID), Content: provider.ToolResultText(*result)}
-			if b.responses {
-				// A hydrated image in the result goes as an image part
-				// (toolResultParts); Chat Completions tool messages are text only.
-				parts, err := toolResultParts(*result)
-				if err != nil {
-					return err
-				}
-				message.Parts = parts
+			// A hydrated image goes as media on both endpoints (chat_tool_images.go).
+			if err := b.toolResultMessage(&message, *result); err != nil {
+				return err
 			}
 			b.messages = append(b.messages, message)
 		default:
