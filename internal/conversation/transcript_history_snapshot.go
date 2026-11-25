@@ -79,7 +79,8 @@ func (f *TranscriptFiles) captureHistory(ctx context.Context, attachment seam.Co
 // Scan backwards from an exclusive line offset. The pair positions come
 // from the committed fold and the admission lookup uses the same prefix.
 func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *committedFold, summary *summaryFold, cursor historyCursor, legacy bool) ([]historyGroup, historyCursor, error) {
-	groups := make([]historyGroup, 0, conversationHistoryLimit)
+	limit := historyLimit(ctx)
+	groups := make([]historyGroup, 0, limit)
 	pair := sort.SearchInts(fold.pairLines, cursor.BeforeLine) - 1
 	var next historyCursor
 	for position := cursor.BeforeLine - 1; position >= 1; position-- {
@@ -111,7 +112,7 @@ func selectHistoryGroups(ctx context.Context, lines []transcriptFileLine, fold *
 		default:
 			continue
 		}
-		if !legacy && len(groups) == conversationHistoryLimit {
+		if !legacy && len(groups) == limit {
 			next = cursor
 			break
 		}

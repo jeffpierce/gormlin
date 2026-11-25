@@ -1,4 +1,5 @@
 import { attachReceipt, describeFiles } from './composerAttachReceipts';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
@@ -18,6 +19,7 @@ const CHUNK = 256 * 1024;
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type Update = (image: ComposerImage) => ComposerImage;
 class StaleImport extends Error {}
+const INTERRUPTED = 'The connection dropped while this was uploading. Tap Retry attachment to send it again.';
 
 function uuid(prefix: string): string {
   return typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -86,8 +88,23 @@ export function useComposerImages(
     });
     return true;
   }, [mutate, owned]);
+  // A run goes stale when the phone reconnects (the conversation gets a new attachment) or the user removes or sends the
+  // file. For a file still in the draft the upload died with the old attachment: say so on screen with a Retry, and log it.
+  const interrupted = useCallback((image: ComposerImage, uploadId: string | undefined): void => {
+    const item = current.current[image.capture.controllerId];
+    const saved = item?.images.find((entry) => entry.id === image.id && entry.requestId === image.requestId);
+    const inDraft = saved !== undefined;
+    reportActiveUIEvent({ level: inDraft ? 'warn' : 'info', event: 'composer.attach.upload_interrupted', surface: 'chat',
+      conversation_id: image.capture.conversation_id, cause: inDraft ? 'attachment_changed' : 'removed_or_sent',
+      fields: { module: 'shell.composer', decision: inDraft ? 'fail_with_retry' : 'discard', bytes: image.size, offset: saved?.offset ?? image.offset,
+        had_upload: uploadId !== undefined, attachment_revision: image.capture.attachment_revision } });
+    if (!inDraft) return;
+    mutate(image.capture.controllerId, (latest) => ({ ...latest, images: latest.images.map((entry) =>
+      entry.id === image.id && entry.requestId === image.requestId ? { ...entry, state: 'failed' as const, error: INTERRUPTED, errorCode: undefined } : entry) }));
+    announce?.('assertive', `${image.filename} failed: ${INTERRUPTED}`);
+  }, [announce, current, mutate]);
   const run = useCallback(async (image: ComposerImage): Promise<void> => {
-    if (!owned(image)) return;
+    if (!owned(image)) { interrupted(image, undefined); return; }
     const coordinate = { page_token: image.capture.page_token, conversation_id: image.capture.conversation_id,
       attachment_id: image.capture.attachment_id, attachment_revision: image.capture.attachment_revision,
       draft_id: image.capture.draft_id };
@@ -145,7 +162,8 @@ export function useComposerImages(
       announce?.('polite', `${image.filename} is ready to send.`);
     } catch (error: unknown) {
       stale = error instanceof StaleImport || !owned(image);
-      if (!stale) {
+      if (stale) interrupted(image, uploadId);
+      else {
         const message = errorMessage(error);
         terminal = false;
         const code = typeof (error as { code?: unknown } | null)?.code === 'string' ? (error as { code: string }).code : undefined;
@@ -154,10 +172,11 @@ export function useComposerImages(
       }
     } finally {
       if (uploadId !== undefined && !terminal) {
-        await client.imageImport({ action: 'abort', ...coordinate, upload_id: uploadId }).catch(() => undefined);
+        await client.imageImport({ action: 'abort', ...coordinate, upload_id: uploadId })
+          .catch((cause: unknown) => attachReceipt('abort_failed', { cause: errorMessage(cause).slice(0, 120) }));
       }
     }
-  }, [announce, client, owned, update]);
+  }, [announce, client, interrupted, owned, update]);
   const enqueue = useCallback((image: ComposerImage) => {
     queue.current = queue.current.then(() => run(image)).catch(() => undefined);
   }, [run]);
