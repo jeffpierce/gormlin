@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -41,7 +42,18 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 			return journalError(seam.CodeConfigInvalid, "config_revision_missing", "The accepted configuration revision is unavailable.")
 		}
 		if err := s.configRevisionCheck(ctx, revision); err != nil {
-			return err
+			var typed seam.TypedError
+			if !errors.As(err, &typed) || typed.Code != seam.CodeConfigStale {
+				return err
+			}
+			// A setting changed between acceptance and this write. Refusing the
+			// message here protected nothing: dispatch validates the live
+			// binding and account (ValidateWorkDispatch) before any paid call,
+			// so an unrelated setting change must not cost the operator a send.
+			s.log.Info("conversation: settings changed after the message was accepted; admitting it", "module", "conversation",
+				"conversation_id", cmd.ConversationID, "command_id", cmd.CommandID, "operation_id", accepted.OperationID,
+				"accepted_config_revision", revision, "cause", typed.UnderlyingCause.Type,
+				"effect", "dispatch validates the live binding before any provider call")
 		}
 	}
 	head, err := readCoordinate(ctx, cmd.ConversationID)
