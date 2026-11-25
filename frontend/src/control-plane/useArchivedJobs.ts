@@ -8,10 +8,10 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
 
-/** The Archived view. It reads the archive when opened, when the window comes back into focus while it is open, on Refresh,
+/** The Archived view. It reads the archive when opened, when the Board is shown again or the window comes back into focus while it is open, on Refresh,
  * after its own actions, and on a jobs push after a failed read; never on a timer. Files a person deletes by hand
  * (ruling gormlin:198) drop out on the next read. */
-export function useArchivedJobs(client: HostClient, onRestored: () => void) {
+export function useArchivedJobs(client: HostClient, onRestored: () => void, boardActive = true) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<ArchivedJobPage | undefined>();
   const [loading, setLoading] = useState(false);
@@ -52,7 +52,13 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void) {
     return subscribeStateTopic(client, 'jobs', () => { void load(); });
   }, [open, error, client, load]);
   // The archive changes behind an open view (the storage sweep, a person deleting files by hand): coming back to the
-  // window reads it again.
+  // Board or to the window reads it again.
+  const wasActive = useRef(boardActive);
+  useEffect(() => {
+    const shown = boardActive && !wasActive.current;
+    wasActive.current = boardActive;
+    if (shown && open) void load();
+  }, [boardActive, open, load]);
   useEffect(() => {
     if (!open) return undefined;
     const reread = () => { if (document.visibilityState === 'visible') void load(); };
