@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, controlLines } from './lib.mjs';
+import { sleep, controlLines, openGoals } from './lib.mjs';
 
 const alive = (secs) => { // exact command line match: only the `sleep N` process itself
   try { return execFileSync('pgrep', ['-fx', `sleep ${secs}`]).toString().trim().split('\n').length; } catch { return 0; }
@@ -264,7 +264,7 @@ scenarios['image-read'] = async (ctx) => {
 // the new chat.
 scenarios['goal-move'] = async (ctx) => {
   const { page } = ctx;
-  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await openGoals(page);
   await page.getByRole('button', { name: 'New goal' }).click();
   await page.getByLabel('Objective').fill('witness move WITNESS_GOAL 98');
   await page.getByLabel('Completion criteria').fill('the sleep ends');
@@ -361,7 +361,7 @@ const goalButton = (page, word) => page.locator('button:visible', { hasText: new
 // (gormlin_bugs:254, ruling gormlin:184).
 scenarios['goal-background-wait'] = async (ctx) => {
   const { page } = ctx;
-  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await openGoals(page);
   await page.getByRole('button', { name: 'New goal' }).click();
   await page.getByLabel('Objective').fill('witness wait WITNESS_GOAL 93');
   await page.getByLabel('Completion criteria').fill('the sleep ends');
@@ -397,7 +397,7 @@ scenarios['goal-background-wait'] = async (ctx) => {
 
 scenarios['goal-pause-resume'] = async (ctx) => {
   const { page } = ctx;
-  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await openGoals(page);
   await page.getByRole('button', { name: 'New goal' }).click();
   await page.getByLabel('Objective').fill('witness goal WITNESS_GOAL 99');
   await page.getByLabel('Completion criteria').fill('the sleep ends');

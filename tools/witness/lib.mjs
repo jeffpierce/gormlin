@@ -97,3 +97,12 @@ export function controlLines(records, patterns) {
   }
   return lines;
 }
+
+// Open the Goals panel. The Goals button toggles, and a scenario that ran before
+// may have left the panel open, so press it only when the panel is not showing.
+export const openGoals = async (page) => {
+  const newGoal = page.getByRole('button', { name: 'New goal' });
+  if (await newGoal.isVisible()) return;
+  await page.getByRole('button', { name: 'Goals', exact: true }).first().click();
+  await newGoal.waitFor({ state: 'visible', timeout: 10000 });
+};
