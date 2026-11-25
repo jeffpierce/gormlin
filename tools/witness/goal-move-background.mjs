@@ -18,14 +18,18 @@ export async function goalMoveBackground(ctx) {
   await rowBackground(ctx).click();
   const linked = await recordLine(ctx, t0, /^moved job linked to its goal$/, 8000);
   await untilLine(ctx, t0, (r) => r.msg === 'goal continuation boundary observed' && r.outcome === 'await_children', 20000);
+  const tSlash = ctx.log.mark();
   await sendPrompt(ctx, '/new'); // the compact remote view has no tab strip; /new is the app's own new-chat command
-  await sleep(2000);
-  // Choose the model and run one plain turn first: a new chat has no saved model selection (Send is disabled,
-  // "choose a provider model"), and a goal moved there is blocked by its Resume ("no exact saved conversation
-  // provider selection", seen 2026-11-24 22:52) before its job can end, which is not what this scenario is about.
-  await page.getByRole('button', { name: /Message model/ }).click();
-  await page.getByRole('button', { name: /witness-model/ }).first().click();
-  await sleep(800);
+  // Since wave 13 (ruling gormlin:190) /new starts on the model of the chat it came from, so no picker is needed:
+  // witness the host's inheritance receipt. The picker stays as the fallback so the rest of the scenario still runs
+  // (and the report says the inheritance was missing) if a build without it is tested.
+  const inherited = await recordLine(ctx, tSlash, /^conversation\.model_choice\.inherited$/, 8000).catch(() => null);
+  await sleep(1200);
+  if (!inherited) {
+    await page.getByRole('button', { name: /Message model/ }).click();
+    await page.getByRole('button', { name: /witness-model/ }).first().click();
+    await sleep(800);
+  }
   const tNew = ctx.log.mark();
   await sendPrompt(ctx, 'witness movebg hello');
   await untilLine(ctx, tNew, (r) => r.msg === 'message: committed', 20000);
@@ -50,6 +54,7 @@ export async function goalMoveBackground(ctx) {
   const inOld = after.filter((r) => moved && r.conversation_id === moved.from_conversation_id && r.origin === 'goal');
   const held = ctx.log.after(t0).filter((r) => /child wake remains held|reconciliation incomplete/.test(r.msg || '') || /successor chain unavailable/.test(r.cause || ''));
   report(ctx, 'goal-move-background', t0, {
+    new_chat_model: inherited ? `inherited ${inherited.vendor_model_id} from_source=${inherited.from_source}` : 'NOT inherited (picked by hand)',
     moved_job_linked: linked ? `${linked.goal_id} job=${linked.job_id}` : 'NO moved-job link line within 8s',
     moved: moved ? `${moved.from_conversation_id} -> ${moved.to_conversation_id}` : 'no goal moved receipt',
     sleeps_after_move_before_job_end: `${sleepsAfterMove} (1 = only the background job)`,
