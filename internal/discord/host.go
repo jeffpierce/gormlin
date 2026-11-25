@@ -171,7 +171,7 @@ func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, destination.BindingRev,
 		destination.BotID, "connected", "")
 	if err != nil {
-		h.log.Warn("discord connection observation failed", "module", "discord", "effect", "the Admin Discord status may show a stale state", "error_type", "observation_stale", "error", err.Error())
+		h.log.Warn("discord connection observation failed", "module", "discord", "effect", "the Admin Discord status may show a stale state", "error", err.Error())
 	}
 	h.log.Info("discord gateway authenticated", "module", "discord", "integration_id", destination.IntegrationID,
 		"binding_revision", destination.BindingRev, "config_revision", destination.ConfigRev)
@@ -188,7 +188,7 @@ func (h *Host) observeFailure(settings seam.DiscordAdminSettings, cause error) {
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, settings.BindingRevision,
 		settings.BotID, "failed", cause.Error())
 	if err != nil {
-		h.log.Info("discord failure observation did not match current settings", "module", "discord", "receipt", true, "error_type", "observation_stale", "effect", "the failure was not recorded against newer settings", "cause", err.Error())
+		h.log.Warn("discord failure observation not recorded", "module", "discord", "receipt", true, "effect", "the Admin Discord status may not show this failure", "error", err.Error())
 		return
 	}
 	h.log.Info("discord transport state changed", "module", "discord", "receipt", true, "integration_id", settings.IntegrationID,

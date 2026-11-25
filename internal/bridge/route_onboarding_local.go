@@ -62,9 +62,8 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 			r.replyError(env, seam.CodeProtocolUnqualified, "A cleanup check requires an exact resource.", log)
 			return
 		}
-		if command.Action == "install_and_pull_embedding" && (command.CommandID == "" || command.Model != "" || command.ModelBindingID != "" ||
-			command.SetupAction == "" || command.ExpectedConfigRevision == 0 || command.ExpectedEndpoint == "" || command.ExpectedModel == "") {
-			r.replyError(env, seam.CodeProtocolUnqualified, "Embedding setup requires command_id and the observed setup action and target.", log)
+		if command.Action == "install_and_pull_embedding" && (command.CommandID == "" || command.Model != "" || command.ModelBindingID != "" || command.SetupAction == "") {
+			r.replyError(env, seam.CodeProtocolUnqualified, "Embedding setup requires command_id and the setup action.", log)
 			return
 		}
 	} else {
@@ -107,9 +106,8 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 		} else if command.Action == "pull" {
 			snapshot, err = deps.OnboardingLocal.StartPull(readCtx, command.CommandID, command.Model, command.ModelBindingID)
 		} else if command.Action == "install_and_pull_embedding" {
-			snapshot, err = setupOwner.StartEmbeddingSetupForPrincipal(readCtx, principal, command.CommandID, seam.LocalModelSetupConsent{
-				Action: command.SetupAction, ConfigRevision: command.ExpectedConfigRevision,
-				Endpoint: command.ExpectedEndpoint, Model: command.ExpectedModel})
+			// The click names the action; the host resolves the endpoint and model (onboardinglocal resolveSetupTarget).
+			snapshot, err = setupOwner.StartEmbeddingSetupForPrincipal(readCtx, principal, command.CommandID, seam.LocalModelSetupConsent{Action: command.SetupAction})
 		} else if command.Action == "cancel_setup" {
 			snapshot, err = setupOwner.CancelSetupForPrincipal(readCtx, principal, command.OperationID)
 		} else {
@@ -145,7 +143,7 @@ func localModelError(err error) (seam.Code, string) {
 	var typed *onboardinglocal.Error
 	if errors.As(err, &typed) {
 		switch typed.Cause {
-		case "configuration_stale", "configuration_changed":
+		case "configuration_stale":
 			return seam.CodeConfigStale, typed.Message
 		case "invalid_request", "invalid_endpoint":
 			return seam.CodeProtocolUnqualified, typed.Message

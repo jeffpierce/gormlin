@@ -11,9 +11,8 @@ import (
 
 func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, principal seam.OpaqueID, commandID string, consent seam.LocalModelSetupConsent) (result seam.LocalModelSnapshot, resultErr error) {
 	if ctx == nil || invalidToken(string(principal), 128) || invalidToken(commandID, 128) ||
-		(consent.Action != "install" && consent.Action != "start" && consent.Action != "pull") ||
-		consent.ConfigRevision == 0 || consent.Endpoint == "" || invalidToken(consent.Model, 256) {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "Setup requires an operator, command and observed target."}
+		(consent.Action != "install" && consent.Action != "start" && consent.Action != "pull") {
+		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "Setup requires an operator, command and action."}
 	}
 	if err := ctx.Err(); err != nil {
 		return seam.LocalModelSnapshot{}, err
@@ -56,6 +55,10 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 		defer m.wg.Done()
 		m.changedGlobal()
 	}()
+	consent, err := m.resolveSetupTarget(ctx, commandID, consent)
+	if err != nil {
+		return seam.LocalModelSnapshot{}, err
+	}
 	jobID := setupJobID(principal, commandID)
 	if replay, err, handled := m.replayPendingSetupAdmission(ctx, principal, jobID, commandID, consent); handled {
 		return replay, err
@@ -123,9 +126,7 @@ func (m *Manager) startEmbeddingSetupForPrincipalOwned(ctx context.Context, prin
 	if err != nil {
 		return seam.LocalModelSnapshot{}, err
 	}
-	if !setupConsentMatches(consent, revision, endpoint, model) {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "configuration_changed", Message: "Ollama setup changed. Check again and review the current action."}
-	}
+	consent = m.adoptSetupTarget(commandID, consent, revision, endpoint, model)
 	_, scope, _ := setupEndpoint(endpoint)
 	live, ok := m.setupProjectionVersion()
 	if !ok {

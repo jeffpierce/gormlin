@@ -50,7 +50,7 @@ func failedActionReceipt(receipt seam.RunArtifactsOpenReceipt, err error) seam.R
 	switch receipt.ErrorCode {
 	case "editor_unconfigured":
 		receipt.ErrorRemedy = "Set an absolute editor executable in editor settings, then retry Open."
-	case "review_diff_stale", "review_action_unavailable":
+	case "review_diff_missing", "review_action_unavailable":
 		receipt.ErrorRemedy = "Refresh artifacts and choose the current Diff action."
 	}
 	return receipt

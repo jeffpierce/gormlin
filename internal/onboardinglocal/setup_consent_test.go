@@ -187,11 +187,16 @@ func TestSetupInstallerCauseRetained(t *testing.T) {
 	}
 }
 
-func TestSetupRejectsChangedTarget(t *testing.T) {
-	manager, transport, installer, consent := setupSyntheticManager(t)
-	consent.Model = "older-model"
-	_, err := startSetup(manager, "stale", consent)
-	if typedCause(err, "") != "configuration_changed" || transport.pulls.Load() != 0 || installer.installs.Load() != 0 {
-		t.Fatalf("error=%v", err)
+// The click names only the action; the host sets up the configured target
+// even when the page showed an older one (gormlin:154 S2-35).
+func TestSetupResolvesCurrentTarget(t *testing.T) {
+	manager, _, installer, consent := setupSyntheticManager(t)
+	_, err := startSetup(manager, "current", seam.LocalModelSetupConsent{Action: consent.Action})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := setupSyntheticWait(t, manager, "current")
+	if result.Model != consent.Model || result.ConfigRevision != consent.ConfigRevision || result.Cause == "setup_changed" || installer.installs.Load() != 0 {
+		t.Fatalf("result=%+v", result)
 	}
 }

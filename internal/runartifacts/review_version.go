@@ -50,26 +50,30 @@ func (s *Store) reviewVersionObject(ctx context.Context, snapshotID seam.OpaqueI
 		return objects.Ref{}, err
 	}
 	raw, revision := row.SnapshotJSON, row.Revision
-	if action.Revision != revision {
-		return objects.Ref{}, artifactError("review_version_stale", "The retained proposal version no longer matches this exact artifact action.")
-	}
 	var proposal retainedReview
 	if err = decodeRetainedProposal(raw, action.ProposalID, &proposal); err != nil {
 		return objects.Ref{}, err
 	}
+	// Opening shows the proposal's file as it is now (gormlin:154 S4-21); a
+	// moved revision or digest is logged, and apply-time checks stay in review.
+	digestNow := proposal.Snapshot.Digest
+	if proposal.RunSet != nil {
+		digestNow = proposal.RunSet.Digest
+	}
+	if action.Revision != revision || action.Digest != digestNow {
+		s.log.InfoContext(ctx, "run artifact review version moved", "receipt", true, "run_id", snap.Snapshot.RunID, "proposal_id", action.ProposalID, "path", action.Path,
+			"requested_revision", action.Revision, "revision", revision, "requested_digest", action.Digest, "digest", digestNow, "decision", "snapshot_moved")
+	}
 	var repository string
 	var files []retainedFile
 	if proposal.RunSet != nil {
-		if proposal.RunSet.Digest != action.Digest {
-			return objects.Ref{}, artifactError("review_version_digest", "The retained whole-run proposal digest changed.")
-		}
 		for _, item := range proposal.RunSet.Repositories {
 			if item.LocationID == action.LocationID && canonicalLocationID(item.Snapshot.Repository, "workspace", action.Path) == action.LocationID {
 				repository, files = item.Snapshot.Repository, item.Snapshot.Files
 				break
 			}
 		}
-	} else if proposal.Snapshot.Digest == action.Digest && canonicalLocationID(proposal.Snapshot.Repository, "workspace", action.Path) == action.LocationID {
+	} else if canonicalLocationID(proposal.Snapshot.Repository, "workspace", action.Path) == action.LocationID {
 		repository, files = proposal.Snapshot.Repository, proposal.Snapshot.Files
 	}
 	if repository == "" {

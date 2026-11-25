@@ -130,27 +130,29 @@ func TestRetireRefusesPrime(t *testing.T) {
 	}
 }
 
-func TestRetireRefusesWhileTurnOrJobRunning(t *testing.T) {
+// Running work never blocks a retire (gormlin:154 S4-26): the retire acts and
+// its receipt names the work. Missing activity readers do not block it either.
+func TestRetireProceedsWhileWorkRunning(t *testing.T) {
 	ctx := context.Background()
 	op := seam.ActiveWorkItem{OperationID: "op-1", StandingAgentID: helperID, ConversationID: "conv-1", State: seam.ActiveWorkRunning}
-	svc, store := fixture(t, turns{ops: []seam.ActiveWorkItem{op}}, jobs{})
-	_, err := svc.RetireStandingAgent(ctx, helperID)
-	if c, _ := code(err); c != seam.CodeAgentBusy || !strings.Contains(err.Error(), "op-1") {
-		t.Fatalf("turn refusal = %v", err)
-	}
 	job := seam.CommandJobActivity{StandingAgentID: helperID}
 	job.JobID = "job-7"
-	svc.Turns, svc.Jobs = turns{}, jobs{jobs: []seam.CommandJobActivity{job}}
-	_, err = svc.RetireStandingAgent(ctx, helperID)
-	if c, _ := code(err); c != seam.CodeAgentBusy || !strings.Contains(err.Error(), "job-7") {
-		t.Fatalf("job refusal = %v", err)
+	svc, store := fixture(t, turns{ops: []seam.ActiveWorkItem{op}}, jobs{jobs: []seam.CommandJobActivity{job}})
+	running, unread := svc.runningWork(ctx, helperID)
+	if !strings.Contains(running, "op-1") || !strings.Contains(running, "job-7") || unread != "" {
+		t.Fatalf("running = %q, unread = %q", running, unread)
 	}
-	if !onRoster(t, store, helperID) {
-		t.Fatal("a refused retire must leave the agent on the roster")
-	}
-	job.ProcessComplete = true
-	svc.Jobs = jobs{jobs: []seam.CommandJobActivity{job}}
 	if _, err := svc.RetireStandingAgent(ctx, helperID); err != nil {
-		t.Fatalf("a finished job must not block retiring: %v", err)
+		t.Fatalf("retire with running work = %v", err)
+	}
+	if onRoster(t, store, helperID) {
+		t.Fatal("retired agent is still on the roster")
+	}
+	if _, err := svc.RestoreStandingAgent(ctx, helperID); err != nil {
+		t.Fatal(err)
+	}
+	svc.Turns, svc.Jobs = nil, nil
+	if _, err := svc.RetireStandingAgent(ctx, helperID); err != nil {
+		t.Fatalf("retire without activity readers = %v", err)
 	}
 }

@@ -119,8 +119,9 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 }
 
 // RecordConnectionObservation keeps only safe session identity/state in
-// memory. The config revision fences a delayed Gateway callback from replacing
-// newer state.
+// memory. An observation from an older config or binding revision (a delayed
+// Gateway callback) is ignored with a debug line so it cannot replace newer
+// state; it is not an error (gormlin:154 S4-23).
 func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.SurfaceEndpoint, configRevision uint64,
 	bindingRevision int64, botID, state, cause string) error {
 	if len(botID) > 128 || len(cause) > 500 || !validConnectionState(state) {
@@ -136,7 +137,10 @@ func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.S
 		return errors.New("discord: no saved settings to observe")
 	}
 	if current.Revision != configRevision || current.BindingRevision != bindingRevision {
-		return discordError(seam.CodeConversationActionConflict, "discord_observation_stale", "This Discord session belongs to an older configuration revision.")
+		a.log.Debug("discord connection observation ignored", "module", "discord", "principal_id", endpoint.PrincipalID, "state", state,
+			"observed_config_revision", configRevision, "config_revision", current.Revision, "observed_binding_revision", bindingRevision,
+			"binding_revision", current.BindingRevision, "decision", "observation_stale")
+		return nil
 	}
 	if !current.Enabled && state != "disconnected" {
 		return discordError(seam.CodeProtocolUnqualified, "discord_observation_disabled", "A disabled Discord integration cannot report an active session.")
