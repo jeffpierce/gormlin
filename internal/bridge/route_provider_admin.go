@@ -27,12 +27,9 @@ func (r *Router) routeProviderTopology(env Envelope, deps Deps, log *slog.Logger
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		started := time.Now()
-		view, err := deps.ProviderAdmin.ReadProviderTopology(ctx)
+		view, err := readTopologyCurrent(ctx, deps.ProviderAdmin, env.CorrelationID, log)
 		if err != nil {
-			code, message := seam.CodeRouteUnavailable, "Provider settings could not be read. Refresh to try again."
-			if typedCode(err, seam.CodeRouteUnavailable) == seam.CodeConfigStale {
-				code, message = seam.CodeConfigStale, "Configuration changed during this read. Refresh provider settings."
-			}
+			code, message := seam.CodeRouteUnavailable, "Provider settings could not be read right now. They load again on the next read."
 			log.Warn("provider topology read rejected", "code", code, "cause_type", topologyCause(err), "duration_ms", time.Since(started).Milliseconds())
 			r.replyError(env, code, message, log)
 			return
