@@ -32,8 +32,8 @@ export function UsageLanes({ lanes, totalTokens, details, cost }: {
           <span aria-label={`${tokenCountLabel(lane.totals.counters.total_tokens, tokenLowerBound(lane.totals, 'total'))} tokens`}>{tokenCount(lane.totals.counters.total_tokens, tokenLowerBound(lane.totals, 'total'))}</span>
           <UsageGroupCost dimension="lane" id={lane.id} source={cost} />
         </span>)}</div>
-        <details className="usageDashboard__laneEvidence"><summary>Configured lanes · billing unconfirmed</summary>
-          <p>Shares use known token subtotals. Configured intent does not establish billing or a zero cost.</p>
+        <details className="usageDashboard__laneEvidence"><summary>Lane details</summary>
+          <p>Shares use known token subtotals.</p>
           {lanes.map((lane) => <div key={lane.id}><h4>{names[lane.id] ?? (lane.id || 'Unattributed')}</h4>
             <p>{lane.totals.complete_attempts} complete · {lane.totals.partial_attempts} partial · {lane.totals.unobserved_attempts} unobserved attempts</p>
             {details(lane)}</div>)}

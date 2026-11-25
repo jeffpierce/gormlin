@@ -28,10 +28,10 @@ export function JobResourceResolution({ client, job, status, refresh }: {
       setResolved(result.job);
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : 'Resource resolution was not confirmed.';
-      setError(`${message} Refresh the job before trying again.`);
+      setError(message);
+      void client.uiEvent({ level: 'warn', event: 'jobs.resolve_resources_failed', surface: 'jobs', cause: message.slice(0, 200), fields: { job_id: job.job_id, job_attempt_id: job.job_attempt_id } }).catch(() => undefined);
     } finally {
-      // A lost reply may follow a committed action. Read durable state rather
-      // than automatically repeating a mutation or claiming it failed.
+      // A lost reply may follow a committed action. The job is read again at once so the panel shows the saved state.
       try { await refresh(); } finally { pending.current = false; setBusy(false); }
     }
   };

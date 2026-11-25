@@ -13,16 +13,16 @@ const ollamaCauses: Readonly<Record<string, string>> = {
   cancel_requested: 'Cancellation was requested.',
   interrupted: 'The setup was interrupted.',
   host_shutdown: 'The host stopped before setup finished.',
-  setup_changed: 'Setup changed. Check again and review the current action.',
-  configuration_changed: 'Settings changed. Check again and review the current action.',
-  configuration_stale: 'Settings changed. Check again and review the current action.',
-  'ERR-CONFIG-STALE': 'Settings changed. Check again and review the current action.',
-  embedding_remote: 'The configured server reports this model is routed remotely. Choose another model and check again.',
+  setup_changed: 'Setup changed. Review the current action.',
+  configuration_changed: 'Settings changed. Review the current action.',
+  configuration_stale: 'Settings changed. Review the current action.',
+  'ERR-CONFIG-STALE': 'Settings changed. Review the current action.',
+  embedding_remote: 'The configured server reports this model is routed remotely. Choose another model.',
   model_not_local: 'The server did not report a locally available model. Check the model and try again.',
   embedding_missing: 'The configured model is not listed on this server.',
   endpoint_unavailable: 'The configured Ollama server did not respond. Check the server and try again.',
   endpoint_rejected: 'The configured Ollama server rejected the request. Check the server and try again.',
-  stream_terminal_lost: 'The download ended without a confirmed result. Check again before retrying.',
+  stream_terminal_lost: 'The download ended before Gormlin saw a result. Try again.',
   installer_signature_invalid: 'The downloaded installer could not be verified. Check the source before retrying.',
   installer_failed: 'The installer did not finish successfully. Check its result before retrying.',
   installer_transport_error: 'The installer could not be downloaded. Check the connection and try again.',
@@ -39,12 +39,12 @@ const ollamaCauses: Readonly<Record<string, string>> = {
   install_location_unavailable: 'The installation location is unavailable. Check the location and permissions.',
   install_incomplete: 'The existing Ollama installation is incomplete. Repair it before trying again.',
   install_target_exists: 'The installation location is already occupied. Check it before retrying.',
-  install_launch_failed: 'Ollama could not be started. Start it separately and check again.',
-  daemon_start_failed: 'Ollama did not stay running. Start it separately and check again.',
+  install_launch_failed: 'Ollama could not be started. Start it separately, then return to this window.',
+  daemon_start_failed: 'Ollama did not stay running. Start it separately, then return to this window.',
   process_cleanup_unconfirmed: 'Gormlin could not confirm that the started Ollama process stopped. Check it before trying again.',
-  staging_cleanup_unconfirmed: 'Setup cleanup is still unconfirmed. Check again before retrying.',
-  owned_endpoint_unsupported: 'Gormlin cannot start a local Ollama server at this HTTPS, proxy-path, or unsupported address. Install or start the configured server separately, then check again.',
-  macos_custom_endpoint_manual: 'Install Ollama if needed, start it at the configured address on macOS, then check again.',
+  staging_cleanup_unconfirmed: 'Some setup files may be left in the temporary folder. Remove them before trying again.',
+  owned_endpoint_unsupported: 'Gormlin cannot start a local Ollama server at this HTTPS, proxy-path, or unsupported address. Install or start the configured server separately.',
+  macos_custom_endpoint_manual: 'Install Ollama if needed, start it at the configured address on macOS, then return to this window.',
   unsupported_platform: 'Automatic installation is unavailable on this platform.',
   unsupported_architecture: 'Automatic installation is unavailable for this processor.',
   unsupported_os_version: 'This operating system version is not supported by the installer.',
@@ -55,5 +55,5 @@ const ollamaCauses: Readonly<Record<string, string>> = {
 export function ollamaSetupCauseText(cause: string): string {
   if (ollamaCauses[cause]) return ollamaCauses[cause];
   if (/^installer_http_status_[0-9]{3}$/.test(cause)) return 'The installer download was rejected. Check the connection and try again.';
-  return 'Setup could not be completed. Check again before retrying.';
+  return 'Setup could not be completed. Try again.';
 }

@@ -110,7 +110,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
         disabled={account.connecting || keyStatus === 'connecting'}
         value={account.apiKeys.value(keyProvider)} onChange={(event) => account.apiKeys.setValue(keyProvider, event.target.value)} />
       <span role="status"><StatusIndicator state={stateFor(keyStatus === 'connected' ? 'healthy'
-        : keyStatus === 'failed' || keyStatus === 'unconfirmed' ? 'failed' : keyStatus === 'connecting' ? 'loading'
+        : keyStatus === 'failed' ? 'failed' : keyStatus === 'connecting' ? 'loading'
         : keyStatus === 'interrupted' ? 'interrupted' : 'empty')} /></span>
     </div>}
 

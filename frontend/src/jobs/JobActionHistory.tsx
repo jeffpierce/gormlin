@@ -89,7 +89,7 @@ export function JobActionHistory({ client, target, status, current, refresh }: P
   const latestError = status?.actions_error ?? '';
   return <details className="jobs__execution" aria-busy={loading || undefined}>
     <summary>Control history</summary>
-    {!current && observed && <p className="jobs__muted">Showing the last observed history. Refresh the selected job to confirm it.</p>}
+    {!current && observed && <p className="jobs__muted">Showing the last history Gormlin read for this job.</p>}
     {current && status?.actions_error && observed && <p className="jobs__muted">Showing the previous history; the latest read failed.</p>}
     {notice && <p role="status">{notice}</p>}
     {incomplete && <p role="status">Earlier control history is incomplete. Saved readable actions remain available; the original damaged evidence is retained for recovery.</p>}

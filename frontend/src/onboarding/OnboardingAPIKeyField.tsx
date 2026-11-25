@@ -28,8 +28,7 @@ export function OnboardingAPIKeyField({ provider, label, placeholder, keyPageUrl
   const wording = error ?? (busy ? 'Connecting provider…'
     : value ? 'Ready to connect'
       : status === 'connected' ? 'Provider connected'
-        : status === 'unconfirmed' ? 'Connection outcome is not confirmed; Continue resends the same request'
-        : status === 'interrupted' ? 'Connection was interrupted before its outcome was observed'
+        : status === 'interrupted' ? 'Connection was interrupted. Press Connect to try again.'
           : '');
   const state = status === 'interrupted' ? 'interrupted' : error ? 'failed' : busy ? 'loading'
     : status === 'connected' ? 'healthy' : value ? 'pending' : 'empty';

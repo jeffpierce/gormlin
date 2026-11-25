@@ -8,19 +8,10 @@ export function contextPercentEstimated(measurement: ContextWindowMeasurement | 
     && measurement.usable_tokens != null && measurement.usable_tokens > 0);
 }
 
-const observationReasons: Readonly<Record<string, string>> = {
-  load_failed: 'the pre-request model load was not confirmed',
-  runner_read_failed: 'the loaded-runner check failed',
-  runner_not_reported: 'the loaded-runner check did not report this exact model',
-  remote_route_not_observed: 'this remote route does not expose the local loaded runner',
-  legacy_unconfirmed: 'this older record did not distinguish a plan from an observed runner',
-};
-
 export function plannedWindowText(measurement: ContextWindowMeasurement): string {
   if (measurement.window_source !== 'planned_request') return '';
   const planned = measurement.window_evidence?.planned_tokens ?? measurement.window_tokens;
-  const why = observationReasons[measurement.window_evidence?.observation_reason ?? ''] ?? 'no exact runner window was confirmed';
   const count = planned == null ? '' : ` of ${planned.toLocaleString()} tokens`;
-  const input = measurement.status === 'observed' ? ' The input count remains provider-observed.' : '';
-  return `Planned request window${count}; actual runner window unconfirmed because ${why}. Any percentage against this window is estimated.${input}`;
+  const input = measurement.status === 'observed' ? ' The input count is the provider’s.' : '';
+  return `Window planned for this request${count}; the percentage against it is approximate.${input}`;
 }
