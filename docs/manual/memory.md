@@ -93,7 +93,7 @@ Pressing **Stop** or **Resume unfinished** again is always safe, including after
 
 Agents get one tool called `palace`. Each call names an **area** and one action. The areas an agent can reach are:
 
-- **memory**: list databases, query (search), get, save, delete. Saving without an entry number creates an entry. To change one, save with its `memory_id` and the new content; fields left out keep their current values. A save can include the time you last saw the entry, and is refused if the entry has changed since.
+- **memory**: list databases, query (search), get, save, delete. Saving without an entry number creates an entry. To change one, save with its `memory_id` and the new content; fields left out keep their current values. A save always lands on the current version; the reply and the log name the version it replaced.
 - **recall**: the three-way search described above, over one database or up to 16 named databases; `authority_intent` may be `current` or `historical`.
 - **graph** and **crosslink**: read an entry's relationships and neighbourhood, link or unlink entries. Crosslinks connect entries in two different databases.
 - **semantic**, **index** and **similarity**: embed an entry, search by meaning, check or run index maintenance, and read nearest-neighbour data.

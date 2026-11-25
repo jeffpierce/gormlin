@@ -72,13 +72,21 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 		a.notify()
 		return controlError(a.finishRelease(s, action, false), true)
 	}
-	// Allow agent and Watch it work wait for an in-flight transition (bounded by
-	// its 5 s native step) instead of refusing the click.
+	// Allow agent and Watch it work wait for an in-flight transition (its native
+	// step is bounded at 5 s) instead of refusing the click, but never longer
+	// than controlTransitionWait: a hung transition must not hang the person's click.
 	if !a.enter() {
 		started := time.Now()
-		a.serial <- struct{}{}
-		a.log.Info("browser ownership control waited for a transition", "module", "browser", "action", action,
-			"endpoint_id", caller.EndpointID, "waited_ms", time.Since(started).Milliseconds())
+		select {
+		case a.serial <- struct{}{}:
+			a.log.Info("browser ownership control waited for a transition", "module", "browser", "action", action,
+				"endpoint_id", caller.EndpointID, "waited_ms", time.Since(started).Milliseconds())
+		case <-time.After(controlTransitionWait):
+			a.log.Warn("browser ownership control gave up waiting for a transition", "module", "browser", "action", action,
+				"endpoint_id", caller.EndpointID, "waited_ms", time.Since(started).Milliseconds(),
+				"effect", "the click did nothing; the panel shows the current state")
+			return controlError(fmt.Errorf("browser ownership: the browser is still changing hands; try again in a moment"), false)
+		}
 	}
 	defer a.leave()
 	a.mu.Lock()
@@ -146,6 +154,9 @@ func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolv
 
 // controlNoop is the receipt for an operator Allow agent / Watch it work that
 // found nothing to do; the refreshed state the caller publishes shows why.
+// controlTransitionWait bounds how long an operator click waits for an in-flight transition.
+const controlTransitionWait = 6 * time.Second
+
 func (a *Authority) controlNoop(action string, caller seam.SurfaceEndpoint, s seam.BrowserOwnership, cause string) {
 	previous := seam.OpaqueID("")
 	if s.PreviousOwner != nil {
