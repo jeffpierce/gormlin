@@ -4,7 +4,7 @@ This page covers everything Gormlin is doing besides the conversation in front o
 
 ## What a job is
 
-A job is a piece of work Gormlin keeps a record of, so it survives closing the app. Each job is one file, `jobs/<kind>/<id>.json`, in the `jobs` folder of Gormlin's data folder, with one folder per kind of job (`command`, `child`, `dag`, `goal`, ...). A command job's output sits beside it as `jobs/command/<id>.log`, and a run's review changesets as `jobs/dag/<run id>.review`. Archived jobs move, with their side files, into `jobs/archive/<kind>/`. A data folder from before the kind folders is sorted into them once, the first time this version starts (the log says how many files of each kind it moved).
+A job is a piece of work Gormlin keeps a record of, so it survives closing the app. Each job is one file, `jobs/<kind>/<id>.json`, in the `jobs` folder of Gormlin's data folder, with one folder per kind of job (`command`, `child`, `dag`, `goal`, ...). A command job's output sits beside it as `jobs/command/<id>.log`, and a run's review changesets as `jobs/dag/<run id>.review`. Archived jobs move, with their side files, into `jobs/archive/<kind>/`. A finished command job is not archived: its result is already in its conversation, so the storage cleanup deletes it, with its output log, a day after it finished (the age is a setting; see [Admin: Storage](admin-storage.md)). A data folder from before the kind folders is sorted into them once, the first time this version starts (the log says how many files of each kind it moved).
 
 There are four kinds of job file:
 

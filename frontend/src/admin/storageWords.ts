@@ -17,21 +17,20 @@ export interface StorageFieldSpec {
  * matches what the host says when it refuses a value. 0 means never for all of them.
  */
 export const STORAGE_FIELDS: readonly StorageFieldSpec[] = [
-  { key: 'archive_command_jobs_after_hours', label: 'Archive command jobs after', unit: 'hours', group: 'archive', help: 'Each command an agent ran, counted from when it finished. Archived jobs move out of the way as they are and stay listed and readable. A command whose result is still on its way to a conversation is left alone.' },
   { key: 'archive_work_jobs_after_days', label: 'Archive child, DAG and goal jobs after', unit: 'days', group: 'archive', help: 'Finished child agents, DAG runs and goals, counted from their last change. They stay listed and readable once archived. Left alone: anything a goal that is still going uses, a DAG run that has not finished, and a child whose result has not reached its parent yet.' },
   { key: 'archive_transcripts_after_days', label: 'Archive conversations after', unit: 'days', group: 'archive', help: 'A conversation nobody has written to for this long is compressed into the archive; you can restore it from the archive list. Never touched: one open in a tab, an agent\'s main conversation, or one with a reply running, a message waiting, or an unfinished goal, run, worker or question.' },
-  { key: 'delete_archived_command_jobs_after_days', label: 'Delete archived command jobs after', unit: 'days', group: 'delete', help: 'Counted from the day the job was archived, not from when it ran. Removes the job and its output log.' },
+  { key: 'delete_command_jobs_after_hours', label: 'Delete finished commands after', unit: 'hours', group: 'delete', help: 'Each command an agent ran, in the foreground or in the background, counted from when it finished. Its result is already in the conversation, so the job and its output log are deleted, not archived. Kept: a command still running, one whose result has not reached its conversation yet, and one whose processes may still be running.' },
   { key: 'delete_archived_work_jobs_after_days', label: 'Delete archived child, DAG and goal jobs after', unit: 'days', group: 'delete', help: 'Counted from the day it was archived. A job a goal still lists, or whose result is still owed, is kept.' },
   { key: 'delete_archived_transcripts_after_days', label: 'Delete archived conversations after', unit: 'days', group: 'delete', help: 'Counted from the day it was archived. A conversation archived before archive times were recorded is kept; so is one a running child still reads.' },
 ];
 
 export const KIND_WORDS: Readonly<Record<string, string>> = {
   command: 'Command jobs', child: 'Child jobs', dag: 'DAG jobs', goal: 'Goal jobs', dag_command: 'DAG command records',
-  transcript: 'Conversations', archived_command: 'Archived command jobs', run_evidence: 'Run evidence copies',
+  transcript: 'Conversations', run_evidence: 'Run evidence copies',
 };
 
 export const SKIP_WORDS: Readonly<Record<string, string>> = {
-  running: 'still running', held: 'on hold', undelivered_result: 'result not yet delivered', open_in_tab: 'open in a tab', live_worker: 'has a live worker',
+  running: 'still running', held: 'on hold', resources_retained: 'its processes may still be running', undelivered_result: 'result not yet delivered', open_in_tab: 'open in a tab', live_worker: 'has a live worker',
   queued_message: 'has a queued message', active_goal: 'has an active goal', running_child_or_dag: 'has a running child or DAG', goal_not_finished: 'goal not stopped or completed',
   run_not_terminal: 'run not finished', held_task: 'has a held task', parent_not_terminal: 'its run is not finished', failed_will_retry: 'failed, will retry next pass',
   already_being_changed: 'being changed by something else', interrupted: 'interrupted by a restart, may still be resumed', agent_main: 'is an agent\'s main conversation',

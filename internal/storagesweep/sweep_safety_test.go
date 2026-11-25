@@ -27,8 +27,8 @@ func (s staleList) ListEnvelopes(kind string) ([]jobfiles.Job, error) {
 	return listed, err
 }
 
-// A command job is started again after the pass listed it as finished: the file is read again right before the
-// move, so it stays where it is.
+// A command job is written as running after the pass listed it as finished: the delete reads it again under its
+// lock and refuses it, so it stays where it is (counted as a failure, tried again next pass).
 func TestAJobWrittenAfterTheListingIsReadAgainAndLeftAlone(t *testing.T) {
 	e := newEnv(t)
 	e.write("later", "command", jobfiles.StateDone, e.commandBody("later", nil, nil))
@@ -41,20 +41,23 @@ func TestAJobWrittenAfterTheListingIsReadAgainAndLeftAlone(t *testing.T) {
 	}
 	e.sw = sw
 	r := e.sweep()
-	if got := skipped(kindRow(t, r, "command"), seam.StorageSkipRunning); got != 1 || !e.hot("later") {
-		t.Fatalf("a command job started again after the listing was not left alone: %+v hot=%v", kindRow(t, r, "command"), e.hot("later"))
+	if row := kindRow(t, r, "command"); row.Deleted != 0 || row.Failed != 1 || !e.hot("later") || !strings.Contains(e.logs.String(), "is still running") {
+		t.Fatalf("a command job written as running after the listing was not left alone: %+v hot=%v", row, e.hot("later"))
 	}
 }
 
-// halfDone leaves a command job in the state a failed drop leaves it in: the envelope is in the archive and the
-// sweep remembers it.
+// halfDone leaves a goal job in the state a failed drop leaves it in: the envelope is in the archive and the sweep
+// remembers it. Work jobs are archived once they are a day old here.
 func (e *env) halfDone(id string) {
 	e.t.Helper()
-	e.command.fails = 1
-	e.write(id, "command", jobfiles.StateDone, e.commandBody(id, nil, nil))
-	e.advance(25 * time.Hour)
+	e.work = &fakeWork{}
+	e.build()
+	e.settings.set(seam.StorageSettings{ArchiveWorkJobsAfterDays: 1})
+	e.flaky.fails = 1
+	e.write(id, "goal", jobfiles.StateDone, map[string]any{})
+	e.advance(2 * day)
 	r := e.sweep()
-	if row := kindRow(e.t, r, "command"); row.Archived != 0 || row.Failed != 1 || !e.archived(id) {
+	if row := kindRow(e.t, r, "goal"); row.Archived != 0 || row.Failed != 1 || !e.archived(id) {
 		e.t.Fatalf("setup: the first pass should leave %s half done: %+v archived=%v", id, row, e.archived(id))
 	}
 	if _, ok := e.sw.unfinished[id]; !ok {
@@ -69,7 +72,7 @@ func TestAnArchiveLeftHalfDoneIsFinishedByTheNextPass(t *testing.T) {
 	e.halfDone("half")
 	e.logs.Reset()
 	r := e.sweep()
-	if len(e.sw.unfinished) != 0 || kindRow(t, r, "command").Failed != 0 || e.life.calls("finish half") != 1 ||
+	if len(e.sw.unfinished) != 0 || kindRow(t, r, "goal").Failed != 0 || e.life.calls("finish half") != 1 ||
 		!strings.Contains(e.logs.String(), "finished an archive an earlier pass left half done") {
 		t.Fatalf("the next pass did not finish it: unfinished=%v %+v\n%s", e.sw.unfinished, r, e.logs.String())
 	}
@@ -82,7 +85,7 @@ func TestARestoredHalfDoneJobIsNeverFinishedAgain(t *testing.T) {
 		name     string
 		settings seam.StorageSettings
 	}{
-		{"auto-archive on", seam.StorageSettings{ArchiveCommandJobsAfterHours: 24}},
+		{"auto-archive on", seam.StorageSettings{ArchiveWorkJobsAfterDays: 1}},
 		{"auto-archive off", seam.StorageSettings{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +100,7 @@ func TestARestoredHalfDoneJobIsNeverFinishedAgain(t *testing.T) {
 			if !e.hot("restored") {
 				t.Fatal("restored job moved")
 			}
-			if tc.settings.ArchiveCommandJobsAfterHours == 0 {
+			if tc.settings.ArchiveWorkJobsAfterDays == 0 {
 				if len(e.sw.unfinished) != 1 || e.life.calls("finish ") != 0 {
 					t.Fatal("disabled pass attempted recovery")
 				}
@@ -106,7 +109,7 @@ func TestARestoredHalfDoneJobIsNeverFinishedAgain(t *testing.T) {
 			if len(e.sw.unfinished) != 0 {
 				t.Fatal("still tracking restored job")
 			}
-			e.advance(25 * time.Hour) // back for longer than the threshold: it is old again and may go
+			e.advance(2 * day) // back for longer than the threshold: it is old again and may go
 			if e.sweep(); !e.archived("restored") {
 				t.Fatalf("a restored job that stayed for the whole threshold was never archived again: calls=%v", e.life.log)
 			}
@@ -126,27 +129,10 @@ func TestAHalfDoneJobIsNotFinishedWhileAutoArchiveIsOff(t *testing.T) {
 	if e.life.calls("finish ") != 0 || len(e.sw.unfinished) != 1 || !strings.Contains(e.logs.String(), "reason=auto_archive_off") {
 		t.Fatalf("finished with auto-archive off: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
 	}
-	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
+	e.settings.set(seam.StorageSettings{ArchiveWorkJobsAfterDays: 1})
 	e.sweep()
 	if e.life.calls("finish half") != 1 || len(e.sw.unfinished) != 0 {
 		t.Fatalf("not finished once auto-archive was on: calls=%v unfinished=%v", e.life.log, e.sw.unfinished)
-	}
-}
-
-// A retained delivery also excludes a partial archive from recovery.
-func TestHalfDoneDetachedJobIsLeftInPlace(t *testing.T) {
-	e := newEnv(t)
-	transferred := &seam.JobWaiter{State: seam.JobWaiterTerminal, TransferCommandID: "cmd-id"}
-
-	e.write("owes", "command", jobfiles.StateDone, e.commandBody("owes", transferred, &seam.JobResultOutboxRecord{State: seam.JobResultEnrolled}))
-	if err := e.life.Service.Archive("owes", "person"); err != nil {
-		t.Fatal(err)
-	}
-	e.sw.unfinished["owes"] = "command"
-	e.advance(25 * time.Hour)
-	e.sweep()
-	if e.life.calls("finish owes") != 1 || len(e.sw.unfinished) != 1 || !strings.Contains(e.logs.String(), "detached_result") {
-		t.Fatalf("detached recovery not refused: %s", e.logs.String())
 	}
 }
 
@@ -161,7 +147,7 @@ func TestARestoreRightBeforeTheFinishMovesNothing(t *testing.T) {
 	}
 	e.logs.Reset()
 	r := e.sweep()
-	if !e.hot("raced") || e.archived("raced") || len(e.sw.unfinished) != 0 || kindRow(t, r, "command").Failed != 0 {
+	if !e.hot("raced") || e.archived("raced") || len(e.sw.unfinished) != 0 || kindRow(t, r, "goal").Failed != 0 {
 		t.Fatalf("the finisher moved a job a person had just restored: hot=%v unfinished=%v %+v", e.hot("raced"), e.sw.unfinished, r)
 	}
 	if !strings.Contains(e.logs.String(), "reason=placement_changed") {
@@ -202,7 +188,7 @@ func TestSweepLeavesTempFilesAlone(t *testing.T) {
 		}
 	}
 
-	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24})
+	e.settings.set(seam.StorageSettings{DeleteCommandJobsAfterHours: 24})
 	e.sweep()
 	for _, kept := range []string{old1, fresh, plain, hot, tx1, tx2} {
 		if !exists(kept) {
@@ -211,7 +197,8 @@ func TestSweepLeavesTempFilesAlone(t *testing.T) {
 	}
 }
 
-func TestMalformedRestoreStampRefusesPlacement(t *testing.T) {
+// A command job whose restore stamp cannot be read may have just been restored by a person: it is kept.
+func TestMalformedRestoreStampKeepsACommandJob(t *testing.T) {
 	e := newEnv(t)
 	e.write("protected", "command", jobfiles.StateDone, e.commandBody("protected", nil, nil))
 	e.advance(25 * time.Hour)

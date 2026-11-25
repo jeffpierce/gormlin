@@ -25,8 +25,8 @@ func openStorage(t *testing.T, logs *bytes.Buffer) (*config.Authority, context.C
 
 // A profile that never saved storage settings reads the ruled defaults (gormlin:166).
 func TestStorageDefaultsAreTheRuledOnes(t *testing.T) {
-	want := seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7,
-		DeleteArchivedCommandJobsAfterDays: 30, DeleteArchivedWorkJobsAfterDays: 0, DeleteArchivedTranscriptsAfterDays: 0}
+	want := seam.StorageSettings{DeleteCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7,
+		DeleteArchivedWorkJobsAfterDays: 0, DeleteArchivedTranscriptsAfterDays: 0}
 	if got := config.DefaultStorageSettings(); got != want {
 		t.Fatalf("defaults = %+v, want %+v", got, want)
 	}
@@ -44,13 +44,13 @@ func TestStorageValidationNamesTheField(t *testing.T) {
 		t.Fatalf("all-zero (never) settings refused: %+v", problems)
 	}
 	bad := config.DefaultStorageSettings()
-	bad.ArchiveCommandJobsAfterHours = -1
+	bad.DeleteCommandJobsAfterHours = -1
 	bad.DeleteArchivedTranscriptsAfterDays = 1 << 30
 	problems := config.ValidateStorageSettings(bad)
-	if len(problems) != 2 || problems[0].Field != "archive_command_jobs_after_hours" || problems[1].Field != "delete_archived_transcripts_after_days" {
+	if len(problems) != 2 || problems[0].Field != "delete_command_jobs_after_hours" || problems[1].Field != "delete_archived_transcripts_after_days" {
 		t.Fatalf("problems = %+v, want the two bad fields in order", problems)
 	}
-	if !strings.Contains(problems[0].Message, "Archive command jobs after") || !strings.Contains(problems[0].Message, "hours") || !strings.Contains(problems[0].Message, "0 for never") {
+	if !strings.Contains(problems[0].Message, "Delete finished commands after") || !strings.Contains(problems[0].Message, "hours") || !strings.Contains(problems[0].Message, "0 for never") {
 		t.Fatalf("message not in plain words: %q", problems[0].Message)
 	}
 }
@@ -60,20 +60,20 @@ func TestStorageSaveRoundTripAndLog(t *testing.T) {
 	var logs bytes.Buffer
 	a, ctx := openStorage(t, &logs)
 	next := config.DefaultStorageSettings()
-	next.ArchiveCommandJobsAfterHours = 48
+	next.DeleteCommandJobsAfterHours = 48
 	next.DeleteArchivedWorkJobsAfterDays = 90
 	saved, changed, problems, err := a.SaveStorageSettings(ctx, next)
 	if err != nil || len(problems) != 0 || saved != next {
 		t.Fatalf("save = %+v %v %+v %v", saved, changed, problems, err)
 	}
-	if len(changed) != 2 || changed[0] != "archive_command_jobs_after_hours" || changed[1] != "delete_archived_work_jobs_after_days" {
+	if len(changed) != 2 || changed[0] != "delete_command_jobs_after_hours" || changed[1] != "delete_archived_work_jobs_after_days" {
 		t.Fatalf("changed = %v", changed)
 	}
 	if got, err := a.ReadStorageSettings(ctx); err != nil || got != next {
 		t.Fatalf("re-read = %+v, %v; want %+v", got, err, next)
 	}
 	line := logs.String()
-	if !strings.Contains(line, `"msg":"storage settings saved"`) || !strings.Contains(line, "archive_command_jobs_after_hours 24->48") {
+	if !strings.Contains(line, `"msg":"storage settings saved"`) || !strings.Contains(line, "delete_command_jobs_after_hours 24->48") {
 		t.Fatalf("no 'storage settings saved' line with the change in the log:\n%s", line)
 	}
 	before := a.Current().Revision

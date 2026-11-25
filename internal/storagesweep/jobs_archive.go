@@ -24,10 +24,6 @@ func notFinishedReason(state string) string {
 	return seam.StorageSkipRunning
 }
 
-func (p *pass) archiveCommandJobs(cutoff time.Time, rule func(jobfiles.Job) error) {
-	p.archiveKind(seam.StorageKindCommand, cutoff, rule, nil)
-}
-
 // archiveKind moves the hot jobs of one kind that are old enough. The hot index contains summaries; only placement
 // can decide whether to move a candidate, by running rule on the job under its lease. before is an optional
 // look at the summary (and, for work jobs, at what the owners say) that skips an item without taking the lease.

@@ -32,7 +32,7 @@ func TestRunEvidencePruneRunsByDefaultAndStopsWhenKept(t *testing.T) {
 			t.Fatalf("receipt lacks %s:\n%s", want, logs)
 		}
 	}
-	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, KeepSupersededRunTranscripts: true})
+	e.settings.set(seam.StorageSettings{DeleteCommandJobsAfterHours: 24, KeepSupersededRunTranscripts: true})
 	if reply = e.sweep(); calls != 1 || len(reply.Kinds) != 0 {
 		t.Fatalf("pruned with the setting off: calls %d reply %+v", calls, reply)
 	}

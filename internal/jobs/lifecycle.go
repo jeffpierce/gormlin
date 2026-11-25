@@ -23,6 +23,9 @@ func (s *Store) JobDropped(id string, deleted bool) error {
 // JobDroppedDeferred changes the owner projection synchronously, but leaves
 // its diagnostic to the composing lifecycle owner after that owner's locks.
 func (s *Store) JobDroppedDeferred(id string, deleted bool) (func(), error) {
+	if deleted {
+		s.forgetArchived(id) // a deleted archived job leaves the job list's memory now, not at the next warm-up
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for target := range s.active {
@@ -42,7 +45,8 @@ func (s *Store) JobDroppedDeferred(id string, deleted bool) (func(), error) {
 		}
 	}
 	return func() {
-		s.log.Info("command job dropped from memory", "module", "jobs", "job_id", id, "deleted", deleted)
+		// DEBUG: the lifecycle's own receipt (and jobfiles' "job deleted") already says what happened to this job.
+		s.log.Debug("command job dropped from memory", "module", "jobs", "job_id", id, "deleted", deleted)
 	}, nil
 }
 

@@ -42,7 +42,7 @@ function SweepResult({ reply }: { readonly reply: StorageReply }) {
   </div>;
 }
 
-/** Admin > Storage: when old jobs and conversations are archived and when archived ones are deleted, how much room each area takes, and a Run now button. */
+/** Admin > Storage: when finished commands are deleted, when other old jobs and conversations are archived and when archived ones are deleted, how much room each area takes, and a Run now button. */
 export function StoragePanel({ client }: { readonly client: HostClient }) {
   const [reply, setReply] = useState<StorageReply | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
@@ -98,7 +98,7 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
       disabled={busy !== null} onChange={(value) => setDrafts({ ...drafts, [field.key]: value })} />);
   return <section className="adminView__section storage" aria-labelledby="admin-storage-heading">
     <header className="adminView__pageHeader"><h1 id="admin-storage-heading">Storage</h1>
-      <p>Old finished jobs and idle conversations are archived: moved out of the way, still listed and readable, and you can restore them. Archived ones can then be deleted for good after the time you set. 0 means never. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
+      <p>Finished commands are deleted once they are old enough: their result is already in the conversation. Old finished child, DAG and goal jobs and idle conversations are archived: moved out of the way, still listed and readable, and you can restore them. Archived ones can then be deleted for good after the time you set. 0 means never. A change here takes effect at the next cleanup pass; no restart needed.</p></header>
     {error && <p role="alert" className="storage__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="storage__help">{status}</p>}
     {!reply || !drafts ? <p className="storage__help">Reading storage settings.</p> : <>
@@ -107,8 +107,8 @@ export function StoragePanel({ client }: { readonly client: HostClient }) {
         {renderFields('archive')}
       </div>
       <div className="adminRuntime__card storage__card storage__delete">
-        <h2>Delete archived items</h2>
-        <p className="storage__warning">Deleting is permanent and only ever applies to items that are already archived, counted from the day they were archived. The default keeps archived conversations and child, DAG and goal jobs forever.</p>
+        <h2>Delete</h2>
+        <p className="storage__warning">Deleting is permanent. Finished commands are deleted without being archived first. Everything else is deleted only once it is archived, counted from the day it was archived; the default keeps archived conversations and child, DAG and goal jobs forever.</p>
         {renderFields('delete')}
       </div>
       <div className="adminRuntime__card storage__card">

@@ -56,6 +56,17 @@ func (f *failingLifecycle) ArchiveIf(id, by string, still func(jobfiles.Job) err
 	return f.Service.ArchiveIf(id, by, still)
 }
 
+func (f *failingLifecycle) DeleteFinished(ctx context.Context, id, by string) error {
+	f.mu.Lock()
+	err := f.fail[id]
+	f.log = append(f.log, "delete "+id)
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return f.Service.DeleteFinished(ctx, id, by)
+}
+
 func (f *failingLifecycle) FinishArchive(id, by string, rule func(jobfiles.Job) error) error {
 	f.mu.Lock()
 	f.log = append(f.log, "finish "+id)

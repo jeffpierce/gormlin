@@ -26,7 +26,7 @@ func (f *fakeStorageSettings) ReadStorageSettings(context.Context) (seam.Storage
 }
 
 func (f *fakeStorageSettings) DefaultStorageSettings() seam.StorageSettings {
-	return seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7, DeleteArchivedCommandJobsAfterDays: 30}
+	return seam.StorageSettings{DeleteCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7}
 }
 
 func (f *fakeStorageSettings) SaveStorageSettings(_ context.Context, s seam.StorageSettings) (seam.StorageSettings, []string, []seam.StorageFieldProblem, error) {
@@ -36,8 +36,8 @@ func (f *fakeStorageSettings) SaveStorageSettings(_ context.Context, s seam.Stor
 		return f.current, nil, f.problems, nil
 	}
 	changed := []string{}
-	if s.ArchiveCommandJobsAfterHours != f.current.ArchiveCommandJobsAfterHours {
-		changed = append(changed, "archive_command_jobs_after_hours")
+	if s.DeleteCommandJobsAfterHours != f.current.DeleteCommandJobsAfterHours {
+		changed = append(changed, "delete_command_jobs_after_hours")
 	}
 	f.current = s
 	return s, changed, nil, nil
@@ -96,13 +96,13 @@ func storageDeps(settings *fakeStorageSettings, sweeper seam.StorageSweeper) Dep
 
 // Without a sweeper the settings still read and save, and sizes and Run now answer plainly that cleanup is not running, logged at INFO.
 func TestStorageRouteWithoutSweeperSaysSoPlainly(t *testing.T) {
-	settings := &fakeStorageSettings{current: seam.StorageSettings{ArchiveCommandJobsAfterHours: 24}}
+	settings := &fakeStorageSettings{current: seam.StorageSettings{DeleteCommandJobsAfterHours: 24}}
 	post, _ := sendStorage(t, storageDeps(settings, nil), KindQuery, seam.StorageRequest{Action: seam.StorageActionRead})
-	if r := storageReplyOf(t, post); r.SweeperRunning || r.Settings.ArchiveCommandJobsAfterHours != 24 || r.Defaults.DeleteArchivedCommandJobsAfterDays != 30 {
+	if r := storageReplyOf(t, post); r.SweeperRunning || r.Settings.DeleteCommandJobsAfterHours != 24 || r.Defaults.DeleteCommandJobsAfterHours != 24 {
 		t.Fatalf("read = %+v", r)
 	}
-	post, _ = sendStorage(t, storageDeps(settings, nil), KindCommand, seam.StorageRequest{Action: seam.StorageActionSave, Settings: &seam.StorageSettings{ArchiveCommandJobsAfterHours: 48}})
-	if r := storageReplyOf(t, post); !r.Saved || len(r.Changed) != 1 || r.Settings.ArchiveCommandJobsAfterHours != 48 || len(r.Problems) != 0 {
+	post, _ = sendStorage(t, storageDeps(settings, nil), KindCommand, seam.StorageRequest{Action: seam.StorageActionSave, Settings: &seam.StorageSettings{DeleteCommandJobsAfterHours: 48}})
+	if r := storageReplyOf(t, post); !r.Saved || len(r.Changed) != 1 || r.Settings.DeleteCommandJobsAfterHours != 48 || len(r.Problems) != 0 {
 		t.Fatalf("save without a sweeper = %+v", r)
 	}
 	post, logs := sendStorage(t, storageDeps(settings, nil), KindCommand, seam.StorageRequest{Action: seam.StorageActionSweep})
@@ -140,11 +140,11 @@ func TestStorageRouteWithSweeperRunsAndReports(t *testing.T) {
 
 // A refused value comes back as a problem at its field and stores nothing; a malformed or mismatched request is refused.
 func TestStorageRouteRefusals(t *testing.T) {
-	settings := &fakeStorageSettings{current: seam.StorageSettings{ArchiveCommandJobsAfterHours: 24},
+	settings := &fakeStorageSettings{current: seam.StorageSettings{DeleteCommandJobsAfterHours: 24},
 		problems: []seam.StorageFieldProblem{{Field: "archive_work_jobs_after_days", Message: "Archive child, DAG and goal jobs after: enter a whole number of days from 1 to 3650, or 0 for never."}}}
 	post, logs := sendStorage(t, storageDeps(settings, nil), KindCommand, seam.StorageRequest{Action: seam.StorageActionSave, Settings: &seam.StorageSettings{ArchiveWorkJobsAfterDays: -1}})
 	r := storageReplyOf(t, post)
-	if r.Saved || len(r.Problems) != 1 || r.Problems[0].Field != "archive_work_jobs_after_days" || r.Settings.ArchiveCommandJobsAfterHours != 24 || !strings.Contains(logs, `"msg":"bridge: storage settings refused"`) {
+	if r.Saved || len(r.Problems) != 1 || r.Problems[0].Field != "archive_work_jobs_after_days" || r.Settings.DeleteCommandJobsAfterHours != 24 || !strings.Contains(logs, `"msg":"bridge: storage settings refused"`) {
 		t.Fatalf("refused save = %+v\n%s", r, logs)
 	}
 	for name, request := range map[string]struct {

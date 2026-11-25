@@ -91,9 +91,9 @@ func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepRe
 		p.logFinished(reply)
 		return reply, fmt.Errorf("read the storage settings: %w", err)
 	}
-	s.cfg.Log.Debug("storage sweep started", "module", "storage", "trigger", trigger, "archive_command_jobs_after_hours", settings.ArchiveCommandJobsAfterHours,
+	s.cfg.Log.Debug("storage sweep started", "module", "storage", "trigger", trigger, "delete_command_jobs_after_hours", settings.DeleteCommandJobsAfterHours,
 		"archive_work_jobs_after_days", settings.ArchiveWorkJobsAfterDays, "archive_transcripts_after_days", settings.ArchiveTranscriptsAfterDays,
-		"delete_archived_command_jobs_after_days", settings.DeleteArchivedCommandJobsAfterDays, "delete_archived_work_jobs_after_days", settings.DeleteArchivedWorkJobsAfterDays,
+		"delete_archived_work_jobs_after_days", settings.DeleteArchivedWorkJobsAfterDays,
 		"delete_archived_transcripts_after_days", settings.DeleteArchivedTranscriptsAfterDays)
 	p.archiveAndDelete(settings)
 	p.pruneRunEvidence(settings)
@@ -136,16 +136,20 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 	case out.Archived+out.Deleted+out.Failed == 0:
 		out.Message = fmt.Sprintf("Nothing could be cleaned up right now. %d items were skipped.", skipped)
 	default:
-		out.Message = fmt.Sprintf("Archived %d.", out.Archived)
+		parts := []string{}
+		if out.Archived > 0 || out.Deleted == 0 {
+			parts = append(parts, fmt.Sprintf("Archived %d.", out.Archived))
+		}
 		if out.Deleted > 0 {
-			out.Message += fmt.Sprintf(" Deleted %d.", out.Deleted)
+			parts = append(parts, fmt.Sprintf("Deleted %d.", out.Deleted))
 		}
 		if out.Failed > 0 {
-			out.Message += fmt.Sprintf(" %d could not be changed and will be tried again next pass.", out.Failed)
+			parts = append(parts, fmt.Sprintf("%d could not be changed and will be tried again next pass.", out.Failed))
 		}
 		if skipped > 0 {
-			out.Message += fmt.Sprintf(" %d more were skipped.", skipped)
+			parts = append(parts, fmt.Sprintf("%d more were skipped.", skipped))
 		}
+		out.Message = strings.Join(parts, " ")
 	}
 	return out
 }

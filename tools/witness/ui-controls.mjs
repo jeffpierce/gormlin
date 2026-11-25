@@ -21,12 +21,14 @@ import { goalCountClosed } from './goal-count.mjs';
 import { phoneRetry } from './phone-retry.mjs';
 import { goalMoveBackground } from './goal-move-background.mjs';
 import { dagEvidence } from './dag-evidence.mjs';
+import { commandSweep } from './command-sweep.mjs';
 
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
 scenarios['phone-retry'] = phoneRetry;
 scenarios['goal-move-background'] = goalMoveBackground;
 scenarios['dag-evidence'] = dagEvidence;
+scenarios['command-sweep'] = commandSweep;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);
@@ -62,7 +64,7 @@ const mock = await startMockModel({ logPath: path.join(outDir, 'mock-model.jsonl
 // and the default level is WARN, so the INFO receipts the harness waits for (remote listener
 // serving, controls, compaction) need --log-level=info.
 const extraArgs = String(arg('app-args', '--debug=bridge,dag --log-level=info')).split(/\s+/).filter(Boolean);
-const app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
+let app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
 console.log(`display=${xvfb.display} mock=http://127.0.0.1:${mock.port}/v1 app=http://127.0.0.1:${port} app_args=${app.args.join(' ')}`);
 const browser = await chromium.launch();
 const results = [];
@@ -75,7 +77,22 @@ try {
   page.on('pageerror', (e) => fs.appendFileSync(consoleLog, `${new Date().toISOString()} pageerror ${e.message}\n`));
   let n = 0;
   const shot = async (label) => { const f = path.join(outDir, `${String(++n).padStart(2, '0')}-${label}.png`); await page.screenshot({ path: f }); console.log(`screenshot ${f}`); };
-  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl') };
+  // restartApp stops the app, runs change() on its data root while it is down, starts it again on the same root and port, and reloads the page.
+  const restartApp = async (change) => {
+    await app.stop();
+    await change();
+    const log = new HostLog(dataRoot);
+    const before = log.mark(); // startApp finds the first boot's ready lines; this boot's come after the mark
+    app = await startApp({ pkg, dataRoot, port, display: xvfb.display, outDir, extraArgs });
+    for (const end = Date.now() + 90000; !log.after(before).some((r) => r.msg === 'remote listener serving');) {
+      if (Date.now() > end) throw new Error('the restarted app never served its remote view');
+      await sleep(250);
+    }
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.getByLabel('Message', { exact: true }).waitFor({ timeout: 60000 });
+    await sleep(2000);
+  };
+  const ctx = { page, log: new HostLog(dataRoot), shot, results, mock, mockLog: path.join(outDir, 'mock-model.jsonl'), dataRoot, restartApp };
   await page.goto(`http://127.0.0.1:${port}/`);
   await connectModel(ctx);
   for (const name of names) {

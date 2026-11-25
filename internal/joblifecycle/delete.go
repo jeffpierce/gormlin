@@ -13,7 +13,7 @@ import (
 func (s *Service) Delete(id, by string) error { return s.DeleteContext(context.Background(), id, by) }
 
 func (s *Service) DeleteContext(ctx context.Context, id, by string) error {
-	return s.deleteContext(ctx, id, by, nil)
+	return s.deleteContext(ctx, id, by, nil, false)
 }
 
 // DeleteArchived is the delete the storage sweep uses. It removes a job only if the job is in the
@@ -27,7 +27,7 @@ func (s *Service) DeleteArchived(ctx context.Context, id, by string, archivedBef
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
-	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, &archivedBefore)
+	return s.deleteContext(jobfiles.WithUnattendedDelete(ctx), id, by, &archivedBefore, false)
 }
 
 func (s *Service) archiveGateRefusal(ctx context.Context, id string, inArchive bool, before time.Time) error {
@@ -44,7 +44,8 @@ func (s *Service) archiveGateRefusal(ctx context.Context, id string, inArchive b
 	return nil
 }
 
-func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefore *time.Time) error {
+// quiet (DeleteFinished) writes the per-job receipt and refusal at DEBUG and skips the goal references read.
+func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefore *time.Time, quiet bool) error {
 	if ctx == nil {
 		return fmt.Errorf("job deletion requires a context")
 	}
@@ -62,6 +63,11 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 	var noticeExisting, attempted, settled bool
 	fail := func(action, id, by string, err error) error {
 		diagnostic = func() { s.fail(action, id, by, err) }
+		if quiet {
+			diagnostic = func() {
+				s.log.Debug("job lifecycle action refused", "module", "jobs", "action", action, "job_id", id, "by", by, "cause", err.Error())
+			}
+		}
 		return err
 	}
 	defer func() {
@@ -230,5 +236,10 @@ func (s *Service) deleteContext(ctx context.Context, id, by string, archivedBefo
 	delete(s.pendingDeletes, id)
 	settled = true
 	diagnostic = func() { s.logDeleted(ctx, job, by) }
+	if quiet {
+		diagnostic = func() {
+			s.log.Debug("job deleted by a sweep", "module", "jobs", "action", "delete", "job_id", job.ID, "kind", job.Kind, "state", job.State, "by", by)
+		}
+	}
 	return nil
 }
