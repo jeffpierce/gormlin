@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -63,41 +64,55 @@ func (s *Store) ArchiveCandidates(ctx context.Context, idleBefore time.Time) ([]
 	return idle, nil
 }
 
-// sweepBusyReasons is every reason the conversation may not be archived right now, by the same checks
-// ArchiveCandidates makes plus the idle cutoff. buildSummary says whether a missing summary may be made from
-// the transcript (outside the locks) or must already be held (under them: one that is not held there means
-// the transcript changed since it was read).
-func (s *Store) sweepBusyReasons(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID, idleBefore time.Time, buildSummary bool) ([]string, error) {
+// sweepLook is what one check of a conversation reads from disk: the transcript's size and time, the jobs that
+// have not finished, and the transcript's summary (made from the transcript when missing). It is read with no
+// conversation lock held, so the check made under the locks (busyFrom) touches memory only.
+type sweepLook struct {
+	info os.FileInfo
+	work unfinishedWork
+	sum  *transcriptSummary
+}
+
+func (s *Store) sweepLook(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) (sweepLook, error) {
 	info, err := statTranscript(filepathOf(files, id))
 	if err != nil {
-		return nil, fmt.Errorf("read transcript of conversation %s: %w", id, err)
+		return sweepLook{}, fmt.Errorf("read transcript of conversation %s: %w", id, err)
 	}
-	c := ArchiveCandidate{ConversationID: id, LastAppend: info.ModTime(), Bytes: info.Size()}
-	c.AppendedRecently = !idleBefore.IsZero() && !info.ModTime().Before(idleBefore)
+	work, err := s.unfinishedWork()
+	if err != nil {
+		return sweepLook{}, err
+	}
+	sum, err := files.summaryOf(ctx, string(id), info)
+	if err != nil {
+		return sweepLook{}, fmt.Errorf("read the summary of conversation %s: %w", id, err)
+	}
+	return sweepLook{info: info, work: work, sum: sum}, nil
+}
+
+// busyFrom is every reason the conversation may not be archived right now, by the same checks ArchiveCandidates
+// makes plus the idle cutoff: what is open in a tab, queued, running or routed is read from memory here, and the
+// rest from look. A transcript appended to after look is caught where the compressed copy is put in place
+// (errTranscriptChanged), which compares the file with the one that was compressed.
+func (s *Store) busyFrom(ctx context.Context, look sweepLook, id seam.OpaqueID, idleBefore time.Time) ([]string, error) {
+	c := ArchiveCandidate{ConversationID: id, LastAppend: look.info.ModTime(), Bytes: look.info.Size()}
+	c.AppendedRecently = !idleBefore.IsZero() && !look.info.ModTime().Before(idleBefore)
 	open, err := openConversations()
 	if err != nil {
 		return nil, fmt.Errorf("read open tabs: %w", err)
 	}
-	work, err := s.unfinishedWork()
+	if c, err = s.archiveCandidate(ctx, c, look.sum, open, look.work); err != nil {
+		return nil, err
+	}
+	return c.BusyReasons(), nil
+}
+
+// sweepBusyReasons is look plus busyFrom: every reason the conversation may not be archived right now.
+func (s *Store) sweepBusyReasons(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID, idleBefore time.Time) ([]string, error) {
+	look, err := s.sweepLook(ctx, files, id)
 	if err != nil {
 		return nil, err
 	}
-	var sum *transcriptSummary
-	if buildSummary {
-		if sum, err = files.summaryOf(ctx, string(id), info); err != nil {
-			return nil, fmt.Errorf("read the summary of conversation %s: %w", id, err)
-		}
-	} else {
-		sum = files.savedSummary(string(id), info)
-	}
-	if c, err = s.archiveCandidate(ctx, c, sum, open, work); err != nil {
-		return nil, err
-	}
-	if !buildSummary && sum == nil {
-		// The summary made before compression no longer describes the file: it was appended to since the first look.
-		c.Unverified, c.AppendedRecently = false, true
-	}
-	return c.BusyReasons(), nil
+	return s.busyFrom(ctx, look, id, idleBefore)
 }
 
 func (s *Store) logSweepSkip(id seam.OpaqueID, title string, reasons []string, when string) {
@@ -115,6 +130,12 @@ func (s *Store) logSweepSkip(id seam.OpaqueID, title string, reasons []string, w
 // a goal, a run, a hold and the last append, and a transcript that changed since it was compressed is refused
 // too. A tab opened in the instants between that look and the rename is the same race the operator's own
 // archive has; archiving is reversible and loses nothing.
+//
+// hub.action is never waited for and never held across reading or parsing: the disk reads the last look needs
+// (listing the unfinished jobs, the summary) are made just before the lock is tried, so under it only memory is
+// read and then the compressed copy is renamed in. A sweep that finds hub.action taken (a person's archive, a
+// rollover, a route change) leaves the conversation for the next pass (reason catalog_action_busy) instead of
+// queueing behind it.
 func (s *Store) ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, idleBefore time.Time) (StorageArchiveResult, error) {
 	cmd := seam.ConversationArchiveCommand{ConversationID: id, By: StorageSweepActor}
 	files, err := s.archiveFiles()
@@ -128,7 +149,7 @@ func (s *Store) ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, id
 	if archived {
 		return StorageArchiveResult{}, nil
 	}
-	reasons, err := s.sweepBusyReasons(ctx, files, id, idleBefore, true)
+	reasons, err := s.sweepBusyReasons(ctx, files, id, idleBefore)
 	if err != nil {
 		return StorageArchiveResult{}, err
 	}
@@ -152,10 +173,18 @@ func (s *Store) ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, id
 	if err = archiveStepFails("precompressed"); err != nil { // tests only: the moment between the compression and the locks
 		return StorageArchiveResult{}, err
 	}
-	var late []string
-	plan := &archivePlan{pre: pre, recheck: func(held *TranscriptFiles) error {
-		var checkErr error
-		if late, checkErr = s.sweepBusyReasons(ctx, held, id, idleBefore, false); checkErr != nil {
+	look, err := s.sweepLook(ctx, files, id) // every disk read of the last check, before hub.action is tried
+	if err != nil {
+		return StorageArchiveResult{}, err
+	}
+	if !sameTranscript(pre.src, look.info) { // appended to since it was compressed; the copy would be stale
+		s.logSweepSkip(id, facts.Title, []string{"appended_recently"}, "after_compression")
+		return StorageArchiveResult{}, &ArchiveBusyError{ConversationID: id, Reasons: []string{"appended_recently"}}
+	}
+	rep := seam.ConversationArchiveReply{ConversationID: id, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+	plan := &archivePlan{pre: pre, tryLock: true, rep: &rep, recheck: func(*TranscriptFiles) error {
+		late, checkErr := s.busyFrom(ctx, look, id, idleBefore)
+		if checkErr != nil {
 			return checkErr
 		}
 		if len(late) > 0 {

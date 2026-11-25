@@ -142,7 +142,7 @@ func TestHalfDoneDetachedJobIsLeftInPlace(t *testing.T) {
 	if err := e.life.Service.Archive("owes", "person"); err != nil {
 		t.Fatal(err)
 	}
-	e.sw.unfinished["owes"] = struct{}{}
+	e.sw.unfinished["owes"] = "command"
 	e.advance(25 * time.Hour)
 	e.sweep()
 	if e.life.calls("finish owes") != 1 || len(e.sw.unfinished) != 1 || !strings.Contains(e.logs.String(), "detached_result") {

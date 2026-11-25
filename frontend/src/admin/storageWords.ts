@@ -7,16 +7,21 @@ export interface StorageFieldSpec {
   readonly label: string;
   readonly unit: 'hours' | 'days';
   readonly help: string;
+  /** Which card shows it: archiving moves things out of the way, deleting removes archived things for good. */
+  readonly group: 'archive' | 'delete';
 }
 
 /**
- * The thresholds the cleanup pass acts on, in the words the page shows. The label matches what the host says when it
- * refuses a value. Only the command-job archive threshold does anything in this release; the host keeps the other
- * saved thresholds (work-job archive, conversation archive, every delete) and the page sends them back unchanged, but a
- * control with no effect is not shown.
+ * The thresholds the cleanup pass acts on, in the words the page shows; every one of them does something. The label
+ * matches what the host says when it refuses a value. 0 means never for all of them.
  */
 export const STORAGE_FIELDS: readonly StorageFieldSpec[] = [
-  { key: 'archive_command_jobs_after_hours', label: 'Archive command jobs after', unit: 'hours', help: 'Each command an agent ran, counted from when it finished.' },
+  { key: 'archive_command_jobs_after_hours', label: 'Archive command jobs after', unit: 'hours', group: 'archive', help: 'Each command an agent ran, counted from when it finished. Archived jobs move out of the way as they are and stay listed and readable. A command whose result is still on its way to a conversation is left alone.' },
+  { key: 'archive_work_jobs_after_days', label: 'Archive child, DAG and goal jobs after', unit: 'days', group: 'archive', help: 'Finished child agents, DAG runs and goals, counted from their last change. They stay listed and readable once archived. Left alone: anything a goal that is still going uses, a DAG run that has not finished, and a child whose result has not reached its parent yet.' },
+  { key: 'archive_transcripts_after_days', label: 'Archive conversations after', unit: 'days', group: 'archive', help: 'A conversation nobody has written to for this long is compressed into the archive; you can restore it from the archive list. Never touched: one open in a tab, an agent\'s main conversation, or one with a reply running, a message waiting, or an unfinished goal, run, worker or question.' },
+  { key: 'delete_archived_command_jobs_after_days', label: 'Delete archived command jobs after', unit: 'days', group: 'delete', help: 'Counted from the day the job was archived, not from when it ran. Removes the job and its output log.' },
+  { key: 'delete_archived_work_jobs_after_days', label: 'Delete archived child, DAG and goal jobs after', unit: 'days', group: 'delete', help: 'Counted from the day it was archived. A job a goal still lists, or whose result is still owed, is kept.' },
+  { key: 'delete_archived_transcripts_after_days', label: 'Delete archived conversations after', unit: 'days', group: 'delete', help: 'Counted from the day it was archived. A conversation archived before archive times were recorded is kept; so is one a running child still reads.' },
 ];
 
 export const KIND_WORDS: Readonly<Record<string, string>> = {
@@ -32,6 +37,10 @@ export const SKIP_WORDS: Readonly<Record<string, string>> = {
   open_hold: 'has an open question waiting', appended_recently: 'was used again while it was being archived', unverified: 'its queued messages could not be read',
   age_unknown: 'has no finish time', kept_for_replay: 'kept so a repeated command is recognised', archive_age_unknown: 'archived before the archive time was recorded; archive it again to start its clock',
   archived_recently: 'archived again recently', restored: 'was restored meanwhile',
+  too_young: 'not old enough yet', detached_result: 'its result is still on its way to a conversation', recently_restored: 'restored recently', queued_inbox: 'has a message waiting',
+  catalog_action_busy: 'another conversation action was running, tried again next pass', archive_changed: 'its archive changed while it was checked', placement_changed: 'changed while it was checked',
+  auto_archive_off: 'archiving is switched off', invalid_body: 'its record could not be read', restore_stamp_unreadable: 'its restore time could not be read', unreadable: 'could not be read',
+  holds_unreadable: 'what still uses it could not be read', wrong_kind: 'not this kind of job',
 };
 
 export const kindWord = (kind: string): string => KIND_WORDS[kind] ?? kind.replace(/_/g, ' ');

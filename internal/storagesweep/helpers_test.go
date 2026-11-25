@@ -39,6 +39,8 @@ type env struct {
 	now      time.Time
 	sw       *Sweeper
 	command  *flakyOwner
+	work     Work        // optional: child, DAG and goal jobs are swept only when it is set
+	tr       Transcripts // optional
 }
 
 var kinds = []string{"command", "child", "dag", "goal", "dag_command"}
@@ -62,6 +64,9 @@ func newEnv(t *testing.T) *env {
 		if err := svc.Register(kind, owner); err != nil {
 			t.Fatal(err)
 		}
+		if err := svc.RegisterDeleteGuard(kind, func(context.Context, jobfiles.Job) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e := &env{t: t, root: root, homes: h, command: command, jobs: h.Jobs, life: &failingLifecycle{Service: svc, fail: map[string]error{}},
 		settings: &fakeSettings{}, logs: &safeBuf{}, now: time.Now()}
@@ -72,7 +77,7 @@ func newEnv(t *testing.T) *env {
 }
 
 func (e *env) build() {
-	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Settings: e.settings,
+	sw, err := New(Config{Context: context.Background(), Jobs: e.jobs, Files: e.homes.Files, Lifecycle: e.life, Settings: e.settings, Work: e.work, Transcripts: e.tr,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), Now: func() time.Time { return e.now }})
 	if err != nil {
 		e.t.Fatal(err)

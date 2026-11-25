@@ -228,6 +228,14 @@ func TestSlimPassCutsAFinishedChildAndLeavesItsDelivery(t *testing.T) {
 	if again, _ := p.childJobBody(t, run.admission.WorkOriginID); !bytes.Equal(again.Body, runStarted.Body) {
 		t.Fatal("a running child's file changed")
 	}
+
+	// A pass that changes nothing still leaves its receipt, so a quiet log means the pass did not run.
+	if _, err = p.s.SlimChildEnvelopes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if lines := logLines(out, 0, "child results slimmed"); len(lines) != 2 || !strings.Contains(lines[1], "changed=false") || !strings.Contains(lines[1], "candidates=") {
+		t.Fatalf("receipt of a pass that changed nothing: %q", lines)
+	}
 }
 
 func jobCommand(t *testing.T, j jobfiles.Job) childOriginRecord {

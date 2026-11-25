@@ -1,7 +1,13 @@
-// Package storagesweep is the background cleanup that keeps old finished command jobs out of the hot jobs
-// directory (gormlin:166, ruling gormlin:168 option C). It decides which job is old enough and safe to touch, then
-// calls the code that already archives: joblifecycle's ArchiveIf moves a job's envelope and sidecars into
-// jobs/archive/ by rename (nothing is compressed) and records when. This package never moves a file itself.
+// Package storagesweep is the background cleanup that keeps old finished jobs and idle conversations out of the
+// hot directories (gormlin:166, ruling gormlin:168 option C). It decides which item is old enough and safe to touch,
+// then calls the code that already archives or deletes: joblifecycle's ArchiveIf moves a job's envelope and
+// sidecars into jobs/archive/ by rename (nothing is compressed) and records when; the conversation store gzips an
+// idle transcript into transcripts/archive/; DeleteArchived and DeleteArchivedForStorageSweep remove what has been
+// archived longer than the person's delete setting. This package never moves or removes a file itself.
+// Kinds: command jobs after ArchiveCommandJobsAfterHours, child/DAG/goal jobs after ArchiveWorkJobsAfterDays,
+// transcripts after ArchiveTranscriptsAfterDays. dag_command records are never archived or deleted: they are the
+// idempotency record of a DAG command (a repeat of that command is answered from it, not run again), have no
+// owner in the job lifecycle, and are read from the hot folder only.
 package storagesweep
 
 import (
@@ -22,8 +28,37 @@ const By = conversation.StorageSweepActor
 // Jobs is the jobs home as the sweep reads it.
 type Jobs interface {
 	ListEnvelopes(kind string) ([]jobfiles.Job, error) // hot jobs, no bodies
+	ListUnfinished(kind string) ([]jobfiles.Job, error)
 	RestoredAt(id string) (time.Time, bool, error)
 	ReadRetained(id string) (jobfiles.Job, bool, error)
+	// ArchiveStamps lists every archived job with the time it was archived (names and small stamp files only).
+	ArchiveStamps(ctx context.Context) (rows []jobfiles.ArchiveStampRow, unstamped int, err error)
+}
+
+// Transcripts is the conversation store as the sweep uses it. Each call refuses what is in use or not due and
+// never waits behind another conversation action (conversation.ArchiveBusyError, ErrCatalogActionBusy).
+type Transcripts interface {
+	ArchiveCandidates(ctx context.Context, idleBefore time.Time) ([]conversation.ArchiveCandidate, error)
+	ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, idleBefore time.Time) (conversation.StorageArchiveResult, error)
+	ArchivedTranscripts(ctx context.Context) ([]conversation.ArchivedTranscript, error)
+	DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) (int64, error)
+}
+
+// Holds is what the owners of work jobs say is still in use, read once and trusted for a few seconds.
+type Holds struct {
+	ActiveGoalChildren map[string]string // job id -> goal id, for the children of a goal that is not completed or stopped
+	AnyGoalChildren    map[string]string // the same for every retained goal; filled only when the pass deletes
+	UnfinishedRuns     map[string]bool   // DAG runs that have not finished
+}
+
+// Work is what the sweep asks of the owners of child, DAG, goal and command jobs. Nil leaves work jobs alone.
+type Work interface {
+	// Holds reads the jobs an unfinished goal or run still uses. all also reads every retained goal (for deletes).
+	Holds(ctx context.Context, all bool) (Holds, error)
+	// ChildSettled is nil when the child has no turn running and no result still owed to its parent.
+	ChildSettled(ctx context.Context, job jobfiles.Job) error
+	// DeleteContext carries what the delete checks of command jobs read once per batch (the goals' command children).
+	DeleteContext(ctx context.Context) (context.Context, error)
 }
 
 // Files is the data root, for the byte counts.
@@ -36,6 +71,8 @@ type Files interface {
 type Lifecycle interface {
 	ArchiveIf(id, by string, rule func(jobfiles.Job) error) error
 	FinishArchive(id, by string, rule func(jobfiles.Job) error) error
+	// DeleteArchived removes a job only if it is archived now and was archived before archivedBefore.
+	DeleteArchived(ctx context.Context, id, by string, archivedBefore time.Time) error
 }
 
 // Config composes a Sweeper. Context bounds every pass (a pass never runs on a request's context).
@@ -47,9 +84,13 @@ type Config struct {
 	Settings  seam.StorageSettingsReader
 	Log       *slog.Logger
 	Now       func() time.Time
+	// Transcripts and Work are optional: without them the pass leaves transcripts, and child/DAG/goal jobs, alone.
+	Transcripts Transcripts
+	Work        Work
 	// Pause is how long a pass rests after each job it moves, so the lifecycle lock is
-	// free for the person's own actions between items. FirstDelay and Every schedule Run.
-	Pause, FirstDelay, Every time.Duration
+	// free for the person's own actions between items; TranscriptPause is the same after a transcript, which
+	// takes CPU to compress. FirstDelay and Every schedule Run.
+	Pause, TranscriptPause, FirstDelay, Every time.Duration
 }
 
 // Sweeper implements seam.StorageSweeper and runs the scheduled passes.
@@ -60,10 +101,11 @@ type Sweeper struct {
 	flight *flight
 
 	causes map[string]string // last failure cause per item, so a repeat refusal is not a new WARN every pass
-	// unfinished are jobs that were moved into the archive while their owner could not drop its copy; the next pass
-	// finishes them (joblifecycle: a repeat finishes what is left) if the settings and the job still allow it. Only the
-	// pass goroutine touches it. A restart loses it harmlessly: the owner rebuilds from disk and never loads an archived job.
-	unfinished map[string]struct{}
+	// unfinished are jobs (id -> kind) that were moved into the archive while their owner could not drop its copy; the
+	// next pass finishes them (joblifecycle: a repeat finishes what is left) if the settings and the job still allow it.
+	// Only the pass goroutine touches it. A restart loses it harmlessly: the owner rebuilds from disk and never loads an
+	// archived job.
+	unfinished map[string]string
 }
 
 type flight struct {
@@ -95,7 +137,16 @@ func New(cfg Config) (*Sweeper, error) {
 	if cfg.Every <= 0 {
 		cfg.Every = time.Hour
 	}
-	return &Sweeper{cfg: cfg, causes: map[string]string{}, unfinished: map[string]struct{}{}}, nil
+	if cfg.TranscriptPause <= 0 {
+		cfg.TranscriptPause = 50 * time.Millisecond
+	}
+	if cfg.Work == nil {
+		cfg.Log.Info("storage sweep: child, DAG and goal jobs are not archived or deleted", "module", "storage", "cause", "no owner access was composed")
+	}
+	if cfg.Transcripts == nil {
+		cfg.Log.Info("storage sweep: transcripts are not archived or deleted", "module", "storage", "cause", "no conversation store was composed")
+	}
+	return &Sweeper{cfg: cfg, causes: map[string]string{}, unfinished: map[string]string{}}, nil
 }
 
 // Run does the scheduled passes: the first a few minutes after start, then every hour, until ctx ends.

@@ -23,7 +23,7 @@ const (
 type StorageSettings struct {
 	// Archive thresholds: how long after it finished (jobs) or was last written to (transcripts).
 	ArchiveCommandJobsAfterHours int `json:"archive_command_jobs_after_hours"`
-	ArchiveWorkJobsAfterDays     int `json:"archive_work_jobs_after_days"` // child, DAG, goal and DAG-command jobs
+	ArchiveWorkJobsAfterDays     int `json:"archive_work_jobs_after_days"` // child, DAG and goal jobs (DAG command records are never archived)
 	ArchiveTranscriptsAfterDays  int `json:"archive_transcripts_after_days"`
 	// Delete thresholds: how long after it was archived. Permanent.
 	DeleteArchivedCommandJobsAfterDays int `json:"delete_archived_command_jobs_after_days"`
