@@ -2,6 +2,7 @@ package palace
 
 import (
 	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,47 +18,82 @@ func markIndexOwnerLost(run *indexRun) {
 	run.UpdatedAt = indexNow()
 }
 
-// reconcileOwnerLoss settles every run a previous owner left live, at boot and
-// before any page exists.
+// RecoverAtBoot settles every run a previous owner left live, resumes the latest
+// interrupted run of each database and wakes automatic embedding for queued saves.
+// NewIndexService runs it before returning; NewIndexServiceDeferred leaves it to
+// the caller, which runs it after the first window is published. One line says how
+// long each part took.
+func (s *IndexService) RecoverAtBoot() {
+	if s == nil || s.store == nil {
+		return
+	}
+	started := time.Now()
+	s.reconcileOwnerLoss()
+	reconciled := time.Now()
+	s.resumeInterrupted()
+	resumed := time.Now()
+	s.registerAuto()
+	s.store.semanticDiagnostic("info", "palace index boot recovery done", "action", "index", "databases", len(s.catalogNames()),
+		"reconcile_ms", reconciled.Sub(started).Milliseconds(), "resume_ms", resumed.Sub(reconciled).Milliseconds(),
+		"auto_scan_ms", time.Since(resumed).Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds())
+}
+
+// catalogNames is the catalogued databases in name order, read under the store lock.
+func (s *IndexService) catalogNames() []string {
+	s.store.mu.RLock()
+	defer s.store.mu.RUnlock()
+	names := make([]string, 0, len(s.store.catalog))
+	for database := range s.store.catalog {
+		names = append(names, database)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// reconcileOwnerLoss settles every run a previous owner left live. The store lock
+// is taken one database at a time, so a Palace read waits for one file.
 func (s *IndexService) reconcileOwnerLoss() {
 	if s == nil || s.store == nil {
 		return
 	}
+	for _, database := range s.catalogNames() {
+		s.reconcileOwnerLossDatabase(database)
+	}
+}
+
+func (s *IndexService) reconcileOwnerLossDatabase(database string) {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	for database := range s.store.catalog {
-		engine, err := s.store.readExistingEngineLocked(database)
-		if err != nil {
-			s.markUnresolvedDatabase(database)
+	engine, err := s.store.readExistingEngineLocked(database)
+	if err != nil {
+		s.markUnresolvedDatabase(database)
+		return
+	}
+	changed := false
+	candidate := cloneSnapshot(engine)
+	for id, run := range candidate.IndexRuns {
+		if !stateIsLive(run.State) {
 			continue
 		}
-		changed := false
-		candidate := cloneSnapshot(engine)
-		for id, run := range candidate.IndexRuns {
-			if !stateIsLive(run.State) {
-				continue
-			}
-			markIndexOwnerLost(&run)
-			run.Revision++
-			run.CurrentMemoryID = 0
-			candidate.IndexRuns[id] = run
-			changed = true
-		}
-		if changed {
-			s.store.engines[database] = candidate
-			saveErr := s.store.saveSnapshotLocked(database)
-			if saveErr != nil {
-				delete(s.store.engines, database)
-				s.markUnresolvedDatabase(database)
-				s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
-			} else {
-				s.clearUnresolvedDatabase(database)
-				s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconciled", "cause", "owner_unavailable")
-			}
-		} else {
-			s.clearUnresolvedDatabase(database)
-		}
+		markIndexOwnerLost(&run)
+		run.Revision++
+		run.CurrentMemoryID = 0
+		candidate.IndexRuns[id] = run
+		changed = true
 	}
+	if !changed {
+		s.clearUnresolvedDatabase(database)
+		return
+	}
+	s.store.engines[database] = candidate
+	if saveErr := s.store.saveSnapshotLocked(database); saveErr != nil {
+		delete(s.store.engines, database)
+		s.markUnresolvedDatabase(database)
+		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
+		return
+	}
+	s.clearUnresolvedDatabase(database)
+	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconciled", "cause", "owner_unavailable")
 }
 
 // resumeInterrupted resumes only the latest run in each database. A newer run

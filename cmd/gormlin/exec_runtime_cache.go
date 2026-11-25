@@ -39,19 +39,71 @@ func newExecRuntimeCache(authority *config.Authority, log *slog.Logger) *execRun
 	return &execRuntimeCache{config: authority, log: log, byRev: make(map[uint64]execRuntimeEntry)}
 }
 
+// prime starts discovery for this revision in the background and returns at once:
+// probing the shells takes about 0.7 s and chat does not need it. The first exec call
+// (resolve) or Admin runtime read (readState) that needs the table waits for it and
+// logs how long. It runs from the boot composition and from the configuration
+// consumer dispatcher, which must not be held for the probe either.
 func (c *execRuntimeCache) prime(snapshot config.Snapshot) error {
-	_, err := c.ensure(context.Background(), snapshot)
-	return err
+	if snapshot.Revision == 0 {
+		return fmt.Errorf("configuration revision is unavailable")
+	}
+	if _, ok := c.cached(snapshot.Revision); ok {
+		return nil
+	}
+	go func() {
+		if c.config != nil {
+			if live := c.config.Current().Revision; snapshot.Revision < live {
+				c.log.Debug("exec runtime discovery skipped: a newer revision is live", "module", string(seam.ModuleTools),
+					"config_revision", snapshot.Revision, "live_revision", live)
+				return
+			}
+		}
+		if _, err := c.ensure(context.Background(), snapshot); err != nil {
+			c.log.Error("exec runtime discovery failed", "module", string(seam.ModuleTools), "receipt", true,
+				"config_revision", snapshot.Revision, "cause", err.Error(), "effect", "the next exec call or Admin runtime read retries discovery")
+		}
+	}()
+	return nil
+}
+
+// await is ensure for a caller that needs the table now. If discovery for the
+// revision has not finished it waits, stops waiting when ctx ends, and logs the
+// wait (wait_ms) with who waited.
+func (c *execRuntimeCache) await(ctx context.Context, snapshot config.Snapshot, caller string) (execRuntimeEntry, error) {
+	if entry, ok := c.cached(snapshot.Revision); ok {
+		return entry, nil
+	}
+	type outcome struct {
+		entry execRuntimeEntry
+		err   error
+	}
+	start, done := time.Now(), make(chan outcome, 1)
+	go func() {
+		entry, err := c.ensure(ctx, snapshot)
+		done <- outcome{entry, err}
+	}()
+	var out outcome
+	select {
+	case out = <-done:
+	case <-ctx.Done():
+		out.err = ctx.Err()
+	}
+	if waited := time.Since(start); waited >= time.Millisecond {
+		c.log.InfoContext(ctx, "exec runtime table waited for discovery", "module", string(seam.ModuleTools), "receipt", true,
+			"caller", caller, "config_revision", snapshot.Revision, "wait_ms", waited.Milliseconds(), "ok", out.err == nil)
+	}
+	return out.entry, out.err
 }
 
 // resolve returns the table for the live configuration. Exec never pins a
 // revision: shipped runtimes need no operator action and overrides come from
-// the live gormlin.json values.
+// the live gormlin.json values. The first call after boot waits for discovery.
 func (c *execRuntimeCache) resolve(ctx context.Context) (toolsexec.Table, error) {
 	if c.config == nil {
 		return toolsexec.Table{}, fmt.Errorf("configuration reader is unavailable")
 	}
-	entry, err := c.ensure(ctx, c.config.Current())
+	entry, err := c.await(ctx, c.config.Current(), "exec")
 	if err != nil {
 		return toolsexec.Table{}, err
 	}
@@ -72,7 +124,7 @@ func (c *execRuntimeCache) readState(ctx context.Context, revision uint64) (seam
 	if err != nil {
 		return seam.ExecRuntimeSnapshot{}, err
 	}
-	entry, err := c.ensure(ctx, snapshot)
+	entry, err := c.await(ctx, snapshot, "config_read")
 	if err != nil {
 		return seam.ExecRuntimeSnapshot{}, err
 	}
@@ -108,13 +160,14 @@ func (c *execRuntimeCache) ensure(ctx context.Context, snapshot config.Snapshot)
 		return entry, nil
 	}
 
-	start := time.Now()
+	start, span := time.Now(), beginBootSpan("exec-runtime-discovery")
 	overrides := make(map[toolsexec.ID]string, len(desired))
 	for id, path := range desired {
 		overrides[toolsexec.ID(id)] = path
 	}
 	table, err := toolsexec.ResolveAll(toolsexec.Config{Overrides: overrides}, c.log)
 	if err != nil {
+		span.end(c.log, err)
 		return execRuntimeEntry{}, err
 	}
 	observedAt := time.Now().UTC()
@@ -128,6 +181,7 @@ func (c *execRuntimeCache) ensure(ctx context.Context, snapshot config.Snapshot)
 	c.remember(snapshot, entry)
 	c.log.InfoContext(ctx, "exec runtime discovery complete", "module", string(seam.ModuleTools), "receipt", true,
 		"config_revision", snapshot.Revision, "elapsed_ms", time.Since(start).Milliseconds())
+	span.end(c.log, nil)
 	return entry, nil
 }
 

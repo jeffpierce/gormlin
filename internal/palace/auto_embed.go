@@ -49,20 +49,34 @@ func hasQueuedAutoEmbeds(engine *snapshotData) bool {
 	return false
 }
 
-func (s *IndexService) registerAuto() {
+// attachAuto makes a Palace save wake this service's automatic embedding.
+func (s *IndexService) attachAuto() {
 	if s.store == nil {
 		return
 	}
 	s.store.mu.Lock()
 	s.store.autoIndex = s
+	s.store.mu.Unlock()
+}
+
+// registerAuto attaches and then wakes every database that already has queued
+// automatic embeds. The store lock is taken one database at a time, so a Palace
+// read waits for one file, not for the whole scan.
+func (s *IndexService) registerAuto() {
+	if s.store == nil {
+		return
+	}
+	s.attachAuto()
 	pending := make([]string, 0)
-	for database := range s.store.catalog {
+	for _, database := range s.catalogNames() {
+		s.store.mu.Lock()
 		engine, err := s.store.readExistingEngineLocked(database)
-		if err == nil && hasQueuedAutoEmbeds(engine) {
+		queued := err == nil && hasQueuedAutoEmbeds(engine)
+		s.store.mu.Unlock()
+		if queued {
 			pending = append(pending, database)
 		}
 	}
-	s.store.mu.Unlock()
 	for _, database := range pending {
 		s.wakeAuto(database)
 	}

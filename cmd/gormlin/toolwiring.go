@@ -55,7 +55,9 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 
 	// Runtime tables are derived from the accepted configuration revision. Prime
 	// the current snapshot because this window can be composed after the config
-	// consumer dispatcher has already delivered its revision.
+	// consumer dispatcher has already delivered its revision. Priming starts the
+	// shell discovery (about 0.7 s) in the background: chat does not need it, and
+	// the first exec call or Admin runtime read waits for it (exec_runtime_cache.go await).
 	runtimeCache := newExecRuntimeCache(authority, log)
 	var table toolsexec.Table
 	if authority == nil {
