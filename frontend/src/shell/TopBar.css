@@ -39,6 +39,12 @@
 /* Goals sits immediately left of search and Help; it takes the bar's right-aligning auto margin so search no longer needs it. */
 /* It never shrinks: on a phone it shrank to nothing and search covered it. The conversation picker gives up width instead (its title truncates). */
 .gormlinTopBar__goals { flex: 0 0 auto; margin-inline-start: auto; }
+/* For that to work the picker's button has to shrink with its wrapper. A <button> sizes to its content, so with a long
+ * chat title it stayed full width, overflowed the wrapper and covered Goals on the phone (Jeff, 2026-11-25). As a flex
+ * item of its wrapper it fills it, clips, and the title ellipsizes; the count stays whole. */
+.gormlinTopBar .gormlinTopBar__conversationPicker { display: flex; }
+.gormlinTopBar .gormlinTopBar__conversationPicker > .conversationWorkflowControls__summary { max-width: 100%; overflow: hidden; }
+.gormlinTopBar .conversationWorkflowControls__count, .gormlinTopBar .conversationWorkflowControls__chevron { flex-shrink: 0; }
 @media (max-width: 420px) { .gormlinTopBar { gap: 6px; padding-inline: 6px; } .gormlinTopBar .conversationWorkflowControls, .gormlinTopBar .conversationWorkflowControls__summary { min-width: 56px; } .gormlinTopBar .conversationWorkflowControls__summary { gap: 6px; padding-inline: 8px !important; } .gormlinTopBar__goals .goals__trigger, .gormlinTopBar__search, .gormlinTopBar__help { flex: 0 0 30px; width: 30px; min-width: 30px; padding: 0; justify-content: center; } }
 @media (max-width: 340px) { .gormlinTopBar { gap: 2px; padding-inline: 2px; } }
 .gormlinTopBar__goals ~ .gormlinTopBar__search { margin-inline-start: 0; }

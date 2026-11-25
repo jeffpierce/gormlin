@@ -321,6 +321,10 @@ scenarios['phone-topbar'] = async (ctx) => {
   for (const [w, h] of [[390, 844], [360, 740], [320, 640]]) {
     await page.setViewportSize({ width: w, height: h });
     await sleep(800);
+    // Jeff's chats have long titles (2026-11-25: the Goals flag was off screen behind one). Give the compact
+    // picker a long title so the layout is measured the way his phone sees it; React rewrites it on its next render.
+    await page.evaluate(() => { const t = document.querySelector('.conversationWorkflowControls__summaryCurrent'); if (t) t.textContent = 'Release-blocker pass: wave 13 rulings, ceremony deletes, per-item config, provider deltas and the Linux crash'; });
+    await sleep(200);
     await ctx.shot(`phone-topbar-${w}`);
     const boxes = await page.evaluate(() => [...document.querySelectorAll('.gormlinTopBar > *, .gormlinTopBar button')].map((el) => {
       const r = el.getBoundingClientRect();
@@ -329,6 +333,9 @@ scenarios['phone-topbar'] = async (ctx) => {
     const goals = boxes.find((b) => /^Goals/.test(b.name));
     result[`w${w}_goals`] = goals ? `x=${goals.x} w=${goals.w} right=${goals.right} visible=${goals.w > 0 && goals.right <= w}` : 'not rendered';
     result[`w${w}_offscreen`] = boxes.filter((b) => b.w === 0 || b.right > w).map((b) => `${b.name}(${b.x},${b.w})`).join(' ') || 'none';
+    // The picker's button must end before the Goals flag starts (a long title used to paint over it).
+    const picker = await page.evaluate(() => { const b = document.querySelector('.conversationWorkflowControls__summary'); if (!b) return null; const r = b.getBoundingClientRect(); return { right: Math.round(r.right), clipped: b.scrollWidth > b.clientWidth }; });
+    result[`w${w}_picker_right`] = picker ? `${picker.right}${goals ? (picker.right <= goals.x ? ' (clear of Goals)' : ` OVERLAPS Goals at x=${goals.x}`) : ''}` : 'no picker';
     // The one test that matters on a phone: tapping where the flag is drawn opens Goals.
     const trigger = page.getByRole('button', { name: /^Goals/ }).first();
     const opened = await trigger.click({ timeout: 3000 }).then(() => page.getByRole('dialog', { name: 'Persistent goals' }).isVisible()).catch((e) => `click failed: ${e.message.split('\n')[0]}`);
