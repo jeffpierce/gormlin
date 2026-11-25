@@ -208,12 +208,17 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					return false
 				}
 				written := configFileModTime(path)
-				if written.IsZero() || !written.After(gaveUpModTime) {
+				// Any different mtime is a new write: a clock step back can give
+				// a later save an earlier mtime than the one we gave up on.
+				if written.IsZero() || written.Equal(gaveUpModTime) {
+					log.Debug("configuration file unchanged since giving up; not applying it again", "module", "config",
+						"file_digest", input.Digest, "decision", "hold", "cause", "file_mtime_unchanged",
+						"file_mtime", written, "gave_up_mtime", gaveUpModTime)
 					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, exhaustedFileRetryStatus(input.Digest))
 					return false
 				}
 				log.Info("configuration file written again after giving up; applying it again", "module", "config",
-					"file_digest", input.Digest, "cause", "file_written_again")
+					"file_digest", input.Digest, "cause", "file_written_again", "file_mtime", written, "gave_up_mtime", gaveUpModTime)
 				lastFailureDigest = ""
 			}
 			gaveUpDigest = ""

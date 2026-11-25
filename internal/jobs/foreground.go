@@ -4,7 +4,6 @@ import (
 	"context"
 	"sort"
 	"strconv"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -48,9 +47,6 @@ func validateForeground(intent seam.JobStartIntent, foreground seam.JobForegroun
 	// A zero deadline is no time limit, so nothing may claim to set one.
 	if foreground.ExecutionDeadline.IsZero() && (foreground.ExecutionTimeout > 0 || !foreground.ParentDeadline.IsZero()) {
 		return jobErr(seam.CodeJobInvalid, "foreground timeout or parent deadline has no execution deadline")
-	}
-	if foreground.ExecutionTimeout > 0 && foreground.ExecutionDeadline.After(time.Now().UTC().Add(foreground.ExecutionTimeout)) {
-		return jobErr(seam.CodeJobInvalid, "foreground deadline exceeds accepted execution timeout")
 	}
 	if !foreground.ParentDeadline.IsZero() && foreground.ExecutionDeadline.After(foreground.ParentDeadline) {
 		return jobErr(seam.CodeJobInvalid, "foreground deadline exceeds accepted parent deadline")

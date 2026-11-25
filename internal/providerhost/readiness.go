@@ -11,16 +11,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
+// readinessSignal is one listing or reply outcome. at is for display only;
+// order comes from seq (readiness_order.go).
 type readinessSignal struct {
 	at              time.Time
 	ok              bool
 	cause           string
 	routeGeneration int
+	source          readinessSource
+	key             string
+	seq             uint64
 }
 
 type readinessProjection struct {
 	EvidenceRouteGeneration int
 	CredentialGeneration    int64
+	ListingSeq, ReplySeq    any
+	OrderBasis              string
 }
 
 func (r *AdminReader) projectRouteReadiness(ctx context.Context, operationID seam.OpaqueID, revision uint64,
@@ -50,7 +57,8 @@ func (r *AdminReader) projectRouteReadiness(ctx context.Context, operationID sea
 			"credential_evidence", route.Evidence.Credential, "last_listing_at", readinessLogValue(route.Evidence.LastListingAt),
 			"last_listing_ok", readinessLogValue(route.Evidence.LastListingOK), "last_listing_model_count", readinessLogValue(route.Evidence.LastListingModels),
 			"last_reply_at", readinessLogValue(route.Evidence.LastReplyAt), "last_reply_ok", readinessLogValue(route.Evidence.LastReplyOK),
-			"decision", route.Readiness, "cause", cause, "readiness_cause", readinessCause(route))
+			"listing_signal_seq", readinessOrderLogValue(projection.ListingSeq), "reply_signal_seq", readinessOrderLogValue(projection.ReplySeq),
+			"order_basis", readinessOrderBasis(projection.OrderBasis), "decision", route.Readiness, "cause", cause, "readiness_cause", readinessCause(route))
 	}
 }
 
@@ -111,7 +119,7 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 		if readErr != nil {
 			listingReadFailed = true
 		} else if snapshot.Current {
-			signal, count := listingSignal(snapshot, credentialGeneration)
+			signal, count := listingSignal(snapshot)
 			if signal != nil {
 				signals = append(signals, *signal)
 				route.Evidence.LastListingAt = timePointer(signal.at)
@@ -142,10 +150,15 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 			route.Evidence.LastReplyAt = timePointer(attempt.FinishedAt)
 			route.Evidence.LastReplyOK = &ok
 			signals = append(signals, readinessSignal{at: attempt.FinishedAt, ok: ok,
-				cause: "The last provider reply did not complete.", routeGeneration: attempt.RouteGeneration})
+				cause: "The last provider reply did not complete.", routeGeneration: attempt.RouteGeneration,
+				source: readinessFromReply, key: string(attempt.AttemptID) + ":" + attempt.Outcome})
 		}
 	}
-	latest := latestReadinessSignal(signals)
+	readinessLedgerFor(r.resources).number(route.ID, signals)
+	latest, basis := latestReadinessSignal(signals)
+	projection.OrderBasis = basis
+	projection.ListingSeq = readinessSeqValue(signals, readinessFromListing)
+	projection.ReplySeq = readinessSeqValue(signals, readinessFromReply)
 	evidenceRouteGeneration := 0
 	if latest != nil {
 		evidenceRouteGeneration = latest.routeGeneration
@@ -186,42 +199,30 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 	return projection
 }
 
-func listingSignal(snapshot modeldiscovery.RouteEvidence, credentialGeneration int64) (*readinessSignal, *int) {
-	var latest *readinessSignal
-	var latestCount *int
-	consider := func(signal readinessSignal, count *int) {
-		if latest == nil || signal.at.After(latest.at) || signal.at.Equal(latest.at) && !signal.ok {
-			latest, latestCount = &signal, count
+// listingSignal reads modeldiscovery's own order: LatestAttempt is the
+// newest listing record in its sequence (memory.go seq, route_store.go) and
+// LastSuccess is that record or an older one, both already filtered to the
+// current credential generation (route_evidence.go). So the latest attempt
+// decides once it has an outcome; the last success stands while it runs.
+func listingSignal(snapshot modeldiscovery.RouteEvidence) (*readinessSignal, *int) {
+	if attempt := snapshot.LatestAttempt; attempt != nil {
+		if attempt.FinishedAt != nil {
+			return &readinessSignal{at: *attempt.FinishedAt, ok: attempt.Outcome == modeldiscovery.Success,
+				cause: "The latest model listing did not succeed.", routeGeneration: attempt.Route.RouteGeneration,
+				source: readinessFromListing, key: string(attempt.ID) + ":" + string(attempt.Outcome)}, &attempt.ModelCount
+		}
+		if attempt.Cause == "refresh_interrupted" && !snapshot.Refreshing {
+			return &readinessSignal{at: attempt.StartedAt, cause: "The latest model listing was interrupted.",
+				routeGeneration: attempt.Route.RouteGeneration, source: readinessFromListing,
+				key: string(attempt.ID) + ":refresh_interrupted"}, nil
 		}
 	}
-	if latestAttempt := snapshot.LatestAttempt; latestAttempt != nil && latestAttempt.CredentialGeneration == credentialGeneration {
-		if latestAttempt.FinishedAt != nil {
-			consider(readinessSignal{at: *latestAttempt.FinishedAt, ok: latestAttempt.Outcome == modeldiscovery.Success,
-				cause: "The latest model listing did not succeed.", routeGeneration: latestAttempt.Route.RouteGeneration}, &latestAttempt.ModelCount)
-		}
-		if latestAttempt.FinishedAt == nil && latestAttempt.Cause == "refresh_interrupted" && !snapshot.Refreshing {
-			consider(readinessSignal{at: latestAttempt.StartedAt, cause: "The latest model listing was interrupted.",
-				routeGeneration: latestAttempt.Route.RouteGeneration}, nil)
-		}
-	}
-	if success := snapshot.LastSuccess; success != nil && success.CredentialGeneration == credentialGeneration && success.FinishedAt != nil {
+	if success := snapshot.LastSuccess; success != nil && success.FinishedAt != nil {
 		count := success.ModelCount
-		consider(readinessSignal{at: *success.FinishedAt, ok: true, routeGeneration: success.Route.RouteGeneration}, &count)
+		return &readinessSignal{at: *success.FinishedAt, ok: true, routeGeneration: success.Route.RouteGeneration,
+			source: readinessFromListing, key: string(success.ID) + ":" + string(modeldiscovery.Success)}, &count
 	}
-	return latest, latestCount
-}
-
-func latestReadinessSignal(signals []readinessSignal) *readinessSignal {
-	if len(signals) == 0 {
-		return nil
-	}
-	latest := signals[0]
-	for _, signal := range signals[1:] {
-		if signal.at.After(latest.at) || signal.at.Equal(latest.at) && !signal.ok {
-			latest = signal
-		}
-	}
-	return &latest
+	return nil, nil
 }
 
 func timePointer(value time.Time) *time.Time {
@@ -245,6 +246,20 @@ func readinessLogValue[T any](value *T) any {
 		return "not_observed"
 	}
 	return *value
+}
+
+func readinessOrderLogValue(value any) any {
+	if value == nil {
+		return "not_observed"
+	}
+	return value
+}
+
+func readinessOrderBasis(basis string) string {
+	if basis == "" {
+		return "not_projected"
+	}
+	return basis
 }
 
 func readinessRouteGenerationValue(value int) any {

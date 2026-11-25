@@ -49,6 +49,10 @@ func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID 
 		if attempt == nil {
 			continue
 		}
+		// Wall-clock pick: attempts carry no finish sequence yet (the book is a
+		// map and replay drops the log's append order), so a clock step between
+		// two replies on one route can pick the older one. Provider readiness
+		// orders this against listings by first sight (providerhost/readiness_order.go).
 		if latest == nil || attempt.FinishedAt.After(latest.FinishedAt) ||
 			(attempt.FinishedAt.Equal(latest.FinishedAt) && attempt.AttemptID > latest.AttemptID) {
 			latest = attempt
