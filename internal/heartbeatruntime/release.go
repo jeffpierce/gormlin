@@ -14,7 +14,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		return seam.HeartbeatOccurrence{}, lockErr
 	}
 	defer unlock()
-	if cmd.CommandID == "" || cmd.OccurrenceID == "" || cmd.ExpectedResolutionRevision < 0 {
+	if cmd.CommandID == "" || cmd.OccurrenceID == "" {
 		err := errors.New("heartbeat: release command is invalid")
 		trace.refused("command_invalid", err)
 		return seam.HeartbeatOccurrence{}, err
@@ -81,7 +81,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		if resolution == seam.HeartbeatResolutionOperatorReleased {
 			reason = "operator_terminal_release"
 		}
-		resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: resolution, ReferenceID: actual.ReceiptID, HoldReason: reason})
+		resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: resolution, ReferenceID: actual.ReceiptID, HoldReason: reason})
 		if resolveErr != nil {
 			trace.refused("resolution_rejected", resolveErr)
 			return o, resolveErr
@@ -101,7 +101,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			return o, err
 		}
 		trace.withdrawn(stop)
-		resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: stop.Stop.ReceiptID, HoldReason: "wake_stopped"})
+		resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: stop.Stop.ReceiptID, HoldReason: "wake_stopped"})
 		if resolveErr != nil {
 			trace.refused("resolution_rejected", resolveErr)
 			return o, resolveErr
@@ -114,7 +114,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		trace.refused("unadmitted_not_held", err)
 		return o, err
 	}
-	resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: cmd.CommandID})
+	resolved, resolveErr := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: cmd.CommandID})
 	if resolveErr != nil {
 		trace.refused("resolution_rejected", resolveErr)
 		return o, resolveErr

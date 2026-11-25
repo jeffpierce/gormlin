@@ -232,8 +232,6 @@ export interface NativeOrphanReleaseReply {
 export interface NewAgentConversationCommand {
   readonly command_id: string;
   readonly standing_agent_id: string;
-  readonly expected_config_revision: number;
-  readonly expected_definition_revision: number;
   readonly title?: string;
 }
 

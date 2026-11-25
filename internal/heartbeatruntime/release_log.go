@@ -20,7 +20,6 @@ type releaseTrace struct {
 	log          *slog.Logger
 	commandID    seam.OpaqueID
 	occurrenceID seam.OpaqueID
-	expected     int64
 	occurrence   seam.HeartbeatOccurrence
 	observed     bool
 }
@@ -30,7 +29,7 @@ func (s *Service) releaseTrace(cmd seam.HeartbeatReleaseCommand) *releaseTrace {
 	if s != nil {
 		log = s.Logger
 	}
-	return &releaseTrace{log: log, commandID: cmd.CommandID, occurrenceID: cmd.OccurrenceID, expected: cmd.ExpectedResolutionRevision}
+	return &releaseTrace{log: log, commandID: cmd.CommandID, occurrenceID: cmd.OccurrenceID}
 }
 
 // observe records the durable occurrence this release actually read. It is
@@ -48,7 +47,6 @@ func (t *releaseTrace) attrs(extra ...any) []any {
 		"module", string(seam.ModuleHeartbeat),
 		"command_id", t.commandID,
 		"occurrence_id", t.occurrenceID,
-		"expected_resolution_revision", t.expected,
 	}
 	if t.observed {
 		o := t.occurrence

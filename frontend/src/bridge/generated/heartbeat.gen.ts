@@ -100,7 +100,6 @@ export interface HeartbeatPrepared {
 export interface HeartbeatReleaseCommand {
   readonly command_id: string;
   readonly occurrence_id: string;
-  readonly expected_resolution_revision: number;
 }
 
 export type HeartbeatResolution = 'completed' | 'held' | 'failed' | 'cancelled' | 'interrupted' | 'operator_released';

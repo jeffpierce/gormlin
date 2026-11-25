@@ -57,7 +57,8 @@ export function SecurityPanel({ client, config, reload }: Props) {
       setEdit((current) => current !== edit ? current : {
         ...edit, base: JSON.stringify(draft),
       });
-      setStatus(receipt.resulting_revision === null ? receipt.message : `Security settings applied as revision ${receipt.resulting_revision} (command ${receipt.command_id}).`); await reload();
+      // The revision and command id are in the host log ("configuration action committed"), not on screen.
+      setStatus(receipt.resulting_revision === null ? receipt.message : 'Security settings saved and applied.'); await reload();
     } catch (cause) { setStatus(adminErrorText(cause, 'Security settings could not be saved.')); }
     finally { setBusy(false); }
   };

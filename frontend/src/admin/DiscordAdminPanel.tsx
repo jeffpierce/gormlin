@@ -47,7 +47,6 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
   identity.current = { client, visible };
   const edits = useRef(0);
   const dirty = useRef(false);
-  const baseRevision = useRef<number | undefined>(undefined);
   const pages = useRef<(string | undefined)[]>([undefined]);
   const selection = useRef(0);
   const command = useRef(0);
@@ -69,7 +68,6 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
             const next = await client.readDiscordAdmin(); check();
             setSettings(old => current() ? next : old);
             if (!dirty.current && edit === edits.current) {
-              baseRevision.current = next.revision;
               setOperator(old => current() && edit === edits.current ? next.operator_id : old);
               setChannel(old => current() && edit === edits.current ? next.dm_channel_id : old);
               setEnabled(old => current() && edit === edits.current ? next.enabled : old);
@@ -170,11 +168,9 @@ export function DiscordAdminPanel({ client, visible = true }: { readonly client:
     setStatus(null);
     const edit = edits.current;
     try {
-      const receipt = await client.applyDiscordAdmin({ expected_revision: baseRevision.current ?? settings.revision,
-        enabled, operator_id: operator.trim(), dm_channel_id: channel.trim(),
+      const receipt = await client.applyDiscordAdmin({ enabled, operator_id: operator.trim(), dm_channel_id: channel.trim(),
         ...(token ? { bot_token: token, replace_credential: true } : {}) });
       if (!current()) return;
-      baseRevision.current = receipt.revision;
       if (edit === edits.current) {
         dirty.current = false;
         setToken(old => current() && edit === edits.current ? '' : old);

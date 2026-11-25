@@ -46,8 +46,7 @@ test('agent conversation reply settles through the real client parser', async ()
   const transport = fakeTransport();
   const client = createHostClient({ transport, timeoutMs: 250 });
   const reply = await client.agentConversationNew({
-    standing_agent_id: 'agent:demo', expected_config_revision: 8,
-    expected_definition_revision: 1, title: 'Demo',
+    standing_agent_id: 'agent:demo', title: 'Demo',
   });
   assert.equal(reply.action, 'agent-new');
   assert.equal(transport.sent[0].schema_version, 'gormlin.conversation.agent_new.v1');
@@ -57,10 +56,7 @@ test('agent conversation reply settles through the real client parser', async ()
 test('unexpected agent conversation reply schema is rejected instead of timing out', async () => {
   const client = createHostClient({ transport: fakeTransport('gormlin.config.read.v1'), timeoutMs: 250 });
   await assert.rejects(
-    client.agentConversationNew({
-      standing_agent_id: 'agent:demo', expected_config_revision: 8,
-      expected_definition_revision: 1,
-    }),
+    client.agentConversationNew({ standing_agent_id: 'agent:demo' }),
     (error) => error.code === 'unexpected-reply' && error.schema_version === 'gormlin.config.read.v1',
   );
 });
@@ -68,8 +64,7 @@ test('unexpected agent conversation reply schema is rejected instead of timing o
 test('an unregistered correlated reply fails immediately instead of waiting for the request deadline', async () => {
   const client = createHostClient({ transport: fakeTransport('gormlin.unregistered.reply.v1'), timeoutMs: 250 });
   await assert.rejects(
-    client.agentConversationNew({ standing_agent_id: 'agent:demo', expected_config_revision: 8,
-      expected_definition_revision: 1 }),
+    client.agentConversationNew({ standing_agent_id: 'agent:demo' }),
     (error) => error.code === 'unexpected-reply' && error.schema_version === 'gormlin.unregistered.reply.v1',
   );
 });

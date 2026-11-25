@@ -232,7 +232,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       setPendingRelease(null);
     }
     void submit({ action: 'release', scheduleID: s.schedule_id,
-      command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
+      command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id } });
   };
   const readHistory = async (s: HeartbeatSchedule) => {
     if (observationInFlight.current || mutationInFlight.current) {

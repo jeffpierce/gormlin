@@ -30,7 +30,6 @@ type DiscordAdminSettings struct {
 
 type DiscordAdminApply struct {
 	CommandID         OpaqueID `json:"command_id"`
-	ExpectedRevision  uint64   `json:"expected_revision"`
 	Enabled           bool     `json:"enabled"`
 	OperatorID        string   `json:"operator_id"`
 	DMChannelID       string   `json:"dm_channel_id"`

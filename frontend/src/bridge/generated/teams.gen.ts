@@ -232,7 +232,6 @@ export interface TeamsSendCommand {
   readonly target_agent_id?: string;
   readonly channel_id?: string;
   readonly body: string;
-  readonly expected_directory_revision?: number;
   readonly route_model?: RouteModelIntent;
 }
 

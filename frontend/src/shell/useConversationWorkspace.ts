@@ -6,7 +6,7 @@ import type { ConversationWorkspace } from '../bridge/generated/conversationWork
 import type { WorkspaceSnapshot } from '../bridge/generated/onboardingWorkspace.gen';
 import { typedErrorOf } from './transcriptModel';
 
-interface Intent { scope: WorkspaceScope; revision: number; picker?: string; command?: WorkspaceCommand }
+interface Intent { scope: WorkspaceScope; picker?: string; command?: WorkspaceCommand }
 const storageKey = (principal: string, conversation: string) => `gormlin.conversation.workspace.v1:${principal}:${conversation}`;
 const text = (reason: unknown) => reason instanceof Error ? reason.message : typedErrorOf(reason)?.message ?? 'The repository request is unconfirmed.';
 function load(key: string, conversation: string): Intent | null {
@@ -15,14 +15,17 @@ function load(key: string, conversation: string): Intent | null {
   if (raw.length > 131072) throw new Error('The saved repository request exceeds its bound.');
   const x = JSON.parse(raw) as Intent;
   if (!x || x.scope?.conversation_id !== conversation || typeof x.scope.attachment_id !== 'string' || !x.scope.attachment_id
-    || !Number.isSafeInteger(x.revision) || x.revision < 0 || (!x.picker && !x.command)
+    || (!x.picker && !x.command)
     || (x.picker && (typeof x.picker !== 'string' || x.picker.length > 128))
     || (x.command && (typeof x.command.command_id !== 'string' || !x.command.command_id || x.command.conversation_id !== conversation
       || x.command.attachment_id !== x.scope.attachment_id
-      || x.command.expected_workspace_revision !== x.revision || typeof x.command.path !== 'string' || x.command.path.length > 32768))) {
+      || typeof x.command.path !== 'string' || x.command.path.length > 32768))) {
     throw new Error('The saved repository request could not be read. It has not been replaced.');
   }
-  return x;
+  // A request saved by an earlier build carries a workspace revision the host no longer accepts; send it without one.
+  if (!x.command) return x;
+  const { attachment_id, conversation_id, command_id, path } = x.command;
+  return { ...x, command: { attachment_id, conversation_id, command_id, path } };
 }
 
 /** One mounted controller owns one exact conversation; stored requests never follow the active tab. */
@@ -73,7 +76,7 @@ export function useConversationWorkspace(client: HostClient, principal: string, 
   const read = async () => run(async () => {
     const observed = await observe(), x = retained.current;
     if (!observed || !x || x.command || observed.defaultState.selection?.status !== 'selected') return;
-    const command: WorkspaceCommand = { ...x.scope, command_id: crypto.randomUUID(), expected_workspace_revision: x.revision, path: observed.defaultState.selection.path! };
+    const command: WorkspaceCommand = { ...x.scope, command_id: crypto.randomUUID(), path: observed.defaultState.selection.path! };
     const next = { ...x, command }; remember(next); await apply(next);
   });
   // Loading a retained command observes first. Replaying it always needs the explicit Retry action.
@@ -91,15 +94,14 @@ export function useConversationWorkspace(client: HostClient, principal: string, 
   }, [busy, picker?.selection?.status, intent]);
   const choose = () => run(async () => {
     if (retained.current || !selection) return;
-    const x: Intent = { scope, revision: selection.revision, picker: crypto.randomUUID() };
+    const x: Intent = { scope, picker: crypto.randomUUID() };
     remember(x); setSettled(false); setSaved(false);
     const next = await client.chooseRepository(x.picker!);
     if (alive.current) setPicker(next);
   });
   const useDefault = () => run(async () => {
     if (retained.current || !selection) return;
-    const x: Intent = { scope, revision: selection.revision,
-      command: { ...scope, command_id: crypto.randomUUID(), expected_workspace_revision: selection.revision, path: '' } };
+    const x: Intent = { scope, command: { ...scope, command_id: crypto.randomUUID(), path: '' } };
     remember(x); setSettled(false); setSaved(false); await apply(x);
   });
   const retry = () => run(async () => {

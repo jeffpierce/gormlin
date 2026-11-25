@@ -9,7 +9,6 @@ export const SchemaDiscordDeliveryReroute = "gormlin.discord.delivery.reroute.v1
 
 export interface DiscordAdminApply {
   readonly command_id: string;
-  readonly expected_revision: number;
   readonly enabled: boolean;
   readonly operator_id: string;
   readonly dm_channel_id: string;

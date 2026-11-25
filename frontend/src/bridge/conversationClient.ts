@@ -20,15 +20,15 @@ import type { ConversationMutation } from './generated/conversationBranch.gen';
 /** A catalog mutation receipt; the open attachment is null when the host sends none (omitted on the wire). */
 export type ConversationMutationReply = Omit<ConversationMutation, 'attachment'> & { readonly attachment: ConversationAttachment | null };
 
-/** The page stamps command identity when the caller has none; the host owns the named revisions. */
-type Stamped<T extends { readonly command_id: string }, Host extends keyof T = never> =
-  Omit<T, 'command_id' | Host> & { readonly command_id?: string };
+/** The page stamps command identity when the caller has none. */
+type Stamped<T extends { readonly command_id: string }> =
+  Omit<T, 'command_id'> & { readonly command_id?: string };
 
 // Every conversation action names only its target: the host applies it to the
 // conversation as it is, so no route, head, attachment or revision snapshot is sent.
 export type ConversationCatalogRequest = { readonly limit?: number; readonly cursor?: string };
 export type NewConversationRequest = Stamped<NewConversationCommand>;
-export type NewAgentConversationRequest = Stamped<NewAgentConversationCommand, 'expected_config_revision' | 'expected_definition_revision'>;
+export type NewAgentConversationRequest = Stamped<NewAgentConversationCommand>;
 export type RenameConversationRequest = Stamped<RenameConversationCommand>;
 export type ResumeConversationRequest = Stamped<ResumeConversationCommand>;
 export type PromoteConversationRequest = Stamped<PromoteConversationCommand>;

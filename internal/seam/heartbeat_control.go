@@ -14,9 +14,8 @@ type HeartbeatPrepared struct {
 }
 
 type HeartbeatReleaseCommand struct {
-	CommandID                  OpaqueID `json:"command_id"`
-	OccurrenceID               OpaqueID `json:"occurrence_id"`
-	ExpectedResolutionRevision int64    `json:"expected_resolution_revision"`
+	CommandID    OpaqueID `json:"command_id"`
+	OccurrenceID OpaqueID `json:"occurrence_id"`
 }
 
 type HeartbeatControl interface {
