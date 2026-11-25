@@ -5,7 +5,9 @@ import type { ProviderTopologyObservation } from './providerTopologyObservation'
 import { ROUTE_POOLS_CHANGED, type RoutePool, type RoutePoolMember } from '../bridge/routePoolsClient';
 import { useComposerModelOptions } from '../shell/useComposerModelOptions';
 import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
+import type { ConfigItemOp } from '../bridge/generated/common.gen';
 import { adminErrorText } from './adminErrorText';
+import { errorCodeOf, reportConfigItemSave } from './configItemSaveEvent';
 import { RoutePoolMemberRow } from './RoutePoolMemberRow';
 import { routePoolRules } from './routePoolRules';
 import { RoutePoolsDecisionModel } from './RoutePoolsDecisionModel';
@@ -37,12 +39,21 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
   const modelListCause = picker.error || picker.inventoryRefreshNotice || (topology.view ? '' : topology.error ?? '');
   const refreshModels = async () => { if (topology.view) await picker.load(); else await topology.refresh().catch(() => undefined); };
   const setMembers = (members: RoutePoolMember[]) => draft && setDraft({ ...draft, members });
+  // Each pool saves or deletes on its own and the host answers with its saved list; every outcome is logged as admin.config_item.save.
+  const logged = async <T,>(op: ConfigItemOp, itemId: string, work: () => Promise<T>): Promise<T> => {
+    const startedAt = performance.now();
+    try { const out = await work(); reportConfigItemSave(client, { kind: 'route_pool', op, itemId, outcome: 'applied', startedAt }); return out; }
+    catch (cause) {
+      reportConfigItemSave(client, { kind: 'route_pool', op, itemId, outcome: 'failed', startedAt, errorCode: errorCodeOf(cause), cause: adminErrorText(cause, 'no answer') });
+      throw cause;
+    }
+  };
   const save = () => draft && run(async () => {
-    const list = await client.routePoolSave(draft);
+    const list = await logged(draft.pool_id ? 'edit' : 'add', draft.pool_id || draft.name, () => client.routePoolSave(draft));
     if (mounted.current) { apply(list, `Saved pool "${draft.name}".`); setDraft(null); }
   });
   const remove = (pool: RoutePool) => run(async () => {
-    const list = await client.routePoolDelete(pool.pool_id);
+    const list = await logged('remove', pool.pool_id, () => client.routePoolDelete(pool.pool_id));
     if (mounted.current) {
       apply(list, `Deleted pool "${pool.name}". Chats and agents that still name it fail at the next message with a clear cause until you pick another model.`);
       if (draft?.pool_id === pool.pool_id) setDraft(null);
