@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -21,8 +22,14 @@ import (
 
 func childWakeRetryFixture(t *testing.T) (*Runtime, *conversation.Store, *homes.Homes, seam.GoalReceipt, seam.JobRecord, seam.ConversationCoordinate) {
 	t.Helper()
+	return childWakeRetryFixtureLogged(t, nil)
+}
+
+// childWakeRetryFixtureLogged is childWakeRetryFixture with the homes' logger (the jobs store's scan receipts go to it).
+func childWakeRetryFixtureLogged(t *testing.T, log *slog.Logger) (*Runtime, *conversation.Store, *homes.Homes, seam.GoalReceipt, seam.JobRecord, seam.ConversationCoordinate) {
+	t.Helper()
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +42,7 @@ func childWakeRetryFixture(t *testing.T) (*Runtime, *conversation.Store, *homes.
 		t.Fatal(err)
 	}
 	coord := createdConversation.Conversation
-	g := goals.NewStore(h, originalTarget{}, nil)
+	g := goals.NewStore(h, originalTarget{}, log)
 	spec := seam.GoalSpec{Objective: "wait", Target: seam.GoalTarget{StandingAgentID: coord.StandingAgentID, Original: coord}}
 	created, err := g.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "create", Action: seam.GoalCreate, Spec: &spec}, seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p", DirectHumanRequest: true})
 	if err != nil {

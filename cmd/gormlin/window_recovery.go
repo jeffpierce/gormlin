@@ -3,8 +3,6 @@ package main
 import (
 	"log/slog"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 func (w *windowStartup) startRecoveryObservers() {
@@ -51,42 +49,8 @@ func (w *windowStartup) startRecoveryObservers() {
 		case <-w.publishedCh:
 			w.recoverGoalContinuations()
 		}
-		// Initial recovery plus explicitly signalled child-owner failures; idle
-		// work does not poll. Uncertain claims stay held rather than replayed.
-		lastCause := ""
-		pending := true
-		for w.ctx.Err() == nil {
-			if !pending {
-				select {
-				case <-w.ctx.Done():
-					return
-				case <-w.childWakeRetrySignal():
-				}
-			}
-			err := w.retryGoalChildWakes(w.ctx)
-			if err == nil {
-				if lastCause != "" {
-					w.log.Info("goal child wake retry recovered", "module", "goals")
-				}
-				lastCause = ""
-				pending = false
-				continue
-			}
-			if w.ctx.Err() != nil {
-				return
-			}
-			cause, _ := diag.RedactOperatorSummary(err.Error())
-			if chars := []rune(cause); len(chars) > 512 {
-				cause = string(chars[:512])
-			}
-			if cause == "" {
-				cause = "The child-wake owner returned an error."
-			}
-			if cause != lastCause {
-				lastCause = cause
-				w.log.Warn("goal child wake remains held", "module", "goals", "cause", lastCause, "effect", "retained child wake will be checked again without replaying uncertain delivery")
-			}
-			pending = waitStartupRetry(w.ctx, 30*time.Second)
-		}
+		// Initial recovery, then a recheck only when what it reads may have
+		// changed (goal_child_wake_watch.go); idle work does not poll.
+		w.watchGoalChildWakes()
 	}()
 }

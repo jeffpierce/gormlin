@@ -20,33 +20,32 @@ type ChildJobWakeCandidate struct {
 	Decision     *seam.GoalContinuationDecision
 }
 
+// PendingChildJobWakes lists the child-job wakes of the goals in the jobs home. It reads them from the goal
+// cache (goal_cache.go): the hot goals as this store last wrote or read them, which includes a wake this store
+// just committed. It never lists or opens the archive: an archived goal is finished and its wakes were never
+// recovered (the scan this replaced listed all ~20k archived jobs on every call and then skipped every
+// archived goal; gormlin_bugs:270). It takes no goal lock, so a jobfiles state callback can inspect its
+// just-committed wake without reentering a writer. A goal that cannot be decoded is an error, never a goal
+// with no wakes.
 func (s *Store) PendingChildJobWakes(ctx context.Context) ([]ChildJobWakeCandidate, error) {
-	// This reads retained envelopes through jobfiles' placement lock and does
-	// not touch process-local goal state. Take no goal lock so a jobfiles state
-	// callback can inspect its just-committed wake without reentering a writer.
-	files, err := s.jobs()
-	if err != nil || files == nil {
+	started := time.Now()
+	if _, err := s.jobs(); err != nil {
 		return nil, fmt.Errorf("goal child wake recovery jobs authority unavailable: %v", err)
 	}
-	all, err := files.ListRetainedStrict(KindGoal)
+	all, err := s.all()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("goal child wake recovery read goals: %w", err)
 	}
 	var out []ChildJobWakeCandidate
-	for _, entry := range all {
+	defer func() {
+		if s.log != nil {
+			s.log.Debug("goal child wakes listed", "module", "goals", "source", "goal cache (jobs home; archive not read)",
+				"goals", len(all), "candidates", len(out), "elapsed_ms", time.Since(started).Milliseconds())
+		}
+	}()
+	for _, g := range all {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		retained, archived, err := files.ReadRetained(entry.ID)
-		if err != nil {
-			return nil, fmt.Errorf("goal child wake recovery read %s: %w", entry.ID, err)
-		}
-		if archived {
-			continue
-		}
-		g, err := s.decode(retained, true)
-		if err != nil {
-			return nil, fmt.Errorf("goal child wake recovery decode %s: %w", entry.ID, err)
 		}
 		for _, c := range g.body.Children {
 			if c.Kind != childKindJob || c.JobWake == nil {

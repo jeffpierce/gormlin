@@ -55,6 +55,8 @@ type Store struct {
 	moving map[seam.OpaqueID]bool
 	// cache is the in-memory copy of the goal files (goal_cache.go).
 	cache goalCache
+	// titles are the child command jobs' titles, read from their files once (job_title_cache.go).
+	titles jobTitles
 }
 
 // SetAcceptedWorkStarter is composed before goal commands are admitted.
