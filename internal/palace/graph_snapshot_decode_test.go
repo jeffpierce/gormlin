@@ -40,7 +40,15 @@ type legacyGraphProbeSnapshot struct {
 	MemoryReceipts       map[string]memoryMutationReceipt
 	EmbeddingReceipts    map[string]semanticEmbeddingReceipt
 	IndexRuns            map[string]indexRun
-	IndexReceipts        map[string]indexCommandReceipt
+	// The old index command ledger: no longer decoded, but a snapshot that
+	// still carries it must open.
+	IndexReceipts      map[string]legacyIndexReceiptProbe
+	IndexControlReplay map[string]legacyIndexReceiptProbe
+}
+
+type legacyIndexReceiptProbe struct {
+	CommandID, Database, RunID, Action string
+	AppliedAttempt                     int
 }
 
 func writeProbeGob(t *testing.T, path string, value any) []byte {
@@ -76,7 +84,8 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 		MemoryReceipts:       map[string]memoryMutationReceipt{"memory": {CommandID: "memory"}},
 		EmbeddingReceipts:    map[string]semanticEmbeddingReceipt{"embedding": {}},
 		IndexRuns:            map[string]indexRun{"run": {}},
-		IndexReceipts:        map[string]indexCommandReceipt{"index": {}},
+		IndexReceipts:        map[string]legacyIndexReceiptProbe{"index": {CommandID: "index"}},
+		IndexControlReplay:   map[string]legacyIndexReceiptProbe{"control": {CommandID: "control", Action: "stop", AppliedAttempt: 1}},
 	}
 	path := filepath.Join(dir, "legacy.gob")
 	encoded := writeProbeGob(t, path, &legacy)
@@ -101,7 +110,7 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 		t.Fatalf("unexpected graph page: %+v", page)
 	}
 	engine := store.engines["legacy"]
-	if engine == nil || len(engine.BrowserImports) != 1 || len(engine.InstructionSnapshots) != 1 || len(engine.EmbeddingReceipts) != 1 || len(engine.IndexRuns) != 1 || len(engine.IndexReceipts) != 1 {
+	if engine == nil || len(engine.BrowserImports) != 1 || len(engine.InstructionSnapshots) != 1 || len(engine.EmbeddingReceipts) != 1 || len(engine.IndexRuns) != 1 {
 		t.Fatalf("snapshot maps were not preserved: %+v", engine)
 	}
 	if engine.PersistenceLineageID != legacy.PersistenceLineageID || engine.AppliedWALSequence != legacy.AppliedWALSequence {
@@ -110,8 +119,7 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 	if !reflect.DeepEqual(engine.BrowserImports, legacy.BrowserImports) ||
 		!reflect.DeepEqual(engine.InstructionSnapshots, legacy.InstructionSnapshots) ||
 		!reflect.DeepEqual(engine.EmbeddingReceipts, legacy.EmbeddingReceipts) ||
-		!reflect.DeepEqual(engine.IndexRuns, legacy.IndexRuns) ||
-		!reflect.DeepEqual(engine.IndexReceipts, legacy.IndexReceipts) {
+		!reflect.DeepEqual(engine.IndexRuns, legacy.IndexRuns) {
 		t.Fatal("legacy snapshot receipt keys or values changed during decoding")
 	}
 	after, err := os.ReadFile(path)

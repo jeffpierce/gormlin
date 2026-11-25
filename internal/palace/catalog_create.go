@@ -175,6 +175,6 @@ func emptyDatabaseSnapshot(snap *snapshotData) bool {
 		len(snap.Memories) == 0 && len(snap.OutEdges) == 0 && len(snap.InEdges) == 0 &&
 		len(snap.BrowserImports) == 0 && len(snap.InstructionSnapshots) == 0 &&
 		len(snap.EmbeddingReceipts) == 0 &&
-		len(snap.IndexRuns) == 0 && len(snap.IndexReceipts) == 0 && len(snap.IndexControlReplay) == 0 &&
+		len(snap.IndexRuns) == 0 &&
 		len(snap.GraphReceipts) == 0
 }

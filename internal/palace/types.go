@@ -147,9 +147,10 @@ type snapshotData struct {
 	EmbeddingReceipts    map[string]semanticEmbeddingReceipt
 	AutoEmbeds           map[int64]autoEmbedJob
 	IndexRuns            map[string]indexRun
-	IndexReceipts        map[string]indexCommandReceipt
-	IndexControlReplay   map[string]indexControlRecord
-	GraphReceipts        map[string]graphMutationReceipt
+	// Snapshots saved before 2026-11-25 also carry IndexReceipts and
+	// IndexControlReplay (the old index command ledger); gob skips both on
+	// decode and the next save drops them.
+	GraphReceipts map[string]graphMutationReceipt
 }
 
 type graphMutationReceipt struct {

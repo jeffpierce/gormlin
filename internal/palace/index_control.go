@@ -6,9 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ControlIndex acts at once on the named run (or the current one): no attempt or
-// revision precondition (gormlin:189). Stop on a run that is not live and resume
-// on a live run return its state unchanged, so repeating either is harmless.
+// ControlIndex acts at once on the named run (or the current one): no attempt,
+// revision or command-ledger precondition (gormlin:189, gormlin:154). Stop on a
+// run that is not live and resume on a live run return its state unchanged, so
+// repeating either is harmless; command_id only correlates the log lines.
 func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, error) {
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, err
@@ -20,7 +21,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
 	}
 	writer := s.store.writerStamp(ctx, "ControlIndex")
-	key := indexCommandKey(writer, in.CommandID)
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
@@ -31,20 +31,14 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		}
 		in.RunID = runID
 	}
-	if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
-		return run, err
-	}
 	if in.Action == "stop" {
-		if preparing, handled, err := s.stopPreparation(ctx, in, key); handled || err != nil {
+		if preparing, handled, err := s.stopPreparation(ctx, in); handled || err != nil {
 			return preparing, err
 		}
 	}
 	reserved := false
 	if in.Action == "resume" {
 		if !s.reserve(in.Database, in.RunID) {
-			if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
-				return run, err
-			}
 			if s.hasActiveRun(in.Database, in.RunID) {
 				return s.controlUnchanged(ctx, in, "already_live")
 			}
@@ -62,13 +56,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
-	}
-	if matched, err := lookupIndexControlLocked(engine, in, key); matched || err != nil {
-		s.store.mu.Unlock()
-		if err != nil {
-			return seam.PalaceIndexRun{}, err
-		}
-		return s.controlReplayAfterUnlock(ctx, in, key)
 	}
 	run, ok := engine.IndexRuns[in.RunID]
 	if !ok || run.Database != in.Database {
@@ -112,9 +99,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	}
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
-	record := indexControlRecordFor(in)
-	record.AppliedAttempt = run.Attempt
-	candidate.IndexControlReplay[key] = record
 	if err := memoryContext(ctx); err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, err
@@ -132,7 +116,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,
 		"database", in.Database, "attempt", run.Attempt, "revision", run.Revision, "outcome", run.State,
 		"replaced_updated_at", replacedUpdatedAt, "replaced_state", replacedState, "replaced_attempt", replacedAttempt,
-		"control", in.Action, "retained_control_commands", len(candidate.IndexControlReplay), "config_revision", run.Profile.ConfigRevision, "model", run.Profile.Model,
+		"control", in.Action, "config_revision", run.Profile.ConfigRevision, "model", run.Profile.Model,
 		"model_digest", run.Profile.ModelDigest)
 	if in.Action == "stop" {
 		s.cancelRun(in.Database, run.RunID, run.Attempt)

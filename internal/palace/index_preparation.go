@@ -49,21 +49,14 @@ func (s *IndexService) preparationStatus(database, runID string) (seam.PalaceInd
 
 // stopPreparation cancels only the exact still-probing owner. Once admission
 // has crossed the durable fence, ordinary ControlIndex stops the saved run.
-func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexControl, key string) (seam.PalaceIndexRun, bool, error) {
+// A repeated stop finds the preparation already stopping and falls through to
+// ControlIndex, which answers with the saved stopping run.
+func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, bool, error) {
 	s.store.mu.Lock()
 	engine, err := s.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
-	}
-	matched, err := lookupIndexControlLocked(engine, in, key)
-	if matched || err != nil {
-		s.store.mu.Unlock()
-		if err != nil {
-			return seam.PalaceIndexRun{}, true, err
-		}
-		run, replayErr := s.controlReplayAfterUnlock(ctx, in, key)
-		return run, true, replayErr
 	}
 	s.mu.Lock()
 	handle := s.active[in.Database]
@@ -71,11 +64,6 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 		s.mu.Unlock()
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, false, nil
-	}
-	if key == handle.preparing.commandKey {
-		s.mu.Unlock()
-		s.store.mu.Unlock()
-		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to the preparing start request.", "index_command_conflict")
 	}
 	if err := memoryContext(ctx); err != nil {
 		s.mu.Unlock()
@@ -96,9 +84,6 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	}
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
-	record := indexControlRecordFor(in)
-	record.AppliedAttempt = run.Attempt
-	candidate.IndexControlReplay[key] = record
 	s.store.engines[in.Database] = candidate
 	err = s.store.saveSnapshotLocked(in.Database)
 	if err != nil {
@@ -116,7 +101,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeNow, "The preparation Stop outcome could not be confirmed. Refresh and retry the same command.", "snapshot_save_failed")
 	}
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
-		"action", "index_prepare_stop", "command_id", in.CommandID, "run_id", in.RunID, "database", in.Database, "retained_control_commands", len(candidate.IndexControlReplay), "outcome", "stopping")
+		"action", "index_prepare_stop", "command_id", in.CommandID, "run_id", in.RunID, "database", in.Database, "outcome", "stopping")
 	return indexRunWire(run), true, nil
 }
 

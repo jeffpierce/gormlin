@@ -6,6 +6,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// indexCommandKey is the per-caller identity of one index start.
+func indexCommandKey(writer seam.WriterStamp, commandID string) string {
+	return receiptKeyFor(&writer, commandID)
+}
+
 // replayIndexStart uses the command coordinates already retained on each run.
 // It returns the current observation, not the original admission response.
 func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndexStart, key string) (seam.PalaceIndexRun, bool, error) {
@@ -32,12 +37,6 @@ func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndex
 // caller key (principal and command_id); the same command_id from another
 // caller is a new command. A run saved without a key never replays.
 func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart, key string) (indexRun, bool, error) {
-	if err := checkLegacyIndexCommandLocked(engine, key, in.CommandID); err != nil {
-		return indexRun{}, false, err
-	}
-	if _, occupied := engine.IndexControlReplay[key]; occupied {
-		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryNever, "This index command ID belongs to a control request.", "index_command_conflict")
-	}
 	var matched indexRun
 	count := 0
 	for _, run := range engine.IndexRuns {

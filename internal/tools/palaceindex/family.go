@@ -44,7 +44,7 @@ func Definition() tools.ToolDefinition {
 		Description: "Build and check the vector index of one database. Omit database to use your personal database, then the global default. " +
 			"start begins a run: a new command_id, optional archive and mode (missing, repair or all). status takes only optional run_id and issue_offset. stop and resume act at once on run_id, or on the current run when it is omitted; command_id is optional. Stopping a run that is not running, or resuming one that is, returns it unchanged, so repeating either is safe. " +
 			"coverage reports how much of the database is embedded and under which model cohort, with optional freshness (stamped, the default, or current) and sample_limit (0-100, default 0); it starts nothing. " +
-			"To retry an uncertain command, resend it unchanged with the same command_id. A run that ends completed_errors left some memories unembedded; its issues say which.",
+			"To retry an uncertain start, resend it unchanged with the same command_id. A run that ends completed_errors left some memories unembedded; its issues say which.",
 		InputSchema: []byte(schema),
 	}
 }

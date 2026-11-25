@@ -138,9 +138,6 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	deps.PalaceMemory, deps.PalaceSemantic = palace, palace
 	deps.PalaceGraph, deps.PalaceGraphMutation = palace, palace
 	deps.PalaceIndex = index
-	if index != nil {
-		deps.PalaceIndexRecovery = index
-	}
 	deps.PalaceRecall = p.surfaces.recall.recallService()
 	deps.PalaceCitations = p.citations.citationsService()
 	deps.PalaceBootstrap = p.bootstrap.bootstrapService()
