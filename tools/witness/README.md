@@ -50,6 +50,7 @@ checks that the same chat continues and the next request carries the handoff, no
 | `dag-stop-jobs` | Jobs tab "Stop DAG" | same |
 | `dag-cancel-task` | Jobs tab task "Cancel task" | task cancelled, worker exec killed |
 | `goal-pause-resume` | Goals panel Pause, Resume, Stop goal | goal control receipts, exec killed on Stop |
+| `goal-move-background` | row "Run in background", then Goals "Move to this chat", then the job ends | the goal waits after the move, continues in the new chat when its job ends, no held child wake |
 
 Timings printed are the host's own fields (`queue_ms`, `waited_ms`, `kill_ms`, `serve_ms`,
 `save_ms`, `elapsed_ms`, `disposition`, `outcome`, `cause`) next to the client-side

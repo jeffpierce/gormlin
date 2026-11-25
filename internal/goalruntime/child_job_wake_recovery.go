@@ -92,8 +92,20 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		return fmt.Errorf("goal child wake target unavailable: %v", err)
 	}
 	target := page.Goals[0].Target
-	if target.PrincipalID != candidate.PrincipalID || target.StandingAgentID == "" || !continuationTargetOnCurrentChain(*d, target, candidate.PrincipalID, target.StandingAgentID) {
-		return fmt.Errorf("goal child wake successor chain unavailable")
+	if target.PrincipalID != candidate.PrincipalID || target.StandingAgentID == "" {
+		return fmt.Errorf("goal child wake successor chain unavailable: the goal's target names no principal or agent")
+	}
+	// A decision made before the goal was moved is still the goal's (continuation_lineage.go); it cannot run
+	// in the chat the goal left, and the goal's next decision in its new chat makes it obsolete.
+	switch lineage := r.continuationLineage(candidate.GoalID, *d, target, target.StandingAgentID); lineage {
+	case lineageForeign:
+		return fmt.Errorf("goal child wake successor chain unavailable: decision %s aims at chat %s (chain from %s), not on the goal's chain from %s nor a chat the goal was moved from",
+			d.DecisionID, d.Target.Current.ConversationID, d.Target.Original.ConversationID, target.Original.ConversationID)
+	case lineageMovedFrom:
+		if done, err := r.finishIfObsolete(ctx, candidate, *d, target, lineage, "not_inspected_goal_moved"); done || err != nil {
+			return err
+		}
+		return movedChildWakeHeld(candidate, *d, target)
 	}
 	var expected seam.OpaqueID
 	if d.InboxBinding != nil {
@@ -107,6 +119,11 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 		slog.Default().Debug("goal child wake remains live", "module", "goals", "goal_id", candidate.GoalID, "job_id", candidate.Job.JobID,
 			"job_attempt_id", candidate.Job.JobAttemptID, "decision_id", d.DecisionID, "command_id", d.ContinuationCommand, "effect", "existing wake retained; no new wake admitted")
 		return nil
+	}
+	// A wake whose decision the goal has moved past can never be restored (claimed by a turn that never
+	// recorded its admission, settled, or prepared and then overtaken): finish it instead of holding it.
+	if done, err := r.finishIfObsolete(ctx, candidate, *d, target, lineageCurrent, observed.State); done || err != nil {
+		return err
 	}
 	if observed.State != "safe" {
 		return fmt.Errorf("goal child wake delivery is %s; inspect it before retrying", observed.State)

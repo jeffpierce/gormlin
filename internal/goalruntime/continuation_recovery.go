@@ -62,6 +62,12 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 			Cause: "The goal is no longer active.", Target: d.Target.Current})
 	}
 	if !continuationTargetOnCurrentChain(d, view.Target, principal, standing) {
+		// Decided before the goal was moved: it cannot run in the chat the goal left (its wake would be withdrawn
+		// at delivery), and the goal's next decision in its new chat carries it on, so it is settled, not retried.
+		if r.continuationLineage(d.GoalID, d, view.Target, standing) == lineageMovedFrom {
+			return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: "goal_moved",
+				Cause: "The goal was moved to another chat after this continuation was decided; its next decision there continues it.", Target: view.Target.Current})
+		}
 		return r.recordRecoveryFailure(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "target_unavailable", CauseCode: "target_chain_mismatch",
 			Cause: "The saved continuation target is not present on the exact current committed target chain.", Target: view.Target.Current})
 	}
