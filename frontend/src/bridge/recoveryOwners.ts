@@ -19,6 +19,12 @@ export function createRecoveryOwners(controls: { start(): void; stop(): void },
   let cancelStop: (() => void) | undefined;
   return {
     current: (): Recovery | undefined => owner?.run,
+    /** A reconnect someone asked for (the Retry button, the page coming back online): who and why are logged, then the
+     * connection is closed and opened again. The owner keeps its recovery callback, which runs on the new HostReady. */
+    restart(who: string, cause: string): void {
+      log('bridge.runtime.restart', { who, cause, owner_id: owner?.id ?? null });
+      controls.stop(); controls.start();
+    },
     register(who: string, run: Recovery): () => void {
       const id = ++seq;
       const replaced = owner;

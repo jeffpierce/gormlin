@@ -54,6 +54,29 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const elsewhereGoals = scope ? goals.filter((goal) => goalIsLive(goal) && goal.target.standing_agent_id === scope.standing_agent_id
     && !goalBelongsToConversation(goal, scope.conversation_id)) : [];
   const [elsewhereOpen, setElsewhereOpen] = useState(false);
+  // The closed trigger's count of current goals; while the panel is open it follows the panel's own list.
+  const [closedCount, setClosedCount] = useState(0);
+  const triggerCount = open ? liveGoals.length : closedCount;
+  useEffect(() => { if (open) setClosedCount(liveGoals.length); }, [open, liveGoals.length]);
+
+  // The closed trigger shows only a count, so it reads what the in-chat goal card reads: this chat's unfinished goals in
+  // the current projection (no receipts, history or accounting; completed goals are not opened). The detail of every
+  // goal is read only while the panel is open.
+  const refreshCount = async (key: string, target: Scope) => {
+    const epoch = currentScope.current.epoch;
+    try {
+      const result = await client.readGoals(target, { allPages: true, thisConversation: true, excludeCompleted: true, projection: 'current' });
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) {
+        setClosedCount(result.goals.filter((goal) => goalIsLive(goal) && goalBelongsToConversation(goal, target.conversation_id)).length);
+      }
+    } catch (reason) {
+      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'shell',
+        cause: bridgeFailureText(reason), fields: { effect: 'last goal count kept', read: 'closed trigger count', recovery: 'next jobs or global_work push' } });
+      readFailed.current = true;
+      return;
+    }
+    readFailed.current = false;
+  };
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
     const epoch = currentScope.current.epoch;
@@ -93,11 +116,15 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     setSaving(false);
     setView({ kind: 'list' });
     setEarlierOpen(false);
+    setClosedCount(0);
   }, [scopeKey]);
 
-  // The trigger's count is read whenever the host is ready (the trigger lives in the top bar on every page), open or not; opening reads every page again.
+  // The trigger lives in the top bar on every page, so its count is kept whenever the host is ready: closed, by the cheap
+  // count read (the subscription's first read and every jobs/global_work push, so pause, resume and complete move it);
+  // open, by the full detail read, which opening runs over every page.
   useEffect(() => {
     if (!scope || !enabled) return;
+    if (!open) return subscribePushedRead(client, ['jobs', 'global_work'], () => refreshCount(scopeKey, scope), { minGapMs: 1000 });
     void refresh(scopeKey, scope);
     return subscribePushedRead(client, ['jobs', 'global_work'], async () => { await refresh(scopeKey, scope, true); }, { minGapMs: 1000 });
   }, [open, scopeKey, enabled]);
@@ -182,11 +209,11 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
 
   return <>
     <button ref={trigger} type="button" className="goals__trigger target-size" aria-expanded={open} aria-controls="goals-panel"
-      aria-label={liveGoals.length ? `Goals, ${liveGoals.length} current` : 'Goals'} title="Goals"
+      aria-label={triggerCount ? `Goals, ${triggerCount} current` : 'Goals'} title="Goals"
       disabled={!enabled} onClick={() => setOpen((value) => !value)}>
       <svg className="goals__triggerIcon" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 17.5V3M4.5 4h10l-2.2 3.6 2.2 3.6h-10" /></svg>
       <span className="goals__triggerLabel">Goals</span>
-      {liveGoals.length ? <span className="goals__triggerCount" aria-hidden="true">{liveGoals.length}</span> : null}
+      {triggerCount ? <span className="goals__triggerCount" aria-hidden="true">{triggerCount}</span> : null}
     </button>
     {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals" style={movable.style} data-moved={movable.moved || undefined}>
       <header className="goals__header goals__header--movable" {...movable.dragProps} tabIndex={0}
