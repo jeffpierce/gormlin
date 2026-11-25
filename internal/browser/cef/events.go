@@ -138,6 +138,7 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
+	PopupContentClose bool       // adopted popup BeforeClose without a host close attempt
 	Key               BrowserKey // Exact native incarnation, captured before close removes projections.
 	Handle            Handle
 	Kind              EventKind
@@ -211,10 +212,10 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 			CanGoBack:    aux&2 != 0,
 			CanGoForward: aux&4 != 0,
 		}
-	case EventCreated, EventBeforeClose:
-		if ev.Kind == EventCreated {
-			ev.NativeBrowserID = aux
-		}
+	case EventCreated:
+		ev.NativeBrowserID = aux
+	case EventBeforeClose:
+		ev.PopupContentClose = aux != 0
 	case EventFetchLoadEnd, EventFetchLoadError, EventFetchRenderGone:
 		ev.FetchAux = int(aux)
 	case EventNativeNavigation:

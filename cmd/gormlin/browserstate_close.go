@@ -14,9 +14,22 @@ func (b *browserWiring) routeBeforeClose(ev cef.Event) {
 	b.logPopupsClosingWithOpener(ev.Handle)
 	b.withdrawAppLinkPrompts(ev.Handle, "tab_closed")
 	b.presentationMu.Lock()
+	tabID := ""
+	if ev.PopupContentClose {
+		b.mu.Lock()
+		if tab := b.tabs[ev.Handle]; tab != nil && tab.Key == ev.Key {
+			tabID = tab.ID
+		}
+		b.mu.Unlock()
+	}
 	reconciled, presentationErr := b.reconcileClosedTabExactLocked(ev.Handle, ev.Key, "before_close_event")
 	b.presentationMu.Unlock()
 	if reconciled {
+		if ev.PopupContentClose {
+			b.log.Info("browser popup content close", "module", string(seam.ModuleBrowser), "receipt", true,
+				"tab_id", tabID, "native_handle", ev.Handle, "browser_key", ev.Key.String(),
+				"outcome", "closed", "cause", "cef_before_close_without_host_request")
+		}
 		b.postState()
 		if !b.browserWindowTearingDown() && !b.sessionSaveFenced() {
 			b.saveLibrary()

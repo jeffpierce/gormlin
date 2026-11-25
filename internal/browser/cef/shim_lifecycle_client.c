@@ -90,22 +90,27 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  cef_browser_settings_t* settings,cef_dictionary_value_t** extra,int* no_js) {
  life_handler_t* p=(life_handler_t*)self;
  shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
- if(!opener)return 1;
+ if(!opener || !client) {
+  goCefPopupTabFailed(0,0,popup_id,shim_popup_route(frame,disposition,gesture),SHIM_POPUP_REFUSED,
+                     opener ? "popup_client_unavailable" : "popup_opener_unowned");
+  return 1;
+ }
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve(0,opener->kind,opener->profile,opener->browser_id,popup_id);
- if(!e)return 1;
+ if(!e) {
+  goCefPopupTabFailed(0,opener->handle,popup_id,shim_popup_route(frame,disposition,gesture),SHIM_POPUP_REFUSED,(char*)shim_creation_error());
+  return 1;
+ }
  shim_lifecycle_browser_t* previous=shim_lifecycle_popup_scope_enter(e);
  int refused=p->backing && p->backing->on_before_popup?p->backing->on_before_popup(p->backing,browser,frame,
   popup_id,url,name,disposition,gesture,features,wi,client,settings,extra,no_js):0;
  shim_lifecycle_popup_scope_leave(previous);
- if(refused || !client) {shim_lifecycle_envelope_released(e);return 1;}
+ if(refused) {shim_lifecycle_envelope_released(e);return 1;}
 #if defined(_WIN32)
  if(!shim_popup_tab_reserved(e->opener_id,popup_id)){
-  e->root_window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
-  if(!e->root_window_token){
-   shim_popup_frame_abort(e->opener_id,popup_id,0);shim_popup_request_drop(e->opener_id,popup_id,0);
-   shim_lifecycle_envelope_released(e);return 1;
-  }
-  shim_lifecycle_window_profile(e->root_window_token,e->profile);
+  goCefPopupTabFailed(0,opener->handle,popup_id,shim_popup_route(frame,disposition,gesture),
+                     SHIM_POPUP_REFUSED,"popup_tab_reservation_missing");
+  shim_popup_request_drop(e->opener_id,popup_id,0);
+  shim_lifecycle_envelope_released(e);return 1;
  }
 #endif
 #if defined(__linux__) || defined(__APPLE__)
@@ -122,7 +127,7 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  cef_client_t* source=*client==p->owner?p->client:*client;
  cef_client_t* proxy=shim_lifecycle_client(source?source:p->client,e);
  if(!proxy){
-  shim_popup_frame_abort(e->opener_id,popup_id,0);shim_popup_tab_abort(e->opener_id,popup_id);
+  shim_popup_tab_abort(e->opener_id,popup_id,"popup_lifecycle_client_allocation_failed");
   shim_popup_request_drop(e->opener_id,popup_id,0);
   shim_lifecycle_popup_aborted(e->opener_id,popup_id);shim_lifecycle_envelope_released(e);return 1;
  }

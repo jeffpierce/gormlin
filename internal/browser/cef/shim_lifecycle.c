@@ -106,9 +106,6 @@ void shim_lifecycle_adopted(cef_browser_t* browser,int handle) {
  if(!e) return;
  e->handle=handle; e->adopted=handle>0; publish(e,1);
 }
-void shim_lifecycle_presented(cef_browser_t* browser) {
- shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);if(e)e->presented=1;
-}
 void shim_lifecycle_before_close(cef_browser_t* browser) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);
  if(!e) return;
@@ -140,9 +137,8 @@ static void collect(void) {
     e->retired=1;
     if(e->opener_id>=0 && e->popup_id>=0) {
      // Zero handle limits family cleanup to this exact opener/popup pair.
-     shim_popup_frame_abort(e->opener_id,e->popup_id,0);
      shim_popup_request_drop(e->opener_id,e->popup_id,0);
-     shim_popup_tab_abort(e->opener_id,e->popup_id);
+     shim_popup_tab_abort(e->opener_id,e->popup_id,"cef_popup_client_released_before_creation");
     }
     publish(e,2);
    }

@@ -61,6 +61,7 @@ static cef_browser_process_handler_t* g_bph = NULL;
 void shim_context_menu_install(cef_client_t* client);
 void shim_shell_permission_install(cef_client_t* client);
 void shim_jsdialog_install(cef_client_t* client);
+extern void goCefContentBoundsRefused(int handle);
 
 static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
                                          cef_browser_t* browser,
@@ -89,6 +90,18 @@ static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
   if (h == 0) shim_popup_address(browser, url);
   if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, shim_address_entry_has_post_data(browser));
   if (h != 0) shim_native_address_change(h, browser, frame, url);
+}
+
+/* Content geometry comes from the Browser pane. Even a script-opened
+ * tab may not use moveTo/resizeTo to move its native child over the shell. */
+static int CEF_CALLBACK on_contents_bounds_change(cef_display_handler_t* self,
+    cef_browser_t* browser, const cef_rect_t* new_bounds) {
+  (void)self; (void)new_bounds;
+  shim_lifecycle_browser_t* owner = shim_lifecycle_find_browser(browser);
+  int embedded = owner && shim_kind_is_page(owner->kind) && owner->handle > 0;
+  if (embedded) goCefContentBoundsRefused(owner->handle);
+  if (browser) browser->base.release(&browser->base);
+  return embedded;
 }
 
 static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
@@ -156,7 +169,11 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
   if (h != 0) {
     shim_shell_retire(h, 1);
     shim_table_free(h);
-    shim_emit_event(h, SHIM_EV_BEFORECLOSE, NULL, 0);
+    /* Only an adopted popup with no host close attempt can be a script
+     * close. CEF reports teardown, without a script-vs-Chrome distinction. */
+    shim_lifecycle_browser_t* entry = shim_lifecycle_find_browser(browser);
+    int popup_content_close = entry && entry->popup_id >= 0 && !entry->closing;
+    shim_emit_event(h, SHIM_EV_BEFORECLOSE, NULL, popup_content_close);
 #if defined(__linux__)
     shim_linux_content_closed();
 #endif
@@ -237,6 +254,7 @@ void shim_client_init(void) {
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  g_display->on_contents_bounds_change = on_contents_bounds_change;
   shim_favicon_install(g_display);
   shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;

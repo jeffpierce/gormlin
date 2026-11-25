@@ -24,7 +24,6 @@ typedef struct {
  uint64_t key;
  int browser_id, opener_browser_id, opener_handle, closing;
  cef_browser_t* browser; /* owned until popup BeforeClose projection clears */
- void* frame; /* independent WindowToken owns actual native destruction */
 } shim_popup_projection_t;
 
 typedef struct shim_lifecycle_browser {
@@ -33,7 +32,7 @@ typedef struct shim_lifecycle_browser {
  uint64_t epoch, token, profile, close_attempt,join_attempt,window_token,root_window_token;
  int window_bound,root_window_bound,is_shell;
  int handle, kind, browser_id, opener_id, popup_id;
- int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ int created, retired, adopted, closing, declined, close_on_created,popup_capacity_reserved;
  shim_popup_projection_t popup;
  LONG envelope_released;
  cef_browser_t* browser; /* census owner until BeforeClose epilogue */
@@ -61,7 +60,6 @@ shim_lifecycle_browser_t* shim_lifecycle_find(uint64_t token);
 shim_lifecycle_browser_t* shim_lifecycle_find_browser(cef_browser_t* browser);
 void shim_lifecycle_created(shim_lifecycle_browser_t* entry, cef_browser_t* browser);
 void shim_lifecycle_adopted(cef_browser_t* browser, int handle);
-void shim_lifecycle_presented(cef_browser_t* browser);
 void shim_lifecycle_bind_browser_window(shim_lifecycle_browser_t* entry);
 cef_client_t* shim_lifecycle_client_for(cef_client_t* backing,int handle,int kind);
 void shim_lifecycle_before_close(cef_browser_t* browser);

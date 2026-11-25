@@ -88,7 +88,9 @@ static int finish_if_ready(int handle, uint64_t browser_key, int at_shell_notice
   shim_slot_t* slot = shim_slot_get(handle);
   if (browser_key == 0 || shim_lifecycle_creation_key(handle) != browser_key) return 0;
   shim_lifecycle_browser_t* owner = shim_lifecycle_find(browser_key);
-  if (owner != NULL && owner->handle == handle && owner->declined) return 0;
+  /* A previous Stay prevents timer retries, but a new CEF notice may
+   * report a later script close. Read readiness for that exact HWND. */
+  if (!at_shell_notice && owner != NULL && owner->handle == handle && owner->declined) return 0;
   if (!live_page_tab(handle) || (slot != NULL && slot->close_detached)) {
     if (!shim_page_close_destroy_asked(handle, browser_key)) return 0;
     if (shim_page_close_destroy_handle_pending(handle, browser_key)) return 0;
@@ -237,6 +239,13 @@ void shim_page_close_retiring(int handle) {
   } else if (shim_page_close_destroy_asked(handle, key) &&
              !shim_page_close_destroy_handle_pending(handle, key)) {
     shim_page_close_destroy_retry_asked(handle, key);
+  } else if (slot != NULL && !slot->close_detached && slot->browser &&
+             shim_lifecycle_popup_id(slot->browser) >= 0) {
+    /* A script can reach BeforeClose before Chrome posts its root notice.
+     * Retire this exact widget even when Gormlin never asked for its close. */
+    HWND hwnd = page_window(handle, NULL);
+    if (hwnd && IsWindow(hwnd))
+      finish_page_close(handle, hwnd, EV_CLOSED_BEFORE_READY, 0);
   }
   if (!g_quit_pending || g_resume_posted || page_tab_count() != 0) return;
   sink = shim_content_close_sink();

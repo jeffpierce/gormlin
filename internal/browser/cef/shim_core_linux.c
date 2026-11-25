@@ -1,6 +1,7 @@
 //go:build linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_signal.h"
 #include "include/capi/cef_task_capi.h"
@@ -106,6 +107,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD_REQUIRED(cef_initialize, fp_initialize_t);
   LOAD_REQUIRED(cef_shutdown, fp_plain_t);
   LOAD_REQUIRED(cef_id_for_command_id_name, fp_command_id_t);
+  LOAD_OPTIONAL(cef_id_for_pack_string_name, shim_pack_string_id_fn);
   LOAD_REQUIRED(cef_do_message_loop_work, fp_plain_t);
   LOAD_REQUIRED(cef_register_scheme_handler_factory, fp_register_scheme_handler_factory_t);
   LOAD_OPTIONAL(cef_browser_host_create_browser_sync, fp_create_browser_sync_t);
@@ -231,6 +233,7 @@ int shim_start(const unsigned short* content, int content_len,
   executable[n] = 0;
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
+  shim_apply_branding(g_app, &settings);
   /* Linux sandbox remains enabled; a missing host sandbox is a real startup error. */
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.remote_debugging_port = 0;

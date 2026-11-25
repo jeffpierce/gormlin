@@ -187,8 +187,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	level := b.log.Info
 	if ev.Kind == cef.EventPopupRefused {
 		level = b.log.Warn
-	} else if ev.Kind == cef.EventPopupAddress || ev.Kind == cef.EventPopupTitle {
-		level = b.log.Debug // page-driven and frequent; page titles are never logged
+	} else if ev.Kind == cef.EventPopupAddress || ev.Kind == cef.EventPopupTitle ||
+		(ev.Kind == cef.EventPopupRequested && p.AsTab) || ev.Kind == cef.EventPopupAborted {
+		level = b.log.Debug // The route logs its terminal decision separately.
 	}
 	level("browser popup", args...)
 	if changed && !b.browserWindowTearingDown() {

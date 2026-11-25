@@ -9,6 +9,7 @@
  * handle instead of touching a process-wide global. */
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_content_close_windows.h"
 #include "shim_child_process_windows.h"
@@ -84,6 +85,8 @@ static int load_cef(const unsigned short* dir, int dir_len) {
   p_cef_initialize = (fp_initialize_t)(void*)GetProcAddress(m, "cef_initialize");
   p_cef_shutdown = (fp_plain_t)(void*)GetProcAddress(m, "cef_shutdown");
   p_cef_id_for_command_id_name=(fp_command_id_t)(void*)GetProcAddress(m, "cef_id_for_command_id_name");
+  p_cef_id_for_pack_string_name = (shim_pack_string_id_fn)(void*)
+      GetProcAddress(m, "cef_id_for_pack_string_name");
   p_cef_do_message_loop_work =
       (fp_plain_t)(void*)GetProcAddress(m, "cef_do_message_loop_work");
   p_cef_register_scheme_handler_factory =
@@ -179,6 +182,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   cef_settings_t st;
   memset(&st, 0, sizeof(st));
   st.size = sizeof(st);
+  shim_apply_branding(g_app, &st);
   /* no_sandbox: Chromium's Windows sandbox needs the exe built with specific
    * linker settings plus a sandbox_info struct passed to cef_initialize —
    * that is hardening-phase work (the project lead's ruling).

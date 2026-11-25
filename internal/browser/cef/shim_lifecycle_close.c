@@ -45,9 +45,7 @@ int shim_lifecycle_shell_can_close(void) {
 }
 void shim_lifecycle_poll_windows(void) {
 #if defined(_WIN32)
- extern void shim_popup_frame_retry_destroy_pending(void);
  extern void shim_page_close_retry_destroy_pending(void);
- shim_popup_frame_retry_destroy_pending();
  shim_page_close_retry_destroy_pending();
 #elif defined(__linux__)
  extern void shim_linux_lifecycle_windows_poll(void);

@@ -115,7 +115,7 @@ func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
 		}
 	}
 	b.log.Warn("browser popup tab adoption pending cleanup", "module", "browser", "receipt", true,
-		"tab_id", a.tabID, "browser_key", a.key.String(), "effect", "tab_retained_until_matching_native_close")
+		"tab_id", a.tabID, "browser_key", a.key.String(), "error", err, "effect", "tab_retained_until_matching_native_close")
 	b.postState()
 }
 

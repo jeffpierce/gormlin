@@ -49,20 +49,3 @@ func (h *Host) SetCaptureExclusion(on bool) (state string, readback uint32, err 
 	}
 	return CaptureIncluded, uint32(back), nil
 }
-
-//export goCefSecurePopupCapture
-func goCefSecurePopupCapture(openerHandle C.int, popupID C.int, applied C.int, nativeErr C.uint) {
-	h := getActiveHost()
-	if h == nil {
-		return
-	}
-	if applied != 0 {
-		h.log.Info("browser.secure.capture_exclusion", "module", moduleBrowser, "receipt", true,
-			"surface", "popup_frame", "opener_handle", int(openerHandle), "popup_id", int(popupID),
-			"capture_exclusion", CaptureExcluded)
-		return
-	}
-	h.log.Warn("browser.secure.capture_exclusion", "module", moduleBrowser, "receipt", true,
-		"surface", "popup_frame", "opener_handle", int(openerHandle), "popup_id", int(popupID),
-		"capture_exclusion", "failed", "native_error", uint32(nativeErr))
-}

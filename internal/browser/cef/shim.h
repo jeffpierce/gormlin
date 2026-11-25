@@ -254,7 +254,7 @@ enum {
   SHIM_EV_CONSOLE = 2,     /* str = "source|message", aux = line number */
   SHIM_EV_ADDRESS = 3,     /* str = new main-frame URL, aux = 1 when reached by POST */
   SHIM_EV_CREATED = 4,     /* aux = native browser identifier */
-  SHIM_EV_BEFORECLOSE = 5, /* no payload; handle is no longer valid after */
+  SHIM_EV_BEFORECLOSE = 5, /* aux: adopted popup closed without a host request */
   SHIM_EV_LOADEND = 6,     /* aux = HTTP status code */
   SHIM_EV_LOADERROR = 7,   /* str = failed URL, aux = cef_errorcode_t */
   SHIM_EV_LOADSTART = 8,   /* main-frame load started */

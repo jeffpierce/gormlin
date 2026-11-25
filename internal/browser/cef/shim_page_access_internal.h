@@ -29,48 +29,25 @@ int shim_popup_request_note(int opener_id, int opener_handle, int popup_id,
 int shim_popup_request_take(int opener_id, int popup_id, unsigned short* out);
 void shim_popup_request_drop(int opener_id, int popup_id, int opener_handle);
 
-/* Popup frames (shim_popup_frame_windows.c); other platforms keep CEF's default.
- * prepare returns 0, cause in *win32_error, when the popup must be refused.
- * adopt sets *popup_id to the matched frame's request (-1 when none). */
-#if defined(_WIN32)
-int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
-    const cef_popup_features_t* features, cef_window_info_t* window_info,
-    unsigned int* win32_error);
-void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
-    int* popup_id);
-void shim_popup_frame_title(void* frame, const cef_string_t* title);
-void shim_popup_frame_release(void* frame);
-void shim_popup_frame_abort(int opener_id, int popup_id, int opener_handle);
-int shim_popup_frame_close_requested(void* frame, int may_request);
-#else
-static inline int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
-    const cef_popup_features_t* features, cef_window_info_t* window_info,
-    unsigned int* win32_error) {
-  (void)opener_handle; (void)opener_id; (void)popup_id; (void)features;
-  (void)window_info; (void)win32_error;
-  return 1;
-}
-static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o, int* popup_id) {
-  (void)b; (void)h; (void)o; (void)popup_id;
-  return NULL;
-}
-static inline void shim_popup_frame_title(void* f, const cef_string_t* t) { (void)f; (void)t; }
-static inline void shim_popup_frame_release(void* f) { (void)f; }
-static inline void shim_popup_frame_abort(int o, int p, int h) { (void)o; (void)p; (void)h; }
-#endif
+/* Preserve CEF's disposition and request attribution until exact adoption. */
+#define SHIM_POPUP_DISPOSITION_MASK 0xff
+#define SHIM_POPUP_USER_GESTURE 0x100
+#define SHIM_POPUP_EXTENSION 0x200
+#define SHIM_POPUP_REFUSED 9
+int shim_popup_route(cef_frame_t* frame, int disposition, int user_gesture);
+void goCefPopupTabFailed(int handle, int opener_handle, int popup_id, int routing,
+    int cause, char* detail);
 
-/* Tab-disposition popups adopted as Gormlin tabs (shim_popup_tab_windows.c on
+/* Page popups adopted as Gormlin tabs (shim_popup_tab_windows.c on
  * Windows, shim_popup_tab_darwin.m on the Mac), and the page canvas
  * (shim_page_canvas_windows.c). Linux keeps CEF's default. */
 #if defined(_WIN32) || defined(__APPLE__)
 #define SHIM_POPUP_TABS 1
-int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int disposition,
+int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int routing,
     cef_window_info_t* window_info, cef_dictionary_value_t** extra_info);
 int shim_popup_tab_reserved(int opener_id,int popup_id);
 int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id);
-void shim_popup_tab_abort(int opener_id, int popup_id);
-unsigned long long shim_popup_frame_oldest(int opener_id); /* seq, 0 when none */
-unsigned long long shim_popup_seq_next(void);
+void shim_popup_tab_abort(int opener_id, int popup_id, const char* cause);
 #else
 #define SHIM_POPUP_TABS 0
 static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_info_t* w,
@@ -79,7 +56,7 @@ static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_
   return 0;
 }
 static inline int shim_popup_tab_adopt(cef_browser_t* b, int o) { (void)b; (void)o; return 0; }
-static inline void shim_popup_tab_abort(int o, int p) { (void)o; (void)p; }
+static inline void shim_popup_tab_abort(int o, int p, const char* cause) { (void)o; (void)p; (void)cause; }
 #endif
 #if defined(_WIN32) || defined(__APPLE__)
 void shim_page_canvas_apply(cef_browser_t* browser, int phase);

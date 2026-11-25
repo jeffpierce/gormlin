@@ -3,15 +3,8 @@
 #include "shim_internal.h"
 
 /*
- * Web-page popups (window.open, target=_blank), routed by CEF's declared
- * disposition. NEW_FOREGROUND_TAB and NEW_BACKGROUND_TAB from a content tab are
- * created as Gormlin tabs (shim_popup_tab_windows.c); the rest, NEW_POPUP among
- * them, open in a plain Gormlin frame (shim_popup_frame_windows.c). Both keep
- * window.opener, which SSO flows need.
- *
- * Each popup is tracked against its opener so Go can show it and so closing
- * the opener tab closes it. Popups are not in the slot table: their events
- * carry the opener's tab handle and the popup's native browser id.
+ * CEF keeps the original popup browser (and window.opener) when we embed it
+ * as a Browser tab. Separate native popups use the opener projection below.
  */
 
 #define POPUP_MAX 16
@@ -55,17 +48,6 @@ static int opener_tab_handle(int opener_browser_id) {
   return h != 0 ? h : shim_popup_opener_handle(opener_browser_id);
 }
 
-/* A windowed page tab, or a popup already in a Gormlin frame: its popups get
- * a frame too. The shell is Views-hosted, where CEF ignores window_info. */
-static int frames_popups(int opener_browser_id) {
-  int h = shim_table_find_by_browser_id(opener_browser_id);
-  shim_slot_t* slot = h != 0 ? shim_slot_get(h) : NULL;
-  popup_t* p;
-  if (slot != NULL) return shim_kind_is_page(slot->context_kind) && slot->view == NULL;
-  p = popup_find(opener_browser_id);
-  return p != NULL && p->frame != NULL;
-}
-
 static void close_popup(popup_t* p, int force) {
   (void)force; /* Visible popup dismissal always honors matching Stay. */
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(p->browser);
@@ -82,13 +64,24 @@ void shim_popup_close_declined(int browser_id) {
  popup_t* p=popup_find(browser_id);if(p)p->closing=0;
 }
 
-/* A tab disposition from a page tab, or from a popup a page tab owns. */
+int shim_popup_route(cef_frame_t* frame, int disposition, int user_gesture) {
+  int routing = disposition & SHIM_POPUP_DISPOSITION_MASK;
+  if (user_gesture) routing |= SHIM_POPUP_USER_GESTURE;
+  if (frame && shim_frame_url_has_prefix(frame, "chrome-extension://")) routing |= SHIM_POPUP_EXTENSION;
+  return routing;
+}
+
 static int popup_as_tab(int handle, cef_window_open_disposition_t disposition) {
   shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
-  if (!SHIM_POPUP_TABS || (disposition != CEF_WOD_NEW_FOREGROUND_TAB &&
-                           disposition != CEF_WOD_NEW_BACKGROUND_TAB))
-    return 0;
-  return slot != NULL && shim_kind_is_page(slot->context_kind) && !shim_ext_is_control(handle);
+  if (!SHIM_POPUP_TABS || !slot || slot->retiring || !shim_kind_is_page(slot->context_kind) ||
+      shim_ext_is_control(handle)) return 0;
+#if defined(_WIN32)
+  /* CEF ignores window_info for Views openers. Only our native page slot can
+   * supply the shell child route. A nested popup tab is itself a page slot. */
+  if (slot->view || !slot->browser) return 0;
+  if (disposition == CEF_WOD_NEW_POPUP || disposition == CEF_WOD_NEW_WINDOW) return 1;
+#endif
+  return disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB;
 }
 
 static int CEF_CALLBACK on_before_popup(
@@ -103,29 +96,31 @@ static int CEF_CALLBACK on_before_popup(
   int handle = opener_tab_handle(opener);
   int no_js = no_javascript_access != NULL && *no_javascript_access != 0;
   int as_tab = popup_as_tab(handle, target_disposition);
-  unsigned int frame_error = 0;
-  (void)self; (void)frame; (void)target_frame_name; (void)client;
+  int routing = shim_popup_route(frame, target_disposition, user_gesture);
+  (void)self; (void)target_frame_name; (void)client; (void)features;
   /* aux: popup id (20 bits), gesture, no_javascript_access, as_tab, disposition. */
   int aux = (popup_id & 0xfffff) | ((user_gesture ? 1 : 0) << 20) | (no_js << 21) |
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
   /* Another application's link opens no tab or window, whatever the cap:
    * it is offered on the opener's tab like a same-tab link. */
-  if (shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
+  if (shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) {
+    if (as_tab) goCefPopupTabFailed(0, handle, popup_id, routing, SHIM_POPUP_REFUSED, "external_application_link");
+    return 1;
+  }
+#if defined(_WIN32)
+  if (!as_tab) {
+    goCefPopupTabFailed(0, handle, popup_id, routing, SHIM_POPUP_REFUSED, "no_embedded_popup_route");
+    return 1;
+  }
+#endif
   if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
   }
   shim_emit_event(handle, SHIM_EV_POPUP_REQUESTED, target_url, aux);
   /* A tab is created at the stage; refusals carry their own receipt. */
-  if (as_tab && !shim_popup_tab_prepare(handle, opener, popup_id, (int)target_disposition,
-                                        window_info, extra_info))
+  if (as_tab && !shim_popup_tab_prepare(handle, opener, popup_id, routing, window_info, extra_info))
     return 1;
-  /* A page's popup gets Gormlin's frame; no frame means no popup, never Chrome's. */
-  if (!as_tab && frames_popups(opener) &&
-      !shim_popup_frame_prepare(handle, opener, popup_id, features, window_info, &frame_error)) {
-    shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, -(int)(frame_error & 0x7fffffff) - 1);
-    return 1;
-  }
   shim_popup_request_note(opener, handle, popup_id, target_url);
   if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
   /* Only a popup adopted as a tab has the address-bar badge; a framed or
@@ -138,8 +133,7 @@ static void CEF_CALLBACK on_before_popup_aborted(
     cef_life_span_handler_t* self, cef_browser_t* browser, int popup_id) {
   int opener = browser != NULL ? browser->get_identifier(browser) : -1;
   (void)self;
-  shim_popup_frame_abort(opener, popup_id, 0);
-  shim_popup_tab_abort(opener, popup_id);
+  shim_popup_tab_abort(opener, popup_id, "cef_popup_aborted");
   shim_popup_request_drop(opener, popup_id, 0);
   shim_emit_event(opener_tab_handle(opener), SHIM_EV_POPUP_ABORTED, NULL, popup_id);
 }
@@ -150,7 +144,7 @@ void shim_popup_install(cef_life_span_handler_t* lifespan) {
 }
 
 /* Emits popup_opened with the target origin and path from the popup's request
- * (matched by the frame's popup id, else the opener's only pending request),
+ * (matched by popup id, else the opener's only pending request),
  * else CEF's main-frame URL. aux = browser id | url source << 24. */
 static void emit_opened(cef_browser_t* browser, int opener_handle, int opener, int popup_id, int id) {
   static unsigned short buf[SHIM_POPUP_URL_CAP];
@@ -198,7 +192,6 @@ int shim_popup_after_created(cef_browser_t* browser) {
   browser->base.add_ref(&browser->base);
   p->key=entry->token; p->browser=browser; p->browser_id=id;
   p->opener_browser_id=opener;
-  p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
   emit_opened(browser,p->opener_handle,opener,popup_id,id);
   return 1;
 }
@@ -222,7 +215,6 @@ void shim_page_access_browser_closing(cef_browser_t* browser) {
   popup_t closed=*p;
   memset(p,0,sizeof(*p)); /* Clear before any native/event reentry. */
   shim_emit_event(closed.opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
-  shim_popup_frame_release(closed.frame);
   closed.browser->base.release(&closed.browser->base);
 }
 
@@ -235,7 +227,6 @@ void shim_popup_title(cef_browser_t* browser, const cef_string_t* title) {
   popup_t* p = popup_find(browser->get_identifier(browser));
   if (p == NULL) return;
   int handle=p->opener_handle, id=p->browser_id;
-  shim_popup_frame_title(p->frame, title);
   shim_emit_event(handle, SHIM_EV_POPUP_TITLE, title, id);
 }
 
@@ -273,23 +264,3 @@ int shim_popup_close_one(int browser_id) {
   close_popup(p, 1);
   return 1;
 }
-
-#if defined(_WIN32)
-extern void goCefPopupWindowClose(int opener_handle, int browser_id, int outcome);
-
-/* The operator closed a popup's frame (or CEF's teardown posted WM_CLOSE to
- * it). Returns 0 when no popup lives in it, so the frame destroys itself. */
-int shim_popup_frame_close_requested(void* frame, int may_request) {
-  uint64_t cursor=0;
-  for(popup_t* p;(p=popup_next(cursor))!=NULL;) {
-    cursor=p->key;
-    if(p->frame!=frame)continue;
-    int outcome = p->closing || !may_request ? 2 : 1;
-    goCefPopupWindowClose(p->opener_handle, p->browser_id, outcome);
-    if (outcome == 1) close_popup(p, 0); /* runs the page's beforeunload */
-    return 1;
-  }
-  goCefPopupWindowClose(0, -1, 3);
-  return 0;
-}
-#endif

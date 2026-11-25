@@ -16,6 +16,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.mu.Lock()
 	if b.adapter == nil || b.adapter.host == nil {
 		b.mu.Unlock()
+		b.log.Info("browser popup decision", popupDecisionArgs(p, "", "", "refused", "browser_host_unavailable")...)
 		return
 	}
 	host := b.adapter.host
@@ -32,8 +33,10 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		b.secure.mu.Unlock()
 	}
 	if !key.Valid() || !classified {
-		b.log.Warn("browser popup tab adoption retained outside tab projection", "module", "browser", "receipt", true,
-			"reason", "native_profile_identity_unavailable", "effect", "exact_native_owner_retained")
+		b.mu.Lock()
+		openerID := b.tabIDLocked(p.OpenerHandle)
+		b.mu.Unlock()
+		b.log.Info("browser popup decision", popupDecisionArgs(p, openerID, "", "refused", "native_profile_identity_unavailable")...)
 		if key.Valid() {
 			host.CloseBrowser(context.Background(), key, cef.CloseVisible)
 		}
@@ -54,8 +57,10 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	owner.activation.host, owner.activation.activeID = host, tabID
 	b.mu.Lock()
 	stopping := b.shuttingDown
+	openerID := b.tabIDLocked(p.OpenerHandle)
 	if b.tabs[ev.Handle] != nil {
 		b.mu.Unlock()
+		b.log.Info("browser popup decision", popupDecisionArgs(p, openerID, "", "refused", "tab_handle_already_registered")...)
 		return
 	}
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
@@ -63,10 +68,8 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	b.mu.Unlock()
-	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
-		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
-		"target_url", secureLogURL(secure, p.URL)}
-	b.log.Info("browser popup tab registered", args...)
+	args := popupDecisionArgs(p, openerID, tabID, "tab", "cef_popup_adopted")
+	b.log.Info("browser popup decision", append(args, "browser_key", key.String(), "matched_by", p.MatchedBy)...)
 	b.postState()
 	if stopping || b.browserWindowTearingDown() {
 		return
@@ -79,6 +82,13 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		return
 	} // native child stays retained; no new post-Stay epoch
 	b.startBrowserSettlement(func() { defer finish(); b.presentAdoptedTab(work, owner) })
+}
+
+func popupDecisionArgs(p cef.PopupInfo, openerID, tabID, outcome, cause string) []any {
+	return []any{"module", string(seam.ModuleBrowser), "receipt", true, "outcome", outcome, "cause", cause,
+		"opener_handle", p.OpenerHandle, "opener_tab_id", openerID, "popup_id", p.PopupID,
+		"tab_id", tabID, "source", p.Source, "user_gesture", p.UserGesture,
+		"disposition", cef.DispositionName(p.Disposition)}
 }
 
 // Opener identity is only strip ordering; it is never profile authority.

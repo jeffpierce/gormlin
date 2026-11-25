@@ -8,9 +8,8 @@ package cef
 import "C"
 
 // Popup lifecycle events from shim_popup.c. Handle is the opener's tab handle
-// (0 when the opener is not a Gormlin tab). Page popups are real windows that
-// keep window.opener; Gormlin tracks them and closes them with the opener. A
-// requested event with AsTab is a tab-disposition popup CEF creates at the stage.
+// (0 when the opener is not a Gormlin tab). AsTab identifies popups which CEF
+// creates with the original window.opener and which Gormlin adopts into the pane.
 const (
 	EventPopupRequested EventKind = 40
 	EventPopupOpened    EventKind = 41
@@ -33,6 +32,7 @@ type PopupInfo struct {
 	URL         string
 	Title       string
 	UserGesture bool
+	Source      string // page or extension, from the initiating CEF frame
 	Disposition int
 	// NoJavaScriptAccess is CEF's declared no_javascript_access; AsTab means
 	// the popup is created as a Gormlin tab (route tab_adopted).
