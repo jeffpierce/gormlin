@@ -1,6 +1,6 @@
 ---
 name: palace
-description: "Use the palace memory tool: bootstrap a session, recall by query, read and save memories with command ids and revision guards, archive instead of deleting, and what its empty or degraded results mean. Load before reading or writing Palace memory."
+description: "Use the palace memory tool: bootstrap a session, recall by query, read and save memories (a save lands on the current version), stop or resume index runs, archive instead of deleting, and what its empty or degraded results mean. Load before reading or writing Palace memory."
 ---
 # palace
 
@@ -20,11 +20,14 @@ Call shape: `{"area": "<area>", "request": {"action": "...", ...}}`. One action 
 `area: memory`, actions `query`, `get`, `save`, `delete`, `databases`. Name `database` explicitly outside a standing-agent call; `databases` lists what exists.
 - `get` by `memory_id` returns a byte range (`offset_bytes`, `max_bytes` up to 65536); keep fetching from the next offset until `complete`.
 - `save` with no `memory_id` creates; with `memory_id` and new fields inside `memory` it edits (omitted subject and type stay). `memory` fields: memory_type, subject, content, keywords, tags, foundational, archived. Query first to see which memory_type labels the database already uses and match them. Write a findable subject and content that stands alone.
-- `command_id` makes a save safely repeatable; `expected_updated_at` refuses overwriting a newer edit.
+- A save or delete always applies to the memory as stored now; there is no version check to pass (an `expected_updated_at` field is refused as unknown). `command_id` is optional and makes a save safely repeatable. Re-read with `get` first if someone else may have edited it, since your save replaces their text.
 - Prefer `archived:true` over `delete`. Embedding is queued after save, so recall may not find a just-saved entry yet.
+
+## Index runs
+`area: index`: `stop` and `resume` act at once on `run_id`, or on the current run when you leave it out; `command_id` is optional. Stopping a run that is not running, or resuming one that is, returns it unchanged, so repeating either is safe. There is no attempt number to pass.
 
 ## Cross-database links
 In `area: crosslink`, `link` and `unlink` take `source_db`, `source_id`, `target_db`, `target_id`, and `relation_type`. The host derives the class. Unregistered labels are annotations with no effect on authority or exclusion. Inactive registered labels are refused. Link also takes `strength` and optional `bidirectional`. Supply a stable `command_id` if you may need to retry.
 
 ## Typed errors
-`ERR-ROUTE-UNAVAILABLE` (Palace cannot be reached; this is not "empty"), `ERR-GENERATION-STALE` (the memory changed; re-read before editing), `ERR-CANCELLED`, `ERR-PROTOCOL-UNQUALIFIED` (unknown action or oversize result; reduce the range). Never conclude absence from an error.
+`ERR-ROUTE-UNAVAILABLE` (Palace cannot be reached; this is not "empty"), `ERR-GENERATION-STALE` (the memory or index run you named is gone or cannot take that action; the message says which), `ERR-CANCELLED`, `ERR-PROTOCOL-UNQUALIFIED` (unknown action or oversize result; reduce the range). Never conclude absence from an error.

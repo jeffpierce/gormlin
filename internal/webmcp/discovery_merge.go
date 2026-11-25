@@ -57,7 +57,8 @@ func (w *indexWriter) findMemory(ctx context.Context, origin string) (int64, err
 
 // merge reads the origin's stored document, folds this visit into it and saves
 // it. The command id makes a retried create idempotent; an update's id carries
-// the version it replaces.
+// the version it was merged from. The save lands on the stored entry as it is
+// now (gormlin:189); this writer's one goroutine is the only one merging sites.
 func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, bytes int, command string, werr *seam.WebMCPError) {
 	s := w.s
 	if werr := w.ensureDatabase(ctx); werr != nil {
@@ -68,7 +69,6 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 		return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the index lookup failed: "+err.Error())
 	}
 	var old *siteDoc
-	var expected string
 	command = "webmcp-disc-" + sha256Hex([]byte(site.origin))[7:15] + "-" + site.digest[:12]
 	if id != 0 {
 		stored, err := s.cfg.Palace.ReadMemory(ctx, IndexDatabase, id)
@@ -78,8 +78,7 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 			w.mu.Unlock()
 			return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the stored site could not be read: "+err.Error())
 		}
-		expected = stored.UpdatedAt
-		command += "-" + sha256Hex([]byte(expected))[7:15]
+		command += "-" + sha256Hex([]byte(stored.UpdatedAt))[7:15]
 		if old, err = parseFramed(stored.Content); err != nil {
 			s.log.Warn("webmcp.discovery.failed", "effect", "site_document_rewritten", "origin", site.origin, "memory_id", id, "cause", "stored_document_unreadable_rewritten")
 			old = nil
@@ -96,7 +95,7 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 	mem := siteMemory(doc, content)
 	mem.ID = id
 	receipt, err := s.cfg.Palace.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: command, Database: IndexDatabase,
-		Action: "save", ExpectedUpdatedAt: expected, Memory: mem})
+		Action: "save", Memory: mem})
 	if err != nil {
 		return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the Palace refused the site write: "+err.Error())
 	}

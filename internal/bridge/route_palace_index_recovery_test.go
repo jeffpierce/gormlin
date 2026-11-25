@@ -47,7 +47,7 @@ func TestPalaceIndexRecoveryRoutes(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("recorded-command query was not routed")
 	}
-	page.invoke(string(KindCommand), rawEnvelope(t, SchemaPalaceIndexReplayRecorded, "replay", map[string]any{"database": "prime", "run_id": "run", "record": map[string]any{"run_id": "run", "control": map[string]any{"database": "prime", "run_id": "run", "command_id": "saved", "action": "stop", "expected_attempt": 1}, "applied_attempt": 2}}))
+	page.invoke(string(KindCommand), rawEnvelope(t, SchemaPalaceIndexReplayRecorded, "replay", map[string]any{"database": "prime", "run_id": "run", "record": map[string]any{"run_id": "run", "control": map[string]any{"database": "prime", "run_id": "run", "command_id": "saved", "action": "stop"}, "applied_attempt": 2}}))
 	select {
 	case q := <-fake.replays:
 		if q.Record.Control == nil || q.Record.Control.CommandID != "saved" || q.Record.AppliedAttempt != 2 {

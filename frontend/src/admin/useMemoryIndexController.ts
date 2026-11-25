@@ -162,7 +162,7 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
     if (!client || preparationStopBusy.current) return;
     preparationStopBusy.current = true;
     preparationStopPendingRef.current = payload; setPreparationStopPending(payload);
-    preparationStopTarget.current = { database: payload.database, runID: payload.run_id };
+    preparationStopTarget.current = { database: payload.database, runID: payload.run_id ?? '' };
     setStoppingPreparation(true); setError(null); setNotice(null);
     void client.palaceIndexControl(payload)
       .then((next) => {
@@ -185,12 +185,12 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
       if (preparationStopBusy.current || run.state === 'stopping') return;
       const prior = preparationStopPendingRef.current;
       if (prior && (prior.database !== run.database || prior.run_id !== run.run_id)) return;
-      sendPreparationStop(prior ?? { command_id: commandID(), database: run.database, run_id: run.run_id, expected_attempt: run.attempt, action: 'stop' });
+      sendPreparationStop(prior ?? { command_id: commandID(), database: run.database, run_id: run.run_id, action: 'stop' });
       return;
     }
     if (pendingRef.current) return;
     if (action === 'stop' ? !isLive(run) : !isResumable(run)) return;
-    execute({ command_id: commandID(), database: run.database, run_id: run.run_id, expected_attempt: run.attempt, action });
+    execute({ command_id: commandID(), database: run.database, run_id: run.run_id, action });
   }, [client, enabled, execute, sendPreparationStop]);
   const retry = useCallback(() => { if (pendingRef.current) execute(pendingRef.current, true); }, [execute]);
   const retryPreparationStop = useCallback(() => { if (preparationStopPendingRef.current) sendPreparationStop(preparationStopPendingRef.current); }, [sendPreparationStop]);

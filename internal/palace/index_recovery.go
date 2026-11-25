@@ -96,8 +96,8 @@ func (s *IndexService) ReadRecordedIndexCommands(ctx context.Context, in seam.Pa
 		if saved.RunID != in.RunID {
 			continue
 		}
-		control := seam.PalaceIndexControl{CommandID: indexControlCommandID(key, saved), Database: saved.Database, RunID: saved.RunID, ExpectedAttempt: saved.ExpectedAttempt, Action: seam.PalaceIndexAction(saved.Action)}
-		if saved.Database != in.Database || saved.AppliedAttempt < 1 || validIndexControl(control) != nil {
+		control := seam.PalaceIndexControl{CommandID: indexControlCommandID(key, saved), Database: saved.Database, RunID: saved.RunID, Action: seam.PalaceIndexAction(saved.Action)}
+		if saved.Database != in.Database || saved.AppliedAttempt < 1 || control.RunID == "" || validIndexControl(control) != nil {
 			return seam.PalaceIndexRecoveryPage{}, indexRecoveryUnavailable("invalid_saved_control")
 		}
 		add(indexRecoveryControlOrder(control.CommandID, key), seam.PalaceIndexRecordedCommand{RunID: in.RunID, Control: &control, AppliedAttempt: saved.AppliedAttempt})

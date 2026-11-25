@@ -32,25 +32,29 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 
 	update := create
 	update.CommandID = "update-1"
-	update.ExpectedUpdatedAt = created.Memory.UpdatedAt
 	update.Memory = created.Memory
 	update.Memory.Content = "updated content"
 	updated, err := store.MutateMemory(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := update
-	stale.CommandID = "stale-1"
-	if _, err := store.MutateMemory(ctx, stale); err == nil {
-		t.Fatal("stale compare-and-set unexpectedly succeeded")
+	if updated.ReplacedUpdatedAt != created.Memory.UpdatedAt {
+		t.Fatalf("update receipt replaced %q, want the created version %q", updated.ReplacedUpdatedAt, created.Memory.UpdatedAt)
 	}
+	// A save sent from an older view lands on the latest version (gormlin:189).
+	later := update
+	later.CommandID = "from-older-view"
+	landed, err := store.MutateMemory(ctx, later)
+	if err != nil || landed.ReplacedUpdatedAt != updated.Memory.UpdatedAt {
+		t.Fatalf("save from an older view = %+v, %v; want it to replace %q", landed, err, updated.Memory.UpdatedAt)
+	}
+	updated = landed
 
 	reopened, err := Open(ctx, dir, "main", slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit := seam.PalaceMemoryMutation{CommandID: "instruction-edit", Database: "main", Action: "save",
-		ExpectedUpdatedAt: updated.Memory.UpdatedAt, Memory: updated.Memory}
+	edit := seam.PalaceMemoryMutation{CommandID: "instruction-edit", Database: "main", Action: "save", Memory: updated.Memory}
 	edit.Memory.Content = "new source content"
 	edited, err := reopened.MutateMemory(ctx, edit)
 	if err != nil {
@@ -98,7 +102,6 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 	}
 	incremental := edit
 	incremental.CommandID = "incremental-1"
-	incremental.ExpectedUpdatedAt = edited.Memory.UpdatedAt
 	incremental.Memory = edited.Memory
 	incremental.Memory.Content = "incremental persisted content"
 	if _, err := reopened.MutateMemory(ctx, incremental); err != nil {

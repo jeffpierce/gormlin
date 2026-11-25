@@ -42,12 +42,13 @@ type PalaceMemoryPage struct {
 	Limit    int                   `json:"limit"`
 }
 
+// PalaceMemoryMutation always lands on the stored entry as it is now; there is
+// no version precondition. The receipt names the version it replaced.
 type PalaceMemoryMutation struct {
-	CommandID         string             `json:"command_id"`
-	Database          string             `json:"database"`
-	Action            PalaceMemoryAction `json:"action"`
-	ExpectedUpdatedAt string             `json:"expected_updated_at"`
-	Memory            PalaceMemory       `json:"memory"`
+	CommandID string             `json:"command_id"`
+	Database  string             `json:"database"`
+	Action    PalaceMemoryAction `json:"action"`
+	Memory    PalaceMemory       `json:"memory"`
 	// KeepContent (save with Memory.ID > 0 only): Memory.Content was omitted by
 	// the caller, so the stored content is kept exactly. Never written as empty.
 	KeepContent bool `json:"keep_content,omitempty"`
@@ -60,13 +61,16 @@ type PalaceMemoryMutation struct {
 }
 
 type PalaceMemoryReceipt struct {
-	CommandID      string               `json:"command_id"`
-	Database       string               `json:"database"`
-	Action         PalaceMemoryAction   `json:"action"`
-	Memory         PalaceMemory         `json:"memory"`
-	SavedAt        string               `json:"saved_at"`
-	EmbeddingState PalaceEmbeddingState `json:"embedding_state"`
-	EmbeddingCause string               `json:"embedding_cause,omitempty"`
+	CommandID string             `json:"command_id"`
+	Database  string             `json:"database"`
+	Action    PalaceMemoryAction `json:"action"`
+	Memory    PalaceMemory       `json:"memory"`
+	SavedAt   string             `json:"saved_at"`
+	// ReplacedUpdatedAt is the updated_at of the stored version this save or
+	// delete overwrote; empty for a new memory.
+	ReplacedUpdatedAt string               `json:"replaced_updated_at,omitempty"`
+	EmbeddingState    PalaceEmbeddingState `json:"embedding_state"`
+	EmbeddingCause    string               `json:"embedding_cause,omitempty"`
 	// WrittenBy is who issued this command (the saver or the deleter). A replay
 	// carries the ORIGINAL stamp. Output provenance, never part of a request.
 	WrittenBy *WrittenBy `json:"written_by,omitempty"`

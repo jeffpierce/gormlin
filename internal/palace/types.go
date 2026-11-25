@@ -189,6 +189,8 @@ type memoryMutationReceipt struct {
 	// Writer is the stamp of the command (the saver or the deleter). nil marks
 	// a receipt stored before writer tracking.
 	Writer *seam.WriterStamp
+	// ReplacedUpdatedAt is the stored version the command overwrote ("" for a create).
+	ReplacedUpdatedAt string
 }
 
 type catalogSnapshot struct {

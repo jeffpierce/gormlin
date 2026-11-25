@@ -15,18 +15,17 @@ import (
 const maxArguments = seam.PalaceMemoryMaxJSONBytes
 
 type request struct {
-	Action          string      `json:"action"`
-	Database        string      `json:"database"`
-	Text            string      `json:"text"`
-	Archive         string      `json:"archive"`
-	Offset          *int        `json:"offset"`
-	Limit           *int        `json:"limit"`
-	MemoryID        *int64      `json:"memory_id"`
-	OffsetBytes     *int        `json:"offset_bytes"`
-	MaxBytes        *int        `json:"max_bytes"`
-	CommandID       string      `json:"command_id"`
-	ExpectedUpdated string      `json:"expected_updated_at"`
-	Memory          memoryInput `json:"memory"`
+	Action      string      `json:"action"`
+	Database    string      `json:"database"`
+	Text        string      `json:"text"`
+	Archive     string      `json:"archive"`
+	Offset      *int        `json:"offset"`
+	Limit       *int        `json:"limit"`
+	MemoryID    *int64      `json:"memory_id"`
+	OffsetBytes *int        `json:"offset_bytes"`
+	MaxBytes    *int        `json:"max_bytes"`
+	CommandID   string      `json:"command_id"`
+	Memory      memoryInput `json:"memory"`
 }
 
 // memoryInput: an id inside memory (id or memory_id) means the same entry as
@@ -145,7 +144,7 @@ func explainDecodeError(err error) error {
 		field, parseErr := strconv.Unquote(strings.TrimPrefix(err.Error(), unknownPrefix))
 		if parseErr == nil {
 			if field == "expected_updated_at" {
-				return invalid("expected_updated_at belongs at the request level, beside memory, not inside memory")
+				return invalid("expected_updated_at is no longer a field: a save or delete always applies to the memory as stored now; send the request without it")
 			}
 			if field == "id" {
 				// memory.id is accepted inside memory; at the top level the field is memory_id.
@@ -194,9 +193,9 @@ func validateQuery(p *request) error {
 	return nil
 }
 
-// validateMutation: command_id and expected_updated_at are optional. Without
-// a command_id one is minted; without expected_updated_at an update writes the
-// entry as it is now (project lead, 2026-10-27: remove the checks).
+// validateMutation: command_id is optional; without one it is minted. An
+// update always writes the entry as it is now (project lead, 2026-10-27 and
+// gormlin:189: no version precondition).
 func validateMutation(p *request) error {
 	if p.CommandID == "" {
 		p.CommandID = "palace-" + string(seam.NewOpaqueID())
@@ -209,12 +208,6 @@ func validateMutation(p *request) error {
 	}
 	if p.Action == "save" && *p.MemoryID < 0 {
 		return invalid("memory_id must be nonnegative for save; omit it or use 0 to create")
-	}
-	if *p.MemoryID == 0 {
-		p.ExpectedUpdated = "" // a version means nothing for a new entry
-	}
-	if err := boundedText("expected_updated_at", p.ExpectedUpdated, 128, false); err != nil {
-		return err
 	}
 	if p.Action == "delete" {
 		return nil
@@ -268,7 +261,7 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 		id = *p.MemoryID
 	}
 	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
-		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id),
+		Memory:      p.Memory.canonical(id),
 		KeepContent: id > 0 && p.Memory.Content == nil, KeepKeywords: id > 0 && p.Memory.Keywords == nil,
 		KeepTags: id > 0 && p.Memory.Tags == nil, KeepFoundational: id > 0 && p.Memory.Foundational == nil}
 }

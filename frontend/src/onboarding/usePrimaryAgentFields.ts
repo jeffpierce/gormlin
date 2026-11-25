@@ -88,7 +88,7 @@ export function usePrimaryAgentFields(client: HostClient, active: boolean): Prim
         const content = writeAgentDefFields(def.content, { name: nextName, enabled: start.agent.enabled, standing: start.agent.standing,
           entries: { soul: start.agent.soul_entry ?? null, role: start.agent.role_entry ?? null, agent_instructions: start.agent.agent_instructions_entry ?? null } });
         await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save',
-          expected_updated_at: def.updated_at, memory: { ...def, content } });
+          memory: { ...def, content } });
         // A retry after a later failure must not write the name again.
         adopt({ ...start, agent: { ...start.agent, display_name: nextName } });
       }

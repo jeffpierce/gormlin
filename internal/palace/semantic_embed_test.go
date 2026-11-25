@@ -14,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestExplicitEmbedSkipsVectorWhenSavedMemoryChangesDuringProviderCall(t *testing.T) {
+func TestExplicitEmbedEmbedsNewestVersionWhenMemoryIsSavedDuringProviderCall(t *testing.T) {
 	ctx := context.Background()
 	var logs bytes.Buffer
 	store, err := Open(ctx, t.TempDir(), "main", slog.New(slog.NewTextHandler(&logs, nil)))
@@ -54,28 +54,16 @@ func TestExplicitEmbedSkipsVectorWhenSavedMemoryChangesDuringProviderCall(t *tes
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: server.URL, Model: "test-embed:latest", TimeoutSeconds: 10})
 
 	in := seam.PalaceEmbedRequest{CommandID: "embed", Database: "main", MemoryID: saved.Memory.ID}
-	skipped, err := store.EmbedMemory(ctx, in)
-	if err != nil || skipped.SkipCause != "updated_at_mismatch" || skipped.SourceUpdatedAt != saved.Memory.UpdatedAt || skipped.SavedAt != "" {
-		t.Fatalf("stale embed = %+v, %v", skipped, err)
-	}
-	if !strings.Contains(logs.String(), "outcome=skipped cause=updated_at_mismatch") {
-		t.Fatal("skip did not record its cause")
-	}
-	store.mu.Lock()
-	engine, err := store.readExistingEngineLocked("main")
-	store.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(engine.Memories[in.MemoryID].Vector) != 0 || len(engine.EmbeddingReceipts) != 0 || engine.AutoEmbeds[in.MemoryID].State != "queued" {
-		t.Fatal("stale embed changed the vector, receipt, or replacement auto-embed job")
-	}
-
+	// The first vector is of "old body"; it must not be stored. The embed reads
+	// the newest version and embeds that instead (gormlin:189).
 	applied, err := store.EmbedMemory(ctx, in)
 	current := <-edited
 	wantHash := fmt.Sprintf("%x", sha256.Sum256([]byte("subject\ncurrent body")))
 	if err != nil || applied.SkipCause != "" || applied.SourceUpdatedAt != current.Memory.UpdatedAt || applied.InputSHA256 != wantHash {
-		t.Fatalf("current embed = %+v, %v", applied, err)
+		t.Fatalf("embed across a save = %+v, %v", applied, err)
+	}
+	if !strings.Contains(logs.String(), "outcome=re_embedding_latest cause=memory_saved_during_embedding") {
+		t.Fatal("re-embed did not record its cause")
 	}
 	if state, cause := autoEmbedState(store, in.MemoryID); state != "indexed" || cause != "" {
 		t.Fatalf("current auto-embed job = %s, %s", state, cause)

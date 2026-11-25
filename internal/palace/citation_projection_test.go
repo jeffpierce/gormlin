@@ -34,8 +34,7 @@ func citationCreateDatabase(t *testing.T, store *Store, name string) {
 func citationSaveMemory(t *testing.T, ctx context.Context, store *Store, commandID, database string, id int64, expected, subject, content string) seam.PalaceMemoryReceipt {
 	t.Helper()
 	receipt, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{
-		CommandID: commandID, Database: database, Action: "save", ExpectedUpdatedAt: expected,
-		Memory: seam.PalaceMemory{ID: id, MemoryType: "note", Subject: subject, Content: content},
+		CommandID: commandID, Database: database, Action: "save", Memory: seam.PalaceMemory{ID: id, MemoryType: "note", Subject: subject, Content: content},
 	})
 	if err != nil {
 		t.Fatalf("MutateMemory(%s:%d): %v", database, id, err)

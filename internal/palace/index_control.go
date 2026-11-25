@@ -6,6 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// ControlIndex acts at once on the named run (or the current one): no attempt or
+// revision precondition (gormlin:189). Stop on a run that is not live and resume
+// on a live run return its state unchanged, so repeating either is harmless.
 func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexControl) (seam.PalaceIndexRun, error) {
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, err
@@ -21,6 +24,13 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
+	if in.RunID == "" {
+		runID, err := s.currentIndexRunID(in.Database, string(in.Action))
+		if err != nil {
+			return seam.PalaceIndexRun{}, err
+		}
+		in.RunID = runID
+	}
 	if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
 		return run, err
 	}
@@ -34,6 +44,9 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		if !s.reserve(in.Database, in.RunID) {
 			if run, found, err := s.replayIndexControl(ctx, in, key); found || err != nil {
 				return run, err
+			}
+			if s.hasActiveRun(in.Database, in.RunID) {
+				return s.controlUnchanged(ctx, in, "already_live")
 			}
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 		}
@@ -63,10 +76,14 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryExplicitPolicyOnly, "The requested index run is unavailable.", "run_not_found")
 	}
 	run = cloneIndexRun(run)
+	replacedUpdatedAt, replacedState, replacedAttempt := run.UpdatedAt, run.State, run.Attempt
 	if in.Action == "stop" {
 		if run.State != indexStateQueued && run.State != indexStateRunning {
 			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The index run cannot be stopped in its current state.", "stop_state_invalid")
+			if run.State == indexStateStopping {
+				s.cancelRun(in.Database, run.RunID, run.Attempt)
+			}
+			return s.controlUnchangedRun(in, writer, run, "not_live"), nil
 		}
 		run.State, run.Revision, run.UpdatedAt = indexStateStopping, run.Revision+1, indexNow()
 	} else {
@@ -74,9 +91,13 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryNever, "Preparation stopped before a profile was captured. Start a new index run.", "preparation_not_resumable")
 		}
+		if stateIsLive(run.State) {
+			s.store.mu.Unlock()
+			return s.controlUnchangedRun(in, writer, run, "already_live"), nil
+		}
 		if run.State != indexStateStopped && run.State != indexStateInterrupted && run.State != indexStateCompletedErrors {
 			s.store.mu.Unlock()
-			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The index run cannot be resumed in its current state.", "resume_state_invalid")
+			return seam.PalaceIndexRun{}, indexError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "This index run already finished; start a new run to index again.", "resume_state_invalid")
 		}
 		for id, target := range run.Targets {
 			if target.State == "failed" || target.State == "stale" {
@@ -109,7 +130,8 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
 		"action", "index_control", "command_id", in.CommandID, "run_id", run.RunID,
 		"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,
-		"database", in.Database, "attempt", run.Attempt, "observed_attempt", in.ExpectedAttempt, "revision", run.Revision, "outcome", run.State,
+		"database", in.Database, "attempt", run.Attempt, "revision", run.Revision, "outcome", run.State,
+		"replaced_updated_at", replacedUpdatedAt, "replaced_state", replacedState, "replaced_attempt", replacedAttempt,
 		"control", in.Action, "retained_control_commands", len(candidate.IndexControlReplay), "config_revision", run.Profile.ConfigRevision, "model", run.Profile.Model,
 		"model_digest", run.Profile.ModelDigest)
 	if in.Action == "stop" {

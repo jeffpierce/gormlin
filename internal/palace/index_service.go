@@ -160,7 +160,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		}
 	}
 	run := indexRun{RunID: runID, CommandID: in.CommandID, CommandKey: key, Database: in.Database, Archive: string(in.Archive), Mode: string(in.Mode),
-		State: indexStateQueued, Revision: 1, Attempt: 1, Profile: profile, Config: cfg, CreatedAt: indexNow(), UpdatedAt: indexNow(), Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
+		State: indexStateQueued, Revision: 1, Sequence: nextIndexRunSequence(engine), Attempt: 1, Profile: profile, Config: cfg, CreatedAt: indexNow(), UpdatedAt: indexNow(), Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	for id, memory := range engine.Memories {
 		if memory != nil && archiveIndexMatch(*memory, string(in.Archive)) && indexTargetEligible(*memory, string(in.Mode), profile) {
 			run.Targets[id] = indexTarget{MemoryID: id, UpdatedAt: memory.UpdatedAt.UTC().Format(timeRFC3339Nano)}

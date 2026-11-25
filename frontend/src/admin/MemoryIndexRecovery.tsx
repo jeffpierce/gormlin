@@ -20,7 +20,6 @@ function validRecord(record: PalaceIndexRecordedCommand, database: string, runID
   const command = record.control;
   return !!command && command.database === database && command.run_id === runID && typeof command.command_id === 'string' &&
     command.command_id.length > 0 && (command.action === 'stop' || command.action === 'resume') &&
-    Number.isSafeInteger(command.expected_attempt) && command.expected_attempt > 0 &&
     Number.isSafeInteger(record.applied_attempt) && (record.applied_attempt ?? 0) > 0;
 }
 
@@ -126,7 +125,6 @@ function MemoryIndexRecoverySession({ client, database, blocked, onReplayed }: P
   return <details className="memoryIndexRecovery">
     <summary>Recover a recorded index command</summary>
     <p>Choose a run and a recorded command explicitly. Records may include commands from other callers; they are not identified as yours.</p>
-    <p>A missing record does not prove an action never happened, especially after a restore or an unconfirmed save.</p>
     <div className="memoryIndexRecovery__target">
       <label>Run ID in {database}<input value={input} maxLength={128} disabled={busy} onChange={(event) => editTarget(event.target.value)} /></label>
       <button type="button" aria-disabled={!canLoad} onClick={() => { if (canLoad) void list(input, '', undefined, []); }}>Load recorded commands</button>
@@ -136,7 +134,7 @@ function MemoryIndexRecoverySession({ client, database, blocked, onReplayed }: P
     {notice && <p className="memoryBank__notice" role="status">{notice}</p>}
     {observing && <p role="status">Reading the selected run's current state.</p>}
     {statusError && <p role="alert">Current run status is unavailable: {statusError}</p>}
-    {current && <p role={currentStale ? 'status' : undefined}>{currentStale ? 'Previously observed run state; refresh required, current status is unconfirmed' : 'Last observed run state'} for database <code>{current.database}</code>, run <code>{current.run_id}</code>: <strong>{current.state}</strong>, attempt {current.attempt}, revision {current.revision}.</p>}
+    {current && <p role={currentStale ? 'status' : undefined}>{currentStale ? 'Run state as last read' : 'Run state'} for database <code>{current.database}</code>, run <code>{current.run_id}</code>: <strong>{current.state}</strong>, attempt {current.attempt}, revision {current.revision}.</p>}
     {page && <>
       <p>Recorded commands for run <code>{runID}</code>, in database <code>{database}</code>. This is a snapshot; the run may have changed since it was read. Selection does not change the run.</p>
       {page.legacy_records_present && <p>Historical records may be omitted because their exact request cannot be established.</p>}
@@ -147,7 +145,7 @@ function MemoryIndexRecoverySession({ client, database, blocked, onReplayed }: P
             return <label key={`${id}-${index}`}><input type="radio" name={`index-recovery-${database}`} checked={selected === index}
               onChange={() => setSelected(index)} disabled={busy} />
               <span><strong>{record.start ? 'Start' : record.control?.action === 'stop' ? 'Stop' : 'Resume'}</strong> · command <code>{id}</code>
-                {record.start ? <> · {record.start.mode}, {record.start.archive}</> : <> · observed attempt {record.control?.expected_attempt}; applied attempt {record.applied_attempt ?? 'not recorded'}</>}</span>
+                {record.start ? <> · {record.start.mode}, {record.start.archive}</> : <> · applied attempt {record.applied_attempt ?? 'not recorded'}</>}</span>
             </label>;
           })}
         </fieldset>}

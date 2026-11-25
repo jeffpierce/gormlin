@@ -54,25 +54,16 @@ func (s *IndexService) ReadIndex(ctx context.Context, in seam.PalaceIndexQuery) 
 		return seam.PalaceIndexStatus{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	if in.RunID == "" {
-		var latest *indexRun
-		for _, candidate := range engine.IndexRuns {
-			if candidate.Database != in.Database {
-				continue
-			}
-			if latest == nil || candidate.CreatedAt > latest.CreatedAt || (candidate.CreatedAt == latest.CreatedAt && candidate.RunID > latest.RunID) {
-				copy := cloneIndexRun(candidate)
-				latest = &copy
-			}
-		}
-		if latest == nil {
+		picked, basis, candidates, found := latestIndexRun(engine, in.Database)
+		if !found {
 			return seam.PalaceIndexStatus{Database: in.Database}, nil
 		}
-		var err error
-		*latest, err = s.reconcileMissingOwnerLocked(in.Database, engine, *latest)
+		s.logLatestRunPick("debug", "status", in.Database, picked, basis, candidates)
+		latest, err := s.reconcileMissingOwnerLocked(in.Database, engine, cloneIndexRun(picked))
 		if err != nil {
 			return seam.PalaceIndexStatus{}, err
 		}
-		return seam.PalaceIndexStatus{Database: in.Database, Run: ptrIndexRun(indexRunWireAt(*latest, in.IssueOffset))}, nil
+		return seam.PalaceIndexStatus{Database: in.Database, Run: ptrIndexRun(indexRunWireAt(latest, in.IssueOffset))}, nil
 	}
 	run, ok := engine.IndexRuns[in.RunID]
 	if !ok || run.Database != in.Database {

@@ -44,8 +44,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		// The reader trims its name, so the request reports the trimmed one.
 		{"coverage reports the trimmed name", `{"action":"coverage","database":"  prime "}`, req("coverage", read, "prime")},
 		{"start with case-variant key", `{"action":"start","DATABASE":"codex","command_id":"c"}`, req("start", write, "codex")},
-		{"stop", `{"action":"stop","database":"codex","command_id":"c","run_id":"r","expected_attempt":1}`, req("stop", write, "codex")},
-		{"resume", `{"action":"resume","database":"codex","command_id":"c","run_id":"r","expected_attempt":1}`, req("resume", write, "codex")},
+		{"stop", `{"action":"stop","database":"codex","command_id":"c","run_id":"r"}`, req("stop", write, "codex")},
+		{"resume", `{"action":"resume","database":"codex","command_id":"c","run_id":"r"}`, req("resume", write, "codex")},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

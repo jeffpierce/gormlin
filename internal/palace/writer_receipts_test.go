@@ -63,7 +63,7 @@ func TestTwoPrincipalsSameCommandIDMakeTwoMemories(t *testing.T) {
 
 	// An edit by another principal sets UpdatedBy and keeps CreatedBy.
 	edit := saveMutation("edit-1")
-	edit.Memory.ID, edit.ExpectedUpdatedAt = faceReceipt.Memory.ID, faceReceipt.Memory.UpdatedAt
+	edit.Memory.ID = faceReceipt.Memory.ID
 	edit.Memory.Content = "edited"
 	if _, err := store.MutateMemory(writerCtx(primeAgent), edit); err != nil {
 		t.Fatal(err)

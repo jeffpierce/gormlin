@@ -11,8 +11,8 @@ import (
 
 // agentDefDeleteReceipts names the agent that leaves the roster when the
 // operator's Palace memory write deletes an agent_def (Admin > Agents' Delete
-// on an unreadable agent, or the Memory Bank). The write itself, its
-// expected_updated_at check and its refusals are the Store's, unchanged.
+// on an unreadable agent, or the Memory Bank). The write itself and its
+// refusals are the Store's; it deletes the entry as stored now.
 type agentDefDeleteReceipts struct {
 	seam.PalaceMemoryService
 	configuration *config.Authority
@@ -41,6 +41,6 @@ func (w agentDefDeleteReceipts) MutateMemory(ctx context.Context, in seam.Palace
 		}
 	}
 	w.log.Info("agent definition deleted", "module", "agents", "receipt", true, "standing_agent_id", out.Memory.Subject,
-		"agent_def_entry", out.Memory.ID, "config_revision", revision, "command_id", in.CommandID, "outcome", "deleted")
+		"agent_def_entry", out.Memory.ID, "replaced_updated_at", out.ReplacedUpdatedAt, "config_revision", revision, "command_id", in.CommandID, "outcome", "deleted")
 	return out, nil
 }

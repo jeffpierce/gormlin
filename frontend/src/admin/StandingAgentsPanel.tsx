@@ -163,17 +163,17 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
           numbers[layer.key] = draft.memory.id;
           if (draft.text !== draft.memory.content) {
             await client.palaceMemoryMutate({ command_id: commandId(layer.key), database: AGENTS_DATABASE, action: 'save',
-              expected_updated_at: draft.memory.updated_at, memory: { ...draft.memory, content: draft.text } });
+              memory: { ...draft.memory, content: draft.text } });
           }
         } else if (draft.text.trim()) {
-          const created = await client.palaceMemoryMutate({ command_id: commandId(layer.key), database: AGENTS_DATABASE, action: 'save', expected_updated_at: '',
+          const created = await client.palaceMemoryMutate({ command_id: commandId(layer.key), database: AGENTS_DATABASE, action: 'save',
             memory: { id: 0, created_at: '', updated_at: '', memory_type: layer.key, subject: `${agentId} ${layer.key}`, content: draft.text, foundational: false, archived: false } });
           numbers[layer.key] = created.memory.id;
         }
       }
       const content = writeAgentDefFields(agentDef?.content ?? '', { name: name.trim(), enabled, standing, entries: numbers, runtime });
       if (!agentDef || content !== agentDef.content) {
-        await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save', expected_updated_at: agentDef?.updated_at ?? '',
+        await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save',
           memory: agentDef ? { ...agentDef, content } : { id: 0, created_at: '', updated_at: '', memory_type: 'agent_def', subject: agentId, content, foundational: false, archived: false } });
       }
       const refreshed = await load(agentId);

@@ -15,16 +15,15 @@ import (
 // between the four run actions and the coverage read, instead of silently
 // ignoring a field the caller believed it had set.
 type request struct {
-	Action          string  `json:"action"`
-	Database        string  `json:"database"`
-	CommandID       *string `json:"command_id"`
-	Archive         *string `json:"archive"`
-	Mode            *string `json:"mode"`
-	RunID           *string `json:"run_id"`
-	IssueOffset     *int    `json:"issue_offset"`
-	ExpectedAttempt *int    `json:"expected_attempt"`
-	Freshness       *string `json:"freshness"`
-	SampleLimit     *int    `json:"sample_limit"`
+	Action      string  `json:"action"`
+	Database    string  `json:"database"`
+	CommandID   *string `json:"command_id"`
+	Archive     *string `json:"archive"`
+	Mode        *string `json:"mode"`
+	RunID       *string `json:"run_id"`
+	IssueOffset *int    `json:"issue_offset"`
+	Freshness   *string `json:"freshness"`
+	SampleLimit *int    `json:"sample_limit"`
 }
 
 func decode(raw json.RawMessage) (request, error) {
@@ -65,7 +64,7 @@ func decode(raw json.RawMessage) (request, error) {
 	}
 	switch p.Action {
 	case "start":
-		if p.CommandID == nil || p.RunID != nil || p.IssueOffset != nil || p.ExpectedAttempt != nil {
+		if p.CommandID == nil || p.RunID != nil || p.IssueOffset != nil {
 			return request{}, invalid("start requires command_id and only optional archive/mode")
 		}
 		archive, mode := "active", "missing"
@@ -82,16 +81,22 @@ func decode(raw json.RawMessage) (request, error) {
 			return request{}, invalid("mode must be missing, repair, or all")
 		}
 	case "status":
-		if p.CommandID != nil || p.Archive != nil || p.Mode != nil || p.ExpectedAttempt != nil {
+		if p.CommandID != nil || p.Archive != nil || p.Mode != nil {
 			return request{}, invalid("status accepts only database, optional run_id, and issue_offset")
 		}
 	case "stop", "resume":
-		if p.CommandID == nil || p.RunID == nil || p.ExpectedAttempt == nil || p.Archive != nil || p.Mode != nil || p.IssueOffset != nil || *p.ExpectedAttempt < 1 {
-			return request{}, invalid("stop and resume require command_id, run_id, and expected_attempt")
+		// Both act at once and are safe to repeat: run_id is optional (the
+		// current run) and a missing command_id is minted.
+		if p.Archive != nil || p.Mode != nil || p.IssueOffset != nil {
+			return request{}, invalid("stop and resume take only optional run_id and command_id")
+		}
+		if p.CommandID == nil {
+			minted := "palace-index-" + string(seam.NewOpaqueID())
+			p.CommandID = &minted
 		}
 	case "coverage":
 		if p.CommandID != nil || p.Archive != nil || p.Mode != nil || p.RunID != nil ||
-			p.IssueOffset != nil || p.ExpectedAttempt != nil {
+			p.IssueOffset != nil {
 			return request{}, invalid("coverage accepts only database, optional freshness, and sample_limit")
 		}
 		if p.Freshness != nil && *p.Freshness != "current" && *p.Freshness != "stamped" {
@@ -146,7 +151,11 @@ func (p request) coverage() seam.PalaceIndexCoverageQuery {
 }
 
 func (p request) control() seam.PalaceIndexControl {
-	return seam.PalaceIndexControl{CommandID: *p.CommandID, Database: p.Database, RunID: *p.RunID, ExpectedAttempt: *p.ExpectedAttempt, Action: seam.PalaceIndexAction(p.Action)}
+	c := seam.PalaceIndexControl{CommandID: *p.CommandID, Database: p.Database, Action: seam.PalaceIndexAction(p.Action)}
+	if p.RunID != nil {
+		c.RunID = *p.RunID
+	}
+	return c
 }
 
 func invalid(message string) error {

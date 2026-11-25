@@ -51,6 +51,11 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 		return seam.PalaceMemory{}, nil, fmt.Errorf("palace: agent conversion requires the observed updated_at")
 	}
 	candidate := cloneSnapshot(engine)
+	// Boot conversion of an old-shape definition keeps its compare: an operator
+	// edit made since the boot read is never overwritten by the migration.
+	if current := candidate.Memories[definition.ID]; definition.ID != 0 && current != nil && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
+		return seam.PalaceMemory{}, nil, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The agent definition changed after it was read for conversion; nothing was converted.", "updated_at_mismatch")
+	}
 	now := time.Now().UTC()
 	refs := map[string]int64{}
 	definition.Content = strings.TrimRight(definition.Content, "\n") + "\n"
@@ -60,7 +65,7 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 			continue
 		}
 		memory, err := saveMemoryCandidate(candidate, seam.PalaceMemory{MemoryType: key,
-			Subject: definition.Subject + " " + key, Content: text}, "", now, writer)
+			Subject: definition.Subject + " " + key, Content: text}, now, writer)
 		if err != nil {
 			return seam.PalaceMemory{}, nil, err
 		}
@@ -74,7 +79,7 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 	if _, err := standingagent.DecodeAgentDef([]byte(definition.Content)); err != nil {
 		return seam.PalaceMemory{}, nil, fmt.Errorf("palace: invalid agent definition: %w", err)
 	}
-	saved, err := saveMemoryCandidate(candidate, definition, expected, now, writer)
+	saved, err := saveMemoryCandidate(candidate, definition, now, writer)
 	if err != nil {
 		return seam.PalaceMemory{}, nil, err
 	}

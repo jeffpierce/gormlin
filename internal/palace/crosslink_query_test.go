@@ -49,8 +49,7 @@ func crosslinkReadFixture(t *testing.T) (context.Context, *Store, seam.PalaceCro
 	// "Deleting a memory removes its incident same-database edges only", so the
 	// cross row survives and becomes dangling.
 	if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "d1", Database: "attic",
-		Action: "delete", ExpectedUpdatedAt: attic.Memory.UpdatedAt,
-		Memory: seam.PalaceMemory{ID: attic.Memory.ID}}); err != nil {
+		Action: "delete", Memory: seam.PalaceMemory{ID: attic.Memory.ID}}); err != nil {
 		t.Fatalf("delete attic:1: %v", err)
 	}
 	return ctx, store, NewCrosslinkService(store, store, slog.Default())

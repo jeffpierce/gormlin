@@ -76,12 +76,11 @@ func (r *Router) routePalace(env Envelope, deps Deps, log *slog.Logger) {
 // legacyPalaceSet widens the legacy gormlin.palace.set.v1 write to the operator
 // memory contract: strict
 // bounded decoding, the same text and metadata caps, an explicit catalogued
-// database, compare-and-set against the version the caller observed, and one
-// durable native receipt. Legacy compatibility is not authority to overwrite
-// stale data or to fabricate a missing update target, so the write goes through
-// the same PalaceMemoryService the operator surface uses instead of the
-// unchecked store path; without that owner the legacy write stays unavailable
-// rather than silently taking the uncapped route.
+// database, and one durable native receipt. Like every operator save it lands
+// on the stored entry as it is now (gormlin:189); the receipt names the version
+// it replaced. It goes through the same PalaceMemoryService the operator
+// surface uses, never a missing update target or the uncapped store path;
+// without that owner the legacy write stays unavailable.
 func legacyPalaceSet(ctx context.Context, env Envelope, deps Deps, log *slog.Logger) (any, error) {
 	if deps.PalaceMemory == nil {
 		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Memory Bank writes are unavailable."}
@@ -104,17 +103,16 @@ func legacyPalaceSet(ctx context.Context, env Envelope, deps Deps, log *slog.Log
 	if commandID == "" {
 		return nil, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "The Memory Bank write has no command identity."}
 	}
-	mutation := seam.PalaceMemoryMutation{CommandID: commandID, Database: database, Action: seam.PalaceMemorySave,
-		ExpectedUpdatedAt: q.Memory.UpdatedAt, Memory: q.Memory}
+	mutation := seam.PalaceMemoryMutation{CommandID: commandID, Database: database, Action: seam.PalaceMemorySave, Memory: q.Memory}
 	log.Info("bridge: legacy Memory Bank set admitted", "schema", env.SchemaVersion, "database", database,
-		"memory_id", q.Memory.ID, "command_id", commandID, "observed_version", q.Memory.UpdatedAt,
+		"memory_id", q.Memory.ID, "command_id", commandID,
 		"payload_bytes", len(env.Payload), "content_bytes", len(q.Memory.Content))
 	receipt, err := deps.PalaceMemory.MutateMemory(ctx, mutation)
 	if err != nil {
 		return nil, err
 	}
 	log.Info("bridge: legacy Memory Bank set applied", "schema", env.SchemaVersion, "database", receipt.Database,
-		"memory_id", receipt.Memory.ID, "command_id", receipt.CommandID, "result_version", receipt.Memory.UpdatedAt,
+		"memory_id", receipt.Memory.ID, "command_id", receipt.CommandID, "replaced_updated_at", receipt.ReplacedUpdatedAt, "result_version", receipt.Memory.UpdatedAt,
 		"saved_at", receipt.SavedAt)
 	return receipt.Memory, nil
 }

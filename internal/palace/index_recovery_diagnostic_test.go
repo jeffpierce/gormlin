@@ -35,7 +35,7 @@ func TestIndexRecordedReplayDiagnostic(t *testing.T) {
 	}
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns["run"] = indexRun{RunID: "run", CommandID: "start", Database: "prime", Archive: "active", Mode: "missing", State: indexStateStopping, Attempt: 2, Revision: 5, Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
-	candidate.IndexControlReplay["control"] = indexControlRecord{Database: "prime", RunID: "run", Action: "stop", ExpectedAttempt: 1, AppliedAttempt: 2}
+	candidate.IndexControlReplay["control"] = indexControlRecord{Database: "prime", RunID: "run", Action: "stop", AppliedAttempt: 2}
 	store.engines["prime"] = candidate
 	err = store.saveSnapshotLocked("prime")
 	store.mu.Unlock()
@@ -44,7 +44,7 @@ func TestIndexRecordedReplayDiagnostic(t *testing.T) {
 	}
 	called := 0
 	svc := &IndexService{store: store, active: map[string]*indexWorkerHandle{"prime": {runID: "run", attempt: 2, cancel: func() { called++ }}}}
-	control := seam.PalaceIndexControl{Database: "prime", RunID: "run", CommandID: "control", Action: "stop", ExpectedAttempt: 1}
+	control := seam.PalaceIndexControl{Database: "prime", RunID: "run", CommandID: "control", Action: "stop"}
 	req := seam.PalaceIndexRecordedReplay{Database: "prime", RunID: "run", Record: seam.PalaceIndexRecordedCommand{RunID: "run", Control: &control, AppliedAttempt: 2}}
 	check := func(want, state string) {
 		t.Helper()
@@ -52,7 +52,7 @@ func TestIndexRecordedReplayDiagnostic(t *testing.T) {
 		if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &log); err != nil {
 			t.Fatalf("invalid diagnostic %q: %v", logs.String(), err)
 		}
-		for key, value := range map[string]any{"module": "palace", "operation": "index_recovery_replay", "command_id": "control", "database": "prime", "run_id": "run", "request_action": "stop", "observed_state": state, "outcome": "replayed_observation", "cancel_disposition": want, "observed_attempt": float64(1), "applied_attempt": float64(2), "current_attempt": float64(2)} {
+		for key, value := range map[string]any{"module": "palace", "operation": "index_recovery_replay", "command_id": "control", "database": "prime", "run_id": "run", "request_action": "stop", "observed_state": state, "outcome": "replayed_observation", "cancel_disposition": want, "applied_attempt": float64(2), "current_attempt": float64(2)} {
 			if log[key] != value {
 				t.Errorf("diagnostic %s=%v, want %v", key, log[key], value)
 			}
@@ -108,7 +108,7 @@ func TestIndexRecordedReplayDiagnostic(t *testing.T) {
 	if startLog["command_id"] != "start" || startLog["request_action"] != "start" || startLog["cancel_disposition"] != "not_applicable" {
 		t.Fatalf("start diagnostic: %+v", startLog)
 	}
-	if _, ok := startLog["observed_attempt"]; ok {
+	if _, ok := startLog["applied_attempt"]; ok {
 		t.Fatal("start diagnostic invented a control observation")
 	}
 	store.mu.Lock()

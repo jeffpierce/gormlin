@@ -21,18 +21,15 @@ func TestMutateMemoryKeepFieldsOnArchiveFlip(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := created.Memory.ID
-	flip := seam.PalaceMemoryMutation{CommandID: "kf-flip", Database: "main", Action: "save", ExpectedUpdatedAt: created.Memory.UpdatedAt,
-		KeepContent: true, KeepKeywords: true, KeepTags: true, KeepFoundational: true, Memory: seam.PalaceMemory{ID: id, Archived: true}}
-	flipped, err := store.MutateMemory(ctx, flip)
-	if err != nil {
+	flip := seam.PalaceMemoryMutation{CommandID: "kf-flip", Database: "main", Action: "save", KeepContent: true, KeepKeywords: true, KeepTags: true, KeepFoundational: true, Memory: seam.PalaceMemory{ID: id, Archived: true}}
+	if _, err := store.MutateMemory(ctx, flip); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := store.ReadMemory(ctx, "main", id)
 	if !got.Archived || len(got.Keywords) != 2 || len(got.Tags) != 1 || !got.Foundational {
 		t.Fatalf("after flip: %+v", got)
 	}
-	clear := seam.PalaceMemoryMutation{CommandID: "kf-clear", Database: "main", Action: "save", ExpectedUpdatedAt: flipped.Memory.UpdatedAt,
-		KeepContent: true, KeepTags: true, Memory: seam.PalaceMemory{ID: id, Archived: true}} // keywords [] and foundational false are explicit
+	clear := seam.PalaceMemoryMutation{CommandID: "kf-clear", Database: "main", Action: "save", KeepContent: true, KeepTags: true, Memory: seam.PalaceMemory{ID: id, Archived: true}} // keywords [] and foundational false are explicit
 	if _, err := store.MutateMemory(ctx, clear); err != nil {
 		t.Fatal(err)
 	}

@@ -140,8 +140,7 @@ func (f *whiffFixture) write(t *testing.T, id int64, subject, content, expected 
 	t.Helper()
 	ctx := seam.WithWriter(context.Background(), seam.WriterStamp{Kind: seam.WriterKindWork, OperationID: "whiff-fixture-writer"})
 	receipt, err := f.store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: fmt.Sprintf("whiff-fixture-%s-%d", subject, id),
-		Database: "main", Action: "save", ExpectedUpdatedAt: expected,
-		Memory: seam.PalaceMemory{ID: id, MemoryType: "note", Subject: subject, Content: content}})
+		Database: "main", Action: "save", Memory: seam.PalaceMemory{ID: id, MemoryType: "note", Subject: subject, Content: content}})
 	if err != nil {
 		t.Errorf("fixture write: %v", err)
 	}
