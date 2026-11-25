@@ -111,12 +111,12 @@ Everything is under the data root: `%LOCALAPPDATA%\Gormlin` on Windows, `~/.gorm
 | `crash-<UTC date-time>-<session>.txt` | A previous session's crash trace, archived at the next start. The newest 5 are kept. |
 | `goroutines-<unix time>.txt` | A stack dump of every running task, written only when you ask for it |
 
-Admin, General, Logging lets you change the log's **Format** (text or json), **File path** (relative paths resolve under the data root; blank uses `logs/gormlin.log.jsonl`) and **Retention budget (MiB)**. The new sink takes over without a restart. A line under the fields says what is being written and how much is kept, and, if the saved settings could not be applied, "Saved logging settings could not be applied." with a **Retry saved logging settings** button.
+Admin, General, Logging lets you change the log's **Format** (text or json), **File path** (relative paths resolve under the data root; blank uses `logs/gormlin.log.jsonl`), **Retention budget (MiB)** and **Keep logs for (days)**. The new sink takes over without a restart. A line under the fields says what is being written and how much is kept, and, if the saved settings could not be applied, "Saved logging settings could not be applied." with a **Retry saved logging settings** button.
 
 ### How big the logs get
 
 - The active file rotates at 8 MiB.
-- Closed pieces are compressed. They are kept until the compressed total passes the retention budget (default 1 GiB, allowed 1 to 65536 MiB) or they are older than 14 days.
+- Closed pieces are compressed. They are kept until the compressed total passes the retention budget (default 1 GiB, allowed 1 to 65536 MiB) or they are older than **Keep logs for (days)** (default 30, allowed 1 to 3650). Shortening it deletes the older pieces as soon as you save.
 - Writing is queued in memory (4096 records). If a very noisy module fills the queue, the extra records are dropped and a WARN `diag.file_sink_overflow` records how many (`dropped`). Chat and everything else keep running.
 - Rotation and cleanup write receipts, `diag.log.rotated` and `diag.log.pruned`. A rotation with cause `oversized_at_open` means the previous run left the active file past 8 MiB; the segment holds that run's output, and its start time is when the previous segment ended.
 

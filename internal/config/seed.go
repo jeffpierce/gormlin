@@ -47,6 +47,7 @@ type fileConfig struct {
 	LoggingFormat                    *string                `json:"logging_format"`
 	LoggingFilePath                  *string                `json:"logging_file_path"`
 	LoggingRetentionBudgetBytes      *int64                 `json:"logging_retention_budget_bytes"`
+	LoggingRetentionDays             *int                   `json:"logging_retention_days"`
 	DAGReplayTotalBytes              *int64                 `json:"dag_replay_total_bytes"`
 	DAGReplayMaxRecords              *int                   `json:"dag_replay_max_records"`
 	DAGReplayPerRunBytes             *int64                 `json:"dag_replay_per_run_bytes"`
@@ -133,6 +134,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"LoggingFormat":               "default",
 		"LoggingFilePath":             "default",
 		"LoggingRetentionBudgetBytes": "default",
+		"LoggingRetentionDays":        "default",
 		"DAGReplayTotalBytes":         "default", "DAGReplayMaxRecords": "default", "DAGReplayPerRunBytes": "default",
 		"SessionMode":                      "default",
 		"Onboarding":                       "default",

@@ -49,6 +49,7 @@ func PathDefaults() Config {
 		MemoryEmbeddingKeepAlive: defaultMemoryEmbeddingKeepAlive, MemoryEmbeddingTimeout: defaultMemoryEmbeddingTimeout,
 		BrowserHomepage: defaultBrowserHomepage, LoggingLevel: defaultLoggingLevel, LoggingFormat: defaultLoggingFormat, SessionMode: defaultSessionMode,
 		LoggingRetentionBudgetBytes: defaultLoggingRetentionBudgetBytes,
+		LoggingRetentionDays:        defaultLoggingRetentionDays,
 		DAGReplayTotalBytes:         DefaultDAGReplayTotalBytes, DAGReplayMaxRecords: DefaultDAGReplayMaxRecords, DAGReplayPerRunBytes: DefaultDAGReplayPerRunBytes,
 		BrowserSearchURLPrefix: defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,

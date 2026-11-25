@@ -29,10 +29,16 @@ const (
 	DefaultLogRetentionBudgetBytes int64 = 1 << 30
 )
 
-// DefaultLogRetentionAge is the retained-segment age limit. The single writer
+// DefaultLogRetentionAge is the retained-segment age limit until the saved
+// Admin setting (config LoggingRetentionDays) is applied. The single writer
 // checks it at startup, rotation, policy updates, and at the moment the oldest
 // kept segment passes it (file_sink_maintenance.go).
-const DefaultLogRetentionAge = 14 * 24 * time.Hour
+const DefaultLogRetentionAge = 30 * 24 * time.Hour
+
+// MaxLogRetentionAge is the longest age a setting may keep (3650 days). Boot
+// opens its first sink with it so nothing is aged out before the saved setting
+// is read and applied.
+const MaxLogRetentionAge = 3650 * 24 * time.Hour
 
 // NewStderrSink returns a synchronous, human-readable slog handler. The standard
 // text handler emits time, level, message, and attrs, including module.

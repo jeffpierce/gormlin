@@ -1,6 +1,19 @@
 package config
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Rotated log segments older than LoggingRetentionDays are removed on the next
+// retention pass; the bounds are diag's default and maximum ages in days.
+const (
+	defaultLoggingRetentionDays = int(diag.DefaultLogRetentionAge / (24 * time.Hour))
+	minLoggingRetentionDays     = 1
+	maxLoggingRetentionDays     = int(diag.MaxLogRetentionAge / (24 * time.Hour))
+)
 
 func applyBrowserHomepageGeneral(c Config, patch *seam.GeneralPatch) Config {
 	if patch != nil && patch.BrowserHomepage != nil {
@@ -35,6 +48,9 @@ func applyLoggingGeneral(c Config, patch *seam.GeneralPatch) Config {
 	}
 	if patch.LoggingRetentionBudgetBytes != nil {
 		c.LoggingRetentionBudgetBytes = *patch.LoggingRetentionBudgetBytes
+	}
+	if patch.LoggingRetentionDays != nil {
+		c.LoggingRetentionDays = *patch.LoggingRetentionDays
 	}
 	return c
 }

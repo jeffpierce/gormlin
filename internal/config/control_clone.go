@@ -173,6 +173,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			budget := *v.LoggingRetentionBudgetBytes
 			v.LoggingRetentionBudgetBytes = &budget
 		}
+		if v.LoggingRetentionDays != nil {
+			days := *v.LoggingRetentionDays
+			v.LoggingRetentionDays = &days
+		}
 		if v.DAGReplayTotalBytes != nil {
 			value := *v.DAGReplayTotalBytes
 			v.DAGReplayTotalBytes = &value

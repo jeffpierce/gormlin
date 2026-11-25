@@ -67,6 +67,7 @@ func generalSettings(c Config) seam.GeneralSettings {
 		WorkspaceRoot: c.Tools.WorkspaceRoot, BrowserHomepage: c.BrowserHomepage, LoggingLevel: c.LoggingLevel,
 		LoggingFormat: c.LoggingFormat, LoggingFilePath: c.LoggingFilePath,
 		LoggingRetentionBudgetBytes: c.LoggingRetentionBudgetBytes,
+		LoggingRetentionDays:        c.LoggingRetentionDays,
 		DAGReplayTotalBytes:         c.DAGReplayTotalBytes, DAGReplayMaxRecords: c.DAGReplayMaxRecords, DAGReplayPerRunBytes: c.DAGReplayPerRunBytes,
 		SessionMode: c.SessionMode, Onboarding: seam.OnboardingPreference(c.Onboarding), PersonName: c.PersonName, PageAccessibilityPolicy: seam.PageAccessibilityPolicy(c.PageAccessibilityPolicy),
 		MaxTokens: c.MaxTokens, SessionBudgetTokens: c.SessionBudgetTokens, ThinkingLevel: c.ThinkingLevel, Temperature: c.Temperature,
@@ -86,7 +87,7 @@ func noGeneralFields(p seam.GeneralPatch) bool {
 	}
 	return p.DefaultPermissionTier == nil && p.ShowThinkingByDefault == nil && p.BrowserSidebarCollapsedByDefault == nil &&
 		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.BrowserDownloadDirectory == nil && p.WorkspaceRoot == nil &&
-		p.BrowserHomepage == nil && p.LoggingLevel == nil && p.LoggingFormat == nil && p.LoggingFilePath == nil && p.LoggingRetentionBudgetBytes == nil && p.SessionMode == nil && p.Onboarding == nil &&
+		p.BrowserHomepage == nil && p.LoggingLevel == nil && p.LoggingFormat == nil && p.LoggingFilePath == nil && p.LoggingRetentionBudgetBytes == nil && p.LoggingRetentionDays == nil && p.SessionMode == nil && p.Onboarding == nil &&
 		p.PersonName == nil && p.PageAccessibilityPolicy == nil && p.MaxTokens == nil && p.SessionBudgetTokens == nil && p.ThinkingLevel == nil && p.Temperature == nil &&
 		p.EditorExecutable == nil && p.EditorArguments == nil && p.MemoryDatabaseDirectory == nil &&
 		p.MemoryDefaultDatabase == nil && p.MemoryEmbeddingOllamaURL == nil && p.MemoryEmbeddingModel == nil &&

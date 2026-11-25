@@ -84,6 +84,7 @@ type Config struct {
 	LoggingFormat               string `json:"LoggingFormat,omitempty"`
 	LoggingFilePath             string `json:"LoggingFilePath,omitempty"`
 	LoggingRetentionBudgetBytes int64  `json:"LoggingRetentionBudgetBytes,omitempty"`
+	LoggingRetentionDays        int    `json:"LoggingRetentionDays,omitempty"` // rotated logs older than this are removed
 	DAGReplayTotalBytes         int64  `json:"DAGReplayTotalBytes,omitempty"`
 	DAGReplayMaxRecords         int    `json:"DAGReplayMaxRecords,omitempty"`
 	DAGReplayPerRunBytes        int64  `json:"DAGReplayPerRunBytes,omitempty"`

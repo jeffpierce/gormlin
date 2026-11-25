@@ -28,6 +28,7 @@ var fileConfigFields = []fileConfigField{
 	fileField("loggingFormat", func(f *fileConfig) any { return &f.LoggingFormat }, "logging_format", "LoggingFormat"),
 	fileField("loggingFilePath", func(f *fileConfig) any { return &f.LoggingFilePath }, "logging_file_path", "LoggingFilePath"),
 	fileField("loggingRetentionBudgetBytes", func(f *fileConfig) any { return &f.LoggingRetentionBudgetBytes }, "logging_retention_budget_bytes", "LoggingRetentionBudgetBytes"),
+	fileField("loggingRetentionDays", func(f *fileConfig) any { return &f.LoggingRetentionDays }, "logging_retention_days", "LoggingRetentionDays"),
 	fileField("dagReplayTotalBytes", func(f *fileConfig) any { return &f.DAGReplayTotalBytes }, "dag_replay_total_bytes", "DAGReplayTotalBytes"),
 	fileField("dagReplayMaxRecords", func(f *fileConfig) any { return &f.DAGReplayMaxRecords }, "dag_replay_max_records", "DAGReplayMaxRecords"),
 	fileField("dagReplayPerRunBytes", func(f *fileConfig) any { return &f.DAGReplayPerRunBytes }, "dag_replay_per_run_bytes", "DAGReplayPerRunBytes"),

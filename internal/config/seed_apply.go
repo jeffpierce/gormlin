@@ -86,6 +86,10 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.LoggingRetentionBudgetBytes = *file.LoggingRetentionBudgetBytes
 		from["LoggingRetentionBudgetBytes"] = "file"
 	}
+	if file.LoggingRetentionDays != nil {
+		cfg.LoggingRetentionDays = *file.LoggingRetentionDays
+		from["LoggingRetentionDays"] = "file"
+	}
 	if file.DAGReplayTotalBytes != nil {
 		cfg.DAGReplayTotalBytes = *file.DAGReplayTotalBytes
 		from["DAGReplayTotalBytes"] = "file"

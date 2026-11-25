@@ -31,6 +31,9 @@ func validateSnapshot(c Config) (Config, error) {
 	if c.LoggingRetentionBudgetBytes == 0 {
 		c.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
 	}
+	if c.LoggingRetentionDays == 0 {
+		c.LoggingRetentionDays = defaultLoggingRetentionDays
+	}
 	if c.DAGReplayTotalBytes == 0 {
 		c.DAGReplayTotalBytes = DefaultDAGReplayTotalBytes
 	}
