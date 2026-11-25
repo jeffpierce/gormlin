@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PolicyParksReadRequest, PolicyParksReadReply, PolicyParkRuleRequest, PolicyParkRuleReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { Code, ConfigApplyReceipt, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary } from './common.gen';
-export type { Code, ConfigApplyReceipt, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary };
+import type { Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary };
 
 export const SchemaPolicyParksRead = "gormlin.policy_parks.read.v1";
 export const SchemaPolicyParkRule = "gormlin.policy_park.rule.v1";

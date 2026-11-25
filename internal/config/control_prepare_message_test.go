@@ -15,7 +15,7 @@ func TestInvalidSettingsReceiptKeepsTheCodeOutOfTheMessage(t *testing.T) {
 	a := NewAuthority(Defaults(), nil)
 	faces := DefaultPalaceToolFaces()
 	faces[0].ID = ""
-	p, err := a.prepareControl(context.Background(), seam.ConfigApplyCommand{CommandID: "blank-face-id", Source: "test", ExpectedRevision: 1,
+	p, err := a.prepareControl(context.Background(), seam.ConfigApplyCommand{CommandID: "blank-face-id", Source: "test",
 		Patch: seam.ConfigPatch{PalaceToolFaces: &faces}})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)

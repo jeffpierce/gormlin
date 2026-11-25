@@ -48,11 +48,13 @@ func (a *Authority) prepareControlSnapshot(cmd seam.ConfigApplyCommand, live Sna
 	p := &PreparedControlChange{authority: a, command: cmd}
 	var err error
 	revision := live.Revision
-	p.receipt = seam.ConfigApplyReceipt{CommandID: cmd.CommandID, ExpectedRevision: cmd.ExpectedRevision, ObservedRevision: revision, Outcome: "rejected", ConsumerErrors: []string{}}
-	if cmd.ExpectedRevision != revision {
-		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigStale, "Settings changed during this save. Try again."
-		a.log.Info("configuration action stale", "module", "config", "command_id", cmd.CommandID, "source", cmd.Source,
-			"expected_revision", cmd.ExpectedRevision, "live_revision", revision)
+	// Every patch applies to the live revision; there is no caller revision to
+	// match (gormlin:189). Item names the one item a per-item patch acts on.
+	p.receipt = seam.ConfigApplyReceipt{CommandID: cmd.CommandID, ObservedRevision: revision, Outcome: "rejected", ConsumerErrors: []string{},
+		Item: configItemChange(cmd.Patch, live.Config)}
+	if alreadyRemovedOnly(cmd, p.receipt.Item) {
+		// Removing an item that is already gone is a success with no new revision.
+		p.receipt.Outcome, p.receipt.Message, p.receipt.ResultingRevision = "applied", configItemAlreadyRemovedMessage, &revision
 		return p, nil
 	}
 	next := live
@@ -80,7 +82,7 @@ func (a *Authority) prepareControlSnapshot(cmd seam.ConfigApplyCommand, live Sna
 	if err != nil {
 		// The code travels in ErrorCode; Message is the sentence alone. TypedError.Error() is "CODE: sentence", so
 		// using it here put the code on screen twice ("ERR-CONFIG-INVALID: ERR-CONFIG-INVALID: …", witnessed 2026-11-07).
-		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigInvalid, typedMessage(err, err.Error())
+		p.receipt.ErrorCode, p.receipt.Message = patchErrorCode(err), typedMessage(err, err.Error())
 		a.log.Info("configuration action rejected", "module", "config", "command_id", cmd.CommandID, "source", cmd.Source,
 			"revision", revision, "cause", err.Error())
 		if cmd.Patch.PalaceToolFaces != nil || cmd.Patch.PalaceToolFace != nil {
@@ -132,6 +134,12 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
+	if fresh.receipt.ObservedRevision != p.receipt.ObservedRevision {
+		// Another save landed between preparation and this commit: the patch was
+		// prepared again on the newer live revision, never refused for it.
+		a.log.Info("configuration action applied to a newer revision", "module", "config", "command_id", p.command.CommandID,
+			"source", p.command.Source, "prepared_revision", p.receipt.ObservedRevision, "live_revision", fresh.receipt.ObservedRevision)
+	}
 	if final != nil {
 		if fresh.next == nil || final.Revision != fresh.next.Revision || final.Config.BootstrapFileDigest != fresh.next.Config.BootstrapFileDigest {
 			return seam.ConfigApplyReceipt{}, configError(seam.CodeConfigConflict, "joined_control_snapshot", "The joined settings snapshot does not match its prepared action.")
@@ -146,8 +154,10 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 	}
 	if fresh.next != nil {
 		if err := a.publishLocked(*fresh.next, p.command.Source, joined...); err != nil {
+			a.logConfigItem(p.command, fresh.receipt, err)
 			return seam.ConfigApplyReceipt{}, err
 		}
 	}
+	a.logConfigItem(p.command, fresh.receipt, nil)
 	return cloneControlReceipt(fresh.receipt), nil
 }

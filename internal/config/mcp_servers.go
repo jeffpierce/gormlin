@@ -45,18 +45,6 @@ func cloneStringMap(values map[string]string) map[string]string {
 	return out
 }
 
-func cloneMCPServerPatches(patches []seam.MCPServerPatch) []seam.MCPServerPatch {
-	if patches == nil {
-		return nil
-	}
-	out := make([]seam.MCPServerPatch, len(patches))
-	for i, patch := range patches {
-		out[i] = patch
-		out[i].MCPServerConfig = cloneMCPServers([]seam.MCPServerConfig{patch.MCPServerConfig})[0]
-	}
-	return out
-}
-
 func projectMCPServerViews(servers []seam.MCPServerConfig) []seam.MCPServerView {
 	views := make([]seam.MCPServerView, 0, len(servers))
 	for _, server := range servers {
@@ -99,30 +87,9 @@ func redactMCPServerURL(raw string) (string, bool) {
 	return parsed.String(), redacted
 }
 
-// applyMCPServersPatch swaps the ordered list and carries literal environment
-// values forward only for the exact same server name when Environment is omitted.
-func applyMCPServersPatch(current []seam.MCPServerConfig, requested []seam.MCPServerPatch) ([]seam.MCPServerConfig, error) {
-	byName := make(map[string]seam.MCPServerConfig, len(current))
-	for _, server := range current {
-		byName[server.Name] = server
-	}
-	configs := make([]seam.MCPServerConfig, len(requested))
-	for i, patch := range requested {
-		configs[i] = patch.MCPServerConfig
-		if err := validateMCPSandbox(configs[i]); err != nil {
-			return nil, invalidPolicy(err.Error())
-		}
-		if patch.PreserveURL {
-			previous, ok := byName[patch.Name]
-			if !ok {
-				return nil, invalidPolicy(fmt.Sprintf("MCP server %q cannot preserve a URL because no exact saved server name exists", patch.Name))
-			}
-			configs[i].URL = previous.URL
-		}
-	}
-	return applyMCPServerConfigs(current, configs)
-}
-
+// applyMCPServerConfigs is the watched-file and startup whole-list input
+// (gormlin.json mcpServers): the file is the list. It carries literal
+// environment values forward for the exact same server name when omitted.
 func applyMCPServerConfigs(current, requested []seam.MCPServerConfig) ([]seam.MCPServerConfig, error) {
 	if len(requested) > mcpServerLimit {
 		return nil, invalidPolicy(fmt.Sprintf("mcp_servers contains %d servers; at most %d are allowed", len(requested), mcpServerLimit))

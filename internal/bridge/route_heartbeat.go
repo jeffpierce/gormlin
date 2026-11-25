@@ -121,30 +121,12 @@ func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error)
 	return body, err
 }
 
-// An already-open Admin page may still echo a schedule revision after the
-// host restarts. Accept just that old field and keep the strict decoder for
-// the rest of the request.
+// decodeHeartbeatRequest is strict: schedules are edited and deleted by
+// schedule_id against the saved schedule, with no revision to echo.
 func decodeHeartbeatRequest(env Envelope) (seam.HeartbeatControlRequest, error) {
-	var wire struct {
-		seam.HeartbeatControlRequest
-		Update *struct {
-			seam.HeartbeatScheduleUpdate
-			LegacyRevision int64 `json:"expected_revision"`
-		} `json:"update,omitempty"`
-		Delete *struct {
-			seam.HeartbeatScheduleDelete
-			LegacyRevision int64 `json:"expected_revision"`
-		} `json:"delete,omitempty"`
-	}
-	if err := continuityDecode(env, &wire); err != nil {
+	var request seam.HeartbeatControlRequest
+	if err := continuityDecode(env, &request); err != nil {
 		return seam.HeartbeatControlRequest{}, err
-	}
-	request := wire.HeartbeatControlRequest
-	if wire.Update != nil {
-		request.Update = &wire.Update.HeartbeatScheduleUpdate
-	}
-	if wire.Delete != nil {
-		request.Delete = &wire.Delete.HeartbeatScheduleDelete
 	}
 	return request, nil
 }

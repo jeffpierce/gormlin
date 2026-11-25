@@ -219,10 +219,10 @@ type ConfigPatch struct {
 	// The list is the value: a profile is identified by
 	// its name and order is observable, so there is no per-profile patch.
 	PalaceProfiles *[]PalaceProfile `json:"palace_profiles,omitempty"`
-	// MCPServers replaces the ordered external-client server list. Nil leaves
-	// it unchanged; an empty list clears it. Omitted per-server Environment
-	// preserves the exact-name current value, while explicit {} clears it.
-	MCPServers *[]MCPServerPatch `json:"mcp_servers,omitempty"`
+	// MCPServer adds, edits or removes one saved MCP server by name, against
+	// the live list (config_items.go). There is no whole-list MCP patch: a
+	// whole list sent from a stale read erased servers added meanwhile.
+	MCPServer *MCPServerItemPatch `json:"mcp_server,omitempty"`
 	// BillingSources replaces the ordered non-secret source list; nil leaves it unchanged.
 	BillingSources *[]BillingSourceConfig `json:"billing_sources,omitempty"`
 	// ReviewCoAuthorLines replaces the ordered review-landing trailer list; nil leaves it unchanged.
@@ -255,25 +255,29 @@ type ConfigPatch struct {
 	Storage *StorageSettings `json:"storage,omitempty"`
 }
 
+// ConfigApplyCommand applies Patch to the live settings revision, whatever
+// revision the caller last read: there is no expected revision to match.
 type ConfigApplyCommand struct {
-	CommandID        OpaqueID    `json:"command_id"`
-	ExpectedRevision uint64      `json:"expected_revision,omitempty"`
-	Patch            ConfigPatch `json:"patch"`
+	CommandID OpaqueID    `json:"command_id"`
+	Patch     ConfigPatch `json:"patch"`
 	// Source and endpoint are stamped by the trusted entry point.
 	Source    string           `json:"-"`
 	Endpoint  *SurfaceEndpoint `json:"-"`
 	FileInput *ConfigFileInput `json:"-"`
 }
 
+// ConfigApplyReceipt: ObservedRevision is the live revision the patch was
+// applied to and ResultingRevision the one it made (equal when nothing
+// changed, nil when rejected). Item names the item a per-item patch changed.
 type ConfigApplyReceipt struct {
-	CommandID         OpaqueID `json:"command_id"`
-	ExpectedRevision  uint64   `json:"expected_revision"`
-	ObservedRevision  uint64   `json:"observed_revision"`
-	ResultingRevision *uint64  `json:"resulting_revision"`
-	Outcome           string   `json:"outcome"`
-	ErrorCode         Code     `json:"error_code,omitempty"`
-	Message           string   `json:"message"`
-	ConsumerErrors    []string `json:"consumer_errors"`
+	CommandID         OpaqueID          `json:"command_id"`
+	ObservedRevision  uint64            `json:"observed_revision"`
+	ResultingRevision *uint64           `json:"resulting_revision"`
+	Item              *ConfigItemChange `json:"item,omitempty"`
+	Outcome           string            `json:"outcome"`
+	ErrorCode         Code              `json:"error_code,omitempty"`
+	Message           string            `json:"message"`
+	ConsumerErrors    []string          `json:"consumer_errors"`
 }
 
 type ConfigControl interface {

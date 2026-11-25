@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConfigView, ConfigReadQuery, ConfigApplyCommand, ConfigApplyReceipt, RequestTargetsView, RequestPolicyQuery, RequestPolicySummary, TimePolicySummary, FaceState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
-export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary };
+import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary };
 
 export const SchemaConfigRead = "gormlin.config.read.v1";
 export const SchemaConfigApply = "gormlin.config.apply.v1";
@@ -50,7 +50,6 @@ export interface ConfigAccount {
 
 export interface ConfigApplyCommand {
   readonly command_id: string;
-  readonly expected_revision?: number;
   readonly patch: ConfigPatch;
 }
 
@@ -68,7 +67,7 @@ export interface ConfigPatch {
   readonly palace_tool_faces?: readonly FaceConfig[];
   readonly palace_similarity?: PalaceSimilarityPolicy;
   readonly palace_profiles?: readonly PalaceProfile[];
-  readonly mcp_servers?: readonly MCPServerPatch[];
+  readonly mcp_server?: MCPServerItemPatch;
   readonly billing_sources?: readonly BillingSourceConfig[];
   readonly review_co_author_lines?: readonly string[];
   readonly computer_use_holders?: readonly string[];
@@ -224,6 +223,12 @@ export interface GeneralSettings {
   readonly full_input_window_accounts?: readonly string[];
   readonly image_generation_accounts?: readonly string[];
   readonly about_database?: string;
+}
+
+export interface MCPServerItemPatch {
+  readonly op: ConfigItemOp;
+  readonly name: string;
+  readonly server?: MCPServerPatch;
 }
 
 export interface MCPServerPatch {

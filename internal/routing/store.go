@@ -121,7 +121,8 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 	}
 	if !replaced {
 		if !created {
-			return Pool{}, fmt.Errorf("pool %q does not exist", pool.ID)
+			s.logPoolItem(seam.ConfigItemEdit, pool.ID, "not_found", "pool", pool.Name)
+			return Pool{}, poolMissing()
 		}
 		if len(pools) >= MaxPools {
 			return Pool{}, fmt.Errorf("at most %d pools are allowed", MaxPools)
@@ -131,14 +132,18 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 	if err := s.sec.Write(sectionName, document{Pools: pools, VendorOrder: doc.VendorOrder}); err != nil {
 		return Pool{}, fmt.Errorf("write route pools: %w", err)
 	}
-	s.log.Info("routing: pool saved", "receipt", true, "pool_id", pool.ID, "pool", pool.Name,
-		"members", len(pool.Members), "on_failure", pool.OnFailure, "created", created)
+	op := seam.ConfigItemEdit
+	if created {
+		op = seam.ConfigItemAdd
+	}
+	s.logPoolItem(op, pool.ID, "applied", "pool", pool.Name, "members", len(pool.Members), "on_failure", pool.OnFailure)
 	s.changed()
 	return pool, nil
 }
 
 // Delete removes a pool. Choices that still name it fail at the next send with
-// a typed pool_missing cause; they are never silently repointed.
+// a typed pool_missing cause; they are never silently repointed. A pool that
+// is already gone is a success: what the operator asked for already holds.
 func (s *Store) Delete(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -154,12 +159,13 @@ func (s *Store) Delete(_ context.Context, id string) error {
 		}
 	}
 	if len(kept) == len(pools) {
-		return fmt.Errorf("pool %q does not exist", id)
+		s.logPoolItem(seam.ConfigItemRemove, id, "already_removed")
+		return nil
 	}
 	if err := s.sec.Write(sectionName, document{Pools: kept, VendorOrder: doc.VendorOrder}); err != nil {
 		return fmt.Errorf("write route pools: %w", err)
 	}
-	s.log.Info("routing: pool deleted", "receipt", true, "pool_id", id)
+	s.logPoolItem(seam.ConfigItemRemove, id, "applied")
 	s.changed()
 	return nil
 }

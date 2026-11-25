@@ -2,8 +2,6 @@ package main
 
 import (
 	"log/slog"
-	"os"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 )
@@ -44,11 +42,6 @@ func unconfirmedFileResult(digest string) configFileStatus {
 		Message: "Gormlin has not confirmed the earlier file result. It will not repeat a possibly completed edit; save the file again to retry."}
 }
 
-func exhaustedFileRetryStatus(digest string) configFileStatus {
-	return configFileStatus{FileDigest: digest, Outcome: configFileRejected,
-		Message: "The earlier file edit reached its retry limit. Save gormlin.json again to retry it."}
-}
-
 // currentFileStatus describes an occurrence that needs no apply, not whether
 // live settings still equal the file after later Admin or consumer changes.
 func currentFileStatus(digest string, report config.FileReport) configFileStatus {
@@ -63,12 +56,4 @@ func currentFileStatus(digest string, report config.FileReport) configFileStatus
 		status.Message = "The current gormlin.json occurrence was already handled; current settings were left unchanged."
 	}
 	return status
-}
-
-func configFileModTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
 }

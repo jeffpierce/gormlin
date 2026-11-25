@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 
@@ -104,8 +105,15 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 			reply.VendorOrder = &order
 		}
 		if err != nil {
-			log.Warn("routing: pool request failed", "module", "routing", "action", string(request.Action), "pool_id", request.PoolID, "error", err.Error())
-			r.replyError(env, seam.CodeConfigInvalid, err.Error(), log)
+			log.Warn("routing: pool request failed", "module", "routing", "action", string(request.Action), "pool_id", request.PoolID,
+				"command_id", request.CommandID, "code", typedCode(err, seam.CodeConfigInvalid), "error", err.Error())
+			// A pool that no longer exists keeps its not-found code and plain sentence.
+			message := err.Error()
+			var typed seam.TypedError
+			if errors.As(err, &typed) && typed.Message != "" {
+				message = typed.Message
+			}
+			r.replyTypedError(env, err, seam.CodeConfigInvalid, message, log)
 			return
 		}
 		if reply.Pools == nil {

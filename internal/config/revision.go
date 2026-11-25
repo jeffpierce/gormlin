@@ -107,11 +107,7 @@ func (a *Authority) Current() Snapshot {
 func (a *Authority) ApplyDebugModules(mods []string) (Snapshot, error) {
 	if a.homes != nil {
 		ctx := context.Background()
-		snap, err := a.Read(ctx)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		r, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), ExpectedRevision: snap.Revision,
+		r, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
 			Patch: seam.ConfigPatch{DebugModules: &mods}, Source: "host-debug"})
 		if err != nil {
 			return Snapshot{}, err

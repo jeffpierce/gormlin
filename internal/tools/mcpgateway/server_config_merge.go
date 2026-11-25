@@ -39,46 +39,37 @@ func decodeServerConfig(raw json.RawMessage) (serverConfigInput, bool, error) {
 	return in, in != (serverConfigInput{}), nil
 }
 
-// editServerList turns the saved list, as Admin reads it, into the whole-list
-// patch Admin would send after adding, editing or removing one row. Every
-// other row is sent back unchanged: redacted URLs are preserved, and omitted
-// literal environment is kept by the config authority.
-func editServerList(views []seam.MCPServerView, action, name string, in serverConfigInput, hasInput bool) ([]seam.MCPServerPatch, error) {
-	index := -1
-	patches := make([]seam.MCPServerPatch, 0, len(views)+1)
-	for i, view := range views {
-		if view.Name == name {
-			index = i
-		}
-		patches = append(patches, seam.MCPServerPatch{MCPServerConfig: view.MCPServerConfig, PreserveURL: view.URLRedacted})
-	}
+// serverItem turns one tool action into the per-item MCP patch Admin sends
+// for one row (seam.MCPServerItemPatch). Only that server is sent: the host
+// applies it to the live list, so servers saved meanwhile are untouched.
+// update merges the given fields over the saved server as read now; a
+// redacted URL is preserved and omitted literal environment is kept by the
+// config authority.
+func serverItem(views []seam.MCPServerView, action, name string, in serverConfigInput, hasInput bool) (seam.MCPServerItemPatch, error) {
 	switch action {
 	case "add":
-		if index >= 0 {
-			return nil, fmt.Errorf("MCP server %q already exists; use update to change it", name)
-		}
 		if in.Transport == nil {
-			return nil, errors.New("add needs server_config.transport (stdio, streamable-http or sse)")
+			return seam.MCPServerItemPatch{}, errors.New("add needs server_config.transport (stdio, streamable-http or sse)")
 		}
 		patch := seam.MCPServerPatch{MCPServerConfig: seam.MCPServerConfig{Name: name, Transport: *in.Transport}}
 		mergeServerConfig(&patch, in)
-		return append(patches, patch), nil
+		return seam.MCPServerItemPatch{Op: seam.ConfigItemAdd, Name: name, Server: &patch}, nil
 	case "update":
-		if index < 0 {
-			return nil, unknownConfiguredServer(name)
-		}
 		if !hasInput {
-			return nil, errors.New("update needs server_config with at least one field to change")
+			return seam.MCPServerItemPatch{}, errors.New("update needs server_config with at least one field to change")
 		}
-		mergeServerConfig(&patches[index], in)
-		return patches, nil
+		for _, view := range views {
+			if view.Name == name {
+				patch := seam.MCPServerPatch{MCPServerConfig: view.MCPServerConfig, PreserveURL: view.URLRedacted}
+				mergeServerConfig(&patch, in)
+				return seam.MCPServerItemPatch{Op: seam.ConfigItemEdit, Name: name, Server: &patch}, nil
+			}
+		}
+		return seam.MCPServerItemPatch{}, unknownConfiguredServer(name)
 	case "remove":
-		if index < 0 {
-			return nil, unknownConfiguredServer(name)
-		}
-		return append(patches[:index], patches[index+1:]...), nil
+		return seam.MCPServerItemPatch{Op: seam.ConfigItemRemove, Name: name}, nil
 	}
-	return nil, fmt.Errorf("unsupported MCP configuration action %q", action)
+	return seam.MCPServerItemPatch{}, fmt.Errorf("unsupported MCP configuration action %q", action)
 }
 
 // mergeServerConfig writes the given fields over one row. A transport change

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -21,13 +20,8 @@ type fileWatchPending struct {
 	readIssues []config.FileIssue
 }
 
-// fileStaleRetries bounds how often one file occurrence is rebuilt against
-// a newer revision when an Admin, AI or CLI settings commit lands between the
-// watcher's read and its apply. Each retry re-reads the file and the current
-// settings, so a later attempt applies exactly what is on disk then. After the
-// last retry the occurrence waits for the file to be written again.
-const fileStaleRetries = 5
-
+// A file command applies to the live settings revision: an Admin, AI or CLI
+// commit that lands between the watcher's read and its apply never refuses it.
 func startConfigFileWatch(ctx context.Context, authority *config.Authority, path string, log *slog.Logger) func() {
 	watchCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -35,10 +29,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 		defer close(done)
 		lastIssueDigest, lastFailureDigest := "", ""
 		lastSeenDigest, lastPublishedDigest := "", ""
-		staleDigest, staleAttempts := "", 0
-		// The occurrence that gave up after the stale retries, and the file's
-		// write time then: a later write retries it even with the same bytes.
-		gaveUpDigest, gaveUpModTime := "", time.Time{}
 		var pending *fileWatchPending
 		var retainedStatus configFileStatusRetention
 		publish := func(status configFileStatus) {
@@ -64,39 +54,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 						Message: "The gormlin.json edit is waiting to be applied (" + cause + "); Gormlin retries it every second."})
 				}
 				return false
-			}
-			if receipt.Outcome == "rejected" && receipt.ErrorCode == seam.CodeConfigStale {
-				// The file edit itself is fine; another settings commit moved
-				// the revision first. Rebuild it against the new revision
-				// (same tick) instead of dropping a valid edit.
-				pending = nil
-				if staleDigest != digest {
-					staleDigest, staleAttempts = digest, 0
-				}
-				staleAttempts++
-				expected, observed := receipt.ExpectedRevision, receipt.ObservedRevision
-				if staleAttempts <= fileStaleRetries {
-					// The occurrence was marked seen when its command was
-					// built; un-see it so the next read rebuilds it.
-					if lastSeenDigest == digest {
-						lastSeenDigest = ""
-					}
-					log.Info("configuration file apply raced another settings change; retrying against the new revision", "module", "config",
-						"file_digest", digest, "command_id", commandID, "cause", "config_stale", "expected_revision", expected,
-						"observed_revision", observed, "attempt", staleAttempts, "max_attempts", fileStaleRetries)
-					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileWaiting,
-						Message: fmt.Sprintf("Settings changed elsewhere while the gormlin.json edit was being applied; Gormlin is applying it again against the new settings (attempt %d of %d).", staleAttempts, fileStaleRetries)})
-					return true
-				}
-				lastSeenDigest, lastFailureDigest = digest, digest
-				staleDigest, staleAttempts = "", 0
-				gaveUpDigest, gaveUpModTime = digest, configFileModTime(path)
-				log.Warn("configuration file edit gave up after repeated settings races", "effect", "file_edit_not_applied", "module", "config", "receipt", true,
-					"file_digest", digest, "command_id", commandID, "cause", "config_stale_retries_exhausted", "attempts", fileStaleRetries,
-					"observed_revision", observed)
-				publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileRejected,
-					Message: fmt.Sprintf("The gormlin.json edit was not applied: settings kept changing elsewhere (Admin, AI or another command) while Gormlin applied it, %d times in a row. Nothing from the file changed; save gormlin.json again to retry.", fileStaleRetries)})
-				return true
 			}
 			if receipt.Outcome == "rejected" {
 				pending = nil
@@ -129,7 +86,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			pending = nil
 			lastSeenDigest, lastFailureDigest = digest, ""
-			staleDigest, staleAttempts = "", 0
 			skipped := make([]string, 0, len(status.Skipped))
 			skipped = fileIssueKeys(status.Skipped)
 			if consumerFailed {
@@ -198,25 +154,14 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			if !config.BootstrapFileInputNeedsApply(current.Config, &input) {
 				lastSeenDigest = input.Digest
-				lastFailureDigest, gaveUpDigest = "", ""
+				lastFailureDigest = ""
 				retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, currentFileStatus(input.Digest, report))
 				return false
 			}
 			if lastSeenDigest == input.Digest {
-				if gaveUpDigest != input.Digest {
-					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, unconfirmedFileResult(input.Digest))
-					return false
-				}
-				written := configFileModTime(path)
-				if written.IsZero() || !written.After(gaveUpModTime) {
-					retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, exhaustedFileRetryStatus(input.Digest))
-					return false
-				}
-				log.Info("configuration file written again after giving up; applying it again", "module", "config",
-					"file_digest", input.Digest, "cause", "file_written_again")
-				lastFailureDigest = ""
+				retainedStatus.republish(input.Digest, &lastPublishedDigest, publish, unconfirmedFileResult(input.Digest))
+				return false
 			}
-			gaveUpDigest = ""
 			rawDesired, err := authority.ReadRevision(watchCtx, current.Revision)
 			if err != nil {
 				// A newer revision or failed raw read must be observed before we
@@ -250,7 +195,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			lastSeenDigest = input.Digest
 			command := seam.ConfigApplyCommand{CommandID: seam.OpaqueID("file-" + strings.TrimPrefix(input.Digest, "sha256:") + "-" + string(seam.NewOpaqueID())),
-				ExpectedRevision: current.Revision, Source: "file", FileInput: &input}
+				Source: "file", FileInput: &input}
 			pending = &fileWatchPending{command: command, preview: preview, readIssues: report.Keys}
 			return !applyPending()
 		}

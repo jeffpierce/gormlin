@@ -79,9 +79,9 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := seam.ClonePalaceProfiles(*cmd.Patch.PalaceProfiles)
 		cmd.Patch.PalaceProfiles = &v
 	}
-	if cmd.Patch.MCPServers != nil {
-		v := cloneMCPServerPatches(*cmd.Patch.MCPServers)
-		cmd.Patch.MCPServers = &v
+	if cmd.Patch.MCPServer != nil {
+		v := cloneMCPServerItem(*cmd.Patch.MCPServer)
+		cmd.Patch.MCPServer = &v
 	}
 	if cmd.Patch.BillingSources != nil {
 		v := cloneBillingSources(*cmd.Patch.BillingSources)
@@ -284,20 +284,4 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		cmd.FileInput = &input
 	}
 	return cmd
-}
-func cloneControlReceipt(r seam.ConfigApplyReceipt) seam.ConfigApplyReceipt {
-	r.ConsumerErrors = append([]string{}, r.ConsumerErrors...)
-	if r.ResultingRevision != nil {
-		v := *r.ResultingRevision
-		r.ResultingRevision = &v
-	}
-	return r
-}
-
-func (a *Authority) logControlCommit(r seam.ConfigApplyReceipt) {
-	var resulting any
-	if r.ResultingRevision != nil {
-		resulting = *r.ResultingRevision
-	}
-	a.log.Info("configuration action committed", "module", "config", "receipt", true, "command_id", r.CommandID, "expected_revision", r.ExpectedRevision, "observed_revision", r.ObservedRevision, "resulting_revision", resulting, "outcome", r.Outcome, "error_code", r.ErrorCode)
 }

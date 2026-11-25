@@ -163,8 +163,8 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c = updated
 	}
-	if servers := cmd.Patch.MCPServers; servers != nil {
-		updated, err := applyMCPServersPatch(c.MCPServers, *servers)
+	if item := cmd.Patch.MCPServer; item != nil {
+		updated, err := applyMCPServerItem(c.MCPServers, *item)
 		if err != nil {
 			return Config{}, err
 		}

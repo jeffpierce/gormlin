@@ -175,7 +175,7 @@ func (a *Authority) saveAlways(ctx context.Context, req Request, v Verdict) erro
 		next.Permissions = append(next.Permissions, rule)
 	}
 	receipt, err := a.deps.Config.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
-		ExpectedRevision: view.Revision, Patch: seam.ConfigPatch{Security: &next}, Source: "permission_card"})
+		Patch: seam.ConfigPatch{Security: &next}, Source: "permission_card"})
 	if err != nil {
 		return fmt.Errorf("could not save the Always allow rule: %w", err)
 	}

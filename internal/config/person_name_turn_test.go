@@ -39,12 +39,8 @@ func TestPersonNameReachesTheNextTurnAndNeverTheLog(t *testing.T) {
 
 	apply := func(name string) seam.ConfigApplyReceipt {
 		t.Helper()
-		view, err := a.ReadConfig(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
 		receipt, err := a.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "admin",
-			ExpectedRevision: view.Revision, Patch: seam.ConfigPatch{General: &seam.GeneralPatch{PersonName: &name}}})
+			Patch: seam.ConfigPatch{General: &seam.GeneralPatch{PersonName: &name}}})
 		if err != nil {
 			t.Fatal(err)
 		}

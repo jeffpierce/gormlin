@@ -10,8 +10,8 @@ import (
 
 // launchPatch is one command-line value (--debug, --log-level) that must reach
 // the durable configuration authority once, the same way an Admin edit does.
-// A refused or stale-revision attempt is retried by the next start call with a
-// fresh expected revision; a committed one is never re-applied.
+// A refused attempt is retried by the next start call; a committed one is never
+// re-applied. The patch applies to the live revision, whatever it is then.
 type launchPatch struct {
 	flag    string // flag name, for the error text
 	applied bool
@@ -29,7 +29,7 @@ func (p *launchPatch) apply(ctx context.Context, authority *config.Authority) er
 		return nil
 	}
 	if p.cmd == nil {
-		p.cmd = &seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), ExpectedRevision: authority.Current().Revision,
+		p.cmd = &seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(),
 			Source: "cli", Patch: p.patch()}
 	}
 	receipt, err := authority.ApplyConfig(ctx, *p.cmd)
@@ -40,9 +40,6 @@ func (p *launchPatch) apply(ctx context.Context, authority *config.Authority) er
 		return err
 	}
 	if !p.applied {
-		if authority.Current().Revision != p.cmd.ExpectedRevision {
-			p.cmd = nil
-		}
 		return fmt.Errorf("CLI %s configuration: %s", p.flag, receipt.Message)
 	}
 	return nil

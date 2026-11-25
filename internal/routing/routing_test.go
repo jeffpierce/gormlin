@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -88,8 +89,13 @@ func TestPoolRoundTripsThroughSettings(t *testing.T) {
 	if pools, _ = store.List(ctx); len(pools) != 0 {
 		t.Fatalf("delete left %+v", pools)
 	}
-	if err = store.Delete(ctx, saved.ID); err == nil {
-		t.Fatal("deleting a missing pool must say so")
+	// gormlin:189: removing a pool already gone succeeds; editing it is a typed not-found.
+	if err = store.Delete(ctx, saved.ID); err != nil {
+		t.Fatalf("deleting a pool already gone: %v", err)
+	}
+	var typed seam.TypedError
+	if _, err = store.Save(ctx, saved); !errors.As(err, &typed) || typed.Code != seam.CodeConfigItemMissing {
+		t.Fatalf("editing a deleted pool = %v, want %s", err, seam.CodeConfigItemMissing)
 	}
 }
 
