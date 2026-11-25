@@ -109,10 +109,8 @@ type StandingAgentResolver interface {
 
 type NewAgentConversationCommand struct {
 	CatalogActionOwner
-	StandingAgentID            OpaqueID `json:"standing_agent_id"`
-	ExpectedConfigRevision     uint64   `json:"expected_config_revision"`
-	ExpectedDefinitionRevision uint64   `json:"expected_definition_revision"`
-	Title                      string   `json:"title,omitempty"`
+	StandingAgentID OpaqueID `json:"standing_agent_id"`
+	Title           string   `json:"title,omitempty"`
 }
 
 type AgentConversationControl interface {

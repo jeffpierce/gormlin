@@ -44,7 +44,7 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	if o.Resolution != "" && o.ResolutionReferenceID == result.ReceiptID {
 		return true
 	}
-	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
+	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
 		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
@@ -105,7 +105,7 @@ func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.Hea
 		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript_identity:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_identity_failed", "cause", err.Error())
 		return false
 	}
-	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}
+	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
 		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())

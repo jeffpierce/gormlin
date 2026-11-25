@@ -80,7 +80,7 @@ func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err err
 }
 
 func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurrence, cause string, causeErr error) {
-	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(occurrence, seam.OpaqueID(cause)), OccurrenceID: occurrence.OccurrenceID, ExpectedResolutionRevision: occurrence.ResolutionRevision, Resolution: seam.HeartbeatResolutionHeld, ReferenceID: occurrence.OccurrenceID, HoldReason: cause}
+	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(occurrence, seam.OpaqueID(cause)), OccurrenceID: occurrence.OccurrenceID, Resolution: seam.HeartbeatResolutionHeld, ReferenceID: occurrence.OccurrenceID, HoldReason: cause}
 	if _, err := s.Store.ResolveOccurrence(ctx, occurrence.PrincipalID, cmd); err == nil {
 		s.Logger.Warn("heartbeat.occurrence_held", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "effect", "occurrence held until the operator releases it")
 	} else {

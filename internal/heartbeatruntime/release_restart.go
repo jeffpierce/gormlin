@@ -42,7 +42,7 @@ func (s *Service) releaseRestarted(ctx context.Context, endpoint seam.SurfaceEnd
 			}
 		}
 	}
-	out, err := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: resolution, ReferenceID: reference, HoldReason: reason})
+	out, err := s.Store.ResolveOccurrence(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, Resolution: resolution, ReferenceID: reference, HoldReason: reason})
 	if err != nil {
 		trace.refused("restart_resolution_rejected", err)
 		return o, err

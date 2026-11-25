@@ -17,7 +17,6 @@ export interface ConversationWorkspaceRequest {
   readonly command_id: string;
   readonly attachment_id: string;
   readonly conversation_id: string;
-  readonly expected_workspace_revision: number;
   readonly path: string;
 }
 

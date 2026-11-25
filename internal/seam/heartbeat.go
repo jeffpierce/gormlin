@@ -170,12 +170,11 @@ type HeartbeatClaimResult struct {
 }
 
 type HeartbeatOccurrenceResolution struct {
-	CommandID                  OpaqueID            `json:"command_id"`
-	OccurrenceID               OpaqueID            `json:"occurrence_id"`
-	ExpectedResolutionRevision int64               `json:"expected_resolution_revision"`
-	Resolution                 HeartbeatResolution `json:"resolution"`
-	ReferenceID                OpaqueID            `json:"reference_id"`
-	HoldReason                 string              `json:"hold_reason,omitempty"`
+	CommandID    OpaqueID            `json:"command_id"`
+	OccurrenceID OpaqueID            `json:"occurrence_id"`
+	Resolution   HeartbeatResolution `json:"resolution"`
+	ReferenceID  OpaqueID            `json:"reference_id"`
+	HoldReason   string              `json:"hold_reason,omitempty"`
 }
 
 type HeartbeatResolutionEvent struct {

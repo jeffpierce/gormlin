@@ -35,20 +35,22 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
       if (!live()) return;
       if (receipt.outcome !== 'applied') {
         pending.current = null;
-        setError(`Debug configuration was not saved (${receipt.error_code ?? receipt.outcome}). Your selection is kept; review it and retry.`);
+        // The error code and command id are in the host log ("configuration action committed"), not on screen.
+        const why = (receipt.message || 'the change was not accepted').replace(/\.$/, '');
+        setError(`Debug modules were not saved: ${why}. Your selection is kept; review it and retry.`);
         try { const next = await client.readConfig(); if (live()) setConfig(next); }
-        catch { if (live()) setError(`Debug configuration was not saved (${receipt.error_code ?? receipt.outcome}); the current revision could not be read. Your selection is kept.`); }
+        catch { if (live()) setError(`Debug modules were not saved: ${why}. The current settings could not be read. Your selection is kept.`); }
         return;
       }
       pending.current = null;
       if (receipt.resulting_revision !== null) setConfig({ ...config, revision: receipt.resulting_revision, debug_modules: [...command.patch.debug_modules] });
       edited.current = false;
-      const saved = `Saved at revision ${receipt.resulting_revision ?? 'not reported'}.`;
-      setMessage(`${saved}${receipt.consumer_errors.length ? ` Consumers reported: ${receipt.consumer_errors.join('; ')}.` : ''} Reading current configuration...`);
+      const saved = 'Saved.';
+      setMessage(`${saved}${receipt.consumer_errors.length ? ` Consumers reported: ${receipt.consumer_errors.join('; ')}.` : ''} Reading current settings...`);
       try {
         const next = await client.readConfig(); if (!live()) return;
         setConfig(next); setDraft([...next.debug_modules]); edited.current = false;
-        setMessage(`${saved} Current configuration read at revision ${next.revision}.${receipt.consumer_errors.length ? ` Consumers reported: ${receipt.consumer_errors.join('; ')}` : ''}`);
+        setMessage(`${saved}${receipt.consumer_errors.length ? ` Consumers reported: ${receipt.consumer_errors.join('; ')}` : ''}`);
       } catch { if (live()) { setMessage(saved); setError('Saved, but current configuration could not be read. Your selection is kept. Reopen this panel to read it again.'); } }
     } catch (cause) { if (live()) setError(`Save outcome is unconfirmed. Your selection is kept; retry uses the same command. ${cause instanceof Error ? cause.message : 'Host request failed.'}`); }
     finally { saving.current = false; setBusy(false); }
@@ -61,6 +63,6 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
       <label><input type="checkbox" checked={all} onChange={(event) => changeDraft(event.target.checked ? ['all'] : [])} /> All modules</label>
       {modules.filter((name) => name !== 'all').map((name) => <label key={name}><input type="checkbox" checked={all || draft.includes(name)} disabled={all} onChange={(event) => toggle(name, event.target.checked)} /> {name}</label>)}
     </fieldset>}
-    <footer className="diagnostics__footer"><span className={dirty ? 'diagnostics__dirty diagnostics__dirty--on' : 'diagnostics__dirty'} aria-hidden="true"/><span>{dirty ? `${draft.length} unsaved selection${draft.length === 1 ? '' : 's'}` : `Configuration revision ${config?.revision ?? 'not read yet'}`}</span><button type="button" onClick={() => { if (config) { changeDraft([...config.debug_modules]); edited.current = false; } }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
+    <footer className="diagnostics__footer"><span className={dirty ? 'diagnostics__dirty diagnostics__dirty--on' : 'diagnostics__dirty'} aria-hidden="true"/><span>{dirty ? `${draft.length} unsaved selection${draft.length === 1 ? '' : 's'}` : (config ? 'No unsaved changes' : 'Not read yet')}</span><button type="button" onClick={() => { if (config) { changeDraft([...config.debug_modules]); edited.current = false; } }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
   </section>;
 }

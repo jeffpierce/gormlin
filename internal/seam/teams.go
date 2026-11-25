@@ -88,16 +88,13 @@ type TeamsReadQuery struct {
 }
 
 type TeamsSendCommand struct {
-	Endpoint      SurfaceEndpoint  `json:"-"`
-	CommandID     OpaqueID         `json:"command_id"`
-	Channel       TeamsChannelKind `json:"channel"`
-	TargetAgentID string           `json:"target_agent_id,omitempty"`
-	ChannelID     string           `json:"channel_id,omitempty"`
-	Body          string           `json:"body"`
-	// Accepted for older clients but ignored: the current recipient directory
-	// is resolved by the host before admission.
-	ExpectedDirectoryRevision uint64            `json:"expected_directory_revision,omitempty"`
-	RouteModel                *RouteModelIntent `json:"route_model,omitempty"`
+	Endpoint      SurfaceEndpoint   `json:"-"`
+	CommandID     OpaqueID          `json:"command_id"`
+	Channel       TeamsChannelKind  `json:"channel"`
+	TargetAgentID string            `json:"target_agent_id,omitempty"`
+	ChannelID     string            `json:"channel_id,omitempty"`
+	Body          string            `json:"body"`
+	RouteModel    *RouteModelIntent `json:"route_model,omitempty"`
 }
 
 type TeamsMarkReadCommand struct {
