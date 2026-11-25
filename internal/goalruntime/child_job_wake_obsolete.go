@@ -27,13 +27,17 @@ func (r *Runtime) finishIfObsolete(ctx context.Context, candidate goals.ChildJob
 	if why.LaterChat != "" {
 		to = why.LaterChat
 	}
-	err = r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: goals.ChildWakeObsoleteCauseCode,
-		Cause: "The child job's wake was finished: the goal had already moved past it (" + why.Cause + ", " + string(lineage) + ").", Target: target.Current})
+	// One superseded record per decision: one already written (Resume's, or the goal store's when the wake's
+	// inbox item ended unadmitted) is the decision's end; this only finishes the wake.
+	if !why.Recorded {
+		err = r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: goals.ChildWakeObsoleteCauseCode,
+			Cause: "The child job's wake was finished: the goal had already moved past it (" + why.Cause + ", " + string(lineage) + ").", Target: target.Current})
+	}
 	slog.Default().Info("goal child wake finished as obsolete", "module", "goals", "receipt", true, "goal_id", candidate.GoalID,
 		"job_id", candidate.Job.JobID, "job_attempt_id", candidate.Job.JobAttemptID, "decision_id", d.DecisionID, "decision_goal_revision", d.GoalRevision,
 		"from_conversation_id", d.Target.Current.ConversationID, "from_original_conversation_id", d.Target.Original.ConversationID,
 		"to_conversation_id", to, "lineage", lineage, "cause", why.Cause, "delivery", observed, "later_decision_id", why.Later,
-		"later_outcome", why.LaterOutcome, "record_failed", err != nil,
+		"later_outcome", why.LaterOutcome, "already_recorded", why.Recorded, "record_failed", err != nil,
 		"effect", "no wake replayed; the goal's later decision carries it on in its current chat")
 	return true, err
 }

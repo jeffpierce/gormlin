@@ -196,10 +196,12 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	if state != before {
 		recordBoundaryState(g, obs, decision, state, blocker)
 	}
+	ended := s.settleEndedBindings(g, decision, obs.ObservedAt.UTC())
 	g.body.Decisions = append(g.body.Decisions, decision)
 	if err = s.save(g); err != nil {
 		return decision, err
 	}
+	s.logEndedBindings(decision, ended)
 	attrs := []any{"goal_id", obs.GoalID, "goal_revision", g.revision(), "observed_goal_revision", rev,
 		"decision_id", decision.DecisionID, "boundary_operation_id", obs.BoundaryOperationID,
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome, "reason", decision.Reason,

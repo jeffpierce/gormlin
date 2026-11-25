@@ -99,12 +99,18 @@ func (s *Store) controlEventsWhere(match func(seam.GoalContinuationDecision) boo
 					}
 				}
 				if receipt == nil {
-					// A command job's end is the boundary of an automatic
-					// continuation keyed by the job id, not a lifecycle command.
-					if childJobBoundary(g, d) && len(items) > 0 {
+					// A command job's end, a check-in, a provider retry and a boot's restart turn are the
+					// host's own automatic continuations, keyed by a job id or a command id the host made up
+					// (goalruntime check_in.go), never a saved lifecycle command. The event is what the
+					// admitting turn writes its admission from (message retainGoalControlAdmissions).
+					if (childJobBoundary(g, d) || hostTimedContinuation(d)) && len(items) > 0 {
 						events = append(events, seam.GoalControlEvent{Kind: seam.GoalControlAutomaticContinuation, GoalID: d.GoalID,
 							GoalRevision: d.GoalRevision, DecisionID: d.DecisionID, InboxItemIDs: items,
 							BoundaryCommandID: d.BoundaryCommandID, Admission: cloneAdmission(d.Admission)})
+					} else if d.InboxBinding != nil && d.Admission == nil {
+						s.logWarn("goal continuation admission not recordable", "goal_id", d.GoalID, "decision_id", d.DecisionID,
+							"inbox_item_id", d.InboxBinding.InboxItemID, "boundary_command_id", d.BoundaryCommandID, "reason", d.Reason,
+							"cause", "command_boundary_without_receipt", "effect", "the turn that takes this inbox item records no admission on its decision")
 					}
 					continue
 				}

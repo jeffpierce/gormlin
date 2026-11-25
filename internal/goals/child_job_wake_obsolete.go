@@ -9,7 +9,7 @@ import (
 
 // ChildWakeObsoleteCauseCode marks, on a child-job wake's decision, the recovery record the runtime writes when
 // it finishes that wake as obsolete (goalruntime child_job_wake_obsolete.go). PendingChildJobWakes no longer
-// lists a finished wake that carries it.
+// lists a finished wake whose decision carries it or any other superseded record.
 const ChildWakeObsoleteCauseCode = "child_wake_obsolete"
 
 // ChildWakeObsolescence says why a child-job wake's continuation decision can no longer be delivered: the goal
@@ -19,6 +19,9 @@ type ChildWakeObsolescence struct {
 	Later        seam.OpaqueID
 	LaterOutcome string
 	LaterChat    seam.OpaqueID
+	// Recorded is true when the decision already carries a superseded record (Resume's, or the one written when
+	// its inbox item ended unadmitted, inbox_binding_end.go): the runtime finishes the wake without a second one.
+	Recorded bool
 }
 
 // ChildWakeObsolete reports whether the goal moved past the child-job wake decision: a later decision was
@@ -37,23 +40,14 @@ func (s *Store) ChildWakeObsolete(ctx context.Context, goalID, decisionID seam.O
 	if i < 0 {
 		return ChildWakeObsolescence{}, false, fmt.Errorf("goals: goal %s has no continuation decision %s", goalID, decisionID)
 	}
+	recorded := hasSupersededRecovery(g, decisionID)
 	if last := len(g.body.Decisions) - 1; i < last {
 		later := g.body.Decisions[last]
 		return ChildWakeObsolescence{Cause: "later_goal_boundary", Later: later.DecisionID, LaterOutcome: later.Outcome,
-			LaterChat: later.Target.Current.ConversationID}, true, nil
+			LaterChat: later.Target.Current.ConversationID, Recorded: recorded}, true, nil
 	}
-	if hasSupersededRecovery(g, decisionID) {
-		return ChildWakeObsolescence{Cause: "superseded_by_resume"}, true, nil
+	if recorded {
+		return ChildWakeObsolescence{Cause: "superseded_by_resume", Recorded: true}, true, nil
 	}
 	return ChildWakeObsolescence{}, false, nil
-}
-
-// childWakeFinishedObsolete reports the runtime's own obsolete record on the decision.
-func childWakeFinishedObsolete(g *goal, decisionID seam.OpaqueID) bool {
-	for _, r := range g.body.Recovery {
-		if r.DecisionID == decisionID && r.Observation.Disposition == "superseded" && r.Observation.CauseCode == ChildWakeObsoleteCauseCode {
-			return true
-		}
-	}
-	return false
 }
