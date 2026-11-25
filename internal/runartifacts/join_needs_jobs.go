@@ -61,7 +61,7 @@ func (o OwnedRunSources) ReadRun(ctx context.Context, run seam.OpaqueID) (RunInf
 	if err != nil {
 		return RunInfo{}, err
 	}
-	return RunInfo{Principal: info.Principal, Revision: info.Revision, CreatedAt: info.CreatedAt,
+	return RunInfo{State: info.State, Principal: info.Principal, Revision: info.Revision, CreatedAt: info.CreatedAt,
 		ParentConversationID: string(info.Parent.ConversationID), ParentStandingAgentID: string(info.Parent.StandingAgentID),
 		ParentHeadID: string(info.Parent.HeadID), ParentGeneration: int64(info.Parent.Generation), ParentBindingJSON: info.ParentBindingJSON}, nil
 }

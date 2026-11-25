@@ -12,6 +12,7 @@ import (
 type RunArtifactInfo struct {
 	Principal         string
 	Revision          int64
+	State             string // the run's state: completed, failed, cancelled and interrupted mean it ended
 	CreatedAt         time.Time
 	Parent            seam.ConversationCoordinate
 	ParentBindingJSON string
@@ -26,7 +27,7 @@ func (s *Store) ReadRunArtifactInfo(_ context.Context, runID seam.OpaqueID) (Run
 		if err != nil {
 			return err
 		}
-		out = RunArtifactInfo{Principal: r.Principal, Revision: r.Revision, CreatedAt: parseTime(r.CreatedAt),
+		out = RunArtifactInfo{Principal: r.Principal, Revision: r.Revision, State: r.State, CreatedAt: parseTime(r.CreatedAt),
 			Parent: r.Parent, ParentBindingJSON: string(binding)}
 		return nil
 	})

@@ -29,6 +29,10 @@ type StorageSettings struct {
 	DeleteArchivedCommandJobsAfterDays int `json:"delete_archived_command_jobs_after_days"`
 	DeleteArchivedWorkJobsAfterDays    int `json:"delete_archived_work_jobs_after_days"`
 	DeleteArchivedTranscriptsAfterDays int `json:"delete_archived_transcripts_after_days"`
+	// KeepSupersededRunTranscripts turns the run evidence prune OFF. A run keeps one copy of each conversation's
+	// transcript; earlier versions saved a new full copy on every refresh. While this is false (the default, also for
+	// settings saved before it existed) the cleanup pass deletes all but the newest copy for each run that has ended.
+	KeepSupersededRunTranscripts bool `json:"keep_superseded_run_transcripts"`
 }
 
 // StorageFieldProblem names one refused setting and says why in plain words.

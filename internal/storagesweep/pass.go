@@ -18,10 +18,10 @@ const (
 
 // tally is what one pass did to one kind of file.
 type tally struct {
-	kind                         string
-	considered, archived, failed int
-	before, after, moved         int64 // disk bytes the touched items took before and after; moved = bytes renamed into the archive
-	skipped                      map[string]int
+	kind                                  string
+	considered, archived, deleted, failed int
+	before, after, moved                  int64 // disk bytes the touched items took before and after; moved = bytes renamed into the archive
+	skipped                               map[string]int
 }
 
 func (t *tally) skip(reason string) {
@@ -93,6 +93,7 @@ func (s *Sweeper) pass(ctx context.Context, trigger string) (seam.StorageSweepRe
 	} else {
 		p.finishUnfinished(nil)
 	}
+	p.pruneRunEvidence(settings)
 	reply := p.reply(started)
 	p.logFinished(reply)
 	return reply, ctx.Err()
@@ -103,10 +104,10 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 	skipped := 0
 	for _, kind := range p.order {
 		t := p.tallies[kind]
-		if t.archived+t.failed+t.skippedTotal() == 0 {
+		if t.archived+t.deleted+t.failed+t.skippedTotal() == 0 {
 			continue // nothing to say about this kind
 		}
-		row := seam.StorageSweepKind{Kind: kind, Archived: t.archived, Failed: t.failed, BytesBefore: t.before, BytesAfter: t.after, Skipped: []seam.StorageSkipReason{}}
+		row := seam.StorageSweepKind{Kind: kind, Archived: t.archived, Deleted: t.deleted, Failed: t.failed, BytesBefore: t.before, BytesAfter: t.after, Skipped: []seam.StorageSkipReason{}}
 		reasons := make([]string, 0, len(t.skipped))
 		for r := range t.skipped {
 			reasons = append(reasons, r)
@@ -117,19 +118,25 @@ func (p *pass) reply(started time.Time) seam.StorageSweepReply {
 		}
 		out.Kinds = append(out.Kinds, row)
 		out.Archived += t.archived
+		out.Deleted += t.deleted
 		out.Failed += t.failed
-		out.BytesBefore += t.before
-		out.BytesAfter += t.after
+		if kind != KindRunEvidence { // the Storage page's hot-storage totals count job files, not run evidence copies
+			out.BytesBefore += t.before
+			out.BytesAfter += t.after
+		}
 		skipped += t.skippedTotal()
 	}
 	out.ElapsedMS = p.s.cfg.Now().Sub(started).Milliseconds()
 	switch {
-	case out.Archived+out.Failed == 0 && skipped == 0:
+	case out.Archived+out.Deleted+out.Failed == 0 && skipped == 0:
 		out.Message = "Nothing was old enough to clean up."
-	case out.Archived+out.Failed == 0:
+	case out.Archived+out.Deleted+out.Failed == 0:
 		out.Message = fmt.Sprintf("Nothing could be cleaned up right now. %d items were skipped.", skipped)
 	default:
 		out.Message = fmt.Sprintf("Archived %d.", out.Archived)
+		if out.Deleted > 0 {
+			out.Message += fmt.Sprintf(" Removed %d superseded run evidence copies.", out.Deleted)
+		}
 		if out.Failed > 0 {
 			out.Message += fmt.Sprintf(" %d could not be changed and will be tried again next pass.", out.Failed)
 		}

@@ -64,6 +64,13 @@ type exportRecord struct {
 	ExitObserved         bool
 	ExitCode             *int
 	Created              time.Time
+	// Referenced marks a transcript export of a run that has not ended: it points at the live
+	// conversation (Resource at Head/Generation) and holds no copy, so Digest, Size and Path are
+	// empty. transcript_refs.go makes the copy when the run ends or the operator opens it.
+	Referenced bool
+	Head       string
+	Generation int
+	Target     seam.RunTranscriptTarget
 }
 
 type memory struct {

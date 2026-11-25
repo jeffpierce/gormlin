@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/storagesweep"
 )
 
@@ -16,13 +18,26 @@ func (c *normalComposition) installStorageSweeper() {
 	w, d := c.w, c.d
 	sweeper, err := storagesweep.New(storagesweep.Config{
 		Context: w.ctx, Jobs: d.homes.Jobs, Files: d.homes.Files, Lifecycle: w.jobFiles,
-		Settings: d.configAuthority, Log: w.log, Pause: 2 * time.Millisecond,
+		Settings: d.configAuthority, Log: w.log, Pause: 2 * time.Millisecond, Evidence: runEvidencePruner(c.normal.runArtifacts),
 	})
 	if err != nil {
 		w.log.Warn("storage sweep not installed", "module", "storage", "cause", err.Error(), "effect", "Admin > Storage reports that cleanup is not running; nothing is archived or deleted")
 		return
 	}
 	c.normal.deps.StorageSweeper = sweeper
+}
+
+// runEvidencePruner hands the sweep the run evidence store's prune of superseded transcript copies (gormlin_bugs:260).
+func runEvidencePruner(store *runartifacts.Store) storagesweep.EvidencePruner {
+	if store == nil {
+		return nil
+	}
+	return func(ctx context.Context, minAge, pause time.Duration) (storagesweep.EvidenceReport, error) {
+		r, err := store.PruneTranscriptSnapshots(ctx, minAge, pause)
+		return storagesweep.EvidenceReport{FilesConsidered: r.FilesConsidered, FilesRemoved: r.FilesRemoved, ObjectsRemoved: r.ObjectsRemoved, ViewsDeduped: r.ViewsDeduped,
+			KeptNewest: r.KeptNewest, KeptReferenced: r.KeptReferenced, KeptRecent: r.KeptRecent, KeptUnreadable: r.KeptUnreadable, KeptUnknownRun: r.KeptUnknownRun,
+			Failed: r.Failed, BytesConsidered: r.BytesConsidered, BytesFreed: r.BytesFreed}, err
+	}
 }
 
 // startStorageSweep runs the scheduled passes (the first a few minutes after start, then hourly) on the

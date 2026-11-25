@@ -1,6 +1,7 @@
 import type { StorageSettings } from '../bridge/storageClient';
 
-export type StorageKey = keyof StorageSettings;
+/** The numeric thresholds; the one yes/no setting (keep_superseded_run_transcripts) has its own checkbox. */
+export type StorageKey = Exclude<keyof StorageSettings, 'keep_superseded_run_transcripts'>;
 
 export interface StorageFieldSpec {
   readonly key: StorageKey;
@@ -21,7 +22,7 @@ export const STORAGE_FIELDS: readonly StorageFieldSpec[] = [
 
 export const KIND_WORDS: Readonly<Record<string, string>> = {
   command: 'Command jobs', child: 'Child jobs', dag: 'DAG jobs', goal: 'Goal jobs', dag_command: 'DAG command records',
-  transcript: 'Conversations', archived_command: 'Archived command jobs',
+  transcript: 'Conversations', archived_command: 'Archived command jobs', run_evidence: 'Run evidence copies',
 };
 
 export const SKIP_WORDS: Readonly<Record<string, string>> = {

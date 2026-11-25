@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -13,7 +13,9 @@ import (
 
 // CaptureRunTranscripts exports only the parent and qualified accepted
 // invocations attached to the retained run. It runs from the independent
-// evidence refresh loop, so transcript changes become immutable new versions.
+// evidence refresh loop. A run that has not ended only REFERENCES each live
+// conversation (transcript_refs.go); the immutable copy is taken once, when
+// the run has ended or the operator opens the transcript.
 // While a capture runs, readers see the status the last capture settled and
 // every export already recorded; the status changes when this capture settles.
 func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) error {
@@ -22,6 +24,11 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 	}
 	s.transcriptCapture.Lock()
 	defer s.transcriptCapture.Unlock()
+	info, err := s.sources.ReadRun(ctx, run)
+	if err != nil {
+		s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
+		return err
+	}
 	targets, err := s.transcriptTargets.ResolveRunTranscriptTargets(ctx, run)
 	if err != nil {
 		s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
@@ -36,7 +43,7 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 		}
 		seen[target.ConversationID] = true
 		key := "transcript_target:" + string(run) + ":" + string(target.ConversationID)
-		if err := s.captureTranscript(ctx, target); err != nil {
+		if err := s.captureTranscript(ctx, info, target); err != nil {
 			issues = append(issues, seam.RunArtifactIssue{Source: "transcripts", Identity: target.ConversationID, Code: "source_read_failed"})
 			failures = append(failures, err)
 			s.warnOnTransition(key, "run transcript evidence unavailable", append([]any{"run_id", run, "conversation_id", target.ConversationID, "attempt_id", target.AttemptID}, errorAttrs(err)...)...)
@@ -48,7 +55,18 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 	return errors.Join(failures...)
 }
 
-func (s *Store) captureTranscript(ctx context.Context, target seam.RunTranscriptTarget) error {
+func (s *Store) captureTranscript(ctx context.Context, info RunInfo, target seam.RunTranscriptTarget) error {
+	if !info.Finished() {
+		return s.referenceTranscript(ctx, info, target)
+	}
+	ref, transcript, err := s.putTranscript(ctx, target)
+	if err != nil {
+		return err
+	}
+	return s.storeTranscriptExport(ctx, info, target, ref, transcript)
+}
+
+func (s *Store) loadTargetTranscript(ctx context.Context, target seam.RunTranscriptTarget) (seam.Transcript, error) {
 	load := s.transcripts.LoadTranscript
 	// An archived conversation still exists; its retained transcript is exported like a live one.
 	if historical, ok := s.transcripts.(interface {
@@ -58,10 +76,19 @@ func (s *Store) captureTranscript(ctx context.Context, target seam.RunTranscript
 	}
 	transcript, loadErr := load(ctx, target.ConversationID)
 	if loadErr != nil {
-		return loadErr
+		return seam.Transcript{}, loadErr
 	}
 	if transcript.Conversation.ConversationID != target.ConversationID || transcript.Conversation.StandingAgentID != target.StandingAgentID {
-		return artifactError("transcript_identity_mismatch", "The transcript reader returned a different retained conversation identity.")
+		return seam.Transcript{}, artifactError("transcript_identity_mismatch", "The transcript reader returned a different retained conversation identity.")
+	}
+	return transcript, nil
+}
+
+// putTranscript reads the conversation as it is now and stores it in the object store.
+func (s *Store) putTranscript(ctx context.Context, target seam.RunTranscriptTarget) (objects.Ref, seam.Transcript, error) {
+	transcript, err := s.loadTargetTranscript(ctx, target)
+	if err != nil {
+		return objects.Ref{}, seam.Transcript{}, err
 	}
 	body, marshalErr := json.Marshal(struct {
 		Schema     string                   `json:"schema"`
@@ -69,40 +96,43 @@ func (s *Store) captureTranscript(ctx context.Context, target seam.RunTranscript
 		Head       seam.OpaqueID            `json:"head_id"`
 		Generation int                      `json:"generation"`
 		Transcript seam.Transcript          `json:"transcript"`
-	}{"gormlin.run_artifacts.transcript.v1", target, transcript.Conversation.HeadID, transcript.Conversation.Generation, transcript})
+	}{transcriptSchema, target, transcript.Conversation.HeadID, transcript.Conversation.Generation, transcript})
 	if marshalErr != nil {
-		return marshalErr
+		return objects.Ref{}, seam.Transcript{}, marshalErr
 	}
 	ref, putErr := s.objects.Put(ctx, body, "application/json")
-	if putErr != nil {
-		return putErr
-	}
-	return s.storeTranscriptExport(ctx, target, ref, transcript)
+	return ref, transcript, putErr
 }
 
-func (s *Store) storeTranscriptExport(ctx context.Context, target seam.RunTranscriptTarget, ref objects.Ref, transcript seam.Transcript) error {
-	run, err := s.sources.ReadRun(ctx, target.RunID)
-	if err != nil {
-		return err
-	}
-	principal := seam.OpaqueID(run.Principal)
+// storeTranscriptExport records the one copy of a finished run's transcript. A reference taken while
+// the run was live is upgraded in place, keeping its source id, so a snapshot of the catalog that
+// names it still opens. The object store holds the bytes; the readable view under
+// run-artifacts/retained is made when the operator opens the file (materializeObject), not here.
+func (s *Store) storeTranscriptExport(ctx context.Context, info RunInfo, target seam.RunTranscriptTarget, ref objects.Ref, transcript seam.Transcript) error {
+	principal := seam.OpaqueID(info.Principal)
 	if s.mem.hasTranscriptDigest(principal, target.RunID, target.ConversationID, target.AttemptID, ref.Digest) {
+		if s.mem.dropReference(target.RunID, target.ConversationID, target.AttemptID) {
+			s.evidenceChanged(target.RunID)
+		}
+		s.noteTranscript(tallyUnchanged, 0)
 		return nil
 	}
-	name := fmt.Sprintf("transcript-%s-g%d-%s.json", shortIdentity(target.ConversationID), transcript.Conversation.Generation, shortIdentity(transcript.Conversation.HeadID))
-	path, err := s.materializeObject(ctx, ref, name)
-	if err != nil {
+	name := transcriptName(target.ConversationID, transcript.Conversation.Generation, transcript.Conversation.HeadID)
+	if err := s.transcriptTargets.ValidateRunTranscriptTarget(ctx, target); err != nil {
 		return err
 	}
-	if err = s.transcriptTargets.ValidateRunTranscriptTarget(ctx, target); err != nil {
+	_, path, err := retainedViewPath(filepath.Dir(s.objects.Root), ref.Digest, name)
+	if err != nil {
 		return err
 	}
 	coverage := map[string]any{"conversation_id": target.ConversationID, "head_id": transcript.Conversation.HeadID, "generation": transcript.Conversation.Generation,
 		"entry_count": len(transcript.Entries), "continuation_present": transcript.Continuation != nil, "operation_id": target.OperationID, "sequence": target.Sequence}
-	s.mem.addExport(&exportRecord{ID: seam.NewOpaqueID(), Artifact: seam.NewOpaqueID(), Source: seam.NewOpaqueID(), Principal: principal, Run: target.RunID,
+	upgraded := s.mem.settleTranscript(&exportRecord{ID: seam.NewOpaqueID(), Artifact: seam.NewOpaqueID(), Source: seam.NewOpaqueID(), Principal: principal, Run: target.RunID,
 		Kind: "transcript", Resource: target.ConversationID, Attempt: target.AttemptID, Path: path, Digest: ref.Digest, Media: ref.MediaType,
-		Size: ref.Size, Coverage: mustJSON(coverage), Created: time.Now().UTC()})
+		Size: ref.Size, Coverage: mustJSON(coverage), Created: time.Now().UTC(), Target: target})
 	s.evidenceChanged(target.RunID)
-	s.log.InfoContext(ctx, "run transcript evidence exported", "run_id", target.RunID, "conversation_id", target.ConversationID, "digest", ref.Digest, "bytes", ref.Size)
+	s.noteTranscript(tallyCopied, ref.Size)
+	s.log.InfoContext(ctx, "run transcript evidence exported", "run_id", target.RunID, "conversation_id", target.ConversationID, "digest", ref.Digest, "bytes", ref.Size,
+		"decision", "copied", "reason", "run_ended", "run_state", info.State, "upgraded_reference", upgraded)
 	return nil
 }
