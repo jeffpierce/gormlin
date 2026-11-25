@@ -4,10 +4,10 @@ import { installPageHostClient } from './client';
 import { markRecoveryStart } from './connectTiming';
 import { installPageTransport } from './transport';
 import { ReconnectFailure, type RecoveryContext } from './reconnectController';
+import { createRecoveryOwners, type Recovery } from './recoveryOwners';
 
-type Recovery = (epoch: number, context: RecoveryContext) => Promise<void>;
 let runtime: BrowserBootstrap | undefined;
-let refreshViews: Recovery | undefined;
+let owners: ReturnType<typeof createRecoveryOwners> | undefined;
 // Recoveries that started (HostReady arrived) before the app mounted and registered its recovery callback.
 const waiting = new Set<() => void>();
 export function browserRuntime(): BrowserBootstrap | undefined { return runtime; }
@@ -15,15 +15,17 @@ export function isBrowserView(): boolean { return runtime !== undefined; }
 
 /** The socket opens before the app chunk loads, so a recovery can start before anyone can run it: it waits here. */
 function recoveryCallback(epoch: number, context: RecoveryContext): Promise<Recovery> {
-  if (refreshViews) return Promise.resolve(refreshViews);
+  const ready = owners?.current();
+  if (ready) return Promise.resolve(ready);
   const began = performance.now();
   return new Promise<Recovery>((resolve, reject) => {
     const expired = () => context.signal.aborted || !context.isCurrent();
     const release = () => {
       waiting.delete(release); context.signal.removeEventListener('abort', give);
-      if (expired() || !refreshViews) { give(); return; }
+      const owner = owners?.current();
+      if (expired() || !owner) { give(); return; }
       console.info('bridge.recovery.app_ready', { epoch, waited_ms: Math.round(performance.now() - began) });
-      resolve(refreshViews);
+      resolve(owner);
     };
     const give = () => {
       waiting.delete(release); context.signal.removeEventListener('abort', give);
@@ -44,6 +46,11 @@ export function initializeBrowserRuntime(): BrowserBootstrap | undefined {
   } });
   installPageTransport(runtime.transport);
   installPageHostClient(runtime.client);
+  const controller = runtime.controller, client = runtime.client;
+  owners = createRecoveryOwners({ start: () => controller.start(), stop: () => controller.stop() }, (event, fields) => {
+    console.info(event, fields);
+    void client.uiEvent({ level: 'info', event, surface: 'shell', fields }).catch(() => undefined); // best effort: a stop closes the socket
+  }, (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); });
   return runtime;
 }
 
@@ -54,9 +61,10 @@ export function startBrowserRuntime(): BrowserBootstrap | undefined {
   return started;
 }
 
-export function registerBrowserRecovery(next: Recovery): () => void {
-  refreshViews = next;
-  runtime?.controller.start(); // a no-op while running; restarts a connection the previous owner's cleanup stopped
-  for (const release of [...waiting]) release();
-  return () => { if (refreshViews === next) { runtime?.controller.stop(); refreshViews = undefined; } };
+/** who names the component in the log; its cleanup never closes a socket a newer owner is using. */
+export function registerBrowserRecovery(next: Recovery, who = 'shell Layout'): () => void {
+  if (!owners) return () => undefined;
+  const release = owners.register(who, next);
+  for (const wake of [...waiting]) wake();
+  return release;
 }

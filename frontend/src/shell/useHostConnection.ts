@@ -97,8 +97,9 @@ export function useHostConnection(options: {
         const reads: Array<[string, () => Promise<unknown>]> = [['journal', () => owner.drainJournal(context)],
           ['catalog', () => owner.refreshCatalog(context)], ...names.map((name): [string, () => Promise<unknown>] =>
             [name, () => views.refresh[name](epoch, context)])];
-        if (finish) reads.push(['window-state', () => finish!(context)]);
-        finish = undefined;
+        // finish is taken out before the reads start: the closure runs later, when it would read undefined.
+        const saveTabs = finish; finish = undefined;
+        if (saveTabs) reads.push(['window-state', () => saveTabs(context)]);
         const results = await Promise.allSettled(reads.map(([, read]) => read()));
         const failures = results.flatMap((result, index) => result.status === 'rejected' ? [{ stage: reads[index][0], error: result.reason }] : []);
         for (const failed of failures.slice(1)) console.warn('host.views.recovery_failed', { epoch, stage: failed.stage, cause: causeOf(failed.error) });
