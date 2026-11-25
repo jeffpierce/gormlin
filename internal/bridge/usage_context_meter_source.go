@@ -24,9 +24,10 @@ func noteMeterSource(deps Deps, m seam.ContextWindowMeasurement) {
 	if deps.Log == nil || m.ConversationID == "" {
 		return
 	}
-	source := string(m.MeasurementSource)
-	if source == "" {
-		source = "none"
+	// No figure shown means no source, whatever count the reading was built from.
+	source := "none"
+	if m.HasUsage() && m.MeasurementSource != "" {
+		source = string(m.MeasurementSource)
 	}
 	meterSources.Lock()
 	previous, seen := meterSources.last[m.ConversationID]
