@@ -77,6 +77,7 @@ export function useBoardRoster(client: HostClient, active: boolean, operations: 
     return () => {
       stopJobs(); for (const stop of stopKept) stop();
       reader.dispose();
+      causes.current = new Set(); // what a disposed reader never read is not why the next one reads
       if (controller.current === reader) controller.current = undefined;
     };
   }, [active, client, read]);
