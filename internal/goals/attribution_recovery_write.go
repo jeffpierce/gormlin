@@ -136,10 +136,9 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if repair.AttemptID == "" {
 		return false, false, fmt.Errorf("goals: exact canonical attempt required")
 	}
-	child, childFound, err := s.snapshotFor(source.OperationID)
-	if err != nil {
-		return false, false, err
-	}
+	// The child's snapshot as held in memory: only its goal, revision, scope, role and lineage are compared, so the
+	// goal file is not read again for its activation receipt (snapshotFor) under this goal's lock.
+	child, childFound := s.ops.snapshot(source.OperationID)
 	if childFound && (child.GoalID != c.GoalID || child.GoalRevision != c.GoalRevision || child.StandingAgentID != c.StandingAgentID ||
 		child.WorkRole != "delegated" || child.ParentOperationID != c.ParentOperationID || child.WorkOriginID != c.WorkOriginID) {
 		return true, false, nil

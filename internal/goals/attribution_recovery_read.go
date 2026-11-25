@@ -38,6 +38,12 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 		}
 	}
 	sort.Slice(children, func(i, j int) bool { return children[i].c.WorkOriginID < children[j].c.WorkOriginID })
+	// Only this page's children get a candidate built: every page used to build one for every child after the
+	// cursor and then cut the list, so recovery of N children did N*N/limit snapshot checks.
+	if len(children) > limit {
+		children = children[:limit]
+		out.NextCursor = string(children[limit-1].c.WorkOriginID)
+	}
 	for _, item := range children {
 		g, child := item.g, item.c
 		c := seam.GoalChildAttributionCandidate{GoalID: g.id(), GoalRevision: child.GoalRevision, PrincipalID: g.body.PrincipalID,
@@ -60,10 +66,6 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 				(parent.WorkRole != "delegated" || parent.WorkOriginID != "") && hasRevision && equalGoalSpecJSON(mustJSON(parent.Spec), mustJSON(revision.Spec))
 		}
 		out.Candidates = append(out.Candidates, c)
-	}
-	if len(out.Candidates) > limit {
-		out.Candidates = out.Candidates[:limit]
-		out.NextCursor = string(out.Candidates[len(out.Candidates)-1].WorkOriginID)
 	}
 	if out.Candidates == nil {
 		out.Candidates = []seam.GoalChildAttributionCandidate{}
