@@ -140,6 +140,21 @@ func (s *FileSink) setLastSegmentEnd() {
 	}
 }
 
+// anchorActiveStart sets when the active file began. A file opened with content
+// in it began when the newest segment ended (rotate starts each active file
+// there); its modification time is only when the previous session last wrote,
+// which made a boot-time segment of an 8 MiB file look like five seconds of
+// output. An empty or unanchored file starts at its modification time.
+func (s *FileSink) anchorActiveStart(modTime time.Time) {
+	s.activeStart = modTime
+	if s.bytes == 0 || s.lastEndNano == 0 {
+		return
+	}
+	if began := time.Unix(0, s.lastEndNano).UTC(); began.Before(modTime) {
+		s.activeStart = began
+	}
+}
+
 func (s *FileSink) pruneSegments(now time.Time) error {
 	info, err := InspectRetention(s.path, s.currentBudget(), s.currentMaxAge())
 	if err != nil {
@@ -168,7 +183,7 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 	if ageCount > 0 {
 		s.emitPrunedReceipt(ageCount, ageBytes, "age")
 	}
-	if err := s.pruneVerbose(&info, removed); err != nil {
+	if err := s.pruneVerbose(now, &info, removed); err != nil {
 		return err
 	}
 	if info.CompressedBytes <= info.BudgetBytes {
@@ -213,11 +228,11 @@ func (s *FileSink) emitRotatedReceipt(segment string, compressed, uncompressed i
 	)
 }
 
-func (s *FileSink) emitPrunedReceipt(count, bytes int64, cause string) {
-	s.writeRetentionReceipt("diag.log.pruned", "remove", cause,
+func (s *FileSink) emitPrunedReceipt(count, bytes int64, cause string, caps ...slog.Attr) {
+	s.writeRetentionReceipt("diag.log.pruned", "remove", cause, append([]slog.Attr{
 		slog.Int64("segments_removed", count),
 		slog.Int64("bytes_freed", bytes),
-	)
+	}, caps...)...)
 }
 
 func (s *FileSink) writeRetentionReceipt(message, decision, cause string, attrs ...slog.Attr) {

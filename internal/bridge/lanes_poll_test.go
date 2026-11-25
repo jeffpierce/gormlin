@@ -26,7 +26,7 @@ func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return 
 // A polling read's lane lines log under the poll module; any other read stays under bridge.
 func TestLaneLinesOfAPollingReadLogUnderPoll(t *testing.T) {
 	var out syncBuffer
-	l := NewLanes(slog.New(slog.NewTextHandler(&out, nil)))
+	l := NewLanes(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	defer l.Close(context.Background())
 	done := make(chan struct{}, 2)
 	l.MarkPoll("poll-1")

@@ -2,14 +2,17 @@ package diag
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // segmentsAfterRotating writes enough records to roll the active file many
-// times and returns how many compressed segments remain once the sink closes.
-func segmentsAfterRotating(t *testing.T, verbose bool) int {
+// times and returns how many compressed segments remain once the sink closes,
+// plus the active log text (which carries the prune receipts).
+func segmentsAfterRotating(t *testing.T, verbose bool) (int, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "diag.jsonl")
 	sink, err := NewFileSink(path, 128, 2)
@@ -28,17 +31,36 @@ func segmentsAfterRotating(t *testing.T, verbose bool) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(info.Segments)
+	active, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(info.Segments), string(active)
 }
 
-// While verbose, rotation prunes down to the newest VerboseSegmentCap segments;
-// otherwise the same writes keep every segment the budget allows.
-func TestVerboseRetentionKeepsTwoRolledSegments(t *testing.T) {
-	if got := segmentsAfterRotating(t, true); got != VerboseSegmentCap {
-		t.Fatalf("verbose: %d rolled segments kept, want %d", got, VerboseSegmentCap)
+// While verbose, the byte cap keeps the newest rolled segment (and as many more
+// as fit), and the receipt names the cap; the default window keeps everything
+// recent; a tiny window ages every segment out; not verbose keeps all.
+func TestVerboseRetentionWindowAndByteCap(t *testing.T) {
+	if got, _ := segmentsAfterRotating(t, true); got < 3 {
+		t.Fatalf("verbose with default window: %d rolled segments kept, want the recent history (>= 3)", got)
 	}
-	if got := segmentsAfterRotating(t, false); got <= VerboseSegmentCap {
-		t.Fatalf("not verbose: %d rolled segments kept, want more than %d", got, VerboseSegmentCap)
+	oldBytes := VerboseCompressedBytes
+	VerboseCompressedBytes = 1
+	got, log := segmentsAfterRotating(t, true)
+	VerboseCompressedBytes = oldBytes
+	if got != 1 || !strings.Contains(log, "verbose_bytes") || !strings.Contains(log, "cap_compressed_bytes") {
+		t.Fatalf("byte cap: %d segments kept, receipt present=%v, want 1 and a verbose_bytes receipt", got, strings.Contains(log, "verbose_bytes"))
+	}
+	oldWindow := VerboseWindow
+	VerboseWindow = time.Nanosecond
+	got, log = segmentsAfterRotating(t, true)
+	VerboseWindow = oldWindow
+	if got != 0 || !strings.Contains(log, "verbose_window") || !strings.Contains(log, "cap_window") {
+		t.Fatalf("window cap: %d segments kept, want 0 and a verbose_window receipt", got)
+	}
+	if got, _ := segmentsAfterRotating(t, false); got < 3 {
+		t.Fatalf("not verbose: %d rolled segments kept, want all (>= 3)", got)
 	}
 }
 

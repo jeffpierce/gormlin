@@ -18,12 +18,16 @@ func (s *FileSink) rotateIfNeeded() {
 	if s.bytes <= s.maxBytes {
 		return
 	}
-	if err := s.rotate(); err != nil {
+	if err := s.rotate("rotation_threshold"); err != nil {
 		s.setOperationError("rotation", fmt.Errorf("diag: rotate log file: %w", err))
 	}
 }
 
-func (s *FileSink) rotate() error {
+// rotate compresses the active file into a segment. cause names why on the
+// diag.log.rotated receipt: rotation_threshold for a file that grew past
+// maxBytes while running, oversized_at_open for one the previous session left
+// past maxBytes (its bytes belong to that session, not to this one).
+func (s *FileSink) rotate(cause string) error {
 	if s.file == nil {
 		return errors.New("diag: file sink is unavailable")
 	}
@@ -51,7 +55,7 @@ func (s *FileSink) rotate() error {
 	s.bytes = 0
 	s.activeStart = time.Unix(0, endNano).UTC()
 	s.pendingRotation = nil
-	s.emitRotatedReceipt(segment, compressed, uncompressed, "rotation_threshold")
+	s.emitRotatedReceipt(segment, compressed, uncompressed, cause)
 	s.setOperationError("rotation", nil)
 	s.setOperationError("retention", s.pruneSegments(time.Now()))
 	return nil

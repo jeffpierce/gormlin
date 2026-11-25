@@ -6,8 +6,8 @@
 // state while an executor is wedged, and that logging follows the standard
 // ladder TRACE < DEBUG < INFO < WARN < ERROR (default WARN, live-configurable;
 // see Handler.admit) with named debug modules reaching DEBUG at any level.
-// Verbose logging (level below WARN or a module on) caps rolled log segments
-// at VerboseSegmentCap. It builds the
+// Verbose logging (level below WARN or a module on) keeps rolled log segments
+// for VerboseWindow or VerboseCompressedBytes, whichever is smaller. It builds the
 // filtering slog.Handler every other leaf logs through, using
 // seam.LogKeyModule, seam.LogKeyOperationID, and seam.LogKeyTraceID. diaghost
 // projects live host-owned values through named seam sections.

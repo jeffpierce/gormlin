@@ -137,7 +137,7 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 	}
 	got := receives[0]
 	for key, want := range map[string]string{
-		"__level":        slog.LevelInfo.String(),
+		"__level":        slog.LevelDebug.String(),
 		"module":         string(seam.ModuleBridge),
 		"kind":           string(KindQuery),
 		"schema":         seam.CredentialDiscoverySchema,
@@ -176,12 +176,12 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 		t.Errorf("credential discovery receipts at the WARN default with nothing selected = %d, want the 1 from leg 1", len(receipts))
 	}
 
-	// Leg 3: level INFO, nothing selected. INFO shows from every module whatever
-	// the module list, so the receive line and the receipt both come back.
+	// Leg 3: level INFO, nothing selected. The receive line is Debug now, so it
+	// stays out of the Info log; the receipt is Info and comes back.
 	handler.SetLevel(slog.LevelInfo)
 	sendDiscoveryQuery(t, page, "corr-info")
-	if receives := sink.find("bridge: receive"); len(receives) != 2 {
-		t.Errorf("bridge: receive records at the info level = %d, want 2", len(receives))
+	if receives := sink.find("bridge: receive"); len(receives) != 1 {
+		t.Errorf("bridge: receive records at the info level = %d, want the 1 from leg 1 (Debug is not logged at Info)", len(receives))
 	}
 	if receipts := sink.find("bridge: credential discovery receipt"); len(receipts) != 2 {
 		t.Errorf("credential discovery receipts at the info level = %d, want 2", len(receipts))

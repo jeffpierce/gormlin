@@ -35,8 +35,15 @@ func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimate
 	if e.VendorID == "ollama" && request.IntendedClass == "local" {
 		decision, cause = "priced", "local inference"
 	}
-	s.log.Info("pricing.estimate.observed", append(attrs, "receipt", true, "decision", decision, "cause", cause,
-		"rate_basis", estimateRateBasis(e.Components), "rate_periods", estimateRatePeriods(e.Components))...)
+	// Every retained estimate logs this receipt, so a fully priced one is Debug.
+	// A partially priced or unpriced one is the decision a person acts on: Info.
+	observed := append(attrs, "receipt", true, "decision", decision, "cause", cause,
+		"rate_basis", estimateRateBasis(e.Components), "rate_periods", estimateRatePeriods(e.Components))
+	if decision == "priced" {
+		s.log.Debug("pricing.estimate.observed", observed...)
+	} else {
+		s.log.Info("pricing.estimate.observed", observed...)
+	}
 	if e.VendorID == "ollama" && request.IntendedClass != "local" && !hasOllamaRateRow(request, snapshot) {
 		s.log.Info("Ollama cloud pricing rate row missing", "module", "pricing", "receipt", true, "effect", "the request is shown unpriced", "operation_id", string(operationID),
 			"estimate_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),

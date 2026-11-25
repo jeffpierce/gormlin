@@ -31,8 +31,9 @@ const (
 	ModuleJobs              ModuleName = "jobs"
 	ModuleBridge            ModuleName = "bridge"
 	// ModulePoll carries the per-request lines of routine reads the page repeats on a timer
-	// (bridge receive/enqueue/job lines and the CEF dispatch of their reply), so an idle window
-	// is quiet unless --debug=poll asks for them.
+	// (bridge receive/enqueue/job lines and the CEF dispatch of their reply). Those lines are
+	// Debug (a slow or failed one is Info or Warn with its cause), so an idle window is quiet
+	// at the default WARN level and at INFO; --debug=poll adds them at any level.
 	ModulePoll   ModuleName = "poll"
 	ModuleShell  ModuleName = "shell"
 	ModuleAssets ModuleName = "assets"

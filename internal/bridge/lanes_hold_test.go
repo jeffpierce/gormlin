@@ -81,7 +81,7 @@ func TestAnImmediateJobIsReportedAsHeldToo(t *testing.T) {
 // Every job, keyed or immediate, reports how long it queued when it starts.
 func TestEveryJobReportsQueueMsWhenItStarts(t *testing.T) {
 	var out syncBuffer
-	l := NewLanes(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	l := NewLanes(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	done := make(chan struct{}, 2)
 	l.SubmitRecovery(seam.LaneDiagnostic, "imm", func(context.Context) { done <- struct{}{} })
 	l.dispatch(seam.LaneCommand, GoalKey("g1"), "keyed", func(context.Context) { done <- struct{}{} }, false, nil)

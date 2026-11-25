@@ -271,9 +271,5 @@ func (h *Host) completeRequest(r *doRequest, err error, started bool) {
 		default:
 		}
 	}
-	outcome := "completed"
-	if err != nil {
-		outcome = "failed"
-	}
-	h.log.Info("cef.dispatch.settled", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "outcome", outcome, "effect_started", started, "elapsed_ms", time.Since(r.queuedAt).Milliseconds())
+	h.logSettled(r, err, started)
 }
