@@ -79,7 +79,7 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			targetRoute, targetObservation, targetModel = string(choice.RouteInstanceID), string(choice.ObservationID), choice.VendorModelID
 			targetUnverified, targetComplete = choice.ExplicitUnverified, choice.Complete()
 		}
-		log.Info("usage query reply", "revision", reply.Revision, "window_start", reply.WindowStart,
+		logUsageReply(log, started, "revision", reply.Revision, "window_start", reply.WindowStart,
 			"coherent_capture", coherent, "window_valuation_reason", reply.WindowValuationReason, "shown_valuation_reason", reply.ValuationReason,
 			"window_end", reply.WindowEnd, "attempts", reply.Totals.Attempts,
 			"detail_rows", len(reply.Attempts), "duration_ms", time.Since(started).Milliseconds(),

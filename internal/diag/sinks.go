@@ -152,8 +152,9 @@ func NewRetainedFileSink(path, format string, maxBytes, budgetBytes int64, maxAg
 		return nil, fmt.Errorf("diag: migrate legacy log segments: %w", err)
 	}
 	sink.setLastSegmentEnd()
+	sink.anchorActiveStart(info.ModTime())
 	if sink.bytes > sink.maxBytes {
-		if err := sink.rotate(); err != nil {
+		if err := sink.rotate("oversized_at_open"); err != nil {
 			if sink.file != nil {
 				_ = sink.file.Close()
 			}

@@ -113,7 +113,9 @@ func (r *Router) handleEnvelope(env Envelope, deps Deps) {
 		defer deps.Lanes.ReleaseMark(env.CorrelationID)
 	}
 	log := newRouteLogger(r.log, string(module), env.CorrelationID)
-	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(env.Payload))
+	// Every request logs one receive line, so it is Debug; a request that fails
+	// or runs long is reported by its route and by the lane hold receipt.
+	log.Debug("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(env.Payload))
 	if !KnownSchema(env.Kind, env.SchemaVersion) {
 		typed := UnknownSchemaError(env)
 		log.Warn("bridge: unknown schema", "schema", env.SchemaVersion, "error_type", "unknown_schema")

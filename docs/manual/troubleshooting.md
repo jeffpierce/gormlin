@@ -68,7 +68,8 @@ Admin, General, Logging has a **Level** (trace, debug, info, warn, error; defaul
 - A record is written when its level is at or above the Level. At **info**, INFO lines from every module are written, whether or not the module is in the debug list.
 - A module you named in the debug list (or `all`) also writes its DEBUG records at any Level. The Level setting does not hide what you asked for. TRACE needs the Level set to trace.
 - Receipts get no exception: a receipt is an INFO line, so it needs Level info or lower.
-- **Verbose** means a Level below warn, or any debug module on. While verbose, Gormlin keeps at most the 2 newest rolled log segments; older ones are removed at the next rotation (the log records `diag.log.pruned` with cause `verbose_cap`). Back at warn with no debug modules, the usual size and age budget applies again.
+- **Verbose** means a Level below warn, or any debug module on. While verbose, Gormlin keeps rolled log segments for the last 6 hours and no more than 256 MiB compressed, whichever is smaller (the newest rolled segment is always kept). Older ones are removed at the next rotation, and the log records `diag.log.pruned` with cause `verbose_window` (and `cap_window`) or `verbose_bytes` (and `cap_compressed_bytes`), so the receipt names the cap that fired. Back at warn with no debug modules, the usual size and age budget applies again.
+- **INFO means something happened.** The per-request lines that fire for every page request or browser action (`job.started`, `job.settled`, `bridge: receive`, `cef.dispatch.settled`, `pricing.estimate.observed` for a fully priced estimate, `usage query reply`) are DEBUG. They appear at Level info only when they carry a cause: a job that waited 500 ms or more to start (`cause=slow_queue_ms`), a job that ended cancelled (`cause=context_canceled`), a browser action that took 1 s or more (`cause=slow_elapsed_ms`) or was abandoned by its caller (`cause=caller_gave_up`), a usage reply that took 250 ms or more (`cause=slow_read_ms`), and a partly priced or unpriced estimate. A failed browser action is a WARN (`cause=dispatch_failed`). Turn on `--debug=bridge`, `--debug=browser` or `--debug=poll` to see every one.
 
 ### The module list
 
@@ -117,7 +118,7 @@ Admin, General, Logging lets you change the log's **Format** (text or json), **F
 - The active file rotates at 8 MiB.
 - Closed pieces are compressed. They are kept until the compressed total passes the retention budget (default 1 GiB, allowed 1 to 65536 MiB) or they are older than 14 days.
 - Writing is queued in memory (4096 records). If a very noisy module fills the queue, the extra records are dropped and a WARN `diag.file_sink_overflow` records how many (`dropped`). Chat and everything else keep running.
-- Rotation and cleanup write receipts, `diag.log.rotated` and `diag.log.pruned`.
+- Rotation and cleanup write receipts, `diag.log.rotated` and `diag.log.pruned`. A rotation with cause `oversized_at_open` means the previous run left the active file past 8 MiB; the segment holds that run's output, and its start time is when the previous segment ended.
 
 Gormlin never writes credentials, secret material or page and transcript bodies to the log by default.
 

@@ -17,9 +17,17 @@ func (l *Lanes) trackJob(j laneJob) (uint64, time.Time) {
 	jobID := l.nextJobID
 	l.active[jobID] = activeLaneJob{lane: j.lane, corr: j.corr, key: j.key, immediate: j.immediate}
 	l.mu.Unlock()
-	l.log.Info("job.started", "module", j.logModule(), "lane", string(j.lane),
+	// Every request starts a job, so this is Debug. A job that waited
+	// laneHoldReceipt or longer in its queue is the one worth reading afterwards.
+	queued := startedAt.Sub(j.enqueuedAt)
+	attrs := []any{"module", j.logModule(), "lane", string(j.lane),
 		"correlation_id", j.corr, "schema", j.schema, "key", keyLabel(j.key),
-		"queue_ms", startedAt.Sub(j.enqueuedAt).Milliseconds())
+		"queue_ms", queued.Milliseconds()}
+	if queued >= laneHoldReceipt {
+		l.log.Info("job.started", append(attrs, "cause", "slow_queue_ms")...)
+	} else {
+		l.log.Debug("job.started", attrs...)
+	}
 	return jobID, startedAt
 }
 
@@ -37,9 +45,17 @@ func (l *Lanes) settleJob(jobID uint64, j laneJob, startedAt time.Time) {
 		l.signalOrdinaryLocked()
 	}
 	l.mu.Unlock()
-	l.log.Info("job.settled", "module", j.logModule(), "lane", string(j.lane),
+	// Debug: a job that ran laneHoldReceipt or longer already has its hold receipt
+	// (lanes_hold.go) and a panic its Error line (lanes.go runJob), so settling
+	// logs at Info only when the job ended because its context was cancelled.
+	attrs := []any{"module", j.logModule(), "lane", string(j.lane),
 		"correlation_id", j.corr, "key", keyLabel(j.key),
-		"elapsed_ms", time.Since(startedAt).Milliseconds(), "context_canceled", ctxErr != nil)
+		"elapsed_ms", time.Since(startedAt).Milliseconds(), "context_canceled", ctxErr != nil}
+	if ctxErr != nil {
+		l.log.Info("job.settled", append(attrs, "cause", "context_canceled")...)
+	} else {
+		l.log.Debug("job.settled", attrs...)
+	}
 }
 
 func (l *Lanes) logUnsettledSnapshot(cause error) {
