@@ -14,13 +14,15 @@ import (
 //     the turn that takes its item gets the control event its admission is written from. Before, only a child
 //     job's end did, and 64 check-in/restart turns of one goal ran with no admission on their decisions.
 //   - settleEndedBindings: an inbox item lives in its process's memory and ends with it. When a later decision
-//     moves the goal past a decision whose bound item no longer exists in this process and was never admitted,
+//     moves the goal past a decision whose bound item no longer exists in this process and has no admission recorded,
 //     nothing can deliver, restore (restores take only the latest decision) or admit it again, so that decision
 //     is recorded superseded with the cause. Before, 9 wakes queued behind a busy turn that a restart or crash
 //     cut off were left bound and unadmitted forever.
 
-// InboxBindingEndedCauseCode marks the superseded record settleEndedBindings writes.
-const InboxBindingEndedCauseCode = "inbox_item_ended_unadmitted"
+// InboxBindingEndedCauseCode marks the superseded record settleEndedBindings writes. The goal store cannot see
+// transcripts, so it cannot tell an item that ran without its admission being written (every check-in and restart
+// turn before hostTimedContinuation existed) from one that ended with its process: the cause says both.
+const InboxBindingEndedCauseCode = "inbox_item_settled_without_admission_record"
 
 func hostTimedContinuation(d seam.GoalContinuationDecision) bool {
 	if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" {
@@ -58,7 +60,8 @@ func (s *Store) settleEndedBindings(g *goal, later seam.GoalContinuationDecision
 			continue
 		}
 		obs := seam.GoalContinuationRecoveryObservation{Disposition: "superseded", CauseCode: InboxBindingEndedCauseCode,
-			Cause: "Its inbox item ended with the Gormlin process that held it, with no admission recorded; decision " +
+			Cause: "No admission was recorded for its inbox item and this process does not hold it: a turn took it without " +
+				"writing the admission (check-in and restart turns before this fix), or it ended with the process that held it; decision " +
 				string(later.DecisionID) + " (" + later.Outcome + ") carries the goal on.",
 			Target: d.Target.Current, ObservedAt: at}
 		if obs.Target.ConversationID == "" || obs.Target.StandingAgentID == "" {
@@ -84,7 +87,7 @@ func (s *Store) logEndedBindings(later seam.GoalContinuationDecision, ended []en
 			"boundary_operation_id", d.BoundaryOperationID, "boundary_command_id", d.BoundaryCommandID,
 			"decided_at", d.RecordedAt, "later_decision_id", later.DecisionID, "later_outcome", later.Outcome,
 			"disposition", "superseded", "cause_code", InboxBindingEndedCauseCode,
-			"cause", "inbox item not held by this process and never admitted",
+			"cause", "no admission recorded and the item is not held by this process (it ran unrecorded, or ended with its process)",
 			"effect", "recorded superseded on its decision; no wake is replayed")
 	}
 }
