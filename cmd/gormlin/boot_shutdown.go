@@ -67,8 +67,9 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 // distinguish a creation failure from an ordinary failure after a surface ran.
 func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterHomesClose ...func()) int {
 	code := exitFailure
+	outcome := "boot_failed"
 	if bootCancellationOnly(err) && ctx.Err() != nil {
-		code = exitOK
+		code, outcome = exitOK, "boot_cancelled"
 		log.Info("boot cancelled", "module", "cli", "receipt", true, "stage", stage,
 			"reason", "application-exit-requested")
 		recordExitClean("boot_cancelled", false)
@@ -77,17 +78,25 @@ func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l 
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 		recordExitClean("boot_failed", false) // an orderly end, as the log scan has always read it
 	}
+	alert := "not_shown"
+	alertStarted := time.Now()
 	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && ctx.Err() == nil && !errors.Is(err, errTakeoverHandled) {
 		logPath := ""
 		if fileSink != nil {
 			_, _, _, logPath, _ = fileSink.State()
 		}
-		showBootAlert(log, stage, err, logPath, nil)
+		alert = showBootAlert(log, stage, err, logPath, nil)
 	}
+	alertWaitMs := time.Since(alertStarted).Milliseconds()
 	homesErr := closeBootHomes(log, l)
 	if homesErr != nil {
 		code = exitFailure
 	}
+	// The last line the file log gets: the process is about to return this
+	// code. "shutdown receipt" is crash evidence, so it is written at WARN too.
+	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "exit", "code", code,
+		"boot_stage", stage, "outcome", outcome, "error_type", fmt.Sprintf("%T", err), "cause", safeAlertCause(err),
+		"alert", alert, "alert_wait_ms", alertWaitMs)
 	if fileSink != nil {
 		if closeErr := fileSink.Close(); closeErr != nil {
 			code = exitFailure

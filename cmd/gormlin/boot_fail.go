@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
 	"github.com/jeffpierce/gormlin/internal/nativealert"
@@ -132,9 +133,10 @@ func boundedAlertText(value string, maxRunes int) string {
 	return string(runes[:maxRunes-1]) + "…"
 }
 
-// presentBootAlert is the one native dialog path for boot failures. The dialog
-// is modal and returns only when dismissed; a test process replaces it with a
-// recorder so a boot failure is reported instead of waiting on a dialog.
+// presentBootAlert is the one native dialog path for boot failures. On Windows
+// and macOS it returns when the person dismisses it; on Linux once the dialog
+// process is on screen (it outlives Gormlin). A test process replaces it with
+// a recorder so a boot failure is reported instead of waiting on a dialog.
 var presentBootAlert = nativealert.Show
 
 // showBootAlert is the narrow integration hook for a confirmed pre-surface
@@ -142,25 +144,29 @@ var presentBootAlert = nativealert.Show
 // surface could render; failBoot deliberately skips the ambiguous window stage.
 // The alert names only an observed, existing log file. Before sink creation
 // the caller supplies no path. The error's Go type goes to the log only.
-func showBootAlert(log bootAlertLogger, stage string, err error, logPath string, stderr io.Writer) {
+// It returns "shown" or the cause the alert could not be shown.
+func showBootAlert(log bootAlertLogger, stage string, err error, logPath string, stderr io.Writer) string {
 	body := bootAlertBody(stage, err, logPath)
+	started := time.Now()
 	showErr := presentBootAlert(nativealert.Alert{Title: "Gormlin could not start", Body: body})
+	waitMs := time.Since(started).Milliseconds() // how long the alert held the exit
 	if showErr == nil {
 		if log != nil {
-			log.Info("boot alert shown", "module", "cli", "receipt", true, "stage", stage, "error_type", fmt.Sprintf("%T", err))
+			log.Info("boot alert shown", "module", "cli", "receipt", true, "stage", stage, "error_type", fmt.Sprintf("%T", err), "wait_ms", waitMs)
 		}
-		return
+		return "shown"
 	}
 	cause := "native_alert_failed"
 	if errors.Is(showErr, nativealert.ErrNoAlertTool) {
 		cause = "no_alert_tool"
 	}
 	if log != nil {
-		log.Warn("boot alert unavailable", "effect", "boot_failure_shown_only_in_logs_and_stderr", "module", "cli", "stage", stage, "cause", cause)
+		log.Warn("boot alert unavailable", "effect", "boot_failure_shown_only_in_logs_and_stderr", "module", "cli", "stage", stage, "cause", cause, "wait_ms", waitMs)
 	}
 	if stderr != nil {
 		fmt.Fprintf(stderr, "gormlin: boot alert unavailable cause=%s\n", cause)
 	}
+	return cause
 }
 
 type bootAlertLogger interface {

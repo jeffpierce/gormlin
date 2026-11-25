@@ -19,6 +19,8 @@ type Alert struct {
 
 // Show presents one bounded native alert. Platform implementations own the
 // single OS dialog path; callers decide whether a surface failure warrants it.
+// Windows and macOS show it in this process and return when it is dismissed;
+// Linux starts a separate dialog process and returns once it is on screen.
 func Show(alert Alert) error {
 	title := strings.TrimSpace(alert.Title)
 	body := bounded(alert.Body, maxBodyRunes)
