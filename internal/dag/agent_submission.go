@@ -31,9 +31,15 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_result_binding", "The Jobs system result binding differs from the accepted parent selection.")
 		}
 	}
+	// The run's parent is the conversation as it is now. A head that moved since
+	// the submitter looked (a message landed, a compaction) is not a reason to
+	// refuse the run: results go to the conversation's current head either way.
 	parent, err := s.conversations.ReadConversationCoordinate(ctx, cmd.ConversationID)
 	if err == nil && (parent.HeadID != cmd.ExpectedHeadID || parent.Generation != cmd.ExpectedGeneration) {
-		err = typed(seam.CodeGenerationStale, seam.PhaseValidation, "parent_stale", "The selected parent conversation is stale")
+		s.log.Info("DAG create uses the parent conversation's current head", "module", "dag", "command_id", cmd.CommandID,
+			"conversation_id", cmd.ConversationID, "observed_head_id", cmd.ExpectedHeadID, "observed_generation", cmd.ExpectedGeneration,
+			"current_head_id", parent.HeadID, "current_generation", parent.Generation, "agent", cmd.Agent != nil,
+			"effect", "the run is created under the current head")
 	}
 	return attachment, parent, err
 }

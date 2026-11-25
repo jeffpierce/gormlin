@@ -106,7 +106,7 @@ func plainRetryReceiptMatches(out seam.DAGMutation, taskID seam.OpaqueID) bool {
 		out.NativeAbandonRetry == nil && out.OrdinaryOrphanRetry == nil
 }
 
-func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, begin jobfiles.DAGReplayBegin, request []byte) (seam.DAGMutation, error) {
+func (s *Store) acceptQueuedRetryOnce(ctx context.Context, cmd seam.DAGTaskCommand, begin jobfiles.DAGReplayBegin, request []byte, moved *retrySourceMove) (seam.DAGMutation, error) {
 	run, _, err := s.exactRun(cmd.RunID)
 	if err != nil {
 		return seam.DAGMutation{}, queueRetryRefusal(err)
@@ -158,11 +158,16 @@ func (s *Store) acceptQueuedRetry(ctx context.Context, cmd seam.DAGTaskCommand, 
 			return queueRetryRefusal(err)
 		}
 		currentStop, _ := lastStop(r)
-		if r.Parent != run.Parent || r.StopRequested != run.StopRequested || currentStop != stop ||
+		// The checks above (live child, reopen, stop source) were made on the read before
+		// this write. If the task moved since, acceptQueuedRetry runs them again on the
+		// current source instead of refusing the person's Retry.
+		if r.StopRequested != run.StopRequested || currentStop != stop ||
 			t.State != task.State || t.Reason != task.Reason || a.ID != source.ID || a.State != source.State ||
 			a.WorkOriginID != source.WorkOriginID || a.CancelRequested != source.CancelRequested ||
 			s.retryUndispatchedSource(r, t, a) != stopSource {
-			return queueRetryRefusal(conflict("retry_source_changed", "The retry source changed during acceptance. Send a new Retry for the current task."))
+			*moved = retrySourceMove{priorAttemptID: source.ID, currentAttemptID: a.ID, priorState: source.State, currentState: a.State,
+				stopChanged: r.StopRequested != run.StopRequested || currentStop != stop}
+			return errRetrySourceMoved
 		}
 		if err := s.checkQueuedRetrySourceChild(a.WorkOriginID, stopSource); err != nil {
 			return queueRetryRefusal(err)

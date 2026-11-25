@@ -32,15 +32,14 @@ type params struct {
 	Tip    string        `json:"predecessor_tip"`
 	Commit string        `json:"resolution_commit"`
 	// Old habit, tolerated and not in the schema: a control acts on the current attempt, so an expected
-	// attempt id is only a hint (the host logs when it differs) and an expected run revision is ignored.
-	ExpectedAttemptID   seam.OpaqueID `json:"expected_attempt_id"`
-	ExpectedRunRevision int64         `json:"expected_run_revision"`
-	BeforeSequence      int64         `json:"before_sequence"`
-	Limit               int           `json:"limit"`
-	Text                string        `json:"text"`
-	Decision            string        `json:"decision"`
-	RetryChoice         string        `json:"retry_choice"`
-	Detail              bool          `json:"detail"`
+	// attempt id is only a hint (the host logs when it differs).
+	ExpectedAttemptID seam.OpaqueID `json:"expected_attempt_id"`
+	BeforeSequence    int64         `json:"before_sequence"`
+	Limit             int           `json:"limit"`
+	Text              string        `json:"text"`
+	Decision          string        `json:"decision"`
+	RetryChoice       string        `json:"retry_choice"`
+	Detail            bool          `json:"detail"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -96,7 +95,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system rule_hold requires run_id and task_id from status holds; text is the answer the worker receives")
 		}
 	case "stop_run":
-		allowed["run_id"], allowed["expected_run_revision"] = true, true
+		allowed["run_id"] = true
 		if p.RunID == "" {
 			return p, errors.New("Jobs system stop_run requires run_id")
 		}
