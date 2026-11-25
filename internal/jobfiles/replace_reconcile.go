@@ -63,7 +63,7 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	s.mu.Lock()
 	openLockWait = time.Since(mark)
 	home, err := s.uniqueLocked(attempted.ID, ".json", attempted.Kind)
-	wantedHome := homeFor(attempted.Kind, archived)
+	wantedHome := s.placedHome(attempted.Kind, attempted.ID, archived)
 	if err != nil || home != wantedHome {
 		s.mu.Unlock()
 		if err != nil {

@@ -29,7 +29,10 @@ type ConversationArchiveCommand struct {
 }
 
 // ArchivedConversation is one conversation whose transcript sits in
-// transcripts/archive/.
+// transcripts/archive/<YYYY-MM>/ (or flat in transcripts/archive/ until the boot mover files it).
+// Month is the month the list groups it under (YYYY-MM, local time): the month folder it is in, else
+// the month of its last activity. ArchivedAt is when it was archived (RFC 3339), empty when unknown
+// (an archive made before archives were compressed).
 type ArchivedConversation struct {
 	ConversationID  OpaqueID `json:"conversation_id"`
 	StandingAgentID OpaqueID `json:"standing_agent_id"`
@@ -37,6 +40,8 @@ type ArchivedConversation struct {
 	Kind            string   `json:"kind"`
 	Generation      int      `json:"generation"`
 	CreatedAt       string   `json:"created_at"`
+	Month           string   `json:"month"`
+	ArchivedAt      string   `json:"archived_at,omitempty"`
 }
 
 // ConversationArchiveReply is what an archive, unarchive or delete did.

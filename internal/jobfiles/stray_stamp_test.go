@@ -21,7 +21,7 @@ func TestStampsOfAHandDeletedJobAreLeftoversAndTheSweepListingRemovesThem(t *tes
 	if err := s.Unarchive("back"); err != nil { // leaves jobs/command/back.restored
 		t.Fatal(err)
 	}
-	archive, active := filepath.Join(root, KindArchiveFolder("command")), filepath.Join(root, KindFolder("command"))
+	archive, active := filepath.Join(root, s.archivedHome("command", "gone")), filepath.Join(root, KindFolder("command"))
 	for _, path := range []string{filepath.Join(archive, "gone.json"), filepath.Join(active, "back.json")} {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)

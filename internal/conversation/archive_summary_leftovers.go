@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// RemoveLeftoverArchiveSummaries removes the saved summaries in transcripts/archive/summaries/ whose archived
+// RemoveLeftoverArchiveSummaries removes the saved summaries in transcripts/archive/[<YYYY-MM>/]summaries/ whose archived
 // transcript is gone: a person deleted the gen-<hex>.jsonl.gz by hand (ruling gormlin:198), and nothing else would
 // ever remove its summary. The storage sweep calls it on every pass. Each candidate is checked again under the
 // conversation's transcript lock, which restore and delete hold while they move or remove the transcript and its
@@ -20,15 +20,6 @@ func (s *Store) RemoveLeftoverArchiveSummaries(ctx context.Context) (int, error)
 	files, err := s.archiveFiles()
 	if err != nil {
 		return 0, err
-	}
-	archiveRoot := files.archiveRoot()
-	dir := filepath.Join(archiveRoot, summaryFolder)
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("list archived transcript summaries: %w", err)
 	}
 	var removed []string
 	defer func() {
@@ -41,9 +32,28 @@ func (s *Store) RemoveLeftoverArchiveSummaries(ctx context.Context) (int, error)
 				"sample", sample, "cause", "no archived transcript beside them (deleted by hand or from Admin)", "effect", "nothing reads them")
 		}
 	}()
+	for _, archiveDir := range archiveDirs(files.archiveRoot()) { // the flat archive folder and each month folder
+		dir := filepath.Join(archiveDir, summaryFolder)
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return len(removed), fmt.Errorf("list archived transcript summaries: %w", err)
+		}
+		if err := s.removeLeftoversIn(ctx, files, archiveDir, entries, &removed); err != nil {
+			return len(removed), err
+		}
+	}
+	return len(removed), nil
+}
+
+// removeLeftoversIn removes the leftover summaries among one archive folder's summaries/ entries.
+func (s *Store) removeLeftoversIn(ctx context.Context, files *TranscriptFiles, archiveRoot string, entries []os.DirEntry, removed *[]string) error {
+	dir := filepath.Join(archiveRoot, summaryFolder)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return len(removed), err
+			return err
 		}
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".json") {
@@ -63,10 +73,10 @@ func (s *Store) RemoveLeftoverArchiveSummaries(ctx context.Context) (int, error)
 			continue
 		}
 		if removeLeftoverSummary(files, archiveRoot, string(raw), filepath.Join(dir, name), transcript, s) {
-			removed = append(removed, name)
+			*removed = append(*removed, name)
 		}
 	}
-	return len(removed), nil
+	return nil
 }
 
 // removeLeftoverSummary removes one summary under its conversation's transcript lock after checking again that the
@@ -76,7 +86,7 @@ func removeLeftoverSummary(files *TranscriptFiles, archiveRoot, id, summary, tra
 	if plain, gz, err := archivedForms(filepath.Join(archiveRoot, transcript)); err != nil || plain || gz {
 		return false
 	}
-	b := summaryBookFor(archiveRoot)
+	b := summaryBookFor(archiveRootOf(archiveRoot)) // one book for the archive, its month folders included
 	b.mu.Lock()
 	b.gen[id]++
 	delete(b.entries, id)

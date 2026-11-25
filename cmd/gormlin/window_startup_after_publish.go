@@ -18,6 +18,8 @@ import "time"
 //     (palace_index_recovery; internal/palace/index_resume_boot.go).
 //   - the storage cleanup's scheduled passes (first one a few minutes in, then hourly;
 //     storage_sweep.go).
+//   - the archive month mover, which files what earlier versions archived flat into
+//     month folders (archive_months.go).
 //
 // To add more, call w.afterPublishTask(name, fn): it tracks the goroutine with
 // the window's workers and logs how long it took, so the next boot's log says
@@ -51,7 +53,8 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 	if normal.palaceIndex != nil {
 		w.afterPublishTask("palace_index_recovery", normal.palaceIndex.RecoverAtBoot) // settles runs a previous owner left live; logs reconcile_ms/resume_ms/auto_scan_ms
 	}
-	w.startStorageSweep(c) // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
+	w.startStorageSweep(c)      // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
+	w.startArchiveMonthMover(c) // files flat archived jobs and chats into month folders (archive_months.go)
 }
 
 // afterPublishTask runs fn on its own goroutine, owned by the window's workers,

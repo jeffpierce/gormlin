@@ -14,7 +14,8 @@ import (
 
 // HistoryExt is the goal history sidecar: jobs/goal/<goal id>.history, beside the goal file. It is one of jobfiles'
 // declared sidecars, so archive moves it with the goal, unarchive brings it back and delete removes it. The
-// reader below looks in jobs/goal/ and then jobs/archive/goal/.
+// reader below looks in jobs/goal/, then jobs/archive/goal/<YYYY-MM>/, then the flat jobs/archive/goal/ of goals
+// archived before month folders existed.
 const HistoryExt = jobfiles.HistoryExt
 
 // historyPath is the sidecar's absolute path: the archive folder when only a file there exists, otherwise the
@@ -30,9 +31,15 @@ func historyPath(files *filestore.Store, id string) (string, error) {
 	if _, statErr := os.Stat(active); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 		return active, nil
 	}
-	if archived, err := files.Path(jobfiles.KindArchiveFolder(KindGoal) + "/" + id + HistoryExt); err == nil {
-		if _, statErr := os.Stat(archived); statErr == nil {
-			return archived, nil
+	if archive, err := files.Path(jobfiles.KindArchiveFolder(KindGoal)); err == nil {
+		if _, statErr := os.Stat(filepath.Join(archive, id+HistoryExt)); statErr == nil {
+			return filepath.Join(archive, id+HistoryExt), nil
+		}
+		matches, _ := filepath.Glob(filepath.Join(archive, "*", id+HistoryExt)) // a goal id holds no pattern characters
+		for _, match := range matches {
+			if jobfiles.IsArchiveMonth(filepath.Base(filepath.Dir(match))) {
+				return match, nil
+			}
 		}
 	}
 	return active, nil

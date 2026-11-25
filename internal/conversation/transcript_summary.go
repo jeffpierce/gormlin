@@ -128,7 +128,7 @@ func (f *TranscriptFiles) summaryPath(conversationID string) (string, error) {
 		return "", err
 	}
 	name := strings.TrimSuffix(filepath.Base(path), ".jsonl") + ".json"
-	return filepath.Join(f.root, summaryFolder, name), nil
+	return filepath.Join(filepath.Dir(path), summaryFolder, name), nil // beside the transcript, in its month folder when archived
 }
 
 // readSummaryFile returns the saved summary; missing is true when there is

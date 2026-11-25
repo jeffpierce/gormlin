@@ -8,6 +8,8 @@ import { RowMenuName, useRowMenu } from '../primitives/menu';
 import { bindRowMenu } from '../primitives/menu/rowMenuTypes';
 import { archivedRowMenu } from './boardRowMenu';
 import { copyFromRowMenu } from './rowMenuActions';
+import { ArchiveMonthHeader } from '../shell/ArchiveMonthHeader';
+import { groupByMonth } from '../shell/archiveMonths';
 
 type Archived = ReturnType<typeof useArchivedJobs>;
 const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'Job run', goal: 'Goal', child: 'Child agent', embedding_setup: 'Ollama setup' };
@@ -43,7 +45,7 @@ function ArchivedRow({ job, archived, onOpenConversation, setupJob, setupIsCurre
     <div className="boardWork__line">
       <div className="boardWork__name"><RowMenuName menu={menu} label={`Actions for ${name}`}><strong>{name}</strong></RowMenuName><small>{KIND_WORD[job.kind] ?? job.kind}</small></div>
       <span className="boardWork__state">{job.state}{job.cause && <small>{job.cause}</small>}</span>
-      <span className="boardWork__task">Last updated <time dateTime={job.updated_at}>{new Date(job.updated_at).toLocaleString()}</time></span>
+      <span className="boardWork__task">Last updated <time dateTime={job.updated_at}>{new Date(job.updated_at).toLocaleString()}</time>{job.archived_at && <>, archived <time dateTime={job.archived_at}>{new Date(job.archived_at).toLocaleDateString()}</time></>}</span>
       <div className="boardWork__actions">
         {confirming
           ? <><button ref={confirmButton} type="button" className="boardWork__danger" disabled={busy || setupStale} onClick={() => { setConfirming(false); if (job.kind !== 'embedding_setup' || (setupJob && setupIsCurrent(setupJob))) void archived.remove(job.id); }} aria-label={`Confirm delete ${name}`} aria-describedby={confirmDescription}>{job.kind === 'dag' ? 'Delete run' : 'Delete for good'}</button>
@@ -79,7 +81,8 @@ function ExactChildReview({ job, onOpenConversation }: { job: ArchivedJob; onOpe
   </div>;
 }
 
-/** Archived jobs, read when opened, on focus and on Refresh. Unarchive returns a job to Recent jobs. */
+/** Archived jobs, read when opened, on focus and on Refresh, grouped by month (newest first) with Delete this month.
+ * Unarchive returns a job to Recent jobs. */
 export function BoardArchived({ archived, onOpenConversation, setupJobs = [], setupIsCurrent }: { archived: Archived; onOpenConversation: (id: string) => Promise<void>; setupJobs?: readonly OllamaSetupJob[]; setupIsCurrent: (job: OllamaSetupJob) => boolean }) {
   const jobs = archived.page?.jobs ?? [];
   const [reviewID, setReviewID] = useState('');
@@ -99,7 +102,11 @@ export function BoardArchived({ archived, onOpenConversation, setupJobs = [], se
       {Object.entries(archived.rowErrors).filter(([id]) => !jobs.some((job) => job.id === id) && !(archived.page?.orphan_sidecars ?? []).some((row) => row.id === id)).map(([id, message]) =>
         <p className="boardSurface__error" role="alert" key={id}>{id}: {message} <button type="button" disabled={archived.busy.has(id)} onClick={() => archived.retry(id)}>Retry</button></p>)}
       {archived.page && jobs.length === 0 && (archived.page.orphan_sidecars ?? []).length === 0 && <p className="boardSurface__empty">Nothing is archived.</p>}
-      {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} />)}</ul>}
+      {archived.monthResult && <p role="status">{archived.monthResult}</p>}
+      {jobs.length > 0 && <ul>{groupByMonth(jobs, (job) => job.month).map((group) => <li key={group.month} className="archiveMonth">
+        <ArchiveMonthHeader month={group.month} shown={group.rows.length} noun="archived jobs" disabled={archived.loading || archived.loadingMore} onDelete={archived.removeMonth} />
+        <ul>{group.rows.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} onOpenConversation={onOpenConversation} setupJob={setupJobs.find((item) => item.job_id === job.id && item.archived)} setupIsCurrent={setupIsCurrent} />)}</ul>
+      </li>)}</ul>}
       <BoardOrphanSidecars archived={archived} />
       {archived.page?.has_more && <button type="button" disabled={archived.loading || archived.loadingMore} onClick={() => void archived.loadMore()}>{archived.loadingMore ? 'Loading…' : 'Load more archived jobs'}</button>}
     </>}

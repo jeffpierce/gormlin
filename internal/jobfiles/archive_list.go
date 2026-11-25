@@ -1,6 +1,6 @@
 package jobfiles
 
-// ListArchived reads jobs/archive/<kind>/ on demand ("" for every kind but the DAG replay kind).
+// ListArchived reads jobs/archive/<kind>/ and its month folders on demand ("" for every kind but the DAG replay kind).
 func (s *Store) ListArchived(kind string) ([]Job, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -15,14 +15,18 @@ func (s *Store) ListArchived(kind string) ([]Job, error) {
 	} else if checkKind(kind) != nil {
 		return nil, nil
 	}
-	var jobs []Job
-	var failures []jobReadFailure
-	s.mu.Lock()
+	var folders []string
 	for _, k := range kinds {
 		if kind == "" && k == DAGReplayKind {
 			continue
 		}
-		got, failed, readErr := s.readFolderLocked(KindArchiveFolder(k))
+		folders = append(folders, s.archiveHomes(k)...)
+	}
+	var jobs []Job
+	var failures []jobReadFailure
+	s.mu.Lock()
+	for _, folder := range folders {
+		got, failed, readErr := s.readFolderLocked(folder)
 		jobs, failures = append(jobs, got...), append(failures, failed...)
 		if readErr != nil {
 			err = readErr

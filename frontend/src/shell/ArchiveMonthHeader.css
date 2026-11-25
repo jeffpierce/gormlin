@@ -1,0 +1,8 @@
+/* One month of an archived list (ArchiveMonthHeader.tsx): its name, how many rows are shown, Delete this month. */
+.archiveMonth { display: flex; flex-direction: column; gap: var(--space-xs); }
+.archiveMonth__header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); font-size: var(--font-size-12); }
+.archiveMonth__header button { font-size: var(--font-size-12); cursor: pointer; }
+.archiveMonth__title { margin: 0; font-size: var(--font-size-12); font-weight: 600; }
+.archiveMonth__title small { font-weight: normal; color: var(--color-text-secondary); }
+.archiveMonth__header .boardWork__danger:not(:disabled) { color: var(--color-error-text); border-color: var(--color-error); }
+.archivedConversations__result { margin: 0; font-size: var(--font-size-12); }

@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-// An archived transcript is stored gzip-compressed as transcripts/archive/gen-<hex>.jsonl.gz.
+// An archived transcript is stored gzip-compressed as transcripts/archive/<YYYY-MM>/gen-<hex>.jsonl.gz (flat in
+// transcripts/archive/ when it was archived before month folders).
 // Text transcripts compress many times over, and an archived one is never appended to, so nothing
 // needs random access to it: readers that stream (the parse, the byte scan of a work lookup) read
 // through a gzip reader, and the work-replay readers that need a seekable file read an expanded copy
@@ -105,8 +106,8 @@ func shadowedArchiveCopy(dir, plainName string) bool {
 	if _, err := os.Stat(filepath.Join(dir, plainName)); err == nil {
 		return true
 	}
-	if filepath.Base(dir) == archiveFolder {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(dir), plainName)); err == nil {
+	if root := archiveRootOf(dir); isArchiveRoot(root) { // the archive or one of its month folders
+		if _, err := os.Stat(filepath.Join(filepath.Dir(root), plainName)); err == nil {
 			return true
 		}
 	}
@@ -198,7 +199,7 @@ func gunzipTransform(w io.Writer, r io.Reader) (int64, error) {
 // a size (the work-replay readers) open that copy. Older copies are removed on the way; one a reader
 // still holds open stays until a later call.
 func expandedTranscript(gzPath string) (string, error) {
-	dir := filepath.Join(filepath.Dir(gzPath), expandedFolder)
+	dir := filepath.Join(archiveRootOf(filepath.Dir(gzPath)), expandedFolder) // one folder for the whole archive, months included
 	expanded := filepath.Join(dir, strings.TrimSuffix(filepath.Base(gzPath), gzSuffix))
 	gzInfo, err := os.Stat(gzPath)
 	if err != nil {
@@ -239,5 +240,5 @@ func (f *TranscriptFiles) dropExpanded(conversationID string) {
 	if err != nil {
 		return
 	}
-	_ = os.Remove(filepath.Join(filepath.Dir(plain), expandedFolder, filepath.Base(plain)))
+	_ = os.Remove(filepath.Join(archiveRootOf(filepath.Dir(plain)), expandedFolder, filepath.Base(plain)))
 }

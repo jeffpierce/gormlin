@@ -29,6 +29,25 @@ func (r refusal) Error() string {
 }
 func (r refusal) Unwrap() error { return r.cause }
 
+// archivedItemBytes is the disk space of an archived job: in folder when the listing named it, else in its kind's
+// flat archive folder or the month folder that holds it (jobs/archive/<kind>/<YYYY-MM>/, jobfiles archive_months.go).
+func (p *pass) archivedItemBytes(kind, id, folder string) int64 {
+	if folder != "" {
+		return p.itemBytes(folder, id)
+	}
+	if size := p.itemBytes(jobfiles.KindArchiveFolder(kind), id); size > 0 {
+		return size
+	}
+	archive := filepath.Join(p.s.cfg.Files.Root(), filepath.FromSlash(jobfiles.KindArchiveFolder(kind)))
+	matches, _ := filepath.Glob(filepath.Join(archive, "*", id+".json")) // a job id holds no pattern characters
+	for _, match := range matches {
+		if month := filepath.Base(filepath.Dir(match)); jobfiles.IsArchiveMonth(month) {
+			return p.itemBytes(jobfiles.KindArchiveMonthFolder(kind, month), id)
+		}
+	}
+	return 0
+}
+
 // itemBytes is the disk space of one job in folder (its kind's active or archive folder): its envelope and every
 // declared sidecar (a file or a folder).
 func (p *pass) itemBytes(folder, id string) int64 {

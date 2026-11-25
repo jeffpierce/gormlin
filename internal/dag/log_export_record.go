@@ -14,7 +14,7 @@ func (s *Store) recoverLogExportIndexTail(ctx context.Context, run seam.OpaqueID
 	if err := s.read(run, func(r *runDoc) error { required = r.LogExportIndex; return nil }); err != nil {
 		return "", err
 	}
-	indexPath := fmt.Sprintf("jobs/dag/%s.logexports or jobs/archive/dag/%s.logexports", run, run)
+	indexPath := fmt.Sprintf("jobs/dag/%s.logexports or jobs/archive/dag/<YYYY-MM>/%s.logexports", run, run)
 	repaired := false
 	err := s.withLogExportIndex(run, func(path string) error {
 		indexPath = path

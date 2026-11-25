@@ -29,7 +29,7 @@ func (s *Store) dropStrayStamp(kind, id, rel string, strays *strayStamps) {
 	if !validID.MatchString(id) {
 		return
 	}
-	for _, home := range [2]string{KindFolder(kind), KindArchiveFolder(kind)} {
+	for _, home := range s.idHomes(kind, id) {
 		if ok, err := s.exists(home + "/" + id + ".json"); err == nil && ok {
 			return // the job is there: the stamp is its own (a stat error is told again under the lock, below)
 		}
@@ -78,6 +78,6 @@ func (s *Store) logStrays(strays *strayStamps) {
 		return
 	}
 	s.log.Info("job stamps removed, their job files are gone", "module", "jobs", "removed", strays.removed, "sample", strays.sample,
-		"cause", "no <id>.json beside them in jobs/<kind>/ or jobs/archive/<kind>/ (deleted by hand or from Admin)",
+		"cause", "no <id>.json in jobs/<kind>/ or jobs/archive/<kind>/[<YYYY-MM>/] (deleted by hand or from Admin)",
 		"effect", "nothing reads them; the storage sweep no longer lists those jobs")
 }

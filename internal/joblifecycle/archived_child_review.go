@@ -50,7 +50,8 @@ func (s *Service) ReadArchivedChildReview(ctx context.Context, principal seam.Op
 	readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	review, reviewErr := reviewer.ArchivedJobDeliveryReview(readCtx, job)
-	row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
+	row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+		Month: jobfiles.JobArchiveMonth(job, job.CreatedAt)}
 	if reviewErr != nil {
 		row.DeliveryReview = "Child result delivery could not be verified. Inspect the parent conversation before sending it again."
 	} else {

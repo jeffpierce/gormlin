@@ -243,7 +243,7 @@ func (f *TranscriptFiles) moveSummary(id, fromRoot, toRoot string) {
 	if err != nil {
 		return
 	}
-	from := filepath.Join(fromRoot, summaryFolder, filepath.Base(own))
+	from := filepath.Join(summaryHome(fromRoot, id), summaryFolder, filepath.Base(own))
 	for _, b := range []*summaryBook{summaryBookFor(fromRoot), summaryBookFor(toRoot)} {
 		b.mu.Lock()
 		b.gen[id]++
@@ -251,7 +251,7 @@ func (f *TranscriptFiles) moveSummary(id, fromRoot, toRoot string) {
 		delete(b.dirty, id)
 		b.mu.Unlock()
 	}
-	to := filepath.Join(toRoot, summaryFolder, filepath.Base(from))
+	to := filepath.Join(summaryHome(toRoot, id), summaryFolder, filepath.Base(from))
 	err = os.MkdirAll(filepath.Dir(to), 0o700)
 	if err == nil {
 		err = os.Rename(from, to)
@@ -260,6 +260,15 @@ func (f *TranscriptFiles) moveSummary(id, fromRoot, toRoot string) {
 		slog.Default().Debug("conversation transcript summary not moved with its transcript", "module", string(seam.ModuleConversation),
 			"conversation_id", id, "cause", err.Error(), "effect", "it is made again from the transcript where it now is")
 	}
+}
+
+// summaryHome is the folder whose summaries/ holds id's summary for the transcripts folder root: root itself, or, for
+// the archive, the month folder its archived transcript is in (transcript_archive_months.go).
+func summaryHome(root, id string) string {
+	if isArchiveRoot(root) {
+		return archiveDirOf(root, id)
+	}
+	return root
 }
 
 // dropTranscriptSummary forgets the summary of a transcript of folder root

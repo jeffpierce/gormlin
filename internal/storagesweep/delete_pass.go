@@ -55,7 +55,7 @@ func (p *pass) deleteArchivedJobs(workAfter time.Duration) {
 		if job.Kind == seam.StorageKindChild && p.heldByGoal(t, job.ID) {
 			continue
 		}
-		size := p.itemBytes(jobfiles.KindArchiveFolder(job.Kind), row.ID)
+		size := p.archivedItemBytes(job.Kind, row.ID, row.Folder)
 		err = p.s.cfg.Lifecycle.DeleteArchived(p.ctx, row.ID, By, p.now.Add(-after))
 		switch {
 		case jobfiles.IsMissing(err):

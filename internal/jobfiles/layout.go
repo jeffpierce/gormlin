@@ -33,14 +33,16 @@ func checkKind(kind string) error {
 // KindFolder is the folder that holds kind's active jobs: jobs/<kind>.
 func KindFolder(kind string) string { return Folder + "/" + kind }
 
-// KindArchiveFolder is the folder that holds kind's archived jobs: jobs/archive/<kind>.
+// KindArchiveFolder is kind's archive folder, jobs/archive/<kind>: its month folders (archive_months.go), and the
+// jobs archived before months existed, flat, until the boot mover files them by month.
 func KindArchiveFolder(kind string) string { return ArchiveFolder + "/" + kind }
 
-// EnvelopePath is the data-root-relative path of a job's file: jobs/<kind>/<id>.json, or the archived one.
+// EnvelopePath is the data-root-relative path of an active job's file, jobs/<kind>/<id>.json (archived: the flat one).
 func EnvelopePath(kind, id string, archived bool) string {
 	return homeFor(kind, archived) + "/" + id + ".json"
 }
 
+// homeFor is kind's active folder, or its flat archive folder (the old layout's place for an archived job).
 func homeFor(kind string, archived bool) string {
 	if archived {
 		return KindArchiveFolder(kind)
@@ -51,11 +53,17 @@ func homeFor(kind string, archived bool) string {
 // homeArchived reports whether home is one of the archive's kind folders.
 func homeArchived(home string) bool { return strings.HasPrefix(home, ArchiveFolder+"/") }
 
-// homeKind is the kind whose folder home is.
-func homeKind(home string) string { return home[strings.LastIndexByte(home, '/')+1:] }
-
-// otherHome is the same kind's folder on the other side of the archive.
-func otherHome(home string) string { return homeFor(homeKind(home), !homeArchived(home)) }
+// homeKind is the kind whose folder home is: jobs/<kind>, jobs/archive/<kind> or jobs/archive/<kind>/<YYYY-MM>.
+func homeKind(home string) string {
+	rest := strings.TrimPrefix(home, Folder+"/")
+	if homeArchived(home) {
+		rest = strings.TrimPrefix(home, ArchiveFolder+"/")
+	}
+	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+		return rest[:slash]
+	}
+	return rest
+}
 
 // kindSet is the kinds that have a folder in either home, read from the two folder listings and grown by every
 // write of a new kind. A listing of every kind re-reads it (two small directory reads: after the migration jobs/
@@ -125,11 +133,12 @@ func listKindFolders(s *Store) ([]string, error) {
 	return names, nil
 }
 
-// uniqueInKind returns kind's folder that holds <id><ext>, "" when neither does. It never chooses between two
-// retained copies: both are preserved and an explicit repair is required.
+// uniqueInKind returns kind's folder that holds <id><ext>, "" when none does: the active folder, the flat archive
+// folder or id's month folder (idHomes). It never chooses between two retained copies: both are preserved and an
+// explicit repair is required.
 func (s *Store) uniqueInKind(id, ext, kind string) (string, error) {
 	found := ""
-	for _, home := range [2]string{KindFolder(kind), KindArchiveFolder(kind)} {
+	for _, home := range s.idHomes(kind, id) {
 		ok, err := s.exists(home + "/" + id + ext)
 		if err != nil {
 			return "", err

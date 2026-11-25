@@ -59,9 +59,19 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 	return start, nil
 }
 
-// scanArchivedKind streams one kind's archive folder.
+// scanArchivedKind streams one kind's archive folders: the flat one and each month folder.
 func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Job, error) error) error {
-	path, err := s.files.Path(KindArchiveFolder(kind))
+	for _, folder := range s.archiveHomes(kind) {
+		if err := s.scanArchivedFolder(ctx, kind, folder, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scanArchivedFolder streams one archive folder of kind. A folder that is gone (deleted by hand) holds nothing.
+func (s *Store) scanArchivedFolder(ctx context.Context, kind, folder string, visit func(Job, error) error) error {
+	path, err := s.files.Path(folder)
 	if err != nil {
 		return err
 	}

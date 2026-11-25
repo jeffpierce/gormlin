@@ -23,6 +23,7 @@ import { goalMoveBackground } from './goal-move-background.mjs';
 import { dagEvidence } from './dag-evidence.mjs';
 import { commandSweep } from './command-sweep.mjs';
 import { childLabels } from './child-labels.mjs';
+import { archiveMonths } from './archive-months.mjs';
 
 scenarios['phone-resume'] = phoneResume;
 scenarios['goal-count-closed'] = goalCountClosed;
@@ -31,6 +32,7 @@ scenarios['goal-move-background'] = goalMoveBackground;
 scenarios['dag-evidence'] = dagEvidence;
 scenarios['command-sweep'] = commandSweep;
 scenarios['child-labels'] = childLabels;
+scenarios['archive-months'] = archiveMonths;
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : (process.argv[i + 1] ?? true); };
 const flag = (name) => process.argv.includes(`--${name}`);

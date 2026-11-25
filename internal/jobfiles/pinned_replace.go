@@ -116,7 +116,7 @@ func (s *Store) replaceRetainedPinnedWithKind(ctx context.Context, expected, nex
 	if err = s.authorizeKindMutationLocked(expected.Kind, expected.ID, op); err != nil {
 		return false, false, err
 	}
-	wantedHome := homeFor(expected.Kind, archived)
+	wantedHome := s.placedHome(expected.Kind, expected.ID, archived)
 	entry, err = s.installEnvelopeAttemptLocked(wantedHome, next, nil, pin)
 	if err != nil {
 		return false, false, err

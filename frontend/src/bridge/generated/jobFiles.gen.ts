@@ -23,6 +23,8 @@ export interface ArchivedJob {
   readonly created_at: string;
   readonly updated_at: string;
   readonly owner_conversation_id: string;
+  readonly month: string;
+  readonly archived_at?: string;
 }
 
 export interface ArchivedJobList {

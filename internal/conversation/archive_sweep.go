@@ -182,7 +182,7 @@ func (s *Store) ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, id
 		return StorageArchiveResult{}, &ArchiveBusyError{ConversationID: id, Reasons: []string{"appended_recently"}}
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: id, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-	plan := &archivePlan{pre: pre, tryLock: true, rep: &rep, recheck: func(*TranscriptFiles) error {
+	plan := &archivePlan{pre: pre, tryLock: true, rep: &rep, lastActivity: facts.UpdatedAt, recheck: func(*TranscriptFiles) error {
 		late, checkErr := s.busyFrom(ctx, look, id, idleBefore)
 		if checkErr != nil {
 			return checkErr

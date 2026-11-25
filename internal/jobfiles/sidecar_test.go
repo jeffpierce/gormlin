@@ -30,7 +30,7 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 	if err := s.Archive("run1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(files.Root() + "/jobs/archive/dag/run1.review"); err != nil {
+	if _, err := os.Stat(files.Root() + "/" + s.archivedHome("dag", "run1") + "/run1.review"); err != nil {
 		t.Fatalf("review sidecar did not archive with its job: %v", err)
 	}
 	if ids, _ := s.ListSidecars(ReviewExt); len(ids) != 0 {

@@ -4,6 +4,7 @@ import type { ArchivedJob, ArchivedJobPage } from '../bridge/generated/jobFiles.
 import { subscribeStateTopic } from '../bridge/stateTopic';
 import { reportBoardReadFailure, reportBoardReadRecovered } from './boardReadFailure';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { deleteArchivedMonth } from '../shell/archiveMonths';
 
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
@@ -23,6 +24,7 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void, boar
   const [review, setReview] = useState<ArchivedJob>();
   const [reviewError, setReviewError] = useState('');
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [monthResult, setMonthResult] = useState('');
   const reviewSequence = useRef(0);
   const listSequence = useRef(0);
   useLayoutEffect(() => { reviewSequence.current += 1; listSequence.current += 1; setPage(undefined); setError(''); setLoading(false); setLoadingMore(false); setReview(undefined); setReviewError(''); setReviewLoading(false); return () => { reviewSequence.current += 1; listSequence.current += 1; }; }, [client]);
@@ -114,7 +116,20 @@ export function useArchivedJobs(client: HostClient, onRestored: () => void, boar
     }
   }, [client, load, onRestored]);
 
-  return { open, page, loading, loadingMore, error, busy, rowErrors, toggle, changed, load, loadMore, review, reviewError, reviewLoading, reviewChild,
+  /** Delete this month: every archived job filed under month, each through its own delete (archiveMonths.ts). */
+  const removeMonth = useCallback(async (month: string) => {
+    setMonthResult('');
+    const result = await deleteArchivedMonth<ArchivedJob>({
+      month, noun: 'archived jobs', surface: 'board',
+      readPage: async (cursor) => { const next = await client.jobsArchivedPage(cursor || undefined); return { rows: next.jobs, next: next.has_more ? next.next_cursor ?? '' : '' }; },
+      monthOf: (job) => job.month, idOf: (job) => job.id, nameOf: (job) => job.title || job.id,
+      remove: async (id) => { await client.jobsDelete(id); }, causeOf: (cause) => messageOf(cause, 'the delete was refused'),
+    });
+    setMonthResult(result);
+    await load(); onRestored();
+  }, [client, load, onRestored]);
+
+  return { open, page, loading, loadingMore, error, busy, rowErrors, toggle, changed, load, loadMore, review, reviewError, reviewLoading, reviewChild, monthResult, removeMonth,
     retry: (id: string) => { const verb = failedActions[id]; if (verb) void act(id, verb); },
     unarchive: (id: string) => act(id, 'Unarchive'), remove: (id: string) => act(id, 'Delete') };
 }

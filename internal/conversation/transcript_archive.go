@@ -5,23 +5,26 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
-// archiveFolder is transcripts/archive/. ConversationIDs skips folders, so a
-// transcript moved here leaves the catalog without any other bookkeeping.
+// archiveFolder is transcripts/archive/, with one folder per month in it (transcript_archive_months.go).
+// ConversationIDs of the active folder skips folders, so a transcript moved here leaves the catalog without any
+// other bookkeeping.
 const archiveFolder = "archive"
 
 func (f *TranscriptFiles) archiveRoot() string { return filepath.Join(f.root, archiveFolder) }
 
+// archivePath is the plain path of conversationID's archived transcript where it lies: its month folder, or the
+// flat archive folder when it was archived before months (and for a conversation that is not archived at all).
 func (f *TranscriptFiles) archivePath(conversationID string) (string, error) {
-	path, _, err := f.path(conversationID)
-	if err != nil {
+	if _, _, err := f.path(conversationID); err != nil {
 		return "", err
 	}
-	return filepath.Join(f.archiveRoot(), filepath.Base(path)), nil
+	return filepath.Join(archiveDirOf(f.archiveRoot(), conversationID), transcriptFileName(conversationID)), nil
 }
 
-// archiveView is a read-only view of transcripts/archive/, built on demand.
+// archiveView is a read-only view of transcripts/archive/ and its month folders, built on demand.
 func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 	if err := os.MkdirAll(f.archiveRoot(), 0o700); err != nil {
 		return nil, fmt.Errorf("create transcript archive folder: %w", err)
@@ -55,36 +58,39 @@ func (f *TranscriptFiles) moveToArchive(conversationID string) error {
 	return err
 }
 
-// moveToArchiveSized is moveToArchive that also says how many bytes the transcript was and was stored as.
+// moveToArchiveSized is moveToArchive that also says how many bytes the transcript was and was stored as. With no
+// last activity given, the month is the transcript file's own time (its last append).
 func (f *TranscriptFiles) moveToArchiveSized(conversationID string) (archiveSizes, error) {
-	return f.moveToArchiveWith(conversationID, nil)
+	return f.moveToArchiveWith(conversationID, nil, time.Time{})
 }
 
 // moveToArchiveWith is moveToArchiveSized with the compressed copy already made outside every lock
 // (precompress): under the locks it checks the transcript is still the file that was compressed and renames
 // the copy into place, so the compression itself never runs while the conversation locks are held. With
-// pre nil it compresses here, as an operator's archive always has.
-func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompressed) (archiveSizes, error) {
+// pre nil it compresses here, as an operator's archive always has. The transcript goes into the month folder of
+// lastActivity (the conversation's last turn; the file's own time when zero).
+func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompressed, lastActivity time.Time) (archiveSizes, error) {
 	defer f.lockCommit(conversationID, "archive")()
 	from, _, err := f.path(conversationID)
 	if err != nil {
 		return archiveSizes{}, err
 	}
-	to, err := f.archivePath(conversationID)
-	if err != nil {
-		return archiveSizes{}, err
-	}
 	defer f.lockConv(conversationID, "archive")()
-	if _, statErr := os.Stat(to); statErr == nil {
+	if existing, err := f.archivePath(conversationID); err != nil {
+		return archiveSizes{}, err
+	} else if _, statErr := os.Stat(existing); statErr == nil {
 		return archiveSizes{}, fmt.Errorf("an archived transcript for conversation %s already exists", conversationID)
-	}
-	if err := os.MkdirAll(f.archiveRoot(), 0o700); err != nil {
-		return archiveSizes{}, fmt.Errorf("create transcript archive folder: %w", err)
 	}
 	hot, err := os.Stat(from)
 	if err != nil {
 		return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 	}
+	month := archiveMonthFor(lastActivity, hot.ModTime())
+	monthDir := filepath.Join(f.archiveRoot(), month)
+	if err := os.MkdirAll(monthDir, 0o700); err != nil {
+		return archiveSizes{}, fmt.Errorf("create transcript archive folder: %w", err)
+	}
+	to := filepath.Join(monthDir, transcriptFileName(conversationID))
 	gzTo := to + gzSuffix
 	var read, written int64
 	if pre != nil {
@@ -104,6 +110,7 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 	if err := archiveStepFails("compressed_copy_in_place"); err != nil {
 		return archiveSizes{}, err
 	}
+	noteArchivedMonth(f.archiveRoot(), conversationID, month) // the compressed copy is in its month folder now
 	if err := os.Remove(from); err != nil {
 		return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: compressed copy is in place but the active file could not be removed (a repeat finishes it): %w", conversationID, err)
 	}
@@ -162,6 +169,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	}
 	f.dropExpanded(conversationID)
 	f.moveSummary(conversationID, f.archiveRoot(), f.root)
+	forgetArchivedMonth(f.archiveRoot(), conversationID)
 	if gzInfo != nil {
 		if restored, statErr := os.Stat(to); statErr == nil {
 			retargetSummary(f.root, conversationID, gzInfo, restored)
@@ -197,6 +205,7 @@ func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, er
 	}
 	dropTranscriptSummary(f.archiveRoot(), conversationID)
 	f.dropExpanded(conversationID)
+	forgetArchivedMonth(f.archiveRoot(), conversationID)
 	f.notePlacementChange()
 	return true, nil
 }
@@ -238,6 +247,9 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 	}
 	if !removedActive && !removedArchive {
 		return false, fmt.Errorf("conversation %s has no transcript file to delete", conversationID)
+	}
+	if removedArchive {
+		forgetArchivedMonth(f.archiveRoot(), conversationID)
 	}
 	workCommandIndexFor(f).forget(conversationID) // the file is gone, so none of its lines is evidence now
 	f.notePlacementChange()

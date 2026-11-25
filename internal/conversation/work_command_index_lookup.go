@@ -137,5 +137,9 @@ func unreadTranscriptPath(files *TranscriptFiles, conversation string) string {
 	if _, err := os.Stat(active); err == nil {
 		return active
 	}
-	return filepath.Join(files.archiveRoot(), transcriptFileName(conversation))
+	archived, err := files.archivePath(conversation) // its month folder, or the flat archive folder
+	if err != nil {
+		return filepath.Join(files.archiveRoot(), transcriptFileName(conversation))
+	}
+	return archived
 }

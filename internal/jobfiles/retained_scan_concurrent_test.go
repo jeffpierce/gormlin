@@ -255,7 +255,7 @@ func TestHistorySidecarFollowsArchiveAndDelete(t *testing.T) {
 	if err := s.Archive("goal"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.exists(KindArchiveFolder("goal") + "/goal" + HistoryExt); !ok {
+	if ok, _ := s.exists(s.archivedHome("goal", "goal") + "/goal" + HistoryExt); !ok {
 		t.Fatal("history did not move with the archived job")
 	}
 	if err := s.Unarchive("goal"); err != nil {

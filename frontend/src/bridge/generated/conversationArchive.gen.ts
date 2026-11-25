@@ -16,6 +16,8 @@ export interface ArchivedConversation {
   readonly kind: string;
   readonly generation: number;
   readonly created_at: string;
+  readonly month: string;
+  readonly archived_at?: string;
 }
 
 export interface ArchivedConversationList {

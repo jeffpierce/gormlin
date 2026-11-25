@@ -29,11 +29,8 @@ func (s *Store) scanEveryRetainedWorkCommand(ctx context.Context, files *Transcr
 	}
 	started := time.Now()
 	var tally scanTally
-	for _, home := range []struct {
-		path     string
-		optional bool
-	}{{files.root, false}, {files.archiveRoot(), true}} {
-		if err = s.scanWorkCommandHome(ctx, home.path, home.optional, command, &out, &tally); err != nil {
+	for i, home := range transcriptHomes(files.root) { // active, flat archive, each archive month
+		if err = s.scanWorkCommandHome(ctx, home, i > 0, command, &out, &tally); err != nil {
 			return workReplayCommandRead{}, err
 		}
 	}

@@ -24,7 +24,7 @@ func TestArchivedListAndSummariesSurviveHandEdits(t *testing.T) {
 	if err != nil || len(list.Conversations) != 1 || list.Conversations[0].ConversationID != from.ConversationID {
 		t.Fatalf("archived list with a half-copied chat: %+v %v", list.Conversations, err)
 	}
-	summary := filepath.Join(files.archiveRoot(), summaryFolder, "gen-"+hexOf(string(from.ConversationID))+".json")
+	summary := filepath.Join(filepath.Dir(mustArchivePath(t, files, string(from.ConversationID))), summaryFolder, "gen-"+hexOf(string(from.ConversationID))+".json")
 	if _, err := os.Stat(summary); err != nil {
 		t.Fatalf("the archived chat has no saved summary to leave behind: %v", err)
 	}

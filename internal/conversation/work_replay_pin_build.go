@@ -121,10 +121,7 @@ func (p *workReplayPin) capture(files *TranscriptFiles, id string) (hold time.Du
 	if err != nil {
 		return 0, fmt.Errorf("work replay: pin retained transcript: %w", err)
 	}
-	dir := files.root
-	if path != filepath.Join(files.root, filepath.Base(path)) {
-		dir = files.archiveRoot()
-	}
+	dir := filepath.Dir(path) // the active folder, the flat archive or an archive month folder
 	p.byID[id] = pinnedTranscript{path: path, info: info, torn: torn}
 	p.byPath[path] = true
 	p.inDir[dir]++

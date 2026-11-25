@@ -52,27 +52,24 @@ type workReplayHomeEntry struct {
 // of the archive, in directory order.
 func listWorkReplayHomes(files *TranscriptFiles) ([]workReplayHomeEntry, error) {
 	var out []workReplayHomeEntry
-	for _, home := range []struct {
-		dir      string
-		optional bool
-	}{{files.root, false}, {files.archiveRoot(), true}} {
-		entries, err := os.ReadDir(home.dir)
-		if errors.Is(err, os.ErrNotExist) && home.optional {
+	for i, dir := range transcriptHomes(files.root) { // active, flat archive, each archive month
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) && i > 0 {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("work replay: pin transcript home: %w", err)
 		}
 		if pinAfterHomeListing != nil {
-			pinAfterHomeListing(home.dir)
+			pinAfterHomeListing(dir)
 		}
 		for _, entry := range entries {
-			id, keep, err := retainedTranscriptName(entry, home.dir)
+			id, keep, err := retainedTranscriptName(entry, dir)
 			if err != nil {
 				return nil, err
 			}
 			if keep {
-				out = append(out, workReplayHomeEntry{id: string(id), path: filepath.Join(home.dir, entry.Name()), dir: home.dir})
+				out = append(out, workReplayHomeEntry{id: string(id), path: filepath.Join(dir, entry.Name()), dir: dir})
 			}
 		}
 	}

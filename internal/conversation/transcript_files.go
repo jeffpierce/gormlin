@@ -150,7 +150,11 @@ func (f *TranscriptFiles) path(conversationID string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	return filepath.Join(f.root, transcriptFileName(conversationID)), id, nil
+	dir := f.root
+	if isArchiveRoot(dir) { // an archive view: the transcript is in its month folder (transcript_archive_months.go)
+		dir = archiveDirOf(dir, conversationID)
+	}
+	return filepath.Join(dir, transcriptFileName(conversationID)), id, nil
 }
 
 // transcriptFileName is the name of a conversation's transcript file in either home.

@@ -96,11 +96,10 @@ func (p *pass) considerCommand(t *tally, c *commandCounts, job jobfiles.Job, cut
 		p.s.cfg.Log.Debug("storage sweep: command job kept", "module", "storage", "job_id", job.ID, "reason", reason)
 		return
 	}
-	folder := jobfiles.KindFolder(seam.StorageKindCommand)
+	size := p.itemBytes(jobfiles.KindFolder(seam.StorageKindCommand), job.ID)
 	if inArchive {
-		folder = jobfiles.KindArchiveFolder(seam.StorageKindCommand)
+		size = p.archivedItemBytes(seam.StorageKindCommand, job.ID, "")
 	}
-	size := p.itemBytes(folder, job.ID)
 	err := p.s.cfg.Lifecycle.DeleteFinished(p.ctx, job.ID, By)
 	switch {
 	case errors.Is(err, jobs.ErrResourcesRetained):

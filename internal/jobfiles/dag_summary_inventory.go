@@ -36,17 +36,19 @@ func (s *Store) dagSummaryInventory() (string, error) {
 
 	// Only a matching archive name can affect an active run's placement.
 	// Archive envelopes themselves are never opened.
-	archive, err := s.files.Path(KindArchiveFolder(TrackedDAGKind))
-	if err != nil {
-		return "", err
-	}
-	entries, err := os.ReadDir(archive)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("list archived envelope names: %w", err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() && active[strings.ToLower(entry.Name())] {
-			fmt.Fprintf(digest, "archive %q\n", entry.Name())
+	for _, folder := range s.archiveHomes(TrackedDAGKind) { // the flat folder and each month folder
+		archive, err := s.files.Path(folder)
+		if err != nil {
+			return "", err
+		}
+		entries, err := os.ReadDir(archive)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("list archived envelope names: %w", err)
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() && active[strings.ToLower(entry.Name())] {
+				fmt.Fprintf(digest, "archive %q\n", entry.Name())
+			}
 		}
 	}
 	return fmt.Sprintf("%x", digest.Sum(nil)), nil
