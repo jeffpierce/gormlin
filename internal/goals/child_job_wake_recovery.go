@@ -78,9 +78,10 @@ func (s *Store) PendingChildJobWakes(ctx context.Context) ([]ChildJobWakeCandida
 				if candidate.Decision == nil {
 					return nil, fmt.Errorf("goal %s child job %s has a finished wake without a boundary decision", g.id(), c.WorkOriginID)
 				}
-				// Admitted, not a continuation, or already finished as obsolete (child_job_wake_obsolete.go): settled.
+				// Admitted, not a continuation, or recorded superseded (finished as obsolete, child_job_wake_obsolete.go;
+				// replaced by Resume; or its item ended unadmitted, inbox_binding_end.go): settled.
 				if candidate.Decision.Outcome != seam.GoalBoundaryContinueReady || candidate.Decision.Admission != nil ||
-					childWakeFinishedObsolete(g, candidate.Decision.DecisionID) {
+					hasSupersededRecovery(g, candidate.Decision.DecisionID) {
 					continue
 				}
 			}
