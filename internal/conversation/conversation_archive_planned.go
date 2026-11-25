@@ -54,7 +54,7 @@ func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationAr
 			return s.refuseArchive("archive", cmd, err)
 		}
 		rep = seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
-		lastActivity = facts.UpdatedAt
+		lastActivity = facts.archiveActivity()
 		if archived {
 			s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
 			return rep, nil

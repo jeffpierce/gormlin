@@ -183,6 +183,10 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 	return s.beginArchiveAction(ctx, cmd, seam.ArchiveActionDelete, s.deleteWhenQuiet)
 }
 
+func archiveConversationKept(message string) error {
+	return seam.TypedError{Code: seam.CodeArchiveDeleteKept, CauseType: seam.RefusalBusy, Message: message}
+}
+
 func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
 	for {
 		lineage, err := s.waitForQuietLineage(ctx, cmd.ConversationID, "delete")
@@ -212,7 +216,7 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	}
 	if cmd.ArchiveMonth != "" {
 		if !archived || files.archiveListMonth(string(cmd.ConversationID), facts) != cmd.ArchiveMonth {
-			return s.refuseArchive("delete", cmd, seam.TypedError{Code: seam.CodeArchiveDeleteKept, CauseType: seam.RefusalBusy, Message: "The conversation is no longer archived in this month."})
+			return s.refuseArchive("delete", cmd, archiveConversationKept("The conversation is no longer archived in this month."))
 		}
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
@@ -232,11 +236,11 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	if err = s.refuseRetainedChildSourceDeletion(ctx, cmd.ConversationID); err != nil {
 		var refusal seam.TypedError
 		if cmd.ArchiveMonth != "" && errors.As(err, &refusal) && refusal.Code == seam.CodeConversationBusy {
-			err = seam.TypedError{Code: seam.CodeArchiveDeleteKept, CauseType: seam.RefusalBusy, Message: refusal.Message}
+			err = archiveConversationKept(refusal.Message)
 		}
 		return s.refuseArchive("delete", cmd, err)
 	}
-	if _, err = files.removeTranscript(string(cmd.ConversationID)); err != nil {
+	if _, err = files.removeTranscriptFiles(string(cmd.ConversationID), cmd.ArchiveMonth != ""); err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)

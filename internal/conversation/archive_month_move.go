@@ -180,8 +180,8 @@ func (s *Store) fileArchivedChat(files *TranscriptFiles, id string) (string, err
 
 func (s *Store) flatArchiveActivity(root, id, name, summaryName string, info os.FileInfo) time.Time {
 	sum, _, err := readSummaryFile(filepath.Join(root, summaryFolder, summaryName))
-	if err == nil && sum.describes(info) && sum.Facts != nil && !sum.Facts.UpdatedAt.IsZero() {
-		return sum.Facts.UpdatedAt
+	if err == nil && sum.describes(info) && sum.Facts != nil {
+		return sum.Facts.archiveActivity()
 	}
 	transcriptID, err := TranscriptID(id)
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *Store) flatArchiveActivity(root, id, name, summaryName string, info os.
 		var facts conversationFacts
 		facts, err = factsOfState(seam.OpaqueID(id), state)
 		if err == nil {
-			return facts.UpdatedAt
+			return facts.archiveActivity()
 		}
 	}
 	s.log.Debug("conversation archive month move: activity unavailable, using file time", "module", "conversation", "conversation_id", id, "cause", err.Error())

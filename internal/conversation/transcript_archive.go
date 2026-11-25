@@ -226,6 +226,10 @@ func (f *TranscriptFiles) dropArchivedDuplicate(conversationID string) (bool, er
 // compressed, and a duplicate an interrupted archive left), and reports whether
 // it was only archived. A conversation with no file is an error.
 func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool, err error) {
+	return f.removeTranscriptFiles(conversationID, false)
+}
+
+func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedOnly bool) (archived bool, err error) {
 	defer f.lockCommit(conversationID, "delete")()
 	active, _, err := f.path(conversationID)
 	if err != nil {
@@ -236,11 +240,21 @@ func (f *TranscriptFiles) removeTranscript(conversationID string) (archived bool
 		return false, err
 	}
 	defer f.lockConv(conversationID, "delete")()
+	if archivedOnly {
+		if _, statErr := os.Stat(active); statErr == nil {
+			return false, archiveConversationKept("The conversation is no longer archived in this month.")
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return false, statErr
+		}
+	}
 	var removedActive, removedArchive bool
 	for _, candidate := range []struct {
 		path     string
 		archived bool
 	}{{active, false}, {archive, true}, {archive + gzSuffix, true}} {
+		if archivedOnly && !candidate.archived {
+			continue
+		}
 		rmErr := os.Remove(candidate.path)
 		if errors.Is(rmErr, os.ErrNotExist) {
 			continue

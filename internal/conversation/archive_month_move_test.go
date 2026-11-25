@@ -2,11 +2,15 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Ruling gormlin:198: an archived chat lies in the month folder of its last activity; one an earlier version left
@@ -36,12 +40,13 @@ func TestArchivedChatIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.
 	if list, err = s.ListArchivedConversationPage(ctx, ""); err != nil || len(list.Conversations) != 1 {
 		t.Fatalf("a flat archived chat is not listed: %+v %v", list.Conversations, err)
 	}
-	// A legacy gzip without a summary still carries its last activity in the
-	// transcript. Make its archive time a different month to distinguish them.
+	// This conversation has no saved messages, so legacy migration must use
+	// the archive time even if its transcript has an older creation date.
 	lastYear := time.Now().AddDate(-1, 0, 0)
 	if err := os.Chtimes(filepath.Join(files.archiveRoot(), name), lastYear, lastYear); err != nil {
 		t.Fatal(err)
 	}
+	month = jobfiles.MonthOf(lastYear)
 	flatSummary := filepath.Join(files.archiveRoot(), summaryFolder, strings.TrimSuffix(filepath.Base(archived), ".jsonl")+".json")
 	if err := os.Remove(flatSummary); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -67,5 +72,26 @@ func TestArchivedChatIsFiledByMonthAndAMonthFolderCanBeDeletedByHand(t *testing.
 	}
 	if got, err := s.ArchivedTranscripts(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("archived transcripts after the month was deleted: %+v %v", got, err)
+	}
+}
+
+func TestArchiveMonthDeleteKeepsRestoredConversation(t *testing.T) {
+	ctx := context.Background()
+	s, from, files := sweepTarget(t)
+	cmd := seam.ConversationArchiveCommand{ConversationID: from.ConversationID, By: "operator"}
+	if _, err := s.ArchiveConversation(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	month := filepath.Base(filepath.Dir(mustArchivePath(t, files, string(from.ConversationID))))
+	if _, err := s.UnarchiveConversation(ctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	cmd.ArchiveMonth = month
+	var refusal seam.TypedError
+	if _, err := s.DeleteConversation(ctx, cmd); !errors.As(err, &refusal) || refusal.Code != seam.CodeArchiveDeleteKept {
+		t.Fatalf("delete from stale archived list: %v", err)
+	}
+	if _, err := conversationFactsFrom(ctx, files, from.ConversationID); err != nil {
+		t.Fatalf("restored conversation is no longer readable: %v", err)
 	}
 }

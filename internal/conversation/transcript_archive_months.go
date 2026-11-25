@@ -227,6 +227,14 @@ func observeArchived(archiveRoot, plainName, month string) {
 	}
 }
 
+// archiveActivity is zero until the conversation has a saved message.
+func (facts conversationFacts) archiveActivity() time.Time {
+	if facts.MessageCount == 0 {
+		return time.Time{}
+	}
+	return facts.UpdatedAt
+}
+
 // archiveMonthFor is the month an archive of a conversation last active at lastActivity goes into; fallback (the
 // transcript file's own time) when the last activity is not known.
 func archiveMonthFor(lastActivity, fallback time.Time) string {
@@ -253,7 +261,7 @@ func (f *TranscriptFiles) archiveMetadata(id string, facts conversationFacts) (m
 	if isArchiveMonthDir(dir) {
 		return filepath.Base(dir), archivedAt
 	}
-	return archiveMonthFor(facts.UpdatedAt, fileTime), archivedAt
+	return archiveMonthFor(facts.archiveActivity(), fileTime), archivedAt
 }
 
 func (f *TranscriptFiles) archiveListMonth(id string, facts conversationFacts) string {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type archivedFixture struct {
@@ -86,6 +87,23 @@ func TestDeleteArchivedChecksPlacementAndAgeItself(t *testing.T) {
 	}
 	if _, _, err := f.jobs.ReadRetained("one"); !jobfiles.IsMissing(err) {
 		t.Fatalf("the job is still there: %v", err)
+	}
+}
+
+func TestArchiveMonthDeleteKeepsRestoredJob(t *testing.T) {
+	f := newArchivedFixture(t)
+	if err := f.svc.Archive("one", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Unarchive("one", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	var refusal seam.TypedError
+	if err := f.svc.DeleteInArchiveMonth(context.Background(), "one", "operator", jobfiles.MonthOf(f.now)); !errors.As(err, &refusal) || refusal.Code != seam.CodeArchiveDeleteKept {
+		t.Fatalf("delete from stale archived list: %v", err)
+	}
+	if _, err := f.jobs.Read("one"); err != nil {
+		t.Fatalf("restored job is no longer readable: %v", err)
 	}
 }
 
