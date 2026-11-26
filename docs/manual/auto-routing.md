@@ -16,43 +16,43 @@ Memory: Tev1 asks Ollama to keep it loaded, so it holds its memory (more than it
 
 ## Choosing Auto
 
-Open the model menu in the chat composer. Auto is always the first row.
+Open the model menu in the chat composer. An Auto row is always the first row.
 
 - With one provider account, you see one **Auto** row.
 - With several accounts, you see one Auto row per account route (for example "Claude subscription" and "Codex"). The row you pick fixes the account, payer and mode. Auto never switches account or mixes accounts. Every model it picks comes from that account's own model list.
 
 Your choice is saved like any model choice and is still there after a restart. When Auto is selected, each reply's transcript line reads `Auto -> <model>, <effort>`, so you can see what ran.
 
-### When the Auto row is greyed out
+### When Auto cannot run
 
-A greyed-out Auto row always shows its reason. Sending on Auto while it is unavailable is refused with the same reason.
+An Auto row is listed for each account route where Auto has a model to choose from. If the chat's saved choice is Auto and Auto can no longer run there, the row stays, greyed: it says "Can't run right now", its tooltip gives the reason, and a send on it is refused with the same reason. When the account route is fine and only the decision model is not ready, the row is still listed and the menu's footer offers **Set up Auto**, which opens Admin > Route pools > Auto.
 
-| What the row says (in short) | What it means | What to do |
+| What it says (in short) | What it means | What to do |
 | --- | --- | --- |
-| "Auto needs a provider account: add one in Admin > Providers." | No provider account exists. | Add one. |
-| "Auto needs this account route's model list, which has not been read yet" | The account's models have not loaded. | Wait a moment and reopen the menu; the row rereads when the account's models arrive. |
+| "No models yet." | No provider account has a model to pick from. | Add one in Admin > Providers. |
+| "This account's model list has not been read yet. Refresh it in the model picker." | The account's models have not loaded. | Wait a moment and reopen the menu; the row rereads when the account's models arrive. |
 | "...could not be reached... Start Ollama to use Auto." | Ollama is not running at the configured address. | Start Ollama. |
 | "This machine runs Ollama X; jeffrpierce/gormlin-router:4b-q4_k_m needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Ollama is too old. | Update Ollama. |
-| "The decision model jeffrpierce/gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (2.8 GB) to use Auto." | Model missing. | Use the Download action (below). |
-| "Ollama's jeffrpierce/gormlin-router:4b-q4_k_m is <digest>, not the pinned <digest>..." | You have the tag, but not the expected build. | Use the Download action to fetch the pinned one. |
-| "Auto stays on one account..." / "Auto's account route is no longer usable..." | The account route was removed, disabled or changed. | Choose Auto again on an available account. |
+| "The decision model jeffrpierce/gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (2.8 GB) to use Auto." | Model missing. | Use Download in Admin > Route pools > Auto (below). |
+| "Ollama's jeffrpierce/gormlin-router:4b-q4_k_m is <digest>, not the pinned <digest>..." | You have the tag, but not the expected build. | Use Download to fetch the pinned one. |
+| "Auto stays on one account..." / "The route this conversation uses was removed from <account> in Admin > Providers..." | The account route was removed, disabled or changed. | Choose Auto again on an available account. |
 | "...lists no chat models..." or a message about no current model of a mapped family | The account has no model Auto can place on a level. | Pick a model yourself, or add a different account. |
 | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine." | The URL points off-machine. | Point it at localhost. |
 | "Ollama's model list could not be read (...)" | Ollama answered the version check but not the model list. | Check Ollama, then reopen the menu. |
 
 The model tags in these messages name the build Auto is using at that moment, the 4B or the 0.8B.
 
-While Auto is the selected choice and Tev1 is not ready, the menu rechecks about every 10 seconds (every second while a download runs), so starting Ollama or finishing a download turns the row on without you doing anything. Once Tev1 is ready it rereads about every 30 seconds so the memory figure in the row stays current.
+Nothing polls on a timer. Opening the menu reads each Auto row, and the host answers from the decision model status it holds, asking Ollama again in the background when that status is not ready or is more than 15 seconds old. A changed status is pushed to the open menu and to Admin's Auto section, so starting Ollama or finishing a download turns the row on without you doing anything; the memory figure the row reports comes from that same status.
 
-## The Download action
+## Downloading the decision model
 
-When the model is missing or is the wrong build, the greyed row has one action button: **Download <model> (<size>)**, for example **Download jeffrpierce/gormlin-router:4b-q4_k_m (2.8 GB)** or **Download jeffrpierce/gormlin-router:0.8b-q8_0 (834 MB)**. It names the build Auto would use now.
+Admin > Route pools > Auto is where Auto's setup lives: a status line, a **Download (<size>)** button when the model is missing or is the wrong build (for example **Download (2.8 GB)**), and **Check again** while it is not ready. The status line's tooltip carries the host's full sentence, and names the build Auto would use now.
 
-1. Click it. The button changes to `Downloading <model>… <Ollama's status> <percent>%` and updates about once a second.
-2. When Ollama finishes, Gormlin checks that the pulled model has the expected digest. If it does, the row turns on.
-3. If the tag in Ollama's library has moved on and the pulled model is not the expected build, Gormlin refuses it and the row says why (`pulled_digest_mismatch`).
+1. Click Download. The line reads `Downloading… <percent>%` and updates a few times a second; the tooltip gives Ollama's latest status and the model tag.
+2. When Ollama finishes, Gormlin checks that the pulled model has the expected digest. If it does, the line reads **Ready.** and Auto can decide.
+3. If the tag in Ollama's library has moved on and the pulled model is not the expected build, Gormlin refuses it and says why (`pulled_digest_mismatch`).
 
-If a download fails, the row shows "The last download failed: <cause>" and offers Download again. A download that makes no progress for 2 minutes is stopped (`no_progress_for_120s`). Only one download runs at a time.
+If a download fails, the line reads "Download failed." and the tooltip "The last download failed: <cause>.", and Download is offered again. A download that makes no progress for 2 minutes is stopped (`no_progress_for_120s`). Only one download runs at a time.
 
 Gormlin never downloads the model by itself. Only this button does.
 
@@ -81,7 +81,7 @@ Gormlin builds Auto's members from the account's own model list, using the built
 - Only the newest version of each model family on that account is considered. Models the tier map does not know are left out rather than guessed.
 - When several vendors offer a model at one level (an aggregator, for instance), the vendor you ranked highest wins. Set the order in Admin > Route pools > Vendor preference. With nothing saved, it follows the direct accounts in the order you added them.
 - A level with no model borrows the nearest level's model (the lower one on a tie).
-- The decided level is a minimum. Gormlin prices the models at that level and above, counting what the conversation already has cached with each model, and runs the cheapest. A tie goes to the lower level. If no candidate can be priced, the model for the decided level itself runs.
+- The decided level is a minimum. Gormlin prices the models at that level and above, counting what the conversation already has cached with each model, and runs the cheapest. A tie goes to the lower level. If no candidate can be priced, the model for the decided level itself runs; the one exception is a candidate already warm for this conversation, which runs instead because its cache needs no price.
 - Auto does not pick a model that would force the conversation to be compacted. Before comparing prices, Gormlin checks each candidate's window for this conversation (the same window the conversation would use when sent there, including your choice of the full window past a model's price line) against the size being priced. A model whose window cannot hold the conversation without compacting it is left out, even if it is cheaper; it still appears in the log with the reason. Models that stay in are priced at the true size. If every candidate would force compaction, the model for the decided level itself runs.
 - If the message has images, models that do not accept images are skipped first.
 
@@ -93,7 +93,9 @@ Tev1 also judges how much care a message needs, separately from the level, by as
 
 - Your own explicit effort choice in the chat is stronger than the judged effort.
 - The judged effort is stronger than an agent's or Admin's default effort.
-- It is then clamped to what the chosen model offers. If Tev1 says xhigh and the model tops out at high, the model runs at high.
+- It is then clamped to what the chosen model offers: an effort the model does not offer is replaced by the model's own default, else medium, else its lowest level.
+
+A chat message decided at level 0 never runs below medium, so a judged low runs as medium. DAG tasks keep the judged effort.
 
 The effort actually used appears in the transcript line (`Auto -> <model>, <effort>`) and in the receipt (below).
 
@@ -105,9 +107,9 @@ Gormlin pins two builds of Tev1, each by digest. It does no hardware detection o
 
 - **Fully in GPU or Apple-silicon memory:** Auto decides with `jeffrpierce/gormlin-router:4b-q4_k_m`. A decision then takes well under a second (measured 0.14 s median, 0.34 s at the 95th percentile on one test GPU).
 - **Anything less (CPU-only):** Auto decides with the smaller `jeffrpierce/gormlin-router:0.8b-q8_0`, and unloads the 4B from Ollama. On one 8-thread desktop CPU the 0.8B measured a median of 1.4 s and a 99th percentile of 4.6 s.
-- **Nothing loaded yet:** Ollama has declared nothing, so Auto starts with the 4B (or with the 0.8B if only the 0.8B is installed) and reads where Ollama runs it after the first decision. A CPU-only Ollama then switches to the 0.8B.
+- **Nothing loaded yet:** only when nothing at all is resident in that Ollama does Auto start with the 4B (or with the 0.8B if only the 0.8B is installed) and read where Ollama runs it after the first decision. A CPU-only Ollama then switches to the 0.8B. Another model already resident there (the embedding model usually is) is the evidence: one with GPU memory means Ollama uses a GPU, so the 4B; one without means the CPU only, so the 0.8B.
 
-The Auto row in the chat model menu says which build is active and why (for example "Ollama runs jeffrpierce/gormlin-router:4b-q4_k_m on the GPU (... of its ... are in GPU memory), so Auto decides with it."). The log receipt `routing: decision model selected` names the evidence, and `routing: decision model unloaded` records the 4B being unloaded.
+The Auto row in the chat model menu says which build is active and why (for example "Ollama runs jeffrpierce/gormlin-router:4b-q4_k_m on the GPU (... of its ... are in GPU memory), so Auto decides with jeffrpierce/gormlin-router:4b-q4_k_m."). The log receipt `routing: decision model selected` names the evidence, and `routing: decision model unloaded` records the 4B being unloaded.
 
 <!-- recheck: cpu-decision -->
 How long Gormlin waits: the three questions are sent in parallel and must all answer within a bound that depends on the build, taken from its measured latency: **3 seconds** for the 4B on a GPU, **7 seconds** for the 0.8B on the CPU, and **15 seconds** for the very first decision, while it is still unknown whether Ollama runs the 4B on a GPU. When Ollama does not list the model as loaded, Gormlin adds 10 more seconds so the model can load. The timeouts are not a setting.
@@ -173,7 +175,7 @@ The cost part appears when Auto chose by price:
 | --- | --- |
 | `min_level` | The decided level, used as the minimum. |
 | `member_level` | The level of the model that ran. |
-| `chosen_by` | `cache_cost`, or `level_member` when nothing could be priced. |
+| `chosen_by` | `cache_cost` for the cheapest priced model; when nothing could be priced, `cache_warm` for a model already warm for this conversation, else `level_member` for the decided level's own model. |
 | `candidates` | List of `model:level:warm|cold:cost_usd:window=W/usable=U`. `warm` means that model served this conversation recently enough to still have the conversation cached. `unpriced` stands in for a cost that could not be computed. `window` is that model's window for this conversation and `usable` the part of it Gormlin fills before it compacts. `:dropped=would_force_compaction` marks a candidate left out because the conversation is already bigger than its usable window; `window=unknown` means the window could not be resolved, and the candidate stays in. |
 | `dropped_would_force_compaction` | How many candidates were left out for that reason. |
 | `warm_cached` | For warm candidates, `model:cached/prefix` tokens: how much of the conversation prefix its cache holds. |
@@ -189,10 +191,10 @@ Look at `gate`, then `work_p`. If `gate=work_below_half`, Tev1 judged it small t
 
 ## What each routing WARN means
 
-These are the WARN-level lines the routing code writes. Each carries `receipt=true` and a cause.
+These are the WARN-level lines the routing code writes. Each carries `receipt=true`, and the field that names the cause is given with it.
 
 - **`routing: decision failed`**: Tev1 could not decide, so the send was refused and the chat shows the cause. The `cause` field is one of: `decider_unreachable` (Ollama not running), `decider_ollama_too_old` (below 0.40.4), `decider_model_absent` (Tev1 not downloaded), `decider_digest_mismatch` (wrong build), `decider_ollama_not_local` (URL is not this machine), `decider_status_unreadable` (Ollama's model list could not be read), `decider_timeout` (no answer in time), `decider_http_status` (Ollama returned an error), `decider_bad_reply` (the reply was unreadable or lacked the expected probabilities), `decider_request_failed` (the request itself failed). The line also carries the latencies and `timeout_ms`.
-- **`routing: decision model download failed`**: the Download action did not finish. `cause` says why (for example `ollama_http_<code>`, `no_progress_for_120s`, `pull_ended_without_success`, `pulled_digest_mismatch`). Auto stays off and the row offers Download again.
+- **`routing: decision model download failed`**: the Download action did not finish. `cause` says why (for example `ollama_http_<code>`, `no_progress_for_120s`, `pull_ended_without_success`, `pulled_digest_mismatch`). Auto stays off, and Admin > Route pools > Auto offers Download again.
 - **`routing: member cannot run`**: the model picked could not run, for example the account is signed out, a credential is unavailable, or the route is in a rate-limit cooldown. `reason` says which. The send fails, naming the member. (This logs at INFO instead of WARN when the cause is not a dependency problem, or a later member can still be tried.)
 - **`routing: fallback activated`**: a pool set to "try the next member" moved on after a member could not run. Auto does not do this. It also writes a transcript notice.
 - **`routing: pool unusable`** (WARN for DAG tasks, INFO for chat): the send or task was refused before any model was tried, such as a missing pool or an Auto with no member.
@@ -202,7 +204,7 @@ Related INFO lines worth knowing: `routing: decision model status` (once wheneve
 
 ## Limits
 
-- Auto cannot be named as a DAG task's model (`task_pool_auto_chat_only`). See [Work](work.md) for pools in DAG runs.
+- Auto cannot be named as a DAG task's model (`task_pool_auto_chat_only`). See [Admin integrations](admin-integrations.md#route-pools) for pools and their levels.
 - Host-driven turns (child results, job results, wakes) are decided the same way, on their own text.
 - Turning on debug logging is covered in [Troubleshooting](troubleshooting.md). Account setup is in [Accounts](accounts.md). Chat effort and the model menu are in [Chat](chat.md).
 
