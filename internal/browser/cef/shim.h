@@ -154,7 +154,7 @@ int shim_input_ready(int handle);
 /* Same-thread failure detail captured before cleanup can overwrite last-error. */
 const char* shim_owner_error_stage(void);
 unsigned int shim_owner_error_code(void);
-void shim_focus(int handle);
+int shim_focus(int handle);
 /* Bounded, observation-only Windows focus ingress trace. The ID is ASCII
  * UTF-16, <=64 units. Returns -1 when the current logical shell View state
  * is unknown, 0 when blurred, 1 when focused, or -2 when unsupported/refused. */
@@ -213,8 +213,8 @@ int shim_read_context_eval(int handle, const unsigned short* operation_id,
 /* Host-API input injection (cef_browser_host_t->send_*_event). No CDP, no
  * SendInput, no DOM dispatchEvent. The wheel returns a
  * SHIM_WHEEL_* status (shim_wheel.h); macOS uses Chromium's Cocoa wheel. */
-void shim_mouse_move(int handle, int x, int y, int modifiers);
-void shim_mouse_click(int handle, int x, int y, int button, int up,
+int shim_mouse_move(int handle, int x, int y, int modifiers);
+int shim_mouse_click(int handle, int x, int y, int button, int up,
                        int click_count, int modifiers);
 int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
                      shim_wheel_report_t* out);
@@ -222,7 +222,7 @@ int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
  * set them for KEYEVENT_CHAR. native_key_code carries the Win32
  * WM_KEYDOWN/WM_KEYUP lParam scan-code layout — see shim_input.c for how the
  * caller should derive it from MapVirtualKeyW. */
-void shim_key_event(int handle, int type, int windows_key_code,
+int shim_key_event(int handle, int type, int windows_key_code,
                      int native_key_code, int modifiers,
                      unsigned short character,
                      unsigned short unmodified_character);

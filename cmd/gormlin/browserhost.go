@@ -93,6 +93,8 @@ func (a *cefBrowserHost) MouseMove(ctx context.Context, x, y float64) error {
 	return a.host.MouseMoveContext(ctx, a.currentHandle(ctx), int32(x), int32(y), 0)
 }
 
+func (*cefBrowserHost) ConfirmsInputDelivery() bool { return true }
+
 // MouseClick focuses the browser, then injects a native left down+up pair at
 // (x, y). Focus first: CEF routes key events (the usual next step after a
 // click, and the click's own page reaction) to the focused browser.

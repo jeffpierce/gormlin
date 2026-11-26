@@ -13,6 +13,7 @@ package cef
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -22,10 +23,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
+const trustedInputProbeRootEnv = "GORMLIN_CEF_TRUSTED_INPUT_PROBE_ROOT"
+
 const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title>
+<style>:root { color-scheme: dark; background: #202124; }</style>
 <input id=i style="position:fixed;left:0;top:0;width:300px;height:300px">
+<button disabled style="position:fixed;left:340px;top:0;width:100px;height:100px">Disabled</button>
 <script>
 for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup','input']) {
   document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, data: e.data || '', value: e.target.value || ''})), true);
@@ -89,7 +96,12 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 	}))
 	defer server.Close()
 
-	root := t.TempDir()
+	root := os.Getenv(trustedInputProbeRootEnv)
+	if runtime.GOOS == "linux" {
+		root = t.TempDir()
+	} else if root == "" {
+		t.Fatal("trusted input requires the Windows probe supervisor")
+	}
 	for _, dir := range []string{"artifacts", "objects"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
 			t.Fatal(err)
@@ -118,7 +130,39 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 	if _, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}, false); err != nil {
 		t.Fatalf("create window: %v", err)
 	}
-	handle, err := host.CreateBrowser(server.URL+"/", Rect{W: 800, H: 600})
+	handle := showInputProbe(t, host, server.URL+"/")
+	err = verifyTrustedProbeInput(t, ctx, host, handle, "trusted-input-probe")
+	if err != nil {
+		// The immediate input is permitted to fail with its typed cause. A
+		// separate, staged sibling still has to prove trusted delivery.
+		var delivery *inputDeliveryError
+		if !errors.As(err, &delivery) {
+			t.Fatalf("immediate input failed without a delivery outcome: %v", err)
+		}
+		t.Logf("immediate input outcome: %v", delivery)
+	}
+	if os.Getenv("GORMLIN_CEF_PROBE_INDUCE") != "" {
+		verifyProbeInputFailures(t, ctx, host, handle)
+	} else if err == nil {
+		return
+	}
+
+	if err := host.Show(handle, false); err != nil {
+		t.Fatal(err)
+	}
+	sibling := showInputProbe(t, host, server.URL+"/sibling")
+	// This separate witness gives a newly shown widget time to render. The
+	// initial action is never repeated and still has its own outcome above.
+	time.Sleep(250 * time.Millisecond)
+	if err := verifyTrustedProbeInput(t, ctx, host, sibling, "trusted-input-sibling"); err != nil {
+		t.Fatalf("sibling %d failed after input refusal on handle %d: %v", sibling, handle, err)
+	}
+	t.Logf("trusted input delivered to sibling handle=%d after handle=%d input failed", sibling, handle)
+}
+
+func showInputProbe(t *testing.T, host *Host, url string) Handle {
+	t.Helper()
+	handle, err := host.CreateBrowser(url, Rect{W: 800, H: 600})
 	if err != nil {
 		t.Fatalf("create content browser: %v", err)
 	}
@@ -126,17 +170,22 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 		t.Fatalf("show content browser: %v", err)
 	}
 	waitLoadEnd(t, host, handle)
+	return handle
+}
 
-	if err := host.ClickContext(ctx, handle, 100, 100, 0, 1, 0); err != nil {
-		t.Fatalf("host click: %v", err)
+func verifyTrustedProbeInput(t *testing.T, ctx context.Context, host *Host, handle Handle, id string) error {
+	t.Helper()
+	inputCtx := diag.WithDispatch(ctx, diag.Dispatch{ID: id, Action: "trusted_input_probe"})
+	if err := host.ClickContext(inputCtx, handle, 100, 100, 0, 1, 0); err != nil {
+		return fmt.Errorf("host click: %w", err)
 	}
 	clicks := waitProbe(t, host, handle, "mousedown", "mouseup", "click")
 	want, err := probeKeyExpectationFor(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := injectProbeKey(ctx, host, handle); err != nil {
-		t.Fatalf("host key: %v", err)
+	if err := injectProbeKey(inputCtx, host, handle); err != nil {
+		return fmt.Errorf("host key: %w", err)
 	}
 	keys := waitProbe(t, host, handle, want.eventTypes...)
 
@@ -149,4 +198,5 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 		t.Error(problem)
 	}
 	t.Logf("observed clicks: %v; keys: %v", clicks, keys)
+	return nil
 }

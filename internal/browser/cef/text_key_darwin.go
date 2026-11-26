@@ -11,7 +11,6 @@ import "C"
 import (
 	"context"
 	"errors"
-	"fmt"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -27,13 +26,16 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	if !isEnter {
 		units = utf16.Encode([]rune{character})
 	}
-	return h.DoContentContext(ctx, func() error {
-		if err := h.refuseRendererGone(handle, "text_key"); err != nil {
-			return err
+	spec := observedInputSpec{unit: "key", kind: observeStroke}
+	if isEnter {
+		spec.first = 13
+	} else {
+		spec.second = int32(units[0])
+		if len(units) == 2 {
+			spec.third = int32(units[1])
 		}
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return err
-		}
+	}
+	return h.observeInput(ctx, handle, spec, func() error {
 		var first *C.ushort
 		if len(units) > 0 {
 			first = (*C.ushort)(unsafe.Pointer(&units[0]))
@@ -43,7 +45,7 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 			enter = 1
 		}
 		if refusal := C.shim_mac_content_key(C.int(handle), first, C.int(len(units)), enter); refusal != nil {
-			return fmt.Errorf("cef: macOS did not take the key: %s", C.GoString(refusal))
+			return &inputDeliveryError{code: "native_key_refused", cause: C.GoString(refusal)}
 		}
 		return nil
 	})

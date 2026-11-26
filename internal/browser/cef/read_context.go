@@ -72,6 +72,7 @@ type readPending struct {
 type readState struct {
 	mu      sync.Mutex
 	pending map[string]*readPending
+	input   map[Handle]*inputDelivery
 }
 
 var readGlobalSequence atomic.Uint64

@@ -7,6 +7,8 @@
 
 extern void shim_read_lifecycle_notice(cef_browser_t*, cef_frame_t*, cef_list_value_t*);
 extern void goCefReadRejected(int, const unsigned short*, int);
+extern int shim_input_observe_browser_message(cef_browser_t*, cef_frame_t*,
+    cef_process_id_t, cef_process_message_t*);
 
 typedef struct {
   int used;
@@ -252,6 +254,8 @@ static int read_client_message_impl(cef_client_t* self, cef_browser_t* browser,
   if (shim_ext_browser_message(browser, frame, source_process, message))
     return 1;
   if (shim_context_menu_browser_message(browser, frame, source_process, message))
+    return 1;
+  if (shim_input_observe_browser_message(browser, frame, source_process, message))
     return 1;
   if (source_process != PID_RENDERER || browser == NULL || message == NULL ||
       message->get_argument_list == NULL)

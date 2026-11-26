@@ -26,30 +26,23 @@ func (h *Host) TextKeyContext(ctx context.Context, handle Handle, character rune
 	if !isEnter {
 		units = utf16.Encode([]rune{character})
 	}
-	return h.DoContentContext(ctx, func() error {
-		if err := h.refuseRendererGone(handle, "text_key"); err != nil {
-			return err
-		}
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return err
-		}
-		if isEnter {
+	if isEnter {
+		spec := observedInputSpec{unit: "key", kind: observeStroke, first: 13}
+		return h.observeInput(ctx, handle, spec, func() error {
 			keycode := C.shim_linux_return_keycode()
 			if keycode == 0 {
-				return errors.New("cef: X server Enter keycode unavailable")
+				return &inputDeliveryError{code: "native_key_refused", cause: "x_server_enter_keycode_unavailable"}
 			}
-			for _, event := range []KeyInput{
+			return h.sendKeySequence(ctx, handle, []KeyInput{
 				{EventType: KeyRawKeyDown, WindowsKeyCode: 13, NativeKeyCode: int32(keycode)},
 				{EventType: KeyChar, WindowsKeyCode: 13, NativeKeyCode: int32(keycode), Character: '\r', Unmodified: '\r'},
 				{EventType: KeyUp, WindowsKeyCode: 13, NativeKeyCode: int32(keycode)},
-			} {
-				C.shim_key_event(C.int(handle), C.int(event.EventType), C.int(event.WindowsKeyCode), C.int(event.NativeKeyCode), 0, C.ushort(event.Character), C.ushort(event.Unmodified))
-			}
-			return nil
-		}
-		for _, unit := range units {
-			C.shim_key_event(C.int(handle), C.int(KeyChar), C.int(unit), 0, 0, C.ushort(unit), C.ushort(unit))
-		}
-		return nil
-	})
+			})
+		})
+	}
+	sequence := make([]KeyInput, 0, len(units))
+	for _, unit := range units {
+		sequence = append(sequence, KeyInput{EventType: KeyChar, WindowsKeyCode: int32(unit), Character: unit, Unmodified: unit})
+	}
+	return h.KeySequenceContext(ctx, handle, sequence)
 }
