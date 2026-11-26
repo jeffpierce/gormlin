@@ -48,7 +48,10 @@ func (f *TranscriptFiles) delegatedTranscript(ctx context.Context, id seam.Opaqu
 	// in the transcript. It still identifies the conversation as delegated.
 	for _, line := range state.ordered {
 		if line.Kind == "admission" && line.Origin != nil && line.Origin.Work != nil {
-			return true, "", nil
+			work := line.Origin.Work
+			if work.OriginKind != "wake" || work.Producer.Kind == seam.DAGRunWorkProducerKind {
+				return true, "", nil
+			}
 		}
 	}
 	var rollover rolloverFact

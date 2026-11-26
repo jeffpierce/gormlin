@@ -8,16 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// insertWakeInbox queues the inbox item of an admitted wake. f.mu is held.
-func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) error {
-	record, err := prepareWakeInbox(producer, cmd, wake, coordinate)
-	if err != nil {
-		return err
-	}
-	s.publishWakeInbox(ctx, f, producer, cmd, wake, record)
-	return nil
-}
-
 // prepareWakeInbox validates and constructs the item without making it visible.
 func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) (*inboxRecord, error) {
 	origin, source := cmd.InboxOrigin, cmd.InboxSourceRef
@@ -31,6 +21,11 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 	}
 	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1 || cmd.InboxChildResult.ResultID == "") {
 		return nil, admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, of a known kind and with its result id.")
+	}
+	if meta := cmd.InboxAgentMessage; meta != nil && (producer.Kind != agentMainMessageProducer || origin != seam.InboxOriginAgent || cmd.InboxChildResult != nil ||
+		meta.SenderID == "" || meta.SenderID == meta.TargetID || meta.TargetID != coordinate.StandingAgentID || meta.SenderName == "" ||
+		(meta.Urgency != "normal" && meta.Urgency != "urgent")) {
+		return nil, admissionProtocol("inbox_agent_message", "Invalid standing-agent message provenance.")
 	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
@@ -52,7 +47,7 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 			ExecutionMode: binding.ExecutionMode, BillingLaneID: binding.BillingLaneID}
 	}
 	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source, ChildResult: cmd.InboxChildResult,
-		Content: cmd.Input, State: "pending", Revision: 1, CreatedAt: wake.CreatedAt, Send: &send}
+		AgentMessage: cmd.InboxAgentMessage, Content: cmd.Input, State: "pending", Revision: 1, CreatedAt: wake.CreatedAt, Send: &send}
 	return &inboxRecord{item: item, principal: producer.PrincipalID}, nil
 }
 

@@ -111,7 +111,7 @@ export type TranscriptSegment<TToolCall = unknown> =
   | TranscriptToolCallSegment<TToolCall>;
 
 export interface TranscriptInputItemSegment<TToolCall = unknown> {
-  readonly kind: 'input-item'; readonly id: string; readonly itemID: string;
+  readonly kind: 'input-item'; readonly id: string; readonly itemID: string; readonly agentSenderName?: string;
   readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly transport?: string;
   readonly childResult?: unknown;
   readonly segments: readonly TranscriptSegment<TToolCall>[];
@@ -184,10 +184,11 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   onOpenLink?: (url: string) => void;
 }) {
   if (segment.kind === 'input-item') {
-    const source = segment.origin === 'operator' ? inputLabel({ kind: 'human' })
+    const source = segment.agentSenderName ? `Message from ${segment.agentSenderName}`
+      : segment.origin === 'operator' ? inputLabel({ kind: 'human' })
       : segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input';
     const label = `${source}${segment.editedBy ? ' · edited by you' : ''}`;
-    return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}
+    return <section className="gormlinTranscript__inputItem" data-agent-message={segment.agentSenderName ? 'true' : undefined} aria-label={label} data-inbox-item={segment.itemID}
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
       <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
@@ -196,7 +197,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
         : segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
         onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} failed={failed}
-        plain={segment.origin === 'operator'} toolCallContext={toolCallContext} />)}
+        plain={segment.origin === 'operator' || Boolean(segment.agentSenderName)} toolCallContext={toolCallContext} />)}
     </section>;
   }
 

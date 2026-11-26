@@ -40,6 +40,7 @@ func (w *windowStartup) registerConversationTools(d windowDeps, authority *messa
 		Def: toolsconversations.Definition(), Handler: conversationHandler})
 	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Only: []string{"list", "archived", "archive", "unarchive", "delete"},
 		Fields: []string{"conversation_id", "cursor"}, Def: toolsconversations.Definition(), Handler: conversationHandler})
+	w.registry.MustMountFamily(tools.AgentsFamily, toolsconversations.MessageMainMember(w.ctx, w.store, alerts, w.log))
 	w.registry.RegisterRich(toolsnotify.Definition(), toolsnotify.Handler(toolsnotify.Config{Lifetime: w.ctx, Alerts: alerts, Log: w.log}))
 	if teamsToolReleased {
 		w.registry.RegisterRich(toolsteams.Definition(), toolsteams.Handler(toolsteams.Config{Lifetime: w.ctx, Teams: teamsHost}))
