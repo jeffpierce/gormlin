@@ -11,7 +11,7 @@ One form edits all three kinds of ceiling, one route and model at a time.
 1. **Route and model**: choose a route and model from the list. Each entry reads `model · account`, plus `Native agent` when that mode applies. An entry marked `saved, inventory not observed` has a saved limit but its model list was not seen just now. A line under the list says the account, its billing class and, for that mode, the execution mode.
 2. **Ceiling unit**: only the units that lane supports. A local lane offers `Elapsed time` alone. A subscription offers `Requests`, and a lane the host prices per token also offers `Estimated API cost`; a metered lane priced per token offers cost alone. The fields below change with it.
 
-When a route's model list could not be read, or the list of routes and models is incomplete, a message at the top of the form names the route and the reason, one line each. Choosing another route and model does not clear it; it changes only when the lists are read again (**Refresh models**). A message about the route and model you are editing, such as a refused save, sits below it and clears when you choose another one or edit a field.
+When a route's model list could not be read, or the list of routes and models is incomplete, a message at the top of the form names the route and the reason, one line each. Choosing another route and model does not clear it; it changes only when the lists are read again (**Refresh models**). A message about the route and model you are editing, such as a refused save, sits below it and clears when you choose another one; on the elapsed-time and estimated-cost forms, editing a field clears it too.
 
 Every kind has an **Enabled** checkbox, a **UTC start**, a **UTC end** and a **Repeats** choice (`Once, over the whole window`, `Every day`, `Every week` or `Every month`). Times are always UTC, to the second. The limit applies only inside that window, and a repeating rule counts only its current period; outside the window, no limit applies. A route and model with no saved request limit shows `This route and model has no saved limit yet. Set the limit and period, then save it.`; the elapsed-time and estimated-money forms say no window is saved and that new rules start disabled.
 
@@ -23,7 +23,7 @@ Pressing the Save button stores the rule as a new configuration revision and say
 - **Save request limit**.
 - **Refresh saved configuration** rereads what is saved, **Refresh models** rereads the model lists, and **Refresh counts** reads the observed counts.
 
-A line under the form says `New sends use the saved setting; no limit applies outside this window.` The **Request limit** field's tooltip says `Counts include tool follow-up requests. A send whose outcome is uncertain stays counted.` A request inside an operation that is already running is admitted at the limit rather than parked.
+A line under the form says `New sends use the saved setting; no limit applies outside this window.` Sends already accepted keep the setting they started with; a save says so (`Settings saved. Work already accepted keeps its earlier settings.`). The count is not a subscription balance. The **Request limit** field's tooltip says `Counts include tool follow-up requests. A send whose outcome is uncertain stays counted.` A request inside an operation that is already running is admitted at the limit rather than parked.
 
 **Refresh counts** needs a valid window and shows **Observed count detail** for it: Occupied, Possible effect, Reserved, Held, Released and Unknown, plus **This period** for a rule that repeats.
 
