@@ -74,6 +74,7 @@ jobs:
           $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
           $packages = @(go list ./...)
           if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
+          if ($packages.Count -eq 0) { throw "go list ./... returned no packages; refusing to report an empty gate as green" }
           $failed = @()
           foreach ($pkg in $packages) {
             go vet $pkg
@@ -101,6 +102,7 @@ jobs:
           $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
           $packages = @(go list ./...)
           if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
+          if ($packages.Count -eq 0) { throw "go list ./... returned no packages; refusing to report an empty gate as green" }
           # One package per go test run: packages that share machine resources
           # interfere when run together under load. Failures are collected so
           # every package still runs and the step names all the red ones.
