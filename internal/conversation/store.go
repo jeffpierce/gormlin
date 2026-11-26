@@ -39,6 +39,7 @@ type Store struct {
 	activityReader             seam.AgentActivityReader
 	commandJobActivity         seam.CommandJobActivityReader
 	workerRosterProducer       func(context.Context, context.Context, seam.WorkProducerIdentity) (*WorkProducer, error)
+	workerRosterDAGRun         func(context.Context, seam.WorkProducerIdentity) (seam.WorkerRosterRunStatus, error)
 	rosterChecks               rosterBodyChecks
 	rosterFlights              rosterFlights // worker_roster_budget.go
 	inboxSourcePolicy          InboxSourcePolicy

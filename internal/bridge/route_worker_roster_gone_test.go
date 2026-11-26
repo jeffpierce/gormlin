@@ -41,6 +41,7 @@ func (b *rosterLogBuffer) count(msg string) int {
 // served by a real conversation Store through the real roster route, as the Board reads it.
 type goneRosterHome struct {
 	root   string
+	homes  *homes.Homes
 	store  *conversation.Store
 	router *Router
 	ch     *fakePageChannel
@@ -85,7 +86,7 @@ func newGoneRosterHome(t *testing.T, n int) *goneRosterHome {
 	lanes := NewLanes(nil)
 	t.Cleanup(func() { lanes.Close(context.Background()) })
 	ch := &fakePageChannel{}
-	return &goneRosterHome{root: root, store: store, ch: ch, logs: logs, router: &Router{ch: ch, log: log},
+	return &goneRosterHome{root: root, homes: h, store: store, ch: ch, logs: logs, router: &Router{ch: ch, log: log},
 		deps: Deps{Endpoint: &seam.SurfaceEndpoint{PrincipalID: "operator"}, Lanes: lanes, WorkerRoster: store}}
 }
 

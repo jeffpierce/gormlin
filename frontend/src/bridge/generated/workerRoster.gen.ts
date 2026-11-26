@@ -65,7 +65,10 @@ export interface WorkerRosterRow {
   readonly upstream?: UpstreamWorkCoordinate;
   readonly provider_wait?: ProviderRouteWait;
   readonly chat_gone?: boolean;
+  readonly run_status?: WorkerRosterRunStatus;
 }
+
+export type WorkerRosterRunStatus = 'archived' | 'gone';
 
 export type WorkerRosterState = 'unavailable' | 'admitted' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 

@@ -24,6 +24,15 @@ const (
 	WorkerRosterInterrupted  WorkerRosterState = "interrupted"
 )
 
+// WorkerRosterRunStatus is the retained placement of a child's Jobs run when
+// the active producer is unavailable. An empty status leaves the ordinary row unchanged.
+type WorkerRosterRunStatus string
+
+const (
+	WorkerRosterRunArchived WorkerRosterRunStatus = "archived"
+	WorkerRosterRunGone     WorkerRosterRunStatus = "gone"
+)
+
 type WorkerRosterRow struct {
 	WorkOriginID         OpaqueID                `json:"work_origin_id"`
 	AdmissionOperationID OpaqueID                `json:"admission_operation_id"`
@@ -54,6 +63,8 @@ type WorkerRosterRow struct {
 	// ChatGone is true when the child's chat has no transcript any more (a person deleted or archived it): the row
 	// is shown from its job record, Title is the assignment's title, and there is no chat to open.
 	ChatGone bool `json:"chat_gone,omitempty"`
+	// These rows use their child assignment for the worker's state.
+	RunStatus WorkerRosterRunStatus `json:"run_status,omitempty"`
 }
 
 type WorkerRosterPage struct {

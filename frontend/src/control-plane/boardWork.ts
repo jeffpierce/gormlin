@@ -96,11 +96,10 @@ export function conversationRows(ops: readonly ActiveWorkItem[], catalog: readon
 }
 
 /**
- * A child that has a finish time has ended: it is never active and has nothing to stop. Any other live
- * child can be stopped: the host stops by its work_origin_id, so nothing else has to be loaded first, and
- * stopping one that is already stopping is a success.
+ * A live child with an available producer can be stopped by its work_origin_id.
+ * A child that has finished or whose run left the active view has no Stop action here.
  */
-export const canStopChild = (row: WorkerRosterRow) => !row.finished_at && (row.state === 'unavailable' || ACTIVE_OP.includes(row.state));
+export const canStopChild = (row: WorkerRosterRow) => !row.run_status && !row.finished_at && (row.state === 'unavailable' || ACTIVE_OP.includes(row.state));
 
 /** What a settled child Stop means for the person; empty when the refreshed row says it all. */
 export function childStopNotice(reply: WorkerRosterStopOutcome): string {
@@ -111,15 +110,23 @@ export function childStopNotice(reply: WorkerRosterStopOutcome): string {
 
 export const CHAT_GONE = 'Its chat was deleted or archived.';
 
+export function workerRunNote(row: WorkerRosterRow): string {
+  if (row.run_status === 'archived') return 'Its Jobs run is archived.';
+  if (row.run_status === 'gone') return 'Its Jobs run is no longer retained.';
+  return '';
+}
+
 export function rosterRow(row: WorkerRosterRow): BoardRow {
   const dag = row.upstream !== undefined;
   const stoppable = canStopChild(row);
+  const runNote = workerRunNote(row);
   return { key: `child:${row.work_origin_id}`, live: isActiveRoster(row), kind: dag ? 'dag-worker' : 'child', ...(dag ? {} : { jobId: row.work_origin_id }), name: row.title || row.standing_agent_id,
     ...opState(row.state), task: row.error?.message || row.title || row.standing_agent_id, startedAt: row.accepted_at ?? row.created_at, endedAt: row.finished_at,
     // A child whose chat a person deleted or archived is still listed from its job record; it has no tab to open.
     conversationId: row.current_target?.conversation_id ?? (row.chat_gone ? undefined : row.conversation_id), noTabReason: row.chat_gone ? CHAT_GONE : '',
-    ...(row.upstream ? { runId: row.upstream.run_id } : {}),
-    stop: stoppable ? { kind: 'child', row } : { kind: 'none', reason: 'This worker is not running.' } };
+    ...(row.upstream && !row.run_status ? { runId: row.upstream.run_id } : {}),
+    note: runNote,
+    stop: stoppable ? { kind: 'child', row } : { kind: 'none', reason: runNote || 'This worker is not running.' } };
 }
 
 export const isActiveRoster = (row: WorkerRosterRow) => !row.finished_at && ACTIVE_OP.includes(row.state);
