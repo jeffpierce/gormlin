@@ -5,7 +5,6 @@ import (
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 func (b *browserWiring) routeEvent(ev cef.Event) {
@@ -147,23 +146,10 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.logHistoryTitleKept(kept)
 		b.postState()
 	}
-	if ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle || ev.Kind == cef.EventLoadError {
+	if !tab.Private && (ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle || ev.Kind == cef.EventLoadError) {
 		b.queueLibraryEventSave()
 	}
-	he := browsertools.HostEvent{Kind: hostEventKind(ev.Kind)}
-	switch ev.Kind {
-	case cef.EventTitle:
-		he.Data = ev.Title
-	case cef.EventAddress:
-		he.Data = ev.Address
-	case cef.EventLoadError:
-		he.Data = ev.LoadError.URL
-	}
-	select {
-	case b.adapter.events <- he:
-	default:
-		b.log.Debug("browser host event dropped (no waiter)", "module", string(seam.ModuleBrowser), "kind", he.Kind)
-	}
+	b.forwardToolHostEvent(ev, tab.Private)
 }
 
 func (b *browserWiring) postState() {
@@ -260,7 +246,7 @@ func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address
 	kind, requestID := tab.pendingHistoryKind, tab.pendingHistoryRequest
 	hasNativeNavigation := tab.pendingHistoryNavigation
 	tab.pendingHistoryKind, tab.pendingHistoryRequest, tab.pendingHistoryNavigation = "", 0, false
-	if address == "" || address == "about:blank" {
+	if tab.Private || address == "" || address == "about:blank" {
 		return "", "", requestID
 	}
 	if tab.Secure && b.secureIncognito() { // an incognito session keeps no history

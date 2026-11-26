@@ -12,6 +12,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 // registerHarnessScreenshot gives the agent a read-only view of this process's
@@ -46,6 +47,15 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 			result.IsError = true
 			return result, nil
 		}
+		privateRead, blockedTab := secure.beginPrivate()
+		refusePrivate := func(tabID, cause string) error {
+			log.WarnContext(ctx, "browser private tab agent read refused", "module", "shell", "receipt", true,
+				"tool", "harness_screenshot", "tab_id", tabID, "cause", cause, "tool_call_id", call.ID)
+			return browsertools.PrivateRefusal("harness_screenshot", cause == "private_agent_access_changed")
+		}
+		if blockedTab != "" {
+			return tools.ToolResult{}, refusePrivate(blockedTab, "private_agent_access_off")
+		}
 		started := time.Now()
 		nativeView, err := host.WindowHandleContext(ctx, shellHandle)
 		if err != nil {
@@ -68,6 +78,11 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 				"tool_call_id", call.ID, "cause", "secure_state_changed", "effect", "screenshot_not_saved_or_returned")
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: secure state changed during capture")
 		}
+		if privateRead != nil {
+			if tabID, cause := privateRead(); cause != "" {
+				return tools.ToolResult{}, refusePrivate(tabID, cause)
+			}
+		}
 		ref, err := store.Put(ctx, result.PNG, "image/png")
 		if err != nil {
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: save image: %w", err)
@@ -86,6 +101,11 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 			return tools.ToolResult{}, err
 		}
 		meta.Blocks = append(image.Blocks, meta.Blocks...)
+		if privateRead != nil {
+			if tabID, cause := privateRead(); cause != "" {
+				return tools.ToolResult{}, refusePrivate(tabID, cause)
+			}
+		}
 		log.InfoContext(ctx, "harness screenshot completed", "module", "shell", "receipt", true,
 			"tool_call_id", call.ID, "width", result.Width, "height", result.Height,
 			"elapsed_ms", time.Since(started).Milliseconds())

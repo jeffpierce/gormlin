@@ -29,6 +29,7 @@ func (b *browserWiring) registerStartupBrowserTools(reg *tools.Registry, dataRoo
 		Objects:          &objects.Store{Root: filepath.Join(dataRoot, "objects")},
 		Policy:           tools.TierPolicy{},
 		GuardTarget:      b.guardAgentTarget,
+		BeginAction:      b.beginBrowserAgentAction,
 		TakeOperatorMark: b.takeOperatorMark,
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}

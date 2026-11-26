@@ -21,14 +21,23 @@ import (
 )
 
 type extensionWitnessReceipt struct {
-	Message  string `json:"msg"`
-	SourceID int    `json:"source_browser_id"`
-	Host     string `json:"url_host"`
-	TabID    string `json:"new_tab_id"`
-	Cause    string `json:"cause"`
-	Effect   string `json:"effect"`
-	HideMS   int    `json:"creation_to_hide_ms"`
-	ShownMS  int64  `json:"creation_to_tab_shown_ms"`
+	Message       string `json:"msg"`
+	SourceID      int    `json:"source_browser_id"`
+	Host          string `json:"url_host"`
+	TabID         string `json:"new_tab_id"`
+	Cause         string `json:"cause"`
+	Effect        string `json:"effect"`
+	HideMS        int    `json:"creation_to_hide_ms"`
+	ShownMS       int64  `json:"creation_to_tab_shown_ms"`
+	Profile       string `json:"profile"`
+	SettleMS      int64  `json:"settle_ms"`
+	SettleOutcome string `json:"settle_outcome"`
+}
+
+type extensionWitnessTab struct {
+	address, id string
+	handle      Handle
+	private     bool
 }
 
 type extensionWitnessReceipts chan extensionWitnessReceipt
@@ -88,7 +97,7 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 			case requests <- r.URL.RawQuery:
 			default:
 			}
-			fmt.Fprint(w, "<!doctype html><title>Extension witness target</title>")
+			fmt.Fprint(w, "<!doctype html><title>Extension witness target</title><main>Extension witness target</main>")
 		default:
 			http.NotFound(w, r)
 		}
@@ -126,20 +135,23 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 	if _, err := host.CreateShellWindow("about:blank", rect, false); err != nil {
 		t.Fatal(err)
 	}
-	type openedTab struct {
-		address, id string
-		handle      Handle
-	}
-	opened := make(chan openedTab, 8)
-	host.SetExtensionWindowOpen(func(ctx context.Context, address string) (string, error) {
+	opened := make(chan extensionWitnessTab, 8)
+	host.SetExtensionWindowOpen(func(ctx context.Context, address string, private bool) (string, error) {
 		if strings.HasSuffix(address, "?api=fallback") {
 			return "", ErrExtensionShellUnavailable
 		}
 		destination := address
 		if address == "" {
-			destination = server.URL + "/extension?api=blank"
+			destination = "gormlin://home/"
+			if private {
+				destination = "gormlin://home/private/"
+			}
 		}
-		handle, err := host.CreateBrowser(destination, Rect{W: 800, H: 600})
+		create := host.CreateBrowser
+		if private {
+			create = host.CreatePrivateBrowser
+		}
+		handle, err := create(destination, Rect{W: 800, H: 600})
 		if err != nil {
 			return "", err
 		}
@@ -150,8 +162,11 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 		if _, err := host.ShowBrowser(ctx, key, true).Wait(ctx); err != nil {
 			return "", err
 		}
+		if err := extensionWitnessCommit(ctx, host, handle, destination); err != nil {
+			return "", err
+		}
 		id := fmt.Sprintf("cef-%d", handle)
-		opened <- openedTab{address, id, handle}
+		opened <- extensionWitnessTab{address, id, handle, private}
 		return id, nil
 	})
 
@@ -207,71 +222,7 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 		t.Fatal("sibling did not issue the slow request")
 	}
 
-	for _, name := range []string{"tabs", "windows", "blank", "fallback", "incognito"} {
-		t.Run(name, func(t *testing.T) {
-			query := "api=" + name
-			target, api, wantCause, wantEffect := server.URL+"/extension?"+query, name, "", ""
-			switch name {
-			case "blank":
-				api, target = "tabs", ""
-			case "fallback":
-				api, wantCause, wantEffect = "windows", "shell_unavailable", "native_window_visible"
-			case "incognito":
-				api, wantCause, wantEffect = "windows", "profile_mismatch", "native_window_untouched"
-			}
-			request := map[string]any{"action": "create", "api": api, "incognito": name == "incognito"}
-			if target != "" {
-				request["url"] = target
-			}
-			payload, _ := json.Marshal(request)
-			eval(t, controls, fmt.Sprintf(`chrome.runtime.sendMessage(%s).then(
-				value => console.log('extension API ' + JSON.stringify(value)),
-				error => console.log('extension API rejected ' + String(error)))`, payload))
-			deadline := time.NewTimer(16 * time.Second)
-			defer deadline.Stop()
-			var tab openedTab
-			var receipt extensionWitnessReceipt
-			loaded := map[Handle]bool{}
-			hits := 0
-			for receipt.Message == "" || (wantCause == "" && (tab.handle == 0 || !loaded[tab.handle])) || (wantCause != "" && hits == 0) {
-				select {
-				case seen := <-opened:
-					if seen.address == target {
-						tab = seen
-					}
-				case rawQuery := <-requests:
-					if rawQuery == query {
-						hits++
-					}
-				case row := <-receipts:
-					t.Logf("extension window receipt %+v", row)
-					if row.Message == "browser extension window fallback" && wantCause == "" {
-						t.Fatalf("chrome.%s.create fell back after %d target requests: %s (%s)", api, hits, row.Cause, row.Effect)
-					}
-					receipt = row
-				case ev := <-host.Events():
-					if ev.Kind == EventLoadEnd && ev.LoadEnd.Status == http.StatusOK {
-						loaded[ev.Handle] = true
-					}
-					if ev.Kind == EventConsole && ev.Handle == controls && strings.HasPrefix(ev.Console.Message, "extension API ") {
-						t.Log(ev.Console.Message)
-					}
-				case <-deadline.C:
-					t.Fatalf("chrome.%s.create: %d target requests, tab=%+v, load=%t, receipt=%+v", api, hits, tab, loaded[tab.handle], receipt)
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
-			}
-			if wantCause != "" {
-				if receipt.Cause != wantCause || receipt.Effect != wantEffect || receipt.TabID != "" {
-					t.Fatalf("fallback did not preserve the source browser window: %+v", receipt)
-				}
-			} else if receipt.TabID != tab.id || receipt.SourceID == 0 ||
-				(target != "" && receipt.Host != "127.0.0.1") || receipt.Effect != "gormlin_tab_shown_native_browser_closed" {
-				t.Fatalf("adoption did not confirm the expected tab and native closure: %+v", receipt)
-			}
-		})
-	}
+	witnessExtensionAdoption(t, ctx, host, controls, sibling, server.URL, requests, receipts, opened)
 	eval(t, sibling, `console.log('sibling responsive while request pending')`)
 	waitExtensionWitnessConsole(t, host, sibling, "sibling responsive while request pending")
 	release()

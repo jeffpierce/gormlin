@@ -11,11 +11,11 @@ import (
 // it to the entry's live context. It changes nothing and waits for nothing; the
 // tool family runs it before browser mutation admission so a call that cannot
 // work never takes the input lease.
-func (s *Service) Prepare(_ context.Context, req CallRequest) (Prepared, error) {
+func (s *Service) Prepare(ctx context.Context, req CallRequest) (Prepared, error) {
 	if n := units(req.Tool); n < 1 || n > seam.WebMCPMaxToolNameUnits || hasControl(req.Tool) {
 		return Prepared{}, fail(seam.CodeWebMCPInputInvalid, seam.WebMCPCauseArgumentInvalid+"tool", "")
 	}
-	tab, ok := s.cfg.Tabs.Active()
+	tab, ok := s.selectedTab(ctx)
 	if !ok {
 		return Prepared{}, fail(seam.CodeWebMCPUnavailable, seam.WebMCPCauseNoActiveTab, "")
 	}
@@ -43,7 +43,7 @@ func (s *Service) Prepare(_ context.Context, req CallRequest) (Prepared, error) 
 	prepared := Prepared{
 		progress: req.Progress,
 		caller:   req.Caller, handle: tab.Handle, tabID: tab.TabID, context: e.context, origin: e.origin,
-		url: s.redactURL(e.frameURL), tool: *rec,
+		url: s.redactURL(e.frameURL), tool: *rec, private: tab.Private,
 	}
 	s.mu.Unlock()
 

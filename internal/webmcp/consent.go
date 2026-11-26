@@ -68,7 +68,7 @@ func (s *Service) decideConsent(ctx context.Context, c *call) (consentResult, *s
 			changed = changedFields(rec.Fields, now)
 		}
 	}
-	return s.promptConsent(ctx, c, changed, !consequential)
+	return s.promptConsent(ctx, c, changed, !consequential && !p.private)
 }
 
 // promptConsent opens the prompt and waits for the operator or the end of the

@@ -58,6 +58,9 @@ func (d cefDOM) ReadAxeAudit(ctx context.Context, expected *seam.BrowserReadCont
 	if err != nil {
 		return dom.AxeAuditRead{}, err
 	}
+	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
+		return dom.AxeAuditRead{}, &dom.NativeReadError{Code: "stale_context"}
+	}
 	// The audit runs until it finishes or its caller stops it: an agent's
 	// tool call is not ended on a clock.
 	ctx, cancel := context.WithCancel(ctx)

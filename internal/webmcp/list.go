@@ -38,8 +38,8 @@ type ListResult struct {
 
 // List reports the active tab's tools. A tab with no polyfill reporting is a
 // result with its state and cause, not an error: that is what the agent asked.
-func (s *Service) List(_ context.Context) (ListResult, error) {
-	tab, ok := s.cfg.Tabs.Active()
+func (s *Service) List(ctx context.Context) (ListResult, error) {
+	tab, ok := s.selectedTab(ctx)
 	if !ok {
 		return ListResult{}, fail(seam.CodeWebMCPUnavailable, seam.WebMCPCauseNoActiveTab, "")
 	}

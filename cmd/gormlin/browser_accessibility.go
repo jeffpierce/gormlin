@@ -27,6 +27,9 @@ func (d cefDOM) ReadAccessibility(ctx context.Context, expected *seam.BrowserRea
 	if err != nil {
 		return dom.AccessibilityRead{}, err
 	}
+	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
+		return dom.AccessibilityRead{}, &dom.NativeReadError{Code: "stale_context"}
+	}
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	readCtx = withBrowserTarget(readCtx, browserTargetBinding{handle: scope.handle,

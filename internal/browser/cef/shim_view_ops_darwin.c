@@ -16,6 +16,11 @@ int shim_create_secure_browser(void* parent, int x, int y, int w, int h,
   (void)parent;
   return shim_mac_content_create(x, y, w, h, url, len, SHIM_CONTEXT_SECURE);
 }
+int shim_create_private_page(void* parent, int x, int y, int w, int h,
+                             const unsigned short* url, int len) {
+  (void)parent;
+  return shim_mac_content_create(x, y, w, h, url, len, SHIM_CONTEXT_PRIVATE);
+}
 int shim_create_shell_browser(void* parent, int x, int y, int w, int h,
                               const unsigned short* url, int len) {
   (void)parent; (void)x; (void)y; (void)w; (void)h; (void)url; (void)len;

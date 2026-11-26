@@ -32,6 +32,10 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.Storage = cloneStorage(file.Storage)
 		from["Storage"] = "file"
 	}
+	if file.AgentsCanReadPrivateTabs != nil {
+		cfg.DisablePrivateTabAgentAccess = !*file.AgentsCanReadPrivateTabs
+		from["AgentsCanReadPrivateTabs"] = "file"
+	}
 	if file.ShowThinkingByDefault != nil {
 		cfg.HideThinkingByDefault = !*file.ShowThinkingByDefault
 		from["ShowThinkingByDefault"] = "file"

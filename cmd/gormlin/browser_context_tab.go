@@ -98,6 +98,7 @@ func (b *browserWiring) openContextMenuItemTab(ev cef.Event) {
 // keyboard's View page source.
 func (b *browserWiring) viewTabSource(ctx context.Context, handle cef.Handle) error {
 	secure := b.tabSecure(handle)
+	private := b.tabPrivate(handle)
 	page := ""
 	b.mu.Lock()
 	if tab := b.tabs[handle]; tab != nil {
@@ -110,15 +111,15 @@ func (b *browserWiring) viewTabSource(ctx context.Context, handle cef.Handle) er
 			"receipt", true, "handle", handle, "reason", refused)
 		return fmt.Errorf("view page source: %s", refused)
 	}
-	tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, cause: causeViewSource})
+	tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, private: private, cause: causeViewSource})
 	if err != nil {
 		b.log.Warn("browser view source tab failed", "effect", "page_source_not_opened",
 			"module", string(seam.ModuleBrowser), "receipt", true, "handle", handle,
-			"secure", secure, "url", secureLogURL(secure, page), "error", err)
+			"secure", secure, "url", tabLogURL(private, secure, page), "error", err)
 		return err
 	}
 	b.log.Info("browser view source tab opened", "module", string(seam.ModuleBrowser),
 		"receipt", true, "source_handle", handle, "tab_id", tabID, "secure", secure,
-		"url", secureLogURL(secure, page))
+		"url", tabLogURL(private, secure, page))
 	return nil
 }

@@ -50,6 +50,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
 }
 
 void shim_contexts_stop(void) {
+  shim_private_context_stop();
   shim_secure_context_stop();
   release_context(&g_shell);
   release_context(&g_content);
@@ -60,6 +61,7 @@ cef_request_context_t* shim_context_for_kind(int kind) {
   if (kind == SHIM_CONTEXT_CONTENT) return g_content;
   if (kind == SHIM_CONTEXT_SHELL) return g_shell;
   if (kind == SHIM_CONTEXT_SECURE) return shim_secure_context();
+  if (kind == SHIM_CONTEXT_PRIVATE) return shim_private_context();
   return NULL;
 }
 
@@ -82,7 +84,7 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   shim_slot_get(handle)->context_kind = kind;
   /* A secure page gets no WebMCP polyfill: nothing in it reaches Gormlin. */
   extra = shim_kind_is_host_readable(kind) || kind == SHIM_CONTEXT_SHELL
-              ? shim_webmcp_extra_or_fail(kind, handle) : NULL;
+              ? shim_webmcp_extra_or_fail(kind == SHIM_CONTEXT_SHELL ? WEBMCP_KIND_SHELL : WEBMCP_KIND_PAGE, handle) : NULL;
   if (extra == NULL && kind != SHIM_CONTEXT_SECURE) return 0;
   shim_client_init();
   memset(&wi, 0, sizeof(wi));
@@ -138,6 +140,11 @@ int shim_create_browser(void* parent_hwnd, int x, int y, int w, int h,
 int shim_create_secure_browser(void* parent_hwnd, int x, int y, int w, int h,
                                const unsigned short* url, int url_len) {
   return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SECURE);
+}
+
+int shim_create_private_page(void* parent_hwnd, int x, int y, int w, int h,
+                             const unsigned short* url, int url_len) {
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_PRIVATE);
 }
 
 int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,

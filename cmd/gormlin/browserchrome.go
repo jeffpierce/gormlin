@@ -84,6 +84,9 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: seam.BrowserDownloadState(d.State),
 		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, Paused: d.Paused, InterruptReason: d.InterruptReason,
 		Failure: d.Failure}
+	if tab := b.tabs[ev.Handle]; tab != nil && tab.Private {
+		entry.Name, entry.Path = "Private download", ""
+	}
 	var previousState seam.BrowserDownloadState
 	previousPaused, known := false, false
 	for i := range b.chrome.downloads {

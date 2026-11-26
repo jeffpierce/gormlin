@@ -150,6 +150,7 @@ export function useBrowserControl(): BrowserControlApi {
     const payload: BrowserControlEvent = action === 'stop' ? { action } : { action,
     ...(action === 'navigate' || action === 'new_tab' || action === 'new_secure_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
+      ...(options?.agent_readable === undefined ? {} : { agent_readable: options.agent_readable }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),

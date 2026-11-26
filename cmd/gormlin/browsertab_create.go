@@ -13,6 +13,7 @@ type tabCreateOptions struct {
 	background bool
 	pageOwner  bool
 	secure     bool
+	private    bool
 }
 
 func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
@@ -105,6 +106,8 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 	operation := &browserTabCreation{adoption: a, ctx: ctx, url: url, pinned: pinned, opts: opts, done: make(chan struct{})}
 	if opts.secure {
 		operation.creation = host.CreateSecureBrowserWithProfile(ctx, profile, "about:blank", renderer)
+	} else if opts.private {
+		operation.creation = host.CreatePrivateBrowserTicket(ctx, "about:blank", renderer)
 	} else {
 		operation.creation = host.CreateBrowserTicket(ctx, "about:blank", renderer)
 	}

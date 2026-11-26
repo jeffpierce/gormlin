@@ -108,7 +108,7 @@ extern void goCefReadResult(int handle, int browser_id,
 extern void goCefAXResult(int handle, int message_id, int success,
                           const char* result, int result_len, int too_large);
 extern void goCefAXLifecycle(int handle, int browser_id, int phase);
-extern int goCefHomeLookup(const unsigned short* raw_url, int raw_len,
+extern int goCefHomeLookup(const unsigned short* raw_url, int raw_len, int private_profile,
                            unsigned char** body, int* body_len, char** mime,
                            int* status);
 extern int goCefShellLookup(const unsigned short* raw_url, int raw_len,

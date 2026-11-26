@@ -1,7 +1,7 @@
 /** General-panel switches. A switch is either bound to a host config field
  * (ConfigToggle) or honestly unavailable (UnavailableToggle): never a
  * clickable-looking "off" switch with nothing behind it. */
-export type ToggleKey = 'showThinking' | 'sidebarCollapsed';
+export type ToggleKey = 'showThinking' | 'sidebarCollapsed' | 'privateTabAgentAccess';
 export interface GeneralToggleSpec { readonly label: string; readonly help?: string; /** The longer explanation: the help line’s tooltip, never on the page. */ readonly detail?: string; readonly key?: ToggleKey }
 
 const toggleID = (label: string): string => `general-toggle-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');

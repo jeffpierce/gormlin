@@ -17,7 +17,7 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		b.log.Info("browser context menu tab refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "item", causeContextMenuLink,
-			"reason", "unsupported_link_url", "url", secureLogURL(secure, ev.LinkURL))
+			"reason", "unsupported_link_url", "url", tabLogURL(b.tabPrivate(ev.Handle), secure, ev.LinkURL))
 		return
 	}
 	b.openPageMenuTab(ev.Handle, ev.LinkURL, secure, causeContextMenuLink, secureLogURL(secure, ev.LinkURL))
@@ -33,12 +33,16 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure bool, item, logTarget string) {
 	b.mu.Lock()
 	active := b.activeHandle == handle && b.tabs[handle] != nil && !b.shuttingDown
+	private := active && b.tabs[handle].Private
 	sourceTabID := b.activeTabID
 	b.mu.Unlock()
 	if !active {
 		b.log.Info("browser context menu tab refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", handle, "item", item, "reason", "stale_tab")
 		return
+	}
+	if private {
+		logTarget = ""
 	}
 	work, finish, err := b.beginOrdinaryWork(context.Background())
 	if err != nil {
@@ -54,7 +58,7 @@ func (b *browserWiring) openPageMenuTab(handle cef.Handle, target string, secure
 		defer finish()
 		ctx, cancel := context.WithTimeout(work, 20*time.Second)
 		defer cancel()
-		tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, cause: item})
+		tabID, err := b.createTabWith(ctx, target, false, tabCreateOptions{secure: secure, private: private, cause: item})
 		if err != nil {
 			b.log.Warn("browser context menu tab failed", "effect", "page_menu_item_not_opened_in_a_new_tab",
 				"module", string(seam.ModuleBrowser), "receipt", true, "handle", handle, "item", item,

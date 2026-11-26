@@ -88,7 +88,7 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 		b.presentationMu.Unlock()
 		return nil, fmt.Errorf("browser tab not found")
 	}
-	if len(b.tabs) == 1 && !target.Secure {
+	if len(b.tabs) == 1 && !target.Secure && !target.Private {
 		binding, bound := browserTargetFromContext(ctx)
 		if !bound || binding.handle != target.Handle || binding.targetID != b.targetID || binding.generation != b.generation {
 			b.mu.Unlock()

@@ -99,7 +99,7 @@ func (b *browserWiring) captureSession(homepage string) browserlibrary.Snapshot 
 	secureIDs := map[string]struct{}{}
 	open := b.tabSnapshotsLocked()
 	for i, tab := range open {
-		if tab.Secure {
+		if tab.Secure || tab.Private {
 			secureIDs[tab.ID] = struct{}{}
 			continue
 		}
@@ -108,7 +108,7 @@ func (b *browserWiring) captureSession(homepage string) browserlibrary.Snapshot 
 	snapshot.Tabs, snapshot.ActiveID = persistableTabs(open, b.activeTabID)
 	for i := range b.closedTabs {
 		tab := &b.closedTabs[i]
-		if tab.Secure {
+		if tab.Secure || tab.Private {
 			secureIDs[tab.ID] = struct{}{}
 			continue
 		}

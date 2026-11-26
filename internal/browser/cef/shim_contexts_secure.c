@@ -46,12 +46,14 @@ int shim_secure_context_renew(void) {
   return shim_secure_context_start() && shim_home_secure_register();
 }
 int shim_context_shares_other(cef_request_context_t* actual, int kind) {
-  static const int kinds[] = {SHIM_CONTEXT_CONTENT, SHIM_CONTEXT_SHELL, SHIM_CONTEXT_SECURE};
+  static const int kinds[] = {SHIM_CONTEXT_CONTENT, SHIM_CONTEXT_SHELL, SHIM_CONTEXT_SECURE, SHIM_CONTEXT_PRIVATE};
   int same, shares;
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
     if (kinds[i] == kind) continue;
     same = shares = 0;
-    if (!compare(actual, shim_context_for_kind(kinds[i]), &same, &shares)) return 1;
+    cef_request_context_t* other = shim_context_for_kind(kinds[i]);
+    if (!other && kinds[i] == SHIM_CONTEXT_PRIVATE) continue;
+    if (!compare(actual, other, &same, &shares)) return 1;
     if (same || shares) return 1;
   }
   return 0;

@@ -19,6 +19,9 @@ type browserTabState struct {
 	// Secure is fixed at creation: the tab lives in the in-memory secure profile
 	// (cef.SecureContext), and only history and sealed cookies outlive it.
 	Secure                             bool
+	Private                            bool
+	AgentReadable                      bool
+	agentAccessRevision                uint64
 	ZoomPercent                        int          // the browser's current zoom for this tab, 0 until read
 	FaviconURL                         string       // bounded shell-local image reference, "" until fetched
 	faviconSource                      string       // the page-reported icon address FaviconURL came from
@@ -66,7 +69,8 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL)})
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure,
+			Private: tab.Private, AgentReadable: tab.AgentReadable, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL)})
 	}
 	return result
 }

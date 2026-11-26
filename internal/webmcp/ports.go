@@ -1,6 +1,8 @@
 package webmcp
 
 import (
+	"context"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -8,10 +10,38 @@ import (
 // the tab owner's last native observation; the host never trusts a page for
 // them.
 type ActiveTab struct {
-	Handle int32
-	TabID  string
-	URL    string
-	Title  string
+	Handle  int32
+	TabID   string
+	URL     string
+	Title   string
+	Private bool
+}
+
+type selectedTabKey struct{}
+
+type selectedTab struct {
+	handle int32
+	check  func() error
+}
+
+// WithSelectedTab retains the candidate and its agent-access check from the
+// caller's admission. A later tab selection cannot redirect the page read.
+func WithSelectedTab(ctx context.Context, handle int32, check func() error) context.Context {
+	return context.WithValue(ctx, selectedTabKey{}, selectedTab{handle: handle, check: check})
+}
+
+func (s *Service) selectedTab(ctx context.Context) (ActiveTab, bool) {
+	if selection, ok := ctx.Value(selectedTabKey{}).(selectedTab); ok {
+		return s.cfg.Tabs.Lookup(selection.handle)
+	}
+	return s.cfg.Tabs.Active()
+}
+
+func CheckSelectedTab(ctx context.Context) error {
+	if selection, ok := ctx.Value(selectedTabKey{}).(selectedTab); ok && selection.check != nil {
+		return selection.check()
+	}
+	return nil
 }
 
 // Tabs is the tab owner's view. Active is false when the Browser has no active

@@ -48,7 +48,7 @@ func (b *browserWiring) reconcileClosedTabExactLocked(handle cef.Handle, expecte
 			break
 		}
 	}
-	if !closed.Secure && !b.omitReopenLocked(tab) {
+	if !closed.Secure && !closed.Private && !b.omitReopenLocked(tab) {
 		b.persistence.reopenSequence++
 		closed.reopenOrder = b.persistence.reopenSequence
 		b.insertClosedSnapshotLocked(closed)

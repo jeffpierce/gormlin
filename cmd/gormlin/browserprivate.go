@@ -1,0 +1,168 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+)
+
+const privateBrowserHomeURL = "gormlin://home/private/"
+
+var errPrivateAccessValueRequired = errors.New("private agent access value is required")
+
+func privateHomeAddress(url string) bool {
+	address, _, _ := strings.Cut(url, "#")
+	return address == privateBrowserHomeURL
+}
+
+func tabLogURL(private, secure bool, url string) string {
+	if private {
+		return ""
+	}
+	return secureLogURL(secure, url)
+}
+
+func (b *browserWiring) tabPrivate(handle cef.Handle) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.tabs[handle] != nil && b.tabs[handle].Private
+}
+
+func (b *browserWiring) refusePrivateStore(feature string, tab *browserTabState) bool {
+	if tab == nil || !tab.Private {
+		return false
+	}
+	b.log.Warn("browser private tab save refused", "module", "browser", "receipt", true,
+		"feature", feature, "tab_id", tab.ID, "cause", "private_tab")
+	return true
+}
+
+// Caller holds b.mu. The setting is sampled once per new tab, including popups.
+func (b *browserWiring) initializePrivateTabLocked(tab *browserTabState) {
+	allowed, revision := true, seam.ConfigRevision{}
+	if b.privateAgentsDefault != nil {
+		allowed, revision = b.privateAgentsDefault()
+	}
+	tab.Private, tab.AgentReadable = true, allowed
+	if !allowed {
+		b.signalPrivateAccessLocked(tab.ID)
+	}
+	b.log.Info("browser private tab agent access changed", "module", "browser", "receipt", true,
+		"tab_id", tab.ID, "from", "unset", "to", allowed, "source", "admin_default", "config_revision", revision)
+}
+
+func (b *browserWiring) signalPrivateAccessLocked(tabID string) {
+	b.privateAccessRevision++
+	b.privateAccessChangedTab = tabID
+}
+
+// This operator-only route accepts the toggle from the matching private Home.
+func (b *browserWiring) setPrivateAgentAccess(tabID string, allowed bool) error {
+	b.mu.Lock()
+	tab := b.activeTabLocked()
+	if tab == nil || tab.ID != tabID || !tab.Private || !privateHomeAddress(tab.URL) {
+		b.mu.Unlock()
+		return errors.New("private Home changed before the agent access switch")
+	}
+	previous := tab.AgentReadable
+	if previous != allowed {
+		tab.AgentReadable = allowed
+		tab.agentAccessRevision++
+		b.signalPrivateAccessLocked(tab.ID)
+	}
+	b.mu.Unlock()
+	if previous != allowed {
+		if !allowed {
+			b.webmcpTabClosed(tab.Handle)
+		}
+		b.log.Info("browser private tab agent access changed", "module", "browser", "receipt", true,
+			"tab_id", tabID, "from", previous, "to", allowed, "source", "tab_home")
+		b.postState()
+	}
+	return nil
+}
+
+func (b *browserWiring) privateAgentRefusal(ctx context.Context, tool, tabID, cause string) error {
+	b.logPrivateAgentRefusal(ctx, tool, tabID, cause)
+	return browsertools.PrivateRefusal(tool, cause == "private_agent_access_changed")
+}
+
+func (b *browserWiring) logPrivateAgentRefusal(ctx context.Context, tool, tabID, cause string) {
+	execution := tools.ExecutionContextFrom(ctx)
+	b.log.Warn("browser private tab agent read refused", "module", "browser", "receipt", true, "tool", tool,
+		"tab_id", tabID, "cause", cause, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
+}
+
+// The tab pointer and revision survive close and detect an off/on cycle.
+// Caller holds b.mu.
+func (b *browserWiring) privateReadLocked(ctx context.Context, tool string, tab *browserTabState) (func() error, error) {
+	if tab == nil || !tab.Private {
+		return nil, nil
+	}
+	id, revision := tab.ID, tab.agentAccessRevision
+	if !tab.AgentReadable {
+		return nil, b.privateAgentRefusal(ctx, tool, id, "private_agent_access_off")
+	}
+	return func() error {
+		b.mu.Lock()
+		changed := tab.agentAccessRevision != revision
+		b.mu.Unlock()
+		if changed {
+			return b.privateAgentRefusal(ctx, tool, id, "private_agent_access_changed")
+		}
+		return nil
+	}, nil
+}
+
+func (b *browserWiring) beginPrivateRead(ctx context.Context, tool string, handle cef.Handle) (func() error, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.privateReadLocked(ctx, tool, b.tabs[handle])
+}
+
+// Projected tab lists are read under b.mu. Invalidate an in-flight list if
+// any private access changes before its final result is returned.
+func (b *browserWiring) privateStripCheckLocked(ctx context.Context, tool string) func() error {
+	version := b.privateAccessRevision
+	return func() error {
+		b.mu.Lock()
+		changed, tabID := b.privateAccessRevision != version, b.privateAccessChangedTab
+		b.mu.Unlock()
+		if changed {
+			return b.privateAgentRefusal(ctx, tool, tabID, "private_agent_access_changed")
+		}
+		return nil
+	}
+}
+
+func (b *browserWiring) beginBrowserAgentAction(ctx context.Context, action, tabID string) (context.Context, func() error, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	tool := "browser." + action
+	if action == "list_tabs" {
+		for _, tab := range b.tabs {
+			if tab.Private && !tab.AgentReadable {
+				b.logPrivateAgentRefusal(ctx, tool, tab.ID, "private_agent_access_off")
+			}
+		}
+		return ctx, b.privateStripCheckLocked(ctx, tool), nil
+	}
+	if action == "new_tab" {
+		return ctx, nil, nil
+	}
+	tab := b.activeTabLocked()
+	named := tabID != "" && (action == "switch_tab" || action == "close_tab" || action == "handle_dialog")
+	if named {
+		tab = b.tabByIDLocked(tabID)
+	}
+	check, err := b.privateReadLocked(ctx, tool, tab)
+	if err == nil && !named {
+		ctx = withBrowserTarget(ctx, browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation})
+	}
+	return ctx, check, err
+}

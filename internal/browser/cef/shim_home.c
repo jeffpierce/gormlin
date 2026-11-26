@@ -91,10 +91,10 @@ static void CEF_CALLBACK home_cancel(cef_resource_handler_t* self) {
   (void)self;
 }
 
-static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
+static cef_resource_handler_t* create_home_resource(
     cef_scheme_handler_factory_t* self, cef_browser_t* browser,
     cef_frame_t* frame, const cef_string_t* scheme_name,
-    cef_request_t* request) {
+    cef_request_t* request, int private_profile) {
   home_resource_t* h;
   unsigned char* body = NULL;
   char* mime = NULL;
@@ -134,7 +134,7 @@ static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
                           (int)raw_url->length, &body, &body_len, &mime, &status);
   else
     ok = goCefHomeLookup((const unsigned short*)raw_url->str,
-                         (int)raw_url->length, &body, &body_len, &mime, &status);
+                         (int)raw_url->length, private_profile, &body, &body_len, &mime, &status);
   if (p_cef_string_userfree_utf16_free != NULL)
     p_cef_string_userfree_utf16_free((void*)raw_url);
   if (!ok || body == NULL || body_len <= 0 || body_len > (4 * 1024 * 1024) ||
@@ -171,11 +171,29 @@ static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
   return &h->handler;
 }
 
+static cef_resource_handler_t* CEF_CALLBACK home_factory_create(
+    cef_scheme_handler_factory_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, const cef_string_t* scheme, cef_request_t* request) {
+  return create_home_resource(self, browser, frame, scheme, request, 0);
+}
+
+static cef_resource_handler_t* CEF_CALLBACK private_home_factory_create(
+    cef_scheme_handler_factory_t* self, cef_browser_t* browser,
+    cef_frame_t* frame, const cef_string_t* scheme, cef_request_t* request) {
+  return create_home_resource(self, browser, frame, scheme, request, 1);
+}
+
 static cef_scheme_handler_factory_t* home_factory_new(void) {
   cef_scheme_handler_factory_t* f =
       (cef_scheme_handler_factory_t*)shim_rc_new(sizeof(*f));
   if (f != NULL) f->create = home_factory_create;
   return f;
+}
+
+cef_scheme_handler_factory_t* shim_home_private_factory_new(void) {
+  cef_scheme_handler_factory_t* factory = home_factory_new();
+  if (factory != NULL) factory->create = private_home_factory_create;
+  return factory;
 }
 
 void CEF_CALLBACK shim_home_on_register_custom_schemes(

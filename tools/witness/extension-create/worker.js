@@ -1,7 +1,11 @@
-async function create({ api, url, incognito }) {
+async function create({ api, url, incognito, updateUrl, updateDelayMs = 0 }) {
   const options = url === undefined ? {} : { url };
   if (api === 'tabs') {
     const tab = await chrome.tabs.create(options);
+    if (updateUrl !== undefined) {
+      if (updateDelayMs > 0) await new Promise(resolve => setTimeout(resolve, updateDelayMs));
+      await chrome.tabs.update(tab.id, { url: updateUrl });
+    }
     return { tabId: tab.id, windowId: tab.windowId };
   }
   if (api === 'windows') {

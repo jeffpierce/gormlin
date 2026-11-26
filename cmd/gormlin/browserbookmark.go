@@ -34,7 +34,7 @@ func bookmarkable(url string) bool { return url != "" && url != "about:blank" }
 // a secure tab (it is never bookmarked), an address already known, or while a
 // read is running (that read starts the next one when it finishes).
 func (b *browserWiring) claimBookmarkReadLocked(tab *browserTabState) (string, uint64, bool) {
-	if b.workClosing || b.shuttingDown || tab == nil || tab.Secure || b.libraryStore == nil || !bookmarkable(tab.URL) {
+	if b.workClosing || b.shuttingDown || tab == nil || tab.Secure || tab.Private || b.libraryStore == nil || !bookmarkable(tab.URL) {
 		return "", 0, false
 	}
 	if tab.bookmark.readURL == tab.URL || tab.bookmark.reading != "" {
@@ -81,7 +81,7 @@ func (b *browserWiring) readTabBookmarkOnce(work context.Context, key cef.Browse
 	handle := key.Handle()
 	b.mu.Lock()
 	tab := b.tabs[handle]
-	valid := tab != nil && tab.Key == key && !tab.Secure
+	valid := tab != nil && tab.Key == key && !tab.Secure && !tab.Private
 	current := valid && tab.URL == url && tab.bookmark.epoch == epoch && tab.bookmark.reading == url
 	admitted := b.admitOrdinaryMutationLocked(work) == nil
 	if !current || !admitted {
@@ -163,7 +163,7 @@ func (b *browserWiring) readTabBookmarkOnce(work context.Context, key cef.Browse
 func (b *browserWiring) setTabsBookmarkedLocked(url string, on bool) int {
 	n := 0
 	for _, tab := range b.tabs {
-		if tab.Secure || tab.URL != url {
+		if tab.Secure || tab.Private || tab.URL != url {
 			continue
 		}
 		tab.bookmark.readURL, tab.bookmark.on = url, on
@@ -213,6 +213,9 @@ func (b *browserWiring) addBookmarkContext(ctx context.Context, source string) e
 		b.log.Info("browser bookmark page refused", "module", string(seam.ModuleBrowser), "receipt", true,
 			"source", source, "cause", "no_bookmarkable_page")
 		return fmt.Errorf("no bookmarkable observed page")
+	}
+	if b.refusePrivateStore("bookmark", tab) {
+		return fmt.Errorf("a private tab can't be bookmarked")
 	}
 	if b.refuseSecureStore(ctx, "bookmark", tab) {
 		b.mu.Unlock()

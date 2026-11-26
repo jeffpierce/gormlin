@@ -129,7 +129,7 @@ func (b *browserWiring) refuseSecureStore(ctx context.Context, feature string, t
 func persistableTabs(tabs []seam.BrowserTab, activeID string) ([]seam.BrowserTab, string) {
 	kept := make([]seam.BrowserTab, 0, len(tabs))
 	for _, tab := range tabs {
-		if tab.Secure {
+		if tab.Secure || tab.Private {
 			if tab.ID == activeID {
 				activeID = ""
 			}
@@ -151,6 +151,10 @@ type secureWebMCPSink struct {
 func (s secureWebMCPSink) PageMessage(msg seam.WebMCPPageMessage) {
 	if secure, rawURL := s.b.handleSecure(cef.Handle(msg.Handle)); secure {
 		s.b.logSecureRefused(context.Background(), "webmcp", causeSecureAgentRefused, rawURL)
+		return
+	}
+	check, err := s.b.beginPrivateRead(context.Background(), "browser.webmcp_page_message", cef.Handle(msg.Handle))
+	if err != nil || check != nil && check() != nil {
 		return
 	}
 	s.WebMCPPageSink.PageMessage(msg)

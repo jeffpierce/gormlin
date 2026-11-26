@@ -172,7 +172,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	return frameToolResult(ctx, NewWebContentSecurity("browser.type_into_selector"), encoded)
 }
 
-func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string) (tools.ToolResult, error) {
+func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {
 	start := time.Now()
 	captured, err := f.Host.Capture(ctx)
 	if err != nil {
@@ -187,6 +187,11 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 	jpegBytes, err := screenshotJPEG(captured.PNG)
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "screenshot JPEG encoding failed", err)
+	}
+	if privateAccessCheck != nil {
+		if err := privateAccessCheck(); err != nil {
+			return tools.ToolResult{}, err
+		}
 	}
 	ref, err := f.Objects.Put(ctx, jpegBytes, "image/jpeg")
 	if err != nil {
@@ -209,11 +214,15 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 		return tools.ToolResult{}, jsonErr
 	}
 
-	slog.InfoContext(ctx, "browser action completed", "module", FamilyModule, "action", "screenshot",
+	audit := []any{"module", FamilyModule, "action", "screenshot",
 		"receipt", true, "operation_id", operationID, "tool_call_id", toolCallID,
-		"capture_path", captured.Metadata.Source, "uri", uri, "object", ref, "capture", captured.Metadata,
+		"capture_path", captured.Metadata.Source, "capture", captured.Metadata,
 		"accepted_origin", execution.AcceptedOrigin, "standing_agent_id", execution.StandingAgentID,
-		"config_revision", execution.ConfigRevision, "elapsed_ms", time.Since(start).Milliseconds())
+		"config_revision", execution.ConfigRevision, "elapsed_ms", time.Since(start).Milliseconds()}
+	if privateAccessCheck == nil {
+		audit = append(audit, "uri", uri, "object", ref)
+	}
+	slog.InfoContext(ctx, "browser action completed", audit...)
 	result := meta
 	result.Blocks = append(image.Blocks, meta.Blocks...)
 	return frameToolResult(ctx, NewWebContentSecurity("browser.screenshot"), result)

@@ -55,7 +55,7 @@ func (b *browserWiring) applyLoadErrorLocked(tab *browserTabState, ev cef.Event)
 func (b *browserWiring) logLoadError(ev cef.Event, r loadErrorReport) {
 	b.log.Info("browser load error observed", "module", string(seam.ModuleBrowser),
 		"handle", ev.Handle, "tab_id", r.tabID, "active", ev.Handle == b.activeHandle,
-		"net_error", neterr.Text(int(r.code)), "target_url", secureLogURL(b.tabSecure(ev.Handle), r.failedURL),
+		"net_error", neterr.Text(int(r.code)), "target_url", tabLogURL(b.tabPrivate(ev.Handle), b.tabSecure(ev.Handle), r.failedURL),
 		"decision", r.decision, "reported_net_error", neterr.Text(int(r.reported)))
 }
 

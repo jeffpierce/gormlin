@@ -20,6 +20,7 @@ const (
 	BrowserActionCloseTab                BrowserControlAction = "close_tab"
 	BrowserActionSwitchTab               BrowserControlAction = "switch_tab"
 	BrowserActionReopenClosedTab         BrowserControlAction = "reopen_closed_tab"
+	BrowserActionSetPrivateAgentAccess   BrowserControlAction = "set_private_agent_access"
 	BrowserActionSetTabPinned            BrowserControlAction = "set_tab_pinned"
 	BrowserActionMoveTab                 BrowserControlAction = "move_tab"
 	BrowserActionBookmarkAdd             BrowserControlAction = "bookmark_add"

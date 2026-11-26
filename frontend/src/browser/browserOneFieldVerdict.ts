@@ -26,7 +26,8 @@ export function oneFieldVerdict(input: OneFieldVerdictInput) {
   const explicitCommand = typed.startsWith('>') ? typed.slice(1).trim() : typed;
   const explicitSearch = typed.startsWith('/') ? typed.slice(1).trim() : '';
   const explicitAgent = typed.startsWith('@') ? typed.slice(1).trim().toLowerCase() : '';
-  const observedURL = answer !== null ? answer.observedURL : state.url;
+  const tab = state.tabs.find((candidate) => candidate.id === state.active_tab_id);
+  const observedURL = tab?.private && !tab.agent_readable ? undefined : answer !== null ? answer.observedURL : state.url;
   const activeTarget = askTargets.find((target) => target.conversationId === (answer !== null ? answer.conversationId : input.askTargetId));
   const defaultAskTarget = activeTarget ?? (answer === null && askTargets.length === 1 ? askTargets[0] : undefined);
   const addressLike = !/^[@/>]/.test(typed) && addressURL(typed) !== null;

@@ -210,7 +210,7 @@ static void place(shim_mac_content_t* r, NSView* sv) {
 void shim_mac_mirror_update(shim_mac_content_t* r) {
   if (![NSThread isMainThread] || !r || r->closing || !r->window) return;
   shim_slot_t* slot = shim_slot_get(r->handle);
-  if (!slot || slot->context_kind != SHIM_CONTEXT_CONTENT) return; /* secure: never mirrored */
+  if (!slot || !shim_kind_is_host_readable(slot->context_kind)) return; /* secure: never mirrored */
   if (g_mirror.handle && (g_mirror.handle != r->handle || g_mirror.incarnation != r->incarnation))
     detach(shim_mac_content_get(g_mirror.handle), "retargeted");
   NSView* sv = shell_content();

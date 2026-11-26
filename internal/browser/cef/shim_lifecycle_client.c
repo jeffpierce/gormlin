@@ -91,6 +91,12 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  life_handler_t* p=(life_handler_t*)self;
  shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
  if(!opener)return 1;
+ if(opener->kind==SHIM_CONTEXT_PRIVATE){
+  /* no_javascript_access leaves the new document's opener intact in Chromium.
+   * Do not create an alternate script path into a private tab. */
+  extern void goCefPrivatePopupRefused(int,int);
+  goCefPrivatePopupRefused(opener->handle,popup_id);return 1;
+ }
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve(0,opener->kind,opener->profile,opener->browser_id,popup_id);
  if(!e)return 1;
  shim_lifecycle_browser_t* previous=shim_lifecycle_popup_scope_enter(e);

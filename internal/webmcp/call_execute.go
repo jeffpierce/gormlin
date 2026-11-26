@@ -30,7 +30,7 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 	pending := len(s.calls)
 	s.mu.Unlock()
 	s.log.Info("webmcp.call.admitted", "receipt", true, "operation_id", c.caller.OperationID, "tool_call_id", c.caller.ToolCallID,
-		"call_id", c.id, "handle", c.handle, "context_id", p.context.ContextID, "origin", p.origin,
+		"call_id", c.id, "handle", c.handle, "context_id", p.context.ContextID, "origin", privateLogField(p.private, p.origin),
 		"tool_digest", p.tool.digest, "kind", string(p.tool.tool.Kind), "input_bytes", len(p.input), "pending_calls", pending)
 
 	consent, werr := s.decideConsent(ctx, c)

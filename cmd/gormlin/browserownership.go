@@ -78,6 +78,9 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	b.mu.Lock()
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
 	b.mu.Unlock()
+	if pinned, ok := browserTargetFromContext(ctx); ok && pinned != binding {
+		return refuse("target_changed_before_admission", fmt.Errorf("browser target changed before admission"))
+	}
 	if binding.handle == 0 {
 		return refuse("target_unavailable", fmt.Errorf("browser target unavailable"))
 	}

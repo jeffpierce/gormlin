@@ -130,6 +130,14 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	ctx = withBrowserTarget(ctx, binding)
 	switch cmd.Action {
+	case seam.BrowserActionSetPrivateAgentAccess:
+		if cmd.AgentReadable == nil {
+			return reject("private_agent_access_refused", errPrivateAccessValueRequired)
+		}
+		if err := b.setPrivateAgentAccess(tabID, *cmd.AgentReadable); err != nil {
+			return reject("private_agent_access_refused", err)
+		}
+		result.Outcome = "accepted"
 	case bridge.BrowserActionNewTab, bridge.BrowserActionNewSecureTab:
 		_, err := b.createTabWith(ctx, b.newTabURL(cmd.URL, "control_"+string(cmd.Action), true), false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})
 		if err != nil {

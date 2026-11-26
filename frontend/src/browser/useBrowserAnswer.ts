@@ -61,12 +61,21 @@ export function useBrowserAnswerBridge({ activeId, conversations, loadConversati
   const onAsk = useCallback((prompt: string, observedURL: string, explicitConversationId?: string): string | null => {
     const conversationId = explicitConversationId ?? activeId;
     const { active_tab_id: tabId, target_id: targetId, generation } = browser.state;
-    const askedFrom = observedURL || (browser.state.url ?? '');
+    const source = browser.state.tabs.find((tab) => tab.id === tabId);
+    const privateAccessOff = source?.private === true && !source.agent_readable;
+    const askedFrom = privateAccessOff ? '' : observedURL || (browser.state.url ?? '');
     const refusal = conversationId === null || !conversations.some((item) => item.conversationId === conversationId && item.hydrated) ? 'conversation_not_loaded'
-      : tabId === '' || askedFrom === '' ? 'no_tab' : prompt.trim() === '' ? 'empty_question' : targetId === null || generation === null ? 'browser_not_attached' : '';
+      : privateAccessOff && observedURL !== '' ? 'private_agent_access_off'
+        : tabId === '' || (!privateAccessOff && askedFrom === '') ? 'no_tab' : prompt.trim() === '' ? 'empty_question' : targetId === null || generation === null ? 'browser_not_attached' : '';
     reportActiveUIEvent({ level: refusal === '' ? 'debug' : 'info', event: 'browser.ask.decided', surface: 'browser', cause: refusal || undefined,
       conversation_id: conversationId ?? undefined, fields: { sent: refusal === '', about_page: observedURL !== '', tab_id: tabId } });
     if (refusal !== '' || conversationId === null || targetId === null || generation === null) return null;
+    // Private page asks use the gated browser tool. No private URL enters the
+    // message or a retained Browser answer even if its toggle is stale here.
+    if (source?.private) {
+      const question = observedURL === '' ? prompt : `${prompt}\n\nUse the active private browser tab as the source.`;
+      return send(question, '', conversationId);
+    }
     const requestId = send(prompt, observedURL, conversationId);
     if (requestId === null) return null;
     const answerId = crypto.randomUUID();

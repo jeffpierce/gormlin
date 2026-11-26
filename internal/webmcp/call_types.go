@@ -38,6 +38,7 @@ type Prepared struct {
 	context  seam.BrowserReadContext
 	origin   string
 	url      string // redacted
+	private  bool
 	tool     toolRec
 	input    json.RawMessage
 }

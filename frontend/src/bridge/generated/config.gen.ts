@@ -149,6 +149,7 @@ export interface FaceConfig {
 
 export interface GeneralPatch {
   readonly default_permission_tier?: PermissionTier;
+  readonly agents_can_read_private_tabs?: boolean;
   readonly show_thinking_by_default?: boolean;
   readonly browser_sidebar_collapsed_by_default?: boolean;
   readonly browser_search_url_prefix?: string;
@@ -188,6 +189,7 @@ export interface GeneralSettings {
   readonly default_permission_tier: PermissionTier;
   readonly conversation_permission_tiers?: Readonly<Record<string, PermissionTier>>;
   readonly standing_agent_permission_tiers?: Readonly<Record<string, PermissionTier>>;
+  readonly agents_can_read_private_tabs: boolean;
   readonly show_thinking_by_default: boolean;
   readonly browser_sidebar_collapsed_by_default: boolean;
   readonly browser_search_url_prefix: string;

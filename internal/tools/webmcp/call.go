@@ -49,6 +49,11 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	snapshot.Store(&webmcp.Audit{Delivery: seam.WebMCPDeliveryNotStarted, Outcome: seam.WebMCPOutcomeCancelled,
 		Code: seam.CodeWebMCPCancelled, Cause: seam.WebMCPCauseOperationCancelled})
 	tools.SetStopResult(ctx, func(cause error) tools.ToolResult {
+		if err := webmcp.CheckSelectedTab(ctx); err != nil {
+			result := tools.TextResult(err.Error())
+			result.IsError = true
+			return result
+		}
 		audit := *snapshot.Load()
 		audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, seam.WebMCPOutcomeCancelled
 		if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {

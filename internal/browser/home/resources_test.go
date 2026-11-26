@@ -31,3 +31,15 @@ func TestStatusPagesCarryTheirOwnMessage(t *testing.T) {
 		t.Errorf("home: status %d, keys or title missing", status)
 	}
 }
+
+func TestPrivateHomeRequiresPrivateContext(t *testing.T) {
+	url := "gormlin://home/private/"
+	if _, _, status := Lookup(url); status != 404 {
+		t.Fatalf("standard context status = %d, want 404", status)
+	}
+	body, _, status := LookupPrivate(url)
+	if page := string(body); status != 200 || !strings.Contains(page, "<title>Private Home</title>") ||
+		!strings.Contains(page, "color-scheme: dark") {
+		t.Fatalf("private Home status = %d, title or dark scheme missing", status)
+	}
+}

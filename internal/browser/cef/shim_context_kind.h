@@ -7,28 +7,30 @@
  * in-memory context (shim_fetch_browser.c). Secure (5) is the in-memory
  * secure-tab profile, created at host start with an empty cache_path and
  * replaced by a new one when a secure session ends (shim_secure_context_renew).
+ * Private is a separate memory-only page profile shared by live private tabs.
  *
  * Sites decide by the two predicates below, never by a digit:
  *  - page browser: an operator tab showing web content (close, presentation,
  *    focus, keyboard chords, page menus, popups, permission prompts);
- *  - host readable: Gormlin or an agent may read the page (accessibility tree,
- *    compositor capture, WebMCP, anything that hands page content to Gormlin).
- *    A secure page is a page browser that is never host readable. */
+ *  - host readable: native page read support. The agent tool additionally
+ *    checks private-tab access before dispatch and before returning results.
+ *    A secure page never has native page read support. */
 enum {
   SHIM_CONTEXT_CONTENT = 1,
   SHIM_CONTEXT_SHELL = 2,
   SHIM_CONTEXT_FETCH = 3,
   SHIM_CONTEXT_AGENT = 4,
   SHIM_CONTEXT_SECURE = 5,
-  SHIM_CONTEXT_NATIVE_CHROME = 6 /* Chrome default client, without a Gormlin slot */
+  SHIM_CONTEXT_NATIVE_CHROME = 6, /* Chrome default client, without a Gormlin slot */
+  SHIM_CONTEXT_PRIVATE = 7
 };
 
 static inline int shim_kind_is_page(int kind) {
-  return kind == SHIM_CONTEXT_CONTENT || kind == SHIM_CONTEXT_SECURE;
+  return kind == SHIM_CONTEXT_CONTENT || kind == SHIM_CONTEXT_SECURE || kind == SHIM_CONTEXT_PRIVATE;
 }
 
 static inline int shim_kind_is_host_readable(int kind) {
-  return kind == SHIM_CONTEXT_CONTENT;
+  return kind == SHIM_CONTEXT_CONTENT || kind == SHIM_CONTEXT_PRIVATE;
 }
 
 #ifdef CEF_INCLUDE_CAPI_CEF_REQUEST_CONTEXT_CAPI_H_
@@ -50,6 +52,14 @@ cef_request_context_t* shim_secure_context(void);
 int shim_secure_context_renew(void); /* a new profile for the next secure session */
 /* 1 when actual is, or shares storage with, any Gormlin context but kind's. */
 int shim_context_shares_other(cef_request_context_t* actual, int kind);
+cef_request_context_t* shim_private_context(void);
+void shim_private_context_stop(void);
+void shim_private_context_created(int kind, int handle);
+void shim_private_context_prune(int kind);
+int shim_private_context_prepare(void);
+int shim_extension_source_context_kind(cef_browser_t* browser);
+int shim_create_private_page(void* parent, int x, int y, int w, int h,
+                             const unsigned short* url, int len);
 /* shim_secure_nav.c: the secure tab handle that owns browser (itself, or the
  * tab that opened this popup), else 0. */
 int shim_secure_browser(cef_browser_t* browser);

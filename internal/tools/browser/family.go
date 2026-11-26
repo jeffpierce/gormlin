@@ -132,6 +132,7 @@ type Family struct {
 	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
+	BeginAction func(context.Context, string, string) (context.Context, func() error, error)
 	// TakeOperatorMark reports the person's browser use since this operation's
 	// last call (operator_took_over.go). nil: no person shares this browser.
 	TakeOperatorMark TakeOperatorMark
@@ -142,7 +143,7 @@ type Family struct {
 
 // Dispatch decodes one family call after Registry.Run has made the shared tier
 // decision, then delegates to the action functions in actions.go.
-func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tools.ToolResult, resultErr error) {
 	var params map[string]any
 	if err := json.Unmarshal(call.Arguments, &params); err != nil || params == nil {
 		if err == nil {
@@ -169,6 +170,24 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 		}
 	}
 
+	execution := tools.ExecutionContextFrom(ctx)
+	execution.ToolCallID = call.ID
+	ctx = tools.WithExecutionContext(ctx, execution)
+	var check func() error
+	if f.BeginAction != nil {
+		var err error
+		ctx, check, err = f.BeginAction(ctx, action, stringParam(params, "tab_id"))
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if check != nil {
+			defer func() {
+				if err := check(); err != nil {
+					result, resultErr = tools.ToolResult{}, err
+				}
+			}()
+		}
+	}
 	if f.GuardTarget != nil && action != "list_tabs" && action != "new_tab" {
 		if err := f.GuardTarget(ctx, action, stringParam(params, "tab_id")); err != nil {
 			return tools.ToolResult{}, err
@@ -181,9 +200,6 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 		}
 	}
 
-	execution := tools.ExecutionContextFrom(ctx)
-	execution.ToolCallID = call.ID
-	ctx = tools.WithExecutionContext(ctx, execution)
 	if err := f.operatorTookOver(ctx, action); err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -224,7 +240,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 		if execution.OperationID == "" {
 			return tools.ToolResult{}, newError(CodeCapture, action, "host operation identity is unavailable", nil)
 		}
-		return f.screenshot(ctx, string(execution.OperationID), call.ID)
+		return f.screenshot(ctx, string(execution.OperationID), call.ID, check)
 	case "list_tabs":
 		return f.listTabs(ctx)
 	case "switch_tab", "close_tab":

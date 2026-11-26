@@ -10,6 +10,7 @@
 void CEF_CALLBACK shim_home_on_register_custom_schemes(
     cef_app_t* self, cef_scheme_registrar_t* registrar);
 int shim_home_register(void);
+cef_scheme_handler_factory_t* shim_home_private_factory_new(void);
 void shim_home_unregister(void);
 int shim_home_unregister_checked(void);
 int shim_home_secure_register(void); /* 1 when the secure context serves Home */

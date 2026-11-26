@@ -6,6 +6,7 @@ import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
 import { takeWheelAvailable } from './browserOwnerActions';
 import { BrowserJSDialog } from './BrowserJSDialog';
+import { BrowserPrivateHome, isPrivateHomeAddress } from './BrowserPrivateHome';
 import { BrowserCloseStatus } from './BrowserCloseStatus';
 import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
@@ -57,6 +58,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const latchDurability = hasLatchObservation && (reportedLatchDurability === 'saved' || reportedLatchDurability === 'pending' || reportedLatchDurability === 'failed')
     ? reportedLatchDurability : 'unknown';
   const answerSelected = answer?.activeAnswerId !== null && answer?.activeAnswerId !== undefined;
+  const activeTab = state.tabs.find((tab) => tab.id === state.active_tab_id);
+  const privateHome = !answerSelected && activeTab?.private === true && isPrivateHomeAddress(state.url);
   const agentOwned = owner.state === 'agent';
   const transition = owner.state === 'transition';
   const closing = state.close !== null && state.close !== undefined;
@@ -171,6 +174,9 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
       )}
       <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} closing={closing} lockedReason={dialogLock} onAction={(action, url, options) => invoke(action, url, options)} />
       <div ref={hostRef} data-browser-host role="region" aria-label="Browser page" className="stage__browser-host browser-surface__host" />
+      {privateHome && <BrowserPrivateHome key={activeTab.id} readable={activeTab.agent_readable === true}
+        disabled={closing || unavailable || busyActions.has('set_private_agent_access')}
+        onChange={(readable) => invoke('set_private_agent_access', undefined, { tab_id: activeTab.id, agent_readable: readable })} />}
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>
   );

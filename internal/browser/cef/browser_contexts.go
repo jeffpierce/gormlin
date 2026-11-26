@@ -6,6 +6,7 @@ package cef
 #include <stdint.h>
 #include "shim.h"
 #include "shim_ext_go.h"
+#include "shim_context_kind.h"
 
 // Forward HWND as an integer; the native shim owns the pointer conversion.
 static int create_content_hwnd(unsigned long long parent, int x, int y,
@@ -39,6 +40,8 @@ const (
 	// SecureContext is the in-memory secure-tab profile: an empty cache path,
 	// so CEF keeps it off the record; its readback CachePath is "".
 	SecureContext BrowserContext = "secure"
+	// PrivateContext is the in-memory profile shared by open private tabs.
+	PrivateContext BrowserContext = "private"
 )
 
 // ContextReadback describes the actual context returned by CEF for a live
@@ -176,8 +179,10 @@ func (h *Host) contextReadbackOnHost(handle Handle) (ContextReadback, error) {
 		context = ContentContext
 	case 2:
 		context = ShellContext
-	case 5: // SHIM_CONTEXT_SECURE (shim_context_kind.h)
+	case C.SHIM_CONTEXT_SECURE:
 		context = SecureContext
+	case C.SHIM_CONTEXT_PRIVATE:
+		context = PrivateContext
 	default:
 		return ContextReadback{}, fmt.Errorf("cef: unknown context kind=%d handle=%d", native.kind, handle)
 	}
@@ -190,7 +195,7 @@ func (h *Host) contextReadbackOnHost(handle Handle) (ContextReadback, error) {
 }
 
 func (h *Host) contextPathMatches(readback ContextReadback) bool {
-	if readback.Context == SecureContext {
+	if readback.Context == SecureContext || readback.Context == PrivateContext {
 		return readback.CachePath == "" // in memory: CEF reports no cache path
 	}
 	expected := h.opts.CachePath

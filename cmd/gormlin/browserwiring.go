@@ -151,6 +151,10 @@ type browserWiring struct {
 	stageOcclusions     []cef.OcclusionRect
 	nativeVisible       map[cef.Handle]bool // last native readback per handle (browservisibility.go)
 	pageKeyboardAt      time.Time           // last host request to give a page the keyboard (browser_keyboard_return.go)
+
+	privateAgentsDefault    func() (bool, seam.ConfigRevision)
+	privateAccessRevision   uint64 // b.mu
+	privateAccessChangedTab string // b.mu
 }
 
 func newBrowserWiring(gate Gate, sh *shell.Shell, log *slog.Logger) *browserWiring {

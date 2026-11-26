@@ -4,9 +4,12 @@ package cef
 
 /*
 #include "shim.h"
-static int create_owned_browser(uint64_t epoch,uint64_t generation,uintptr_t parent,
+int shim_create_private_browser(void* parent_hwnd, int x, int y, int w, int h,
+                                const unsigned short* url, int url_len);
+static int create_owned_browser(uint64_t epoch,uint64_t generation,int private_tab,uintptr_t parent,
  int x,int y,int w,int h,const unsigned short* url,int length) {
  if(generation)return shim_create_secure_profile(epoch,generation,(void*)parent,x,y,w,h,url,length);
+ if(private_tab)return shim_create_private_browser((void*)parent,x,y,w,h,url,length);
  return shim_create_browser((void*)parent,x,y,w,h,url,length);
 }
 */
@@ -40,7 +43,7 @@ func (t *CreationTicket) Wait(ctx context.Context) (CreationObservation, error) 
 	return o, o.Error
 }
 func (h *Host) CreateBrowserTicket(ctx context.Context, url string, r Rect) *CreationTicket {
-	return h.createOwnedBrowser(ctx, nil, url, r)
+	return h.createOwnedBrowser(ctx, nil, ContentContext, url, r)
 }
 func (h *Host) CreateSecureBrowserWithProfile(ctx context.Context, profile *ProfileLease, url string, r Rect) *CreationTicket {
 	lease, err := retainCookieProfile(profile)
@@ -51,9 +54,9 @@ func (h *Host) CreateSecureBrowserWithProfile(ctx context.Context, profile *Prof
 		lease.Release()
 		return &CreationTicket{state: retainedObservation[CreationObservation]{value: CreationObservation{Error: errors.New("cef: profile belongs to another host")}}}
 	}
-	return h.createOwnedBrowser(ctx, lease, url, r)
+	return h.createOwnedBrowser(ctx, lease, SecureContext, url, r)
 }
-func (h *Host) createOwnedBrowser(ctx context.Context, lease *ProfileLease, url string, r Rect) *CreationTicket {
+func (h *Host) createOwnedBrowser(ctx context.Context, lease *ProfileLease, expected BrowserContext, url string, r Rect) *CreationTicket {
 	t := &CreationTicket{}
 	var key BrowserKey
 	t.dispatch = h.Dispatch(ctx, DispatchContent, func() error {
@@ -71,8 +74,12 @@ func (h *Host) createOwnedBrowser(ctx context.Context, lease *ProfileLease, url 
 			parent = uintptr(C.shim_views_window_handle())
 		}
 		u := utf16Units(url)
+		var privateTab C.int
+		if expected == PrivateContext {
+			privateTab = 1
+		}
 		C.shim_lifecycle_capture_creation_begin()
-		handle := Handle(C.create_owned_browser(C.uint64_t(h.life.epoch), C.uint64_t(g.token), C.uintptr_t(parent),
+		handle := Handle(C.create_owned_browser(C.uint64_t(h.life.epoch), C.uint64_t(g.token), privateTab, C.uintptr_t(parent),
 			C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H), u16ptr(u), C.int(len(u))))
 		runtime.KeepAlive(u)
 		var reservedHandle C.int
@@ -87,7 +94,11 @@ func (h *Host) createOwnedBrowser(ctx context.Context, lease *ProfileLease, url 
 			o.Terminal = token == 0
 		})
 		if handle == 0 {
-			return fmt.Errorf("cef: creation retained by host or refused: %s", C.GoString(C.shim_creation_error()))
+			cause := C.GoString(C.shim_creation_error())
+			if cause == "private_context_unavailable" {
+				return ErrPrivateContextUnavailable
+			}
+			return fmt.Errorf("cef: creation retained by host or refused: %s", cause)
 		}
 		if !key.Valid() {
 			return errors.New("cef: created browser has no retained native identity")
@@ -95,10 +106,10 @@ func (h *Host) createOwnedBrowser(ctx context.Context, lease *ProfileLease, url 
 		t.state.update(func(o *CreationObservation) { o.Key = key; o.Handle = handle; o.EffectStarted = true })
 		return nil
 	})
-	go h.observeCreation(t, lease, &key)
+	go h.observeCreation(t, lease, expected, &key)
 	return t
 }
-func (h *Host) observeCreation(t *CreationTicket, lease *ProfileLease, key *BrowserKey) {
+func (h *Host) observeCreation(t *CreationTicket, lease *ProfileLease, expected BrowserContext, key *BrowserKey) {
 	if lease != nil {
 		defer lease.Release()
 	}
@@ -135,16 +146,15 @@ func (h *Host) observeCreation(t *CreationTicket, lease *ProfileLease, key *Brow
 			}
 		}
 		if state.Created && err == nil {
-			expected := ContentContext
-			if lease != nil {
-				expected = SecureContext
-			}
 			check := h.Dispatch(context.Background(), DispatchContent, h.browserGuard(*key), func() error {
 				actual, err := h.contextReadbackOnHost(key.handle)
 				if err != nil {
 					return err
 				}
 				if actual.Context != expected || !actual.SameExpected || actual.SharesOtherStorage || !h.contextPathMatches(actual) {
+					if expected == PrivateContext {
+						return fmt.Errorf("%w: context isolation mismatch: %+v", ErrPrivateContextUnavailable, actual)
+					}
 					return errors.New("cef: created browser context isolation mismatch")
 				}
 				return nil

@@ -3,6 +3,7 @@
   "name": "Extension creation witness",
   "version": "1.0.0",
   "permissions": ["tabs"],
+  "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["mark-page.js"] }],
   "background": { "service_worker": "worker.js" },
   "options_page": "witness.html"
 }

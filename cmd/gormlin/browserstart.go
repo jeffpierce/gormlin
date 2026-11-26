@@ -21,6 +21,9 @@ func (b *browserWiring) readHostSnapshot() browsertools.ReadHostSnapshot {
 	b.mu.Lock()
 	targetID, generation := b.targetID, b.generation
 	observation := b.observationLocked()
+	if tab := b.activeTabLocked(); tab != nil && (tab.Secure || tab.Private && !tab.AgentReadable) {
+		observation.URL, observation.Title, observation.TitleObserved = "", "", false
+	}
 	presentation := browsertools.ReadPresentation{
 		ObservedAt:            time.Now().UTC().Format(time.RFC3339Nano),
 		StageRequestedVisible: b.stageVisible, LastStageApplyVisible: b.surfaceVisible,

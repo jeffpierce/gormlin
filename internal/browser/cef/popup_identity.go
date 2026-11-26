@@ -4,6 +4,7 @@ package cef
 
 /*
 #include "shim.h"
+#include "shim_context_kind.h"
 */
 import "C"
 
@@ -23,9 +24,11 @@ func capturePopupIdentity(ev *Event) {
 		return
 	}
 	switch kind {
-	case 1:
+	case C.SHIM_CONTEXT_CONTENT:
 		ev.Popup.Context = ContentContext
-	case 5:
+	case C.SHIM_CONTEXT_PRIVATE:
+		ev.Popup.Context = PrivateContext
+	case C.SHIM_CONTEXT_SECURE:
 		ev.Popup.Context = SecureContext
 		ev.Popup.Generation = SecureGeneration{epoch: uint64(epoch), token: uint64(profile)}
 	}

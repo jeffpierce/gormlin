@@ -35,11 +35,22 @@ const target = `<!doctype html>
 <title>Extension creation witness target</title>
 <h1 id="api"></h1>
 <p id="url"></p>
+<button type="button" id="save-cookie">Set witness cookie</button>
+<p id="cookie" aria-live="polite"></p>
 <script>
 const api = new URLSearchParams(location.search).get('api');
-document.title = 'Extension witness — chrome.' + api + '.create';
+document.title = 'Extension witness — ' + api;
 document.querySelector('#api').textContent = document.title;
 document.querySelector('#url').textContent = location.href;
+const showCookie = () => {
+  const hasCookie = document.cookie.split('; ').includes('extension_witness=present');
+  document.querySelector('#cookie').textContent = hasCookie ? 'Witness cookie present' : 'Witness cookie absent';
+};
+document.querySelector('#save-cookie').onclick = () => {
+  document.cookie = 'extension_witness=present; Path=/; SameSite=Lax';
+  showCookie();
+};
+showCookie();
 </script>`;
 
 const server = createServer((req, res) => {

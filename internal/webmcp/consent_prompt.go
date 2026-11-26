@@ -51,7 +51,7 @@ func (s *Service) openConsent(c *call, changed []string, alwaysOffered bool) (*p
 	s.mu.Unlock()
 	s.changed()
 	s.log.Info("webmcp.consent.prompted", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
-		"consent_id", pc.view.ConsentID, "origin", p.origin, "tool_digest", p.tool.digest, "changed_fields", changed, "always_offered", alwaysOffered)
+		"consent_id", pc.view.ConsentID, "origin", privateLogField(p.private, p.origin), "tool_digest", p.tool.digest, "changed_fields", changed, "always_offered", alwaysOffered)
 	return pc, nil
 }
 
@@ -145,6 +145,9 @@ func (s *Service) refuseAnswer(command seam.OpaqueID, cause string) *seam.WebMCP
 
 // writeConsentGrant stores the grant allow_always or deny asks for.
 func (s *Service) writeConsentGrant(pc *pendingConsent, a seam.WebMCPConsentAnswer) (bool, *seam.WebMCPError) {
+	if pc.call.prepared.private {
+		return false, nil
+	}
 	var decision seam.WebMCPGrant
 	var change string
 	switch a.Decision {

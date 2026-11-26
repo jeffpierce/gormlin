@@ -5,6 +5,7 @@ import type { BrowserAnswerState } from './useBrowserAnswer';
 import { AnswerIcon, PinIcon } from './browserChromeIcons';
 import { TabIcon } from './BrowserTabIcon';
 import { SecureTabIcon } from './BrowserSecureStatusLine';
+import { PrivateTabIcon } from './BrowserPrivateHome';
 
 export interface BrowserTabItem {
   readonly id: string; readonly label: ReactNode; readonly ariaLabel: string; readonly icon: ReactNode; readonly width: number;
@@ -38,9 +39,9 @@ export function buildTabItems(
   const waiting = (tabId: string): boolean => (state.js_dialogs ?? []).some((d) => d.tab_id === tabId);
   return [...state.tabs.map((tab) => ({
     id: `page:${tab.id}`, label: tab.title || 'New tab',
-    ariaLabel: `${tab.secure ? 'Secure tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}${waiting(tab.id) ? ', waiting on a page dialog' : ''}`,
+    ariaLabel: `${tab.secure ? 'Secure tab: ' : tab.private ? 'Private tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}${waiting(tab.id) ? ', waiting on a page dialog' : ''}`,
     // The pin marker and the page-dialog count sit beside the icon, so a collapsed (pinned) tab keeps them.
-    icon: <>{tab.secure ? <SecureTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />}
+    icon: <>{tab.secure ? <SecureTabIcon /> : tab.private ? <PrivateTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />}
       {tab.pinned && <span className="browser-chrome__pin-mark" aria-hidden="true"><PinIcon /></span>}
       {waiting(tab.id) && <span className="browser-chrome__dialog-badge" aria-hidden="true">!</span>}</>,
     tone: tab.secure ? 'secure' as const : undefined,

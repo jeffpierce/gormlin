@@ -8,6 +8,7 @@ export interface BrowserControlOptions {
   readonly secure_session_generation?: string;
   readonly tab_id?: string;
   readonly pinned?: boolean;
+  readonly agent_readable?: boolean;
   readonly to_index?: number;
   readonly answer_id?: string;
   readonly conversation_id?: string;

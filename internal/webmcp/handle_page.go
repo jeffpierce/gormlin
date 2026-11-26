@@ -34,7 +34,7 @@ func (s *Service) onHello(msg seam.WebMCPPageMessage) error {
 		s.mu.Lock()
 		revision := s.closeRevision
 		s.mu.Unlock()
-		_, live := s.cfg.Tabs.Lookup(msg.Handle)
+		tab, live := s.cfg.Tabs.Lookup(msg.Handle)
 		s.mu.Lock()
 		if revision != s.closeRevision {
 			s.mu.Unlock()
@@ -44,6 +44,7 @@ func (s *Service) onHello(msg seam.WebMCPPageMessage) error {
 			s.mu.Unlock()
 			return errNotLive
 		}
+		e.private = tab.Private
 		break
 	}
 	defer s.mu.Unlock()
@@ -54,7 +55,7 @@ func (s *Service) onHello(msg seam.WebMCPPageMessage) error {
 	}
 	s.entries[msg.Handle] = e
 	s.log.Info("webmcp.registry.updated", "receipt", true, "handle", msg.Handle, "context_id", msg.Context.ContextID,
-		"origin", e.origin, "transition", "hello->"+string(e.state), "cause", e.cause, "replaced", old != nil)
+		"origin", privateLogField(e.private, e.origin), "transition", "hello->"+string(e.state), "cause", e.cause, "replaced", old != nil)
 	s.helloCallLocked(e)
 	return nil
 }
@@ -101,12 +102,21 @@ func (s *Service) onTools(msg seam.WebMCPPageMessage) error {
 	}
 	added, removed, changed := diffTools(e.tools, recs)
 	e.tools, e.seq = recs, body.Seq
-	origin, frame := e.origin, e.frameURL
+	origin, frame, private := e.origin, e.frameURL, e.private
 	s.mu.Unlock()
-	s.log.Info("webmcp.registry.updated", "receipt", true, "handle", msg.Handle, "context_id", msg.Context.ContextID, "origin", origin,
+	s.log.Info("webmcp.registry.updated", "receipt", true, "handle", msg.Handle, "context_id", msg.Context.ContextID, "origin", privateLogField(private, origin),
 		"seq", body.Seq, "tool_count", len(recs), "added", added, "removed", removed, "changed", changed, "bytes", len(msg.Body))
-	s.index.note(origin, pagePath(frame), recs)
+	if !private {
+		s.index.note(origin, pagePath(frame), recs)
+	}
 	return nil
+}
+
+func privateLogField(private bool, value string) string {
+	if private {
+		return ""
+	}
+	return value
 }
 
 // diffTools counts tools added, removed and changed (same name, new digest).

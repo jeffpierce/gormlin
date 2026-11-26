@@ -69,6 +69,7 @@ type fileConfig struct {
 	Tools                            *toolsFileConfig       `json:"tools"`
 	Composer                         *seam.ComposerSettings `json:"composer"`
 	Storage                          *seam.StorageSettings  `json:"storage"`
+	AgentsCanReadPrivateTabs         *bool                  `json:"agents_can_read_private_tabs"`
 	ShowThinkingByDefault            *bool                  `json:"show_thinking_by_default"`
 	BrowserSidebarCollapsedByDefault *bool                  `json:"browser_sidebar_collapsed_by_default"`
 	// authorityFileFields carries authority-owned keys this schema was missing.
@@ -153,6 +154,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"Bindings":                         "default",
 		"Composer":                         "default",
 		"Storage":                          "default",
+		"AgentsCanReadPrivateTabs":         "default",
 		"ShowThinkingByDefault":            "default",
 		"BrowserSidebarCollapsedByDefault": "default",
 		"PalaceToolFaces":                  "default",

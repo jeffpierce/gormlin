@@ -8,6 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+const defaultBrowserHomepage = "gormlin://home"
+const defaultBrowserSearchURLPrefix = "https://www.google.com/search?q="
+const defaultBrowserSidebarWidth = 244
+
 const browserSidebarMinWidth = 180
 const browserSidebarMaxWidth = 360
 
@@ -29,7 +33,15 @@ func validateBrowserGeneral(c Config) error {
 	return nil
 }
 
+// AgentsCanReadPrivateTabs is the starting access policy for a new private tab.
+func (c Config) AgentsCanReadPrivateTabs() bool {
+	return !c.DisablePrivateTabAgentAccess
+}
+
 func applyBrowserGeneral(c Config, patch seam.GeneralPatch) (Config, error) {
+	if patch.AgentsCanReadPrivateTabs != nil {
+		c.DisablePrivateTabAgentAccess = !*patch.AgentsCanReadPrivateTabs
+	}
 	if patch.BrowserSearchURLPrefix != nil {
 		if err := validateBrowserSearchPrefix(*patch.BrowserSearchURLPrefix); err != nil {
 			return Config{}, err
@@ -63,6 +75,7 @@ func generalSettings(c Config) seam.GeneralSettings {
 		ShowThinkingByDefault:            !c.HideThinkingByDefault,
 		BrowserSidebarCollapsedByDefault: c.BrowserTrailCollapsedByDefault,
 		BrowserSearchURLPrefix:           c.BrowserSearchURLPrefix, BrowserSidebarWidth: c.BrowserSidebarWidth,
+		AgentsCanReadPrivateTabs: c.AgentsCanReadPrivateTabs(),
 		BrowserDownloadDirectory: c.BrowserDownloadDirectory, BrowserDownloadDefaultDirectory: defaultDownloadDirectory(),
 		WorkspaceRoot: c.Tools.WorkspaceRoot, BrowserHomepage: c.BrowserHomepage, LoggingLevel: c.LoggingLevel,
 		LoggingFormat: c.LoggingFormat, LoggingFilePath: c.LoggingFilePath,
@@ -86,7 +99,7 @@ func noGeneralFields(p seam.GeneralPatch) bool {
 		return false
 	}
 	return p.DefaultPermissionTier == nil && p.ShowThinkingByDefault == nil && p.BrowserSidebarCollapsedByDefault == nil &&
-		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.BrowserDownloadDirectory == nil && p.WorkspaceRoot == nil &&
+		p.BrowserSearchURLPrefix == nil && p.BrowserSidebarWidth == nil && p.BrowserDownloadDirectory == nil && p.AgentsCanReadPrivateTabs == nil && p.WorkspaceRoot == nil &&
 		p.BrowserHomepage == nil && p.LoggingLevel == nil && p.LoggingFormat == nil && p.LoggingFilePath == nil && p.LoggingRetentionBudgetBytes == nil && p.LoggingRetentionDays == nil && p.SessionMode == nil && p.Onboarding == nil &&
 		p.PersonName == nil && p.PageAccessibilityPolicy == nil && p.MaxTokens == nil && p.SessionBudgetTokens == nil && p.ThinkingLevel == nil && p.Temperature == nil &&
 		p.EditorExecutable == nil && p.EditorArguments == nil && p.MemoryDatabaseDirectory == nil &&

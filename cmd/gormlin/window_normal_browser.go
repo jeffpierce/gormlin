@@ -28,6 +28,10 @@ func (w *windowStartup) configureNormalBrowser(d windowDeps, browser *browserWir
 		return validateBrowserAnswerReference(ctx, w.store, endpoint, ref)
 	}
 	browser.configRevision = func() seam.ConfigRevision { return seam.ConfigRevisionInt(int64(d.configAuthority.Current().Revision)) }
+	browser.privateAgentsDefault = func() (bool, seam.ConfigRevision) {
+		snapshot := d.configAuthority.Current()
+		return snapshot.Config.AgentsCanReadPrivateTabs(), seam.ConfigRevisionInt(int64(snapshot.Revision))
+	}
 	browser.homepage = func() (string, seam.ConfigRevision) {
 		snapshot := d.configAuthority.Current()
 		return snapshot.Config.BrowserHomepage, seam.ConfigRevisionInt(int64(snapshot.Revision))

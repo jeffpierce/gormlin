@@ -39,24 +39,28 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		r.TargetID, r.Generation = binding.targetID, binding.generation
 	}
 	retained, _ := ctx.Value(retainedTabNavigationKey{}).(*retainedTabNavigation)
+	handle := b.activeHandle
+	if binding, ok := browserTargetFromContext(ctx); ok {
+		handle = binding.handle
+	}
+	private := b.tabs[handle] != nil && b.tabs[handle].Private
 	if retained != nil {
 		r.OperationID = retained.operation
 		retained.receipt = r
 	} else if r.ErrorCode == "" {
-		handle := b.activeHandle
-		if binding, ok := browserTargetFromContext(ctx); ok {
-			handle = binding.handle
-		}
 		if tab := b.tabs[handle]; tab != nil {
 			tab.navigationIntent = r.OperationID
 		}
 	}
 	attached := b.attached && b.adapter != nil
 	b.mu.Unlock()
+	if private && (action == bridge.BrowserActionHome || action == bridge.BrowserActionNavigate && localHomeAddress(url)) {
+		url, r.RequestedURL = privateBrowserHomeURL, privateBrowserHomeURL
+	}
 	if r.ConfigRevision.IsZero() && b.configRevision != nil {
 		r.ConfigRevision = b.configRevision()
 	}
-	if r.ErrorCode == "" && action == bridge.BrowserActionHome {
+	if r.ErrorCode == "" && action == bridge.BrowserActionHome && !private {
 		if b.homepage != nil {
 			url, r.ConfigRevision = b.homepage()
 			r.RequestedURL = url
@@ -141,6 +145,10 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 	b.observation.Revision++
 	b.observation.ObservedAt = r.SettledAt
 	r.ObservedState = b.observationLocked()
+	if tab := b.activeTabLocked(); r.ToolCallID != "" && tab != nil &&
+		(tab.Handle != handle || tab.Secure || tab.Private && !tab.AgentReadable) {
+		r.ObservedState = seam.BrowserObservation{}
+	}
 	// Value copy: subsequent callbacks cannot rewrite an earlier tool result.
 	b.lastNavigation = &r
 	b.mu.Unlock()
@@ -149,7 +157,7 @@ func (b *browserWiring) issueBrowserNavigation(ctx context.Context, action, url 
 		"tool_call_id", r.ToolCallID, "origin_kind", r.OriginKind, "origin_id", r.OriginID,
 		"config_revision", r.ConfigRevision, "target_id", r.TargetID, "generation", r.Generation,
 		"expected_document_revision", r.ExpectedDocumentRevision, "action", action,
-		"requested_url", secureLogURL(b.tabSecure(b.adapter.currentHandle(ctx)), url), "outcome", r.Outcome,
+		"requested_url", tabLogURL(private, b.tabSecure(handle), url), "outcome", r.Outcome,
 		"error_code", r.ErrorCode, "error", r.Error, "effect_started", r.EffectStarted,
 		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait, "title_observed", r.ObservedState.TitleObserved,
 		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())

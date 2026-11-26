@@ -44,6 +44,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
 }
 
 void shim_contexts_stop(void) {
+  shim_private_context_stop();
   shim_secure_context_stop();
   release_context(&g_shell);
   release_context(&g_content);
@@ -54,6 +55,7 @@ cef_request_context_t* shim_context_for_kind(int kind) {
   if (kind == SHIM_CONTEXT_CONTENT) return g_content;
   if (kind == SHIM_CONTEXT_SHELL) return g_shell;
   if (kind == SHIM_CONTEXT_SECURE) return shim_secure_context();
+  if (kind == SHIM_CONTEXT_PRIVATE) return shim_private_context();
   return NULL;
 }
 

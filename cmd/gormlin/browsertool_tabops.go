@@ -20,6 +20,10 @@ func (b *browserWiring) listToolTabs() browsertools.TabList {
 	}
 	for _, handle := range b.tabOrder {
 		if tab := b.tabs[handle]; tab != nil && !tab.Secure {
+			if tab.Private && !tab.AgentReadable {
+				list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, Active: tab.ID == b.activeTabID})
+				continue
+			}
 			list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, URL: tab.URL, Title: tab.Title,
 				Loading: tab.Loading, Pinned: tab.Pinned, Active: tab.ID == b.activeTabID, Dialog: b.toolDialogLocked(tab.ID)})
 		}

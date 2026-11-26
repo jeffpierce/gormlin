@@ -66,18 +66,17 @@ type Config struct {
 	Storage *seam.StorageSettings `json:"Storage,omitempty"`
 	// ModelPicker holds the operator pins and recents (settings home).
 	ModelPicker *seam.ModelPickerPrefs `json:"model_picker,omitempty"`
-	// BrowserHomepage is consumed by the embedded CEF Browser tab at window
-	// startup and by each Home action from the live snapshot. The app shell
-	// keeps its own fixed document URL.
-	// Security is the operator's security position (permissions, sandboxes,
-	// egress), edited in Admin and applied live.
-	Security               seam.SecurityConfig `json:"Security,omitzero"`
-	BrowserHomepage        string              `json:"BrowserHomepage,omitempty"`
-	BrowserSearchURLPrefix string              `json:"BrowserSearchURLPrefix,omitempty"`
-	BrowserSidebarWidth    int                 `json:"BrowserSidebarWidth,omitempty"`
+	// Security is the operator's live policy for permissions, sandboxes and egress.
+	Security seam.SecurityConfig `json:"Security,omitzero"`
+	// BrowserHomepage is read by the Browser pane at startup and on Home.
+	BrowserHomepage        string `json:"BrowserHomepage,omitempty"`
+	BrowserSearchURLPrefix string `json:"BrowserSearchURLPrefix,omitempty"`
+	BrowserSidebarWidth    int    `json:"BrowserSidebarWidth,omitempty"`
 	// BrowserDownloadDirectory is where browser downloads are saved, read at
 	// each download. Empty means the operating system's Downloads folder.
 	BrowserDownloadDirectory string `json:"BrowserDownloadDirectory,omitempty"`
+	// The zero value preserves agent access by default, including older snapshots.
+	DisablePrivateTabAgentAccess bool `json:"DisablePrivateTabAgentAccess,omitempty"`
 	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
 	// file path are live sink-generation settings consumed by the host.
 	LoggingLevel                string `json:"LoggingLevel,omitempty"`
@@ -238,9 +237,6 @@ func Defaults() Config {
 	return cfg
 }
 
-const defaultBrowserHomepage = "gormlin://home"
-const defaultBrowserSearchURLPrefix = "https://www.google.com/search?q="
-const defaultBrowserSidebarWidth = 244
 const defaultLoggingLevel = "warn"
 const defaultLoggingFormat = "json"
 const defaultLoggingRetentionBudgetBytes int64 = diag.DefaultLogRetentionBudgetBytes

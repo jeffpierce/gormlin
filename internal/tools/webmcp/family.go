@@ -35,6 +35,7 @@ type Family struct {
 	// while the operator holds it (Take the wheel, or agents not allowed to
 	// acquire it). It returns the ownership cause for the refusal.
 	AgentsMayAct func() (bool, string)
+	BeginAction  func(context.Context, string) (context.Context, func() error, error)
 }
 
 // Error is the family's own refusal, for what is not a WebMCP failure: a bad
@@ -100,10 +101,26 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 
 // Dispatch decodes one call and runs its action. Registry.Run has already made
 // the shared tier decision.
-func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tools.ToolResult, resultErr error) {
 	args, err := decodeArgs(call.Arguments)
 	if err != nil {
 		return tools.ToolResult{}, err
+	}
+	if f.BeginAction != nil && args.Action != "sites" {
+		execution := tools.ExecutionContextFrom(ctx)
+		execution.ToolCallID = call.ID
+		var check func() error
+		ctx, check, err = f.BeginAction(tools.WithExecutionContext(ctx, execution), args.Action)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if check != nil {
+			defer func() {
+				if err := check(); err != nil {
+					result, resultErr = tools.ToolResult{}, err
+				}
+			}()
+		}
 	}
 	switch args.Action {
 	case "list":

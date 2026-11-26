@@ -21,10 +21,16 @@ func (a *cefBrowserHost) nativeRead(ctx context.Context, expected *seam.BrowserR
 	started := time.Now()
 	provenance := tools.ExecutionContextFrom(ctx)
 	handle := a.currentHandle(ctx)
-	if err := a.secureGuard(ctx, "browser.read", handle); err != nil {
+	check, err := a.beginRead(ctx, "browser.read", handle)
+	if err != nil {
 		return "", seam.BrowserReadContext{}, err
 	}
 	result, err := a.host.ReadContextEval(ctx, handle, expected, expression)
+	if check != nil {
+		if accessErr := check(); accessErr != nil {
+			return "", seam.BrowserReadContext{}, accessErr
+		}
+	}
 	code, requestID := "observed", result.RequestID
 	if err != nil {
 		code = "read_failed"
@@ -64,7 +70,7 @@ type cefDOM struct {
 
 func (d cefDOM) ReadPage(ctx context.Context, format string, expected *seam.BrowserReadContext) (dom.PageRead, error) {
 	page, err := dom.NativeReadPage(ctx, d.hostAdapter.nativeRead, format, expected)
-	if err == nil && d.wiring != nil {
+	if err == nil && d.wiring != nil && !d.wiring.tabPrivate(d.hostAdapter.currentHandle(ctx)) {
 		d.wiring.observeSourceRead(ctx, page.URL)
 	}
 	return page, err

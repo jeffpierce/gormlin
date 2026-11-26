@@ -101,12 +101,14 @@ void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) 
  // The default client checks that Chrome chose a separate top-level window
  // before binding its window owner. It may have joined an existing shell.
  if(e->kind!=SHIM_CONTEXT_NATIVE_CHROME)shim_lifecycle_bind_browser_window(e);
+ shim_private_context_created(e->kind,e->handle);
  publish(e,1);
 }
 void shim_lifecycle_adopted(cef_browser_t* browser,int handle) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);
  if(!e) return;
  e->handle=handle; e->adopted=handle>0; publish(e,1);
+ shim_private_context_created(e->kind,e->handle);
 }
 void shim_lifecycle_presented(cef_browser_t* browser) {
  shim_lifecycle_browser_t* e=shim_lifecycle_find_browser(browser);if(e)e->presented=1;
@@ -122,6 +124,7 @@ void shim_lifecycle_before_close(cef_browser_t* browser) {
  e->retired=1; e->closing=0;
  cef_browser_t* owned=e->browser; e->browser=NULL;
  if(owned) owned->base.release(&owned->base);
+ shim_private_context_prune(e->kind);
  publish(e,2);
 }
 void shim_lifecycle_envelope_released(shim_lifecycle_browser_t* e) {
@@ -146,6 +149,7 @@ static void collect(void) {
      shim_popup_request_drop(e->opener_id,e->popup_id,0);
      shim_popup_tab_abort(e->opener_id,e->popup_id);
     }
+    shim_private_context_prune(e->kind);
     publish(e,2);
    }
    if(released && !e->created && e->window_token){shim_lifecycle_window_retire(e->window_token);e->window_token=0;}
@@ -170,6 +174,7 @@ void shim_lifecycle_popup_aborted(int opener,int popup) {
    e->retired=1;
    if(e->window_token){shim_lifecycle_window_retire(e->window_token);e->window_token=0;}
    if(e->root_window_token){shim_lifecycle_window_retire(e->root_window_token);e->root_window_token=0;}
+   shim_private_context_prune(e->kind);
    publish(e,2);
   }
 }

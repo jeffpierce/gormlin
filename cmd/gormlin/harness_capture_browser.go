@@ -13,5 +13,14 @@ func (b *browserWiring) harnessCaptureState() harnessCaptureState {
 	}
 	s.mu.Unlock()
 	state.blocked = state.blocked || b.anySecureTab()
+	b.mu.Lock()
+	state.privateRevision, state.privateChangedTab = b.privateAccessRevision, b.privateAccessChangedTab
+	for _, tab := range b.tabs {
+		if tab.Private && !tab.AgentReadable {
+			state.privateBlockedTab = tab.ID
+			break
+		}
+	}
+	b.mu.Unlock()
 	return state
 }

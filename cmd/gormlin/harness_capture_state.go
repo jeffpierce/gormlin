@@ -5,8 +5,29 @@ import "sync/atomic"
 // The retained session-change channel catches secure open-and-close cycles,
 // not just tabs that remain open at the second observation.
 type harnessCaptureState struct {
-	blocked bool
-	changed <-chan struct{}
+	blocked           bool
+	changed           <-chan struct{}
+	privateBlockedTab string
+	privateChangedTab string
+	privateRevision   uint64
+}
+
+func (p *harnessSecureProbe) beginPrivate() (func() (string, string), string) {
+	if p == nil {
+		return nil, ""
+	}
+	probe := p.probe.Load()
+	if probe == nil {
+		return nil, ""
+	}
+	before := (*probe)()
+	return func() (string, string) {
+		after := (*probe)()
+		if before.privateRevision != after.privateRevision {
+			return after.privateChangedTab, "private_agent_access_changed"
+		}
+		return "", ""
+	}, before.privateBlockedTab
 }
 
 type harnessSecureProbe struct {

@@ -257,6 +257,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			value := *v.WebSearchBraveKey
 			v.WebSearchBraveKey = &value
 		}
+		if v.AgentsCanReadPrivateTabs != nil {
+			value := *v.AgentsCanReadPrivateTabs
+			v.AgentsCanReadPrivateTabs = &value
+		}
 		if v.ShowThinkingByDefault != nil {
 			value := *v.ShowThinkingByDefault
 			v.ShowThinkingByDefault = &value

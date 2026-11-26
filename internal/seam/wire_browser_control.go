@@ -25,6 +25,7 @@ type BrowserControlEvent struct {
 	Action                  BrowserControlAction `json:"action"`
 	URL                     string               `json:"url,omitempty"`
 	TabID                   string               `json:"tab_id,omitempty"`
+	AgentReadable           *bool                `json:"agent_readable,omitempty"`
 	Pinned                  *bool                `json:"pinned,omitempty"`
 	ToIndex                 *int                 `json:"to_index,omitempty"`
 	AnswerID                string               `json:"answer_id,omitempty"`

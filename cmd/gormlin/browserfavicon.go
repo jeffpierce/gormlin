@@ -59,7 +59,7 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 	tab.faviconSource = icon
 	b.cancelFaviconReadLocked(tab)
 	secureURL, secure := tab.URL, tab.Secure
-	if secure {
+	if secure || tab.Private {
 		icon = "" // the host never fetches an icon for a secure tab (it would leave the secure profile)
 	}
 	changed := tab.FaviconURL != ""

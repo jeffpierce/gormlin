@@ -53,11 +53,12 @@ func (b *browserWiring) attachStartupBrowser(lifetime context.Context) error {
 	saved := state.saved
 	b.publishStartupRestart(host, saved)
 	b.adapter = &cefBrowserHost{
-		host:         host,
-		handle:       handle,
-		events:       make(chan browsertools.HostEvent, 128),
-		activeHandle: func() cef.Handle { b.mu.Lock(); defer b.mu.Unlock(); return b.activeHandle },
-		guard:        b.guardHandleRead,
+		host:             host,
+		handle:           handle,
+		events:           make(chan browsertools.HostEvent, 128),
+		activeHandle:     func() cef.Handle { b.mu.Lock(); defer b.mu.Unlock(); return b.activeHandle },
+		guard:            b.guardHandleRead,
+		beginPrivateRead: b.beginPrivateRead,
 	}
 	initial := seam.BrowserTab{ID: string(seam.NewOpaqueID()), URL: "about:blank", Title: "New tab"}
 	if len(saved.Tabs) > 0 {
@@ -89,8 +90,8 @@ func (b *browserWiring) attachStartupBrowser(lifetime context.Context) error {
 	if err := host.RequestStageRemeasure(); err != nil {
 		b.log.Warn("browser initial geometry remeasure unavailable", "effect", "page_view_size_set_on_next_remeasure", "module", "browser", "cause", err)
 	}
-	host.SetExtensionWindowOpen(func(ctx context.Context, url string) (string, error) {
-		return b.openExtensionWindow(ctx, host, url)
+	host.SetExtensionWindowOpen(func(ctx context.Context, url string, private bool) (string, error) {
+		return b.openExtensionWindow(ctx, host, url, private)
 	})
 
 	return nil

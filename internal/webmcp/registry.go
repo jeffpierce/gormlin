@@ -42,6 +42,7 @@ type toolRec struct {
 // tab closes.
 type entry struct {
 	handle   int32
+	private  bool
 	context  seam.BrowserReadContext
 	frameURL string
 	origin   string

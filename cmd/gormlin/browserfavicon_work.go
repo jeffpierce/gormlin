@@ -86,7 +86,7 @@ func (b *browserWiring) pumpFaviconReadsLocked() {
 
 func (b *browserWiring) faviconReadCurrentLocked(read *faviconRead) bool {
 	tab := b.tabs[read.key.Handle()]
-	return tab != nil && tab.Key == read.key && !tab.Secure &&
+	return tab != nil && tab.Key == read.key && !tab.Secure && !tab.Private &&
 		tab.faviconRequest == read && tab.faviconSource == read.source
 }
 

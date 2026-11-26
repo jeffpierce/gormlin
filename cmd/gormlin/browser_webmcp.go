@@ -42,7 +42,7 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		}
 	}
 	svc := b.webmcp
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser}); err != nil {
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser, BeginAction: b.beginWebMCPAgentAction}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
 	host.SetWebMCPSink(secureWebMCPSink{WebMCPPageSink: svc, b: b})
@@ -90,7 +90,18 @@ func (b *browserWiring) admitWebMCPInteraction(handle cef.Handle, action string,
 type webmcpPagePort struct{ host *cef.Host }
 
 func (p webmcpPagePort) Post(ctx context.Context, handle int32, target seam.BrowserReadContext, callID, body string) error {
+	if err := webmcp.CheckSelectedTab(ctx); err != nil {
+		return &seam.WebMCPPostError{Code: "private_agent_access_changed", Handle: handle, CallID: callID, Delivery: seam.WebMCPDeliveryNotStarted}
+	}
 	return p.host.WebMCPPost(ctx, cef.Handle(handle), target, callID, body)
+}
+
+func (b *browserWiring) beginWebMCPAgentAction(ctx context.Context, action string) (context.Context, func() error, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	handle := b.activeHandle
+	check, err := b.privateReadLocked(ctx, "browser.webmcp_"+action, b.tabs[handle])
+	return webmcp.WithSelectedTab(ctx, int32(handle), check), check, err
 }
 
 // browserWebMCPTabs is the tab owner's view for the service: the browser
@@ -111,10 +122,10 @@ func (t browserWebMCPTabs) Lookup(handle int32) (webmcp.ActiveTab, bool) {
 
 func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool) {
 	tab := t.b.tabs[handle]
-	if handle == 0 || tab == nil || tab.Secure { // WebMCP never sees a secure tab
+	if handle == 0 || tab == nil || tab.Secure || tab.Private && !tab.AgentReadable {
 		return webmcp.ActiveTab{}, false
 	}
-	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title}, true
+	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title, Private: tab.Private}, true
 }
 
 // agentsMayActInBrowser is the browser ownership policy a WebMCP call obeys

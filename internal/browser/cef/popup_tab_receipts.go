@@ -40,8 +40,8 @@ func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition,
 	var generation SecureGeneration
 	actual, err := h.contextReadbackOnHost(Handle(handle)) // already on CEF UI
 	if err == nil && key.Valid() && actual.SameExpected && !actual.SharesOtherStorage && h.contextPathMatches(actual) {
-		if actual.Context == ContentContext {
-			context = ContentContext
+		if actual.Context == ContentContext || actual.Context == PrivateContext {
+			context = actual.Context
 		} else if actual.Context == SecureContext {
 			generation = SecureGeneration{epoch: key.epoch, token: uint64(C.shim_profile_for_browser(C.uint64_t(key.token)))}
 			if generation.Valid() {

@@ -25,7 +25,8 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		key, _ = host.BrowserKey(ev.Handle)
 	}
 	secure := p.Context == cef.SecureContext
-	classified := p.Context == cef.ContentContext
+	private := p.Context == cef.PrivateContext
+	classified := p.Context == cef.ContentContext || private
 	if secure {
 		b.secure.mu.Lock()
 		classified = p.Generation.Valid() && p.Generation == b.secure.generation && b.secure.mode != ""
@@ -59,13 +60,17 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		return
 	}
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
-	b.tabs[ev.Handle] = &browserTabState{ID: tabID, Handle: ev.Handle, Key: key, URL: url, Title: "New tab", Loading: true,
+	tab := &browserTabState{ID: tabID, Handle: ev.Handle, Key: key, URL: url, Title: "New tab", Loading: true,
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
+	if private {
+		b.initializePrivateTabLocked(tab)
+	}
+	b.tabs[ev.Handle] = tab
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	b.mu.Unlock()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
 		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
-		"target_url", secureLogURL(secure, p.URL)}
+		"private", private, "target_url", tabLogURL(private, secure, p.URL)}
 	b.log.Info("browser popup tab registered", args...)
 	b.postState()
 	if stopping || b.browserWindowTearingDown() {

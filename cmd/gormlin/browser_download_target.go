@@ -20,6 +20,11 @@ var browserDownloadNames downloadfolder.Names
 // take the file refuses the download with the reason on its row.
 func (b *browserWiring) installDownloadTarget(settings *config.Authority) {
 	cef.SetDownloadTarget(func(handle cef.Handle, id uint32, suggested string) (string, error) {
+		if b.tabPrivate(handle) {
+			b.log.Warn("browser private tab save refused", "module", "browser", "receipt", true,
+				"feature", "download", "tab_handle", handle, "download_id", id, "cause", "private_tab")
+			return "", errors.New("private tabs do not save downloads")
+		}
 		configured := settings.Current().Config.BrowserDownloadDirectory
 		source := "admin"
 		if configured == "" {

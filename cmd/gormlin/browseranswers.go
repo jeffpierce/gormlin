@@ -60,6 +60,9 @@ func (b *browserWiring) recordAnswerReference(ctx context.Context, cmd bridge.Br
 	if source == nil {
 		return fmt.Errorf("answer source tab not found")
 	}
+	if b.refusePrivateStore("browser_answer", source) {
+		return fmt.Errorf("an answer from a private tab can't be saved as a browser reference")
+	}
 	if b.refuseSecureStore(ctx, "browser_answer", source) {
 		return fmt.Errorf("%s: an answer from a secure tab can't be saved", causeSecureStoreRefused)
 	}
