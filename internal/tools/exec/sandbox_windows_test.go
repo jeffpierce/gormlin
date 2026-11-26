@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
 	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -121,6 +123,49 @@ const (
 	nodeRead  = "process.stdout.write(require('fs').readFileSync(process.argv[1], 'utf8'))"
 )
 
+// longSpelling is p as the sandbox names it to children: it resolves every
+// write root (sandbox.go cacheFolder), and on Windows filepath.EvalSymlinks
+// returns the long spelling of an 8.3 name (a volume may keep both
+// C:\Users\RUNNER~1 and C:\Users\runneradmin).
+func longSpelling(t *testing.T, p string) string {
+	t.Helper()
+	long, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatalf("resolve %q: %v", p, err)
+	}
+	return long
+}
+
+// shortSpelling is p spelled with 8.3 names, or p itself when this volume
+// keeps no short name for it (fsutil 8dot3name disabled).
+func shortSpelling(t *testing.T, p string) string {
+	t.Helper()
+	buf := make([]uint16, 1024)
+	n, err := windows.GetShortPathName(windows.StringToUTF16Ptr(p), &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) >= len(buf) {
+		t.Fatalf("GetShortPathName(%q): %d, %v", p, n, err)
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+// assertGoCacheUnder launches `go env GOCACHE` write-limited and fails unless
+// the child's cache sits in cacheRoot, the tool cache as the confiner was
+// given it. Both sides are compared in their long spelling: the child reports
+// what the sandbox set, and the sandbox resolves the cache root first, so a
+// short-spelled TEMP (the CI runner: C:\Users\RUNNER~1\...) names the same
+// folder as its long form and must not read as a different one.
+func (w winWorld) assertGoCacheUnder(t *testing.T, cacheRoot string) string {
+	t.Helper()
+	want := longSpelling(t, cacheRoot)
+	out, code := w.launch(t, seam.PermissionTierProject, "go", "env", "GOCACHE")
+	got := strings.TrimSpace(out)
+	if code != 0 || !strings.HasPrefix(got, want+string(os.PathSeparator)) {
+		t.Fatalf("write-limited go cache is %q (exit %d), want under %q", out, code, want)
+	}
+	t.Logf("child go cache %q is under %q, given as %q", got, want, cacheRoot)
+	return got
+}
+
 func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 	w := newWinWorld(t)
 	for _, tier := range []seam.PermissionTier{seam.PermissionTierProject, seam.PermissionTierFull} {
@@ -159,25 +204,43 @@ func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 			t.Fatalf("write-limited child wrote outside the workspace: exit %d stat %v", code, statErr)
 		}
 	}
-	if out, _ := w.launch(t, seam.PermissionTierProject, "go", "env", "GOCACHE"); !strings.HasPrefix(strings.TrimSpace(out), w.cache) {
-		t.Fatalf("write-limited go cache is %q, want under %q", out, w.cache)
-	}
+	w.assertGoCacheUnder(t, w.cache)
 	logs := w.logs.String()
 	for _, want := range []string{"mechanism=windows_low_integrity", "confinement=low_integrity"} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("receipts lack %s:\n%s", want, logs)
 		}
 	}
-	// The first launch at each tier shows the lasting protections it set.
-	escaped := func(path string) string { return strings.ReplaceAll(path, `\`, `\\`) }
+	// The first launch at each tier shows the lasting protections it set; the
+	// receipts name the roots as the sandbox resolved them, so resolve these.
+	escaped := func(path string) string { return strings.ReplaceAll(longSpelling(t, path), `\`, `\\`) }
+	data, workspace := escaped(w.data), escaped(w.ws)
 	for _, line := range strings.Split(logs, "\n") {
-		if strings.Contains(line, "sandbox child started") && strings.Contains(line, "protections_set=\"[") && strings.Contains(line, escaped(w.data)) {
+		if strings.Contains(line, "sandbox child started") && strings.Contains(line, "protections_set=\"[") && strings.Contains(line, data) {
 			t.Logf("receipt: %s", line)
 		}
 	}
-	if !strings.Contains(logs, escaped(w.ws)) {
-		t.Fatalf("receipts never name the workspace %s as a write root:\n%s", w.ws, logs)
+	if !strings.Contains(logs, workspace) {
+		t.Fatalf("receipts never name the workspace %s as a write root:\n%s", workspace, logs)
 	}
+}
+
+// The tool cache may reach the confiner in 8.3 form, as the CI runner's
+// C:\Users\RUNNER~1\AppData\Local\Temp does; the check then must compare
+// resolved spellings, not the letters the operator happened to use.
+func TestWindowsSandboxCacheRootShortSpelling(t *testing.T) {
+	w := newWinWorld(t)
+	if err := os.MkdirAll(w.cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	short := shortSpelling(t, w.cache)
+	if short == w.cache {
+		t.Skipf("this volume keeps no 8.3 name for %q (fsutil 8dot3name query %s); nothing to construct",
+			w.cache, filepath.VolumeName(w.cache))
+	}
+	t.Logf("cache root %q has the 8.3 spelling %q", w.cache, short)
+	w.tool.confiner.CacheRoot = short
+	w.assertGoCacheUnder(t, short)
 }
 
 // The foreground path without a job service (exec.Cmd) carries the token too.
