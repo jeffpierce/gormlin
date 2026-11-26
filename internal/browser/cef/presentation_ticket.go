@@ -17,10 +17,11 @@ type PresentationError struct {
 
 func (e *PresentationError) Error() string { return e.Cause.Error() }
 func (e *PresentationError) Unwrap() error { return e.Cause }
-func (h *Host) ApplyBrowserPresentation(ctx context.Context, key BrowserKey, rect Rect, holes []OcclusionRect, zoom float64, visible bool, guards ...func() error) *DispatchTicket {
+func (h *Host) ApplyBrowserPresentation(ctx context.Context, key BrowserKey, pane, rect Rect, holes []OcclusionRect, zoom float64, visible bool, guards ...func() error) *DispatchTicket {
 	ownedHoles := append([]OcclusionRect(nil), holes...)
 	admission, guard := h.presentationDispatch(ctx, key, guards...)
 	return h.Dispatch(ctx, admission, guard, func() error {
+		h.noteBrowserPane(key.handle, pane, rect, visible)
 		primary, secondary := h.applyPresentationNative(key.handle, rect, ownedHoles, zoom, visible)
 		if primary != nil {
 			return &PresentationError{Cause: primary}
@@ -36,7 +37,7 @@ func (h *Host) ApplyPresentation(handle Handle, rect Rect, holes []OcclusionRect
 	if !ok {
 		return ErrCloseTargetGone, nil
 	}
-	_, err := h.ApplyBrowserPresentation(context.Background(), key, rect, holes, zoom, visible).Wait(context.Background())
+	_, err := h.ApplyBrowserPresentation(context.Background(), key, rect, rect, holes, zoom, visible).Wait(context.Background())
 	var presentation *PresentationError
 	if errors.As(err, &presentation) && presentation.Secondary {
 		return nil, presentation.Cause

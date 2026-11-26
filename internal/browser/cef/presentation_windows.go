@@ -28,7 +28,7 @@ func (h *Host) applyPresentationNative(handle Handle, rect Rect, holes []Occlusi
 	}
 	var nativeError C.uint
 	if C.shim_set_bounds(C.int(handle), C.int(rect.X), C.int(rect.Y), C.int(rect.W), C.int(rect.H), &nativeError) == 0 {
-		return fmt.Errorf("cef: native bounds apply failed: handle=%d win32_error=%d", handle, uint32(nativeError)), nil
+		return fmt.Errorf("cef: native bounds apply failed: step=SetWindowPos handle=%d win32_error=%d", handle, uint32(nativeError)), nil
 	}
 	var ptr *C.shim_occlusion_rect_t
 	if len(raw) > 0 {

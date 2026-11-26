@@ -9,6 +9,22 @@ import (
 )
 
 func (b *browserWiring) routeEvent(ev cef.Event) {
+	if ev.Kind == cef.EventFullscreen {
+		b.mu.Lock()
+		tab := b.tabs[ev.Handle]
+		id := ""
+		if tab != nil {
+			id = tab.ID
+		}
+		rect := b.rendererRect
+		b.mu.Unlock()
+		state := "left"
+		if ev.Fullscreen {
+			state = "entered"
+		}
+		b.log.Info("browser page fullscreen", "module", "browser", "tab_id", id, "handle", ev.Handle, "requested_rect", [4]int32{rect.X, rect.Y, rect.W, rect.H}, "state", state, "cause", "cef_fullscreen_mode_change", "effect", "fullscreen_state_observed")
+		return
+	}
 	if b.adapter != nil && b.browserWindowRetiring() { // a quit asking the pages still routes them
 		return
 	}

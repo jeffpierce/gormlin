@@ -12,6 +12,7 @@
  */
 
 #include "shim_internal.h"
+#include "shim_presentation_trace.h"
 #include "shim_download.h"
 #include "shim_find.h"
 #include "shim_views_private.h"
@@ -57,6 +58,14 @@ static cef_life_span_handler_t* g_lifespan = NULL;
 static cef_load_handler_t* g_load = NULL;
 static cef_download_handler_t* g_download = NULL;
 static cef_browser_process_handler_t* g_bph = NULL;
+
+static void CEF_CALLBACK on_fullscreen_mode_change(cef_display_handler_t* self,
+                                                   cef_browser_t* browser,
+                                                   int fullscreen) {
+  (void)self;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_FULLSCREEN, NULL, fullscreen);
+}
 
 void shim_context_menu_install(cef_client_t* client);
 void shim_shell_permission_install(cef_client_t* client);
@@ -155,6 +164,7 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) {
     shim_shell_retire(h, 1);
+    shim_presentation_event(SHIM_PRESENTATION_PAGE_CLOSED, h);
     shim_table_free(h);
     shim_emit_event(h, SHIM_EV_BEFORECLOSE, NULL, 0);
 #if defined(__linux__)
@@ -181,7 +191,10 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
   shim_page_canvas_apply(browser, 2); /* a theme change since may have reset it */
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
-  if (h != 0) shim_native_document_commit(h, browser, frame, transitionType);
+  if (h != 0) {
+    shim_native_document_commit(h, browser, frame, transitionType);
+    shim_presentation_event(SHIM_PRESENTATION_NAVIGATION_COMMIT, h);
+  }
 }
 
 static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
@@ -237,6 +250,7 @@ void shim_client_init(void) {
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  g_display->on_fullscreen_mode_change = on_fullscreen_mode_change;
   shim_favicon_install(g_display);
   shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;

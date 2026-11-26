@@ -63,8 +63,21 @@ func (h *Host) StopBrowserLoad(ctx context.Context, key BrowserKey) error {
 }
 
 func (h *Host) ShowBrowser(ctx context.Context, key BrowserKey, visible bool, guards ...func() error) *DispatchTicket {
+	return h.showBrowser(ctx, key, visible, false, guards...)
+}
+
+// HideBrowserPane records the shell's hide intent even when a separate
+// bounds apply is waiting for a fresh shell measurement.
+func (h *Host) HideBrowserPane(ctx context.Context, key BrowserKey, guards ...func() error) *DispatchTicket {
+	return h.showBrowser(ctx, key, false, true, guards...)
+}
+
+func (h *Host) showBrowser(ctx context.Context, key BrowserKey, visible, paneHidden bool, guards ...func() error) *DispatchTicket {
 	admission, guard := h.presentationDispatch(ctx, key, guards...)
 	return h.Dispatch(ctx, admission, guard, func() error {
+		if paneHidden {
+			h.noteBrowserPaneHidden(key.handle)
+		}
 		show := 0
 		if visible {
 			show = 1

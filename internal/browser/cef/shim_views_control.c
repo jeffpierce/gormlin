@@ -2,6 +2,7 @@
 
 #include "shim_views_private.h"
 #include "shim_window_return.h"
+#include "shim_presentation_trace.h"
 #if defined(__linux__)
 #include "shim_linux_private.h"
 #endif
@@ -151,6 +152,7 @@ void CEF_CALLBACK shim_views_window_activation_changed(
   shim_focus(g_shell_handle);
   shim_emit_event(g_shell_handle, SHIM_EV_SHELL_FOCUS_REQUESTED, NULL, 0);
 done:
+  if (active) shim_presentation_event(SHIM_PRESENTATION_WINDOW_ACTIVATED, 0);
   if (window) window->base.base.base.release(&window->base.base.base);
 }
 

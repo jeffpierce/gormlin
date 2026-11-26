@@ -22,6 +22,8 @@ const moduleBrowser = "browser"
 // the shim's wire is the authority. 0 is never a valid kind.
 type EventKind int
 
+const EventFullscreen EventKind = 64
+
 const (
 	EventTitle            EventKind = 1
 	EventConsole          EventKind = 2
@@ -64,6 +66,8 @@ const (
 
 func (k EventKind) String() string {
 	switch k {
+	case EventFullscreen:
+		return "fullscreen"
 	case EventTitle:
 		return "title"
 	case EventFavicon:
@@ -138,6 +142,7 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
+	Fullscreen        bool
 	Key               BrowserKey // Exact native incarnation, captured before close removes projections.
 	Handle            Handle
 	Kind              EventKind
@@ -184,6 +189,8 @@ const consoleSep = '|'
 func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 	ev := Event{Handle: handle, Kind: EventKind(kind)}
 	switch ev.Kind {
+	case EventFullscreen:
+		ev.Fullscreen = aux != 0
 	case EventTitle:
 		ev.Title = str
 	case EventFavicon:
