@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,8 +17,40 @@ func (a *Authority) acceptanceRevision(ctx context.Context) (seam.ConfigRevision
 	return a.configRevision, nil
 }
 
+// maxPolicyCauseBytes bounds the cause a refusal puts in its operator message
+// and wire cause (gormlin_bugs:291). A dependency error can be several KB of
+// transcript; the chat row must stay readable. The WARN receipt for the same
+// refusal still logs the full redacted cause with cause_bytes and
+// cause_truncated.
+const maxPolicyCauseBytes = 500
+
+// policyCauseEllipsis marks a cause that was cut to fit maxPolicyCauseBytes.
+const policyCauseEllipsis = "…"
+
+// policyCauseText redacts the error for an operator-facing refusal and returns
+// the full redacted text beside the bounded form. A cut happens on a UTF-8 rune
+// boundary so the bounded text stays valid UTF-8.
+func policyCauseText(err error) (full, bounded string, truncated bool) {
+	full, _ = diag.RedactOperatorSummary(err.Error())
+	if len(full) <= maxPolicyCauseBytes {
+		return full, full, false
+	}
+	cut := maxPolicyCauseBytes
+	for cut > 0 && !utf8.RuneStart(full[cut]) {
+		cut--
+	}
+	return full, full[:cut] + policyCauseEllipsis, true
+}
+
+// policyCauseReceipt is the refusal WARN's cause evidence: the full redacted
+// cause, its size in bytes, and whether the bounded message was cut.
+func policyCauseReceipt(err error) (cause string, causeBytes int, causeTruncated bool) {
+	full, _, truncated := policyCauseText(err)
+	return full, len(full), truncated
+}
+
 func policyUnavailable(step, detail string, err error) seam.TypedError {
-	cause, _ := diag.RedactOperatorSummary(err.Error())
+	_, cause, _ := policyCauseText(err)
 	message := fmt.Sprintf("%s: %s", detail, cause)
 	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
@@ -46,9 +79,11 @@ func (a *Authority) admissionFailure(job *dispatchJob, err error) seam.TypedErro
 		typed = policyUnavailable("usage_admission",
 			fmt.Sprintf("Usage admission failed for conversation %s", job.cmd.ConversationID), err)
 		if a.log != nil {
+			cause, causeBytes, causeTruncated := policyCauseReceipt(err)
 			a.logWith(job.op.operationID, job.op.traceID).Warn("message: usage admission failed; request not sent",
 				"receipt", true, "decision_point", "usage_admission", "operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
-				"cause_type", typedCauseType(err), "cause", typed.UnderlyingCause.Message, "effect", "turn not sent")
+				"cause_type", typedCauseType(err), "cause", cause, "cause_bytes", causeBytes, "cause_truncated", causeTruncated,
+				"effect", "turn not sent")
 		}
 		return typed
 	}

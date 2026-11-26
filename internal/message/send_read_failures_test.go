@@ -43,9 +43,9 @@ func TestSendAdmissionReadFailureKeepsItsCause(t *testing.T) {
 		name, step, input string
 	}{
 		{"revision reader", "config_revision", "live configuration revision"},
-		{"atomic snapshot reader", "general_settings", "general settings snapshot"},
+		{"atomic snapshot reader", "admission_config", "live configuration snapshot"},
 		{"general settings reader", "general_settings", "general settings snapshot"},
-		{"route snapshot refresh", "general_settings", "general settings snapshot for the current route"},
+		{"route snapshot refresh", "admission_config", "live configuration snapshot for the current route"},
 		{"chat effort reader", "conversation_effort", "saved reasoning effort"},
 		{"chat window reader", "conversation_window", "saved context-window choice"},
 	} {
