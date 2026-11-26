@@ -8,8 +8,6 @@ package cef
 import "C"
 
 import (
-	"context"
-	"errors"
 	"image"
 	"log/slog"
 	"slices"
@@ -33,9 +31,8 @@ const (
 	repairCauseStillMismatched = "still_mismatched"
 	repairCauseRemeasureFailed = "remeasure_failed"
 	repairCauseNoReapply       = "no_reapply_observed"
+	repairCauseReshown         = "reshown_while_escaped"
 )
-
-var errRepairNoHost = errors.New("cef: no active host for presentation repair")
 
 type repairPhase uint8
 
@@ -53,6 +50,7 @@ const (
 	repairStepRequest
 	repairStepRepaired
 	repairStepHide
+	repairStepRehide
 	repairStepEnd
 )
 
@@ -132,7 +130,12 @@ func (s *presentationTrace) decideRepair(state *presentationPage, read repairRea
 		episode.phase = repairHidden
 		return repairDecision{step: repairStepHide, cause: repairCauseStillMismatched}
 	case repairHidden:
-		// Stay hidden. A clean read or an active-handle change re-arms the net.
+		// A visible apply re-showed a page that is still escaped: hide it again,
+		// without another remeasure (no loop: a hide never causes an apply). A
+		// clean read or an active-handle change re-arms the net.
+		if slices.Contains(read.reasons, "page_covers_shell_chrome") {
+			return repairDecision{step: repairStepRehide, cause: repairCauseReshown}
+		}
 		return repairDecision{}
 	}
 	if read.handle != read.active || !read.visible ||
@@ -218,6 +221,11 @@ func (s *presentationTrace) repairTick(log *slog.Logger) {
 		case result := <-s.repairs:
 			state := s.pages[result.handle]
 			decision := s.settleRepair(state, result)
+			if decision.step == repairStepNone {
+				log.Debug("browser presentation repair result ignored", "module", moduleBrowser, "receipt", true,
+					"handle", result.handle, "episode", result.episode, "page_known", state != nil, "error", result.err,
+					"cause", "episode_not_awaiting_or_remeasure_succeeded")
+			}
 			s.applyRepair(log, result.handle, state, decision, "", result.err)
 		default:
 			now := time.Now()
@@ -241,7 +249,10 @@ func (s *presentationTrace) applyRepair(log *slog.Logger, handle Handle, state *
 			"handle", handle, "episode", episode.number, "reasons", episode.reasons,
 			"page_hwnd", episode.pageHWND, "page_rect", episode.pageRect,
 			"requested_pane_rect", episode.pane, "source", episode.source)
-		s.dispatchRemeasure(handle, episode.number)
+		if err := s.dispatchRemeasure(log, handle, episode.number); err != nil {
+			failed := repairRemeasureResult{handle: handle, episode: episode.number, err: err}
+			s.applyRepair(log, handle, state, s.settleRepair(state, failed), "", err)
+		}
 	case repairStepRepaired:
 		log.Info("browser presentation repaired", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "episode", episode.number,
@@ -262,37 +273,12 @@ func (s *presentationTrace) applyRepair(log *slog.Logger, handle Handle, state *
 			args = append(args, "error", causeErr)
 		}
 		log.Warn("browser page hidden to keep shell reachable", args...)
+	case repairStepRehide:
+		C.shim_show(C.int(handle), 0)
+		log.Debug("browser page hidden again to keep shell reachable", "module", moduleBrowser, "receipt", true,
+			"handle", handle, "episode", episode.number, "cause", decision.cause, "source", source)
 	case repairStepEnd:
 		log.Debug("browser presentation repair episode ended", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "episode", episode.number)
 	}
-}
-
-// dispatchRemeasure asks the shell to re-measure off the UI thread. The wait
-// happens in a goroutine because RequestStageRemeasureContext dispatches onto
-// the CEF UI thread and waits; the caller of this function is that thread.
-func (s *presentationTrace) dispatchRemeasure(handle Handle, episode uint64) {
-	if s.repairs == nil {
-		s.repairs = make(chan repairRemeasureResult, repairResultDepth)
-	}
-	result := repairRemeasureResult{handle: handle, episode: episode}
-	host := getActiveHost()
-	if host == nil {
-		result.err = errRepairNoHost
-		select {
-		case s.repairs <- result:
-		default:
-		}
-		return
-	}
-	results := s.repairs
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), repairRemeasureTimeout)
-		defer cancel()
-		result.err = host.RequestStageRemeasureContext(ctx)
-		select {
-		case results <- result:
-		default:
-		}
-	}()
 }

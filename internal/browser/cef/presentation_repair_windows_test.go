@@ -52,9 +52,20 @@ func TestPresentationRepairHidesOnceAfterPaneApply(t *testing.T) {
 	if got := trace.decideRepair(state, repairTestRead(true, "pane_apply")); got.step != repairStepHide || got.cause != repairCauseStillMismatched {
 		t.Fatalf("pane apply judgement = %+v, want hide still_mismatched", got)
 	}
-	// One hide per episode: further mismatches cannot hide again.
-	if got := trace.decideRepair(state, repairTestRead(true, "pane_apply")); got.step != repairStepNone {
-		t.Fatalf("repeat mismatch step = %v, want none", got.step)
+	// While the page stays hidden (outside the pane, not covering the shell),
+	// a repeat mismatch does nothing: no second remeasure, no second WARN.
+	hiddenRead := repairTestRead(true, "pane_apply")
+	hiddenRead.reasons = []string{"page_window_outside_pane"}
+	if got := trace.decideRepair(state, hiddenRead); got.step != repairStepNone {
+		t.Fatalf("hidden repeat mismatch step = %v, want none", got.step)
+	}
+	// A visible apply re-showed it while still escaped: hide again, same
+	// episode, no new remeasure request.
+	if got := trace.decideRepair(state, repairTestRead(true, "pane_apply")); got.step != repairStepRehide || got.cause != repairCauseReshown {
+		t.Fatalf("re-shown escape = %+v, want rehide reshown_while_escaped", got)
+	}
+	if state.episode.phase != repairHidden || state.episode.number != 1 {
+		t.Fatalf("after rehide episode = %+v, want hidden episode 1", state.episode)
 	}
 }
 
