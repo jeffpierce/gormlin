@@ -260,6 +260,21 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("original operation did not settle")
 				}
+				// The result frame is sent before the operation leaves the authority's in-flight set
+				// (message/receipt.go, finalize), and a send to the conversation is refused as busy until it has.
+				// Wait for that departure, not for the result, before the next turn is sent.
+				for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+					active, err := a.IsOperationActive(ctx, original)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !active {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("original operation stayed in flight after its result")
+					}
+				}
 				current, err := readCoordinate(ctx, from.ConversationID)
 				if err != nil {
 					t.Fatal(err)
