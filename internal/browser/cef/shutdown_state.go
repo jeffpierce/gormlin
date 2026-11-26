@@ -27,6 +27,8 @@ type hostLifecycle struct {
 	startMu          sync.Mutex
 	started          bool
 	initializeCalled atomic.Bool
+	extensionWindow  atomic.Pointer[ExtensionWindowOpen]
+	extensionClosing atomic.Bool
 	dispatchBodies   dispatchBodyOwners
 	shellObservers   shellObserverBodies
 	once             sync.Once

@@ -1,6 +1,7 @@
 //go:build linux
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_signal.h"
 #include "include/capi/cef_task_capi.h"
@@ -133,6 +134,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD_OPTIONAL(cef_display_get_nearest_point, fp_display_nearest_point_t);
   LOAD_OPTIONAL(cef_display_get_primary, fp_display_primary_t);
   LOAD_OPTIONAL(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
+  LOAD_OPTIONAL(cef_parse_json_buffer, void*);
   LOAD_OPTIONAL(cef_value_create, cef_value_t* (*)(void));
   /* As on Windows (shim_core_optional_windows.c): favicons, the page
    * permission sweep and extension browsers read CEF string lists. */
@@ -247,6 +249,7 @@ int shim_start(const unsigned short* content, int content_len,
   shim_set_str(&settings.cache_path, content, content_len);
   shim_set_str(&settings.root_cache_path, root, root_len);
   shim_set_str(&settings.log_file, log_file, log_len);
+  shim_branding_settings(&settings);
   args.argc = g_argc; args.argv = g_argv;
   g_app->base.add_ref(&g_app->base);
   shim_signal_capture();
@@ -256,6 +259,7 @@ int shim_start(const unsigned short* content, int content_len,
   shim_signal_onstack();
   if (!initialized) return -2;
   shim_lifecycle_initialized();
+  shim_branding_started();
   if (!shim_contexts_start(content, content_len, shell, shell_len)) return -4;
   if (!shim_home_register()) return -3;
   return 0;

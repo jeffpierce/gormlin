@@ -1,0 +1,266 @@
+//go:build ceftrustedinput && (windows || linux)
+
+package cef
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const brandingProbeMetadata = `
+async function readBranding() {
+  const data = navigator.userAgentData;
+  return {ua: navigator.userAgent, brands: data?.brands, mobile: data?.mobile,
+    platform: data?.platform, entropy: await data?.getHighEntropyValues([
+      'architecture', 'bitness', 'formFactors', 'fullVersionList', 'model',
+      'platformVersion', 'uaFullVersion', 'wow64'
+    ])};
+}`
+
+const brandingProbePage = `<!doctype html><meta charset=utf-8><title>branding probe</title>
+<script>` + brandingProbeMetadata + `
+(async () => {
+  console.log('BRAND page ' + JSON.stringify(await readBranding()));
+  await fetch('/headers');
+  const worker = new Worker('/dedicated.js');
+  worker.onmessage = e => console.log('BRAND dedicated ' + JSON.stringify(e.data));
+  worker.onerror = e => console.log('BRAND error ' + JSON.stringify(e.message));
+  await navigator.serviceWorker.register('/service.js');
+  const registration = await navigator.serviceWorker.ready;
+  const channel = new MessageChannel();
+  channel.port1.onmessage = e => console.log('BRAND service ' + JSON.stringify(e.data));
+  registration.active.postMessage(null, [channel.port2]);
+})().catch(e => console.log('BRAND error ' + JSON.stringify(String(e))));
+</script>`
+
+// TestHostBrowserBranding needs a real CEF runtime. Run this test alone
+// since the other gated tests also own the process's one CEF lifetime.
+func TestHostBrowserBranding(t *testing.T) {
+	mode := os.Getenv("GORMLIN_CEF_BRANDING_PROBE")
+	if mode == "" {
+		for _, variant := range []string{"stock", "full", "page"} {
+			t.Run(variant, func(t *testing.T) {
+				// Chromium on Windows keeps BrowserMetrics open until process
+				// exit, so the parent owns cleanup after the witness exits.
+				run := exec.Command(os.Args[0], "-test.run=TestHostBrowserBranding", "-test.v")
+				run.Env = append(os.Environ(), "GORMLIN_CEF_BRANDING_PROBE="+variant,
+					"GORMLIN_CEF_BRANDING_ROOT="+t.TempDir())
+				out, err := run.CombinedOutput()
+				t.Logf("%s", out)
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+		return
+	}
+	if mode == "stock" {
+		brandingBuildVersion = ""
+	}
+	brandingFullOverride = mode == "full"
+	headers := make(chan struct {
+		path string
+		data http.Header
+	}, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Accept-CH", "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-WoW64, Sec-CH-UA-Form-Factors")
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, brandingProbePage)
+		case "/dedicated.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, brandingProbeMetadata+"readBranding().then(value => postMessage(value));")
+		case "/service.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, brandingProbeMetadata+`
+self.addEventListener('message', event => event.waitUntil(
+  readBranding().then(value => event.ports[0].postMessage(value))));`)
+		case "/headers":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		headers <- struct {
+			path string
+			data http.Header
+		}{r.URL.Path, r.Header.Clone()}
+	}))
+	defer server.Close()
+
+	root := os.Getenv("GORMLIN_CEF_BRANDING_ROOT")
+	if root == "" {
+		t.Fatal("missing probe data directory")
+	}
+	for _, dir := range []string{"artifacts", "objects"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ConfigureShellResources("gormlin-artifacts", filepath.Join(root, "artifacts"), filepath.Join(root, "objects")); err != nil {
+		t.Fatalf("configure shell resources: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	brandingOutcome := make(chan string, 8)
+	host, err := Start(ctx, Options{
+		Title:     "Gormlin branding probe",
+		CachePath: filepath.Join(root, "cef-content"),
+		LogPath:   filepath.Join(root, "cef.log"),
+		Log: slog.New(brandingProbeLog{Handler: slog.NewTextHandler(os.Stderr,
+			&slog.HandlerOptions{Level: slog.LevelDebug}), outcome: brandingOutcome}),
+	})
+	if err != nil {
+		t.Fatalf("start CEF host: %v", err)
+	}
+	defer func() {
+		shutdown, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		if err := host.Shutdown(shutdown); err != nil {
+			t.Errorf("shutdown CEF host: %v", err)
+		}
+	}()
+	shell, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}, false)
+	if err != nil {
+		t.Fatalf("create window: %v", err)
+	}
+	var handle Handle
+	if mode == "page" {
+		// Match cmd/gormlin startup. The first content browser already exists
+		// while the app's shell document is still at about:blank.
+		handle, err = host.CreateBrowser("about:blank", Rect{W: 800, H: 600})
+		if err != nil {
+			t.Fatalf("create blank initial content browser: %v", err)
+		}
+		if err := host.Navigate(shell, ShellURL); err != nil {
+			t.Fatalf("navigate to shell resources: %v", err)
+		}
+		for metadata, applied := false, false; !metadata || !applied; {
+			select {
+			case result := <-brandingOutcome:
+				switch result {
+				case "browser UA-CH metadata captured":
+					metadata = true
+				case "browser UA-CH override applied":
+					applied = true
+				default:
+					t.Fatalf("initial UA-CH metadata: %s", result)
+				}
+			case <-ctx.Done():
+				t.Fatal("initial browser metadata did not settle")
+			}
+		}
+		if err := host.Navigate(handle, server.URL+"/"); err != nil {
+			t.Fatalf("navigate initial content browser: %v", err)
+		}
+	} else {
+		handle, err = host.CreateBrowser(server.URL+"/", Rect{W: 800, H: 600})
+		if err != nil {
+			t.Fatalf("create content browser: %v", err)
+		}
+	}
+	if err := host.Show(handle, true); err != nil {
+		t.Fatalf("show content browser: %v", err)
+	}
+
+	type jsObservation struct {
+		UA      string          `json:"ua"`
+		Brands  json.RawMessage `json:"brands"`
+		Entropy struct {
+			FullVersionList []brandVersion `json:"fullVersionList"`
+			Architecture    string
+			PlatformVersion string
+		}
+	}
+	js := map[string]jsObservation{}
+	requests := map[string]http.Header{}
+	for len(js) < 3 || len(requests) < 4 {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("incomplete probe: page/worker observations=%d requests=%d", len(js), len(requests))
+		case incoming := <-headers:
+			t.Logf("%s UA=%q CH=%q CH-full=%q", incoming.path, incoming.data.Get("User-Agent"),
+				incoming.data.Get("Sec-CH-UA"), incoming.data.Get("Sec-CH-UA-Full-Version-List"))
+			requests[incoming.path] = incoming.data
+		case ev := <-host.Events():
+			if ev.Kind != EventConsole || ev.Handle != handle || !strings.HasPrefix(ev.Console.Message, "BRAND ") {
+				continue
+			}
+			source, raw, _ := strings.Cut(strings.TrimPrefix(ev.Console.Message, "BRAND "), " ")
+			t.Logf("%s %s", source, raw)
+			if source == "error" {
+				t.Fatalf("probe page error: %s", raw)
+			}
+			var value jsObservation
+			if err := json.Unmarshal([]byte(raw), &value); err != nil {
+				t.Fatalf("decode %s: %v", source, err)
+			}
+			js[source] = value
+		}
+	}
+	suffix := " Gormlin/" + brandingBuildVersion
+	if mode == "stock" {
+		if strings.Contains(js["page"].UA, " Gormlin/") ||
+			len(js["page"].Entropy.FullVersionList) == 0 ||
+			requests["/headers"].Get("Sec-CH-UA-Full-Version-List") == "" {
+			t.Errorf("stock page branded: %q", js["page"].UA)
+		}
+		return
+	}
+	if !strings.HasSuffix(js["page"].UA, suffix) || !strings.HasSuffix(requests["/"].Get("User-Agent"), suffix) {
+		t.Errorf("missing trailing %q from page or first request", suffix)
+	}
+	if mode == "full" {
+		if !strings.Contains(requests["/"].Get("Sec-CH-UA"), "Chromium") ||
+			requests["/headers"].Get("Sec-CH-UA-Full-Version-List") != "" ||
+			len(js["page"].Entropy.FullVersionList) != 0 ||
+			js["page"].Entropy.Architecture != "" || js["page"].Entropy.PlatformVersion != "" {
+			t.Error("full settings override did not retain low-entropy hints and strip high-entropy hints as observed")
+		}
+		return
+	}
+	const branded = "Gormlin Chromium"
+	if !strings.Contains(requests["/"].Get("Sec-CH-UA"), branded) ||
+		!strings.Contains(requests["/headers"].Get("Sec-CH-UA-Full-Version-List"), branded) ||
+		!strings.Contains(string(js["page"].Brands), branded) ||
+		len(js["page"].Entropy.FullVersionList) < 3 || js["page"].Entropy.Architecture == "" ||
+		js["page"].Entropy.PlatformVersion == "" {
+		t.Error("page override missing Gormlin brand or native high-entropy client hints")
+	}
+	if !strings.Contains(string(js["dedicated"].Brands), branded) ||
+		!strings.HasSuffix(js["dedicated"].UA, suffix) {
+		t.Error("dedicated worker did not inherit the page override")
+	}
+	if strings.Contains(string(js["service"].Brands), branded) ||
+		strings.HasSuffix(js["service"].UA, suffix) ||
+		len(js["service"].Entropy.FullVersionList) == 0 {
+		t.Error("service worker did not retain stock Chromium metadata")
+	}
+}
+
+type brandingProbeLog struct {
+	slog.Handler
+	outcome chan<- string
+}
+
+func (l brandingProbeLog) Handle(ctx context.Context, record slog.Record) error {
+	if strings.HasPrefix(record.Message, "browser UA-CH ") {
+		l.outcome <- record.Message
+		return l.Handler.Handle(ctx, record)
+	}
+	if record.Message == "browser user agent configured" || record.Level >= slog.LevelWarn {
+		return l.Handler.Handle(ctx, record)
+	}
+	return nil
+}

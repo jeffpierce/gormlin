@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_views_private.h"
+#include "shim_branding.h"
 #if defined(__APPLE__)
 #include "shim_mac_popup_window.h"
 #endif
@@ -18,6 +19,7 @@ static void CEF_CALLBACK view_browser_created(
   shim_lifecycle_adopted(browser,handle);
   int browser_id = slot->browser_id;
   shim_emit_event(handle, SHIM_EV_CREATED, NULL, browser_id);
+  shim_branding_create(handle);
 done:
   if (browser) browser->base.release(&browser->base);
   if (view) view->base.base.release(&view->base.base);

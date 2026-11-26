@@ -21,6 +21,8 @@ typedef struct shim_slot_t {
   cef_browser_view_t* view;
   struct _cef_overlay_controller_t* overlay;
   cef_registration_t* ax_registration;
+  struct shim_branding_state* branding;
+  int branding_attempted;
   void* owner_state;       /* platform-native owner state */
   struct shim_mac_content_t* mac_content;
   int zoom_observed;

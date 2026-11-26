@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
 static cef_browser_process_handler_t* g_bph;
+extern cef_client_t* CEF_CALLBACK shim_extension_default_client(cef_browser_process_handler_t* self);
 
 /* --- browser process handler: forwards pump scheduling to Go --- */
 
@@ -19,6 +20,7 @@ cef_browser_process_handler_t* shim_browser_process_handler(void) {
     g_bph = (cef_browser_process_handler_t*)shim_rc_new(
         sizeof(cef_browser_process_handler_t));
     g_bph->on_schedule_message_pump_work = on_schedule_message_pump_work;
+    g_bph->get_default_client = shim_extension_default_client;
   }
   return g_bph;
 }

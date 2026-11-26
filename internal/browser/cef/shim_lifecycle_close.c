@@ -58,7 +58,7 @@ int shim_lifecycle_drain(uint64_t attempt) {
  shim_lifecycle_poll_windows();
  int error=0;
  for(shim_lifecycle_browser_t* e=shim_lifecycle_browsers;e;e=e->next){
-  shim_lifecycle_bind_browser_window(e);
+  if(e->kind!=SHIM_CONTEXT_NATIVE_CHROME)shim_lifecycle_bind_browser_window(e);
   if(e->retired || !e->created || (e->declined && (e->close_attempt==attempt || e->join_attempt==attempt)))continue;
   if(e->is_shell && !shim_lifecycle_shell_permitted)continue;
   int rc=shim_lifecycle_close(e->token,attempt,0);if(rc<0)error=rc;

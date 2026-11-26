@@ -98,7 +98,9 @@ void shim_lifecycle_created(shim_lifecycle_browser_t* e,cef_browser_t* browser) 
  // owned and quarantined rather than discarded with its reservation.
  e->created=1; e->retired=0; e->browser_id=browser->get_identifier(browser);
  browser->base.add_ref(&browser->base); e->browser=browser;
- shim_lifecycle_bind_browser_window(e);
+ // The default client checks that Chrome chose a separate top-level window
+ // before binding its window owner. It may have joined an existing shell.
+ if(e->kind!=SHIM_CONTEXT_NATIVE_CHROME)shim_lifecycle_bind_browser_window(e);
  publish(e,1);
 }
 void shim_lifecycle_adopted(cef_browser_t* browser,int handle) {

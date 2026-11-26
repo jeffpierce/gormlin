@@ -19,7 +19,8 @@ enum {
   SHIM_CONTEXT_SHELL = 2,
   SHIM_CONTEXT_FETCH = 3,
   SHIM_CONTEXT_AGENT = 4,
-  SHIM_CONTEXT_SECURE = 5
+  SHIM_CONTEXT_SECURE = 5,
+  SHIM_CONTEXT_NATIVE_CHROME = 6 /* Chrome default client, without a Gormlin slot */
 };
 
 static inline int shim_kind_is_page(int kind) {

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Extension creation witness controls</title>
+<h1>Extension creation witness</h1>
+<label>Fixture server URL <input id="server-url" type="url" size="40" required></label>
+<p>
+  <button type="button" data-create="tabs">Call chrome.tabs.create</button>
+  <button type="button" data-create="windows">Call chrome.windows.create</button>
+  <button type="button" data-create="blank">Call chrome.tabs.create without a URL</button>
+  <button type="button" data-create="incognito">Call chrome.windows.create for an incognito window</button>
+</p>
+<pre id="results" aria-live="polite"></pre>
+<script src="witness.js"></script>
+</html>
