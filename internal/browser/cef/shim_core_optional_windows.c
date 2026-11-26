@@ -8,12 +8,14 @@
  * webmcp_*_unavailable rather than create a browser without its extra_info). */
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_display_loader.h"
 
 fp_display_nearest_point_t p_cef_display_get_nearest_point = NULL;
 fp_display_primary_t p_cef_display_get_primary = NULL;
 
 void shim_core_load_optional(HMODULE m) {
+  p_cef_parse_json_buffer = (void*)GetProcAddress(m, "cef_parse_json_buffer");
   p_cef_display_get_nearest_point = (fp_display_nearest_point_t)(void*)
       GetProcAddress(m, "cef_display_get_nearest_point");
   p_cef_display_get_primary = (fp_display_primary_t)(void*)

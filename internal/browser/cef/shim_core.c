@@ -9,6 +9,7 @@
  * handle instead of touching a process-wide global. */
 
 #include "shim_internal.h"
+#include "shim_branding.h"
 #include "shim_display_loader.h"
 #include "shim_content_close_windows.h"
 #include "shim_child_process_windows.h"
@@ -197,6 +198,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   shim_set_str(&st.cache_path, content_dir, content_len);
   shim_set_str(&st.root_cache_path, root_dir, root_len);
   shim_set_str(&st.log_file, log_file, log_len);
+  shim_branding_settings(&st);
 
   cef_main_args_t args;
   memset(&args, 0, sizeof(args));
@@ -208,6 +210,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   goCefInitializeEntering(shim_lifecycle_epoch);
   if (!p_cef_initialize(&args, &st, g_app, NULL)) return -2;
   shim_lifecycle_initialized();
+  shim_branding_started();
   if (!shim_contexts_start(content_dir, content_len, shell_dir, shell_len)) {
 
     return -4;

@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #include "shim_mac_page_window.h"
 #include "shim_mac_popup_window.h"
+#include "shim_branding.h"
 #include "include/capi/views/cef_fill_layout_capi.h"
 
 /* Mac page creation: a Chrome-style BrowserView inside its own frameless CEF
@@ -41,6 +42,7 @@ static void CEF_CALLBACK view_browser_created(cef_browser_view_delegate_t* self,
                         r ? r->window_id : 0, 0, 0, 0, 0, "");
   shim_lifecycle_adopted(browser, d->handle);
   shim_emit_event(d->handle, SHIM_EV_CREATED, NULL, slot->browser_id);
+  shim_branding_create(d->handle);
 done:
   if (browser) browser->base.release(&browser->base);
   if (view) view->base.base.release(&view->base.base);
