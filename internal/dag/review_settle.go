@@ -98,6 +98,13 @@ func (s *Store) holdReviewedWithLogger(log *slog.Logger, r *runDoc, t *taskDoc, 
 	t.State, t.Reason = "held", cause
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictHeld, cause
 	r.appendLog("review_held", string(x.ID), string(x.Current), cause+": "+summarize80(v.Reasons), "")
+	if reviewed := r.currentAttempt(x); reviewed != nil {
+		r.HoldWakes = append(r.HoldWakes, holdWake{
+			Meta:     seam.InboxDAGHold{RunID: r.RunID, TaskID: x.ID, HoldID: a.ID, Generation: int64(reviewed.Ordinal), OwnerID: r.Parent.StandingAgentID},
+			Question: "How should this reviewer rejection be resolved? (" + cause + ")",
+			Evidence: cutText(v.Reasons, 8192), Review: true,
+		})
+	}
 	log.Warn("DAG review hold prepared", "module", "dag", "run_id", r.RunID, "task_id", x.ID, "reviewer_task_id", t.ID,
 		"reviewer_attempt_id", a.ID, "cause", cause, "effect", "review hold prepared; run persistence follows")
 }

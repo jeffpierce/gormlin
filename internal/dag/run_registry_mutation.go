@@ -124,6 +124,8 @@ func (s *Store) mutateRunWait(id seam.OpaqueID, exact bool, wait *fenceWait, fn 
 			marker.Result.Revision = s.catalogRevision() + 1
 		}
 	}
+	holdWakes := c.HoldWakes
+	c.HoldWakes = nil
 	var adopted *runDoc
 	if exact {
 		attemptedHere, err = s.persistExactRunWait(expected, c, &notices, true, wait)
@@ -146,6 +148,9 @@ func (s *Store) mutateRunWait(id seam.OpaqueID, exact bool, wait *fenceWait, fn 
 			s.mu.Unlock()
 		}
 		return err
+	}
+	for _, notice := range holdWakes {
+		notices = append(notices, func() { s.publishHoldWake(c, notice) })
 	}
 	if !exact {
 		s.mu.Lock()

@@ -497,6 +497,14 @@ export interface InboxChildResult {
 
 export type InboxChildResultKind = 'child_result.v1';
 
+export interface InboxDAGHold {
+  readonly run_id: string;
+  readonly task_id: string;
+  readonly hold_id: string;
+  readonly generation: number;
+  readonly owner_id: string;
+}
+
 export interface InboxItem {
   readonly provenance?: TranscriptProvenance;
   readonly item_id: string;
@@ -506,6 +514,7 @@ export interface InboxItem {
   readonly transport?: string;
   readonly edited_by?: string;
   readonly source_ref?: string;
+  readonly dag_hold?: InboxDAGHold;
   readonly agent_message?: InboxAgentMessage;
   readonly child_result?: InboxChildResult;
   readonly content: Content;
@@ -519,7 +528,7 @@ export interface InboxItem {
   readonly cause?: string;
 }
 
-export type InboxOrigin = 'operator' | 'agent' | 'job' | 'goal' | 'wake';
+export type InboxOrigin = 'operator' | 'agent' | 'job' | 'goal' | 'wake' | 'dag_hold';
 
 export type InboxState = 'pending' | 'preparing' | 'delivered' | 'failed' | 'removed' | 'cancelled';
 

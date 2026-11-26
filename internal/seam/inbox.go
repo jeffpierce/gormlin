@@ -43,6 +43,7 @@ const (
 	InboxOriginJob      InboxOrigin = "job"
 	InboxOriginGoal     InboxOrigin = "goal"
 	InboxOriginWake     InboxOrigin = "wake"
+	InboxOriginDAGHold  InboxOrigin = "dag_hold"
 )
 
 // InboxState is where an inbox item is in its delivery.
@@ -76,6 +77,7 @@ type InboxItem struct {
 	Transport            string                `json:"transport,omitempty"`
 	EditedBy             OpaqueID              `json:"edited_by,omitempty"`
 	SourceRef            string                `json:"source_ref,omitempty"`
+	DAGHold              *InboxDAGHold         `json:"dag_hold,omitempty"`
 	AgentMessage         *InboxAgentMessage    `json:"agent_message,omitempty"`
 	ChildResult          *InboxChildResult     `json:"child_result,omitempty"`
 	Content              Content               `json:"content"`

@@ -40,6 +40,7 @@ type runDoc struct {
 	Tasks              []*taskDoc                         `json:"tasks"`
 	Edges              []edgeDoc                          `json:"edges"`
 	Cancels            []*cancelDoc                       `json:"cancels,omitempty"`
+	HoldWakes          []holdWake                         `json:"-"` // emitted only after this mutation's run write commits
 	Holds              []*holdDoc                         `json:"holds,omitempty"`
 	Logs               []logDoc                           `json:"logs,omitempty"`
 	NextLog            int64                              `json:"next_log"`

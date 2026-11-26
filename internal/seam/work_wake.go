@@ -16,6 +16,7 @@ const WakeVisibilityCursorVersion = "gormlin.wake-visibility.v1"
 type WakeCreateCommand struct {
 	InboxOrigin            InboxOrigin             `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                  `json:"inbox_source_ref,omitempty"`
+	InboxDAGHold           *InboxDAGHold           `json:"inbox_dag_hold,omitempty"`
 	InboxAgentMessage      *InboxAgentMessage      `json:"inbox_agent_message,omitempty"`
 	InboxChildResult       *InboxChildResult       `json:"inbox_child_result,omitempty"`
 	CommandID              OpaqueID                `json:"command_id"`

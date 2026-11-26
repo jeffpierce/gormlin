@@ -94,10 +94,20 @@ func checkAgentMain(agent, conversation seam.OpaqueID) error {
 	return nil
 }
 
-func withoutAgentMainMessages(items []seam.InboxItem) []seam.InboxItem {
+func nextTurnMainOwner(item seam.InboxItem) seam.OpaqueID {
+	if item.DAGHold != nil {
+		return item.DAGHold.OwnerID
+	}
+	if item.AgentMessage != nil {
+		return item.AgentMessage.TargetID
+	}
+	return ""
+}
+
+func withoutNextTurnNotices(items []seam.InboxItem) []seam.InboxItem {
 	retained := items[:0]
 	for _, item := range items {
-		if item.AgentMessage == nil {
+		if nextTurnMainOwner(item) == "" {
 			retained = append(retained, item)
 		}
 	}

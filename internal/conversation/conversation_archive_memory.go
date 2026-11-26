@@ -67,6 +67,9 @@ func dropFlightMemory(id seam.OpaqueID) int {
 				slog.Warn("conversation.inbox.agent_message_refused", "module", "conversation", "receipt", true,
 					"conversation_id", id, "item_id", k, "sender_id", meta.SenderID, "target_id", meta.TargetID, "cause", "agent_main_conversation_removed")
 			}
+			if hold := r.item.DAGHold; hold != nil && r.item.State == seam.InboxStatePending {
+				dagHoldLog(slog.Default(), *hold, id, k).Warn("DAG hold inbox refused", "cause", "main_conversation_removed")
+			}
 			delete(f.inbox, k)
 			n++
 		}

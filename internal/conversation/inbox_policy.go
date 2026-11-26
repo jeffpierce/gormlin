@@ -41,13 +41,13 @@ func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.Opa
 	items := itemsOf(f.pendingOrdered(conversationID, boundaryOnly))
 	f.mu.Unlock()
 	if toolRound {
-		items = withoutAgentMainMessages(items)
+		items = withoutNextTurnNotices(items)
 	}
 	retained := make([]seam.InboxItem, 0, len(items))
 	changed := false
 	for _, item := range items {
-		if item.AgentMessage != nil {
-			if err := checkAgentMain(item.AgentMessage.TargetID, item.ConversationID); err != nil {
+		if owner := nextTurnMainOwner(item); owner != "" {
+			if err := checkAgentMain(owner, item.ConversationID); err != nil {
 				var failure seam.TypedError
 				if !errors.As(err, &failure) || failure.UnderlyingCause.Type != agentMainChanged {
 					return nil, changed, err

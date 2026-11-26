@@ -39,7 +39,7 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	if err = producer.validFor(s); err != nil {
 		return out, frame, err
 	}
-	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer {
+	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer && producer.identity.Kind != dagHoldWakeProducer {
 		return out, frame, admissionProtocol("wake_selection_missing", "This wake source has no provider selection provenance.")
 	}
 	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {

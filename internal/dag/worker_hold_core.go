@@ -89,6 +89,12 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 	}
 	holdID := seam.NewOpaqueID()
 	err = s.mutate(target.RunID, func(r *runDoc) error {
+		for _, h := range r.Holds {
+			if h.Operation == string(id.OperationID) && h.ToolCallID == id.ToolCallID {
+				holdID = h.ID
+				return errNoChange
+			}
+		}
 		created := now()
 		r.Holds = append(r.Holds, &holdDoc{ID: holdID, Sequence: s.nextHoldSeq(), TaskID: target.TaskID, AttemptID: target.AttemptID,
 			OriginID: target.WorkOriginID, Operation: string(target.OperationID), ToolCallID: id.ToolCallID, Standing: string(target.StandingAgentID),
@@ -96,6 +102,10 @@ func (s *Store) BeginHold(ctx context.Context, id seam.DAGWorkerIdentity, reques
 			State: holdOpen, Generation: 1, CreatedAt: created, UpdatedAt: created})
 		r.touch()
 		r.appendLog("worker_hold_open", string(target.TaskID), string(target.AttemptID), "operator_wait", "")
+		r.HoldWakes = append(r.HoldWakes, holdWake{
+			Meta:     seam.InboxDAGHold{RunID: r.RunID, TaskID: target.TaskID, HoldID: holdID, Generation: 1, OwnerID: r.Parent.StandingAgentID},
+			Question: request.Question, Evidence: request.Evidence, Proposal: request.Proposal,
+		})
 		return nil
 	})
 	if err != nil {

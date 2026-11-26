@@ -17,7 +17,7 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 	}
 	goalProducer := origin == "goal" && source != "" &&
 		(producer.Kind == GoalCommandWorkProducerKind || producer.Kind == MessageWorkProducerKind)
-	if origin != "agent" && origin != "job" && origin != "wake" && !goalProducer && !(origin == "operator" && producer.Kind == "review.feedback") {
+	if origin != "agent" && origin != "job" && origin != "wake" && origin != seam.InboxOriginDAGHold && !goalProducer && !(origin == "operator" && producer.Kind == "review.feedback") {
 		return nil, admissionProtocol("inbox_origin", "Invalid producer inbox origin.")
 	}
 	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1 || cmd.InboxChildResult.ResultID == "") {
@@ -27,6 +27,12 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 		meta.SenderID == "" || meta.SenderID == meta.TargetID || meta.TargetID != coordinate.StandingAgentID || meta.SenderName == "" ||
 		(meta.Urgency != "normal" && meta.Urgency != "urgent")) {
 		return nil, admissionProtocol("inbox_agent_message", "Invalid standing-agent message provenance.")
+	}
+	if hold := cmd.InboxDAGHold; producer.Kind == dagHoldWakeProducer || origin == seam.InboxOriginDAGHold || hold != nil {
+		if producer.Kind != dagHoldWakeProducer || origin != seam.InboxOriginDAGHold || hold == nil ||
+			hold.RunID == "" || hold.TaskID == "" || hold.HoldID == "" || hold.Generation <= 0 || hold.OwnerID != coordinate.StandingAgentID {
+			return nil, admissionProtocol("inbox_dag_hold", "Invalid DAG hold notice provenance.")
+		}
 	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
@@ -48,7 +54,7 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 			ExecutionMode: binding.ExecutionMode, BillingLaneID: binding.BillingLaneID}
 	}
 	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source, ChildResult: cmd.InboxChildResult,
-		AgentMessage: cmd.InboxAgentMessage, Content: cmd.Input, State: "pending", Revision: 1, CreatedAt: wake.CreatedAt, Send: &send}
+		DAGHold: cmd.InboxDAGHold, AgentMessage: cmd.InboxAgentMessage, Content: cmd.Input, State: "pending", Revision: 1, CreatedAt: wake.CreatedAt, Send: &send}
 	return &inboxRecord{item: item, principal: producer.PrincipalID}, nil
 }
 

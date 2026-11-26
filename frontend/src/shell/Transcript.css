@@ -117,12 +117,13 @@
 }
 .gormlinTranscript__message:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 .gormlinTranscript__inboxLabel { display: block; }
-.gormlinTranscript__inputItem[data-agent-message='true'] {
+.gormlinTranscript__inputItem:is([data-agent-message='true'], [data-dag-hold='true']) {
   border: 1px solid var(--color-chat-quote-border);
   border-radius: 8px;
   padding: 10px 14px;
 }
-.gormlinTranscript__message[data-role='user'] .gormlinTranscript__inputItem[data-agent-message='true'] .gormlinTranscript__text {
+.gormlinTranscript__inputItem[data-dag-hold='true'] { border-inline-start: 3px solid var(--color-warning); }
+.gormlinTranscript__message[data-role='user'] .gormlinTranscript__inputItem:is([data-agent-message='true'], [data-dag-hold='true']) .gormlinTranscript__text {
   border-left: 0;
   padding-left: 0;
 }
