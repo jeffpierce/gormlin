@@ -13,10 +13,7 @@ import (
 )
 
 func (h *Host) MouseMoveContext(ctx context.Context, handle Handle, x, y, mods int32) error {
-	return h.DoContentContext(ctx, func() error {
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return err
-		}
+	return h.sendUnobservedInput(ctx, handle, "mouse_move", h.nativeInputDispatch(handle), func() error {
 		if C.shim_mouse_move(C.int(handle), C.int(x), C.int(y), C.int(mods)) == 0 {
 			return h.refuseInputHost(ctx, handle, "mouse_move", false)
 		}
@@ -53,16 +50,24 @@ func (h *Host) sendClick(ctx context.Context, handle Handle, x, y, button, count
 }
 
 func (h *Host) MouseWheelContext(ctx context.Context, handle Handle, x, y, dx, dy int32) error {
-	return h.DoContentContext(ctx, func() error {
-		if err := checkNativeInput(ctx, handle); err != nil {
-			return err
-		}
+	return h.sendUnobservedInput(ctx, handle, "wheel", h.nativeInputDispatch(handle), func() error {
 		trace := h.beginInputDispatch(ctx, handle, "wheel", true,
 			slog.Int("x", int(x)), slog.Int("y", int(y)), slog.Int("dx", int(dx)), slog.Int("dy", int(dy)))
 		err := h.dispatchMouseWheel(handle, x, y, dx, dy, trace)
 		h.endInputDispatch(trace, err)
 		return err
 	})
+}
+
+func (h *Host) nativeInputDispatch(handle Handle) func(context.Context, func() error) error {
+	return func(ctx context.Context, send func() error) error {
+		return h.DoContentContext(ctx, func() error {
+			if err := checkNativeInput(ctx, handle); err != nil {
+				return err
+			}
+			return send()
+		})
+	}
 }
 
 type KeyInput struct {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -65,6 +66,8 @@ func (b *browserWiring) logRendererRect(ctx context.Context, handle cef.Handle, 
 		if b.adapter != nil && b.adapter.host != nil && handle != 0 {
 			if preflight, err := b.adapter.host.SurfacePreflightContext(ctx, handle); err == nil {
 				everShown = preflight.EverShown
+			} else {
+				b.log.Debug("browser renderer preflight unavailable", "module", "browser", "handle", handle, "cause", err)
 			}
 		}
 		args = append(args, "retained_from", origin, "ever_shown", everShown)
@@ -74,7 +77,14 @@ func (b *browserWiring) logRendererRect(ctx context.Context, handle cef.Handle, 
 
 // ensureRendererViewport repairs geometry before target measurement/input, even
 // when the Browser stage has never been shown. It does not change visibility.
-func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.Handle) error {
+func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.Handle, inputAction bool) error {
+	visibilityCtx := context.Background()
+	if inputAction {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		visibilityCtx = ctx
+	}
 	b.mu.Lock()
 	stage, visible, holes := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
 	tabID, adapter, zoom := b.activeTabID, b.adapter, b.stageZoom
@@ -115,6 +125,6 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 	}
 	b.rememberRendererRect(renderer, source)
 	b.logRendererRect(ctx, handle, "mutation", source, stage, renderer, visible)
-	b.logNativeVisibility(handle, tabID, "mutation", operationCause(ctx, "host_startup"), visible)
+	b.logNativeVisibility(visibilityCtx, handle, tabID, "mutation", operationCause(ctx, "host_startup"), visible)
 	return nil
 }

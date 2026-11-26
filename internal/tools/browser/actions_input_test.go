@@ -30,7 +30,7 @@ func TestHostInputErrorPreservesEffectUncertainty(t *testing.T) {
 			testNativeInputFailure{code: "native_input_host_unavailable"}},
 		{"partial native unit", CodeUnknown, "some input in the unit may have reached the page", testNativeInputFailure{}},
 		{"no renderer acknowledgement", CodeInputDeliveryUnconfirmed,
-			"The input was sent, but the page did not confirm it. Check the page before acting again.",
+			"The input may have reached the page. Check the page before acting again.",
 			testNativeInputFailure{unconfirmed: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

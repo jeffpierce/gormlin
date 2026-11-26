@@ -30,10 +30,14 @@ import (
 const trustedInputProbeRootEnv = "GORMLIN_CEF_TRUSTED_INPUT_PROBE_ROOT"
 
 const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title>
-<style>:root { color-scheme: dark; background: #202124; }</style>
+<style>:root { color-scheme: dark; background: #202124; } body { min-height: 200vh; }</style>
 <input id=i style="position:fixed;left:0;top:0;width:300px;height:300px">
 <button disabled style="position:fixed;left:340px;top:0;width:100px;height:100px">Disabled</button>
 <script>
+window.probeInputCount = 0;
+for (const type of ['mousemove','wheel','click','keydown','input']) {
+  document.addEventListener(type, () => window.probeInputCount++, true);
+}
 for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup','input']) {
   document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, client_x: e.clientX || 0, client_y: e.clientY || 0, data: e.data || '', value: e.target.value || ''})), true);
 }
@@ -127,12 +131,17 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 			t.Errorf("shutdown CEF host: %v", err)
 		}
 	}()
-	if _, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}, false); err != nil {
+	shell, err := host.CreateShellWindow("about:blank", Rect{X: 40, Y: 40, W: 900, H: 700}, false)
+	if err != nil {
 		t.Fatalf("create window: %v", err)
 	}
 	handle := showInputProbe(t, host, server.URL+"/")
 	if os.Getenv("GORMLIN_CEF_PROBE_ZOOM") != "" {
 		verifyZoomedInput(t, ctx, host, handle)
+		return
+	}
+	if os.Getenv("GORMLIN_CEF_PROBE_QUEUE_TIMEOUT") != "" {
+		verifyProbeQueueTimeouts(t, ctx, host, shell, handle, server.URL)
 		return
 	}
 	err = verifyTrustedProbeInput(t, ctx, host, handle, "trusted-input-probe")

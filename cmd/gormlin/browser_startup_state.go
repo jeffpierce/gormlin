@@ -84,7 +84,7 @@ func (b *browserWiring) startupSteps(ctx, lifetime context.Context, a startupArg
 		{"page_rules", false, func() error { return b.startPageRuleMirror(lifetime, state.host) }},
 		{"ownership", false, func() error { return b.startOwnership(lifetime) }},
 		{"viewport", false, func() error {
-			if err := b.ensureRendererViewport(ctx, state.handle); err != nil {
+			if err := b.ensureRendererViewport(ctx, state.handle, false); err != nil {
 				b.log.Warn("browser initial renderer viewport unavailable", "effect", "page_view_size_set_on_next_stage_or_mutation", "module", "browser", "cause", err, "retry", "stage_or_mutation")
 			}
 			return nil

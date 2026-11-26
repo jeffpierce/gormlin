@@ -122,18 +122,12 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "scroll")
 	}
 	if injectErr != nil {
-		// A named native refusal (macOS wheel) means nothing was dispatched and
-		// no DOM/JS fallback ran (trust contract G1/G2); say which one.
 		var named interface{ RefusalCode() string }
-		if errors.As(injectErr, &named) {
-			if named.RefusalCode() == "tab_hidden" {
-				return tools.ToolResult{}, newError(CodeInputRefused, "scroll",
-					"Tab is not on screen. Chromium drops input to hidden tabs. Show or focus this tab in the browser UI first, then retry.", injectErr)
-			}
+		if errors.As(injectErr, &named) && named.RefusalCode() == "tab_hidden" {
 			return tools.ToolResult{}, newError(CodeInputRefused, "scroll",
-				"native wheel refused ("+named.RefusalCode()+"): nothing was scrolled and no script fallback was used", injectErr)
+				"Tab is not on screen. Chromium drops input to hidden tabs. Show or focus this tab in the browser UI first, then retry.", injectErr)
 		}
-		return tools.ToolResult{}, newError(CodeUnknown, "scroll", "host-injected wheel failed", injectErr)
+		return tools.ToolResult{}, hostInputError("scroll", "host-injected wheel failed", injectErr)
 	}
 	result := scrollResult{
 		Action: "scroll", DispatchID: dispatchID, Outcome: "issued", Completion: "not_confirmed", InputPath: "host-injected",

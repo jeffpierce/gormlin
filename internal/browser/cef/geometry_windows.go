@@ -8,6 +8,7 @@ package cef
 import "C"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 )
@@ -27,8 +28,12 @@ type OcclusionRect struct{ X, Y, Width, Height, Radius int }
 // WindowReadback reads geometry, parentage, sibling order, visibility, and
 // the native hit-test chain on the CEF host thread.
 func (h *Host) WindowReadback(handle Handle) (WindowReadback, error) {
+	return h.WindowReadbackContext(context.Background(), handle)
+}
+
+func (h *Host) WindowReadbackContext(ctx context.Context, handle Handle) (WindowReadback, error) {
 	var raw C.shim_window_readback_t
-	if err := h.Do(func() error {
+	if err := h.DoContext(ctx, func() error {
 		if C.shim_window_readback(C.int(handle), &raw) == 0 {
 			return errors.New("cef: native window readback unavailable")
 		}

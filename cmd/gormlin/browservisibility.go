@@ -89,11 +89,11 @@ func (b *browserWiring) logStageTransition(handle cef.Handle, tabID, cause strin
 // logNativeVisibility reads the surface back after a show/hide decision and
 // names the cause. changed compares with the previous readback of this
 // handle, so a transition is visible without diffing earlier lines.
-func (b *browserWiring) logNativeVisibility(handle cef.Handle, tabID, phase, cause string, requested bool) *cef.WindowReadback {
+func (b *browserWiring) logNativeVisibility(ctx context.Context, handle cef.Handle, tabID, phase, cause string, requested bool) *cef.WindowReadback {
 	if b.adapter == nil || handle == 0 || !browserDebugEnabled(b.log) {
 		return nil
 	}
-	rb, err := b.adapter.host.WindowReadback(handle)
+	rb, err := b.adapter.host.WindowReadbackContext(ctx, handle)
 	if err != nil {
 		b.log.Warn("browser native visibility readback failed", "effect", "visibility_not_verified", "module", string(seam.ModuleBrowser),
 			"receipt", true, "phase", phase, "visibility_cause", cause, "handle", handle, "tab_id", tabID,

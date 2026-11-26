@@ -182,24 +182,24 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 		}
 		now := time.Now()
 		if !now.Before(sendDeadline) {
-			return stoppedInputDispatch(p, context.DeadlineExceeded)
+			return stoppedInputDispatch(&p.sentAt, context.DeadlineExceeded)
 		}
 		if sendCtx.Err() != nil || !p.sentAt.CompareAndSwap(nil, &now) {
-			return stoppedInputDispatch(p, sendCtx.Err())
+			return stoppedInputDispatch(&p.sentAt, sendCtx.Err())
 		}
 		err := send()
 		if !time.Now().Before(sendDeadline) {
-			return stoppedInputDispatch(p, context.DeadlineExceeded)
+			return stoppedInputDispatch(&p.sentAt, context.DeadlineExceeded)
 		}
 		if sendCtx.Err() != nil {
-			return stoppedInputDispatch(p, sendCtx.Err())
+			return stoppedInputDispatch(&p.sentAt, sendCtx.Err())
 		}
 		return err
 	})
 	stopSend()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return stoppedInputDispatch(p, err)
+			return stoppedInputDispatch(&p.sentAt, err)
 		}
 		var native *DispatchError
 		if !errors.As(err, &native) {
@@ -211,7 +211,7 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 			}
 			return nativeInputGuardRefusal(err)
 		}
-		return stoppedInputDispatch(p, native)
+		return stoppedInputDispatch(&p.sentAt, native)
 	}
 	sent := *p.sentAt.Load()
 	until := sent.Add(inputDeliveryTimeout)
@@ -260,9 +260,9 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 
 // The dispatch ticket can be claimed while the callback is still in preflight.
 // Only the input unit's own claim establishes that it may have sent events.
-func stoppedInputDispatch(p *inputDelivery, err error) *inputDeliveryError {
-	p.sentAt.CompareAndSwap(nil, &inputDispatchWithdrawn)
-	started := !p.sentAt.Load().IsZero()
+func stoppedInputDispatch(sentAt *atomic.Pointer[time.Time], err error) *inputDeliveryError {
+	sentAt.CompareAndSwap(nil, &inputDispatchWithdrawn)
+	started := !sentAt.Load().IsZero()
 	if errors.Is(err, context.DeadlineExceeded) {
 		if started {
 			return &inputDeliveryError{code: "delivery_unconfirmed", cause: "send_deadline_after_dispatch_started", effectStarted: true}

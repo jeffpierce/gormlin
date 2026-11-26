@@ -93,7 +93,10 @@ func (h *Host) SurfacePreflightContext(ctx context.Context, handle Handle) (Inpu
 		p = readInputPreflight(handle)
 		return nil
 	})
-	return p, err
+	if err != nil {
+		return InputPreflight{}, err
+	}
+	return p, nil
 }
 
 var _ slog.LogValuer = InputPreflight{}

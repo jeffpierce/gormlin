@@ -118,8 +118,12 @@ func inputOutcome(host BrowserHost) (outcome, delivery string) {
 func hostInputError(action, message string, err error) *Error {
 	var unconfirmed interface{ InputDeliveryUnconfirmed() bool }
 	if errors.As(err, &unconfirmed) && unconfirmed.InputDeliveryUnconfirmed() {
-		return newError(CodeInputDeliveryUnconfirmed, action,
-			"The input was sent, but the page did not confirm it. Check the page before acting again.", err)
+		detail := "The input may have reached the page."
+		var caused interface{ InputRefusalCause() string }
+		if errors.As(err, &caused) {
+			detail += " The host reported " + caused.InputRefusalCause() + "."
+		}
+		return newError(CodeInputDeliveryUnconfirmed, action, detail+" Check the page before acting again.", err)
 	}
 	var named interface{ RefusalCode() string }
 	if errors.As(err, &named) {
