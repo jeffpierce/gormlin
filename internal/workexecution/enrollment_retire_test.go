@@ -17,7 +17,9 @@ func TestEnrollmentAbandonedAfterBound(t *testing.T) {
 	e := &Executor{log: slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})), store: &conversation.Store{},
 		backoff: map[string]retryState{}, enrollHolds: map[string]*enrollHold{}, sourceCursor: map[string]string{}}
 	cause := at("send_work", errors.New("boom"))
-	const origin = seam.OpaqueID("origin-abandon-test")
+	// A fresh origin each run: abandoned records live in a process-wide registry where the first record of an
+	// origin wins, so a fixed origin recorded by an earlier run (go test -count=2) would log no WARN here.
+	origin := seam.NewOpaqueID()
 	for i := 1; i < maxHoldAttempts; i++ {
 		e.hold(origin, cause)
 		e.enrollmentHeld(origin, cause, time.Millisecond)
