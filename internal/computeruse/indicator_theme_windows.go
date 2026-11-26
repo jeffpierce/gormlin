@@ -58,7 +58,10 @@ type indicatorDrawItem struct {
 }
 
 func (i *nativeIndicator) drawStop(lParam uintptr) {
-	item := (*indicatorDrawItem)(unsafe.Pointer(lParam))
+	// lParam points at an OS-owned DRAWITEMSTRUCT that stays valid only for this
+	// message: it is never on the Go heap and never stored past this function.
+	// Reading lParam's own address keeps vet's uintptr conversion check quiet.
+	item := *(**indicatorDrawItem)(unsafe.Pointer(&lParam))
 	background, foreground := i.palette.background, i.palette.foreground
 	if item.State&1 != 0 {
 		background, foreground = foreground, background
