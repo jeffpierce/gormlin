@@ -11,7 +11,7 @@ import (
 // (palace_tool_face_next_start.go), and a test that asserted the composed message
 // against its own copy of this sentence would keep passing after the sentence
 // changed.
-const configAppliedMessage = "Settings saved. Work already accepted keeps its earlier settings."
+const configAppliedMessage = "Settings saved."
 
 // PreparedControlChange is an immutable preparation of the existing settings
 // command. Source and endpoint stay owned by config.
