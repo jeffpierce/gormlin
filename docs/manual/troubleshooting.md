@@ -55,6 +55,7 @@ The new selection takes effect at once. Every settings change, this one included
 
 ```
 msg="configuration action committed" module=config receipt=true command_id=... observed_revision=41 resulting_revision=42 outcome=applied error_code=
+msg="debug selection applied" module=config receipt=true revision=42 modules=[browser bridge] count=2 source=...
 ```
 
 If the stored selection names something this build does not register (for example after an older build opens settings written by a newer one), startup drops that name with a WARN `config: saved debug module is unknown to this build and was dropped` (`name`; `effect` "its debug output is not enabled; the app starts") and enables the rest. In `gormlin.json`, an unregistered name makes the `debugModules` key invalid, so that key is skipped and reported like any other bad key (see Gormlin did not pick up a setting from `gormlin.json`); the rest of the file applies. A live settings change that names an unknown module is refused with `ERR-CONFIG-INVALID`, "Choose registered debug module names.", and the current selection stays in force.
@@ -315,6 +316,7 @@ Usage and limits shows "unpriced" or "estimate unavailable" when Gormlin has no 
 - INFO `Ollama cloud pricing rate row missing`, `effect` "the request is shown unpriced": the price list has no row for that Ollama cloud model.
 - INFO `pricing estimate left a context-banded request unpriced`, `effect` "the request is shown unpriced".
 - WARN `published long-context prices unavailable; long-context requests stay unpriced`, `published pricing sources disagree; affected bands stay unpriced`, `context-banded rates have no published threshold; those bands stay unpriced`: the published price pages are incomplete or conflict, so those bands are left unpriced rather than guessed.
+- WARN `pricing refresh did not settle` or `pricing refresh status unavailable`, with `effect` "prices_not_refreshed_this_cycle": the price refresh will try again on its next cycle.
 - WARN `published pricing source refresh failed`, with `failure_code` and `failure_cause` and `effect` "prices stay at the last good snapshot until the source refreshes": the price refresh will try again on its next cycle. A page that could not be fetched at all is the same message at INFO. A WARN `published image-token rates unavailable` leaves only images made by OpenAI's hosted image tool unpriced.
 
 An unpriced request is still counted; only its money value is missing. For a compatible host you add yourself, the price is on the host form and on the account's **Set price**. "No price: runs on this computer" is offered only for a host on this computer; its requests count as local. A host elsewhere needs a price (0 if it is free). One saved without a price before that rule logs WARN `openai-compat account has no price` once at start, with `account_id`, `route_instance_id` and `host_class=remote`, and its row offers **Set price**; a price change logs INFO `openai-compat account price set` with `previous_price_source` and `price_source`. In `routing`, a candidate without a price is logged as `routing: candidate unpriced`, with `effect` "left out of the cost comparison".
