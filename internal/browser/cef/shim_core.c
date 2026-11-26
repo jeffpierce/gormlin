@@ -33,6 +33,7 @@ cef_v8value_t* (*p_cef_v8value_create_function)(const cef_string_t*, cef_v8handl
 cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*) = NULL;
 cef_v8value_t* (*p_cef_v8value_create_undefined)(void) = NULL;
 cef_v8value_t* (*p_cef_v8value_create_int)(int32_t) = NULL;
+cef_v8value_t* (*p_cef_v8value_create_double)(double) = NULL;
 cef_v8context_t* (*p_cef_v8context_get_current_context)(void) = NULL;
 cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
     const cef_string_t*, size_t) = NULL;
@@ -106,6 +107,7 @@ static int load_cef(const unsigned short* dir, int dir_len) {
   p_cef_v8value_create_undefined = (void*)
       GetProcAddress(m, "cef_v8_value_create_undefined");
   p_cef_v8value_create_int = (void*)GetProcAddress(m, "cef_v8_value_create_int");
+  p_cef_v8value_create_double = (void*)GetProcAddress(m, "cef_v8_value_create_double");
   p_cef_v8context_get_current_context = (void*)
       GetProcAddress(m, "cef_v8_context_get_current_context");
   p_cef_shared_message_builder_create = (void*)

@@ -4,7 +4,13 @@ package cef
 
 import "C"
 
-import "time"
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+)
 
 //export goCefInputObservation
 func goCefInputObservation(handle C.int, browserID C.int,
@@ -64,4 +70,30 @@ func (h *Host) noteInputDocument(phase int, doc ReadContext) {
 			p.replaced.Store(true)
 		}
 	}
+}
+
+func (h *Host) recordInputDelivery(ctx context.Context, handle Handle, spec observedInputSpec, id string,
+	doc ReadContext, started time.Time, err error) error {
+	dispatch, _ := diag.DispatchFrom(ctx)
+	outcome, cause, code, effect := "delivered", "trusted_document_event", "", true
+	if err != nil {
+		outcome, cause, code, effect = "refused", "native_input_refused", "native_input_refused", false
+		var delivery *inputDeliveryError
+		var native *DispatchError
+		if errors.As(err, &delivery) {
+			cause, code, effect = delivery.cause, delivery.code, delivery.effectStarted
+		} else if errors.As(err, &native) {
+			cause, code, effect = "acquire_host_returned_null", native.Code, native.EffectStarted
+		}
+		if effect {
+			outcome = "delivery_unconfirmed"
+		}
+	}
+	h.log.Info("cef.input.delivery", "module", moduleBrowser, "receipt", true,
+		"request_id", id, "dispatch_id", dispatch.ID, "handle", handle, "native_unit", spec.unit,
+		"browser_id", doc.BrowserID, "frame_id", doc.FrameID,
+		"renderer_id", doc.RendererID, "context_id", doc.ContextID,
+		"outcome", outcome, "cause", cause, "error_code", code, "effect_started", effect,
+		"elapsed_ms", time.Since(started).Milliseconds())
+	return err
 }

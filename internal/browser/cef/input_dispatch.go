@@ -81,7 +81,7 @@ func (h *Host) endInputDispatch(t *inputDispatchTrace, err error) {
 	}
 	outcome, decision, code, detail, cause := "dispatched", "dispatched", "", "", "native_wheel_status_ok"
 	if t.unit != "wheel" {
-		cause = "native_input_issued"
+		outcome, decision, cause = "issued", "issued", "native_input_issued"
 	}
 	var dispatchErr *DispatchError
 	var wheelErr *WheelError

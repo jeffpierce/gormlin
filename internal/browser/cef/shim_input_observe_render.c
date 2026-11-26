@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_read_render_private.h"
+#include <math.h>
 
 /* The arm function lives only in the native context slot, and the native ACK
  * callback lives only in the listener closure. Capture built-in accessors
@@ -21,14 +22,17 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " const vk = get(KeyboardEvent.prototype, 'keyCode');"
     " const charCode = get(KeyboardEvent.prototype, 'charCode');"
     " const fromUnits = String.fromCharCode;"
+    " const abs = Math.abs, pow = Math.pow, finite = Number.isFinite;"
     " let armed;"
     " function observe(event, type) {"
     "   if (!armed || !own(event, 'isTrusted') || event.isTrusted !== true) return;"
     "   if (now() - armed.since > 1000) { armed = undefined; return; }"
     "   if (stamp(event) < armed.since) return;"
-    "   const {id, kind, a, b, c} = armed;"
+    "   const {id, kind, a, b, c, zoom} = armed;"
     "   if (kind === 1) {"
-    "     if (type !== (c === 0 ? 1 : 2) || x(event) !== a || y(event) !== b || button(event) !== c) return;"
+    /* Blink can quantize client coordinates to whole CSS pixels. */
+    "     if (type !== (c === 0 ? 1 : 2) || button(event) !== c ||"
+    "         abs(x(event) - a / zoom) >= 1 || abs(y(event) - b / zoom) >= 1) return;"
     "   } else if (kind === 2) {"
     "     if (type !== 3) return;"
     "     const expected = c === 0 ? fromUnits(b) : fromUnits(b, c);"
@@ -52,7 +56,12 @@ static const unsigned short* input_observer_factory = SHIM_UTF16_LITERAL(
     " window.addEventListener('keydown', e => observe(e, 3), true);"
     " window.addEventListener('keyup', e => observe(e, 3), true);"
     " window.addEventListener('keypress', e => observe(e, 4), true);"
-    " return (id, kind, a, b, c) => { armed = {id, kind, a, b, c, since: now(), high: false}; return true; };"
+    " return (id, kind, a, b, c, level) => {"
+    "   const zoom = pow(1.2, level);"
+    "   if (!finite(zoom) || zoom <= 0) return false;"
+    "   armed = {id, kind, a, b, c, zoom, since: now(), high: false};"
+    "   return true;"
+    " };"
     "})");
 
 enum {
@@ -159,22 +168,24 @@ done:
 }
 
 static int arm_observer(read_context_slot_t* slot, const unsigned short* op,
-                        int op_len, const int* spec) {
+                        int op_len, const int* spec, double zoom_level) {
   cef_v8context_t* context = slot->context;
-  cef_v8value_t *args[5] = {0}, *result = NULL;
+  cef_v8value_t *args[6] = {0}, *result = NULL;
   cef_string_t operation;
   int i, armed = 0;
-  if (slot->input_observer == NULL || !context->enter(context)) return 0;
+  if (slot->input_observer == NULL || p_cef_v8value_create_double == NULL ||
+      !context->enter(context)) return 0;
   shim_set_str(&operation, op, op_len);
   args[0] = p_cef_v8value_create_string(&operation);
   for (i = 1; i < 5; i++) args[i] = p_cef_v8value_create_int(spec[i - 1]);
-  for (i = 0; i < 5; i++) if (args[i] == NULL) goto done;
-  for (i = 0; i < 5; i++) args[i]->base.add_ref(&args[i]->base);
-  result = slot->input_observer->execute_function(slot->input_observer, NULL, 5, args);
+  args[5] = p_cef_v8value_create_double(zoom_level);
+  for (i = 0; i < 6; i++) if (args[i] == NULL) goto done;
+  for (i = 0; i < 6; i++) args[i]->base.add_ref(&args[i]->base);
+  result = slot->input_observer->execute_function(slot->input_observer, NULL, 6, args);
   armed = result != NULL && result->is_bool(result) && result->get_bool_value(result);
 done:
   if (result != NULL) result->base.release(&result->base);
-  for (i = 0; i < 5; i++) if (args[i] != NULL) args[i]->base.release(&args[i]->base);
+  for (i = 0; i < 6; i++) if (args[i] != NULL) args[i]->base.release(&args[i]->base);
   context->exit(context);
   return armed;
 }
@@ -188,16 +199,19 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
   unsigned short frame_id[READ_FRAME_CAP];
   int op_len = 0, renderer_len = 0, context_len = 0, frame_len = 0;
   int status = INPUT_OBSERVER_UNAVAILABLE, spec[4], i;
+  double zoom_level;
   if (source != PID_BROWSER || !shim_read_name_is(message, "gormlin.input.arm.v1"))
     return 0;
   list = message->get_argument_list != NULL ? message->get_argument_list(message) : NULL;
-  if (list == NULL || list->get_size(list) != 7 ||
+  if (list == NULL || list->get_size(list) != 8 || list->get_type(list, 7) != VTYPE_DOUBLE ||
       shim_read_arg_text(list, 0, READ_TOKEN_CAP, &op, &op_len) != 0 || op_len == 0 ||
       shim_read_arg_text(list, 1, READ_TOKEN_CAP, &renderer, &renderer_len) != 0 ||
       shim_read_arg_text(list, 2, READ_TOKEN_CAP, &context, &context_len) != 0)
     goto done;
   for (i = 0; i < 4; i++)
     if (!shim_read_arg_int(list, (size_t)i + 3, &spec[i])) goto done;
+  zoom_level = list->get_double(list, 7);
+  if (!isfinite(zoom_level)) goto done;
   render_renderer_id();
   if (browser != NULL && frame != NULL && frame->is_main(frame) &&
       render_get_actual(browser, frame, &current, &slot, frame_id, &frame_len)) {
@@ -206,7 +220,7 @@ int shim_input_observe_render_message(cef_browser_t* browser, cef_frame_t* frame
         (context_len != 0 && (context_len != slot->context_len ||
          memcmp(context, slot->context_id, (size_t)context_len * sizeof(*context)) != 0))) {
       status = INPUT_STALE_CONTEXT;
-    } else if (spec[0] >= 1 && spec[0] <= 3 && arm_observer(slot, op, op_len, spec)) {
+    } else if (spec[0] >= 1 && spec[0] <= 3 && arm_observer(slot, op, op_len, spec, zoom_level)) {
       status = INPUT_ARMED;
     }
   }

@@ -35,7 +35,7 @@ const trustedInputPage = `<!doctype html><meta charset=utf-8><title>probe</title
 <button disabled style="position:fixed;left:340px;top:0;width:100px;height:100px">Disabled</button>
 <script>
 for (const type of ['mousedown','mouseup','click','keydown','keypress','keyup','input']) {
-  document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, data: e.data || '', value: e.target.value || ''})), true);
+  document.addEventListener(type, e => console.log('PROBE ' + JSON.stringify({type: e.type, trusted: e.isTrusted, key: e.key || '', char_code: e.charCode || 0, client_x: e.clientX || 0, client_y: e.clientY || 0, data: e.data || '', value: e.target.value || ''})), true);
 }
 </script>`
 
@@ -131,7 +131,15 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 		t.Fatalf("create window: %v", err)
 	}
 	handle := showInputProbe(t, host, server.URL+"/")
+	if os.Getenv("GORMLIN_CEF_PROBE_ZOOM") != "" {
+		verifyZoomedInput(t, ctx, host, handle)
+		return
+	}
 	err = verifyTrustedProbeInput(t, ctx, host, handle, "trusted-input-probe")
+	logInputProbeScale(t, ctx, host, handle)
+	if os.Getenv("GORMLIN_CEF_PROBE_SEND_TIMEOUT") != "" {
+		verifyProbeSendTimeouts(t, ctx, host, handle)
+	}
 	if err != nil {
 		// The immediate input is permitted to fail with its typed cause. A
 		// separate, staged sibling still has to prove trusted delivery.
@@ -197,6 +205,6 @@ func verifyTrustedProbeInput(t *testing.T, ctx context.Context, host *Host, hand
 	for _, problem := range want.problems(keys) {
 		t.Error(problem)
 	}
-	t.Logf("observed clicks: %v; keys: %v", clicks, keys)
+	t.Logf("dispatch_id=%s observed clicks: %v; keys: %v", id, clicks, keys)
 	return nil
 }

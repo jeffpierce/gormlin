@@ -31,6 +31,7 @@ cef_v8value_t* (*p_cef_v8value_create_function)(const cef_string_t*, cef_v8handl
 cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*);
 cef_v8value_t* (*p_cef_v8value_create_undefined)(void);
 cef_v8value_t* (*p_cef_v8value_create_int)(int32_t);
+cef_v8value_t* (*p_cef_v8value_create_double)(double);
 cef_v8context_t* (*p_cef_v8context_get_current_context)(void);
 cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(const cef_string_t*, size_t);
 fp_string_userfree_free_t p_cef_string_userfree_utf16_free;
@@ -119,6 +120,7 @@ static int load_cef(const unsigned short* dir, int len) {
   p_cef_v8value_create_string = (void*)dlsym(g_cef, "cef_v8_value_create_string");
   p_cef_v8value_create_undefined = (void*)dlsym(g_cef, "cef_v8_value_create_undefined");
   p_cef_v8value_create_int = (void*)dlsym(g_cef, "cef_v8_value_create_int");
+  p_cef_v8value_create_double = (void*)dlsym(g_cef, "cef_v8_value_create_double");
   p_cef_v8context_get_current_context = (void*)dlsym(g_cef, "cef_v8_context_get_current_context");
   dlerror();
   p_cef_shared_message_builder_create = (void*)

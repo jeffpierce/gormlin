@@ -52,19 +52,28 @@ int shim_input_observe_arm(int handle, const unsigned short* request, int reques
   cef_process_message_t* message = NULL;
   cef_list_value_t* args = NULL;
   int status = SHIM_INPUT_ARM_UNAVAILABLE;
+  double zoom_level = 0.0;
   if (!target) return status;
   if (browser_id > 0 && !input_frame_matches(target, frame, frame_len)) {
     status = SHIM_INPUT_ARM_STALE;
     goto done;
   }
-  message = shim_read_message("gormlin.input.arm.v1", 7);
+  if (kind == 1) {
+    shim_zoom_state_t zoom;
+    if (shim_zoom_observe(handle, &zoom) != 0) goto done;
+    /* CEF takes view DIPs. Blink's client coordinates remove page zoom;
+     * display scale is already accounted for by using DIPs. */
+    zoom_level = zoom.level;
+  }
+  message = shim_read_message("gormlin.input.arm.v1", 8);
   if (!message) goto done;
   args = message->get_argument_list(message);
   if (!args || !shim_read_set_text(args, 0, request, request_len) ||
       !shim_read_set_text(args, 1, renderer, renderer_len) ||
       !shim_read_set_text(args, 2, context, context_len) ||
       !args->set_int(args, 3, kind) || !args->set_int(args, 4, spec1) ||
-      !args->set_int(args, 5, spec2) || !args->set_int(args, 6, spec3)) goto done;
+      !args->set_int(args, 5, spec2) || !args->set_int(args, 6, spec3) ||
+      !args->set_double(args, 7, zoom_level)) goto done;
   args->base.release(&args->base);
   args = NULL;
   target->send_process_message(target, PID_RENDERER, message);

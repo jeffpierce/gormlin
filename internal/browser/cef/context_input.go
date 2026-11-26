@@ -30,23 +30,26 @@ func (h *Host) MouseMoveContext(ctx context.Context, handle Handle, x, y, mods i
 func (h *Host) ClickContext(ctx context.Context, handle Handle, x, y, button, count, mods int32) error {
 	spec := observedInputSpec{unit: "click", kind: observeClick, first: x, second: y, third: button}
 	return h.observeInput(ctx, handle, spec, func() error {
-		// Receipted only when an action named it (click_selector, or the
-		// focus click of type_into_selector); key units never are.
-		trace := h.beginInputDispatch(ctx, handle, "click", false,
-			slog.Int("x", int(x)), slog.Int("y", int(y)), slog.Int("button", int(button)), slog.Int("count", int(count)))
-		var err error
-		switch {
-		case C.shim_focus(C.int(handle)) == 0:
-			err = h.refuseInputHost(ctx, handle, "click_focus", false)
-		case C.shim_mouse_click(C.int(handle), C.int(x), C.int(y), C.int(button), 0, C.int(count), C.int(mods)) == 0:
-			err = h.refuseInputHost(ctx, handle, "mouse_down", false)
-		case C.shim_mouse_click(C.int(handle), C.int(x), C.int(y), C.int(button), 1, C.int(count), C.int(mods)) == 0:
-			err = h.refuseInputHost(ctx, handle, "mouse_up", true)
-		}
-		h.endInputDispatch(trace, err)
-		h.logOwnerPresentation(handle, "click")
-		return err
+		return h.sendClick(ctx, handle, x, y, button, count, mods)
 	})
+}
+
+func (h *Host) sendClick(ctx context.Context, handle Handle, x, y, button, count, mods int32) error {
+	// Emit the native receipt when the action supplies a dispatch ID.
+	trace := h.beginInputDispatch(ctx, handle, "click", false,
+		slog.Int("x", int(x)), slog.Int("y", int(y)), slog.Int("button", int(button)), slog.Int("count", int(count)))
+	var err error
+	switch {
+	case C.shim_focus(C.int(handle)) == 0:
+		err = h.refuseInputHost(ctx, handle, "click_focus", false)
+	case C.shim_mouse_click(C.int(handle), C.int(x), C.int(y), C.int(button), 0, C.int(count), C.int(mods)) == 0:
+		err = h.refuseInputHost(ctx, handle, "mouse_down", false)
+	case C.shim_mouse_click(C.int(handle), C.int(x), C.int(y), C.int(button), 1, C.int(count), C.int(mods)) == 0:
+		err = h.refuseInputHost(ctx, handle, "mouse_up", true)
+	}
+	h.endInputDispatch(trace, err)
+	h.logOwnerPresentation(handle, "click")
+	return err
 }
 
 func (h *Host) MouseWheelContext(ctx context.Context, handle Handle, x, y, dx, dy int32) error {

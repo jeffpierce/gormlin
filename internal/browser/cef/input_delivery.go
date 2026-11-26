@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -167,8 +166,11 @@ func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observe
 
 func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observedInputSpec,
 	p *inputDelivery, doc ReadContext, send func() error) error {
+	sendCtx, stopSend := context.WithTimeout(ctx, inputDeliveryTimeout)
+	defer stopSend()
+	sendDeadline, _ := sendCtx.Deadline()
 	frame := utf16Units(doc.FrameID)
-	err := h.DoContentContext(ctx, func() error {
+	err := h.DoContentContext(sendCtx, func() error {
 		if err := h.refuseRendererGone(handle, spec.unit); err != nil {
 			return &inputDeliveryError{code: RendererGoneCode, cause: "renderer_terminated"}
 		}
@@ -179,12 +181,26 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 			return &inputDeliveryError{code: "input_document_changed", cause: "armed_document_retired_before_dispatch"}
 		}
 		now := time.Now()
-		if ctx.Err() != nil || !p.sentAt.CompareAndSwap(nil, &now) {
-			return &inputDeliveryError{code: "input_dispatch_cancelled", cause: "caller_cancelled_before_dispatch"}
+		if !now.Before(sendDeadline) {
+			return stoppedInputDispatch(p, context.DeadlineExceeded)
 		}
-		return send()
+		if sendCtx.Err() != nil || !p.sentAt.CompareAndSwap(nil, &now) {
+			return stoppedInputDispatch(p, sendCtx.Err())
+		}
+		err := send()
+		if !time.Now().Before(sendDeadline) {
+			return stoppedInputDispatch(p, context.DeadlineExceeded)
+		}
+		if sendCtx.Err() != nil {
+			return stoppedInputDispatch(p, sendCtx.Err())
+		}
+		return err
 	})
+	stopSend()
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return stoppedInputDispatch(p, err)
+		}
 		var native *DispatchError
 		if !errors.As(err, &native) {
 			return err
@@ -195,10 +211,7 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 			}
 			return nativeInputGuardRefusal(err)
 		}
-		if p.sentAt.CompareAndSwap(nil, &inputDispatchWithdrawn) {
-			return &inputDeliveryError{code: "input_dispatch_cancelled", cause: "caller_cancelled_before_dispatch"}
-		}
-		return &inputDeliveryError{code: "delivery_unconfirmed", cause: native.Code, effectStarted: true}
+		return stoppedInputDispatch(p, native)
 	}
 	sent := *p.sentAt.Load()
 	until := sent.Add(inputDeliveryTimeout)
@@ -245,6 +258,28 @@ func (h *Host) sendObservedInput(ctx context.Context, handle Handle, spec observ
 	return &inputDeliveryError{code: "delivery_unconfirmed", cause: cause, effectStarted: true}
 }
 
+// The dispatch ticket can be claimed while the callback is still in preflight.
+// Only the input unit's own claim establishes that it may have sent events.
+func stoppedInputDispatch(p *inputDelivery, err error) *inputDeliveryError {
+	p.sentAt.CompareAndSwap(nil, &inputDispatchWithdrawn)
+	started := !p.sentAt.Load().IsZero()
+	if errors.Is(err, context.DeadlineExceeded) {
+		if started {
+			return &inputDeliveryError{code: "delivery_unconfirmed", cause: "send_deadline_after_dispatch_started", effectStarted: true}
+		}
+		return &inputDeliveryError{code: "input_dispatch_timeout", cause: "send_deadline_before_dispatch_started"}
+	}
+	if started {
+		cause := "caller_cancelled_after_dispatch_started"
+		var native *DispatchError
+		if errors.As(err, &native) && !errors.Is(err, context.Canceled) {
+			cause = native.Code
+		}
+		return &inputDeliveryError{code: "delivery_unconfirmed", cause: cause, effectStarted: true}
+	}
+	return &inputDeliveryError{code: "input_dispatch_cancelled", cause: "caller_cancelled_before_dispatch"}
+}
+
 func nativeInputGuardRefusal(err error) *inputDeliveryError {
 	var native *DispatchError
 	if errors.As(err, &native) {
@@ -256,30 +291,4 @@ func nativeInputGuardRefusal(err error) *inputDeliveryError {
 		return &inputDeliveryError{code: native.Code, cause: cause}
 	}
 	return &inputDeliveryError{code: "native_input_refused", cause: "input_guard_refused"}
-}
-
-func (h *Host) recordInputDelivery(ctx context.Context, handle Handle, spec observedInputSpec, id string,
-	doc ReadContext, started time.Time, err error) error {
-	dispatch, _ := diag.DispatchFrom(ctx)
-	outcome, cause, code, effect := "delivered", "trusted_document_event", "", true
-	if err != nil {
-		outcome, cause, code, effect = "refused", "native_input_refused", "native_input_refused", false
-		var delivery *inputDeliveryError
-		var native *DispatchError
-		if errors.As(err, &delivery) {
-			cause, code, effect = delivery.cause, delivery.code, delivery.effectStarted
-		} else if errors.As(err, &native) {
-			cause, code, effect = "acquire_host_returned_null", native.Code, native.EffectStarted
-		}
-		if effect {
-			outcome = "delivery_unconfirmed"
-		}
-	}
-	h.log.Info("cef.input.delivery", "module", moduleBrowser, "receipt", true,
-		"request_id", id, "dispatch_id", dispatch.ID, "handle", handle, "native_unit", spec.unit,
-		"browser_id", doc.BrowserID, "frame_id", doc.FrameID,
-		"renderer_id", doc.RendererID, "context_id", doc.ContextID,
-		"outcome", outcome, "cause", cause, "error_code", code, "effect_started", effect,
-		"elapsed_ms", time.Since(started).Milliseconds())
-	return err
 }
