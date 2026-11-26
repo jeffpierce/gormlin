@@ -169,7 +169,13 @@ func TestHeldOriginIsRetriedWhenItsBackoffIsDue(t *testing.T) {
 	e.backoff["held-origin"] = retryState{until: time.Now().Add(250 * time.Millisecond), delay: 2 * time.Second}
 	e.mu.Unlock()
 	e.owe(owed{}, "rearm", false) // a hold is set inside a pass; this re-arms the loop's timer the same way, with no pass
-	waitFor(t, 2*time.Second, "the retry of the held origin", func() bool { return e.Passes() == passes+1 })
+	// Wait on the pass's log line, not on Passes(): the loop counts a pass before it logs it
+	// (executor_wake.go), so a wait on the count can end in the gap between the two and read the log
+	// before the line is written.
+	waitFor(t, 2*time.Second, "the retry of the held origin", func() bool { return passLines(out, "retry_due:enrolled_work") >= 1 })
+	if got := e.Passes(); got != passes+1 {
+		t.Fatalf("the retry of the held origin ran %d passes, want 1", got-passes)
+	}
 	if got := passLines(out, "retry_due:enrolled_work"); got != 1 {
 		t.Fatalf("%d passes logged retry_due:enrolled_work, want 1", got)
 	}
