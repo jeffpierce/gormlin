@@ -6,28 +6,28 @@
 
 ### The agent list
 
-The left side lists every agent with an `Enabled` or `Disabled` mark. Click one to edit it. **New agent** starts a blank one. If agents have been retired, a **Retired** list appears with a **Restore** button on each. If an agent's definition entry cannot be read, its row offers **Delete** (after **Confirm deleting <agent>**; **Cancel** backs out) so you can clear it.
+The left side lists every agent with an `Enabled` or `Disabled` mark. Click one to edit it. **New agent** starts a blank one. If agents have been retired, a **Retired** list appears with a **Restore** button on each. If an agent's definition entry cannot be read, its row offers **Delete** (not for the primary agent); **Delete <agent>** confirms and **Cancel** backs out, so you can clear that definition.
 
 ### Editing an agent
 
 - **Agent id** (new agents only): no spaces, for example `agent:name:main`.
 - **Name**: the display name.
 - **Enabled for new turns**: off keeps the agent defined but stops it taking new turns.
-- **Start on boot (standing)**: the agent is brought up when Gormlin starts.
-- Three text areas, each with a **agents entry** chooser above it:
+- **Start when Gormlin starts**: the agent is brought up on boot and given its route.
+- Three text areas, each with a **Saved soul**, **Saved role** or **Saved agent instructions** chooser above it:
   - **Soul**: who the agent is, its voice and values.
   - **Role**: the job it does.
   - **Agent instructions**: its operating rules.
 
-  The chooser lists existing Palace entries (`#12 subject`) so you can point the agent at one, or choose **New entry**. Under it Gormlin says `Editing entry #N.` or `Saving creates a new entry.`
+  The chooser lists that kind's saved entries (`Soul · <subject> · saved <date>`) so you can point the agent at one, or choose **New text**. Under it Gormlin says `Saving changes this saved text for every agent that uses it.` or `Saving stores this as new text.`
 - **Runtime overrides** (see below).
 
 Buttons:
 
-- **Save** writes the entries and the definition. Gormlin says `Saved <agent>. Its next turn reads these entries.` A new agent needs an id without spaces and a name, or saving is refused.
+- **Save** writes the entries and the definition. Gormlin says `Saved <agent>. Its next turn reads these settings.` A new agent needs an id without spaces and a name, or saving is refused.
 - **Reload agents** discards your edits and rereads from the Palace.
 - **New conversation** starts a fresh conversation as this agent and switches to it.
-- **Retire agent** asks for confirmation (`Retire <name>? Its agent_def, soul, role and instruction entries are archived and it leaves the roster. You can restore it from the Retired list.`), then archives its entries. The primary agent (`agent:prime:main`) cannot be retired.
+- **Retire agent** asks for confirmation (`Retire <name>? It leaves the roster and its soul, role and instructions are archived. You can restore it from the Retired list.`), then archives its entries. The primary agent (`agent:prime:main`) cannot be retired.
 
 A dot beside **Agents** in the rail means you have unsaved edits.
 
@@ -49,6 +49,14 @@ Max tokens and Context window take any plain number whose value is whole, so `13
 
 **Save** refuses an invalid value and saves nothing. The message appears directly under that field, the field is marked invalid, and Gormlin opens **Runtime overrides** if it was closed, moves the cursor into the field and scrolls it into view. The message goes away when you change any runtime override, choose another agent, start a new one or press **Reload agents**. Emptying a field never closes the section.
 
+### Default access
+
+For a saved agent, **Default access** selects Plan, Project, Full, or **Inherit Admin**. Use **Save access default** to save this separately from the agent's Palace text. The control confirms the saved setting by reading it back. A conversation's explicit access selection takes priority; otherwise the agent default applies, then Admin General. Changes apply from the next turn.
+
+This operator-owned setting is kept in configuration, not in agent-writable Palace entries. A watched configuration file can set `standing_agent_permission_tiers`, an object from exact standing agent IDs to `plan`, `project`, or `full`. Omit an agent from that object to inherit Admin; an empty object clears all agent defaults. Existing configurations without this field retain their previous behavior and the Admin default remains Full.
+
+Plan refuses writes and commands. Project limits file tools to the workspace, but commands still use your privileges. Full has no fences. These are host tool policies, not OS isolation.
+
 ## Heartbeats
 
 Under the selected agent's form, **Heartbeats** lets you give the agent a recurring instruction. The schedule stays with its agent and conversation; each time one is due, the instruction is queued into that agent's fixed conversation, and when the inbox starts a provider turn that turn uses the conversation's current model and account selection.
@@ -60,16 +68,17 @@ Controls:
 
 Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Saved due time` while paused), and has:
 
-- **Pause new occurrences**: stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
+- **Pause new occurrences** (while it is enabled): stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
 - **Edit heartbeat**: loads it into the form below.
 - **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). When an occurrence is stuck and releasable, **Release occurrence N** frees that exact occurrence so the next one can proceed.
 - Select **Delete heartbeat**, then **Confirm delete heartbeat**. **Keep heartbeat** closes the confirmation. A heartbeat can fire while confirmation is open. Confirming still deletes that schedule, and work already queued is unchanged.
 
 The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel edit**):
 
-- **Timing**: `Repeat every N minutes (heartbeat)` or `Cron expression (local time)`.
+- **Timing**: `Repeat every N minutes (heartbeat)`, `Cron expression (local time)` or `When an MCP server reports a change`.
   - **Interval in minutes**: from 0.5 to 525600.
   - **Cron expression**: five fields in local time, for example `30 9 * * 1-5` (09:30 on weekdays).
+  - **MCP server** trigger: pick the server and **Resource** (exactly as the server lists it), set **At most once every N seconds** (0 to 86400) and **If the agent is busy** (`Skip it` or `Run it after the current turn`).
 - **Instructions**: what the agent should check or work on (required, up to 60000 characters).
 - **Enable recurring work when saved**: leave it off to save the schedule paused.
 - **Save heartbeat** (or **Save heartbeat changes**).
@@ -78,12 +87,4 @@ After a save, Gormlin says whether the heartbeat is enabled or paused. If the ho
 
 ## Team channels
 
-The **Team channels** entry (create named team destinations, assign agents to them, rename or remove them) exists in the code but is switched off in this build, so it does not appear in the rail. Nothing on this page depends on it.
-
-### Default access
-
-For a saved agent, **Default access** selects Plan, Project, Full, or **Inherit Admin**. Use **Save access default** to save this separately from the agent's Palace text. The control confirms the saved setting by reading it back. A conversation's explicit access selection takes priority; otherwise the agent default applies, then Admin General. Changes apply from the next turn.
-
-This operator-owned setting is kept in configuration, not in agent-writable Palace entries. A watched configuration file can set `standing_agent_permission_tiers`, an object from exact standing agent IDs to `plan`, `project`, or `full`. Omit an agent from that object to inherit Admin; an empty object clears all agent defaults. Existing configurations without this field retain their previous behavior and the Admin default remains Full.
-
-Plan refuses writes and commands. Project limits file tools to the workspace, but commands still use your privileges. Full has no fences. These are host tool policies, not OS isolation.
+The **Team channels** entry (create named team destinations, assign agents to them, rename or archive them) exists in the code but is switched off in this build, so it does not appear in the rail. Nothing on this page depends on it.
