@@ -14,7 +14,14 @@ func InboxContent(items []InboxItem) Content {
 		content.Blocks = append(content.Blocks, digest)
 	}
 	for _, item := range items {
-		if item.Origin != "operator" || item.SourceRef != "" {
+		if message := item.AgentMessage; message != nil {
+			label := fmt.Sprintf("Message from %s (%s), another standing agent. Urgency: %s. Sent: %s. Inbox item: %s.",
+				message.SenderName, message.SenderID, message.Urgency, item.CreatedAt.UTC().Format(time.RFC3339Nano), item.ItemID)
+			if item.EditedBy != "" {
+				label += " Edited by the operator."
+			}
+			content.Blocks = append(content.Blocks, ContentBlock{Type: ContentBlockText, Text: label + "\n"})
+		} else if item.Origin != "operator" || item.SourceRef != "" {
 			label := fmt.Sprintf("Message from %s (inbox item %s)", item.SourceRef, item.ItemID)
 			if item.EditedBy != "" {
 				label += "; edited by the operator"
@@ -69,6 +76,7 @@ type InboxItem struct {
 	Transport            string                `json:"transport,omitempty"`
 	EditedBy             OpaqueID              `json:"edited_by,omitempty"`
 	SourceRef            string                `json:"source_ref,omitempty"`
+	AgentMessage         *InboxAgentMessage    `json:"agent_message,omitempty"`
 	ChildResult          *InboxChildResult     `json:"child_result,omitempty"`
 	Content              Content               `json:"content"`
 	State                InboxState            `json:"state"`

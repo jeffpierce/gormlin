@@ -16,6 +16,7 @@ const WakeVisibilityCursorVersion = "gormlin.wake-visibility.v1"
 type WakeCreateCommand struct {
 	InboxOrigin            InboxOrigin             `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                  `json:"inbox_source_ref,omitempty"`
+	InboxAgentMessage      *InboxAgentMessage      `json:"inbox_agent_message,omitempty"`
 	InboxChildResult       *InboxChildResult       `json:"inbox_child_result,omitempty"`
 	CommandID              OpaqueID                `json:"command_id"`
 	ProducerRevision       int64                   `json:"producer_revision"`
@@ -62,6 +63,8 @@ type WorkQueuedEvent struct {
 	Source        ConversationCoordinate `json:"source"`
 	Destination   ConversationCoordinate `json:"destination"`
 	WakeSequence  int64                  `json:"wake_sequence"`
+	AgentMessage  *InboxAgentMessage     `json:"agent_message,omitempty"`
+	SentAt        *time.Time             `json:"sent_at,omitempty"`
 	Input         Content                `json:"input"`
 }
 

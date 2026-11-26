@@ -117,6 +117,15 @@
 }
 .gormlinTranscript__message:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 .gormlinTranscript__inboxLabel { display: block; }
+.gormlinTranscript__inputItem[data-agent-message='true'] {
+  border: 1px solid var(--color-chat-quote-border);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.gormlinTranscript__message[data-role='user'] .gormlinTranscript__inputItem[data-agent-message='true'] .gormlinTranscript__text {
+  border-left: 0;
+  padding-left: 0;
+}
 
 .gormlinTranscript__handoff { border-left: 2px solid var(--color-border-selected); padding: 4px 0 4px 12px; }
 .gormlinTranscript__handoffHeader { display: block; margin-bottom: 6px; opacity: 0.85; }

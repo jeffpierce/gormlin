@@ -60,7 +60,7 @@ func (s *Store) declareLegacyChildResults(t *seam.Transcript) {
 	candidates := 0
 	for _, e := range t.Entries {
 		for _, item := range e.InboxItems {
-			if undeclared(item.Origin, item.ChildResult, item.EditedBy) {
+			if item.AgentMessage == nil && undeclared(item.Origin, item.ChildResult, item.EditedBy) {
 				candidates++
 			}
 		}
@@ -101,7 +101,7 @@ func (s *Store) declareLegacyChildResults(t *seam.Transcript) {
 		e := &t.Entries[i]
 		e.InboxItems = append([]seam.InboxItem(nil), e.InboxItems...)
 		for j := range e.InboxItems {
-			if item := &e.InboxItems[j]; undeclared(item.Origin, item.ChildResult, item.EditedBy) {
+			if item := &e.InboxItems[j]; item.AgentMessage == nil && undeclared(item.Origin, item.ChildResult, item.EditedBy) {
 				if item.ChildResult = declare(item.ItemID); item.ChildResult != nil {
 					declared++
 				}

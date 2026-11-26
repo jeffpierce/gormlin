@@ -39,7 +39,7 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	if err = producer.validFor(s); err != nil {
 		return out, frame, err
 	}
-	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" {
+	if emptyWakeSelection(cmd) && producer.identity.Kind != "heartbeat.occurrence" && producer.identity.Kind != agentMainMessageProducer {
 		return out, frame, admissionProtocol("wake_selection_missing", "This wake source has no provider selection provenance.")
 	}
 	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {
@@ -80,6 +80,9 @@ func (s *Store) prepareWakeIdentity(ctx context.Context, producer *WorkProducer,
 	}
 	event := seam.WorkQueuedEvent{SchemaVersion: seam.WorkQueuedSchema, WorkOriginID: out.WorkOriginID, OperationID: out.OperationID,
 		ReceiptID: out.ReceiptID, Producer: producer.identity, Source: cmd.Source, Destination: cmd.Destination, WakeSequence: out.WakeSequence, Input: cmd.Input}
+	if cmd.InboxAgentMessage != nil {
+		event.AgentMessage, event.SentAt = cmd.InboxAgentMessage, &out.CreatedAt
+	}
 	eventJSON, err := json.Marshal(event)
 	if err != nil || len(eventJSON) > maxJournalPayload {
 		return out, frame, admissionProtocol("event_bounds", "The queued wake event exceeds the bounded durable size limit.")
@@ -124,6 +127,15 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 		return err
 	}
 	defer finishVisibility()
+	record, err := prepareWakeInbox(producer.identity, cmd, wake, coordinate)
+	if err != nil {
+		return err
+	}
+	if record.item.AgentMessage != nil {
+		if err := s.persistAgentMainMessage(ctx, record); err != nil {
+			return err
+		}
+	}
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -136,15 +148,15 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	if _, err := wakePublicationReplay(f, wake, cmd); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if !record.durable {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := producer.validFor(s); err != nil {
+			return err
+		}
 	}
-	if err := producer.validFor(s); err != nil {
-		return err
-	}
-	if err := s.insertWakeInbox(ctx, f, producer.identity, cmd, wake, coordinate); err != nil {
-		return err
-	}
+	s.publishWakeInbox(ctx, f, producer.identity, cmd, wake, record)
 	f.wakes[wake.WorkOriginID] = &wakeRecord{admission: wake, command: cmd, queueSequence: queueSequence}
 	return nil
 }

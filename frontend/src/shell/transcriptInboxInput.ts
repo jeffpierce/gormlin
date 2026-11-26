@@ -20,6 +20,7 @@ export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (
   if (items.length === 1 && items[0].origin === 'operator') return contentRows(reviewFeedbackContent(items[0]))
     .map((row) => ({ ...row, inboxItemIDs: [items[0].item_id as string] }));
   const segments: TranscriptInputItemSegment<ShellToolCall>[] = items.map((item) => ({
+    agentSenderName: agentSenderName(item),
     kind: 'input-item', id: `input-source-${item.item_id}`, itemID: item.item_id as string, origin: item.origin as string,
     sourceRef: typeof item.source_ref === 'string' ? item.source_ref : undefined,
     transport: typeof item.transport === 'string' ? item.transport : undefined,
@@ -28,4 +29,10 @@ export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (
     segments: contentRows(reviewFeedbackContent(item)).flatMap((row) => row.segments).map((segment, index) => ({ ...segment, id: `inbox-${item.item_id}-${index}` })),
   }));
   return [{ id: `inbox-input-${items[0].item_id}`, role: 'user', accumulatedInput: true, inboxItemIDs: items.map((item) => item.item_id as string), segments }];
+}
+
+function agentSenderName(item: Record<string, unknown>): string | undefined {
+  const message = item.agent_message;
+  if (item.origin !== 'agent' || typeof message !== 'object' || message === null || !('sender_name' in message)) return undefined;
+  return typeof message.sender_name === 'string' && message.sender_name.length > 0 ? message.sender_name : undefined;
 }

@@ -1,6 +1,10 @@
 package conversation
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // dropDiscordMemory removes every Discord route, source, cursor, projection and
 // delivery that points at id, so a reply to an old message cannot resolve to a
@@ -59,6 +63,10 @@ func dropFlightMemory(id seam.OpaqueID) int {
 	n := 0
 	for k, r := range f.inbox {
 		if r.item.ConversationID == id {
+			if meta := r.item.AgentMessage; meta != nil && r.item.State == seam.InboxStatePending {
+				slog.Warn("conversation.inbox.agent_message_refused", "module", "conversation", "receipt", true,
+					"conversation_id", id, "item_id", k, "sender_id", meta.SenderID, "target_id", meta.TargetID, "cause", "agent_main_conversation_removed")
+			}
 			delete(f.inbox, k)
 			n++
 		}

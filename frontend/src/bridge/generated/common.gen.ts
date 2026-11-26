@@ -481,6 +481,13 @@ export interface HostProcessObservation {
   readonly observed_at: string;
 }
 
+export interface InboxAgentMessage {
+  readonly sender_id: string;
+  readonly sender_name: string;
+  readonly target_id: string;
+  readonly urgency: string;
+}
+
 export type InboxBoundary = 'tool_round';
 
 export interface InboxChildResult {
@@ -499,6 +506,7 @@ export interface InboxItem {
   readonly transport?: string;
   readonly edited_by?: string;
   readonly source_ref?: string;
+  readonly agent_message?: InboxAgentMessage;
   readonly child_result?: InboxChildResult;
   readonly content: Content;
   readonly state: InboxState;

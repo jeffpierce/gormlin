@@ -48,7 +48,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		if err = ctx.Err(); err != nil {
 			return batch, err
 		}
-		items, _, err = s.pendingInbox(ctx, target.Conversation.ConversationID, onlyOperator)
+		items, _, err = s.qualifyPendingInbox(ctx, target.Conversation.ConversationID, onlyOperator, true)
 		if err != nil || len(items) == 0 {
 			return batch, err
 		}
@@ -61,7 +61,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 			f.mu.Unlock()
 			return batch, err
 		}
-		if sameJSON(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator)), items) {
+		if sameJSON(withoutAgentMainMessages(itemsOf(f.pendingOrdered(target.Conversation.ConversationID, onlyOperator))), items) {
 			break
 		}
 		f.mu.Unlock()
@@ -116,6 +116,9 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 		}
 		if !finished {
 			continue
+		}
+		if appended.AgentMessage != nil {
+			s.logAgentMainDelivery(appended, len(ids))
 		}
 		if operationID != "" {
 			raw, marshalErr := json.Marshal(seam.InboxChangedEvent{Item: appended})

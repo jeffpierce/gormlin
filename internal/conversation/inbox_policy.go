@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -9,7 +10,11 @@ import (
 
 // pendingInbox lists the pending batch of one conversation. The goal source
 // policy runs outside the state lock because it may call back into the store.
-func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundary bool) ([]seam.InboxItem, bool, error) {
+func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly bool) ([]seam.InboxItem, bool, error) {
+	return s.qualifyPendingInbox(ctx, conversationID, boundaryOnly, false)
+}
+
+func (s *Store) qualifyPendingInbox(ctx context.Context, conversationID seam.OpaqueID, boundaryOnly, toolRound bool) ([]seam.InboxItem, bool, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
 	f := s.flight()
@@ -33,15 +38,27 @@ func (s *Store) pendingInbox(ctx context.Context, conversationID seam.OpaqueID, 
 		f.mu.Unlock()
 		return nil, false, err
 	}
-	items := itemsOf(f.pendingOrdered(conversationID, boundary))
+	items := itemsOf(f.pendingOrdered(conversationID, boundaryOnly))
 	f.mu.Unlock()
-	if s.inboxSourcePolicy == nil {
-		return items, false, nil
+	if toolRound {
+		items = withoutAgentMainMessages(items)
 	}
 	retained := make([]seam.InboxItem, 0, len(items))
 	changed := false
 	for _, item := range items {
-		if item.Origin != "goal" || item.EditedBy != "" {
+		if item.AgentMessage != nil {
+			if err := checkAgentMain(item.AgentMessage.TargetID, item.ConversationID); err != nil {
+				var failure seam.TypedError
+				if !errors.As(err, &failure) || failure.UnderlyingCause.Type != agentMainChanged {
+					return nil, changed, err
+				}
+				if err := s.FinishInbox(ctx, []seam.OpaqueID{item.ItemID}, "", seam.InboxStateFailed, agentMainChanged); err != nil {
+					return nil, changed, err
+				}
+				continue
+			}
+		}
+		if s.inboxSourcePolicy == nil || item.Origin != "goal" || item.EditedBy != "" {
 			retained = append(retained, item)
 			continue
 		}
