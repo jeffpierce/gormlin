@@ -47,6 +47,7 @@ type pump struct {
 	completedWork uint64 // owner-thread monotonic total; cadence stats never reset it
 	active        bool   // owner thread only; nested native callbacks must not reenter CEF
 	modal         modalPumpState
+	presentation  presentationTrace
 	starve        starvationTracker // owner thread only
 }
 
@@ -134,6 +135,7 @@ func (p *pump) fire() {
 	run := inputTrace.workBegin(time.Now())
 	C.shim_do_work()
 	inputTrace.workEnd(time.Now(), run)
+	p.presentation.flush(p.log)
 	p.active = false
 	p.completedWork++
 	p.pumpCount.Add(1)

@@ -146,7 +146,7 @@ func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTa
 			return err
 		}
 		b.rememberRendererRect(renderer, source)
-		a.presentation = s.host.ApplyBrowserPresentation(ctx, a.target, renderer, holes, zoom, visible, geometryGuard)
+		a.presentation = s.host.ApplyBrowserPresentation(ctx, a.target, stage, renderer, holes, zoom, visible, geometryGuard)
 		b.presentationMu.Unlock()
 	}
 	if _, err := a.presentation.Wait(ctx); err != nil {

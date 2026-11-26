@@ -46,7 +46,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 	cause := stageVisibilityCause(ev, previousVisible)
 	// Stage hiding is independent of zoom/renderer geometry availability.
 	if host != nil && handle != 0 && !ev.Visible {
-		_, hideErr := host.host.ShowBrowser(ctx, key, false, activeGuard).Wait(context.Background())
+		_, hideErr := host.host.HideBrowserPane(ctx, key, activeGuard).Wait(context.Background())
 		if !b.persistence.stageApply.current(sequence) {
 			return
 		}
@@ -138,7 +138,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 		}
 		return nil
 	}
-	_, err := host.host.ApplyBrowserPresentation(ctx, key, renderer, holes, zoom, ev.Visible, geometryGuard).Wait(context.Background())
+	_, err := host.host.ApplyBrowserPresentation(ctx, key, rect, renderer, holes, zoom, ev.Visible, geometryGuard).Wait(context.Background())
 	if !b.persistence.stageApply.current(sequence) {
 		return
 	}

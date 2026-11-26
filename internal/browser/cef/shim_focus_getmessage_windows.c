@@ -5,6 +5,7 @@
 #include "shim_views_private.h"
 #include "shim_caption_windows.h"
 #include "shim_page_activation.h"
+#include "shim_presentation_trace.h"
 
 /* Thread-local native shell-focus handoff. The hook inspects removed mouse
  * button-down message identity/target only; it never edits MSG or forwards
@@ -33,6 +34,11 @@ static LRESULT CALLBACK focus_getmessage_proc(int code, WPARAM wparam,
                                                LPARAM lparam) {
   if (code == HC_ACTION && wparam == PM_REMOVE && lparam != 0) {
     const MSG* message = (const MSG*)(ULONG_PTR)lparam;
+    if (message->hwnd && (message->message == WM_LBUTTONDOWN || message->message == WM_RBUTTONDOWN)) {
+      DWORD error = GetLastError();
+      goCefPresentationClick((uintptr_t)message->hwnd, message->pt.x, message->pt.y, message->message);
+      SetLastError(error);
+    }
     shim_caption_nonclient_child(message);
     if (focus_button_message(message->message) && message->hwnd != NULL) {
       HWND shell = (HWND)(ULONG_PTR)shim_views_window_handle();
@@ -72,14 +78,18 @@ void shim_focus_getmessage_install(void) {
   focus_getmessage_thread = GetCurrentThreadId();
   focus_getmessage_hook = SetWindowsHookExW(WH_GETMESSAGE,
       focus_getmessage_proc, NULL, focus_getmessage_thread);
-  if (focus_getmessage_hook == NULL) focus_getmessage_thread = 0;
+  if (focus_getmessage_hook == NULL) {
+    shim_report_presentation_failure(g_shell_handle, "SetWindowsHookExW(WH_GETMESSAGE)", NULL);
+    focus_getmessage_thread = 0;
+  }
 }
 
 void shim_focus_getmessage_uninstall(void) {
   HHOOK hook = focus_getmessage_hook;
   if (hook == NULL) return;
   if (focus_getmessage_thread != GetCurrentThreadId()) return;
-  UnhookWindowsHookEx(hook);
+  if (!UnhookWindowsHookEx(hook))
+    shim_report_presentation_failure(g_shell_handle, "UnhookWindowsHookEx(WH_GETMESSAGE)", NULL);
   focus_getmessage_hook = NULL;
   focus_getmessage_thread = 0;
 }

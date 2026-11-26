@@ -101,7 +101,7 @@ func (b *browserWiring) ensureRendererViewport(ctx context.Context, handle cef.H
 	if err != nil {
 		return err
 	}
-	_, err = adapter.host.ApplyBrowserPresentation(ctx, key, renderer, holes, zoom, visible, guard).Wait(ctx)
+	_, err = adapter.host.ApplyBrowserPresentation(ctx, key, stage, renderer, holes, zoom, visible, guard).Wait(ctx)
 	var pending *cef.PresentationError
 	if errors.As(err, &pending) && pending.Secondary && runtime.GOOS == "darwin" {
 		b.log.Warn("browser tab presentation pending", "effect", "native_presentation_retained", "module", "browser", "handle", handle, "cause", pending.Cause)

@@ -12,6 +12,7 @@
  */
 
 #include "shim_internal.h"
+#include "shim_presentation_trace.h"
 #include "shim_download.h"
 #include "shim_find.h"
 #include "shim_views_private.h"
@@ -163,6 +164,7 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) {
     shim_shell_retire(h, 1);
+    shim_presentation_event(SHIM_PRESENTATION_PAGE_CLOSED, h);
     shim_table_free(h);
     shim_emit_event(h, SHIM_EV_BEFORECLOSE, NULL, 0);
 #if defined(__linux__)
@@ -189,7 +191,10 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
   shim_page_canvas_apply(browser, 2); /* a theme change since may have reset it */
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
-  if (h != 0) shim_native_document_commit(h, browser, frame, transitionType);
+  if (h != 0) {
+    shim_native_document_commit(h, browser, frame, transitionType);
+    shim_presentation_event(SHIM_PRESENTATION_NAVIGATION_COMMIT, h);
+  }
 }
 
 static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,

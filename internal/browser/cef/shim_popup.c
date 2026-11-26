@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_presentation_trace.h"
 
 /*
  * Web-page popups (window.open, target=_blank), routed by CEF's declared
@@ -223,6 +224,7 @@ void shim_page_access_browser_closing(cef_browser_t* browser) {
   memset(p,0,sizeof(*p)); /* Clear before any native/event reentry. */
   shim_emit_event(closed.opener_handle, SHIM_EV_POPUP_CLOSED, NULL, id);
   shim_popup_frame_release(closed.frame);
+  shim_presentation_event(SHIM_PRESENTATION_POPUP_CLOSED, closed.opener_handle);
   closed.browser->base.release(&closed.browser->base);
 }
 
