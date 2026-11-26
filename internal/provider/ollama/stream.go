@@ -181,7 +181,7 @@ func (d *decoder) chunk(raw []byte) error {
 	case "length":
 		d.out.StopReason = seam.StopReasonMaxTokens
 	default:
-		return responseFail("unsupported_done_reason")
+		return unsupportedDoneReason(doneReason, doneReasonKind)
 	}
 	if len(d.out.ToolCalls) > 0 {
 		if d.out.StopReason == seam.StopReasonMaxTokens {
