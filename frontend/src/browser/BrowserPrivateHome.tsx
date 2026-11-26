@@ -10,10 +10,13 @@ export function PrivateTabIcon(): ReactElement {
   return <span className="browser-private-icon" aria-hidden="true" title="Private tab" />;
 }
 
-export function BrowserPrivateHome({ readable, disabled, onChange }: {
+export function BrowserPrivateHome({ readable, disabled, onChange, popupsBlocked, popupSettingDisabled, onPopupSettingChange }: {
   readonly readable: boolean;
   readonly disabled: boolean;
   readonly onChange: (readable: boolean) => void;
+  readonly popupsBlocked: boolean;
+  readonly popupSettingDisabled: boolean;
+  readonly onPopupSettingChange: (blocked: boolean) => void;
 }): ReactElement {
   // The native document stays loaded underneath. Its window is clipped out of
   // this shell-owned rectangle so a page cannot operate the privacy switch.
@@ -28,6 +31,23 @@ export function BrowserPrivateHome({ readable, disabled, onChange }: {
         disabled={disabled}
         onClick={(event) => { event.preventDefault(); onChange(!readable); }}
       />
+      <Toggle
+        label="Block popups in private tabs"
+        description="Applies to all private tabs."
+        checked={popupsBlocked}
+        disabled={popupSettingDisabled}
+        onClick={(event) => { event.preventDefault(); onPopupSettingChange(!popupsBlocked); }}
+      />
     </div>
   </section>;
+}
+
+export function BrowserPrivatePopupNotice({ disabled, onAllow }: {
+  readonly disabled: boolean;
+  readonly onAllow: () => void;
+}): ReactElement {
+  return <div className="browser-private-popup-notice">
+    <span role="status">Popup blocked in private tab</span>
+    <button type="button" disabled={disabled} onClick={onAllow}>Allow popups in private tabs</button>
+  </div>;
 }

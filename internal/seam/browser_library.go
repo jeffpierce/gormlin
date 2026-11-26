@@ -17,8 +17,9 @@ type BrowserTab struct {
 	// creation and a secure tab is never saved with the layout.
 	Secure bool `json:"secure,omitempty"`
 	// Private identifies an off-the-record page. Its agent policy is tab-local.
-	Private       bool `json:"private,omitempty"`
-	AgentReadable bool `json:"agent_readable,omitempty"`
+	Private             bool `json:"private,omitempty"`
+	AgentReadable       bool `json:"agent_readable,omitempty"`
+	PrivatePopupBlocked bool `json:"private_popup_blocked,omitempty"`
 	// ZoomPercent is the tab's current page zoom as the browser reports it
 	// (100 = unzoomed; absent until observed). Not saved with the layout.
 	ZoomPercent int `json:"zoom_percent,omitempty"`

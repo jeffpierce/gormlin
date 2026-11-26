@@ -41,6 +41,8 @@ type BrowserControlEvent struct {
 	Query                   string               `json:"query,omitempty"`
 	Forward                 *bool                `json:"forward,omitempty"`
 	FindNext                *bool                `json:"find_next,omitempty"`
+
+	BlockPopupsInPrivateTabs *bool `json:"block_popups_in_private_tabs,omitempty"`
 }
 
 // BrowserControlResult is the reply to one control command.
@@ -84,4 +86,6 @@ type BrowserControlResult struct {
 	// read by an accepted operation against this exact target/generation.
 	SourceProgress *BrowserSourceProgress `json:"source_progress,omitempty"`
 	Secure         *BrowserSecureStatus   `json:"secure,omitempty"`
+
+	BlockPopupsInPrivateTabs bool `json:"block_popups_in_private_tabs,omitempty"`
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -31,7 +32,7 @@ func extensionWitnessCommit(ctx context.Context, host *Host, handle Handle, addr
 }
 
 func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, controls, sibling Handle, baseURL string,
-	requests <-chan string, receipts <-chan extensionWitnessReceipt, opened <-chan extensionWitnessTab) {
+	requests <-chan string, receipts <-chan extensionWitnessReceipt, opened <-chan extensionWitnessTab, failPrivateBlank *atomic.Bool) {
 	t.Helper()
 	call := func(t *testing.T, name, api string, private, blank, update bool) extensionWitnessTab {
 		t.Helper()
@@ -60,9 +61,12 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		defer deadline.Stop()
 		var tab extensionWitnessTab
 		var receipt extensionWitnessReceipt
-		fallback := name == "fallback"
+		fallback := name == "fallback" || name == "incognito-blank-fallback"
+		var settleCheck <-chan time.Time
+		var hiddenSourceID int
+		var checkedWhileSettling bool
 		hits := 0
-		for receipt.Message == "" || (!fallback && tab.handle == 0) || (fallback && hits == 0) {
+		for receipt.Message == "" || (!fallback && tab.handle == 0) || (fallback && !blank && hits == 0) {
 			select {
 			case seen := <-opened:
 				if seen.address != target || seen.private != private {
@@ -75,10 +79,27 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 				}
 			case row := <-receipts:
 				t.Logf("extension window receipt %+v", row)
+				if row.Message == "browser extension private window hidden" {
+					if private && blank {
+						hiddenSourceID = row.SourceID
+						timer := time.NewTimer(250 * time.Millisecond)
+						defer timer.Stop()
+						settleCheck = timer.C
+					}
+					continue
+				}
 				if row.Message == "browser extension window fallback" && !fallback {
 					t.Fatalf("chrome.%s.create fell back after %d target requests: %s (%s)", api, hits, row.Cause, row.Effect)
 				}
 				receipt = row
+			case <-settleCheck:
+				settleCheck = nil
+				visible, err := host.extensionWindowVisibleForWitness(hiddenSourceID)
+				if err != nil || visible {
+					t.Fatalf("native incognito browser %d during blank settle: visible=%t read error=%v", hiddenSourceID, visible, err)
+				}
+				t.Logf("native incognito browser %d is hidden during the blank settle wait", hiddenSourceID)
+				checkedWhileSettling = true
 			case ev := <-host.Events():
 				if ev.Kind == EventConsole && ev.Handle == controls && strings.HasPrefix(ev.Console.Message, "extension API ") {
 					t.Log(ev.Console.Message)
@@ -92,9 +113,19 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 				t.Fatal(ctx.Err())
 			}
 		}
+		if private && blank && (!checkedWhileSettling || hiddenSourceID != receipt.SourceID) {
+			t.Fatalf("missing native hidden observation during settle: hidden browser=%d receipt=%+v", hiddenSourceID, receipt)
+		}
 		if fallback {
 			if receipt.Cause != "shell_unavailable" || receipt.Effect != "native_window_visible" || receipt.TabID != "" {
 				t.Fatalf("fallback did not preserve the source browser window: %+v", receipt)
+			}
+			if private {
+				visible, err := host.extensionWindowVisibleForWitness(receipt.SourceID)
+				if err != nil || !visible || receipt.Profile != "private" || receipt.SettleOutcome != "home" || receipt.SettleMS < 900 {
+					t.Fatalf("native incognito browser %d after fallback: visible=%t read error=%v receipt=%+v", receipt.SourceID, visible, err, receipt)
+				}
+				t.Logf("native incognito browser %d is visible after fallback", receipt.SourceID)
 			}
 			return tab
 		}
@@ -154,6 +185,11 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		assertExtensionWitnessCookie(t, ctx, host, fresh.handle, `document.cookie`, false)
 		t.Log("normal sibling and fresh private session lacked the cookie shared by earlier private tabs")
 		t.Log("loopback extension content script marked the normal tab and was absent from the private tab")
+	})
+	t.Run("incognito-blank-fallback", func(t *testing.T) {
+		failPrivateBlank.Store(true)
+		defer failPrivateBlank.Store(false)
+		call(t, "incognito-blank-fallback", "windows", true, true, false)
 	})
 }
 

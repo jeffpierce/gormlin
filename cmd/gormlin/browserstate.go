@@ -105,6 +105,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadStart:
 		b.mu.Lock()
+		tab.privatePopupBlocked = false
 		b.cancelFaviconReadLocked(tab)
 		tab.faviconSource = ""
 		tab.FaviconURL = cef.ReplaceFaviconAsset(tab.FaviconURL, nil)
@@ -191,6 +192,7 @@ func (b *browserWiring) postState() {
 		Answers:         append([]seam.BrowserAnswerReference(nil), b.answers...),
 		ExternalOpenSeq: b.externalOpenSeq,
 	}
+	state.BlockPopupsInPrivateTabs = b.privatePopupsBlocked != nil && b.privatePopupsBlocked()
 	b.addChromeState(&state)
 	stateError := b.stateError
 	if stateError == "" {

@@ -231,12 +231,15 @@ int CEF_CALLBACK shim_mac_popup_view_created(cef_browser_view_delegate_t* self,
     goto done;
   }
   if (entry->handle > 0) {
-    (void)shim_mac_page_window_for_popup(entry->handle, popup_view);
+    if (!shim_mac_page_window_for_popup(entry->handle, popup_view) &&
+        entry->kind == SHIM_CONTEXT_PRIVATE && entry->popup_id >= 0)
+      shim_private_popup_fail_created(entry, entry->browser, "popup_window_creation_failed");
     goto done;
   }
   (void)self;
   (void)browser_view;
-  (void)popup_native_window_create(entry, popup_view, is_devtools);
+  if (entry->kind != SHIM_CONTEXT_PRIVATE || entry->popup_id < 0)
+    (void)popup_native_window_create(entry, popup_view, is_devtools);
 done:
   if (popup_view) popup_view->base.base.release(&popup_view->base.base);
   if (browser_view) browser_view->base.base.release(&browser_view->base.base);

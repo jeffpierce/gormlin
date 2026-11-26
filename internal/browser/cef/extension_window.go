@@ -47,6 +47,14 @@ func goCefExtensionWindowSkipped(id, status C.int) {
 	}
 }
 
+//export goCefExtensionPrivateWindowHidden
+func goCefExtensionPrivateWindowHidden(id, elapsedMS C.int) {
+	if h := getActiveHost(); h != nil {
+		h.log.Info("browser extension private window hidden", "module", moduleBrowser, "receipt", true,
+			"source_browser_id", int(id), "creation_to_hide_ms", int(elapsedMS))
+	}
+}
+
 //export goCefExtensionWindowCreated
 func goCefExtensionWindowCreated(token C.ulonglong, id, privateTab C.int) C.int {
 	h := getActiveHost()

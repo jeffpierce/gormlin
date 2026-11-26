@@ -20,7 +20,7 @@ var (
 )
 
 //export goCefPopupTabAdopted
-func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition, matchedBy C.int, url *C.ushort, urlLen C.int) {
+func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition, matchedBy C.int, url *C.ushort, urlLen C.int, privateElapsedMS C.longlong) {
 	h := getActiveHost()
 	if h == nil {
 		slog.Warn("cef.popup.tab.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "handle", int(handle))
@@ -36,6 +36,7 @@ func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition,
 		h.log.Info("cef.popup.tab_adopted", args...)
 	}
 	key, _ := h.BrowserKey(Handle(handle))
+	openerKey, _ := h.BrowserKey(Handle(openerHandle))
 	var context BrowserContext
 	var generation SecureGeneration
 	actual, err := h.contextReadbackOnHost(Handle(handle)) // already on CEF UI
@@ -53,7 +54,8 @@ func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition,
 	// exact key still lets the retained application owner close/reconcile it.
 	h.dispatchEvent(Event{Handle: Handle(handle), Key: key, Kind: EventPopupTabAdopted, Popup: PopupInfo{
 		BrowserID: int64(browserID), PopupID: int64(popupID), Disposition: int(disposition),
-		AsTab: true, OpenerHandle: Handle(openerHandle), MatchedBy: how, Context: context, Generation: generation, URL: decodeUTF16(url, urlLen)}})
+		AsTab: true, OpenerHandle: Handle(openerHandle), MatchedBy: how, Context: context, Generation: generation, URL: decodeUTF16(url, urlLen),
+		PrivateOpener: privateElapsedMS >= 0, OpenerKey: openerKey, ElapsedMS: int64(privateElapsedMS)}})
 }
 
 //export goCefPopupTabFailed

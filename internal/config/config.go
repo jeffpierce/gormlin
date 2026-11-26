@@ -77,6 +77,7 @@ type Config struct {
 	BrowserDownloadDirectory string `json:"BrowserDownloadDirectory,omitempty"`
 	// The zero value preserves agent access by default, including older snapshots.
 	DisablePrivateTabAgentAccess bool `json:"DisablePrivateTabAgentAccess,omitempty"`
+	BlockPopupsInPrivateTabs     bool `json:"BlockPopupsInPrivateTabs,omitempty"`
 	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
 	// file path are live sink-generation settings consumed by the host.
 	LoggingLevel                string `json:"LoggingLevel,omitempty"`

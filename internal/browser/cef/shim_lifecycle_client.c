@@ -90,19 +90,30 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  cef_browser_settings_t* settings,cef_dictionary_value_t** extra,int* no_js) {
  life_handler_t* p=(life_handler_t*)self;
  shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
- if(!opener)return 1;
- if(opener->kind==SHIM_CONTEXT_PRIVATE){
-  /* no_javascript_access leaves the new document's opener intact in Chromium.
-   * Do not create an alternate script path into a private tab. */
-  extern void goCefPrivatePopupRefused(int,int);
-  goCefPrivatePopupRefused(opener->handle,popup_id);return 1;
+ if(!opener){
+  if(p->entry && p->entry->kind==SHIM_CONTEXT_PRIVATE)
+   shim_private_popup_refused(p->entry->handle,url,"private_opener_unavailable");
+  return 1;
  }
+ int private_popup=opener->kind==SHIM_CONTEXT_PRIVATE;
+ uint64_t started=private_popup?GetTickCount64():0;
+ if(private_popup && !shim_private_popup_admitted(opener,browser,url,disposition))return 1;
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve(0,opener->kind,opener->profile,opener->browser_id,popup_id);
- if(!e)return 1;
+ if(!e){
+  if(private_popup)shim_private_popup_refused(opener->handle,url,shim_creation_error());
+  return 1;
+ }
+ e->popup_started=started;
  shim_lifecycle_browser_t* previous=shim_lifecycle_popup_scope_enter(e);
  int refused=p->backing && p->backing->on_before_popup?p->backing->on_before_popup(p->backing,browser,frame,
   popup_id,url,name,disposition,gesture,features,wi,client,settings,extra,no_js):0;
  shim_lifecycle_popup_scope_leave(previous);
+ if(private_popup && (refused || !client || !shim_popup_tab_reserved(e->opener_id,popup_id))){
+  shim_popup_tab_abort(e->opener_id,popup_id);
+  shim_popup_request_drop(e->opener_id,popup_id,0);
+  shim_private_popup_refused(opener->handle,url,"private_tab_reservation_failed");
+  shim_lifecycle_envelope_released(e);return 1;
+ }
  if(refused || !client) {shim_lifecycle_envelope_released(e);return 1;}
 #if defined(_WIN32)
  if(!shim_popup_tab_reserved(e->opener_id,popup_id)){
@@ -128,6 +139,7 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  cef_client_t* source=*client==p->owner?p->client:*client;
  cef_client_t* proxy=shim_lifecycle_client(source?source:p->client,e);
  if(!proxy){
+  if(private_popup)shim_private_popup_refused(opener->handle,url,"lifecycle_client_allocation_failed");
   shim_popup_frame_abort(e->opener_id,popup_id,0);shim_popup_tab_abort(e->opener_id,popup_id);
   shim_popup_request_drop(e->opener_id,popup_id,0);
   shim_lifecycle_popup_aborted(e->opener_id,popup_id);shim_lifecycle_envelope_released(e);return 1;
@@ -158,6 +170,9 @@ static int CEF_CALLBACK before_popup(cef_life_span_handler_t* self,cef_browser_t
 }
 static void CEF_CALLBACK popup_aborted(cef_life_span_handler_t* self,cef_browser_t* browser,int popup_id) {
  life_handler_t* p=(life_handler_t*)self;
+ shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
+ if(opener && opener->kind==SHIM_CONTEXT_PRIVATE)
+  shim_private_popup_refused(opener->handle,NULL,"creation_aborted");
  shim_lifecycle_popup_aborted(browser->get_identifier(browser),popup_id);
  if(p->backing && p->backing->on_before_popup_aborted)p->backing->on_before_popup_aborted(p->backing,browser,popup_id);
  browser->base.release(&browser->base);

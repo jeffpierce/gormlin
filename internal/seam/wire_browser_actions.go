@@ -21,6 +21,8 @@ const (
 	BrowserActionSwitchTab               BrowserControlAction = "switch_tab"
 	BrowserActionReopenClosedTab         BrowserControlAction = "reopen_closed_tab"
 	BrowserActionSetPrivateAgentAccess   BrowserControlAction = "set_private_agent_access"
+	BrowserActionSetPrivatePopupBlocking BrowserControlAction = "set_private_popup_blocking"
+	BrowserActionAllowPrivatePopups      BrowserControlAction = "allow_private_popups"
 	BrowserActionSetTabPinned            BrowserControlAction = "set_tab_pinned"
 	BrowserActionMoveTab                 BrowserControlAction = "move_tab"
 	BrowserActionBookmarkAdd             BrowserControlAction = "bookmark_add"

@@ -21,7 +21,8 @@ const (
 	EventPopupTitle     EventKind = 46
 	// EventPopupTabAdopted: Handle is the new tab's own handle, already live
 	// with window.opener kept; Popup.OpenerHandle is the tab that opened it.
-	EventPopupTabAdopted EventKind = 49 // 47 and 48 are page permission events
+	EventPopupTabAdopted     EventKind = 49 // 47 and 48 are page permission events
+	EventPrivatePopupOutcome EventKind = 72 // Go-only: blocked or refused before tab publication
 )
 
 // PopupInfo is the decoded payload of a popup event. URL is the raw page URL
@@ -38,8 +39,12 @@ type PopupInfo struct {
 	// the popup is created as a Gormlin tab (route tab_adopted).
 	NoJavaScriptAccess, AsTab bool
 	// OpenerHandle and MatchedBy describe a tab adoption (EventPopupTabAdopted).
-	OpenerHandle Handle
-	MatchedBy    string
+	OpenerHandle  Handle
+	MatchedBy     string
+	PrivateOpener bool
+	OpenerKey     BrowserKey
+	ElapsedMS     int64
+	Cause         string
 	// Context and Generation are captured from the adopted native owner before
 	// publication. Empty Context means isolation could not be established.
 	Context    BrowserContext
@@ -95,7 +100,7 @@ func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
 }
 
 func isPopupKind(k EventKind) bool {
-	return (k >= EventPopupRequested && k <= EventPopupTitle) || k == EventPopupTabAdopted
+	return (k >= EventPopupRequested && k <= EventPopupTitle) || k == EventPopupTabAdopted || k == EventPrivatePopupOutcome
 }
 
 func popupKindName(k EventKind) string {
@@ -116,6 +121,8 @@ func popupKindName(k EventKind) string {
 		return "popup_title"
 	case EventPopupTabAdopted:
 		return "popup_tab_adopted"
+	case EventPrivatePopupOutcome:
+		return "private_popup_outcome"
 	}
 	return ""
 }

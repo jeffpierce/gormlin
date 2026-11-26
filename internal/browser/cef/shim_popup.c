@@ -86,10 +86,10 @@ void shim_popup_close_declined(int browser_id) {
 /* A tab disposition from a page tab, or from a popup a page tab owns. */
 static int popup_as_tab(int handle, cef_window_open_disposition_t disposition) {
   shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
-  if (!SHIM_POPUP_TABS || (disposition != CEF_WOD_NEW_FOREGROUND_TAB &&
-                           disposition != CEF_WOD_NEW_BACKGROUND_TAB))
-    return 0;
-  return slot != NULL && shim_kind_is_page(slot->context_kind) && !shim_ext_is_control(handle);
+  if (!SHIM_POPUP_TABS || !slot || !shim_kind_is_page(slot->context_kind) ||
+      shim_ext_is_control(handle)) return 0;
+  return slot->context_kind == SHIM_CONTEXT_PRIVATE ||
+      disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB;
 }
 
 static int CEF_CALLBACK on_before_popup(
@@ -111,7 +111,8 @@ static int CEF_CALLBACK on_before_popup(
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
   /* Another application's link opens no tab or window, whatever the cap:
    * it is offered on the opener's tab like a same-tab link. */
-  if (shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
+  if (shim_popup_opener_kind(handle) != SHIM_CONTEXT_PRIVATE &&
+      shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
   if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
@@ -184,6 +185,8 @@ int shim_popup_after_created(cef_browser_t* browser) {
   opener = host != NULL ? host->get_opener_identifier(host) : -1;
   if (host != NULL) host->base.release(&host->base);
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
+  if (entry && entry->kind == SHIM_CONTEXT_PRIVATE && entry->popup_id >= 0)
+    return shim_private_popup_adopt(entry, browser);
   if(entry){opener=entry->opener_id;popup_id=entry->popup_id;}
   if (shim_popup_tab_adopt(browser, opener)) return 1; /* now a tab, not a popup */
   if(!entry) {

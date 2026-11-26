@@ -32,6 +32,7 @@ func (w *windowStartup) configureNormalBrowser(d windowDeps, browser *browserWir
 		snapshot := d.configAuthority.Current()
 		return snapshot.Config.AgentsCanReadPrivateTabs(), seam.ConfigRevisionInt(int64(snapshot.Revision))
 	}
+	browser.configurePrivatePopupPolicy(d.configAuthority)
 	browser.homepage = func() (string, seam.ConfigRevision) {
 		snapshot := d.configAuthority.Current()
 		return snapshot.Config.BrowserHomepage, seam.ConfigRevisionInt(int64(snapshot.Revision))

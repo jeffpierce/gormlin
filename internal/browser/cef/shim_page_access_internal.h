@@ -78,6 +78,7 @@ static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_
   (void)h; (void)o; (void)p; (void)d; (void)w; (void)e;
   return 0;
 }
+static inline int shim_popup_tab_reserved(int o, int p) { (void)o; (void)p; return 0; }
 static inline int shim_popup_tab_adopt(cef_browser_t* b, int o) { (void)b; (void)o; return 0; }
 static inline void shim_popup_tab_abort(int o, int p) { (void)o; (void)p; }
 #endif

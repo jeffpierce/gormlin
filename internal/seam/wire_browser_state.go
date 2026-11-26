@@ -185,4 +185,6 @@ type BrowserStateEvent struct {
 	Secure          *BrowserSecureStatus    `json:"secure,omitempty"`
 	Error           string                  `json:"error,omitempty"`
 	Reason          string                  `json:"reason,omitempty"`
+
+	BlockPopupsInPrivateTabs bool `json:"block_popups_in_private_tabs,omitempty"`
 }

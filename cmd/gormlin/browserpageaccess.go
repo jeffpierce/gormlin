@@ -97,6 +97,8 @@ func (b *browserWiring) routePageAccessEvent(ev cef.Event) bool {
 	case cef.EventPopupRequested, cef.EventPopupOpened, cef.EventPopupClosed, cef.EventPopupRefused,
 		cef.EventPopupAborted, cef.EventPopupAddress, cef.EventPopupTitle:
 		b.observePopup(ev)
+	case cef.EventPrivatePopupOutcome:
+		b.observePrivatePopupOutcome(ev)
 	case cef.EventPopupTabAdopted:
 		b.adoptPopupTab(ev)
 	default:
@@ -133,6 +135,10 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	openerTab := b.tabIDLocked(ev.Handle)
 	// Unknown isolation is redacted, never guessed ordinary from the opener.
 	secure := p.Context != cef.ContentContext
+	loggedURL := secureLogURL(secure, p.URL)
+	if p.Context == cef.PrivateContext {
+		loggedURL = privatePopupHost(p.URL)
+	}
 	args = append(args, "opener_tab_id", openerTab, "secure", p.Context == cef.SecureContext, "profile_context", p.Context,
 		"native_browser_key", ev.Key.String(), "profile_generation", p.Generation.String())
 	changed := false
@@ -144,9 +150,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		}
 		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
 			"disposition_name", cef.DispositionName(p.Disposition), "no_javascript_access", p.NoJavaScriptAccess,
-			"route", route, "target_url", secureLogURL(secure, p.URL))
+			"route", route, "target_url", loggedURL)
 	case cef.EventPopupRefused:
-		args = append(args, "target_url", secureLogURL(secure, p.URL))
+		args = append(args, "target_url", loggedURL)
 		if p.WindowError >= 0 {
 			args = append(args, "cause", "popup_window_create_failed", "win32_error", p.WindowError)
 		} else {
@@ -157,7 +163,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupOpened:
 		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(), key: ev.Key, context: p.Context, generation: p.Generation,
 			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
-		args = append(args, "url", secureLogURL(secure, p.URL), "url_source", p.URLSource)
+		args = append(args, "url", loggedURL, "url_source", p.URLSource)
 		changed = true
 	case cef.EventPopupAddress, cef.EventPopupTitle:
 		for i := range b.pageAccess.popups {

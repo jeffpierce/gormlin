@@ -7,7 +7,7 @@
  * child of the shell, window.opener intact, and adopted into the slot table as a tab. */
 
 extern void goCefPopupTabAdopted(int handle, int opener_handle, int browser_id, int popup_id,
-    int disposition, int matched_by, unsigned short* url, int url_len);
+    int disposition, int matched_by, unsigned short* url, int url_len, long long private_elapsed_ms);
 extern void goCefPopupTabFailed(int handle, int opener_handle, int popup_id, int cause,
     char* detail);
 
@@ -172,7 +172,7 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
   n = t.popup_id >= 0 ? shim_popup_request_take(opener_id, t.popup_id, url) : -1;
   shim_emit_event(t.handle, SHIM_EV_CREATED, NULL, id);
   goCefPopupTabAdopted(t.handle, t.opener_handle, id, t.popup_id, t.disposition, match,
-                       n > 0 ? url : NULL, n > 0 ? n : 0);
+                       n > 0 ? url : NULL, n > 0 ? n : 0, shim_private_popup_elapsed(browser));
   return 1;
 }
 

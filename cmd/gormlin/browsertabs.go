@@ -13,6 +13,7 @@ import (
 const localBrowserHomeURL = "gormlin://home/"
 
 func (b *browserWiring) populateLibraryLocked(result *bridge.BrowserControlResult) {
+	result.BlockPopupsInPrivateTabs = b.privatePopupsBlocked != nil && b.privatePopupsBlocked()
 	result.Tabs = b.tabSnapshotsLocked()
 	result.ActiveTabID = b.activeTabID
 	result.HistoryStatus = b.historyStatus

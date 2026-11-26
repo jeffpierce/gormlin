@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func (out extensionWitnessReceipts) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	switch row.Message {
-	case "browser extension window adopted", "browser extension window fallback":
+	case "browser extension window adopted", "browser extension window fallback", "browser extension private window hidden":
 		out <- row
 	}
 	return len(p), nil
@@ -136,8 +137,9 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	opened := make(chan extensionWitnessTab, 8)
+	var failPrivateBlank atomic.Bool
 	host.SetExtensionWindowOpen(func(ctx context.Context, address string, private bool) (string, error) {
-		if strings.HasSuffix(address, "?api=fallback") {
+		if strings.HasSuffix(address, "?api=fallback") || (private && address == "" && failPrivateBlank.Load()) {
 			return "", ErrExtensionShellUnavailable
 		}
 		destination := address
@@ -222,7 +224,7 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 		t.Fatal("sibling did not issue the slow request")
 	}
 
-	witnessExtensionAdoption(t, ctx, host, controls, sibling, server.URL, requests, receipts, opened)
+	witnessExtensionAdoption(t, ctx, host, controls, sibling, server.URL, requests, receipts, opened, &failPrivateBlank)
 	eval(t, sibling, `console.log('sibling responsive while request pending')`)
 	waitExtensionWitnessConsole(t, host, sibling, "sibling responsive while request pending")
 	release()

@@ -4,6 +4,7 @@
 #include "shim_extension_window.h"
 
 extern int goCefExtensionWindowCreated(unsigned long long, int, int);
+extern void goCefExtensionPrivateWindowHidden(int, int);
 extern void goCefExtensionWindowSkipped(int, int);
 extern void goCefExtensionDefaultClientClosing(void);
 
@@ -114,7 +115,11 @@ static int hide_window(extension_window_t* w, cef_browser_t* browser) {
     if (!native_visibility(native, shell, 0)) return 0;
     w->native = native;
   }
-  if (!w->hidden_at) w->hidden_at = GetTickCount64();
+  if (!w->hidden_at) {
+    w->hidden_at = GetTickCount64();
+    if (w->private_tab) goCefExtensionPrivateWindowHidden(
+        browser->get_identifier(browser), (int)(w->hidden_at - w->created_at));
+  }
   return 1;
 }
 
@@ -155,7 +160,7 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
       w->private_tab = kind == SHIM_CONTEXT_PRIVATE;
       w->next = windows;
       windows = w;
-      if (!w->private_tab) hide_window(w, browser);
+      hide_window(w, browser);
     } else {
       free(w);
     }
@@ -205,7 +210,7 @@ int shim_extension_window_probe(uint64_t key, unsigned short* out, int capacity,
   shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
   if (!w || !owner || !owner->browser) return SHIM_EXTENSION_SOURCE_CLOSED;
   if (!shim_lifecycle_admits_creation()) return SHIM_EXTENSION_HOST_CLOSING;
-  if ((!w->private_tab || w->hidden_at) && !hide_window(w, owner->browser))
+  if (!hide_window(w, owner->browser))
     return SHIM_EXTENSION_WINDOW_UNAVAILABLE;
   cef_string_userfree_t url = current_address(owner->browser);
   if (!url) return SHIM_EXTENSION_WAIT;
@@ -219,10 +224,8 @@ int shim_extension_window_probe(uint64_t key, unsigned short* out, int capacity,
     result = SHIM_EXTENSION_READY;
   }
   p_cef_string_userfree_utf16_free(url);
-  if (result == SHIM_EXTENSION_READY && w->private_tab && !w->hidden_at) {
-    if (!shim_private_context_prepare()) return SHIM_EXTENSION_CONTEXT_UNAVAILABLE;
-    if (!hide_window(w, owner->browser)) return SHIM_EXTENSION_WINDOW_UNAVAILABLE;
-  }
+  if (result == SHIM_EXTENSION_READY && w->private_tab && !shim_private_context_prepare())
+    return SHIM_EXTENSION_CONTEXT_UNAVAILABLE;
   if (w->hidden_at) {
     shim_lifecycle_bind_browser_window(owner);
     *hide_ms = (int)(w->hidden_at - w->created_at);

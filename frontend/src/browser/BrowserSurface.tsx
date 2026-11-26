@@ -6,7 +6,7 @@ import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
 import { takeWheelAvailable } from './browserOwnerActions';
 import { BrowserJSDialog } from './BrowserJSDialog';
-import { BrowserPrivateHome, isPrivateHomeAddress } from './BrowserPrivateHome';
+import { BrowserPrivateHome, BrowserPrivatePopupNotice, isPrivateHomeAddress } from './BrowserPrivateHome';
 import { BrowserCloseStatus } from './BrowserCloseStatus';
 import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
@@ -79,6 +79,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   };
 
   const unavailable = !state.attached || state.target_id === null || state.generation === null;
+  const popupSettingDisabled = closing || unavailable || busyActions.has('set_private_popup_blocking') || busyActions.has('allow_private_popups');
   const navigationBusy = busyActions.has('navigate') || busyActions.has('home') || busyActions.has('back') || busyActions.has('forward') || busyActions.has('reload') || busyActions.has('stop');
   const ownerBusy = (action: BrowserControlAction) => busyActions.has(action);
   // A rejected navigation is the person's action not happening; an interrupted effect and a detached
@@ -149,6 +150,9 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
       />
       <div className="browser-surface__notices">
         <DefaultBrowserOffer />
+        {!answerSelected && activeTab?.private_popup_blocked && state.block_popups_in_private_tabs &&
+          <BrowserPrivatePopupNotice disabled={popupSettingDisabled}
+            onAllow={() => invoke('allow_private_popups', undefined, { tab_id: activeTab.id })} />}
         <BrowserCloseStatus state={state.close} pending={busyActions.has('retry_close')} onRetry={() => invoke('retry_close')} />
       </div>
       {ownerVisible && <section className={`browser-surface__owner browser-surface__owner--${owner.state}`} aria-label="Browser input ownership">
@@ -176,7 +180,10 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
       <div ref={hostRef} data-browser-host role="region" aria-label="Browser page" className="stage__browser-host browser-surface__host" />
       {privateHome && <BrowserPrivateHome key={activeTab.id} readable={activeTab.agent_readable === true}
         disabled={closing || unavailable || busyActions.has('set_private_agent_access')}
-        onChange={(readable) => invoke('set_private_agent_access', undefined, { tab_id: activeTab.id, agent_readable: readable })} />}
+        onChange={(readable) => invoke('set_private_agent_access', undefined, { tab_id: activeTab.id, agent_readable: readable })}
+        popupsBlocked={state.block_popups_in_private_tabs === true}
+        popupSettingDisabled={popupSettingDisabled}
+        onPopupSettingChange={(blocked) => invoke('set_private_popup_blocking', undefined, { tab_id: activeTab.id, block_popups_in_private_tabs: blocked })} />}
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>
   );

@@ -56,7 +56,7 @@ export interface BrowserCloseStatus {
   readonly retryable: boolean;
 }
 
-export type BrowserControlAction = 'retry_session_save' | 'retry_secure_cookie_save' | 'retry_close' | 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_private_agent_access' | 'set_tab_pinned' | 'move_tab' | 'bookmark_add' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_reconcile' | 'page_permission_forget' | 'open_location_settings' | 'js_dialog_accept' | 'js_dialog_dismiss' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
+export type BrowserControlAction = 'retry_session_save' | 'retry_secure_cookie_save' | 'retry_close' | 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_private_agent_access' | 'set_private_popup_blocking' | 'allow_private_popups' | 'set_tab_pinned' | 'move_tab' | 'bookmark_add' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_reconcile' | 'page_permission_forget' | 'open_location_settings' | 'js_dialog_accept' | 'js_dialog_dismiss' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
 
 export interface BrowserControlEvent {
   readonly request_revision?: number;
@@ -81,6 +81,7 @@ export interface BrowserControlEvent {
   readonly query?: string;
   readonly forward?: boolean;
   readonly find_next?: boolean;
+  readonly block_popups_in_private_tabs?: boolean;
 }
 
 export type BrowserControlOutcome = 'issued' | 'accepted' | 'effect_interrupted' | 'rejected' | 'observed';
@@ -121,6 +122,7 @@ export interface BrowserControlResult {
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly source_progress?: BrowserSourceProgress;
   readonly secure?: BrowserSecureStatus;
+  readonly block_popups_in_private_tabs?: boolean;
 }
 
 export interface BrowserDownload {
@@ -360,6 +362,7 @@ export interface BrowserStateEvent {
   readonly secure?: BrowserSecureStatus;
   readonly error?: string;
   readonly reason?: string;
+  readonly block_popups_in_private_tabs?: boolean;
 }
 
 export type BrowserSystemLocation = 'off' | 'no_service';
@@ -373,6 +376,7 @@ export interface BrowserTab {
   readonly secure?: boolean;
   readonly private?: boolean;
   readonly agent_readable?: boolean;
+  readonly private_popup_blocked?: boolean;
   readonly zoom_percent?: number;
   readonly favicon_url?: string;
   readonly bookmarked?: boolean;

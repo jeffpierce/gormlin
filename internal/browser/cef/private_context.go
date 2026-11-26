@@ -28,14 +28,6 @@ func (h *Host) CreatePrivateBrowser(url string, r Rect) (Handle, error) {
 	return observation.Handle, nil
 }
 
-//export goCefPrivatePopupRefused
-func goCefPrivatePopupRefused(handle, popupID C.int) {
-	if h := getActiveHost(); h != nil {
-		h.log.Warn("browser private popup refused", "module", moduleBrowser, "receipt", true,
-			"opener_handle", int(handle), "popup_id", int(popupID), "cause", "opener_isolation_unavailable")
-	}
-}
-
 //export goCefPrivateSession
 func goCefPrivateSession(started C.int, tabs C.uint, elapsedMS C.ulonglong) {
 	h := getActiveHost()

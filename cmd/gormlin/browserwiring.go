@@ -153,6 +153,8 @@ type browserWiring struct {
 	pageKeyboardAt      time.Time           // last host request to give a page the keyboard (browser_keyboard_return.go)
 
 	privateAgentsDefault    func() (bool, seam.ConfigRevision)
+	privatePopupsBlocked    func() bool
+	privatePopupConfig      seam.ConfigControl
 	privateAccessRevision   uint64 // b.mu
 	privateAccessChangedTab string // b.mu
 }

@@ -40,41 +40,54 @@ func init() {
 	}
 }
 
-func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
-	root := os.Getenv(privateWitnessProfileEnv)
-	if root == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(executable, "-test.run=^TestPrivateBrowserAgentAccessWitness$", "-test.v", "-test.timeout=75s")
-		cmd.Env = append(os.Environ(), privateWitnessProfileEnv+"="+t.TempDir())
-		output, err := cmd.CombinedOutput()
-		t.Logf("%s", output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return
+func runPrivateWitnessChild(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(privateWitnessProfileEnv) != "" {
+		return false
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(executable, "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=75s")
+	cmd.Env = append(os.Environ(), privateWitnessProfileEnv+"="+t.TempDir())
+	output, err := cmd.CombinedOutput()
+	t.Logf("%s", output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+type privateBrowserWitness struct {
+	ctx         context.Context
+	browser     *browserWiring
+	host        *cef.Host
+	authority   *config.Authority
+	readStarted <-chan struct{}
+}
+
+func startPrivateBrowserWitness(t *testing.T, log *slog.Logger) privateBrowserWitness {
+	t.Helper()
+	root := os.Getenv(privateWitnessProfileEnv)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	t.Cleanup(cancel)
 	db, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	seed := config.Defaults().WithDataRoot(root)
 	seed.BootstrapConfigPath = filepath.Join(root, "gormlin.json")
 	authority, err := config.OpenAuthorityWithOptions(ctx, db, seed, config.InitialSeedOptions{FreshEmptyProviders: true}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer authority.Close()
+	t.Cleanup(authority.Close)
 	host, err := cef.Start(ctx, cef.Options{
 		Title: "Gormlin private access witness", CachePath: filepath.Join(root, "cef-content"),
 		LogPath: filepath.Join(root, "cef.log"), Log: log,
@@ -82,13 +95,13 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := host.Shutdown(shutdown); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	shellHandle, err := host.CreateShellWindow("about:blank", cef.Rect{X: 40, Y: 40, W: 900, H: 700}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -106,11 +119,11 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 	if err := b.startOwnership(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := b.closeOwnership(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	readStarted := make(chan struct{}, 1)
 	events, stopEvents := context.WithCancel(ctx)
 	eventsDone := make(chan struct{})
@@ -120,7 +133,10 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 			select {
 			case <-events.Done():
 				return
-			case event := <-host.Events():
+			case event, ok := <-host.Events():
+				if !ok {
+					return
+				}
 				if event.Kind == cef.EventConsole && event.Console.Message == "witness private read started" {
 					select {
 					case readStarted <- struct{}{}:
@@ -133,7 +149,16 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 			}
 		}
 	}()
-	defer func() { stopEvents(); <-eventsDone }()
+	t.Cleanup(func() { stopEvents(); <-eventsDone })
+	return privateBrowserWitness{ctx: ctx, browser: b, host: host, authority: authority, readStarted: readStarted}
+}
+
+func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
+	if runPrivateWitnessChild(t) {
+		return
+	}
+	w := startPrivateBrowserWitness(t, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ctx, b, host, authority := w.ctx, w.browser, w.host, w.authority
 	normalID, err := b.createTab(ctx, "about:blank", false)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +229,7 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 		inFlight <- readReply{result, err}
 	}()
 	select {
-	case <-readStarted:
+	case <-w.readStarted:
 	case reply := <-inFlight:
 		t.Fatalf("read completed before starting its renderer delay: %+v", reply)
 	case <-ctx.Done():

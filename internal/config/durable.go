@@ -193,6 +193,7 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 	}
 	a.mu.Lock()
 	previous := a.revision
+	previousBlockPopups := a.config.BlockPopupsInPrivateTabs
 	a.config, a.revision, a.source = cloneConfig(next.Config), next.Revision, source
 	a.publishPagePermissionsLocked()
 	if next.palaceProfilesEdit {
@@ -201,6 +202,10 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 	a.mu.Unlock()
 	a.log.Info("configuration published", "module", "config", "previous_revision", previous,
 		"revision", next.Revision, "source", source)
+	if previousBlockPopups != next.Config.BlockPopupsInPrivateTabs {
+		a.log.Info("browser private popup setting changed", "module", "browser", "receipt", true,
+			"from", previousBlockPopups, "to", next.Config.BlockPopupsInPrivateTabs, "source", source, "config_revision", next.Revision)
+	}
 	return nil
 }
 

@@ -50,6 +50,8 @@ type hostLifecycle struct {
 	quit             chan struct{}
 	profiles         map[SecureGeneration]*profileState
 	profileReleases  map[*profileLeaseGroup]bool
+
+	privatePopupPolicy atomic.Pointer[func() bool]
 }
 
 type ShutdownAttempt struct {

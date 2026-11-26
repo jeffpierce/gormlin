@@ -32,9 +32,13 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		classified = p.Generation.Valid() && p.Generation == b.secure.generation && b.secure.mode != ""
 		b.secure.mu.Unlock()
 	}
-	if !key.Valid() || !classified {
+	if !key.Valid() || !classified || (p.PrivateOpener && !private) {
 		b.log.Warn("browser popup tab adoption retained outside tab projection", "module", "browser", "receipt", true,
 			"reason", "native_profile_identity_unavailable", "effect", "exact_native_owner_retained")
+		if p.PrivateOpener {
+			b.observePrivatePopupOutcome(cef.Event{Handle: p.OpenerHandle, Key: p.OpenerKey,
+				Popup: cef.PopupInfo{Cause: "private_context_readback_failed", URL: p.URL}})
+		}
 		if key.Valid() {
 			host.CloseBrowser(context.Background(), key, cef.CloseVisible)
 		}
@@ -62,7 +66,10 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
 	tab := &browserTabState{ID: tabID, Handle: ev.Handle, Key: key, URL: url, Title: "New tab", Loading: true,
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
-	if private {
+	var openerID string
+	if p.PrivateOpener {
+		openerID = b.inheritPrivatePopupAccessLocked(tab, p)
+	} else if private {
 		b.initializePrivateTabLocked(tab)
 	}
 	b.tabs[ev.Handle] = tab
@@ -72,6 +79,10 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
 		"private", private, "target_url", tabLogURL(private, secure, p.URL)}
 	b.log.Info("browser popup tab registered", args...)
+	if p.PrivateOpener {
+		b.log.Info("browser private popup opened", "module", "browser", "receipt", true,
+			"opener_tab_id", openerID, "tab_id", tabID, "url_host", privatePopupHost(p.URL), "elapsed_ms", p.ElapsedMS)
+	}
 	b.postState()
 	if stopping || b.browserWindowTearingDown() {
 		return

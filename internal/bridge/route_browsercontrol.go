@@ -39,8 +39,8 @@ var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
 	BrowserActionNewTab: {}, BrowserActionNewSecureTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
-	seam.BrowserActionSetPrivateAgentAccess: {},
-	BrowserActionReopenClosedTab:            {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionBookmarkAdd: {},
+	seam.BrowserActionSetPrivateAgentAccess: {}, seam.BrowserActionSetPrivatePopupBlocking: {}, seam.BrowserActionAllowPrivatePopups: {},
+	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionBookmarkAdd: {},
 	BrowserActionRecordAnswer: {}, BrowserActionCloseAnswer: {}, BrowserActionRetryHistory: {},
 	BrowserActionSaveAnswerPalace: {}, BrowserActionAnswerPalaceState: {},
 	BrowserActionPrepareAnswerPrime: {}, BrowserActionAnswerPrimeState: {},
@@ -109,6 +109,14 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if cmd.Action == seam.BrowserActionSetPrivateAgentAccess && (cmd.TabID == "" || cmd.AgentReadable == nil) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "private tab id and agent access value are required", log)
+		return
+	}
+	if cmd.Action == seam.BrowserActionSetPrivatePopupBlocking && (cmd.TabID == "" || cmd.BlockPopupsInPrivateTabs == nil) {
+		r.replyError(env, seam.CodeProtocolUnqualified, "private tab id and popup blocking value are required", log)
+		return
+	}
+	if cmd.Action == seam.BrowserActionAllowPrivatePopups && cmd.TabID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "private tab id is required", log)
 		return
 	}
 	if cmd.Action == BrowserActionSetTabPinned && cmd.Pinned == nil {

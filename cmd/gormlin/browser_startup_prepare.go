@@ -90,6 +90,7 @@ func (b *browserWiring) attachStartupBrowser(lifetime context.Context) error {
 	if err := host.RequestStageRemeasure(); err != nil {
 		b.log.Warn("browser initial geometry remeasure unavailable", "effect", "page_view_size_set_on_next_remeasure", "module", "browser", "cause", err)
 	}
+	host.SetPrivatePopupPolicy(b.privatePopupsBlocked)
 	host.SetExtensionWindowOpen(func(ctx context.Context, url string, private bool) (string, error) {
 		return b.openExtensionWindow(ctx, host, url, private)
 	})

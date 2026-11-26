@@ -34,6 +34,7 @@ typedef struct shim_lifecycle_browser {
  int window_bound,root_window_bound,is_shell;
  int handle, kind, browser_id, opener_id, popup_id;
  int created, retired, adopted, closing, declined, presented,close_on_created,popup_capacity_reserved;
+ uint64_t popup_started;
  shim_popup_projection_t popup;
  LONG envelope_released;
  cef_browser_t* browser; /* census owner until BeforeClose epilogue */
@@ -50,6 +51,13 @@ extern void goCefLifecycleBrowser(unsigned long long epoch, unsigned long long k
  int handle, int browser_id, int kind, unsigned long long profile,
  unsigned long long attempt, int state);
 
+int shim_private_popup_admitted(shim_lifecycle_browser_t* opener, cef_browser_t* browser,
+ const cef_string_t* url, cef_window_open_disposition_t disposition);
+void shim_private_popup_refused(int handle, const cef_string_t* url, const char* cause);
+int shim_private_popup_adopt(shim_lifecycle_browser_t* entry, cef_browser_t* browser);
+long long shim_private_popup_elapsed(cef_browser_t* browser);
+void shim_private_popup_fail_created(shim_lifecycle_browser_t* entry,
+ cef_browser_t* browser, const char* cause);
 void shim_lifecycle_changed(void);
 void shim_lifecycle_native_reservation_failed(void);
 void shim_lifecycle_poll_windows(void);

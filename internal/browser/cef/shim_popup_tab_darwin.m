@@ -10,7 +10,7 @@
  * shim_mac_page_window_for_popup, which gives it its own page window. */
 
 extern void goCefPopupTabAdopted(int handle, int opener_handle, int browser_id, int popup_id,
-    int disposition, int matched_by, unsigned short* url, int url_len);
+    int disposition, int matched_by, unsigned short* url, int url_len, long long private_elapsed_ms);
 extern void goCefPopupTabFailed(int handle, int opener_handle, int popup_id, int cause,
     char* detail);
 
@@ -116,7 +116,8 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
                         r ? r->width : 0, r ? r->height : 0, "window_follows_popup_view");
   shim_emit_event(t.handle, SHIM_EV_CREATED, NULL, id);
   goCefPopupTabAdopted(t.handle, t.opener_handle, id, t.popup_id, t.disposition,
-                       MATCH_OPENER_ORDER, n > 0 ? url : NULL, n > 0 ? n : 0);
+                       MATCH_OPENER_ORDER, n > 0 ? url : NULL, n > 0 ? n : 0,
+                       shim_private_popup_elapsed(browser));
   return 1;
 }
 

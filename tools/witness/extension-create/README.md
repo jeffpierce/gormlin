@@ -36,11 +36,52 @@
    tab should say **Witness cookie absent** and the second private tab should
    say **Witness cookie present**. Close all private tabs, repeat the incognito
    call, and check that the fresh tab says **Witness cookie absent**.
-8. Select Home in a private tab or click **Create incognito window without a
-   URL**. Check that its dark Home describes the private session and that
-   **Agents can read this tab** starts on. Turn it off and ask the agent to use
-   `browser read_page` on the active private tab. Check the private access
-   refusal, then turn it back on and repeat the read. In Admin, turn off
-   **Agents can read private tabs** and create another private tab. Verify its
+8. Click **Create incognito window without a URL**. Check that no separate
+   incognito window appears during the roughly one-second wait for Home. Match
+   `browser extension private window hidden` to `browser extension window
+   adopted` by source browser ID. Check that the dark Home describes the
+   private session and that **Agents can read this tab** starts on. Turn it off
+   and ask the agent to use `browser read_page` on the active private tab.
+   Check the private access refusal, then turn it back on and repeat the read.
+   In Admin, turn off **Agents can read private tabs** and create another
+   private tab. Verify its
    Home switch starts off and the earlier tab keeps its own setting. Return to
    the sibling tab and confirm its input and page reads still work.
+
+## Private page popups
+
+Use the same server, fresh witness data root, extension controls, and browser
+logging from the recipe above. Use the printed loopback origin for both
+`/private-popup` and `/popup`.
+
+1. Click **Create incognito window without a URL** and check that **Block
+   popups in private tabs** is off on **Private Home**. Navigate that private
+   tab to `/private-popup`, click **Set popup witness cookie**, then **Open
+   popup**. The Browser pane should gain a private tab
+   displaying **Popup witness cookie present** and **Opener available**. Check
+   for no separate window in the window switcher. Open `/popup` directly in a
+   normal tab and verify **Popup witness cookie absent**.
+2. Close the first popup and return to the private opener. Click **Popup posts
+   back and closes**. The popup should close itself and **Popup messages
+   received** should increment in the opener.
+3. In Admin, enable **Block popups in private tabs** and confirm the switch on
+   **Private Home** reflects that value. Return to `/private-popup` in the
+   private tab and click **Open popup**. Check for **Popup blocked in private
+   tab** on the opener and confirm no new tab or window appears. Click **Allow
+   popups in private tabs** on the notice and click **Open popup** again.
+   Confirm the new private tab appears and the global switch is off in both
+   places.
+4. Set the opener's **Agents can read this tab** switch off on **Private Home**.
+   Return to `/private-popup` and click **Open popup**. Select the new private
+   tab and ask the agent to use `browser read_page`. Check the private access
+   refusal and verify the popup's own Home switch is off.
+5. Open `/private-popup` from a normal tab and click **Open popup**. Compare
+   its popup placement and opener connection with the base build. Repeat with
+   **Block popups in private tabs** on to confirm the setting only applies to
+   private openers.
+6. Match each click against `browser private popup opened` or
+   `browser private popup blocked` in the witness log. Check the opener tab
+   ID, target host, and the new tab ID on the open receipt. A setting change
+   should record its old and new values and its source. Exercise a discarded
+   private session with the real-CEF witness, keeping its refusal WARN and the
+   tab list before and after the attempt.

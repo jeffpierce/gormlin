@@ -130,6 +130,11 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	ctx = withBrowserTarget(ctx, binding)
 	switch cmd.Action {
+	case seam.BrowserActionSetPrivatePopupBlocking, seam.BrowserActionAllowPrivatePopups:
+		if err := b.controlPrivatePopupPolicy(ctx, cmd); err != nil {
+			return reject("private_popup_setting_refused", err)
+		}
+		result.Outcome = "accepted"
 	case seam.BrowserActionSetPrivateAgentAccess:
 		if cmd.AgentReadable == nil {
 			return reject("private_agent_access_refused", errPrivateAccessValueRequired)

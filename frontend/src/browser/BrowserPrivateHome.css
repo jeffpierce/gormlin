@@ -61,6 +61,36 @@
 
 .browser-private-home .toggle__control[aria-checked='true'] { color: #261738; }
 
+.browser-private-home .toggle__description { color: #ded4ec; }
+
+.browser-private-popup-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 4px 16px;
+  border-bottom: 1px solid #55476d;
+  color-scheme: dark;
+  background: #1d192a;
+  color: #f2ebfc;
+  font-size: 0.875rem;
+}
+
+.browser-private-popup-notice button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #a89abd;
+  border-radius: 6px;
+  background: #332745;
+  color: #f2ebfc;
+  font: inherit;
+  cursor: pointer;
+}
+
+.browser-private-popup-notice button:focus-visible { outline: 2px solid #d2bdf9; outline-offset: 2px; }
+.browser-private-popup-notice button:disabled { opacity: .6; cursor: default; }
+
 @media (forced-colors: active) {
   .browser-private-icon { box-shadow: none; border: 2px solid currentColor; border-block-start-color: transparent; }
   .browser-private-home__card { border-color: CanvasText; }

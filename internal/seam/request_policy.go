@@ -52,6 +52,7 @@ type GeneralSettings struct {
 	ConversationPermissionTiers      map[string]PermissionTier `json:"conversation_permission_tiers,omitempty"`
 	StandingAgentPermissionTiers     map[string]PermissionTier `json:"standing_agent_permission_tiers,omitempty"`
 	AgentsCanReadPrivateTabs         bool                      `json:"agents_can_read_private_tabs"`
+	BlockPopupsInPrivateTabs         bool                      `json:"block_popups_in_private_tabs"`
 	ShowThinkingByDefault            bool                      `json:"show_thinking_by_default"`
 	BrowserSidebarCollapsedByDefault bool                      `json:"browser_sidebar_collapsed_by_default"`
 	BrowserSearchURLPrefix           string                    `json:"browser_search_url_prefix"`
@@ -109,6 +110,7 @@ type GeneralSettings struct {
 type GeneralPatch struct {
 	DefaultPermissionTier            *PermissionTier `json:"default_permission_tier,omitempty"`
 	AgentsCanReadPrivateTabs         *bool           `json:"agents_can_read_private_tabs,omitempty"`
+	BlockPopupsInPrivateTabs         *bool           `json:"block_popups_in_private_tabs,omitempty"`
 	ShowThinkingByDefault            *bool           `json:"show_thinking_by_default,omitempty"`
 	BrowserSidebarCollapsedByDefault *bool           `json:"browser_sidebar_collapsed_by_default,omitempty"`
 	BrowserSearchURLPrefix           *string         `json:"browser_search_url_prefix,omitempty"`

@@ -57,3 +57,22 @@ func TestLegacyBrowserGeneralSettingsReadDefaults(t *testing.T) {
 		t.Fatalf("legacy settings = (%q, %d)", validated.BrowserSearchURLPrefix, validated.BrowserSidebarWidth)
 	}
 }
+
+func TestPrivatePopupSettingAppliesOnItsOwn(t *testing.T) {
+	cfg := Defaults()
+	if generalSettings(cfg).BlockPopupsInPrivateTabs {
+		t.Fatal("private popups should be allowed by default")
+	}
+	for _, blocked := range []bool{true, false} {
+		var err error
+		cfg, err = applyPatch(cfg, seam.ConfigApplyCommand{Source: "test", Patch: seam.ConfigPatch{
+			General: &seam.GeneralPatch{BlockPopupsInPrivateTabs: &blocked},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := generalSettings(cfg).BlockPopupsInPrivateTabs; got != blocked {
+			t.Fatalf("private popup blocking = %t, want %t", got, blocked)
+		}
+	}
+}

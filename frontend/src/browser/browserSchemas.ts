@@ -9,6 +9,7 @@ export interface BrowserControlOptions {
   readonly tab_id?: string;
   readonly pinned?: boolean;
   readonly agent_readable?: boolean;
+  readonly block_popups_in_private_tabs?: boolean;
   readonly to_index?: number;
   readonly answer_id?: string;
   readonly conversation_id?: string;

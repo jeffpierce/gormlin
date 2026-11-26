@@ -261,6 +261,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			value := *v.AgentsCanReadPrivateTabs
 			v.AgentsCanReadPrivateTabs = &value
 		}
+		if v.BlockPopupsInPrivateTabs != nil {
+			value := *v.BlockPopupsInPrivateTabs
+			v.BlockPopupsInPrivateTabs = &value
+		}
 		if v.ShowThinkingByDefault != nil {
 			value := *v.ShowThinkingByDefault
 			v.ShowThinkingByDefault = &value

@@ -47,6 +47,7 @@ export interface BrowserViewState {
   readonly input_owner: BrowserOwnership;
   readonly tabs: readonly BrowserTab[];
   readonly active_tab_id: string;
+  readonly block_popups_in_private_tabs?: boolean;
   readonly history: readonly BrowserHistoryEntry[];
   readonly history_status: BrowserHistoryStatus | null;
   readonly history_error: string;
@@ -98,6 +99,7 @@ export function viewFromResult(result: BrowserControlResult): BrowserViewState {
     loading: result.loading, can_go_back: result.can_go_back, can_go_forward: result.can_go_forward,
     error: result.error, observation: result.observation, navigation: result.navigation ?? null,
     input_owner: result.input_owner, tabs: result.tabs ?? [], active_tab_id: result.active_tab_id ?? '',
+    block_popups_in_private_tabs: result.block_popups_in_private_tabs,
     history: result.history ?? [], history_status: result.history_status, history_error: '', bookmarks: result.bookmarks ?? [],
     answers: result.answers ?? [], page_permissions: result.page_permissions ?? [], popups: result.popups ?? [], js_dialogs: result.js_dialogs ?? [],
     page_permission_rules: result.page_permission_rules ?? [], downloads: result.downloads ?? [], find: result.find ?? null,
