@@ -32,6 +32,17 @@ func (a *Authority) preparePolicyPark(job *dispatchJob, attemptID seam.OpaqueID,
 	if prepared.Purpose == "context_compaction" && job.policyOuterRequest != nil {
 		outer := capturePolicyRequest(*job.policyOuterRequest)
 		state.Outer = &outer
+		if state.Summary != nil {
+			cursor := *state.Summary
+			cursor.WithoutGoalControlHistory = true
+			for _, events := range job.policyOuterRequest.HostGoalControlHistory {
+				if len(events) != 0 {
+					cursor.WithoutGoalControlHistory = false
+					break
+				}
+			}
+			state.Summary = &cursor
+		}
 	}
 	return makePolicyParkPreparation(job, attemptID, state)
 }

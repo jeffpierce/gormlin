@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/imageimport"
 	"github.com/jeffpierce/gormlin/internal/mcpresult"
 	"github.com/jeffpierce/gormlin/internal/message"
@@ -48,12 +49,18 @@ func (c *normalComposition) runtime(ctx context.Context) error {
 		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
 		ReadConfigRevision: messageConfigRevisionReader(d.configAuthority),
 		ReadAdmissionConfig: func(ctx context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
-			view, err := d.configAuthority.ReadConfig(ctx)
-			return seam.ConfigRevisionInt(int64(view.Revision)), view.General, err
+			snapshot, err := d.configAuthority.Read(ctx)
+			if err != nil {
+				return seam.ConfigRevision{}, seam.GeneralSettings{}, err
+			}
+			return seam.ConfigRevisionInt(int64(snapshot.Revision)), config.GeneralSettingsForSnapshot(snapshot.Config), nil
 		},
 		ReadGeneralSettings: func(ctx context.Context) (seam.GeneralSettings, error) {
-			view, err := d.configAuthority.ReadConfig(ctx)
-			return view.General, err
+			snapshot, err := d.configAuthority.Read(ctx)
+			if err != nil {
+				return seam.GeneralSettings{}, err
+			}
+			return config.GeneralSettingsForSnapshot(snapshot.Config), nil
 		},
 		Adapters: c.adapters, Resolvers: c.resolvers, Catalog: c.catalog,
 		UsageStore: c.d.usage, UsageMetadata: c.usageMetadata, Store: w.store, Journal: w.store, LiveControls: w.store,

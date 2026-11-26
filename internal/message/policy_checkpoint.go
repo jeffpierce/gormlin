@@ -92,6 +92,10 @@ type policySummaryCursor struct {
 	CompletedAttemptIDs     []seam.OpaqueID              `json:"completed_attempt_ids"`
 	PendingRequestDigest    string                       `json:"pending_request_digest"`
 	Manual                  bool                         `json:"manual"`
+
+	// A retained source with no historical control blocks can be rebuilt
+	// without reopening that history, even if it has become readable since.
+	WithoutGoalControlHistory bool `json:"without_goal_control_history,omitempty"`
 }
 
 func (cursor policySummaryCursor) pendingOutputTokens() int64 {

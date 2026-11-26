@@ -165,7 +165,7 @@ func (a *Authority) goalControlHistory(ctx context.Context, history seam.Transcr
 	}
 	byOperation, err := reader.GoalControlEventsForOperations(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read goal control events for prior operations: %w", err)
 	}
 	return a.mergeDeliveredToolRoundHistory(ctx, history, cmd, ids, byOperation, reader), nil
 }

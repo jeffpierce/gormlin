@@ -70,8 +70,6 @@ func (a *Authority) selectCurrentRouteModel(ctx context.Context, cmd seam.SendCo
 			}
 		}
 		if selected.settingsErr != nil {
-			typed := policyUnavailable(selected.settingsErr)
-			selected.failure = &typed
 			return selected
 		}
 		if selected.revision.String() == currentRevision.String() {
@@ -94,8 +92,7 @@ func (a *Authority) selectCurrentRouteModel(ctx context.Context, cmd seam.SendCo
 func (a *Authority) readLatestAdmission(ctx context.Context, selected *currentRouteSelection, seen map[string]struct{}) bool {
 	revision, settings, err := a.readAdmissionConfig(ctx)
 	if err != nil {
-		typed := policyUnavailable(err)
-		selected.settingsErr, selected.failure = err, &typed
+		selected.settingsErr = err
 		return false
 	}
 	key := revision.String()

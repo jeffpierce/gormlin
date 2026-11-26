@@ -123,6 +123,11 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		route := member.Route
 		cmd.RouteModel, cmd.ExecutionMode = &route, route.ExecutionMode
 		last = a.selectCurrentRouteModel(ctx, *cmd, revision, settings)
+		if last.settingsErr != nil {
+			// Every member needs current general settings. Send reports the
+			// read failure and releases any lease already acquired.
+			return last, pick
+		}
 		reason := a.memberBlock(&last)
 		if reason == "" {
 			return last, pick

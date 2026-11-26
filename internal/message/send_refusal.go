@@ -3,9 +3,18 @@ package message
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func (a *Authority) rejectUnavailableSend(ctx context.Context, cmd seam.SendCommand, env seam.Envelope, sink Sink, decide workDecisionFunc, log *slog.Logger, step, input string, cause error) (seam.Accepted, error) {
+	typed := policyUnavailable(step, fmt.Sprintf("Could not read %s for conversation %s", input, cmd.ConversationID), cause)
+	log.Warn("message: send input unavailable", "receipt", true, "decision_point", step,
+		"operation_id", env.OperationID, "conversation_id", cmd.ConversationID, "target", input,
+		"cause_type", typedCauseType(cause), "cause", typed.UnderlyingCause.Message, "effect", "turn not sent")
+	return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, step)
+}
 
 func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, typed seam.TypedError, sink Sink, decide workDecisionFunc, log *slog.Logger) (seam.Accepted, error) {
 	decision, existing, err := decide(ctx, cmd, accepted, wireOutcomeFor(typed.Code))
