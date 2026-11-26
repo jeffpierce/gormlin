@@ -115,6 +115,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		}
 		cmd.Patch.AccountPlanCredit = &v
 	}
+	if cmd.Patch.StandingAgentFullAuthority != nil {
+		v := *cmd.Patch.StandingAgentFullAuthority
+		cmd.Patch.StandingAgentFullAuthority = &v
+	}
 	if cmd.Patch.StandingAgentPermissionTier != nil {
 		v := *cmd.Patch.StandingAgentPermissionTier
 		if v.Tier != nil {

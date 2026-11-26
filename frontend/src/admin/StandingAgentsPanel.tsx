@@ -15,6 +15,7 @@ import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
 import { UnreadableAgentRow } from './UnreadableAgentRow';
 import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';
+import { StandingAgentFullAuthority, hasFullAuthority, saveFullAuthority } from './StandingAgentFullAuthority';
 import { StandingAgentPermission } from './StandingAgentPermission';
 import './standingAgents.css';
 
@@ -42,6 +43,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   const [agentDef, setAgentDef] = useState<PalaceMemory | null>(null);
   const [name, setName] = useState(''); const [enabled, setEnabled] = useState(true); const [standing, setStanding] = useState(true);
   const [entries, setEntries] = useState<Entries>(blankEntries);
+  const [authorityDraft, setAuthorityDraft] = useState<boolean>();
   const [runtime, setRuntime] = useState<AgentRuntimeDraft>(BLANK_RUNTIME);
   // A refused runtime value is shown at its own field, not in the section-wide error; it lasts
   // until the runtime draft is edited or replaced by another agent, a new agent or a reload.
@@ -66,7 +68,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   const choose = useCallback(async (agent: StandingAgentDefinition | undefined): Promise<boolean> => {
     const generation = ++selectionGeneration.current;
     setError(null); setStatus(null); setPendingLayers([]);
-    if (!agent) { setBusy(false); setPendingLayers([]); setUnresolvedLayers([]); setIsNew(false); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); return true; }
+    if (!agent) { setBusy(false); setPendingLayers([]); setUnresolvedLayers([]); setIsNew(false); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setAuthorityDraft(undefined); return true; }
     setBusy(true);
     try {
       const def = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: agent.agent_def_entry });
@@ -74,12 +76,12 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
       if (generation !== selectionGeneration.current) return false;
       setIsNew(false); setSelectedId(agent.standing_agent_id); setName(agent.display_name); setEnabled(agent.enabled); setStanding(agent.standing ?? false);
       setAgentDef(def); setRuntime(readAgentRuntime(def.content)); setEntries({ soul: soul!, role: role!, agent_instructions: agentInstructions! });
-      setPendingLayers([]); setUnresolvedLayers([]); setFieldProblem(null); setTouched(false);
+      setPendingLayers([]); setUnresolvedLayers([]); setFieldProblem(null); setTouched(false); setAuthorityDraft(undefined);
       setStatus(`Editing ${agent.display_name}.`); return true;
     } catch (reason) { if (generation === selectionGeneration.current) setError(`Could not read ${agent.display_name}; the previous loaded agent and its draft remain selected. ${message(reason)}`); return false; }
     finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, readEntry]);
-  const load = useCallback(async (preferredId?: string): Promise<boolean> => {
+  const load = useCallback(async (preferredId?: string): Promise<ConfigView | false> => {
     const generation = ++selectionGeneration.current;
     setBusy(true); setPendingLayers([]); setError(null);
     try {
@@ -93,7 +95,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
       const chosen = await choose(agent);
       if (!chosen || selectionGeneration.current !== generation + 1) return false;
       setConfig(next); setChoices(nextChoices); setRetired(nextRetired);
-      return true;
+      return next;
     } catch (reason) { if (generation === selectionGeneration.current) setError(message(reason)); return false; }
     finally { if (generation === selectionGeneration.current) setBusy(false); }
   }, [client, choose, selectedId]);
@@ -134,7 +136,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     } catch (reason) { if (generation === selectionGeneration.current && layerToken === layerGeneration.current[layer] && owner === `${isNew ? idDraft : selectedId}:${agentDef?.id ?? 'new'}`) setError(`Could not read that saved text: ${message(reason)}`); }
     finally { if (generation === selectionGeneration.current && layerToken === layerGeneration.current[layer]) setPendingLayers((current) => current.filter((item) => item !== layer)); }
   };
-  const newAgent = () => { ++selectionGeneration.current; setPendingLayers([]); setUnresolvedLayers([]); setBusy(false); setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
+  const newAgent = () => { ++selectionGeneration.current; setPendingLayers([]); setUnresolvedLayers([]); setBusy(false); setIsNew(true); setAuthorityDraft(undefined); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
 
   const save = async () => {
     const agentId = isNew ? idDraft.trim() : selectedId;
@@ -176,8 +178,17 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
         await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save',
           memory: agentDef ? { ...agentDef, content } : { id: 0, created_at: '', updated_at: '', memory_type: 'agent_def', subject: agentId, content, foundational: false, archived: false } });
       }
+      const changedAuthority = agentId !== PRIME_ID && authorityDraft !== undefined &&
+        authorityDraft !== hasFullAuthority(config, agentId);
+      const consumerErrors = changedAuthority ? await saveFullAuthority(client, agentId, authorityDraft) : [];
       const refreshed = await load(agentId);
-      setStatus(refreshed ? `Saved ${name.trim()}. Its next turn reads these settings.` : `Save command completed for ${name.trim()}, but the current roster could not be read back. Reload before further edits.`);
+      if (consumerErrors.length) {
+        setError(`Full authority was saved, but a settings consumer failed. ${consumerErrors.join(', ')}`); setStatus(null); return;
+      }
+      if (changedAuthority && refreshed && hasFullAuthority(refreshed, agentId) !== authorityDraft) {
+        setError('Full authority changed before readback. Review the current setting.'); setStatus(null); return;
+      }
+      setStatus(refreshed ? `Saved ${name.trim()}.${changedAuthority ? ` Full authority is ${authorityDraft ? 'on' : 'off'} and applies to the next tool decision.` : ' Its next turn reads these settings.'}` : `Save command completed for ${name.trim()}, but the current roster could not be read back. Reload before further edits.`);
     } catch (reason) { setError(`Not saved: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }
   };
@@ -251,6 +262,9 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
         <label><span>Name</span><input value={name} onChange={(event) => { setName(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} /></label>
         <label className="standingAgents__check"><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setTouched(true); }} disabled={busy} /><span>Enabled for new turns</span></label>
         <label className="standingAgents__check"><input type="checkbox" checked={standing} onChange={(event) => { setStanding(event.target.checked); setTouched(true); }} disabled={busy} /><span>Start when Gormlin starts</span></label>
+        <StandingAgentFullAuthority checked={(isNew ? idDraft.trim() : selectedId) === PRIME_ID || (authorityDraft ?? hasFullAuthority(config, selectedId))}
+          disabled={busy || selectedId === PRIME_ID || (!selected && !isNew) || (isNew && idDraft.trim() === PRIME_ID)}
+          onChange={(value) => { setAuthorityDraft(value); setTouched(true); setStatus(null); }} />
         {AGENT_LAYERS.map((layer) => <fieldset key={layer.key} className="standingAgents__entry">
           <legend>{layer.label} <small>{layer.help}</small></legend>
           <label><span>Saved {layer.label.toLowerCase()}</span><select value={entries[layer.key].number} onChange={(event) => void pointAt(layer.key, event.target.value)} disabled={busy} aria-describedby={`agent-entry-${layer.key}-help`}>

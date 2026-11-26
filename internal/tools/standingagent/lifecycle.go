@@ -13,8 +13,7 @@ type retiredReply struct {
 }
 
 // lifecycleAction runs retire, restore or retired. Retire and restore are
-// Prime-only, like every other change to which agents exist (the Palace role
-// guard); the refusal is receipted with who asked.
+// protected by the same authority as role writes.
 func lifecycleAction(ctx context.Context, cfg Config, p request) (tools.ToolResult, error) {
 	if cfg.Lifecycle == nil {
 		return errorResult("Retiring and restoring agents is unavailable on this host."), nil
@@ -33,19 +32,26 @@ func lifecycleAction(ctx context.Context, cfg Config, p request) (tools.ToolResu
 		log = slog.Default()
 	}
 	log = log.With("module", "agents", "receipt", true, "caller", exec.StandingAgentID,
-		"standing_agent_id", p.StandingAgentID, "operation_id", exec.OperationID, "tool_call_id", exec.ToolCallID, "provenance", provenance)
+		"standing_agent_id", exec.StandingAgentID, "target_standing_agent_id", p.StandingAgentID, "operation_id", exec.OperationID, "tool_call_id", exec.ToolCallID, "provenance", provenance)
 	if refusal != "" {
 		err := seam.TypedError{Code: seam.CodeAgentProtected, Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
-			Message:         string(seam.CodeAgentProtected) + ": To " + p.Action + " an agent, ask Prime in a primary conversation.",
+			Message:         string(seam.CodeAgentProtected) + ": Only Prime or an agent with full authority can " + p.Action + " an agent from its own conversation. " + seam.StandingAgentFullAuthorityHelp,
 			UnderlyingCause: seam.UnderlyingCause{Source: "tools.standingagent", Type: "only_prime_may_" + p.Action}}
+		if refusal == seam.StandingAgentLacksFullAuthority {
+			err.UnderlyingCause.Type = refusal
+		}
 		log.Info("agent."+p.Action+" refused", "outcome", "refused", "cause", err.UnderlyingCause.Type, "provenance_cause", refusal)
 		return errorResult(err.Error()), nil
 	}
+	cause := "authorized_prime_provenance"
+	if exec.StandingAgentID != seam.StandingAgentID {
+		cause = "authorized_agent_provenance"
+	}
+	log.Info("agent."+p.Action+" allowed", "outcome", "allowed", "cause", cause)
 	if p.StandingAgentID == "" {
 		return errorResult(usage), nil
 	}
-	log.Info("agent."+p.Action+" allowed", "outcome", "allowed", "cause", "authorized_prime_provenance")
 	var out seam.StandingAgentRetirement
 	var err error
 	if p.Action == "retire" {

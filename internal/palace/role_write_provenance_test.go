@@ -31,6 +31,8 @@ func TestRoleWritesDecideByProvenanceNotPrincipal(t *testing.T) {
 		{"child conversation as prime", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime, Provenance: "child_conversation", Refusal: "delegated_work"}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"work origin with no verdict", seam.WriterStamp{Kind: seam.WriterKindWork, Principal: prime}, false, "delegated_work_may_not_write_roles", "delegated_work_may_not_write_roles", "refused"},
 		{"principal alone, no verdict", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: prime}, false, "prime_provenance_missing", "prime_provenance_missing", "refused"},
+		{"granted agent", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: seam.PrimaryAgentTurnProvenance}, true, "", "authorized_agent_provenance", "allowed"},
+		{"ungranted agent", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: "unknown", Refusal: seam.StandingAgentLacksFullAuthority}, false, seam.StandingAgentLacksFullAuthority, seam.StandingAgentLacksFullAuthority, "refused"},
 		{"other agent with a verdict", seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent:worker", Provenance: "primary_prime_turn"}, false, "only_prime_may_write_roles", "only_prime_may_write_roles", "refused"},
 		{"memory bank", seam.WriterStamp{Kind: seam.WriterKindMemoryBankGUI}, true, "", "", ""},
 		{"host api", seam.WriterStamp{Kind: seam.WriterKindHostAPI}, true, "", "", ""},

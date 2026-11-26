@@ -47,14 +47,17 @@ func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.Tool
 	}
 	exec := tools.ExecutionContextFrom(ctx)
 	base := []any{"module", seam.ModuleMCPClient, "receipt", true, "action", req.Action, "server", req.ServerName,
-		"actor", exec.StandingAgentID, "operation_id", exec.OperationID, "tool_call_id", exec.ToolCallID}
+		"actor", exec.StandingAgentID, "standing_agent_id", exec.StandingAgentID, "operation_id", exec.OperationID, "tool_call_id", exec.ToolCallID}
 	provenance, refusal := tools.PrimeMutationAuthority(ctx)
 	base = append(base, "provenance", provenance)
 	if refusal != "" {
 		err := seam.TypedError{Code: seam.CodeAgentProtected, Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
-			Message:         string(seam.CodeAgentProtected) + ": To " + req.Action + " an MCP server, ask Prime in a primary conversation or use Admin > MCP servers.",
+			Message:         string(seam.CodeAgentProtected) + ": Only Prime or an agent with full authority can " + req.Action + " an MCP server from its own conversation. " + seam.StandingAgentFullAuthorityHelp,
 			UnderlyingCause: seam.UnderlyingCause{Source: "tools.mcpgateway", Type: "only_prime_may_configure_mcp_servers"}}
+		if refusal == seam.StandingAgentLacksFullAuthority {
+			err.UnderlyingCause.Type = refusal
+		}
 		log.Info("mcp server config refused", append(base, "outcome", "refused", "cause", err.UnderlyingCause.Type, "provenance_cause", refusal)...)
 		return tools.ToolResult{}, err
 	}
@@ -63,7 +66,11 @@ func handleServerConfig(ctx context.Context, deps Deps, req request) (tools.Tool
 		log.Info("mcp server config allowed for tool face", append(base, "outcome", "allowed", "cause", "face_serves_prime",
 			"face_id", strings.TrimPrefix(writer.Principal, "face:"), "face_role", writer.FaceRole)...)
 	} else {
-		log.Info("mcp server config allowed", append(base, "outcome", "allowed", "cause", "authorized_prime_turn")...)
+		cause := "authorized_prime_turn"
+		if exec.StandingAgentID != seam.StandingAgentID {
+			cause = "authorized_agent_turn"
+		}
+		log.Info("mcp server config allowed", append(base, "outcome", "allowed", "cause", cause)...)
 	}
 	if deps.Config == nil {
 		log.Warn("mcp server config unavailable", append(base, "outcome", "refused", "cause", "config_control_missing")...)

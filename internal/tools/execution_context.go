@@ -17,6 +17,8 @@ type ExecutionContext struct {
 	ToolCallID      string
 	AcceptedOrigin  *seam.AcceptedOrigin
 	StandingAgentID seam.OpaqueID
+	// StandingAgentAuthority reads the current grant at the tool's decision point.
+	StandingAgentAuthority seam.StandingAgentAuthorityReader
 	// PersonalPalaceDatabase is the exact database captured from this operation's
 	// elected standing-agent definition; tool arguments cannot replace it.
 	PersonalPalaceDatabase string

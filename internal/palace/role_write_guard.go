@@ -6,12 +6,9 @@ import (
 )
 
 // The agents database holds each standing agent's role, and a role may carry a
-// tool list (standingagent.ParseRoleTools). Only Prime (agent:prime:main) may
-// write a tool list, create a standing agent, or repoint an agent_def at a
-// different role entry; no other agent can widen its own role or mint an
-// unrestricted agent (project lead, 2026-11-01). A tool face serving Prime counts
-// as Prime (see roleWriterVerdict). The operator's own Memory Bank and host code
-// (boot seeding) are not agents and are not refused.
+// tool list (standingagent.ParseRoleTools). Writing a tool list, creating an
+// agent, or repointing its role requires an authorized primary turn, a tool
+// face serving Prime, or an operator route (see roleWriterVerdictFor).
 //
 // Every route that can change an agents entry runs this check: Set,
 // MutateMemory (save), and nothing else writes memories into a live database.
@@ -21,8 +18,7 @@ import (
 // subjects, and cannot make an entry a role because agent_def writes are
 // guarded here.
 
-// guardAgentsWrite refuses a write to the agents database that only Prime (or a
-// tool face serving Prime) may make, and not Prime's delegated work either.
+// guardAgentsWrite checks authority for a protected write to the agents database.
 // before is nil for a new entry. after is the entry as it would be stored.
 func (s *Store) guardAgentsWrite(writer seam.WriterStamp, database string, before *Memory, after Memory) error {
 	if database != AgentsDatabase {
@@ -40,7 +36,7 @@ func (s *Store) guardAgentsWrite(writer seam.WriterStamp, database string, befor
 	return verdict.refusal(what)
 }
 
-// roleWriteChange names the Prime-only change a write makes, or "" if none.
+// roleWriteChange names the protected change a write makes, or "" if none.
 func roleWriteChange(before *Memory, after Memory) string {
 	beforeContent, beforeType, beforeSubject := "", "", ""
 	if before != nil {

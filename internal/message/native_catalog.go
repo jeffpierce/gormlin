@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func (a *Authority) nativeCatalogStore() (seam.NativeCatalogStore, error) {
@@ -118,7 +119,21 @@ func (a *Authority) acceptedNativeRefresh(ctx context.Context, job *dispatchJob,
 	if err != nil {
 		return nil, err
 	}
-	fingerprint, err := hostCatalogFingerprint(job.hostDefinitions)
+	defs := job.hostDefinitions
+	if !job.admitted.Allows("*", "*") {
+		// Qualify the candidate catalog for a pending refresh. The tool
+		// dispatcher will still recheck live authority on every call.
+		authority, _ := a.standingAgents.(seam.StandingAgentAuthorityReader)
+		probe := tools.WithOrigin(ctx, tools.Origin{Kind: job.cmd.Origin.Kind})
+		probe = tools.WithExecutionContext(probe, tools.ExecutionContext{
+			StandingAgentAuthority: authority, StandingAgentID: accepted.StandingAgentID, OperationID: accepted.OperationID,
+			AcceptedOrigin: job.cmd.Origin, IsDelegatedConversation: a.delegatedConversationReader(accepted.ConversationID),
+		})
+		if tools.HasGrantedPrimaryAuthority(probe) {
+			defs = copiedHostDefinitions(a.toolRegistry)
+		}
+	}
+	fingerprint, err := hostCatalogFingerprint(defs)
 	if err != nil {
 		return nil, err
 	}

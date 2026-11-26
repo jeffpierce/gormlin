@@ -80,7 +80,7 @@ func directRetryKind(t *taskDoc, a *attemptDoc, stalled bool) string {
 // conversation, and no descendant or rebase check applies.
 func (s *Store) qualifyPlainRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin seam.OpaqueID, g *retryGrant) error {
 	if !g.allowed {
-		return held("retry_not_parent", "This run's tasks can be retried by the agent that started it, an agent above it in the spawn chain (up to Prime), or the operator in Board or Jobs.")
+		return held("retry_not_parent", notYoursText)
 	}
 	t := run.task(cmd.TaskID)
 	a := run.currentAttempt(t)

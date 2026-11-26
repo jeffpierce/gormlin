@@ -23,7 +23,7 @@ func Definition() tools.ToolDefinition {
 			"list returns your_standing_agent_id and every agent with its agent_def, soul, role and agent_instructions entry numbers. " +
 			"To change yourself when the operator gives you a new soul, role or instructions: edit the named entry's content with the palace tool (database agents, that memory_id), or save a new entry and change the number in your agent_def. " +
 			"Your next turn reads them as they are. Tell the operator which entry numbers you changed. " +
-			"Primary Prime turns can retire and restore agents, including host wakes. retire (standing_agent_id) archives an agent's four entries and takes it off the roster and route choices; it refuses Prime. Turns or jobs the agent still has running do not block it; they keep running until they finish or are cancelled. " +
+			"Prime and agents with full authority can retire and restore agents from their own turns, including host wakes. retire (standing_agent_id) archives an agent's four entries and takes it off the roster and route choices; it refuses Prime. Turns or jobs the agent still has running do not block it; they keep running until they finish or are cancelled. " +
 			"retired lists retired agents; restore (standing_agent_id) unarchives one and returns it to the roster.",
 		InputSchema: json.RawMessage(inputSchema),
 	}

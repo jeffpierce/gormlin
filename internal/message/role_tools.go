@@ -35,6 +35,22 @@ func (a *Authority) admitRole(id seam.OpaqueID, def *seam.StandingAgentDefinitio
 	return admitted, toSeamDefinitions(filtered), nil
 }
 
+// applyFullAuthorityCatalog advertises Prime's tool set for a qualifying turn.
+// Keep job.admitted as the baseline so the registry can enforce a later revoke.
+func (a *Authority) applyFullAuthorityCatalog(ctx context.Context, job *dispatchJob) {
+	if job.admitted.Allows("*", "*") {
+		return
+	}
+	provenance, refusal := tools.PrimeMutationAuthority(ctx)
+	a.logWith(job.op.operationID, job.op.traceID).Info("standing agent tool catalog authority checked", "module", "message", "receipt", true,
+		"standing_agent_id", job.cmd.StandingAgentID, "provenance", provenance, "provenance_cause", refusal, "allowed", refusal == "")
+	if refusal != "" {
+		return
+	}
+	job.hostDefinitions = copiedHostDefinitions(a.toolRegistry)
+	job.toolLoad = a.newToolLoad(job.op, job.hostDefinitions)
+}
+
 func toSeamDefinitions(defs []tools.ToolDefinition) []seam.ToolDefinition {
 	out := make([]seam.ToolDefinition, 0, len(defs))
 	for _, d := range defs {

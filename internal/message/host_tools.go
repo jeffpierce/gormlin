@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolprogress"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/tools/palace"
 )
 
 // hostToolsControl freezes the registry's advertised definitions for one
@@ -32,12 +34,21 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 		allowed[definition.Name] = struct{}{}
 	}
 
+	allowedName := func(ctx context.Context, name string) bool {
+		if _, ok := allowed[name]; ok {
+			return true
+		}
+		// A grant can appear while this provider turn is open. Use the same
+		// model-facing names as a fresh Prime tool catalog.
+		return tools.HasGrantedPrimaryAuthority(ctx) && slices.ContainsFunc(palace.ModelFacingDefinitions(registry.Definitions()),
+			func(def tools.ToolDefinition) bool { return def.Name == name })
+	}
+
 	// subject is "tool" or "tool.action": a family action can wait on the
 	// operator (dag.task_hold) while its sibling actions never do.
 	acceptedOperatorWait := func(subject string) bool {
 		name, _, _ := strings.Cut(subject, ".")
-		_, accepted := allowed[name]
-		return accepted && waitForOperator != nil && waitForOperator(subject)
+		return waitForOperator != nil && allowedName(dispatchCtx, name) && waitForOperator(subject)
 	}
 	return &seam.HostToolControl{
 		Definitions:     definitions,
@@ -76,7 +87,7 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 			if err := adapterCtx.Err(); err != nil {
 				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
 			}
-			if _, ok := allowed[call.Name]; !ok {
+			if !allowedName(callCtx, call.Name) {
 				log.Warn("message: host tool rejected", "effect", "the model's call to a tool outside this turn's allowed set was answered with an error",
 					"decision_point", "host_tool_rejection",
 					"call_id", string(call.ID), "tool", call.Name)

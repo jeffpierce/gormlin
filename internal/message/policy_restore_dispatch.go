@@ -42,6 +42,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if err == nil {
 			toolCtx, toolCancelCause := dispatchToolContextOn(ctx, a, job)
 			toolCancel := func() { toolCancelCause(context.Canceled) }
+			a.applyFullAuthorityCatalog(toolCtx, job)
 			execution := tools.ExecutionContextFrom(toolCtx)
 			execution.Skills = job.skills
 			toolCtx = tools.WithExecutionContext(toolCtx, execution)

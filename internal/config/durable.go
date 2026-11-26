@@ -193,6 +193,7 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 	}
 	a.mu.Lock()
 	previous := a.revision
+	previousAuthority := a.config.StandingAgentFullAuthority
 	a.config, a.revision, a.source = cloneConfig(next.Config), next.Revision, source
 	a.publishPagePermissionsLocked()
 	if next.palaceProfilesEdit {
@@ -201,6 +202,7 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 	a.mu.Unlock()
 	a.log.Info("configuration published", "module", "config", "previous_revision", previous,
 		"revision", next.Revision, "source", source)
+	a.logStandingAgentAuthorityChanges(previousAuthority, next.Config.StandingAgentFullAuthority, next.Revision, source)
 	return nil
 }
 
