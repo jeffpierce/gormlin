@@ -12,7 +12,7 @@ Open Admin, then Diagnostics. Three panels matter here:
 - **Build and host** shows the running build and host values. "Copy all" copies them, which is useful when you ask someone for help.
 - **Storage and settings file** shows the data root, each home on disk, and the latest result of reading `gormlin.json`, including any keys that were skipped and why.
 
-The Admin rail shows a red "N ERR" badge on Diagnostics while there are unseen errors.
+The Admin rail shows a red badge with the number of unseen errors on Diagnostics (a screen reader reads it as "N unseen errors").
 
 ## Debug modules
 
@@ -49,15 +49,15 @@ You do not have to restart.
 
 1. Open Admin, then Diagnostics, then **Debug modules**.
 2. Tick the modules you want. **All modules** ticks everything and disables the individual boxes.
-3. Click **Save changes** (or **Discard** to throw the edits away). A line under the list reads "Saved at revision N." When the app reports a problem applying the change, it reads "Saved at revision N; consumers reported: ..." instead.
+3. Click **Save changes** (or **Discard** to throw the edits away). The status line above the list reads "Saved." When a consumer reports a problem after the change was applied, it reads "Saved. Consumers reported: ..." instead; a change the host refuses reads "Debug modules were not saved: <why>. Your selection is kept; review it and retry."
 
-The new selection takes effect at once. The log records it:
+The new selection takes effect at once. Every settings change, this one included, writes one receipt:
 
 ```
-msg="debug selection applied" module=config receipt=true revision=42 modules=[browser bridge] count=2 source=...
+msg="configuration action committed" module=config receipt=true command_id=... observed_revision=41 resulting_revision=42 outcome=applied error_code=
 ```
 
-If a saved selection names something that is not a registered module, the log shows `debug selection rejected` at ERROR with the same "unknown debug module" text, and nothing is enabled.
+If the stored selection names something this build does not register (for example after an older build opens settings written by a newer one), startup drops that name with a WARN `config: saved debug module is unknown to this build and was dropped` (`name`; `effect` "its debug output is not enabled; the app starts") and enables the rest. In `gormlin.json`, an unregistered name makes the `debugModules` key invalid, so that key is skipped and reported like any other bad key (see Gormlin did not pick up a setting from `gormlin.json`); the rest of the file applies. A live settings change that names an unknown module is refused with `ERR-CONFIG-INVALID`, "Choose registered debug module names.", and the current selection stays in force.
 
 You can also set it in the settings file. Put `"debugModules": ["browser", "bridge"]` in `gormlin.json` in the data root; Gormlin watches the file, and Diagnostics, Storage and settings file shows what it did with each key. Launch flags only seed the starting selection. A later edit in Admin or in the file changes it, and the flag is not re-applied.
 
@@ -67,7 +67,7 @@ Admin, General, Logging has a **Level** (trace, debug, info, warn, error; defaul
 
 - A record is written when its level is at or above the Level. At **info**, INFO lines from every module are written, whether or not the module is in the debug list.
 - A module you named in the debug list (or `all`) also writes its DEBUG records at any Level. The Level setting does not hide what you asked for. TRACE needs the Level set to trace.
-- Receipts get no exception: a receipt is an INFO line, so it needs Level info or lower.
+- Receipts get one exception: an ordinary receipt is an INFO line and needs Level info or lower, but the boot, window and shutdown receipts are crash evidence and are written at every level (see Receipts you can always find).
 - **Verbose** means a Level below warn, or any debug module on. While verbose, Gormlin keeps rolled log segments for the last 6 hours and no more than 256 MiB compressed, whichever is smaller (the newest rolled segment is always kept). Older ones are removed at the next rotation, and the log records `diag.log.pruned` with cause `verbose_window` (and `cap_window`) or `verbose_bytes` (and `cap_compressed_bytes`), so the receipt names the cap that fired. Back at warn with no debug modules, the usual size and age budget applies again.
 - **INFO means something happened.** The per-request lines that fire for every page request or browser action (`job.started`, `job.settled`, `bridge: receive`, `cef.dispatch.settled`, `pricing.estimate.observed` for a fully priced estimate, `usage query reply`) are DEBUG. They appear at Level info only when they carry a cause: a job that waited 500 ms or more to start (`cause=slow_queue_ms`), a job that ended cancelled (`cause=context_canceled`), a browser action that took 1 s or more (`cause=slow_elapsed_ms`) or was abandoned by its caller (`cause=caller_gave_up`), a usage reply that took 250 ms or more (`cause=slow_read_ms`), and a partly priced or unpriced estimate. A failed browser action is a WARN (`cause=dispatch_failed`). Turn on `--debug=bridge`, `--debug=browser` or `--debug=poll` to see every one.
 
@@ -107,7 +107,7 @@ Everything is under the data root: `%LOCALAPPDATA%\Gormlin` on Windows, `~/.gorm
 | `gormlin.log.jsonl` | The main log. One JSON object per line by default. |
 | `gormlin.log.jsonl.segment-<start>-<end>.gz` | Closed, compressed pieces of the main log |
 | `cef.log`, `cef.log.1` to `cef.log.3` | The browser engine's own log, with the previous three runs kept |
-| `crash-output.txt` | This session's Go crash trace file (see Crashes below) |
+| `crash-output.txt` | This session's Go crash trace file (see Gormlin vanished or the window closed by itself, below) |
 | `crash-<UTC date-time>-<session>.txt` | A previous session's crash trace, archived at the next start. The newest 5 are kept. |
 | `goroutines-<unix time>.txt` | A stack dump of every running task, written only when you ask for it |
 
@@ -145,7 +145,7 @@ A WARN or ERROR line almost always has an `effect` field. Read `msg`, then `effe
 
 ### Receipts you can always find
 
-Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, on Windows `launch-console` (see Reading a log line), the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A headless launch (`--no-window`, `--dump-transcript`) does not own the profile, so it writes `jobs-interrupted` with `skipped=true` and leaves jobs and goals as a running window has them. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
+Startup writes one `boot receipt` per stage, each with `receipt=true`. The first ones are in order: `diag-sinks`, on Windows `launch-console` (see Reading a log line), the browser-engine check (`cef-gate`), `config-seed` and `homes-open`. The stores then run together with the window prelude (the `jobs-interrupted` and `standing-main` receipts are among them), and `goals-interrupted` is written while the window is composed, so those receipts can interleave. A `--no-window` launch is not the window recovery owner, so it writes `jobs-interrupted` with `skipped=true` and `reason=not_window_recovery_owner`, and leaves jobs and goals as a running window has them; `--dump-transcript` prints the transcript and exits before the stores open. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Gormlin vanished or the window closed by itself).
 
 ## Symptom, what the log says, what to do
 
@@ -251,7 +251,7 @@ Auto asks a small decision model (Tev1, in a 4B build for a GPU or a 0.8B build 
 
 A failed download logs WARN `routing: decision model download failed`; a started or finished one logs `routing: decision model download started` and `routing: decision model download finished`. Run with `--debug=routing` to see each decision request.
 
-The embedding side of Memory also uses Ollama. A WARN such as `ollama model facts unavailable` or `ollama request send failed` (with `effect` "turn failed") means the Ollama server answered badly or did not answer; an `owned Ollama serve process ended with an error` WARN means Gormlin started the Ollama server and it stopped, so pulls and local chat fail until it is started again.
+The embedding side of Memory also uses Ollama. A WARN `ollama request send failed` (with `effect` "turn failed") means the Ollama server answered badly or did not answer. A WARN `ollama model facts unavailable` means one model's listing facts could not be read: it names the `model_id` and `cause`, and that model's thinking values, vision and runtime context come from the listing only until Refresh models reads them again. An `owned Ollama serve process ended with an error` WARN means Gormlin started the Ollama server and it stopped, so pulls and local chat fail until it is started again.
 
 Ollama cloud models through the Ollama on this computer: before each turn Gormlin reads the Ollama app's cloud status. It refuses the turn, before anything is sent, only when the app says cloud is off, the app is signed into a different account (or the account cannot be confirmed), or the app cannot be reached; the chat names which. If the status itself cannot be read, the log has a WARN `ollama relay cloud status unavailable` (module `provider.ollama`, with `cause` and `effect` "the turn is sent; if cloud is off in the Ollama app, the app's own error is shown") and the turn is sent anyway. When the status is read, the turn logs INFO `ollama relay cloud status observed` with the `observation` and `decision`. A turn that is sent logs INFO `ollama model destination observed` with `destination` (`remote` for Ollama's cloud, `local` for a model on this computer, empty when unknown) and the `basis`; Usage prices the request from that destination.
 
@@ -262,7 +262,8 @@ Ollama cloud models through the Ollama on this computer: before each turn Gormli
 - `teams.wake_failed` identifies the failed delivery and its cause. `teams.send_replayed` ties an unconfirmed send's command ID to its existing message without queuing another wake.
 - `teams.admission_write_uncertain` means the transcript append may have reached disk. Until restart, writes to that transcript and retries of the command are refused. After restart, a complete set retains its delivery IDs. Pending deliveries load as interrupted, and recovery reads any recorded results. If no complete message row survived, the same command can admit a fresh send.
 - `teams.send_replay_unproven` means the retained message is visible in Teams history and its full recipient set cannot be verified. This can happen when a write left only some rows or when older fan-out rows have no delivery count. The exact retry returns an error and queues no wakes.
-- New sends retain the original transcript row kinds. An optional count on the message row lets Gormlin verify the initial delivery set on replay. Version 0.1.453 can read these rows. Its send path lacks exact-command replay.
+- New sends retain the original transcript row kinds. An optional count on the message row (`initial_delivery_count`) lets Gormlin verify the initial delivery set on replay.
+<!-- docs-check: could not find the claim that "Version 0.1.453 can read these rows" in code (searched git grep 0.1.453 across the repo); it is a compatibility note about an older build, so a human should confirm the version and whether the note is still wanted. -->
 
 ### A route's model list is missing or stale
 
@@ -283,15 +284,15 @@ Every turn reads its skill catalog from the live settings, even when a setting w
 
 ### A Claude or Codex account stops working: sign-in expired
 
-Gormlin reads the Claude sign-in that Claude Code keeps (a file, or on macOS the keychain) and refreshes it when it is close to expiring. Look for these in the log, all under module `credential`:
+Gormlin reads the Claude sign-in that Claude Code keeps (a file, or on macOS the keychain). When it is close to expiring, Gormlin refreshes it and keeps the refreshed session itself; Claude Code's own saved sign-in is left unchanged, and a newer Claude Code sign-in is adopted on its next use. Look for these in the log, all under module `credential`:
 
 | `msg` | Meaning |
 | --- | --- |
-| `claude sign-in refreshed` (INFO) | A refresh worked. Nothing to do. |
-| `claude sign-in refreshed by Claude Code` (INFO) | Claude Code refreshed it first; Gormlin used that one. |
-| `claude sign-in refresh failed` (WARN) | `effect`: requests through this Claude account fail until the sign-in is refreshed. `cause` names why, for example `refresh_token_unavailable`. Sign in again with Claude Code, then try again. |
-| `Claude Code's saved sign-in is blank; using the session Gormlin kept` (WARN) | Claude Code cleared its saved sign-in (it does this when its own refresh is refused, which can follow Gormlin refreshing the shared session). Requests continue on the session Gormlin kept for as long as it can be refreshed. Sign in to Claude Code again when convenient; Gormlin selects the new sign-in on its next use. If nothing was kept, the request fails with "The Claude sign-in has no usable subscription sign-in record." |
-| `claude sign-in file write retry` / `claude sign-in keychain write retry` (WARN) | The refreshed token could not be saved; it is held in memory only and will be lost on restart until it is written back. Gormlin keeps retrying. Check the file's permissions, or the keychain. |
+| `Claude refreshed session retained by Gormlin` (INFO) | A refresh worked. Gormlin keeps the refreshed session itself and leaves Claude Code's saved sign-in unchanged. Nothing to do. |
+| `Claude session refresh failed` (WARN) | `effect`: "trying usable retained or external credentials; a lost response may have changed provider refresh state". `cause` names why, for example `refresh_token_unavailable`. Sign in again with Claude Code, then try again. |
+| `Claude Code and Gormlin now have separate local refresh state` (WARN) | Gormlin refreshed the session for its own use and did not write Claude Code's store. A provider rotation may require a fresh Claude Code sign-in, which Gormlin adopts on its next use. |
+| `Claude Code's saved sign-in is blank; using the session Gormlin kept` (WARN) | Claude Code cleared its saved sign-in (for example after its own refresh was refused). Requests continue on the session Gormlin kept for as long as it can be refreshed. Sign in to Claude Code again when convenient; Gormlin selects the new sign-in on its next use. If nothing was kept, the request fails with "The Claude sign-in has no usable subscription sign-in record." |
+| `Claude session is usable again` / `Claude session refresh recovered` / `Claude external sign-in selected` (INFO) | A previously reported Claude read or refresh problem cleared. Nothing to do. |
 | `credential read retried` (WARN) | A read of the credential file or keychain needed retries, so the request was delayed |
 | `message: credential resolution failed` (WARN) | The turn failed before anything was sent; nothing reached the provider. The `err` field says why. |
 | `codex token refresh did not complete` (WARN) | The ChatGPT sign-in may expire and not survive the session. Sign in to Codex again. |
@@ -303,8 +304,9 @@ Gormlin uses the macOS keychain for the Claude sign-in and for keys it stores. L
 
 - WARN `claude sign-in keychain read failed`, `effect`: "the Claude sign-in cannot be read from the keychain; requests through this account fail". The `cause` is one of `keychain_locked` (unlock the keychain), `keychain_denied` (access was refused; allow Gormlin when macOS asks, or in Keychain Access), or `keychain_unreadable`. A `security_exit` field carries the exit code of the macOS `security` command.
 - WARN `credential.material.unprotected`, `effect` "secret kept in plaintext": the keychain could not store a key, so Gormlin kept the key instead of refusing it. The `subject` says which key (for example "provider key ..."). Admin shows the same notice as "... is stored unprotected: ... failed: ...". Fix the keychain problem and re-save the key.
-- WARN `provider material keychain item not removed`, `mcp environment keychain item not removed`, `web search keychain item not removed`: removing a key left a keychain item behind. Delete it in Keychain Access if you want it gone.
+- WARN `provider material keychain item not removed`: removing a key left a keychain item behind. Delete it in Keychain Access if you want it gone.
 - WARN `sso: refresh token cannot be sealed; sessions end when Gormlin exits`: you will have to sign in again at the next start.
+<!-- docs-check: could not find "mcp environment keychain item not removed" or "web search keychain item not removed" in code (searched git grep "keychain item not removed" across internal/); only the provider-material message exists. A human should check whether those two removals log under another name before restoring them. -->
 
 ### A model shows no cost ("unpriced")
 
@@ -313,7 +315,7 @@ Usage and limits shows "unpriced" or "estimate unavailable" when Gormlin has no 
 - INFO `Ollama cloud pricing rate row missing`, `effect` "the request is shown unpriced": the price list has no row for that Ollama cloud model.
 - INFO `pricing estimate left a context-banded request unpriced`, `effect` "the request is shown unpriced".
 - WARN `published long-context prices unavailable; long-context requests stay unpriced`, `published pricing sources disagree; affected bands stay unpriced`, `context-banded rates have no published threshold; those bands stay unpriced`: the published price pages are incomplete or conflict, so those bands are left unpriced rather than guessed.
-- WARN `pricing refresh did not settle` or `pricing refresh status unavailable`, with `effect` "prices_not_refreshed_this_cycle": the price refresh will try again on its next cycle.
+- WARN `published pricing source refresh failed`, with `failure_code` and `failure_cause` and `effect` "prices stay at the last good snapshot until the source refreshes": the price refresh will try again on its next cycle. A page that could not be fetched at all is the same message at INFO. A WARN `published image-token rates unavailable` leaves only images made by OpenAI's hosted image tool unpriced.
 
 An unpriced request is still counted; only its money value is missing. For a compatible host you add yourself, the price is on the host form and on the account's **Set price**. "No price: runs on this computer" is offered only for a host on this computer; its requests count as local. A host elsewhere needs a price (0 if it is free). One saved without a price before that rule logs WARN `openai-compat account has no price` once at start, with `account_id`, `route_instance_id` and `host_class=remote`, and its row offers **Set price**; a price change logs INFO `openai-compat account price set` with `previous_price_source` and `price_source`. In `routing`, a candidate without a price is logged as `routing: candidate unpriced`, with `effect` "left out of the cost comparison".
 
@@ -326,7 +328,7 @@ At the next start Gormlin checks what the last session left behind and writes re
 | `previous session crashed` (WARN) | A Go runtime crash. The fields give the kind (`crash_kind`), message, the goroutine, the top frame and place, the old version and session, and `crash_file`: the archived trace in the logs folder. Send that file with a bug report. |
 | `previous crash report` (WARN) | A native crash of the main process, read from the operating system's report: Windows Error Reporting's "Application Error" record on Windows, a `.ips` report in `~/Library/Logs/DiagnosticReports` on macOS. It names the exception, the faulting module or thread and the top frames. Crashes of the browser engine's helper processes are named as helper crashes at INFO and are not blamed for ending the session. |
 | `previous session ended without a clean shutdown` (WARN) | Its records stop with no shutdown receipt: it was killed, lost power, or crashed in a way that left no report. `cause` is `records_stop_without_shutdown`. |
-| `previous session ended during browser input dispatch` or `previous session browser input dispatch never completed` (WARN) | The last thing it was doing was sending input to a web page |
+| `previous session ended during browser input dispatch` or `previous session browser input dispatch never completed` (WARN; the first is INFO while that session may still be running) | The last thing it was doing was sending input to a web page |
 | `crash output unavailable` (WARN) | The crash-trace file could not be armed; a Go crash in this session would show only on stderr |
 
 Crash traces list every task (`traceback=all`), not just the one that failed, because the cause of a fatal error is often another task.
@@ -343,13 +345,13 @@ Sixty seconds after boot Gormlin writes `logs/goroutines-<unix time>.txt` holdin
 
 ### Gormlin is busy or large while nothing is happening
 
-The log says what the process itself costs. At boot (`boot receipt` with `stage` `runtime` and `trigger` `armed`, `homes-open` or `window-handoff`) and every three minutes after (`runtime receipt`, `trigger` `periodic`) it records the Go heap (`heap_live_bytes` is what is still reachable, `heap_inuse_bytes` and `heap_sys_bytes` what is held from the system), `gc_count`, `gc_pause_total_ms`, `goroutines`, and processor time: `process_cpu_s_since_start` for the whole process, browser engine included, and `go_busy_s_since_start`, how long Go's processor slots (GOMAXPROCS) were busy by the Go runtime's own count. That is not processor time: a slot whose goroutine waits in a system call (a file open, a pipe read) counts as busy, so it can be larger than `process_cpu_s_since_start`. The periodic one also gives the interval: `interval_process_cpu_s` and `interval_go_busy_s` over `interval_s`, and `interval_gc_share_of_go_busy`, how much of Go's busy time went to collecting garbage. It is a WARN, with `effect` `host_memory_high` or `host_cpu_spent_collecting_garbage`, when the heap in use passes 2 GB or that share passes 25%.
+The log says what the process itself costs. At boot (`boot receipt` with `stage` `runtime` and `trigger` `armed`, `homes-open`, `stores-ready` or `window-handoff`) and every three minutes after (`runtime receipt`, `trigger` `periodic`) it records the Go heap (`heap_live_bytes` is what is still reachable, `heap_inuse_bytes` and `heap_sys_bytes` what is held from the system), `gc_count`, `gc_pause_total_ms`, `goroutines`, and processor time: `process_cpu_s_since_start` for the whole process, browser engine included, and `go_busy_s_since_start`, how long Go's processor slots (GOMAXPROCS) were busy by the Go runtime's own count. That is not processor time: a slot whose goroutine waits in a system call (a file open, a pipe read) counts as busy, so it can be larger than `process_cpu_s_since_start`. The periodic one also gives the interval: `interval_process_cpu_s` and `interval_go_busy_s` over `interval_s`, and `interval_gc_share_of_go_busy`, how much of Go's busy time went to collecting garbage. It is a WARN, with `effect` `host_memory_high` or `host_cpu_spent_collecting_garbage`, when the heap in use passes 2 GB or that share passes 25%.
 
 To see where the time or memory goes, start Gormlin from a terminal with `--cpu-profile-after-seconds 0 --cpu-profile-seconds 120` (a CPU profile of the first two minutes) and `--heap-profile-at-seconds 30,120,300` (heap profiles at those seconds). They land in the logs folder; their `boot receipt` lines (`stage` `cpu-profile`, `heap-profile`) give the paths. Send them with your report.
 
 ### Gormlin did not pick up a setting from `gormlin.json`
 
-Open Diagnostics, Storage and settings file. It shows the result of the last read, and lists any skipped key with the reason. In the log the WARN is `configuration file key skipped` (`effect`: the skipped key is not applied; the rest of the file input is). An unknown key reads `"<key>" is not a gormlin.json setting; did you mean "<key>"?`. A file that is not valid JSON reads `gormlin.json is not valid JSON at line N, column M`.
+Open Diagnostics, Storage and settings file. It shows the result of the last read, and lists any skipped key with the reason. In the log the WARN is `configuration file key skipped` (`effect`: the skipped key is not applied; the rest of the file input is). An unknown key reads `"<key>" is not a gormlin.json setting`, with `; did you mean "<key>"?` appended when a close name exists. A file that is not valid JSON reads `gormlin.json is not valid JSON at line N, column M`.
 
 ### Starting a second copy
 
