@@ -36,8 +36,11 @@ func TestFrameStoreReportsAppendedFrame(t *testing.T) {
 	rec := &changeRecorder{}
 	(&Store{}).SetStateChangeSink(rec)
 	defer (&Store{}).SetStateChangeSink(nil)
-	frame := seam.ConversationFrame{OperationID: "push-op", EventKey: "push-key"}
-	frame.ConversationID = "push-conv"
+	// Fresh IDs each run: the frame book is process-wide, so the same operation and event key appended by an earlier
+	// run (go test -count=2) would be refused as a duplicate.
+	conv := seam.NewOpaqueID()
+	frame := seam.ConversationFrame{OperationID: seam.NewOpaqueID(), EventKey: "push-key"}
+	frame.ConversationID = conv
 	if _, err := storeJournalFrame(frame); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +48,7 @@ func TestFrameStoreReportsAppendedFrame(t *testing.T) {
 	defer rec.mu.Unlock()
 	found := false
 	for _, item := range rec.seen {
-		found = found || item == "conversation.frames/push-conv"
+		found = found || item == "conversation.frames/"+string(conv)
 	}
 	if !found {
 		t.Fatalf("seen = %v, want a frames push for the conversation", rec.seen)
