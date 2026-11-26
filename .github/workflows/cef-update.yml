@@ -86,6 +86,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.branch }}
+          # buildversion needs a reachable v* tag; the default shallow clone has none.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -115,6 +117,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.branch }}
+          # buildversion needs a reachable v* tag; the default shallow clone has none.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -134,6 +138,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.branch }}
+          # buildversion needs a reachable v* tag; the default shallow clone has none.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
