@@ -13,6 +13,11 @@ import (
 
 func TestArchivedChildDeliveryReviewUsesRetainedAssignment(t *testing.T) {
 	ctx := context.Background()
+	// The wake and inbox book is package-global and other tests leave entries in it, so the check below that the
+	// archive read created none counts in a book of this test's own, empty from the start.
+	oldFlight := processFlight
+	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
+	t.Cleanup(func() { processFlight = oldFlight })
 	s, homes := rosterPrincipalFixture(t, []seam.WorkProducerIdentity{rosterOwner("p", "parent-op", "placeholder")})
 	parent, err := createRootWithTitleSource(ctx, "parent-agent", "Parent", "manual")
 	if err != nil {
