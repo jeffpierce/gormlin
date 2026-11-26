@@ -40,7 +40,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		revision, settings, settingsErr = a.readAdmissionConfig(ctx)
 	} else {
 		revision, revisionErr = a.acceptanceRevision(ctx)
-		if a.readGeneralSettings != nil {
+		if revisionErr == nil && a.readGeneralSettings != nil {
 			settings, settingsErr = a.readGeneralSettings(ctx)
 		}
 	}
@@ -66,12 +66,10 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		},
 	}
 	if revisionErr != nil {
-		typed := policyUnavailable(revisionErr)
-		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "admission_config")
+		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "config_revision", "live configuration revision", revisionErr)
 	}
 	if settingsErr != nil {
-		typed := policyUnavailable(settingsErr)
-		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "admission_config")
+		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "general_settings", "general settings snapshot", settingsErr)
 	}
 	// Route-pool choice and runtime acquisition may have effects. Reserve the
 	// exact operation immediately before the first of those calls.
@@ -85,20 +83,19 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	var agentDefinition *seam.StandingAgentDefinition
 	var typedErr *seam.TypedError
 	var pooled *poolPick
-	if cmd.RouteModel != nil && settingsErr == nil {
+	if cmd.RouteModel != nil {
 		var selected currentRouteSelection
 		selected, pooled = a.selectRouteForSend(ctx, &cmd, revision, settings, operationID, traceID)
 		binding, provider, routeModel, typedErr = selected.binding, selected.provider, selected.choice, selected.failure
-		revision, settings, settingsErr = selected.revision, selected.settings, selected.settingsErr
+		revision, settings = selected.revision, selected.settings
+		settingsErr = selected.settingsErr
 		env.ConfigRevision = revision
-		if typedErr == nil && revisionErr == nil && settingsErr == nil {
+		if typedErr == nil && settingsErr == nil {
 			agentDefinition, typedErr = a.resolveStandingAgent(ctx, revision, &cmd)
 		}
 	} else {
-		if revisionErr == nil {
-			agentDefinition, typedErr = a.resolveStandingAgent(ctx, revision, &cmd)
-		}
-		if typedErr == nil && cmd.RouteModel == nil {
+		agentDefinition, typedErr = a.resolveStandingAgent(ctx, revision, &cmd)
+		if typedErr == nil {
 			binding, provider, typedErr = a.selectProvider(ctx, revision, cmd)
 		}
 	}
@@ -115,59 +112,44 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			provider.release()
 		}
 	}()
+	if settingsErr != nil {
+		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "general_settings", "general settings snapshot for the current route", settingsErr)
+	}
 	if err := admitImageInput(cmd, provider.adapter, binding, routeModel); err != nil && typedErr == nil {
 		typed := imageInputFailure(err)
 		typedErr = &typed
 	}
-	if revisionErr != nil {
-		typed := policyUnavailable(revisionErr)
-		typedErr = &typed
-	}
-	if settingsErr != nil && typedErr == nil {
-		typed := policyUnavailable(settingsErr)
-		typedErr = &typed
-	}
 	var requestSettings *seam.ModelRequestSettings
 	if typedErr == nil {
+		// An unreadable saved preference is different from an unset preference.
+		// Inheriting defaults here could change the effort or long-context billing.
 		chatEffort := ""
+		var endpoint seam.SurfaceEndpoint
 		if cmd.Origin != nil {
-			if choices, ok := a.store.(seam.ConversationModelChoiceStore); ok {
-				var readErr error
-				chatEffort, readErr = choices.ReadConversationEffortOverride(ctx, cmd.Origin.Endpoint, cmd.ConversationID)
-				if readErr != nil {
-					typed := policyUnavailable(readErr)
-					typedErr = &typed
-				}
-			} else {
-				typed := policyUnavailable(fmt.Errorf("conversation effort preference reader is unavailable"))
-				typedErr = &typed
-			}
-		}
-		windowChoice := ""
-		if typedErr == nil {
-			var endpoint seam.SurfaceEndpoint
-			if cmd.Origin != nil {
-				endpoint = cmd.Origin.Endpoint
+			endpoint = cmd.Origin.Endpoint
+			choices, ok := a.store.(seam.ConversationModelChoiceStore)
+			if !ok {
+				return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "conversation_effort", "saved reasoning effort",
+					fmt.Errorf("conversation effort preference reader is unavailable"))
 			}
 			var readErr error
-			if windowChoice, readErr = a.readWindowChoice(ctx, endpoint, cmd.ConversationID); readErr != nil {
-				typed := policyUnavailable(readErr)
-				typedErr = &typed
+			chatEffort, readErr = choices.ReadConversationEffortOverride(ctx, endpoint, cmd.ConversationID)
+			if readErr != nil {
+				return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "conversation_effort", "saved reasoning effort", readErr)
 			}
 		}
-		if typedErr != nil {
-			// Preserve the read failure; never send with a guessed lower tier.
+		windowChoice, readErr := a.readWindowChoice(ctx, endpoint, cmd.ConversationID)
+		if readErr != nil {
+			return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "conversation_window", "saved context-window choice", readErr)
+		}
+		var captureErr error
+		requestSettings, captureErr = seam.CaptureAcceptedModelRequestSettingsPool(settings, agentDefinition, advertisedEffortFor(binding, routeModel), chatEffort, pooled.poolEffort())
+		if captureErr != nil {
+			typed := modelRequestSettingsFailure(captureErr)
+			typedErr = &typed
 		} else {
-			var settingsErr error
-			requestSettings, settingsErr = seam.CaptureAcceptedModelRequestSettingsPool(settings, agentDefinition, advertisedEffortFor(binding, routeModel), chatEffort, pooled.poolEffort())
-			if settingsErr != nil {
-				typed := modelRequestSettingsFailure(settingsErr)
-				typedErr = &typed
-			}
-			if typedErr == nil {
-				qualifyThinkingPreference(requestSettings, binding, routeModel)
-				seam.ApplyAccountRequestPolicies(requestSettings, settings, binding.AccountID, windowChoice)
-			}
+			qualifyThinkingPreference(requestSettings, binding, routeModel)
+			seam.ApplyAccountRequestPolicies(requestSettings, settings, binding.AccountID, windowChoice)
 		}
 	}
 	permissionTier, tierErr := seam.ResolveConfiguredPermissionTier(settings, cmd.ConversationID, cmd.StandingAgentID, revision)

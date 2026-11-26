@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -116,9 +117,16 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		history.Conversation.Generation != canonical.History.Conversation.Generation {
 		return zero, errors.New("message: retained policy history differs from its durable accepted source")
 	}
-	goalHistory, err := a.goalControlHistory(ctx, history, job.cmd)
-	if err != nil {
-		return zero, err
+	var goalHistory map[seam.OpaqueID][]seam.GoalControlEvent
+	var err error
+	if state.Summary != nil && !state.Summary.WithoutGoalControlHistory {
+		// A saved summary cursor must reproduce its exact source digest,
+		// which includes the historical control blocks.
+		goalHistory, err = a.goalControlHistory(ctx, history, job.cmd)
+		if err != nil {
+			return zero, policyUnavailable("policy_summary_goal_control_history",
+				fmt.Sprintf("Could not reconstruct the saved summary source for conversation %s", job.cmd.ConversationID), err)
+		}
 	}
 	settings := seam.CloneModelRequestSettings(job.op.requestSettings)
 	req := seam.DispatchRequest{Command: job.cmd, History: canonical.History, WorkingTurns: job.working,
@@ -157,6 +165,8 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		if restoreErr != nil {
 			return zero, restoreErr
 		}
+		req.HostGoalControlHistory = a.replayGoalControlHistory(ctx, history, job.cmd)
+		prepared.HostGoalControlHistory = req.HostGoalControlHistory
 		appendRelatedGoalPrompt(job, &prepared)
 		job.policyPendingRequest = &prepared
 	}

@@ -2,10 +2,23 @@ package message
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// Historical control events supplement earlier turns. The current turn's
+// accepted goal and its control events travel independently.
+func (a *Authority) replayGoalControlHistory(ctx context.Context, history seam.Transcript, cmd seam.SendCommand) map[seam.OpaqueID][]seam.GoalControlEvent {
+	events, err := a.goalControlHistory(ctx, history, cmd)
+	if err != nil {
+		cause, _ := diag.RedactOperatorSummary(err.Error())
+		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control history unavailable", "receipt", true,
+			"decision_point", "goal_control_history", "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID,
+			"cause_type", typedCauseType(err), "cause", cause, "effect", "goal control events not replayed into this turn")
+	}
+	return events
+}
 
 func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history seam.Transcript, cmd seam.SendCommand,
 	operations []seam.OpaqueID, byOperation map[seam.OpaqueID][]seam.GoalControlEvent, reader seam.GoalControlEventAuthority) map[seam.OpaqueID][]seam.GoalControlEvent {
@@ -22,8 +35,10 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 	}
 	items, err := inbox.ListInbox(ctx, cmd.Origin.AttachmentCoordinate)
 	if err != nil {
+		cause, _ := diag.RedactOperatorSummary(err.Error())
 		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control delivery history unavailable", "effect", "goal control delivery history is omitted from this turn's context",
-			"decision_point", "goal_control_history", "source", "conversation_inbox", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
+			"receipt", true, "decision_point", "goal_control_history", "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID,
+			"source", "conversation_inbox", "cause_type", typedCauseType(err), "cause", cause)
 		return byOperation
 	}
 	wanted := make(map[seam.OpaqueID]bool, len(operations))
@@ -46,8 +61,10 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 	}
 	events, err := reader.GoalControlEventsForInboxItems(ctx, toolRoundIDs)
 	if err != nil {
+		cause, _ := diag.RedactOperatorSummary(err.Error())
 		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control decision history unavailable", "effect", "goal control decision history is omitted from this turn's context",
-			"decision_point", "goal_control_history", "source", "continuation_decisions", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error(),
+			"receipt", true, "decision_point", "goal_control_history", "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID,
+			"source", "continuation_decisions", "cause_type", typedCauseType(err), "cause", cause,
 			"tool_round_items", len(toolRoundIDs))
 		return byOperation
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -182,8 +183,10 @@ func policyProviderPreparation(job *dispatchJob) *seam.PolicyProviderContinuatio
 func (a *Authority) waitPolicyDependency(ctx context.Context, job *dispatchJob, parkID seam.OpaqueID, cause error, lastCause *string) error {
 	category := typedCauseType(cause)
 	if *lastCause != category {
+		safeCause, _ := diag.RedactOperatorSummary(cause.Error())
 		a.logWith(job.op.operationID, job.op.traceID).Warn("message: policy continuation dependency pending", "effect", "the parked turn waits and retries; no provider call is made",
-			"park_id", parkID, "cause_type", category, "provider_dispatch_attempted", false)
+			"park_id", parkID, "operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID, "decision_point", "policy_restore_dependency",
+			"cause_type", category, "cause", safeCause, "provider_dispatch_attempted", false)
 		*lastCause = category
 	}
 	a.mu.Lock()

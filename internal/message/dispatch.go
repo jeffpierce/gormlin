@@ -110,12 +110,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 	cmd = job.cmd // the head may have moved to the current one
 	a.ensurePersonalPalaceDatabase(dispatchCtx, job)
-	goalControlHistory, goalControlErr := a.goalControlHistory(dispatchCtx, history, cmd)
-	if goalControlErr != nil {
-		stamp(&timing)
-		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, policyUnavailable(goalControlErr), timing, nil, "", log)
-		return
-	}
+	goalControlHistory := a.replayGoalControlHistory(dispatchCtx, history, cmd)
 
 	control, continuationErr := a.continuationControl(dispatchCtx, job, history, handle, log)
 	if continuationErr != nil {
