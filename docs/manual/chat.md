@@ -4,9 +4,9 @@ Chat is where you talk to Gormlin's agents. This page covers the conversation it
 
 ## Conversations and Main
 
-Every agent has one standing conversation called its Main. When you open Gormlin you land in it, and its tab title ends in "Main" in the saved-conversation list. Main is a pointer, not a special file: you can start a new conversation, or promote any saved one, and Main moves to it.
+Every agent has one standing conversation called its Main. When you open Gormlin you land in it; its tab title ends in " · Main", and its row in the saved-conversation list says Main. Main is a pointer, not a special file: you can start a new conversation, or promote any saved one, and Main moves to it.
 
-- The conversation picker at the top of Chat is the button showing the current title and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search conversation titles"), and the buttons **New**, **Make Main** and **Repository…**.
+- The conversation picker at the top of Chat is the button reading "All conversations" (the current title in the compact layout) and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search conversation titles"), and the buttons **New**, **Make Main** and **Repository…**.
 - **New** creates a new conversation on the prime standing route. The plus button at the end of the tab strip ("New conversation") does the same job from the tab bar, and `/new` in the composer does it from the keyboard. The new conversation starts on the model of the chat you were in (its saved model choice); if that chat had none, it uses the agent's preference or the Admin default as usual. The log line is `conversation.model_choice.inherited` (or `conversation.model_choice.inherit_skipped` with a `reason`).
 - **Make Main** makes the selected conversation the Main of its agent.
 - Each row has **Rename** (1 to 200 characters), **Archive** and **Delete**. Delete asks "Delete for good?" in the row and needs a second click on **Delete** (or **Keep** to back out).
@@ -35,9 +35,9 @@ The send button changes with the state of the conversation. It reads "Send messa
 
 ### Queued messages
 
-When you send while the agent is still working, the message does not vanish into the transcript. It appears as a pending message with a status word: **Queued**, **Sending**, **Stopped** or **Delivery failed**.
+When you send while the agent is still working, the message does not vanish into the transcript. It appears as a pending message with a status word: **Queued**, **Stopped**, **Delivery failed** or **Removed**.
 
-- For about 1.5 seconds after you press Enter (the default; the host configuration holds the value) the message is held. Press Escape in that window and it goes back into the composer, text and attachments, with "Send cancelled. Message and attachments restored."
+- For about 1.5 seconds after you press Enter while a reply is running (the default; the host configuration holds the value, and with no reply running the hold is shorter, about 0.6 seconds) the message is held. Press Escape in that window and it goes back into the composer, text and attachments, with "Send cancelled. Message and attachments restored."
 - Open a message's status for available actions such as **Edit**, **Remove**, **Restore to composer**, or **Dismiss**. When **Retry** appears on a queued message, it retries that same message with its original text and attachments. If the message may already have reached the model, its status explains the delivery risk.
 - Ctrl or Cmd+Enter skips the hold and interrupts the running reply.
 
@@ -45,8 +45,8 @@ When you send while the agent is still working, the message does not vanish into
 
 A row labeled "Composer settings" sits under the message box. From left to right:
 
-- **Model chip.** Shows the account and the model, such as the account name, a dot, then the model name. Click it to open the model menu (next section). If no model is set it says "Choose model". A saved model that the route's current list does not confirm gets a short mark: "checking model list", "not in current model list", "model list unavailable" or "model list not read". The choice is still sent exactly as shown; the mark is only advice.
-- **Effort chip.** A drop-down for how hard the model should think. Hover it to see the effective level and where it came from: "chat override", "agent default", "model default", "model fallback" or "Admin default". Choosing a level sets an override for this chat only. Some models publish their own thinking control, in which case the chip is labeled "Thinking" and offers that model's own levels. A model with no effort control shows "No effort control" and the tooltip says why.
+- **Model chip.** Shows the account and the model, such as the account name, a dot, then the model name. Click it to open the model menu (next section). If no model is set it says "Choose model". A saved model that the route's current list does not confirm is marked "not in current model list". The choice is still sent exactly as shown; the mark is only advice.
+- **Effort chip.** A drop-down for how hard the model should think. Hover it to see the effective level and where it came from: "chat override", "agent default", "model default", "model fallback" or "Admin default". Choosing a level sets an override for this chat only. Some models publish their own thinking control, in which case the chip offers that model's own levels (On or Off, or the values the model lists). A model with no effort control shows "No effort control" and the tooltip says why.
 - **Access chip.** The permission tier for the next turn: **Plan**, **Project** or **Full access**. The first option, "Default (...)", clears this conversation's own setting and goes back to the agent's default, then the Admin default. Full access is drawn as elevated. If the host cannot tell, it says "Access unavailable".
 - **Images off.** Appears only when the selected model can generate images but the account has not allowed it. Its tooltip reads "Image generation is off for this account — enable it in Admin → Providers." Click it to open Admin.
 
@@ -57,13 +57,13 @@ Below the chips, the usage strip shows the context meter, today's totals, the pa
 <!-- recheck: model-menu -->
 Click the model chip to open the menu.
 
-- A search box, "Search models", filters by name or id. Under it are toggles **Tool calling**, **Reasoning** and **Vision**, and a "Min context" drop-down (Any, 32K, 128K, 200K, 1M). The toggles hide models known not to have that ability; a model whose ability is unknown is never hidden. A line under the controls says how many are "hidden by filters", or otherwise states the order.
+- A search box, "Search models", filters by name or id. Under it are toggles **Tool calling**, **Reasoning** and **Vision**, and a "Min context" drop-down (Any, 32K, 128K, 200K, 1M). The toggles hide models known not to have that ability; a model whose ability is unknown is never hidden. A line under the controls says how many are "hidden by filters"; the controls' own hover text states the order.
 - The order is: Auto first, then pinned, then recently used, then A to Z by vendor with the newest releases first. Group headings read "Automatic routing", "Pinned", "Recently used", and then the vendor name.
 - **Auto** is always at the top, one row per account route. It lets Gormlin choose the model for each message. How it chooses is on the [Auto routing](auto-routing.md) page.
-- Each model row shows the account, the model name and a caption: context length and list price, release date, "Native agent" or "Ordinary" mode, an image line ("Accepts images", "Text only, no images" or "Image input not reported"), and any reason the row cannot be picked. A route's note about a model that can still be picked is shown in plain words, such as "Cloud model · choose cloud connection" or "Ollama app signed into another account · see Admin › Providers"; a note Gormlin has no words for reads "Model note · see Admin › Providers", and the model list in Admin › Providers shows that note's code beside the model. Models known not to support tool calling are shown disabled with "No tool calling - agents need tools".
+- Each model row shows the account, the model name and a caption: context length and list price, release date, "Native agent" when the row runs as one, an image line ("Accepts images", "Text only, no images" or "Image input not reported"), and any reason the row cannot be picked. A route's note about a model that can still be picked is shown in plain words, such as "Cloud model · choose cloud connection" or "Ollama app signed into another account · see Admin › Providers"; a note Gormlin has no words for reads "Model note · see Admin › Providers", and the model list in Admin › Providers shows that note's code beside the model. Models the filters rule out are hidden and counted by the controls, never listed greyed: with **Tool calling** on, a model known not to support tools is not offered.
 - The star next to a row pins it ("Pin to the top") or unpins it. Pins and recents are saved by the host. Route pools have no star.
 - **Show more models (N)** loads the next page. **Use as default for new chats** saves the selected model as the default for new conversations.
-- With no providers set up the menu says "No models observed" and offers **Set up a provider in Admin**. Typed model ids are not offered; you can only pick from the list.
+- With no providers set up the menu says "No models yet." and offers **Set up a provider in Admin**; a route whose model list came back empty shows a "No models observed" row instead. Typed model ids are not offered; you can only pick from the list.
 
 Keyboard: ArrowDown or Enter opens the menu, ArrowUp opens it at the last row, arrows and Home/End move, Escape closes and returns to the chip.
 
@@ -77,7 +77,7 @@ You can attach files three ways:
 
 What Gormlin accepts is decided by the file's contents, not its name:
 
-- Images: PNG, JPEG, GIF and WebP. Each side must be 8192 pixels or less and the picture at most about 16 million pixels. Other image types are refused and the message names the detected type.
+- Images: PNG, JPEG, GIF and WebP. Anything else an image viewer opens (BMP, TIFF, ICO, AVIF, HEIC) is re-encoded into one of those. An image over 8000 pixels a side or 5 MB is re-encoded to what a provider takes (2048 pixels on the long side at most); an image is refused only when it cannot be opened, or is over 512 megapixels.
 - PDF files.
 - UTF-8 text files. The extension only labels the type (for example `.md`, `.json`, `.csv`, `.go`); any text file without a known extension is stored as plain text. A file with binary content is refused with a message naming what it looked like.
 
@@ -129,7 +129,7 @@ If the agent ends its turn without asking for the handoff, the card says "the ag
 This keeps the same conversation and replaces older history with a summary for future requests.
 
 - A live card shows progress ("preparing, N of history to summarize") and finishes with "done, the history is replaced by a N summary", or "stopped; the conversation is unchanged", or "failed, the conversation is unchanged: ..." with the cause.
-- The summary is written by the same model on the same account, as separate requests that are billed like any others. It reads the old messages and any earlier summary and returns a continuity summary. Any non-empty summary is accepted, whatever its size. An empty one fails.
+- The summary is written by the same model on the same account, as separate requests that are billed like any others. It reads the old messages and any earlier summary and returns a continuity summary. Any non-empty summary up to 256 KiB is accepted. An empty one fails.
 - Everything up to the point it covers is replaced, in what the model sees, by that summary. Messages sent after that point are kept as they are. A manual `/compact summarize` summarizes the whole history so far; the automatic kind keeps a recent tail where there is room.
 - The summary tells the summarizer to keep the objective, requirements and corrections, decisions and reasons, unfinished work, working directories and branches, changed files, active children and their ids, and what was done versus what is still uncertain. It also says to keep key exact values in the summary text. That is the summarizer's job; Gormlin adds nothing around it.
 - If nothing is eligible to summarize, the request has no effect and the log records it.
@@ -147,15 +147,15 @@ Usage detail, then its **Context** section, shows the saved context status and t
 
 Saved checkpoint estimates describe the operation that created the checkpoint; the next request is measured separately. An older retained-source checkpoint can contribute its narrative when eligible without putting its old envelope into a request. If a saved format cannot be used, the status says so; Gormlin tries an older eligible summary or retains the full history.
 
-If context status cannot be read, the section shows the cause and offers **Retry context status**. A previously read status is labeled as last known and may be out of date. If the handoff completes but the successor does not open, the original conversation shows the failure and **Retry opening successor**.
+If context status cannot be read, the section keeps the last status it had and records the failure in the diagnostics log; it shows no error and offers no retry. If the handoff completes but the successor does not open, the original conversation shows the failure and **Retry opening successor**.
 
 ## Context meter
 
-The usage strip under the composer has a bar labeled "Context usage". It reads like `ctx 12,345 · 23%` and fills as the conversation grows. The percentage is of usable context, not of the full window.
+The usage strip under the composer has a bar labeled "Context usage". It reads like `ctx 12.3k · 23%` and fills as the conversation grows. The percentage is of usable context, not of the full window.
 
-- It uses the provider's own count from the latest completed request when it has one. If it has to guess it adds "estimated" and shows `~`. "previous" means a newer request is still running. "stale" means the last refresh failed.
-- Only a request on another account, route, payer, model or mode counts as a different selection; then the meter estimates from that request and says it used a different model or account. A model picked from a row marked "Unverified model ID" is still the same model: after you send, the meter shows that request's count. Its window is then not the listed one, and the hover text says to refresh models and choose it again to read the real limit.
-- With no reading it says why instead of showing a dash: "ctx no request yet", "ctx reading", "ctx no chat" or "ctx host not ready".
+- It uses the provider's own count from the latest completed request when it has one. An estimated count shows `~` on the percentage, and the hover text says it is an estimate. A newer request still running, or a failed refresh, leaves the last figure for that chat and model on the strip; the strip does not narrate it.
+- Only a request on another account, route, payer, model or mode counts as a different selection; then the meter estimates from that request and says it used a different model or account. A model id the route's current list did not confirm is still the same model: after you send, the meter shows that request's count. Its window is then not the listed one, and the hover text says to refresh models and choose it again to read the real limit.
+- With no reading at all the strip leaves the context block out. Once a chat and model have a figure, that figure stays while a newer request runs or a read fails.
 - Without a usable provider count, the local estimate counts the next prepared request: instructions, advertised tools, the saved compaction summary and uncovered provider-view history. It does not count the entire retained archive after summarizing. Active work, changing conversation/configuration state, or unseen native context can make this estimate unavailable; these are not zero usage.
 - For a local Ollama model, the window the meter uses is the `num_ctx` Gormlin planned for the request. When Gormlin has not seen the runner report a different window, the hover text and Usage detail say "Window planned for this request" and that the percentage against it is approximate; the input count is still the provider's own. Why Gormlin has no observed runner window is recorded in the log, not on screen.
 - For a pool or Auto, the meter uses the tightest usable capacity among admissible members after each member's own window policy and reserve. Its explanation names the member and effective window. If a member's budget cannot be established, the pool limit is unavailable instead of assuming a larger capacity. The actual send still uses the model selected for that request.
@@ -178,7 +178,7 @@ Each message and tool row shows the time it started. A row from today shows just
 
 A web link in a reply opens in a new Browser tab. A link to a file on your computer opens what Gormlin can show itself inside Gormlin: a Markdown document (`.md`) opens as a rendered page in the stage, with its images drawn in place, links to other documents opening in the same view, and **Open in editor** at the top; an image, an HTML page or a PDF opens in a new Browser tab. Any other file opens in the editor set in Admin, or in your system's default app for that file. Hovering a link says which: "Open plan.md" or "Open main.go in your editor".
 
-A file link needs the file's full path, such as `C:\docs\plan.md` or `/home/you/plan.md`; a relative path such as `docs/plan.md` cannot be opened from chat. A document or image larger than 8 MB is not shown in the app; open it in your editor instead.
+A file link needs the file's full path, such as `C:\docs\plan.md` or `/home/you/plan.md`; a relative path such as `docs/plan.md` cannot be opened from chat. A document or image larger than 128 MiB is not shown in the app; open it in your editor instead.
 
 ## Child agents and result cards
 
@@ -186,7 +186,7 @@ An agent can start child agents to do part of the work. Children run in their ow
 
 A child result card shows:
 
-- The child's agent name and title, a state word (completed, failed, cancelled, holding or interrupted) and a one-line summary when collapsed. It starts expanded.
+- The child's agent name and title, a state word (completed, failed, cancelled, holding or interrupted) and a one-line summary when collapsed. It starts collapsed to that line and opens when you click it.
 - The child's final reply, or a note saying why there is none ("The child returned no final text.").
 - A tool-call count, such as "3 tool calls".
 - If the child had turns that ended with no text while its own work ran, a line such as "2 earlier turns ended with no text while this child's own work ran; recorded without waking this conversation."
@@ -219,9 +219,9 @@ While the agent is waiting on a command it ran, a **Run in background** button a
 
 ## Archive and delete
 
-**Archive** in the conversation picker moves a conversation out of the list without deleting it. Open **Archived…** at the bottom of the picker to see archived conversations, grouped by month, newest month first: a conversation's month comes from its last message, with the archive time as a fallback. Each row shows its kind (conversation, branch or child), the day it was archived, **Unarchive** and **Delete**. Each month's heading has **Delete this month**: it asks once, then deletes every archived conversation of that month one by one, with the same checks as its own **Delete**, and says how many it deleted and names any it had to keep, with the reason (for example a running child still reads it). **Hide archived** closes the list. The list shows a notice if more exist than it displays. On disk each month is its own folder, `transcripts/archive/<YYYY-MM>/` (for example `transcripts/archive/2026-11/`), holding that month's compressed transcripts and their `summaries/`. You may delete archived conversation files, or a whole month folder, by hand: they leave the list without any warning, and the storage sweep removes any leftover summaries. Conversations archived before month folders existed are filed into their month in the background the next time Gormlin starts (the log line `conversation archive filed by month` says how many went into which month); until then they are read where they are, flat in `transcripts/archive/`. An archived conversation whose file cannot be read (for example half copied) is left out of the list and named once in the log; every other one is still listed.
+**Archive** in the conversation picker moves a conversation out of the list without deleting it. Open **Archived…** at the bottom of the picker to see archived conversations, grouped by month, newest month first: a conversation's month comes from its last message, with the archive time as a fallback. Each row shows its kind (conversation, branch or child), the day it was archived, **Unarchive** and **Delete**. Each month's heading has **Delete this month**: it asks once, then deletes every archived conversation of that month one by one, with the same checks as its own **Delete**, and says how many it deleted and names any it had to keep, with the reason (for example a running child still reads it). **Hide archived** closes the list. A **Load more archived conversations** button appears when more exist than it shows. On disk each month is its own folder, `transcripts/archive/<YYYY-MM>/` (for example `transcripts/archive/2026-11/`), holding that month's compressed transcripts and their `summaries/`. You may delete archived conversation files, or a whole month folder, by hand: they leave the list without any warning, and the storage sweep removes any leftover summaries. Conversations archived before month folders existed are filed into their month in the background the next time Gormlin starts (the log line `conversation archive filed by month` says how many went into which month); until then they are read where they are, flat in `transcripts/archive/`. An archived conversation whose file cannot be read (for example half copied) is left out of the list and named once in the log; every other one is still listed.
 
-Archive and Delete are refused while a reply is running in that conversation ("Stop it first"), and for the current conversation of an agent ("Start a new conversation for ... first"). Make another conversation Main first if you want to archive or delete it.
+Archiving or deleting the conversation an agent currently works in is allowed: that agent gets a new Main, so no route is left naming a conversation outside the list. While a reply, a delivery or a compaction is still writing into the conversation, the action waits for it and then applies; queued messages travel with the transcript, and work the conversation started that is still out is held and delivered when it is unarchived.
 
 ## Where conversations are stored
 
