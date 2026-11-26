@@ -40,6 +40,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		}
 	}
 	defer cancel()
+	a.applyFullAuthorityCatalog(dispatchCtx, job)
 	dispatchCtx = a.captureSkillContext(dispatchCtx, job)
 	if captureErr := job.op.goalCaptureErr; captureErr != nil {
 		// A paused, stopped or out-of-budget goal holds its work. Any other

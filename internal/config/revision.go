@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"sync/atomic"
 
@@ -203,6 +204,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 
 func cloneConfig(c Config) Config {
 	c.ConversationPermissionTiers = seam.ClonePermissionTierMap(c.ConversationPermissionTiers)
+	c.StandingAgentFullAuthority = maps.Clone(c.StandingAgentFullAuthority)
 	c.StandingAgentPermissionTiers = seam.ClonePermissionTierMap(c.StandingAgentPermissionTiers)
 	c.Composer = cloneComposer(c.Composer)
 	c.Storage = cloneStorage(c.Storage)

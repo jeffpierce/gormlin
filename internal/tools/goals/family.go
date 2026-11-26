@@ -185,6 +185,9 @@ func handlerWith(defs func() []tools.ToolDefinition) tools.RichHandler {
 				return tools.ToolResult{}, buildErr
 			}
 			if command.Action == seam.GoalCreate {
+				if tools.HasGrantedPrimaryAuthority(ctx) {
+					exec.Admitted = tools.AdmitEverything(string(exec.StandingAgentID))
+				}
 				if caller.AgentAuthority, buildErr = agentGoalAuthority(exec, defs, p); buildErr != nil {
 					return tools.ToolResult{}, buildErr
 				}

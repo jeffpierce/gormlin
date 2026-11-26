@@ -35,8 +35,9 @@ func (a *Authority) ReadConfig(ctx context.Context) (seam.ConfigView, error) {
 	}
 	return seam.ConfigView{ExecRuntimes: cloneExecRuntimes(snapshot.Config.Tools.ExecRuntimes), ExecRuntimeState: state,
 		Composer: composerSettings(snapshot.Config), ModelPicker: modelPickerView(snapshot.Config), Revision: snapshot.Revision, Rules: append([]seam.RequestLimitRule{}, snapshot.Config.RequestLimits...), TimeRules: append([]seam.TimeLimitRule{}, snapshot.Config.TimeLimits...), MoneyRules: append([]seam.MoneyLimitRule{}, snapshot.Config.MoneyLimits...), Accounts: projectAccounts(snapshot.Config), DebugModules: append([]string{}, snapshot.Config.DebugModules...), SkillsDirectories: EffectiveSkillDirectories(snapshot.Config), PalaceToolFaces: faces, PalaceProfiles: seam.ClonePalaceProfiles(snapshot.Config.PalaceProfiles), MCPServers: projectMCPServerViews(snapshot.Config.MCPServers), BillingSources: cloneBillingSources(snapshot.Config.BillingSources), ReviewCoAuthorLines: append([]string{}, snapshot.Config.ReviewCoAuthorLines...), ComputerUseHolders: append([]string{}, snapshot.Config.ComputerUseHolders...), PagePermissions: append([]seam.PagePermissionRule{}, snapshot.Config.PagePermissions...), DebugModuleRegistry: debugRegistry, StandingAgents: agents, StandingAgentRefusals: refusals, CredentialStore: secretstore.Method(), CredentialNotices: secretstore.Notices(),
-		PalaceProfileStatus: seam.ClonePalaceProfileStatus(snapshot.PalaceProfileStatus),
-		General:             generalSettings(snapshot.Config), Security: cloneSecurity(snapshot.Config.Security)}, nil
+		PalaceProfileStatus:        seam.ClonePalaceProfileStatus(snapshot.PalaceProfileStatus),
+		StandingAgentFullAuthority: snapshot.Config.StandingAgentFullAuthority,
+		General:                    generalSettings(snapshot.Config), Security: cloneSecurity(snapshot.Config.Security)}, nil
 }
 
 func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error) {

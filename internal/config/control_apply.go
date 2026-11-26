@@ -32,6 +32,11 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 	}
 	c = cloneConfig(c)
+	if edit := cmd.Patch.StandingAgentFullAuthority; edit != nil {
+		if err := applyStandingAgentFullAuthority(&c, cmd.Source, *edit); err != nil {
+			return Config{}, err
+		}
+	}
 	if edit := cmd.Patch.StandingAgentPermissionTier; edit != nil {
 		var err error
 		c, err = applyStandingAgentPermissionTier(c, cmd.Source, *edit)
@@ -208,64 +213,11 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if err := validateDAGReplayLimits(c); err != nil {
 		return Config{}, invalidPolicy(err.Error())
 	}
-	if general := cmd.Patch.General; general != nil && general.Onboarding != nil {
-		c.Onboarding = string(*general.Onboarding)
+	updated, err := applyModelAndMemoryGeneral(c, cmd.Patch.General)
+	if err != nil {
+		return Config{}, err
 	}
-	if general := cmd.Patch.General; general != nil && general.PageAccessibilityPolicy != nil {
-		c.PageAccessibilityPolicy = string(*general.PageAccessibilityPolicy)
-	}
-	if general := cmd.Patch.General; general != nil && general.SessionMode != nil {
-		c.SessionMode = *general.SessionMode
-	}
-	if general := cmd.Patch.General; general != nil && general.MaxTokens != nil {
-		c.MaxTokens = *general.MaxTokens
-	}
-	if general := cmd.Patch.General; general != nil && general.SessionBudgetTokens != nil {
-		c.SessionBudgetTokens = *general.SessionBudgetTokens
-	}
-	if general := cmd.Patch.General; general != nil && general.ThinkingLevel != nil {
-		c.ThinkingLevel = *general.ThinkingLevel
-	}
-	if general := cmd.Patch.General; general != nil && general.Temperature != nil {
-		c.Temperature = *general.Temperature
-	}
-	if general := cmd.Patch.General; general != nil && general.ContextCompaction != nil {
-		if err := general.ContextCompaction.Validate(); err != nil {
-			return Config{}, invalidPolicy(err.Error())
-		}
-		policy := *general.ContextCompaction
-		c.ContextCompaction = &policy
-	}
-	if general := cmd.Patch.General; general != nil && general.EditorExecutable != nil {
-		c.EditorExecutable = *general.EditorExecutable
-	}
-	if general := cmd.Patch.General; general != nil && general.EditorArguments != nil {
-		c.EditorArguments = cloneStrings(*general.EditorArguments)
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryDatabaseDirectory != nil {
-		c.MemoryDatabaseDirectory = *general.MemoryDatabaseDirectory
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryDefaultDatabase != nil {
-		c.MemoryDefaultDatabase = *general.MemoryDefaultDatabase
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryEmbeddingOllamaURL != nil {
-		c.MemoryEmbeddingOllamaURL = *general.MemoryEmbeddingOllamaURL
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryEmbeddingModel != nil {
-		c.MemoryEmbeddingModel = *general.MemoryEmbeddingModel
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryEmbeddingKeepAlive != nil {
-		c.MemoryEmbeddingKeepAlive = *general.MemoryEmbeddingKeepAlive
-	}
-	if general := cmd.Patch.General; general != nil && general.MemoryEmbeddingTimeout != nil {
-		c.MemoryEmbeddingTimeout = *general.MemoryEmbeddingTimeout
-	}
-	if general := cmd.Patch.General; general != nil && general.WebSearchBraveKey != nil {
-		if err := validateWebSearchKey(*general.WebSearchBraveKey); err != nil {
-			return Config{}, err
-		}
-		c.WebSearchBraveKey = *general.WebSearchBraveKey
-	}
+	c = updated
 	if rule := cmd.Patch.RequestLimit; rule != nil {
 		if err := validateAuthoredRequestLimit(c, *rule); err != nil {
 			return Config{}, err

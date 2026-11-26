@@ -54,16 +54,10 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		// an unavailable personal database must never become the global default.
 		personalDatabase = seam.AgentPersonalDatabaseName(cmd.StandingAgentID)
 	}
-	var isDelegatedConversation func(context.Context) (bool, error)
-	if reader, ok := a.store.(interface {
-		IsDelegatedConversation(context.Context, seam.OpaqueID) (bool, error)
-	}); ok {
-		conversationID := cmd.ConversationID
-		isDelegatedConversation = func(ctx context.Context) (bool, error) {
-			return reader.IsDelegatedConversation(ctx, conversationID)
-		}
-	}
-	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{IsDelegatedConversation: isDelegatedConversation, OperationID: job.op.operationID, ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier,
+	authority, _ := a.standingAgents.(seam.StandingAgentAuthorityReader)
+	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{StandingAgentAuthority: authority,
+		IsDelegatedConversation: a.delegatedConversationReader(cmd.ConversationID), OperationID: job.op.operationID,
+		ConfigRevision: job.op.configRevision, PermissionTier: job.op.permissionTier,
 		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleForTool(job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
@@ -75,4 +69,14 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		"decision_point", "palace_writer_stamp", "writer_kind", writer.Kind, "principal", writer.Principal,
 		"origin_id", origin.ID, "decision", "principal_is_standing_agent_not_origin_id")
 	return ctx, cancel
+}
+
+func (a *Authority) delegatedConversationReader(id seam.OpaqueID) func(context.Context) (bool, error) {
+	reader, ok := a.store.(interface {
+		IsDelegatedConversation(context.Context, seam.OpaqueID) (bool, error)
+	})
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context) (bool, error) { return reader.IsDelegatedConversation(ctx, id) }
 }

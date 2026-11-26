@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConfigView, ConfigReadQuery, ConfigApplyCommand, ConfigApplyReceipt, RequestTargetsView, RequestPolicyQuery, RequestPolicySummary, TimePolicySummary, FaceState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { GeneralPatch, GeneralSettings, OnboardingPreference, PageAccessibilityPolicy } from './configGeneral.gen';
+export type { GeneralPatch, GeneralSettings, OnboardingPreference, PageAccessibilityPolicy };
+
 import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
 export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ConfigItemChange, ConfigItemKind, ConfigItemOp, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MCPTransport, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceBootstrapScope, PalaceFaceAccess, PalaceSimilarityPolicy, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, StorageSettings, TimeLimitRule, TimePolicyGap, TimePolicySummary };
 
@@ -54,6 +57,7 @@ export interface ConfigApplyCommand {
 }
 
 export interface ConfigPatch {
+  readonly standing_agent_full_authority?: StandingAgentFullAuthorityEdit;
   readonly exec_runtimes?: Readonly<Record<string, string>>;
   readonly composer?: ComposerSettings;
   readonly model_picker?: ModelPickerPrefs;
@@ -114,6 +118,7 @@ export interface ConfigView {
   readonly general: GeneralSettings;
   readonly security: SecurityConfig;
   readonly composer_permission_tier?: ResolvedPermissionTier;
+  readonly standing_agent_full_authority?: Readonly<Record<string, boolean>>;
 }
 
 export interface ConversationPermissionTierEdit {
@@ -145,90 +150,6 @@ export interface FaceConfig {
   readonly access: PalaceFaceAccess;
   readonly role?: string;
   readonly allow_remote?: boolean;
-}
-
-export interface GeneralPatch {
-  readonly default_permission_tier?: PermissionTier;
-  readonly agents_can_read_private_tabs?: boolean;
-  readonly block_popups_in_private_tabs?: boolean;
-  readonly show_thinking_by_default?: boolean;
-  readonly browser_sidebar_collapsed_by_default?: boolean;
-  readonly browser_search_url_prefix?: string;
-  readonly browser_sidebar_width?: number;
-  readonly workspace_root?: string;
-  readonly browser_homepage?: string;
-  readonly browser_download_directory?: string;
-  readonly logging_level?: string;
-  readonly logging_format?: string;
-  readonly logging_file_path?: string;
-  readonly logging_retention_budget_bytes?: number;
-  readonly logging_retention_days?: number;
-  readonly dag_replay_total_bytes?: number;
-  readonly dag_replay_max_records?: number;
-  readonly dag_replay_per_run_bytes?: number;
-  readonly session_mode?: string;
-  readonly onboarding?: OnboardingPreference;
-  readonly person_name?: string;
-  readonly page_accessibility_policy?: PageAccessibilityPolicy;
-  readonly max_tokens?: number;
-  readonly session_budget_tokens?: number;
-  readonly thinking_level?: string;
-  readonly temperature?: number;
-  readonly editor_executable?: string;
-  readonly editor_arguments?: readonly string[];
-  readonly memory_database_directory?: string;
-  readonly memory_default_database?: string;
-  readonly memory_embedding_ollama_url?: string;
-  readonly memory_embedding_model?: string;
-  readonly memory_embedding_keep_alive?: string;
-  readonly memory_embedding_timeout?: number;
-  readonly web_search_brave_key?: string;
-  readonly context_compaction?: ContextCompactionSettings;
-}
-
-export interface GeneralSettings {
-  readonly default_permission_tier: PermissionTier;
-  readonly conversation_permission_tiers?: Readonly<Record<string, PermissionTier>>;
-  readonly standing_agent_permission_tiers?: Readonly<Record<string, PermissionTier>>;
-  readonly agents_can_read_private_tabs: boolean;
-  readonly block_popups_in_private_tabs: boolean;
-  readonly show_thinking_by_default: boolean;
-  readonly browser_sidebar_collapsed_by_default: boolean;
-  readonly browser_search_url_prefix: string;
-  readonly browser_sidebar_width: number;
-  readonly workspace_root: string;
-  readonly browser_homepage: string;
-  readonly browser_download_directory: string;
-  readonly browser_download_default_directory: string;
-  readonly logging_level: string;
-  readonly logging_format: string;
-  readonly logging_file_path: string;
-  readonly logging_retention_budget_bytes: number;
-  readonly logging_retention_days: number;
-  readonly dag_replay_total_bytes: number;
-  readonly dag_replay_max_records: number;
-  readonly dag_replay_per_run_bytes: number;
-  readonly session_mode: string;
-  readonly onboarding: OnboardingPreference;
-  readonly person_name: string;
-  readonly page_accessibility_policy: PageAccessibilityPolicy;
-  readonly max_tokens: number;
-  readonly session_budget_tokens: number;
-  readonly thinking_level: string;
-  readonly temperature: number;
-  readonly editor_executable: string;
-  readonly editor_arguments: readonly string[];
-  readonly memory_database_directory: string;
-  readonly memory_default_database: string;
-  readonly memory_embedding_ollama_url: string;
-  readonly memory_embedding_model: string;
-  readonly memory_embedding_keep_alive: string;
-  readonly memory_embedding_timeout: number;
-  readonly web_search_brave_key_configured: boolean;
-  readonly context_compaction: ContextCompactionSettings;
-  readonly full_input_window_accounts?: readonly string[];
-  readonly image_generation_accounts?: readonly string[];
-  readonly about_database?: string;
 }
 
 export interface MCPServerItemPatch {
@@ -283,10 +204,6 @@ export interface ModelPickerRef {
   readonly account_id: string;
   readonly model_id: string;
 }
-
-export type OnboardingPreference = '' | 'completed' | 'skipped';
-
-export type PageAccessibilityPolicy = '' | 'auto' | 'none';
 
 export type PagePermissionChoice = '' | 'allow' | 'block';
 
@@ -349,6 +266,11 @@ export interface StandingAgentDefinition {
   readonly thinkingLevel?: string;
   readonly effort?: string;
   readonly tools?: readonly string[];
+}
+
+export interface StandingAgentFullAuthorityEdit {
+  readonly standing_agent_id: string;
+  readonly granted: boolean;
 }
 
 export interface StandingAgentPermissionTierEdit {

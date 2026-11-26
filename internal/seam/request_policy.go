@@ -186,9 +186,12 @@ type ConfigView struct {
 	Security SecurityConfig `json:"security"`
 	// ComposerPermissionTier is the gormlin.config.read.v1 projection resolved for its conversation_id.
 	ComposerPermissionTier *ResolvedPermissionTier `json:"composer_permission_tier,omitempty"`
+	// StandingAgentFullAuthority is the operator's saved set of extra grants.
+	StandingAgentFullAuthority map[OpaqueID]bool `json:"standing_agent_full_authority,omitempty"`
 }
 
 type ConfigPatch struct {
+	StandingAgentFullAuthority *StandingAgentFullAuthorityEdit `json:"standing_agent_full_authority,omitempty"`
 	// ExecRuntimes replaces the desired named interpreter overrides. An empty
 	// map clears overrides; nil leaves them unchanged. Unavailable paths remain
 	// saved and observed-unresolved, without changing a different runtime.

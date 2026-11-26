@@ -20,6 +20,7 @@ type roleWriterVerdict struct {
 const (
 	causeFaceServesPrime   = "face_serves_prime"
 	causePrimeProvenance   = "authorized_prime_provenance"
+	causeAgentProvenance   = "authorized_agent_provenance"
 	causeOperatorRoute     = "operator_route"
 	causeFaceNotPrime      = "only_prime_may_write_roles"
 	causeNotPrime          = "only_prime_may_write_roles"
@@ -47,7 +48,7 @@ func roleWriterVerdictFor(writer seam.WriterStamp) roleWriterVerdict {
 		if writer.FaceRole == string(seam.StandingAgentID) {
 			return roleWriterVerdict{allowed: true, cause: causeFaceServesPrime}
 		}
-		return roleWriterVerdict{cause: causeFaceNotPrime}
+		return roleWriterVerdict{cause: causeFaceNotPrime, provenanceCause: "face_role_is_not_prime"}
 	}
 	if writer.Principal == string(seam.StandingAgentID) {
 		switch {
@@ -61,6 +62,16 @@ func roleWriterVerdictFor(writer seam.WriterStamp) roleWriterVerdict {
 		return roleWriterVerdict{allowed: true, cause: causePrimeProvenance}
 	}
 	if writer.Principal != "" {
+		switch {
+		case writer.Refusal == seam.StandingAgentLacksFullAuthority:
+			return roleWriterVerdict{cause: seam.StandingAgentLacksFullAuthority, provenanceCause: writer.Refusal}
+		case writer.Kind == seam.WriterKindWork || writer.Refusal == "delegated_work":
+			return roleWriterVerdict{cause: causeDelegatedWork, provenanceCause: writer.Refusal}
+		case writer.Refusal != "":
+			return roleWriterVerdict{cause: causeProvenanceMissing, provenanceCause: writer.Refusal}
+		case writer.Kind == seam.WriterKindLocalGUI && (writer.Provenance == seam.PrimaryAgentTurnProvenance || writer.Provenance == seam.AgentWakeProvenance):
+			return roleWriterVerdict{allowed: true, cause: causeAgentProvenance}
+		}
 		return roleWriterVerdict{cause: causeNotPrime}
 	}
 	if writer.Kind == seam.WriterKindMemoryBankGUI || writer.Kind == seam.WriterKindHostAPI {
@@ -78,7 +89,7 @@ func (s *Store) logRoleWrite(v roleWriterVerdict, writer seam.WriterStamp, datab
 	}
 	attrs := []any{"receipt", true, "module", "palace", "decision_point", "role_write_guard",
 		"database", database, "memory_id", after.ID, "memory_type", after.MemoryType, "change", what,
-		"writer_kind", writer.Kind, "caller", receiptPrincipal(writer), "provenance", writer.Provenance,
+		"writer_kind", writer.Kind, "caller", receiptPrincipal(writer), "standing_agent_id", roleWriterAgentID(writer), "provenance", writer.Provenance,
 		"provenance_cause", v.provenanceCause, "face_role", writer.FaceRole, "operation_id", writer.OperationID, "cause", v.cause}
 	switch {
 	case v.allowed && writer.Kind == seam.WriterKindToolFace:
@@ -91,12 +102,22 @@ func (s *Store) logRoleWrite(v roleWriterVerdict, writer seam.WriterStamp, datab
 	}
 }
 
+func roleWriterAgentID(writer seam.WriterStamp) string {
+	if writer.Kind == seam.WriterKindToolFace {
+		return writer.FaceRole
+	}
+	return writer.Principal
+}
+
 // refusal is the typed, plain-words error for a refused role write.
 func (v roleWriterVerdict) refusal(what string) error {
-	message := fmt.Sprintf("%s: only Prime (%s) can %s. This write was refused; ask Prime to make the change.",
-		seam.CodeRoleWriteDenied, seam.StandingAgentID, what)
+	message := fmt.Sprintf("%s: only Prime or an agent with full authority can %s from its own conversation. Please ask Prime to make the change. %s",
+		seam.CodeRoleWriteDenied, what, seam.StandingAgentFullAuthorityHelp)
+	if v.cause == causeFaceNotPrime && v.provenanceCause == "face_role_is_not_prime" {
+		message = fmt.Sprintf("%s: a tool face must serve Prime to %s. Please ask Prime to make the change.", seam.CodeRoleWriteDenied, what)
+	}
 	if v.cause == causeProvenanceMissing {
-		message = fmt.Sprintf("%s: this write did not come with proof that it is Prime's own conversation, so it cannot %s. "+
+		message = fmt.Sprintf("%s: this write did not come with proof of an authorized primary conversation, so it cannot %s. "+
 			"This write was refused; ask Prime to make the change in a primary conversation.", seam.CodeRoleWriteDenied, what)
 	}
 	if v.cause == causeDelegatedWork {

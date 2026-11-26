@@ -12,7 +12,7 @@ import (
 type Config struct {
 	Lifetime context.Context
 	Agents   seam.StandingAgentEntries
-	// Lifecycle retires and restores agents. Only Prime may call those actions.
+	// Lifecycle retires and restores agents. Those actions require full authority.
 	Lifecycle seam.StandingAgentLifecycle
 	Log       *slog.Logger
 }

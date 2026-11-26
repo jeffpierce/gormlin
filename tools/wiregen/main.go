@@ -77,7 +77,13 @@ func main() {
 			continue
 		}
 		ran++
-		emitFile(b.surface.Name, b.render(shared))
+		if b.surface.Name == "config" {
+			config, general := b.renderConfig(shared)
+			emitFile("config", config)
+			emitFile("configGeneral", general)
+		} else {
+			emitFile(b.surface.Name, b.render(shared))
+		}
 	}
 	if *only == "" && len(shared) > 0 {
 		emitFile(commonName, renderCommon(shared))

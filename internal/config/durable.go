@@ -194,6 +194,7 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 	a.mu.Lock()
 	previous := a.revision
 	previousBlockPopups := a.config.BlockPopupsInPrivateTabs
+	previousAuthority := a.config.StandingAgentFullAuthority
 	a.config, a.revision, a.source = cloneConfig(next.Config), next.Revision, source
 	a.publishPagePermissionsLocked()
 	if next.palaceProfilesEdit {
@@ -206,6 +207,7 @@ func (a *Authority) publishLocked(next Snapshot, source string, joined ...map[st
 		a.log.Info("browser private popup setting changed", "module", "browser", "receipt", true,
 			"from", previousBlockPopups, "to", next.Config.BlockPopupsInPrivateTabs, "source", source, "config_revision", next.Revision)
 	}
+	a.logStandingAgentAuthorityChanges(previousAuthority, next.Config.StandingAgentFullAuthority, next.Revision, source)
 	return nil
 }
 

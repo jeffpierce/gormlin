@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -190,11 +189,8 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 	if execution.WorkspaceRoot != "" {
 		workspaceRoots = []string{execution.WorkspaceRoot}
 	}
-	if !execution.Admitted.Allows(family, action) {
-		slog.Info("tool call refused by role", "receipt", true, "module", "tools", "decision_point", "role_admission",
-			"role", execution.Admitted.Role, "subject", family+"."+action, "operation_id", execution.OperationID,
-			"tool_call_id", call.ID, "cause", "outside_admitted_set")
-		return errorToolResult(call.ID, execution.Admitted.Denial(family, action)), nil
+	if denial := execution.roleToolRefusal(ctx, family, action); denial != "" {
+		return errorToolResult(call.ID, denial), nil
 	}
 	if ctx, err = r.capturePalaceDatabase(ctx, family, args); err != nil {
 		return errorToolResultFromError(call.ID, err), nil

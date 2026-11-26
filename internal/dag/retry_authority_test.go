@@ -5,8 +5,49 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
+
+func TestFullAuthorityRulesAcrossDAGRunsOnlyFromOwnTurns(t *testing.T) {
+	f := newRetryFixture(t)
+	agent := seam.OpaqueID("agent:assistant:main")
+	accepted := seam.Accepted{
+		Envelope:        seam.Envelope{OperationID: "op"},
+		StandingAgentID: agent, ConversationID: "assistant-main",
+	}
+	ctx := tools.WithOrigin(f.ctx, tools.Origin{Kind: seam.WriterKindLocalGUI})
+	authority := config.NewAuthority(config.Config{StandingAgentFullAuthority: map[seam.OpaqueID]bool{agent: true}}, nil)
+	delegated := false
+	execution := tools.ExecutionContext{StandingAgentAuthority: authority, StandingAgentID: agent, OperationID: accepted.OperationID,
+		AcceptedOrigin: &seam.AcceptedOrigin{Kind: seam.WriterKindLocalGUI, AttachmentCoordinate: seam.AttachmentCoordinate{
+			AttachmentID: "attachment", ConversationID: accepted.ConversationID,
+		}},
+		IsDelegatedConversation: func(context.Context) (bool, error) { return delegated, nil },
+	}
+	f.s.spawnParent = func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, bool, error) {
+		return seam.ConversationCoordinate{}, false, nil
+	}
+	for _, tc := range []struct {
+		agent     seam.OpaqueID
+		authority seam.StandingAgentAuthorityReader
+		delegated bool
+		want      string
+	}{
+		{agent, nil, false, ""},
+		{agent, authority, false, seam.PrimaryAgentTurnProvenance},
+		{agent, authority, true, ""},
+		{seam.StandingAgentID, nil, false, "primary_prime_turn"},
+	} {
+		delegated = tc.delegated
+		accepted.StandingAgentID, execution.StandingAgentID, execution.StandingAgentAuthority = tc.agent, tc.agent, tc.authority
+		ok, via, err := f.s.mayRule(tools.WithExecutionContext(ctx, execution), f.parent, accepted)
+		if err != nil || ok != (tc.want != "") || via != tc.want {
+			t.Fatalf("%s delegated=%t: %t via %q, %v, want %q", tc.agent, tc.delegated, ok, via, err, tc.want)
+		}
+	}
+}
 
 // Retry and rulings are open to the agent that started the run and to every agent
 // above it in the spawn chain, up to Prime (gormlin:157). The chain is read at

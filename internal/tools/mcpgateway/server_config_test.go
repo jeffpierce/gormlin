@@ -111,6 +111,37 @@ func TestServerConfigAddUpdateRemove(t *testing.T) {
 	if ok := asTyped(err, &typed); !ok || typed.UnderlyingCause.Type != "only_prime_may_configure_mcp_servers" {
 		t.Fatalf("worker refusal cause: %+v", typed)
 	}
+	assistantExec := tools.ExecutionContextFrom(prime)
+	assistantExec.StandingAgentID = "agent:assistant:main"
+	assistantExec.StandingAgentAuthority = authority
+	assistant := tools.WithExecutionContext(prime, assistantExec)
+	const addAssistant = `{"action":"add","server_name":"assistant-test","server_config":{"transport":"stdio","command":"cmd","enabled":false}}`
+	checkGrant := func(granted bool) {
+		t.Helper()
+		receipt, err := authority.ApplyConfig(ctx, seam.ConfigApplyCommand{CommandID: seam.NewOpaqueID(), Source: "admin",
+			Patch: seam.ConfigPatch{StandingAgentFullAuthority: &seam.StandingAgentFullAuthorityEdit{StandingAgentID: assistantExec.StandingAgentID, Granted: granted}}})
+		if err != nil || receipt.Outcome != "applied" {
+			t.Fatalf("save grant %t: %+v %v", granted, receipt, err)
+		}
+	}
+	checkRefused := func() {
+		t.Helper()
+		_, _, err := run(assistant, addAssistant)
+		if !asTyped(err, &typed) || typed.UnderlyingCause.Type != seam.StandingAgentLacksFullAuthority ||
+			!strings.Contains(err.Error(), "Same authority as Prime") {
+			t.Fatalf("assistant refusal: %v", err)
+		}
+	}
+	checkRefused()
+	checkGrant(true)
+	if reply, _, err := run(assistant, addAssistant); err != nil || reply["outcome"] != "applied" {
+		t.Fatalf("granted assistant add: %v %v", reply, err)
+	}
+	checkGrant(false)
+	checkRefused()
+	if reply, _, err := run(prime, `{"action":"remove","server_name":"assistant-test"}`); err != nil || reply["outcome"] != "applied" {
+		t.Fatalf("prime remove after revocation: %v %v", reply, err)
+	}
 }
 
 func asTyped(err error, out *seam.TypedError) bool {
