@@ -138,24 +138,11 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	command := seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
 		Actor: req.Actor, OriginalActor: req.Actor, Target: target, Action: seam.LiveControlSteer, Text: req.Text, State: seam.LiveControlQueued, CreatedAt: now, UpdatedAt: now}
 	command.Result = &seam.LiveControlResult{State: seam.LiveControlQueued, Target: target, Reason: "conversation_inbox_pending", SteerDelivery: &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: now}}
-	if req.Actor.Endpoint != nil {
-		pending := &inboxSubmissionAttempt{item: item, principal: principal, mode: req.Mode,
-			control: &inboxControlAttempt{request: req, command: command, interrupt: out.Interrupt}}
-		if f.inboxSubmissions == nil {
-			f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
-		}
-		f.inboxSubmissions[req.CommandID] = pending
-		return s.finishInboxControlAttempt(ctx, f, pending, out)
+	pending := &inboxSubmissionAttempt{item: item, principal: principal, mode: req.Mode,
+		control: &inboxControlAttempt{request: req, command: command, interrupt: out.Interrupt}}
+	if f.inboxSubmissions == nil {
+		f.inboxSubmissions = make(map[seam.OpaqueID]*inboxSubmissionAttempt)
 	}
-	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal, mode: req.Mode}
-	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
-	if f.live == nil {
-		f.live = make(map[seam.OpaqueID]*liveRecord)
-	}
-	rec := &liveRecord{cmd: command, principal: principal}
-	rec.addTransition(command, "", seam.LiveControlQueued, "conversation_inbox_pending", command.Result)
-	f.live[req.CommandID] = rec
-	out.Item, out.Command = item, command
-	s.log.Info("conversation.inbox.control_submitted", "module", "conversation", "conversation_id", accepted.ConversationID, "item_id", req.CommandID, "operation_id", accepted.OperationID, "origin", itemOrigin, "mode", req.Mode, "model_delivery", false)
-	return out, nil
+	f.inboxSubmissions[req.CommandID] = pending
+	return s.finishInboxControlAttempt(ctx, f, pending, out)
 }

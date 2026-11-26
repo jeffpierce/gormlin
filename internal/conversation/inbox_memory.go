@@ -9,9 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// inboxRecord is one live inbox item. The inbox is process state: a pending
-// item's execution lifetime ends with the process. Retained transcript copies
-// are review-only after restart; they never authorize an automatic resend.
+// inboxRecord is one live inbox item. A durable queue record can restore it
+// after restart when the transcript proves it never crossed a claim barrier.
 type inboxRecord struct {
 	item            seam.InboxItem
 	principal       seam.OpaqueID
@@ -21,6 +20,7 @@ type inboxRecord struct {
 	// durable marks an item whose copy is an inbox_queue line in its
 	// conversation's transcript (inbox_durable.go).
 	durable         bool
+	replay          *inboxReplay
 	parkedMergeWake bool
 	mergeWakeAbort  *inboxClaimAttempt
 	rehome          *inboxRehomeAttempt
@@ -53,6 +53,7 @@ type flightMemory struct {
 	inboxSeq         int64
 	// restored is set once the durable inbox has been put back after boot.
 	restored              bool
+	bootInboxOrder        map[seam.OpaqueID]int // includes wakes restored by their source owners
 	live                  map[seam.OpaqueID]*liveRecord
 	wakes                 map[seam.OpaqueID]*wakeRecord
 	wakeSequenceMu        sync.Mutex
@@ -105,6 +106,10 @@ func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, boundaryOnly b
 		io, jo := out[i].item.Origin == "operator", out[j].item.Origin == "operator"
 		if io != jo {
 			return io
+		}
+		left, right := f.bootInboxOrder[out[i].item.ItemID], f.bootInboxOrder[out[j].item.ItemID]
+		if left != right {
+			return right == 0 || (left != 0 && left < right)
 		}
 		return out[i].item.ArrivalSequence < out[j].item.ArrivalSequence
 	})

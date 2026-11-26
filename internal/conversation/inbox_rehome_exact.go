@@ -10,7 +10,7 @@ import (
 )
 
 // inboxRehomeAttempt retains each exact fact until its outcome is known. It is
-// process-local: retained inbox facts are review evidence after a restart.
+// process-local. Boot qualifies the retained queue copies independently.
 type inboxRehomeAttempt struct {
 	from, to seam.OpaqueID
 	item     seam.InboxItem
@@ -73,7 +73,7 @@ func (s *Store) rehomeInboxExact(ctx context.Context, files *TranscriptFiles, f 
 			return err
 		}
 		conversation := a.to
-		value := inboxQueueLine{Op: inboxLineQueue, ItemID: a.item.ItemID, Item: &a.item, Send: a.item.Send}
+		value := replayQueueLine(a.item, r.replay)
 		if a.phase == "settle" {
 			conversation = a.from
 			value = inboxQueueLine{Op: inboxLineSettle, ItemID: a.item.ItemID, Cause: "rolled_over"}

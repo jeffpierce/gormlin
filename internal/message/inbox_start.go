@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -181,6 +182,10 @@ func (a *Authority) finishInboxStartFailure(store seam.InboxStore, coord seam.At
 	// The active owner's terminal hint and normal activation discover it again.
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeConversationBusy {
+		if typed.UnderlyingCause.Type == "inbox_claim_write_failed" {
+			// An idle conversation has no active turn to trigger another boundary.
+			time.AfterFunc(time.Second, func() { a.scheduleInbox(coord.ConversationID) })
+		}
 		return
 	}
 	if inboxBatchChanged(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

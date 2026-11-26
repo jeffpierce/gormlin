@@ -6,20 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // UnclaimedInboxItems reads every transcript whose summary names a queued
-// message with no settlement and returns unclaimed content as
-// delivery-unknown, never runnable pending work. Each item belongs to the
+// message with no settlement and returns its restart disposition. Each item belongs to the
 // conversation holding its file; one conversation's items keep the order of
-// their queue lines in its transcript. Neither CreatedAt (a wall clock) nor
-// ArrivalSequence (a per-process counter that restarts at every start, shared
-// by all conversations) can order items written by different starts, so no
-// sort is applied. scanned counts the transcripts known.
+// their writer's arrival order within a process, and transcript order between
+// processes. scanned counts the transcripts known.
 func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.InboxItem, scanned, failed int, err error) {
+	rows, scanned, failed, err := f.scanInboxRestore(ctx, false)
+	for _, row := range rows {
+		out = append(out, row.item)
+	}
+	return out, scanned, failed, err
+}
+
+func (f *TranscriptFiles) scanInboxRestore(ctx context.Context, archived bool) (out []restoredInboxItem, scanned, failed int, err error) {
 	entries, err := f.summaries(ctx)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("conversation: list transcripts for inbox restore: %w", err)
@@ -35,8 +40,8 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 			scanErr = errors.New(entry.sum.Unreadable)
 		case len(entry.sum.WaitingInbox) > 0 || entry.sum.InboxUnread != "":
 			f.noteOpened(entry.id, "waiting_message")
-			var items []seam.InboxItem
-			items, scanErr = f.unclaimedInConversation(ctx, entry.id)
+			var items []restoredInboxItem
+			items, scanErr = f.readInboxRestore(ctx, entry.id, archived)
 			out = append(out, items...)
 		}
 		if scanErr != nil {
@@ -48,12 +53,38 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 }
 
 func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversationID string) ([]seam.InboxItem, error) {
+	rows, err := f.readInboxRestore(ctx, conversationID, false)
+	out := make([]seam.InboxItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.item)
+	}
+	return out, err
+}
+
+type restoredInboxItem struct {
+	item   seam.InboxItem
+	replay *inboxReplay
+}
+
+const inboxDeliveryUnknown = "host_interrupted_delivery_unknown"
+
+func (f *TranscriptFiles) readInboxRestore(ctx context.Context, conversationID string, archived bool) ([]restoredInboxItem, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	defer f.lockConv(conversationID, "inbox_unclaimed")()
-	state, _, _, err := f.state(conversationID)
+	state, path, transcriptID, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
 	}
-	queued := map[seam.OpaqueID]*seam.InboxItem{}
+	queued := map[seam.OpaqueID]inboxQueueLine{}
+	claimed := map[seam.OpaqueID]inboxClaimFact{}
+	aborted := map[seam.OpaqueID]bool{}
+	arrivals := map[seam.OpaqueID]inboxArrival{}
+	epochs := map[seam.OpaqueID]int{}
+	var claimErr error
+	rooted := false
+	review := map[seam.OpaqueID]string{}
 	projection, err := projectCommitted(conversationID, state.ordered)
 	if err != nil {
 		return nil, err
@@ -63,6 +94,22 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 	gone := map[seam.OpaqueID]bool{}
 	for _, line := range state.ordered {
 		switch {
+		case line.Kind == factKinds && line.Fact == factRoot:
+			var root ConversationRoot
+			rooted = json.Unmarshal(line.Value, &root) == nil && root.StandingAgentID != ""
+		case line.Kind == factKinds && line.Fact == factInboxClaim:
+			var claim inboxClaimFact
+			if err := json.Unmarshal(line.Value, &claim); err != nil {
+				claimErr = fmt.Errorf("decode inbox claim %s: %w", line.EntryID, err)
+				continue
+			}
+			if claim.Phase == "claim_aborted" {
+				aborted[claim.ClaimID] = true
+			} else {
+				for _, id := range claim.Items {
+					claimed[id] = claim
+				}
+			}
 		case line.Kind == factKinds && line.Fact == factInboxQueue:
 			var q inboxQueueLine
 			if err = json.Unmarshal(line.Value, &q); err != nil {
@@ -70,13 +117,14 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 			}
 			if q.Op == inboxLineSettle {
 				gone[q.ItemID] = true
+			} else if q.Op == inboxLineReview {
+				review[q.ItemID] = q.Cause
 			} else if q.Item != nil {
-				item := *q.Item
-				item.Send = q.Send
-				if queued[q.ItemID] == nil {
+				if queued[q.ItemID].Item == nil {
+					arrivals[q.ItemID] = inboxRestoreArrival(q, epochs, len(order))
 					order = append(order, q.ItemID)
 				}
-				queued[q.ItemID] = &item
+				queued[q.ItemID] = q
 			}
 		case line.Kind == "message" && line.Message != nil:
 			committed := projection.entries[line.EntryID]
@@ -105,85 +153,72 @@ func (f *TranscriptFiles) unclaimedInConversation(ctx context.Context, conversat
 				return nil, fmt.Errorf("decode admission %s: %w", line.EntryID, err)
 			}
 			for _, item := range accepted.InboxItems {
-				gone[item.ItemID] = true
+				item.OperationID = seam.OpaqueID(line.OperationID)
+				possible[item.ItemID] = item
 			}
 		}
 	}
-	var out []seam.InboxItem
+	// Verify the actual file has no torn tail before treating absence of a
+	// claim as evidence. Normal transcript reads can ignore a torn final line.
+	for _, q := range queued {
+		if q.Replay != nil && !gone[q.ItemID] && !archived && claimErr == nil {
+			_, claimErr = readTranscriptFile(path, conversationID, transcriptID, true)
+			break
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		left, right := arrivals[order[i]], arrivals[order[j]]
+		if left.epoch != right.epoch {
+			return left.epoch < right.epoch
+		}
+		return left.sequence < right.sequence
+	})
+	var out []restoredInboxItem
 	for _, id := range order {
 		if gone[id] {
 			continue
 		}
-		item := *queued[id]
-		item.ConversationID = seam.OpaqueID(conversationID)
-		// Four-homes makes queued work process-local. Absence of a body is
-		// not proof of no handoff: the previous host may have stopped before
-		// retaining it. Keep content for review, never rebuild executable work.
-		item.State, item.Cause = seam.InboxStateFailed, "host_interrupted_delivery_unknown"
-		if evidence, ok := possible[id]; ok {
-			item.State, item.Cause = seam.InboxStateFailed, "host_interrupted_delivery_unknown"
-			item.OperationID, item.Boundary, item.Sequence = evidence.OperationID, evidence.Boundary, evidence.Sequence
+		q := queued[id]
+		item := *q.Item
+		item.ConversationID, item.Send = seam.OpaqueID(conversationID), q.Send
+		if item.Send != nil {
+			item.Send.ExpectedCredentialReference = q.Credential
 		}
-		out = append(out, item)
+		item.State, item.Cause = seam.InboxStateFailed, inboxDeliveryUnknown
+		evidence, possibleHandoff := possible[id]
+		claim, recordedClaim := claimed[id]
+		switch {
+		case archived:
+			item.Cause = "conversation_archived"
+		case review[id] != "":
+			item.Cause = review[id]
+		case q.Replay != nil && (!rooted || len(projection.heads) == 0):
+			item.Cause = "conversation_missing"
+		case possibleHandoff:
+			item.OperationID, item.Boundary, item.Sequence = evidence.OperationID, evidence.Boundary, evidence.Sequence
+		case recordedClaim && !(q.Replay != nil && aborted[claim.ClaimID]):
+			item.OperationID, item.Boundary, item.Sequence = claim.Operation, claim.Boundary, claim.Sequence
+		case q.Replay != nil && q.Replay.Kind != "" && q.ItemID != "" && q.ItemID == item.ItemID && claimErr == nil && q.Send != nil:
+			item.State, item.Cause = seam.InboxStatePending, ""
+		}
+		out = append(out, restoredInboxItem{item: item, replay: q.Replay})
 	}
-	return out, nil
+	return out, claimErr
 }
 
-// RestoreDurableInbox settles, once, every message that was still waiting when
-// the previous host closed. A message that was not handed to the model before
-// the program closed is not sent by the next start and is not put back on the
-// screen: its transcript gets one settled line, so no later start finds it
-// again. Its text stays in the transcript's queue line.
-func (s *Store) RestoreDurableInbox(ctx context.Context) error {
-	f := s.flight()
-	f.mu.Lock()
-	done := f.restored
-	f.mu.Unlock()
-	if done {
-		return nil
+type inboxArrival struct {
+	epoch    int
+	sequence int64
+}
+
+func inboxRestoreArrival(q inboxQueueLine, epochs map[seam.OpaqueID]int, line int) inboxArrival {
+	if q.Replay == nil || q.Replay.Epoch == "" {
+		return inboxArrival{epoch: line}
 	}
-	files, err := settledFiles(s.transcriptFiles)
-	if err != nil {
-		return err
+	epoch, found := epochs[q.Replay.Epoch]
+	if !found {
+		epoch = line
+		epochs[q.Replay.Epoch] = epoch
 	}
-	started := time.Now()
-	items, scanned, failed, err := files.UnclaimedInboxItems(ctx)
-	if err != nil {
-		return err
-	}
-	files.notePass("inbox", started, scanned)
-	f.mu.Lock()
-	if f.restored {
-		f.mu.Unlock()
-		return nil
-	}
-	waiting := make([]seam.InboxItem, 0, len(items))
-	for _, item := range items {
-		// An item this process already holds is live work, not a leftover.
-		if f.inbox[item.ItemID] != nil || f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil ||
-			f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
-			continue
-		}
-		waiting = append(waiting, item)
-	}
-	f.restored = true
-	f.mu.Unlock()
-	settled, unsettled := 0, 0
-	for _, item := range waiting {
-		if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, "host_closed_before_delivery"); err != nil {
-			unsettled++
-			s.log.Warn("conversation.inbox.leftover_not_settled", "module", "conversation", "conversation_id", item.ConversationID,
-				"item_id", item.ItemID, "origin", item.Origin, "cause", err.Error(),
-				"effect", "the message is not sent and not shown; the next start settles it")
-			continue
-		}
-		settled++
-		s.log.Info("conversation.inbox.leftover_settled", "module", "conversation", "receipt", true,
-			"conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", item.Origin, "created_at", item.CreatedAt,
-			"cause", "host_closed_before_delivery", "effect", "the message is not sent and not shown; its text stays in the transcript")
-	}
-	s.log.Info("conversation.inbox.restored", "module", "conversation", "receipt", true, "leftover_items", len(waiting),
-		"settled", settled, "not_settled", unsettled, "files_scanned", scanned, "failed_files", failed,
-		"elapsed_ms", time.Since(started).Milliseconds())
-	return nil
+	return inboxArrival{epoch: epoch, sequence: q.Item.ArrivalSequence}
 }

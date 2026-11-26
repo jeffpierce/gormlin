@@ -31,7 +31,7 @@ func (s *Store) finishInboxSubmission(ctx context.Context, f *flightMemory, pend
 		return seam.InboxItem{}, inboxIdentityConflict()
 	}
 	delete(f.inboxSubmissions, item.ItemID)
-	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable}
+	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable, replay: submissionReplay(pending)}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,
 		"origin", item.Origin, "state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", route, "append_ms", time.Since(started).Milliseconds())
@@ -66,11 +66,11 @@ func (s *Store) persistInboxSubmission(ctx context.Context, f *flightMemory, pen
 	if cause != nil {
 		// A retained attempt may already have its exact fact. Never replay that
 		// append under a fresh entry identity.
-		line := inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &item, Send: item.Send}
+		line := replayQueueLine(item, submissionReplay(pending))
 		found, err := reconcileTranscriptFact(ctx, string(item.ConversationID), factInboxQueue, line, cause, s.transcriptFiles)
 		if err != nil || found {
 			return found, err
 		}
 	}
-	return s.writeInboxQueueLine(ctx, item, route), nil
+	return s.writeInboxQueueLine(ctx, item, submissionReplay(pending), route), nil
 }

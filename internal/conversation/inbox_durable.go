@@ -7,28 +7,27 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// An item the operator queued (typed while a turn runs, or admitted from
-// Discord) is written to its destination conversation's transcript when it is
-// enqueued, so a crash before it commits does not lose it. The queue line is
-// the only copy until the item is claimed: a committed user message that lists
-// it in inbox_items (or a working-turn control link), or the admission line of
-// the turn that claimed it, marks it consumed. A cancelled or withdrawn item
-// writes a settle line. Job and child results are not written here; they
-// re-derive their items from their own files.
+// The transcript retains each queue's latest input and its delivery evidence.
+// Replay eligibility is versioned because legacy claims could precede their
+// durable record. A settle line retires the input, while a review line keeps
+// its content visible without giving it to another turn.
 const (
 	factInboxQueue  = "inbox_queue"
 	inboxLineQueue  = "queued"
 	inboxLineSettle = "settled"
+	inboxLineReview = "review"
 )
 
 // inboxQueueLine is the value of one inbox_queue fact. A later queued line for
 // the same item (an edit) replaces the earlier content.
 type inboxQueueLine struct {
-	Op     string            `json:"op"`
-	ItemID seam.OpaqueID     `json:"item_id"`
-	Cause  string            `json:"cause,omitempty"`
-	Item   *seam.InboxItem   `json:"item,omitempty"`
-	Send   *seam.SendCommand `json:"send,omitempty"`
+	Op         string                     `json:"op"`
+	ItemID     seam.OpaqueID              `json:"item_id"`
+	Cause      string                     `json:"cause,omitempty"`
+	Item       *seam.InboxItem            `json:"item,omitempty"`
+	Send       *seam.SendCommand          `json:"send,omitempty"`
+	Replay     *inboxReplay               `json:"replay_v1,omitempty"`
+	Credential seam.CredentialReferenceID `json:"expected_credential_reference,omitempty"`
 }
 
 // appendInboxQueued writes the item as pending on conversation.

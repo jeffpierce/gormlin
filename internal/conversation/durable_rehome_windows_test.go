@@ -54,10 +54,9 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	if !found || actual.ConversationID != from.ConversationID || actual.State != "pending" {
 		t.Fatalf("live item after failure: %+v", actual)
 	}
-	// The already-written successor fact is retained as delivery-unknown after
-	// a crash; committed lineage must choose that exact copy in either scan order.
+	// Both files have queue evidence after the interrupted move.
 	successor, err := s.transcriptFiles.unclaimedInConversation(ctx, string(to.ConversationID))
-	if err != nil || len(successor) != 1 || successor[0].ItemID != item.ItemID || successor[0].State != seam.InboxStateFailed {
+	if err != nil || len(successor) != 1 || successor[0].ItemID != item.ItemID || successor[0].State != seam.InboxStatePending {
 		t.Fatalf("partial successor evidence: %+v %v", successor, err)
 	}
 	predecessor, err := s.transcriptFiles.unclaimedInConversation(ctx, string(from.ConversationID))
@@ -82,16 +81,9 @@ func TestDurableRehomePredecessorWriteFailureOnWindows(t *testing.T) {
 	if err = reopened.RestoreDurableInbox(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// A new process does not send or show a message left waiting by the
-	// previous one: both copies are settled in their own transcripts.
-	if restored, found := reopened.ReadInboxItem(item.ItemID); found {
-		t.Fatalf("leftover message was put back in the inbox: %+v", restored)
-	}
-	for _, conversation := range []seam.OpaqueID{from.ConversationID, to.ConversationID} {
-		left, readErr := reopened.transcriptFiles.unclaimedInConversation(ctx, string(conversation))
-		if readErr != nil || len(left) != 0 {
-			t.Fatalf("leftover facts in %s after start: %+v %v", conversation, left, readErr)
-		}
+	// The boot inventory sees both copies and withholds this input.
+	if restored, found := reopened.ReadInboxItem(item.ItemID); !found || restored.State != seam.InboxStateFailed || restored.Cause != "inbox_restore_duplicate_placement" {
+		t.Fatalf("partial move was not held for review: %+v", restored)
 	}
 	processFlight = previousFlight
 }

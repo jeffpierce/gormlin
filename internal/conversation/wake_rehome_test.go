@@ -230,9 +230,8 @@ func TestDurableInboxRehomeFailureAndRetry(t *testing.T) {
 	}
 }
 
-// A message left waiting in two transcripts is settled in both at the next
-// start; nothing is put back in the inbox and no start is refused.
-func TestDurableInboxRestoreSettlesLeftoversInEveryHome(t *testing.T) {
+// A conflicting placement stays review-only without blocking unrelated work.
+func TestDurableInboxRestoreHoldsConflictingCopies(t *testing.T) {
 	ctx := context.Background()
 	s, from, unrelated := rehomeFixture(t)
 	item, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: from.ConversationID},
@@ -258,15 +257,12 @@ func TestDurableInboxRestoreSettlesLeftoversInEveryHome(t *testing.T) {
 	if err = reopened.RestoreDurableInbox(ctx); err != nil {
 		t.Fatalf("start-up settling: %v", err)
 	}
-	for _, id := range []seam.OpaqueID{item.ItemID, independent.ItemID} {
-		if _, found := reopened.ReadInboxItem(id); found {
-			t.Fatalf("leftover message %s was put back in the inbox", id)
-		}
+	conflict, found := reopened.ReadInboxItem(item.ItemID)
+	if !found || conflict.State != seam.InboxStateFailed || conflict.Cause != "inbox_restore_duplicate_placement" {
+		t.Fatalf("conflicting placement: %+v", conflict)
 	}
-	for _, conversation := range []seam.OpaqueID{from.ConversationID, unrelated.ConversationID} {
-		left, readErr := reopened.transcriptFiles.unclaimedInConversation(ctx, string(conversation))
-		if readErr != nil || len(left) != 0 {
-			t.Fatalf("leftover facts in %s after start: %+v %v", conversation, left, readErr)
-		}
+	items, prepareErr := reopened.PrepareInboxStart(ctx, from.ConversationID)
+	if prepareErr != nil || len(items) != 1 || items[0].ItemID != independent.ItemID {
+		t.Fatalf("independent input was not offered: %+v %v", items, prepareErr)
 	}
 }

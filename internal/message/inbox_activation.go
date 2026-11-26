@@ -18,11 +18,8 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 	// A failed legacy-inbox adoption leaves the rest intact. It must not prevent already
 	// admitted inbox input in independent conversations from being activated.
 	adoptionErr := store.AdoptLegacyInbox(ctx, endpoint)
-	owners, err := store.ListPendingInboxOwners(ctx, endpoint)
-	if err != nil {
-		return errors.Join(adoptionErr, err)
-	}
-	failures := []error{adoptionErr}
+	owners, ownerErr := store.ListPendingInboxOwners(ctx, endpoint)
+	failures := []error{adoptionErr, ownerErr}
 	for _, owner := range owners {
 		if err := ctx.Err(); err != nil {
 			return err

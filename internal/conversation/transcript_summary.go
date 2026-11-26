@@ -24,7 +24,7 @@ import (
 // only its own conversation's few hundred bytes, a damaged file costs one
 // transcript one parse, and an archived transcript takes its summary along.
 const (
-	transcriptSummaryVersion = 1
+	transcriptSummaryVersion = 2
 	summaryFolder            = "summaries"
 )
 

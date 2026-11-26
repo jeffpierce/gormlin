@@ -150,8 +150,8 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 		return p.Publication, err
 	}
 	if err := s.activatePreparedWake(ctx, producer, p.Command, p.Publication.Wake); err != nil {
-		// This helper has no error after insertion. Same-process retry is safe;
-		// another process cannot make that inference from an activation intent.
+		// The common inbox queue record is written before the row becomes live.
+		// An activation intent by itself carries no inbox replay authority.
 		return p.Publication, err
 	}
 	st.mu.Lock()

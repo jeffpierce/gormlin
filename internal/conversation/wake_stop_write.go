@@ -79,6 +79,9 @@ func (s *Store) persistWakeStop(ctx context.Context, f *flightMemory, row *inbox
 	if _, err := readCoordinate(ctx, item.ConversationID); err != nil {
 		return err
 	}
+	if row.replay != nil && !row.replay.SourceOwned {
+		return appendInboxSettledContext(ctx, s.transcriptFiles, item.ConversationID, item.ItemID, "stopped")
+	}
 	name, phase := goalWakeFactName, "superseded"
 	if item.Origin == "job" {
 		name, phase = jobResultWakeFact, "withdrawn"

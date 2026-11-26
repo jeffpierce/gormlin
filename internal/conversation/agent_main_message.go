@@ -94,21 +94,6 @@ func checkAgentMain(agent, conversation seam.OpaqueID) error {
 	return nil
 }
 
-func (s *Store) persistAgentMainMessage(ctx context.Context, record *inboxRecord) error {
-	files, err := settledFiles(s.transcriptFiles)
-	if err == nil {
-		err = appendInboxQueuedContext(ctx, files, record.item)
-	}
-	if err != nil {
-		s.log.Warn("conversation.inbox.agent_message_write_failed", "module", "conversation", "conversation_id", record.item.ConversationID,
-			"sender_id", record.item.AgentMessage.SenderID, "target_id", record.item.AgentMessage.TargetID,
-			"item_id", record.item.ItemID, "cause", "agent_message_queue_write_failed")
-		return catalogError(seam.CodeRouteUnavailable, "agent_message_queue_write_failed", "The message could not be saved to the target Main's inbox.")
-	}
-	record.durable = true
-	return nil
-}
-
 func withoutAgentMainMessages(items []seam.InboxItem) []seam.InboxItem {
 	retained := items[:0]
 	for _, item := range items {

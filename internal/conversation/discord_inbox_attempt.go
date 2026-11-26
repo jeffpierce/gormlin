@@ -121,12 +121,13 @@ func (s *Store) finishDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		f.mu.Unlock()
 		return out, inboxIdentityConflict()
 	}
-	line := inboxQueueLine{Op: inboxLineQueue, ItemID: id, Item: &a.item, Send: a.item.Send}
+	replay := &inboxReplay{Epoch: inboxReplayEpoch, Kind: "discord", Principal: admission.Endpoint.PrincipalID}
+	line := replayQueueLine(a.item, replay)
 	if err = appendDiscordAttemptFact(ctx, files, a.item.ConversationID, factInboxQueue, line, &a.queueCause); err != nil {
 		f.mu.Unlock()
 		return out, err
 	}
-	f.inbox[id] = &inboxRecord{item: a.item, durable: true}
+	f.inbox[id] = &inboxRecord{item: a.item, durable: true, replay: replay}
 	delete(f.inboxSubmissions, id)
 	f.mu.Unlock()
 	discordState.mu.Lock()

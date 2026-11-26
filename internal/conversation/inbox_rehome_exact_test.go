@@ -20,7 +20,10 @@ func TestRolloverRehomeExactUncertainQueue(t *testing.T) {
 	}
 	rehomed := item
 	rehomed.ConversationID = to.ConversationID
-	value := inboxQueueLine{Op: inboxLineQueue, ItemID: item.ItemID, Item: &rehomed, Send: rehomed.Send}
+	f := s.flight()
+	f.mu.Lock()
+	value := replayQueueLine(rehomed, f.inbox[item.ItemID].replay)
+	f.mu.Unlock()
 	files := s.transcriptFiles
 	if err = files.AppendFact(ctx, string(to.ConversationID), factInboxQueue, value); err != nil {
 		t.Fatal(err)
@@ -33,7 +36,6 @@ func TestRolloverRehomeExactUncertainQueue(t *testing.T) {
 	}
 	entry := state.ordered[len(state.ordered)-1].EntryID
 	unlockConv1()
-	f := s.flight()
 	f.mu.Lock()
 	r := f.inbox[item.ItemID]
 	r.rehome = &inboxRehomeAttempt{from: from.ConversationID, to: to.ConversationID, item: rehomed, phase: "queue", cause: &TranscriptAppendError{ConversationID: string(to.ConversationID), EntryID: entry, MayHaveWritten: true, Err: errors.New("uncertain acknowledgement")}}

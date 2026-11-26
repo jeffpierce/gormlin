@@ -39,6 +39,7 @@ When you send while the agent is still working, the message does not vanish into
 
 - For about 1.5 seconds after you press Enter while a reply is running (the default; the host configuration holds the value, and with no reply running the hold is shorter, about 0.6 seconds) the message is held. Press Escape in that window and it goes back into the composer, text and attachments, with "Send cancelled. Message and attachments restored."
 - Open a message's status for available actions such as **Edit**, **Remove**, **Restore to composer**, or **Dismiss**. When **Retry** appears on a queued message, it retries that same message with its original text and attachments. If the message may already have reached the model, its status explains the delivery risk.
+- After a restart, saved messages that were still waiting return to the inbox and can start a reply. Messages whose delivery may already have started stay available for review.
 - Ctrl or Cmd+Enter skips the hold and interrupts the running reply.
 
 ### Chips under the box

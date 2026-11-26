@@ -81,7 +81,7 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	original, durable := r.item, r.durable
 	started := time.Now()
 	if err := inboxMutationIO(f, r, func() error {
-		return s.persistInboxMutation(ctx, original, item, durable, remove)
+		return s.persistInboxMutation(ctx, original, item, durable, r.replay, remove)
 	}); err != nil {
 		s.log.Warn("conversation.inbox.mutation_refused", "module", "conversation", "conversation_id", item.ConversationID,
 			"item_id", item.ItemID, "remove", remove, "cause", err.Error())
@@ -110,7 +110,7 @@ func inboxMutationIO(f *flightMemory, r *inboxRecord, write func() error) error 
 	return write()
 }
 
-func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.InboxItem, durable, remove bool) error {
+func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.InboxItem, durable bool, replay *inboxReplay, remove bool) error {
 	if err := s.supersedeGoalWake(ctx, original); err != nil {
 		return err
 	}
@@ -125,9 +125,12 @@ func (s *Store) persistInboxMutation(ctx context.Context, original, item seam.In
 		} else if remove {
 			durableErr = appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, "removed")
 		} else {
-			durableErr = appendInboxQueuedContext(ctx, files, item)
+			durableErr = files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, replayQueueLine(item, replay))
 		}
 		if durableErr != nil {
+			if replay != nil {
+				return durableErr
+			}
 			// The change is the person's and is made in memory; the saved copy is a
 			// review record, and a restart settles a stale one (inbox_durable_restore.go).
 			s.log.Warn("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID,

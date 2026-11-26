@@ -131,11 +131,6 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 	if err != nil {
 		return err
 	}
-	if record.item.AgentMessage != nil {
-		if err := s.persistAgentMainMessage(ctx, record); err != nil {
-			return err
-		}
-	}
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -146,6 +141,11 @@ func (s *Store) activatePreparedWake(ctx context.Context, producer *WorkProducer
 		return nil
 	}
 	if _, err := wakePublicationReplay(f, wake, cmd); err != nil {
+		return err
+	}
+	// Every wake, agent messages included, gets the replay_v1 queue record so a
+	// restart can re-offer it while it is still proven unclaimed.
+	if err := s.persistWakeInboxLocked(ctx, f, record, wake, cmd, false); err != nil {
 		return err
 	}
 	if !record.durable {

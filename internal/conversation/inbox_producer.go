@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -53,8 +54,7 @@ func prepareWakeInbox(producer seam.WorkProducerIdentity, cmd seam.WakeCreateCom
 
 // publishWakeInbox is called under f.mu after every fallible admission step.
 func (s *Store) publishWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, record *inboxRecord) {
-	sequence := f.nextInboxSequence()
-	record.item.ArrivalSequence = sequence
+	sequence := record.item.ArrivalSequence
 	f.inbox[wake.WorkOriginID] = record
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(record.item.ConversationID), 0)
 	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", record.item.ConversationID,
@@ -79,14 +79,16 @@ func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.Surfac
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	owners := make([]seam.AttachmentCoordinate, 0, len(ids))
+	var failures []error
 	for _, id := range ids {
 		a, e := openAttachment(ctx, endpoint, id)
 		if e != nil {
-			return nil, e
+			failures = append(failures, fmt.Errorf("activate inbox conversation %s: %w", id, e))
+			continue
 		}
 		owners = append(owners, seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.Revision, ConversationID: id})
 	}
-	return owners, nil
+	return owners, errors.Join(failures...)
 }
 
 func (s *Store) ReadInboxWake(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {

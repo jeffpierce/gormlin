@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,9 +18,8 @@ type inboxClaimStep struct {
 
 // A process-local pre-exposure transaction. A next-turn claim stays attached
 // while admission is decided; a tool-round claim ends at working-turn insert.
-// This process holds the claim's state: the claim facts written to the
-// transcript are a record of it, written (or retried) in the background when
-// a write fails (inbox_claim_settle.go). Nothing waits on that record.
+// The durable claim must precede handoff. Abort records from failed claims
+// are retried in the background.
 type inboxClaimAttempt struct {
 	id, conversation, operation seam.OpaqueID
 	boundary                    seam.InboxBoundary
@@ -114,6 +114,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 				abort: jobWakeFact{Phase: "claim_aborted", ItemID: item.ItemID, OperationID: operation, Boundary: boundary, Sequence: sequence, ClaimID: a.id}})
 		}
 	}
+	a.steps = append(a.steps, inboxClaimStep{name: factInboxClaim,
+		claim: inboxClaimFact{ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence},
+		abort: inboxClaimFact{Phase: "claim_aborted", ClaimID: a.id, Items: a.items, Operation: operation, Boundary: boundary, Sequence: sequence}})
 	mergeWake := false
 	for _, id := range a.items {
 		f.inbox[id].claim = a
@@ -125,48 +128,38 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 	if mergeWake {
 		inputSequence = mergeWakeOperatorSequence(f, conversation)
 	}
+	started := time.Now()
 	files, writeErr := settledFiles(s.transcriptFiles)
-	unwritten := 0
 	for i := range a.steps {
 		step := &a.steps[i]
+		if writeErr != nil {
+			break
+		}
 		if err := validateInboxClaimLocked(f, a); err != nil {
 			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
 			return nil, err
 		}
-		if writeErr != nil {
-			unwritten++
-			continue
-		}
-		err := inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
-		if err == nil {
-			step.claimed = true
-			continue
-		}
+		writeErr = inboxClaimIO(ctx, f, a, func() error { return files.AppendFact(ctx, string(conversation), step.name, step.claim) })
+		step.claimed = writeErr == nil
 		var attempted *TranscriptAppendError
-		if errors.As(err, &attempted) {
-			step.claimErr = err
+		if errors.As(writeErr, &attempted) {
+			step.claimErr = writeErr
 		}
-		if ctx.Err() != nil {
-			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "caller_cancelled")
-			return nil, ctx.Err()
-		}
-		// The claim is held in memory, so it goes ahead. Only the transcript
-		// record of it is missing; it is retried in the background.
-		writeErr = err
-		unwritten++
-		s.log.Warn("conversation.inbox.claim_fact_unwritten", "module", "conversation", "conversation_id", conversation, "operation_id", operation,
-			"claim_id", a.id, "boundary", boundary, "fact", step.name, "cause", err.Error(),
-			"effect", "the claim goes ahead from memory; its saved record is retried in the background")
 	}
+	if writeErr != nil {
+		s.log.Warn("conversation.inbox.claim_write_failed", "module", "conversation", "conversation_id", conversation,
+			"operation_id", operation, "claim_id", a.id, "boundary", boundary, "item_count", len(a.items),
+			"cause", writeErr.Error(), "claim_write_us", time.Since(started).Microseconds(),
+			"effect", "items stay queued for the next boundary")
+		s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_write_failed")
+		return nil, errors.Join(journalError(seam.CodeConversationBusy, "inbox_claim_write_failed", "The inbox is still queued. Its delivery claim could not be saved."), writeErr)
+	}
+	claimWriteUS := time.Since(started).Microseconds()
 	if err := validateInboxClaimLocked(f, a); err != nil {
 		s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "claim_items_changed")
 		return nil, err
 	}
 	if mergeWake {
-		if writeErr != nil {
-			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "merge_wake_claim_receipt_unwritten")
-			return nil, writeErr
-		}
 		if err := s.qualifyMergeWakeClaim(ctx, f, a, inputSequence); err != nil {
 			s.abortInboxClaimLocked(context.WithoutCancel(ctx), f, a, "merge_wake_claim_fenced")
 			return nil, err
@@ -176,12 +169,9 @@ func (s *Store) beginInboxClaimLocked(ctx context.Context, f *flightMemory, item
 			return nil, err
 		}
 	}
-	if unwritten > 0 {
-		s.startInboxClaimSettle(f, a)
-	}
 	s.log.Info("conversation.inbox.claim_prepared", "module", "conversation", "conversation_id", conversation,
 		"operation_id", operation, "claim_id", a.id, "boundary", boundary, "sequence", sequence,
-		"item_count", len(a.items), "retained_claim_facts", len(a.steps), "unwritten_claim_facts", unwritten,
+		"item_count", len(a.items), "retained_claim_facts", len(a.steps), "claim_write_us", claimWriteUS,
 		"effect", "waiting for exact admission or working-turn insertion")
 	return a, nil
 }
