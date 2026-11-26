@@ -12,10 +12,10 @@ import (
 // with a log line rather than blocking a CEF thread forever if the
 // consumer is not keeping up), and tracks live handles / resolves Close()
 // waiters on CREATED / BeforeClose.
-func (h *Host) dispatchEvent(ev Event) {
+func (h *Host) dispatchEvent(ev Event) bool {
 	if ev.Kind >= EventFetchLoadEnd && ev.Kind <= EventFetchClosed {
 		h.deliverFetchEvent(ev)
-		return
+		return true
 	}
 	if ev.Kind == EventDownload {
 		level := slog.LevelDebug
@@ -36,9 +36,11 @@ func (h *Host) dispatchEvent(ev Event) {
 		h.log.Info("cef.event", attrs...)
 	}
 
+	delivered := true
 	select {
 	case h.events <- ev:
 	default:
+		delivered = false
 		h.log.Warn("cef.event.dropped", "effect", "event_not_delivered_to_consumers", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String())
 	}
 
@@ -70,4 +72,5 @@ func (h *Host) dispatchEvent(ev Event) {
 			close(w)
 		}
 	}
+	return delivered
 }

@@ -40,6 +40,9 @@ type PopupInfo struct {
 	// OpenerHandle and MatchedBy describe a tab adoption (EventPopupTabAdopted).
 	OpenerHandle Handle
 	MatchedBy    string
+	// Chromium extension API identity is separate from CEF and strip IDs.
+	ExtensionID, ExtensionAPI         string
+	ExtensionTabID, ExtensionWindowID int
 	// Context and Generation are captured from the adopted native owner before
 	// publication. Empty Context means isolation could not be established.
 	Context    BrowserContext

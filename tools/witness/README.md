@@ -81,3 +81,25 @@ no backwards pair; the `clock:` lines catch it).
 * Windows process semantics (process groups, `kill_ms` on a real Windows tree) and the packaged
   Windows app's behaviour.
 * The Graph canvas has no size in a headless page, so task selection uses the Table view.
+
+## Native extension and branding witness
+
+1. Start the joined native build with INFO logging and open its Browser pane. Run
+   `node tools/witness/browser-popup-fixture.mjs` from the worktree and copy the loopback URL it prints.
+2. In Browser → Extensions → Add from folder, select `tools/witness/extension-create`.
+   Click **Options** on **Extension creation witness**, then paste the loopback URL into the form.
+3. Record the visible top-level windows. Click **Call chrome.tabs.create**. Select the new Browser
+   tab titled **Extension witness: chrome.tabs.create** and record its `documentId`. Check the
+   top-level window list for a separate Chromium window.
+4. Return to the witness controls tab. Record the returned `tabId` and `windowId` and click
+   **Verify original tab and window IDs**. Look for `PASS tabs IDs and fragment update`. Return to
+   the target tab and check that the URL ends in `#verified` and still displays the recorded
+   `documentId`.
+5. Repeat with **Call chrome.windows.create** and **Verify original window and tab IDs**. Look for
+   `PASS windows IDs and fragment update` and check the target's URL and `documentId` again.
+6. On either target page, capture `jsUserAgent`, `jsBrands`, `userAgent` and `secChUa`. The JavaScript
+   and HTTP User-Agent strings should end with `Chrome/<version> Safari/537.36 Gormlin/<version>`.
+   Both brand lists should contain `Chromium` and `Gormlin Chromium`.
+7. Match each click to one INFO decision receipt by the extension ID printed in the controls tab
+   and `api=tabs` or `api=windows`. An adoption receipt should show `outcome=adopted` and identify the
+   Browser tab. Capture the boot receipt for the applied UA and brands with the build version.

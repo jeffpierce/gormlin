@@ -37,6 +37,8 @@ if (-not (Test-Path -LiteralPath $CefPinPath -PathType Leaf)) { throw "Pinned CE
 $cefBuild = (Get-Content -LiteralPath $CefPinPath -Raw).Trim()
 if (-not $cefBuild) { throw 'CEF build marker is empty.' }
 if ($cefBuild -ne $platformPin.artifact) { throw "Runtime CEF pin differs from tools/cef/pin.json: expected=$($platformPin.artifact) actual=$cefBuild" }
+& node (Join-Path $PSScriptRoot '..\cef\pin.mjs') verify-hook-runtime windows-x64 (Join-Path $CefPath 'libcef.dll') | Write-Host
+if ($LASTEXITCODE -ne 0) { throw "Windows release requires a custom CEF runtime: $CefPath" }
 foreach ($notice in @($platformPin.notices.license, $platformPin.notices.credits)) {
     $source = @($CefNoticePaths | Where-Object { (Split-Path -Leaf $_) -ceq $notice.path }) | Select-Object -First 1
     if (-not $source) { throw "Required pinned CEF notice is missing: $($notice.path)" }

@@ -127,6 +127,10 @@ printf 'Linux source selection: shell=%s cef-host=%s main=%s\n' \
     "$shell_files" "$cef_files" "$main_files"
 
 sh "$snapshot/tools/fetch-cef-linux.sh"
+cef_runtime=${GORMLIN_CEF_HOOK_DIST:-$cef_snapshot}
+if [ -n "${GORMLIN_CEF_HOOK_DIST:-}" ]; then
+    node "$pin_tool" verify-hook-dist "$cef_platform" "$cef_runtime"
+fi
 printf 'Building frontend assets\n'
 # npm run build regenerates the wire types with `go run`, so put the chosen Go first on PATH.
 (cd "$snapshot/frontend" && PATH="$(dirname "$go_bin"):$PATH" && npm ci && npm run build)
@@ -140,8 +144,8 @@ cp -a "$snapshot/frontend/dist/." "$snapshot/internal/assets/dist/"
 
 package="$workspace/package/Gormlin"
 mkdir -p "$package/cef"
-cp -a "$cef_snapshot/Release/." "$package/cef/"
-cp -a "$cef_snapshot/Resources/." "$package/cef/"
+cp -a "$cef_runtime/Release/." "$package/cef/"
+cp -a "$cef_runtime/Resources/." "$package/cef/"
 cef_build=$(cat "$cef_snapshot/.pin")
 if [ "$cef_build" != "$cef_artifact" ]; then
     printf 'CEF SDK pin does not match tools/cef/pin.json: %s\n' "$cef_snapshot/.pin" >&2

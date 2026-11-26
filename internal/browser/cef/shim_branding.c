@@ -4,11 +4,17 @@
 #include "shim_branding.h"
 #include "include/capi/cef_resource_bundle_handler_capi.h"
 
-extern int goCefBrowserProduct(unsigned short* out, int capacity, int name_status);
+extern int goCefBrandingVersion(unsigned short* out, int capacity);
+extern void goCefBrowserBranding(char* user_agent, char* brands, int name_status,
+                                int version_length);
 
 shim_pack_string_id_fn p_cef_id_for_pack_string_name;
+shim_branding_snapshot_fn p_cef_gormlin_branding_snapshot;
 static cef_resource_bundle_handler_t* g_branding;
 static int product_name_id, short_product_name_id, product_logo_alt_id;
+static int g_name_status;
+static unsigned short g_version[256];
+static int g_version_length;
 
 static int CEF_CALLBACK get_browser_name(cef_resource_bundle_handler_t* self,
                                         int id, cef_string_t* value) {
@@ -26,26 +32,44 @@ static cef_resource_bundle_handler_t* CEF_CALLBACK get_branding(cef_app_t* app) 
   return g_branding;
 }
 
-void shim_apply_branding(cef_app_t* app, cef_settings_t* settings) {
-  int name_status = 0;
+static void CEF_CALLBACK branding_command_line(cef_app_t* app,
+    const cef_string_t* process_type, cef_command_line_t* command_line) {
+  shim_app_on_before_command_line_processing(app, process_type, command_line);
+  if (g_version_length == 0) return;
+  cef_string_t name, version;
+  shim_set_str(&name, SHIM_UTF16_LITERAL("gormlin-version"), 15);
+  shim_set_str(&version, g_version, g_version_length);
+  command_line->append_switch_with_value(command_line, &name, &version);
+}
+
+void shim_apply_branding(cef_app_t* app) {
   if (p_cef_id_for_pack_string_name != NULL) {
     product_name_id = p_cef_id_for_pack_string_name("IDS_PRODUCT_NAME");
     short_product_name_id = p_cef_id_for_pack_string_name("IDS_SHORT_PRODUCT_NAME");
     product_logo_alt_id = p_cef_id_for_pack_string_name("IDS_SHORT_PRODUCT_LOGO_ALT_TEXT");
     if (product_name_id > 0) {
       if (g_branding == NULL) g_branding = shim_rc_new(sizeof(*g_branding));
-      name_status = g_branding != NULL ? 1 : -1;
+      g_name_status = g_branding != NULL ? 1 : -1;
     }
   }
-  if (name_status > 0) {
+  if (g_name_status > 0) {
     g_branding->get_localized_string = get_browser_name;
     app->get_resource_bundle_handler = get_branding;
   }
 
-  /* Using the product slot keeps Chromium's UA-CH metadata. A full user_agent
-   * override can blank the metadata. Chromium appends Safari after this slot. */
-  static unsigned short product[256];
-  int length = goCefBrowserProduct(product, sizeof(product) / sizeof(product[0]),
-                                   name_status);
-  shim_set_str(&settings->user_agent_product, product, length);
+  g_version_length = goCefBrandingVersion(g_version, sizeof(g_version) / sizeof(g_version[0]));
+  app->on_before_command_line_processing = branding_command_line;
+}
+
+static void report_branding(const char* user_agent, const char* brands) {
+  goCefBrowserBranding((char*)user_agent, (char*)brands, g_name_status,
+                      g_version_length);
+}
+
+void shim_report_branding(void) {
+  if (p_cef_gormlin_branding_snapshot) {
+    p_cef_gormlin_branding_snapshot(report_branding);
+  } else {
+    report_branding(NULL, NULL);
+  }
 }

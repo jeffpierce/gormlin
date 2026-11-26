@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_branding.h"
+#include "shim_extension_create.h"
 #include "shim_display_loader.h"
 #include "shim_keychain_darwin.h"
 #include "shim_signal.h"
@@ -73,6 +74,8 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD(cef_shutdown, fp_plain_t);
   LOAD(cef_id_for_command_id_name, fp_command_id_t);
   LOAD(cef_id_for_pack_string_name, shim_pack_string_id_fn);
+  LOAD(cef_gormlin_branding_snapshot, shim_branding_snapshot_fn);
+  shim_extension_create_install(lib);
   LOAD(cef_do_message_loop_work, fp_plain_t);
   LOAD(cef_register_scheme_handler_factory,
        fp_register_scheme_handler_factory_t);
@@ -180,7 +183,7 @@ int shim_start(const unsigned short* content, int content_len,
   size_t release_len = strlen(g_release_dir), suffix_len = strlen(suffix);
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
-  shim_apply_branding(g_app, &settings);
+  shim_apply_branding(g_app);
   settings.no_sandbox = 1;
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.remote_debugging_port = 0;
@@ -216,6 +219,7 @@ int shim_start(const unsigned short* content, int content_len,
   shim_signal_restore();
   if (!initialized) return -2;
   shim_lifecycle_initialized();
+  shim_report_branding();
   if (!shim_contexts_start(content, content_len, shell, shell_len)) return -4;
   if (!shim_home_register()) return -3;
   shim_mac_app_activate();

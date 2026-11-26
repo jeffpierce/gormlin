@@ -4,6 +4,11 @@ These commands build the current source checkout. They do not publish a release
 or qualify the resulting application on a user's machine. Build from the
 repository root and use the platform's native build script.
 
+The extension tab and browser branding hooks require the custom CEF runtime
+described in [Building the custom CEF runtime](../tools/cef/README.md#building-the-custom-cef-runtime).
+Set `GORMLIN_CEF_HOOK_DIST` to its distribution directory before building an
+app for the native Browser witness or release packaging.
+
 ## Windows
 
 Use PowerShell 5.1 or later with Go 1.26.x, Node.js/npm, and a GCC C toolchain

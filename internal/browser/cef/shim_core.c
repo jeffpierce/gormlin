@@ -87,6 +87,8 @@ static int load_cef(const unsigned short* dir, int dir_len) {
   p_cef_id_for_command_id_name=(fp_command_id_t)(void*)GetProcAddress(m, "cef_id_for_command_id_name");
   p_cef_id_for_pack_string_name = (shim_pack_string_id_fn)(void*)
       GetProcAddress(m, "cef_id_for_pack_string_name");
+  p_cef_gormlin_branding_snapshot = (shim_branding_snapshot_fn)(void*)
+      GetProcAddress(m, "cef_gormlin_branding_snapshot");
   p_cef_do_message_loop_work =
       (fp_plain_t)(void*)GetProcAddress(m, "cef_do_message_loop_work");
   p_cef_register_scheme_handler_factory =
@@ -182,7 +184,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   cef_settings_t st;
   memset(&st, 0, sizeof(st));
   st.size = sizeof(st);
-  shim_apply_branding(g_app, &st);
+  shim_apply_branding(g_app);
   /* no_sandbox: Chromium's Windows sandbox needs the exe built with specific
    * linker settings plus a sandbox_info struct passed to cef_initialize —
    * that is hardening-phase work (the project lead's ruling).
@@ -212,6 +214,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   goCefInitializeEntering(shim_lifecycle_epoch);
   if (!p_cef_initialize(&args, &st, g_app, NULL)) return -2;
   shim_lifecycle_initialized();
+  shim_report_branding();
   if (!shim_contexts_start(content_dir, content_len, shell_dir, shell_len)) {
 
     return -4;

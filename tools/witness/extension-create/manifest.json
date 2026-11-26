@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Extension creation witness",
+  "version": "1.0.0",
+  "permissions": ["tabs"],
+  "background": { "service_worker": "worker.js" },
+  "options_page": "witness.html"
+}

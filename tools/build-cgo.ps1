@@ -78,7 +78,9 @@ function Resolve-CgoBuildInputs {
     # stderr line.
     & {
         $ErrorActionPreference = 'Continue'
-        & powershell -NoProfile -File (Join-Path $ToolsDir 'fetch-cef.ps1') -DistPath $cefDistDir 2>&1
+        $fetchArgs = @('-DistPath', $cefDistDir)
+        if ($env:GORMLIN_CEF_HOOK_DIST) { $fetchArgs += @('-HookDist', $env:GORMLIN_CEF_HOOK_DIST) }
+        & powershell -NoProfile -File (Join-Path $ToolsDir 'fetch-cef.ps1') @fetchArgs 2>&1
     } | ForEach-Object { Write-Host "$_" }
     if ($LASTEXITCODE -ne 0) { throw "fetch-cef failed with exit code $LASTEXITCODE" }
     if (-not (Test-Path -LiteralPath (Join-Path $cefSdkRoot 'include\cef_api_hash.h') -PathType Leaf) -or

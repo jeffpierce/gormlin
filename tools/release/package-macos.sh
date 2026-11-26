@@ -102,6 +102,8 @@ done
     printf 'This package is for Apple Silicon (arm64).\n' >&2
     exit 1
 }
+node "$pin_tool" verify-hook-runtime "$cef_platform" \
+    "$app/Contents/Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"
 plutil -lint "$info" >/dev/null
 bundle_id=$(plutil -extract CFBundleIdentifier raw "$info")
 bundle_version=$(plutil -extract CFBundleShortVersionString raw "$info")

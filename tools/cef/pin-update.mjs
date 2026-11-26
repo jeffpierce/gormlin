@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fetchIndex, findBuild, PLATFORMS, stableBuilds } from './pin-index.mjs';
+import { checkHooks } from './source-hooks.mjs';
 
 const NOTICES = { license: 'LICENSE.txt', credits: 'CREDITS.html' };
 
@@ -79,6 +80,7 @@ export async function update(pin, pinFile, wanted, cacheDir) {
   if (!wanted) throw new Error('Usage: pin.mjs update <cef_version> [--cache-dir <dir>]');
   const build = findBuild(stableBuilds(await fetchIndex()), wanted);
   const cefVersion = build.cefVersion.split('+chromium-')[0];
+  await checkHooks({ cefVersion, chromiumVersion: build.chromiumVersion });
   const dir = cacheDir ?? path.join(os.tmpdir(), 'gormlin-cef-update');
   const scratch = path.join(dir, `notices-${cefVersion.replace('+', '_')}`);
   await mkdir(scratch, { recursive: true });

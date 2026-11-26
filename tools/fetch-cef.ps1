@@ -14,20 +14,22 @@
 [CmdletBinding()]
 param(
     [switch]$Dist,
-    [string]$DistPath
+    [string]$DistPath,
+    [string]$HookDist
 )
 
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $Pin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cef\pin.json') -Raw | ConvertFrom-Json
+$PinTool = Join-Path $PSScriptRoot 'cef\pin.mjs'
 $PlatformPin = $Pin.platforms.'windows-x64'
 $Build = $PlatformPin.artifact
 $Archive = $PlatformPin.archive
 $Url = $PlatformPin.url
 $Sha1 = $PlatformPin.checksums.sha1
 $Sha256 = $PlatformPin.checksums.sha256
-$Dest = (& node (Join-Path $PSScriptRoot 'cef\pin.mjs') sdk-cache-path windows-x64).Trim()
+$Dest = (& node $PinTool sdk-cache-path windows-x64).Trim()
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Dest)) { throw 'Could not resolve the manifest-keyed Windows CEF SDK cache path.' }
 $Root = Split-Path -Parent $Dest
 $Tar = Join-Path $Root $Archive
@@ -59,6 +61,14 @@ $requiredRuntime = @(
     'libcef.dll', 'chrome_elf.dll', 'icudtl.dat', 'resources.pak',
     'locales\en-US.pak'
 )
+$hookLibrary = $null
+if ($HookDist) {
+    if (-not ($Dist -or $DistPath)) { throw '-HookDist requires -Dist or -DistPath.' }
+    $HookDist = [IO.Path]::GetFullPath($HookDist)
+    $hookLibrary = Join-Path $HookDist 'Release\libcef.dll'
+    & node $PinTool verify-hook-dist windows-x64 $HookDist
+    if ($LASTEXITCODE -ne 0) { throw "Custom CEF runtime verification failed: $HookDist" }
+}
 
 function Assert-PinnedSdk {
     param([Parameter(Mandatory)][string]$SdkRoot)
@@ -118,6 +128,11 @@ if ($Dist -or -not [string]::IsNullOrWhiteSpace($DistPath)) {
         }
         if ($existingBuild -ne $Build -or -not $runtimeComplete) {
             throw "CEF runtime target already exists with a different pin or incomplete files; refusing to copy: $DistCef (pin='$existingBuild')"
+        }
+        if ($hookLibrary) {
+            $existingHash = (Get-FileHash -LiteralPath (Join-Path $DistCef 'libcef.dll') -Algorithm SHA256).Hash
+            $hookHash = (Get-FileHash -LiteralPath $hookLibrary -Algorithm SHA256).Hash
+            if ($existingHash -ne $hookHash) { throw "CEF runtime target differs from requested custom build; select a fresh output path: $DistCef" }
         }
         $DistAlreadyReady = $true
     }
@@ -202,9 +217,15 @@ if ($DistCef) {
         $runtimeStage = Join-Path (Split-Path -Parent $DistCef) ".cef-runtime-stage-$([guid]::NewGuid().ToString('N'))"
         New-Item -ItemType Directory -Path $runtimeStage | Out-Null
         try {
-            Write-Host "staging CEF $($Pin.cefVersion) runtime beside executable: $DistCef"
-            Get-ChildItem -LiteralPath (Join-Path $Dest 'Release') -Force | ForEach-Object {
+            $runtimeRoot = if ($HookDist) { $HookDist } else { $Dest }
+            Write-Host "staging CEF $($Pin.cefVersion) runtime from $runtimeRoot beside executable: $DistCef"
+            Get-ChildItem -LiteralPath (Join-Path $runtimeRoot 'Release') -Force | ForEach-Object {
                 Copy-Item -LiteralPath $_.FullName -Destination $runtimeStage -Recurse -Force
+            }
+            if ($HookDist) {
+                Copy-Item -Path (Join-Path $HookDist 'Resources\*') -Destination $runtimeStage -Recurse -Force
+                & node $PinTool verify-hook-runtime windows-x64 (Join-Path $runtimeStage 'libcef.dll')
+                if ($LASTEXITCODE -ne 0) { throw 'Staged custom CEF runtime verification failed.' }
             }
             Set-Content -LiteralPath (Join-Path $runtimeStage '.pin') -Value $Build -NoNewline
             foreach ($relative in $requiredRuntime) {

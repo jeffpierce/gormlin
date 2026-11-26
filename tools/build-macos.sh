@@ -23,7 +23,11 @@ cef_artifact=$(pin "$cef_platform" artifact)
 cef_version=$(pin cefVersion)
 
 sh "$repo_root/tools/fetch-cef-macos.sh"
-framework="$cef_sdk/Release/Chromium Embedded Framework.framework"
+cef_runtime=${GORMLIN_CEF_HOOK_DIST:-$cef_sdk}
+if [ -n "${GORMLIN_CEF_HOOK_DIST:-}" ]; then
+    node "$pin_tool" verify-hook-dist "$cef_platform" "$cef_runtime"
+fi
+framework="$cef_runtime/Release/Chromium Embedded Framework.framework"
 if [ ! -d "$framework" ]; then
     printf 'Pinned CEF framework is missing: %s\n' "$framework" >&2
     exit 1

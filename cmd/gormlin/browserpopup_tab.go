@@ -16,7 +16,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.mu.Lock()
 	if b.adapter == nil || b.adapter.host == nil {
 		b.mu.Unlock()
-		b.log.Info("browser popup decision", popupDecisionArgs(p, "", "", "refused", "browser_host_unavailable")...)
+		b.logAdoptionDecision(p, "", "", "refused", "browser_host_unavailable")
 		return
 	}
 	host := b.adapter.host
@@ -36,7 +36,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		b.mu.Lock()
 		openerID := b.tabIDLocked(p.OpenerHandle)
 		b.mu.Unlock()
-		b.log.Info("browser popup decision", popupDecisionArgs(p, openerID, "", "refused", "native_profile_identity_unavailable")...)
+		b.logAdoptionDecision(p, openerID, "", "refused", "native_profile_identity_unavailable")
 		if key.Valid() {
 			host.CloseBrowser(context.Background(), key, cef.CloseVisible)
 		}
@@ -60,7 +60,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	openerID := b.tabIDLocked(p.OpenerHandle)
 	if b.tabs[ev.Handle] != nil {
 		b.mu.Unlock()
-		b.log.Info("browser popup decision", popupDecisionArgs(p, openerID, "", "refused", "tab_handle_already_registered")...)
+		b.logAdoptionDecision(p, openerID, "", "refused", "tab_handle_already_registered")
 		return
 	}
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
@@ -68,8 +68,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure, adoption: owner}
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	b.mu.Unlock()
-	args := popupDecisionArgs(p, openerID, tabID, "tab", "cef_popup_adopted")
-	b.log.Info("browser popup decision", append(args, "browser_key", key.String(), "matched_by", p.MatchedBy)...)
+	b.logAdoptionDecision(p, openerID, tabID, "tab", "cef_popup_adopted", "browser_key", key.String(), "matched_by", p.MatchedBy)
 	b.postState()
 	if stopping || b.browserWindowTearingDown() {
 		return
@@ -82,6 +81,20 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		return
 	} // native child stays retained; no new post-Stay epoch
 	b.startBrowserSettlement(func() { defer finish(); b.presentAdoptedTab(work, owner) })
+}
+
+func (b *browserWiring) logAdoptionDecision(p cef.PopupInfo, openerID, tabID, outcome, cause string, attrs ...any) {
+	if p.ExtensionAPI != "" {
+		if outcome == "tab" {
+			outcome, cause = "adopted", "original_chromium_tab_projected"
+		}
+		b.log.Info("browser extension create decision", append([]any{"module", string(seam.ModuleBrowser), "receipt", true,
+			"extension_id", p.ExtensionID, "api", p.ExtensionAPI, "outcome", outcome, "cause", cause,
+			"tab_id", p.ExtensionTabID, "window_id", p.ExtensionWindowID, "cef_browser_id", p.BrowserID,
+			"strip_tab_id", tabID}, attrs...)...)
+		return
+	}
+	b.log.Info("browser popup decision", append(popupDecisionArgs(p, openerID, tabID, outcome, cause), attrs...)...)
 }
 
 func popupDecisionArgs(p cef.PopupInfo, openerID, tabID, outcome, cause string) []any {

@@ -6,6 +6,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { check } from './pin-check.mjs';
 import { update } from './pin-update.mjs';
+import { applyHooks, checkHooks } from './source-hooks.mjs';
+import { verifyHookDist, verifyHookRuntime } from './hook-runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pin = JSON.parse(await readFile(path.join(here, 'pin.json'), 'utf8'));
@@ -67,6 +69,28 @@ if (command === 'get') {
 } else if (command === 'update') {
   const flag = args.indexOf('--cache-dir');
   await update(pin, path.join(here, 'pin.json'), args[0], flag >= 0 ? args[flag + 1] : undefined);
+} else if (command === 'check-hooks') {
+  await checkHooks(pin);
+} else if (command === 'apply-hooks') {
+  if (!args[0] || args.length > 2 || (args.length === 2 && args[1] !== '--check')) {
+    fail('Usage: pin.mjs apply-hooks <Chromium src> [--check]');
+  } else {
+    await applyHooks(pin, path.resolve(args[0]), args[1] === '--check');
+  }
+} else if (command === 'verify-hook-runtime') {
+  const [platform, binary] = args;
+  if (!pin.platforms[platform] || !binary) {
+    fail('Usage: pin.mjs verify-hook-runtime <windows-x64|macos-arm64|linux-x64> <libcef binary>');
+  } else {
+    await verifyHookRuntime(platform, path.resolve(binary));
+  }
+} else if (command === 'verify-hook-dist') {
+  const [platform, root] = args;
+  if (!pin.platforms[platform] || !root) {
+    fail('Usage: pin.mjs verify-hook-dist <windows-x64|macos-arm64|linux-x64> <custom CEF distribution>');
+  } else {
+    await verifyHookDist(pin, platform, path.resolve(root));
+  }
 } else if (command === 'sdk-cache-path') {
   const [platform] = args;
   try {
@@ -125,5 +149,5 @@ if (command === 'get') {
     }
   }
 } else {
-  fail('Usage: pin.mjs <report|check|update|get|sdk-cache-path|cache-salt|verify-sdk|verify-archive> ...');
+  fail('Usage: pin.mjs <report|check|update|check-hooks|apply-hooks|verify-hook-runtime|verify-hook-dist|get|sdk-cache-path|cache-salt|verify-sdk|verify-archive> ...');
 }

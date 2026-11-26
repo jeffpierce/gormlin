@@ -63,6 +63,31 @@ const popup = String.raw`<!doctype html>
   if (new URLSearchParams(location.search).get('mode') === 'auto') setTimeout(close, 3000);
 </script>`;
 
+const extensionTarget = String.raw`<!doctype html>
+<meta charset="utf-8">
+<title>Extension creation witness</title>
+<h1 id="api"></h1>
+<pre id="identity"></pre>
+<pre id="branding"></pre>
+<script>
+  const api = new URLSearchParams(location.search).get('api');
+  const documentId = crypto.randomUUID();
+  document.title = 'Extension witness: chrome.' + api + '.create';
+  document.querySelector('#api').textContent = document.title;
+  const showIdentity = () => {
+    document.querySelector('#identity').textContent = JSON.stringify({ documentId, url: location.href }, null, 2);
+  };
+  window.addEventListener('hashchange', showIdentity);
+  showIdentity();
+  fetch('/headers').then(response => response.json()).then(headers => {
+    document.querySelector('#branding').textContent = JSON.stringify({
+      jsUserAgent: navigator.userAgent,
+      jsBrands: navigator.userAgentData?.brands,
+      ...headers,
+    }, null, 2);
+  });
+</script>`;
+
 const server = createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   res.setHeader('Cache-Control', 'no-store');
@@ -71,12 +96,13 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ userAgent: req.headers['user-agent'], secChUa: req.headers['sec-ch-ua'] }));
     return;
   }
-  if (pathname !== '/' && pathname !== '/popup') {
+  const page = { '/': opener, '/popup': popup, '/extension': extensionTarget }[pathname];
+  if (page === undefined) {
     res.writeHead(404).end();
     return;
   }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(pathname === '/' ? opener : popup);
+  res.end(page);
 });
 
 server.listen(0, '127.0.0.1', () => {

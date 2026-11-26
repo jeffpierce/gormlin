@@ -1,0 +1,110 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -57,6 +57,7 @@
+
+ #if BUILDFLAG(ENABLE_CEF)
+ constexpr char kUserAgentProductAndVersion[] = "user-agent-product";
++constexpr char kGormlinVersion[] = "gormlin-version";
+ #endif
+
+ namespace embedder_support {
+@@ -177,9 +178,21 @@
+           ? full_version
+           : major_version;
+
+-  return GenerateBrandVersionList(major_version_number, brand, brand_version,
+-                                  output_version_type,
+-                                  additional_brand_version);
++  auto brands = GenerateBrandVersionList(major_version_number, brand,
++                                         brand_version, output_version_type,
++                                         additional_brand_version);
++#if BUILDFLAG(ENABLE_CEF)
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kGormlinVersion)) {
++    // Keep the original Chromium/GREASE permutation and version values.
++    for (auto it = brands.begin(); it != brands.end(); ++it) {
++      if (it->brand == "Chromium") {
++        brands.emplace(it + 1, "Gormlin Chromium", brand_version);
++        break;
++      }
++    }
++  }
++#endif
++  return brands;
+ }
+
+ // Return UserAgentBrandList with the major version populated in the brand
+@@ -230,9 +243,17 @@
+   }
+ #endif
+
+-  return ShouldSendUserAgentUnifiedPlatform()
+-             ? BuildUnifiedPlatformUserAgentFromProduct(product)
+-             : BuildUserAgentFromProduct(product);
++  std::string user_agent = ShouldSendUserAgentUnifiedPlatform()
++                               ? BuildUnifiedPlatformUserAgentFromProduct(product)
++                               : BuildUserAgentFromProduct(product);
++#if BUILDFLAG(ENABLE_CEF)
++  auto* command_line = base::CommandLine::ForCurrentProcess();
++  if (command_line->HasSwitch(kGormlinVersion)) {
++    user_agent.append(" Gormlin/");
++    user_agent.append(command_line->GetSwitchValueASCII(kGormlinVersion));
++  }
++#endif
++  return user_agent;
+ }
+
+ // Generate random order list based on the input size and seed.
+diff --git a/cef/libcef/browser/chrome/chrome_content_browser_client_cef.cc b/cef/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+--- a/cef/libcef/browser/chrome/chrome_content_browser_client_cef.cc
++++ b/cef/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+@@ -9,6 +9,7 @@
+
+ #include "base/command_line.h"
+ #include "base/path_service.h"
++#include "cef/include/internal/cef_export.h"
+ #include "cef/include/wrapper/cef_library_loader.h"
+ #include "cef/libcef/browser/browser_frame.h"
+ #include "cef/libcef/browser/browser_host_base.h"
+@@ -39,12 +40,15 @@
++#include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/navigation_throttle.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/weak_document_ptr.h"
++#include "content/public/common/content_client.h"
+ #include "content/public/common/content_switches.h"
+ #include "net/ssl/ssl_cert_request_info.h"
+ #include "net/ssl/ssl_private_key.h"
++#include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
+ #include "third_party/blink/public/common/web_preferences/web_preferences.h"
+ #include "third_party/blink/public/mojom/loader/resource_load_info.mojom-shared.h"
+
+@@ -250,6 +254,7 @@
+         switches::kLogSeverity,
+         switches::kResourcesDirPath,
+         switches::kUserAgentProductAndVersion,
++        "gormlin-version",
+     };
+     command_line->CopySwitchesFrom(*browser_cmd, kSwitchNames);
+   }
+@@ -745,6 +750,17 @@
+   return CreateWebContentsViewDelegate(web_contents);
+ }
+
++// Returns the same UA and brands used by Chromium's network and renderer
++// plumbing after cef_initialize. The caller copies both strings in callback.
++extern "C" CEF_EXPORT void cef_gormlin_branding_snapshot(
++    void (*callback)(const char* user_agent, const char* brands)) {
++  auto* client = CefAppManager::Get()->GetContentClient()->browser();
++  const std::string user_agent = client->GetUserAgent();
++  const std::string brands =
++      client->GetUserAgentMetadata().SerializeBrandMajorVersionList();
++  callback(user_agent.c_str(), brands.c_str());
++}
++
+ CefRefPtr<CefRequestContextImpl>
+ ChromeContentBrowserClientCef::request_context() const {
+   return browser_main_parts_->request_context();

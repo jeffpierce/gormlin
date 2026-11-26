@@ -1,6 +1,7 @@
 //go:build windows
 
 #include "shim_internal.h"
+#include "shim_extension_create.h"
 
 /* Three explicit contexts: content and shell on different cache paths, and the
  * in-memory secure profile (shim_contexts_secure.c). Profile storage is
@@ -64,7 +65,7 @@ cef_request_context_t* shim_context_for_kind(int kind) {
 }
 
 static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
-                          const unsigned short* url, int url_len, int kind) {
+                          const unsigned short* url, int url_len, int kind, int start_hidden) {
   cef_request_context_t* context = shim_context_for_kind(kind);
   int handle;
   cef_window_info_t wi;
@@ -91,6 +92,7 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
    * shell stays Alloy. */
   wi.runtime_style = shim_kind_is_page(kind) ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
   wi.style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
+  if (start_hidden) wi.ex_style = WS_EX_NOACTIVATE;
   wi.parent_window = (cef_window_handle_t)parent_hwnd;
   wi.bounds.x = x;
   wi.bounds.y = y;
@@ -132,17 +134,31 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
 
 int shim_create_browser(void* parent_hwnd, int x, int y, int w, int h,
                         const unsigned short* url, int url_len) {
-  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_CONTENT);
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_CONTENT, 0);
+}
+
+int shim_create_extension_page(void* parent) {
+  int handle = create_browser(parent, 0, 0, 1, 1, NULL, 0, SHIM_CONTEXT_CONTENT, 1);
+  if (!handle) return 0;
+  HWND hwnd = (HWND)(ULONG_PTR)shim_get_hwnd(handle);
+  if (!hwnd || !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD) ||
+      GetAncestor(hwnd, GA_PARENT) != parent) {
+    if (hwnd) ShowWindow(hwnd, SW_HIDE);
+    shim_close(handle);
+    return shim_creation_fail("extension_window_not_a_shell_child");
+  }
+  shim_show(handle, 0);
+  return handle;
 }
 
 int shim_create_secure_browser(void* parent_hwnd, int x, int y, int w, int h,
                                const unsigned short* url, int url_len) {
-  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SECURE);
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SECURE, 0);
 }
 
 int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,
                               const unsigned short* url, int url_len) {
-  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SHELL);
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SHELL, 0);
 }
 
 int shim_context_readback(int handle, shim_context_readback_t* out) {
