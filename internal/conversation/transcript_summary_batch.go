@@ -84,7 +84,7 @@ func listTranscriptEntries(dir string, entries []os.DirEntry) []listedTranscript
 				continue
 			}
 			name = compressed
-		} else if !strings.HasSuffix(name, ".jsonl") {
+		} else if !strings.HasSuffix(name, ".jsonl") || shadowedMonthlyArchive(dir, name) {
 			continue
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))

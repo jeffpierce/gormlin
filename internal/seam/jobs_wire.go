@@ -57,6 +57,7 @@ type ArchivedJobPage struct {
 	TotalExact     bool                `json:"total_exact"`
 	HasMore        bool                `json:"has_more"`
 	NextCursor     string              `json:"next_cursor,omitempty"`
+	CursorReset    bool                `json:"cursor_reset,omitempty"`
 	OrphanSidecars []OrphanJobSidecars `json:"orphan_sidecars"`
 	OrphanTotal    int                 `json:"orphan_total"`
 }

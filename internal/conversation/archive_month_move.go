@@ -1,10 +1,13 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,9 +23,9 @@ import (
 // archive_months.go), like the jobs mover (jobfiles archive_month_move.go).
 //
 // Each chat is moved under its own transcript locks (the ones archive, restore and delete take), never under the
-// conversation action lock, and the mover rests between chats. Every step is a rename on one volume that never
-// replaces a file already there; a chat whose month folder already holds its file is left flat and named. A start
-// that stops half way leaves the rest flat, where every reader still finds it, and the next start finishes.
+// conversation action lock, and the mover rests between chats. A transcript moves in one rename. Where a file
+// already holds the same transcript, the mover keeps it and clears the duplicate. Conflicting bytes are kept
+// and reported. A start that stops halfway leaves the rest readable in the archive for the next start.
 
 // ArchiveMonthMoveReport is what one MoveArchiveIntoMonths did.
 type ArchiveMonthMoveReport struct {
@@ -62,22 +65,24 @@ func (s *Store) MoveArchiveIntoMonths(ctx context.Context) (report ArchiveMonthM
 			continue
 		}
 		for _, entry := range monthly {
-			if plain := archivedPlainName(entry); plain != "" && (!strings.HasSuffix(entry.Name(), gzSuffix) || !shadowedArchiveCopy(dir, plain)) {
+			if plain := archivedPlainName(entry); plain != "" && !shadowedMonthlyArchive(dir, plain) && (!strings.HasSuffix(entry.Name(), gzSuffix) || !shadowedArchiveCopy(dir, plain)) {
 				report.AlreadyMonthly++
 			}
 		}
 	}
 	var flatIDs []string
+	seenFlat := map[string]bool{}
 	for _, entry := range entries {
 		plain := archivedPlainName(entry)
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(plain, "gen-"), ".jsonl"))
 		if plain == "" || decodeErr != nil || len(raw) == 0 || transcriptFileName(string(raw)) != plain {
 			continue
 		}
-		if strings.HasSuffix(entry.Name(), gzSuffix) && shadowedArchiveCopy(root, plain) {
-			continue // the leftover copy of a plain or active one: not a chat of its own
+		id := string(raw)
+		if !seenFlat[id] {
+			seenFlat[id] = true
+			flatIDs = append(flatIDs, id)
 		}
-		flatIDs = append(flatIDs, string(raw))
 	}
 	report.Listed = len(flatIDs)
 	if len(flatIDs) == 0 {
@@ -126,47 +131,67 @@ func (s *Store) fileArchivedChat(files *TranscriptFiles, id string) (string, err
 	defer files.lockConv(id, "archive_month_move")()
 	root := files.archiveRoot()
 	name := transcriptFileName(id)
-	var moving []string // what is flat now: the compressed file and/or a plain archive made before compression
-	var fileInfo os.FileInfo
-	for _, candidate := range []string{name + gzSuffix, name} {
-		info, err := os.Stat(filepath.Join(root, candidate))
-		switch {
-		case err == nil:
-			moving, fileInfo = append(moving, candidate), info // the plain archive wins when both exist
-		case !errors.Is(err, os.ErrNotExist):
-			return "", fmt.Errorf("read %s before moving: %w", candidate, err)
-		}
+	flatPlain := filepath.Join(root, name)
+	plain, gz, err := archivedForms(flatPlain)
+	if err != nil {
+		return "", fmt.Errorf("read archive before moving: %w", err)
 	}
-	if len(moving) == 0 || (len(moving) == 1 && isGzipPath(moving[0]) && shadowedArchiveCopy(root, name)) {
-		return "", os.ErrNotExist
+	file := name
+	if !plain {
+		if !gz {
+			return "", os.ErrNotExist
+		}
+		if _, err := os.Stat(filepath.Join(files.root, name)); err == nil {
+			return "", os.ErrNotExist
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("check for active transcript before moving: %w", err)
+		}
+		file += gzSuffix
+	}
+	fileInfo, err := os.Stat(filepath.Join(root, file))
+	if err != nil {
+		return "", fmt.Errorf("read archive before moving: %w", err)
 	}
 	summaryName := strings.TrimSuffix(name, ".jsonl") + ".json"
 	lastActivity := s.flatArchiveActivity(root, id, name, summaryName, fileInfo)
 	month := archiveMonthFor(lastActivity, fileInfo.ModTime())
 	monthDir := archiveMonthPath(root, month)
-	if known := archiveDirOf(root, id); known != root && known != monthDir {
-		if plain, gz, err := archivedForms(filepath.Join(known, name)); err != nil || plain || gz {
-			return "", fmt.Errorf("another month already holds this conversation (%s): %v", filepath.Base(known), err)
+	if known := indexedArchiveDir(root, name); known != root && known != monthDir {
+		if plain, gz, err := archivedForms(filepath.Join(known, name)); err != nil {
+			return "", fmt.Errorf("read archive in %s: %w", filepath.Base(known), err)
+		} else if plain || gz {
+			monthDir, month = known, filepath.Base(known)
 		}
 	}
 	if err := os.MkdirAll(monthDir, 0o700); err != nil {
 		return "", fmt.Errorf("create %s: %w", month, err)
 	}
-	if plain, gz, err := archivedForms(filepath.Join(monthDir, name)); err != nil {
-		return "", err
-	} else if plain || gz {
-		return "", fmt.Errorf("%s already holds %s; both kept, this one stays flat", month, name)
-	}
-	for i, file := range moving {
-		if err := os.Rename(filepath.Join(root, file), filepath.Join(monthDir, file)); err != nil {
-			if i > 0 {
-				// Only the old gzip duplicate can have moved before the
-				// authoritative plain file. Keep both if rollback fails.
-				err = errors.Join(err, os.Rename(filepath.Join(monthDir, moving[0]), filepath.Join(root, moving[0])))
-				files.notePlacementChange()
-			}
-			return "", fmt.Errorf("move %s into %s: %w", file, month, err)
+	if plain && gz {
+		// Moving two names could leave the gzip in a month and the authoritative plain file flat after a crash.
+		if err := removeMatchingArchive(flatPlain+gzSuffix, flatPlain); err != nil {
+			return "", fmt.Errorf("verify legacy archive pair; both kept flat: %w", err)
 		}
+		s.log.Info("conversation archive month move: duplicate gzip removed", "module", "conversation", "conversation_id", id, "month", month, "cause", "same_transcript_bytes")
+	}
+	flatFile := filepath.Join(root, file)
+	monthlyFile := filepath.Join(monthDir, name)
+	monthlyPlain, monthlyGz, err := archivedForms(monthlyFile)
+	if err != nil {
+		return "", err
+	}
+	moved := archiveDirOf(root, id) == root
+	if monthlyPlain || monthlyGz {
+		if !monthlyPlain {
+			monthlyFile += gzSuffix
+		}
+		if err := removeMatchingArchive(flatFile, monthlyFile); err != nil {
+			return "", fmt.Errorf("verify existing archive in %s; both copies kept: %w", month, err)
+		}
+		s.log.Info("conversation archive month move: existing month copy kept", "module", "conversation", "conversation_id", id, "month", month, "cause", "same_transcript_bytes")
+	} else if err := os.Rename(flatFile, filepath.Join(monthDir, file)); err != nil {
+		return "", fmt.Errorf("move %s into %s: %w", file, month, err)
+	} else {
+		moved = true
 	}
 	noteArchivedMonth(root, id, month)
 	from, to := filepath.Join(root, summaryFolder, summaryName), filepath.Join(monthDir, summaryFolder, summaryName)
@@ -175,7 +200,44 @@ func (s *Store) fileArchivedChat(files *TranscriptFiles, id string) (string, err
 			"cause", err.Error(), "effect", "it is made again from the transcript the next time it is needed; the leftover is removed by the storage sweep")
 	}
 	files.notePlacementChange()
+	if !moved {
+		return "", nil // the receipt's initial census already counted the monthly transcript
+	}
 	return month, nil
+}
+
+// removeMatchingArchive clears a redundant file only after both transcripts have been read and verified.
+func removeMatchingArchive(duplicate, keep string) error {
+	dupHash, err := archiveDigest(duplicate)
+	if err != nil {
+		return err
+	}
+	keepHash, err := archiveDigest(keep)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(dupHash, keepHash) {
+		return errors.New("the transcript contents differ")
+	}
+	return os.Remove(duplicate)
+}
+
+func archiveDigest(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	digest := sha256.New()
+	if isGzipPath(path) {
+		_, err = gunzipTransform(digest, file)
+	} else {
+		_, err = io.Copy(digest, file)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	return digest.Sum(nil), nil
 }
 
 func (s *Store) flatArchiveActivity(root, id, name, summaryName string, info os.FileInfo) time.Time {

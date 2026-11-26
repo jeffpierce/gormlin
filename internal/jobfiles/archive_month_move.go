@@ -11,7 +11,7 @@ import (
 
 // Jobs archived before month folders existed lie flat in jobs/archive/<kind>/. MoveArchiveIntoMonths files each one
 // into jobs/archive/<kind>/<YYYY-MM>/ (last activity, or archive time when unknown).
-// It runs once per start, in the background after the chat has painted (cmd/gormlin archive_months.go).
+// It runs once per start after host publish, in the background (cmd/gormlin archive_months.go).
 //
 // The approach is the kind-folder migration's (layout_migrate.go), one job at a time: every step is a rename on one
 // volume, a file is in its old place or its new one, never both and never neither, and a rename never replaces a

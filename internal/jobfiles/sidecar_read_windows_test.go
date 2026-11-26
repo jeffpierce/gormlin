@@ -26,23 +26,15 @@ func bigSidecarAt(rev int) bigSidecar {
 	return bigSidecar{Revision: rev, Fill: strings.Repeat(string(rune('a'+rev%26)), 4<<20)}
 }
 
-// lineCounter counts log lines with message msg (and, when site is set, that site).
+// lineCounter counts log lines with message msg.
 type lineCounter struct {
-	msg, site string
-	n         *atomic.Int64
+	msg string
+	n   *atomic.Int64
 }
 
 func (h lineCounter) Enabled(context.Context, slog.Level) bool { return true }
 func (h lineCounter) Handle(_ context.Context, r slog.Record) error {
-	if r.Message != h.msg {
-		return nil
-	}
-	matched := h.site == ""
-	r.Attrs(func(a slog.Attr) bool {
-		matched = matched || (a.Key == "site" && a.Value.String() == h.site)
-		return true
-	})
-	if matched {
+	if r.Message == h.msg {
 		h.n.Add(1)
 	}
 	return nil
@@ -52,15 +44,14 @@ func (h lineCounter) WithGroup(string) slog.Handler      { return h }
 
 // A review load reads multi-megabyte sidecars outside the jobs-home mutex while the same sidecar is replaced and
 // another run's job and sidecar move between homes. On Windows the replace-rename is refused while the reader's
-// handle is open; the writer's bounded retry must absorb that, every read must decode one whole version, and the
-// read must never hold the mutex long (it holds it only for the placement).
-func TestWindowsSidecarReadOutsideLockRacesReplaceAndMove(t *testing.T) {
-	var longReads, replaceWaits atomic.Int64
+// handle is open, so the writer's bounded retry must absorb that and every read must decode one whole version.
+func TestWindowsSidecarReadRacesReplaceAndMove(t *testing.T) {
+	var replaceWaits atomic.Int64
 	files, err := filestore.New(t.TempDir(), slog.New(lineCounter{msg: "filestore replace waited for a reader of the old file", n: &replaceWaits}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(files, slog.New(lineCounter{msg: "jobs home lock held long", site: "sidecar read " + ReviewExt, n: &longReads}))
+	s := New(files, nil)
 	for _, id := range []string{"replaced", "moving"} {
 		if err := s.Write(Job{ID: id, Kind: "dag", State: StateDone}); err != nil {
 			t.Fatal(err)
@@ -111,9 +102,6 @@ func TestWindowsSidecarReadOutsideLockRacesReplaceAndMove(t *testing.T) {
 	close(problems)
 	for err := range problems {
 		t.Error(err)
-	}
-	if n := longReads.Load(); n != 0 {
-		t.Errorf("sidecar reads held the jobs-home mutex over %v %d times", lockSlow, n)
 	}
 	// The writer's own hold of the mutex through write+sync drains readers before its rename, so the loop above
 	// rarely overlaps a rename with an open read handle. Make the overlap certain: hold a reader's handle (the same

@@ -1,11 +1,17 @@
 package jobfiles
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
+
+type sidecarDecoder func([]byte) error
+
+func (decode sidecarDecoder) UnmarshalJSON(data []byte) error { return decode(data) }
 
 // A job's review sidecar follows the job file through archive, unarchive and
 // delete, and is written beside the job wherever the job file lives.
@@ -38,6 +44,17 @@ func TestReviewSidecarFollowsItsJobThroughTheLifecycle(t *testing.T) {
 	}
 	if err := s.WriteSidecar("run1", ReviewExt, map[string]int{"n": 2}); err != nil {
 		t.Fatal(err)
+	}
+	var review map[string]int
+	decode := sidecarDecoder(func(data []byte) error {
+		if !s.mu.TryLock() {
+			return errors.New("sidecar decoded with the jobs-home mutex held")
+		}
+		s.mu.Unlock()
+		return json.Unmarshal(data, &review)
+	})
+	if err := s.ReadSidecar("run1", ReviewExt, &decode); err != nil || review["n"] != 2 {
+		t.Fatalf("archived review decoded outside the jobs-home mutex = %v, %v", review, err)
 	}
 	if _, err := os.Stat(files.Root() + "/jobs/dag/run1.review"); !IsMissing(err) {
 		t.Fatalf("write after archive landed in the active folder: %v", err)

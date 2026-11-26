@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,38 @@ const (
 	// expandedKeep is how long an expanded copy is kept after it was made before a later expansion
 	// removes it. A copy still held open by a reader cannot be removed; it is tried again next time.
 	expandedKeep = time.Hour
+	// Flat archive temps from the sweep are made outside the conversation lock.
+	archiveTempKeep = time.Hour
 )
+
+// removeStaleTemps removes what an interrupted compression or expansion left beside dst. A grace period
+// in the flat archive keeps recent sweep compression temps that may still be in use.
+func removeStaleTemps(dst string, keep time.Duration) {
+	stale, err := filepath.Glob(filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".*.tmp"))
+	if err != nil {
+		slog.Default().Debug("conversation archive temps could not be listed", "module", "conversation", "destination", dst, "cause", err.Error())
+		return
+	}
+	for _, temp := range stale {
+		if keep > 0 {
+			info, err := os.Stat(temp)
+			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					slog.Default().Debug("conversation archive temp could not be read", "module", "conversation", "file", temp, "cause", err.Error())
+				}
+				continue
+			}
+			if time.Since(info.ModTime()) < keep {
+				continue
+			}
+		}
+		if err := os.Remove(temp); err == nil {
+			slog.Default().Debug("conversation archive temp removed", "module", "conversation", "file", temp, "cause", "stale_temp")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			slog.Default().Debug("conversation archive temp could not be removed", "module", "conversation", "file", temp, "cause", err.Error())
+		}
+	}
+}
 
 // archiveCrashHook is set only by tests, to stop an archive or an unarchive between two of its steps
 // the way a crash would: it returns an error and the function returns at once, leaving the files as they are.
@@ -109,6 +141,13 @@ func shadowedArchiveCopy(dir, plainName string) bool {
 	if root := archiveRootOf(dir); isArchiveRoot(root) { // the archive or one of its month folders
 		if _, err := os.Stat(filepath.Join(filepath.Dir(root), plainName)); err == nil {
 			return true
+		}
+		if dir != root {
+			return shadowedMonthlyArchive(dir, plainName)
+		}
+		if monthDir := indexedArchiveDir(root, plainName); monthDir != root {
+			_, err := statTranscript(filepath.Join(monthDir, plainName))
+			return err == nil
 		}
 	}
 	return false

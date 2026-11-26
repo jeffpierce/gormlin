@@ -113,7 +113,8 @@ export async function archiveMonths(ctx) {
   const t0 = ctx.log.mark();
 
   // 1. Two chats and two finished subagents, archived through the UI.
-  await sendPrompt(ctx, 'Witness chat ready after archive migration');
+  const retainedPrompt = 'Witness chat ready after archive migration';
+  await sendPrompt(ctx, retainedPrompt);
   await page.getByText('mock reply').last().waitFor({ state: 'visible' });
   const titles = ['Archive witness One', 'Archive witness Two'];
   for (const title of titles) await newChat(ctx, title);
@@ -167,6 +168,8 @@ export async function archiveMonths(ctx) {
     job.created_at = new Date(last.getTime() - 3600e3).toISOString();
     fs.writeFileSync(envelope, JSON.stringify(job));
   });
+  await page.locator('.gormlinTranscript').getByText(retainedPrompt, { exact: true }).waitFor({ timeout: 15000 });
+  await ctx.shot('archive-months-migration-boot-chat');
   const jobsMoved = await untilLine(ctx, tBoot1, (r) => r.msg === 'jobs archive filed by month', 60000);
   const chatsMoved = await untilLine(ctx, tBoot1, (r) => r.msg === 'conversation archive filed by month', 60000);
   const filed = {
@@ -175,8 +178,10 @@ export async function archiveMonths(ctx) {
   };
   const admin = await openAdminArchives(ctx);
   for (const label of [thisLabel, lastLabel]) {
-    await admin.jobs.getByRole('group', { name: label, exact: true }).waitFor();
-    await admin.chats.getByRole('group', { name: label, exact: true }).waitFor();
+    const jobGroup = admin.jobs.locator('.archiveMonth').filter({ has: page.getByRole('group', { name: label, exact: true }) });
+    const chatGroup = admin.chats.locator('.archiveMonth').filter({ has: page.getByRole('group', { name: label, exact: true }) });
+    await jobGroup.locator('time[datetime]').nth(1).waitFor(); // Updated and archived dates
+    await chatGroup.locator('time[datetime]').waitFor(); // Archived date
   }
   await ctx.shot('archive-months-admin-grouped');
   const board = await openBoardArchived(ctx);
@@ -217,12 +222,19 @@ export async function archiveMonths(ctx) {
 
   const boot = ctx.log.after(tBoot1);
   const firstBoot = boot.filter((r) => r.session_id === jobsMoved?.session_id);
+  const published = firstBoot.findIndex((r) => r.msg === 'window after-publish work started');
+  const moverDone = firstBoot.find((r) => r.msg === 'window after-publish task done' && r.task === 'archive_month_mover');
+  const afterPublish = published >= 0 && [jobsMoved, chatsMoved].every((move) => move && firstBoot.findIndex((r) => r.msg === move.msg) > published);
   const paint = firstBoot.find((r) => r.event === 'chat.first_paint' && r.hook_wired && r['ui.outcome'] === 'ok');
+  const paintGate = firstBoot.find((r) => r.msg === 'browser startup released' && r.cause === 'paint');
   const monthDeletes = boot.filter((r) => r.msg === 'archive.month.deleted' && r['ui.month'] === lastMonth);
   report(ctx, 'archive-months', t0, {
     this_month: thisMonth, last_month: lastMonth,
     migration_boot_session: jobsMoved?.session_id,
+    migration_started_after_publish: afterPublish,
+    migration_done_ms_since_process_start: moverDone?.elapsed_ms_since_process_start,
     migration_boot_painted: paint ? JSON.stringify(paint) : 'missing',
+    migration_boot_paint_ms_since_process_start: paintGate?.ms_since_process_start,
     delete_receipts: JSON.stringify(monthDeletes),
     vanished_chat_info: Boolean(vanishedChat), vanished_job_info: Boolean(vanishedJob),
     archived_into_this_month: `chats=${afterArchive.chats.length} children=${afterArchive.children.length}`,
@@ -239,9 +251,10 @@ export async function archiveMonths(ctx) {
     warn_error_after_hand_delete: warns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
     archive_warns_after_hand_delete: archiveWarns.map((r) => `${r.level}:${r.msg}`).join(' | ') || 'none',
   });
-  const ok = paint && monthDeletes.some((r) => r.surface === 'admin') && monthDeletes.some((r) => r.surface === 'board') && vanishedChat && vanishedJob && monthDeletes.length === 2
+  const ok = afterPublish && moverDone && paint && monthDeletes.some((r) => r.surface === 'admin') && monthDeletes.some((r) => r.surface === 'board') && vanishedChat && vanishedJob && monthDeletes.length === 2
     && monthDeletes.every((r) => Number(r['ui.deleted']) === 1 && Number(r['ui.kept']) === 0 && Number(r['ui.failed']) === 0)
-    && jobsMoved?.moved === 1 && jobsMoved.already_monthly >= 1 && chatsMoved?.moved === 1 && chatsMoved.already_monthly >= 1 && filed.chat && filed.child && /Deleted 1 of 1/.test(boardDelete) && /Deleted 1 of 1/.test(chatsDelete)
-    && lastMonthLeft.chat.length === 0 && lastMonthLeft.summaries.length === 0 && lastMonthLeft.child.length === 0 && /Nothing is archived/.test(boardEnd) && /No archived conversations/.test(chatsEnd) && archiveWarns.length === 0;
+    && jobsMoved?.moved === 1 && jobsMoved.already_monthly >= 1 && jobsMoved.failed === 0 && chatsMoved?.moved === 1 && chatsMoved.already_monthly >= 1 && chatsMoved.failed === 0
+    && filed.chat && filed.child && /Deleted 1 of 1/.test(boardDelete) && /Deleted 1 of 1/.test(chatsDelete)
+    && lastMonthLeft.chat.length === 0 && lastMonthLeft.summaries.length === 0 && lastMonthLeft.child.length === 0 && /Nothing is archived/.test(boardEnd) && /No archived conversations/.test(chatsEnd) && !ctx.log.rotationSeen && archiveWarns.length === 0;
   if (!ok) throw new Error('archive-months: a step did not do what it should; see the lines above');
 }

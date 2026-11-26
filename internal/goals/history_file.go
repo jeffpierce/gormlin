@@ -14,8 +14,7 @@ import (
 
 // HistoryExt is the goal history sidecar: jobs/goal/<goal id>.history, beside the goal file. It is one of jobfiles'
 // declared sidecars, so archive moves it with the goal, unarchive brings it back and delete removes it. The
-// reader below looks in jobs/goal/, then jobs/archive/goal/<YYYY-MM>/, then the flat jobs/archive/goal/ of goals
-// archived before month folders existed.
+// reader below looks in jobs/goal/, then the legacy flat jobs/archive/goal/, then jobs/archive/goal/<YYYY-MM>/.
 const HistoryExt = jobfiles.HistoryExt
 
 // historyPath is the sidecar's absolute path: the archive folder when only a file there exists, otherwise the

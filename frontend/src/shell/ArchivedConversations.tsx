@@ -33,7 +33,7 @@ export function ArchivedConversations({ actions, onFailed, surface = 'shell' }: 
       const list = await listArchived(next);
       if (sequence.current !== read) return;
       setRows((previous) => {
-        if (!next || !previous) return list.conversations;
+        if (!next || !previous || list.cursor_reset) return list.conversations;
         const ids = new Set(previous.map((row) => row.conversation_id));
         return [...previous, ...list.conversations.filter((row) => !ids.has(row.conversation_id))];
       });
@@ -86,7 +86,7 @@ export function ArchivedConversations({ actions, onFailed, surface = 'shell' }: 
     try {
       const result = await deleteArchivedMonth({
         month, noun: 'archived chats', surface,
-        readPage: async (from) => { const list = await listArchived(from); return { rows: list.conversations, next: list.next_cursor ?? '' }; },
+        readPage: async (from) => { const list = await listArchived(from); return { rows: list.conversations, next: list.next_cursor ?? '', reset: list.cursor_reset }; },
         monthOf: (row) => row.month, idOf: (row) => row.conversation_id, nameOf: titleOf,
         remove: (id) => actions.remove(id, month), causeOf: (error) => failureText(error, 'The request could not be completed.'),
       });

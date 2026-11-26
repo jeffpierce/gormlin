@@ -37,7 +37,7 @@ export const archiveItemGone = (error: unknown) => typedErrorOf(error)?.code ===
 export interface MonthDeletePlan<Row> {
   readonly month: string;
   /** Reads one page of the list from the top (cursor '') or from a cursor; next is '' on the last page. */
-  readonly readPage: (cursor: string) => Promise<{ rows: readonly Row[]; next: string }>;
+  readonly readPage: (cursor: string) => Promise<{ rows: readonly Row[]; next: string; reset?: boolean }>;
   readonly monthOf: (row: Row) => string;
   readonly includesRow?: (row: Row) => boolean;
   readonly idOf: (row: Row) => string;
@@ -60,6 +60,7 @@ async function rowsOfMonth<Row>(plan: MonthDeletePlan<Row>): Promise<Row[]> {
       let cursor = '';
       for (;;) {
         const page = await plan.readPage(cursor);
+        if (page.reset && cursor) throw new Error('The archive restarted while reading its pages.');
         for (const row of page.rows) {
           if (plan.monthOf(row) === plan.month && (plan.includesRow?.(row) ?? true)) found.set(plan.idOf(row), row);
         }

@@ -39,15 +39,6 @@ func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 // archiveSizes is what archiving one transcript stored: its bytes as they were and as stored.
 type archiveSizes struct{ original, compressed int64 }
 
-// removeStaleTemps removes what an interrupted compression or expansion left beside dst. The caller holds
-// the conversation's locks, so nothing is writing one.
-func removeStaleTemps(dst string) {
-	stale, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".*.tmp"))
-	for _, temp := range stale {
-		_ = os.Remove(temp)
-	}
-}
-
 // moveToArchive stores the active transcript compressed in transcripts/archive/ and drops its in-process
 // copy under the transcript lock. The steps are: compress to a temporary name and sync it, rename it to
 // gen-<hex>.jsonl.gz, then remove the active file. A crash before the rename leaves the active transcript
@@ -98,13 +89,14 @@ func (f *TranscriptFiles) moveToArchiveWith(conversationID string, pre *precompr
 	}
 	to := filepath.Join(monthDir, transcriptFileName(conversationID))
 	gzTo := to + gzSuffix
+	removeStaleTemps(filepath.Join(f.archiveRoot(), filepath.Base(gzTo)), archiveTempKeep)
 	var read, written int64
 	if pre != nil {
 		if read, written, err = pre.place(hot, gzTo); err != nil {
 			return archiveSizes{}, fmt.Errorf("archive transcript of conversation %s: %w", conversationID, err)
 		}
 	} else {
-		removeStaleTemps(gzTo)
+		removeStaleTemps(gzTo, 0)
 		read, written, err = copyThroughTemp(from, gzTo, gzipTransform)
 		if err != nil {
 			return archiveSizes{}, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)
@@ -154,6 +146,9 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 	if _, statErr := os.Stat(to); statErr == nil {
 		return fmt.Errorf("an active transcript for conversation %s already exists", conversationID)
 	}
+	if err := refuseSplitArchive(f.archiveRoot(), conversationID, false); err != nil {
+		return err
+	}
 	plain, gz, err := archivedForms(from)
 	if err != nil {
 		return fmt.Errorf("unarchive transcript of conversation %s: %w", conversationID, err)
@@ -166,7 +161,7 @@ func (f *TranscriptFiles) moveFromArchive(conversationID string) error {
 		}
 	case gz:
 		gzInfo, _ = os.Stat(from + gzSuffix)
-		removeStaleTemps(to)
+		removeStaleTemps(to, 0)
 		if _, _, err := copyThroughTemp(from+gzSuffix, to, gunzipTransform); err != nil {
 			return fmt.Errorf("expand transcript of conversation %s: %w", conversationID, err)
 		}
@@ -240,6 +235,9 @@ func (f *TranscriptFiles) removeTranscriptFiles(conversationID string, archivedO
 		return false, err
 	}
 	defer f.lockConv(conversationID, "delete")()
+	if err := refuseSplitArchive(f.archiveRoot(), conversationID, archivedOnly); err != nil {
+		return false, err
+	}
 	if archivedOnly {
 		if _, statErr := os.Stat(active); statErr == nil {
 			return false, archiveConversationKept("The conversation is no longer archived in this month.")

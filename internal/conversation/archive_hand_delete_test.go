@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,6 +25,14 @@ func TestArchivedListAndSummariesSurviveHandEdits(t *testing.T) {
 	list, err := s.ListArchivedConversationPage(ctx, "")
 	if err != nil || len(list.Conversations) != 1 || list.Conversations[0].ConversationID != from.ConversationID {
 		t.Fatalf("archived list with a half-copied chat: %+v %v", list.Conversations, err)
+	}
+	legacy, err := json.Marshal(conversationCursor{Revision: 1, UpdatedAt: time.Now().Format(time.RFC3339Nano), ConversationID: from.ConversationID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err = s.ListArchivedConversationPage(ctx, base64.RawURLEncoding.EncodeToString(legacy))
+	if err != nil || !list.CursorReset || len(list.Conversations) != 1 || list.Conversations[0].ConversationID != from.ConversationID {
+		t.Fatalf("archive did not restart from the first page: %+v %v", list, err)
 	}
 	summary := filepath.Join(filepath.Dir(mustArchivePath(t, files, string(from.ConversationID))), summaryFolder, "gen-"+hexOf(string(from.ConversationID))+".json")
 	if _, err := os.Stat(summary); err != nil {

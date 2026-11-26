@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,9 +29,15 @@ const archivePageSize = 100
 // list and logged; every other chat is still listed.
 func (s *Store) ListArchivedConversationPage(ctx context.Context, raw string) (out seam.ArchivedConversationList, err error) {
 	out.Conversations = []seam.ArchivedConversation{}
-	cursor, err := parseConversationCursor(raw)
-	if err != nil {
-		return out, err
+	cursor, cursorErr := parseConversationCursor(raw)
+	if raw != "" && (cursorErr != nil || !jobfiles.IsArchiveMonth(cursor.Month)) {
+		cause := "archive cursor has no valid month"
+		if cursorErr != nil {
+			cause = cursorErr.Error()
+		}
+		s.log.Info("conversation archive restarted from the first page", "module", "conversation", "cause", cause)
+		out.CursorReset = true
+		raw = ""
 	}
 	revision := hub.catalogRevision()
 	if raw != "" && cursor.Revision != revision {

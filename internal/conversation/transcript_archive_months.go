@@ -165,11 +165,33 @@ func archivedPlainName(entry os.DirEntry) string {
 // archiveDirOf is the folder of archiveRoot that holds conversationID's archived transcript: its month folder when
 // one is known, else archiveRoot itself (the old flat place, and where a lookup of a chat never archived looks).
 func archiveDirOf(archiveRoot, conversationID string) string {
+	name := transcriptFileName(conversationID)
+	dir := indexedArchiveDir(archiveRoot, name)
+	if dir != archiveRoot {
+		// An interrupted older mover could leave the plain transcript flat and its gzip in a month.
+		if _, err := os.Stat(filepath.Join(archiveRoot, name)); err == nil {
+			return archiveRoot
+		}
+	}
+	return dir
+}
+
+// shadowedMonthlyArchive reports whether the authoritative plain transcript is still in the flat archive.
+func shadowedMonthlyArchive(dir, name string) bool {
+	root := archiveRootOf(dir)
+	if root == dir {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(root, name))
+	return err == nil
+}
+
+// indexedArchiveDir locates the month on disk, including a gzip shadowed by an authoritative flat plain file.
+func indexedArchiveDir(archiveRoot, name string) string {
 	x := archiveIndexFor(archiveRoot)
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.loadLocked(archiveRoot)
-	name := transcriptFileName(conversationID)
 	month := x.where[name]
 	if month == "" {
 		return archiveRoot
@@ -251,11 +273,11 @@ func (f *TranscriptFiles) archiveMetadata(id string, facts conversationFacts) (m
 		return "", ""
 	}
 	var fileTime time.Time
-	if info, statErr := os.Stat(plain + gzSuffix); statErr == nil {
+	if info, statErr := os.Stat(plain); statErr == nil {
+		fileTime = info.ModTime()
+	} else if info, statErr := os.Stat(plain + gzSuffix); statErr == nil {
 		fileTime = info.ModTime()
 		archivedAt = fileTime.UTC().Format(time.RFC3339Nano)
-	} else if info, statErr := os.Stat(plain); statErr == nil {
-		fileTime = info.ModTime()
 	}
 	dir := filepath.Dir(plain)
 	if isArchiveMonthDir(dir) {

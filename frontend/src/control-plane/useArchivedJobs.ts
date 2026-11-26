@@ -84,6 +84,7 @@ export function useArchivedJobs(client: HostClient, onRestored?: () => void, boa
     try {
       const next = await client.jobsArchivedPage(page.next_cursor);
       if (sequence !== listSequence.current) return;
+      if (next.cursor_reset) { setPage(next); setError(''); return; }
       const ids = new Set(page.jobs.map((job) => job.id));
       if (next.total !== page.total || next.total_exact !== page.total_exact || next.jobs.some((job) => { if (ids.has(job.id)) return true; ids.add(job.id); return false; })) {
         restart('the archive changed between pages (count moved or a job repeated)');
@@ -132,7 +133,7 @@ export function useArchivedJobs(client: HostClient, onRestored?: () => void, boa
         readPage: async (cursor) => {
           const next = await client.jobsArchivedPage(cursor || undefined);
           if (next.has_more && !next.next_cursor) throw new Error('The archive did not provide the next page.');
-          return { rows: next.jobs, next: next.next_cursor ?? '' };
+          return { rows: next.jobs, next: next.next_cursor ?? '', reset: next.cursor_reset };
         },
         monthOf: (job) => job.month, includesRow: isMonthlyArchiveJob, idOf: (job) => job.id, nameOf: (job) => job.title || 'Untitled job',
         remove: (id) => client.jobsDelete(id, month), causeOf: (cause) => messageOf(cause, 'The request could not be completed.'),

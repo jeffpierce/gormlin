@@ -63,7 +63,7 @@ func appendArchivedTranscripts(ctx context.Context, out []ArchivedTranscript, di
 			continue
 		}
 		plain, compressed := strings.TrimSuffix(name, gzSuffix), strings.HasSuffix(name, gzSuffix)
-		if !strings.HasSuffix(plain, ".jsonl") || (compressed && shadowedArchiveCopy(dir, plain)) {
+		if !strings.HasSuffix(plain, ".jsonl") || (compressed && shadowedArchiveCopy(dir, plain)) || (!compressed && shadowedMonthlyArchive(dir, plain)) {
 			continue
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(plain, "gen-"), ".jsonl"))

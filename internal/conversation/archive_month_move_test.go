@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -93,5 +94,125 @@ func TestArchiveMonthDeleteKeepsRestoredConversation(t *testing.T) {
 	}
 	if _, err := conversationFactsFrom(ctx, files, from.ConversationID); err != nil {
 		t.Fatalf("restored conversation is no longer readable: %v", err)
+	}
+}
+
+func TestLegacyArchiveMonthMoveRecoversDuplicateCopies(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		split  bool
+		differ bool
+	}{
+		{name: "both flat"},
+		{name: "gzip already monthly", split: true},
+		{name: "conflicting bytes", split: true, differ: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, from, files := sweepTarget(t)
+			id := string(from.ConversationID)
+			active, _, err := files.path(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(active)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = files.moveToArchive(id); err != nil {
+				t.Fatal(err)
+			}
+			monthly := mustArchivePath(t, files, id)
+			flat := filepath.Join(files.archiveRoot(), filepath.Base(monthly))
+			if err = os.WriteFile(flat, want, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.split {
+				if err = os.Rename(monthly+gzSuffix, flat+gzSuffix); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.differ {
+				var encoded bytes.Buffer
+				if _, err := gzipTransform(&encoded, strings.NewReader("different archive contents")); err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(monthly+gzSuffix, encoded.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := mustArchivePath(t, files, id); got != flat {
+				t.Fatalf("lookup chose %s over the flat plain file", got)
+			}
+			if rows, err := s.ArchivedTranscripts(ctx); err != nil || len(rows) != 1 || !rows[0].ArchivedAt.IsZero() {
+				t.Fatalf("sweep saw the shadowed compressed copy: %+v, %v", rows, err)
+			}
+			report, err := s.MoveArchiveIntoMonths(ctx)
+			if tc.differ {
+				if err != nil || report.Failed != 1 || len(report.FailedSample) != 1 || !strings.Contains(report.FailedSample[0], "contents differ") {
+					t.Fatalf("conflict not reported: %+v, %v", report, err)
+				}
+				if got := mustArchivePath(t, files, id); got != flat {
+					t.Fatalf("lookup chose %s after reporting conflict", got)
+				}
+				if _, err := os.Stat(monthly + gzSuffix); err != nil {
+					t.Fatalf("conflicting copy was not kept: %v", err)
+				}
+				var refusal seam.TypedError
+				if err := files.moveFromArchive(id); !errors.As(err, &refusal) || refusal.Code != seam.CodeConversationBusy {
+					t.Fatalf("restore could expose the shadowed copy: %v", err)
+				}
+				if _, err := files.removeTranscriptFiles(id, true); !errors.As(err, &refusal) || refusal.Code != seam.CodeArchiveDeleteKept {
+					t.Fatalf("delete could expose the shadowed copy: %v", err)
+				}
+				return
+			}
+			if err != nil || report.Moved != 1 || report.Failed != 0 {
+				t.Fatalf("move report %+v: %v", report, err)
+			}
+			if _, err = os.Stat(flat); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("flat plain file still exists: %v", err)
+			}
+			if _, err = os.Stat(flat + gzSuffix); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("flat gzip file still exists: %v", err)
+			}
+			if report, err = s.MoveArchiveIntoMonths(ctx); err != nil || report.AlreadyMonthly != 1 || report.Moved != 0 || report.Failed != 0 {
+				t.Fatalf("second move report %+v: %v", report, err)
+			}
+			if err = files.moveFromArchive(id); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(active); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("restored transcript differs: %v", err)
+			}
+		})
+	}
+}
+
+func TestArchivingClearsStaleFlatPrecompressionTemps(t *testing.T) {
+	_, from, files := sweepTarget(t)
+	id := string(from.ConversationID)
+	if err := os.MkdirAll(files.archiveRoot(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(files.archiveRoot(), "."+transcriptFileName(id)+gzSuffix)
+	stale, recent := base+".stale.tmp", base+".recent.tmp"
+	for _, path := range []string{stale, recent} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * archiveTempKeep)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.moveToArchive(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the stale flat temp was not removed: %v", err)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Fatalf("a recent temp was removed: %v", err)
 	}
 }

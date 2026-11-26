@@ -127,6 +127,8 @@ func retainedTranscriptName(entry os.DirEntry, dir string) (seam.OpaqueID, bool,
 			return "", false, nil
 		}
 		name = plainName
+	} else if shadowedMonthlyArchive(dir, name) {
+		return "", false, nil
 	}
 	if !strings.HasSuffix(name, ".jsonl") {
 		return "", false, fmt.Errorf("work replay: unrecognized transcript filename in %s", filepath.Base(dir))

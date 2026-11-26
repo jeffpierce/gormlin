@@ -40,6 +40,7 @@ export interface ArchivedJobPage {
   readonly total_exact: boolean;
   readonly has_more: boolean;
   readonly next_cursor?: string;
+  readonly cursor_reset?: boolean;
   readonly orphan_sidecars: readonly OrphanJobSidecars[];
   readonly orphan_total: number;
 }

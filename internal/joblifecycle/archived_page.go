@@ -69,9 +69,9 @@ func (s *Service) archiveCursorEncode(c archivedCursor) (string, error) {
 	return encoded, nil
 }
 
-func (s *Service) archiveCursorDecode(raw string, principal seam.OpaqueID) (archivedCursor, error) {
+func (s *Service) archiveCursorDecode(raw string) (archivedCursor, error) {
 	var c archivedCursor
-	bad := fmt.Errorf("archive cursor is invalid or expired; refresh the archive")
+	bad := fmt.Errorf("archive cursor is invalid or expired")
 	if len(raw) > 2048 {
 		return c, bad
 	}
@@ -89,7 +89,7 @@ func (s *Service) archiveCursorDecode(raw string, principal seam.OpaqueID) (arch
 	}
 	mac := hmac.New(sha256.New, s.archiveCursorKey)
 	_, _ = mac.Write(body)
-	if !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || c.Principal != principal || c.Epoch == "" || c.ID == "" || !jobfiles.IsArchiveMonth(c.Month) {
+	if !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || c.Principal == "" || c.Epoch == "" || c.ID == "" || !jobfiles.IsArchiveMonth(c.Month) {
 		return archivedCursor{}, bad
 	}
 	return c, nil
@@ -111,12 +111,14 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 	var cursor archivedCursor
 	var err error
 	if q.Cursor != "" {
-		cursor, err = s.archiveCursorDecode(q.Cursor, principal)
+		cursor, err = s.archiveCursorDecode(q.Cursor)
 		if err != nil {
-			return out, err
-		}
-		stamp := s.jobs.ArchiveStamp()
-		if cursor.Epoch != stamp.Epoch || cursor.Revision != stamp.Revision {
+			s.log.Info("jobs archive restarted from the first page", "module", "jobs", "cause", err.Error())
+			out.CursorReset = true
+			q.Cursor = ""
+		} else if cursor.Principal != principal {
+			return out, fmt.Errorf("archive cursor belongs to another principal")
+		} else if stamp := s.jobs.ArchiveStamp(); cursor.Epoch != stamp.Epoch || cursor.Revision != stamp.Revision {
 			return out, jobfiles.ErrArchiveChanged
 		}
 	}
