@@ -23,7 +23,7 @@ Pressing the Save button stores the rule as a new configuration revision and say
 - **Save request limit**.
 - **Refresh saved configuration** rereads what is saved, **Refresh models** rereads the model lists, and **Refresh counts** reads the observed counts.
 
-A line under the form says `New sends use the saved setting; no limit applies outside this window.` Sends already accepted keep the setting they started with. The count is not a subscription balance. The **Request limit** field's tooltip says `Counts include tool follow-up requests. A send whose outcome is uncertain stays counted.` A request inside an operation that is already running is admitted at the limit rather than parked.
+A line under the form says `New sends use the saved setting; no limit applies outside this window.` A decision already made keeps the setting it was made under; the next decision, even inside an operation that is already running, uses the saved limit. The count is not a subscription balance. The **Request limit** field's tooltip says `Counts include tool follow-up requests. A send whose outcome is uncertain stays counted.` A request inside an operation that is already running is admitted at the limit rather than parked.
 
 **Refresh counts** needs a valid window and shows **Observed count detail** for it: Occupied, Possible effect, Reserved, Held, Released and Unknown, plus **This period** for a rule that repeats.
 

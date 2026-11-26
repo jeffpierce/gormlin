@@ -39,7 +39,11 @@ func buildUsageStore(db *homes.Homes, authority *config.Authority, log *slog.Log
 }
 
 // livePolicyConfig reads the configuration a policy decision was admitted
-// under; it returns the live configuration.
+// under, whatever revision the caller names: the caller names the admission
+// revision, or the provider's configuration revision when validating a provider
+// selection, and this source answers with the LIVE configuration. That is the
+// rule: a limit saved mid-operation applies to the next decision, even inside an
+// operation that is already running; a decision already stored is not re-made.
 func livePolicyConfig(authority *config.Authority, log *slog.Logger) func(context.Context, uint64) (config.Snapshot, error) {
 	return func(ctx context.Context, revision uint64) (config.Snapshot, error) {
 		snapshot, err := authority.Read(ctx)
@@ -47,6 +51,10 @@ func livePolicyConfig(authority *config.Authority, log *slog.Logger) func(contex
 			log.Warn("usage policy configuration unreadable", "effect", "usage_policy_checks_fail_until_config_readable", "module", "usage",
 				"configuration_revision", revision, "cause", err.Error())
 			return config.Snapshot{}, fmt.Errorf("usage policy configuration read: %w", err)
+		}
+		if snapshot.Revision != revision {
+			log.Info("usage policy read live limits", "module", "usage",
+				"requested_revision", revision, "live_revision", snapshot.Revision)
 		}
 		return snapshot, nil
 	}

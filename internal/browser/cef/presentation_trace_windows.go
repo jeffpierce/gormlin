@@ -22,6 +22,7 @@ type presentationTrace struct {
 	intent  presentationRequest
 	pending map[Handle]presentationRequest
 	pages   map[Handle]*presentationPage
+	repairs chan repairRemeasureResult
 }
 
 type presentationRequest struct {
@@ -37,6 +38,10 @@ type presentationPage struct {
 	clickPoint                      image.Point
 	snapshotFailures, clickFailures []presentationWin32Failure
 	nativeFailures                  map[string]uint32
+	cleanHWND                       uintptr
+	cleanPageRect                   *image.Rectangle
+	cleanSeen                       bool
+	episode                         presentationRepairEpisode
 }
 
 func (s *presentationTrace) page(handle Handle) *presentationPage {
@@ -115,6 +120,7 @@ func (s *presentationTrace) flush(log *slog.Logger) {
 		s.snapshot(log, handle, request, page)
 		page.last = time.Now()
 	}
+	s.repairTick(log)
 }
 
 func (s *presentationTrace) snapshot(log *slog.Logger, handle Handle, request presentationRequest, pageState *presentationPage) {
@@ -145,11 +151,13 @@ func (s *presentationTrace) snapshot(log *slog.Logger, handle Handle, request pr
 	} else if mismatch {
 		pageState.reasons = reasons
 	}
-	log.Log(nil, level, "browser presentation snapshot", "module", moduleBrowser, "receipt", true,
+	extra := s.observePresentation(log, handle, request, pane, page, pageState, reasons, mismatch, len(failures) == 0)
+	args := []any{"module", moduleBrowser, "receipt", true,
 		"handle", handle, "source", request.source, "active_at_sample", handle == s.active,
 		"requested_pane_rect", pane, "requested_renderer_rect", paneRect(request.renderer), "pane_visible", request.visible, "shell_chrome_band", chrome, "page", page, "shell", shell, "shell_renderer", renderer,
 		"previous_sibling", windowIdentity(raw.previous), "next_sibling", windowIdentity(raw.next),
-		"mismatch", mismatch, "reasons", reasons, "effect", strings.Join(slices.Compact(effects), ", "), "win32_failures", failures)
+		"mismatch", mismatch, "reasons", reasons, "effect", strings.Join(slices.Compact(effects), ", "), "win32_failures", failures}
+	log.Log(nil, level, "browser presentation snapshot", append(args, extra...)...)
 }
 
 type presentationHit struct {
