@@ -58,6 +58,14 @@ static cef_load_handler_t* g_load = NULL;
 static cef_download_handler_t* g_download = NULL;
 static cef_browser_process_handler_t* g_bph = NULL;
 
+static void CEF_CALLBACK on_fullscreen_mode_change(cef_display_handler_t* self,
+                                                   cef_browser_t* browser,
+                                                   int fullscreen) {
+  (void)self;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_FULLSCREEN, NULL, fullscreen);
+}
+
 void shim_context_menu_install(cef_client_t* client);
 void shim_shell_permission_install(cef_client_t* client);
 void shim_jsdialog_install(cef_client_t* client);
@@ -237,6 +245,7 @@ void shim_client_init(void) {
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  g_display->on_fullscreen_mode_change = on_fullscreen_mode_change;
   shim_favicon_install(g_display);
   shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;
