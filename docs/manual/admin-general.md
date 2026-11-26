@@ -4,7 +4,7 @@
 
 **Admin > General** holds the defaults every agent inherits unless it sets its own. At the top right is **Open setup wizard**, which reopens the first-run setup.
 
-The page is a form made of titled groups. Edit any field and a small mark shows which fields differ from what is saved. A bar at the bottom says either `All changes saved` or `N unsaved changes` followed by the names of the changed groups, and always shows `Configuration revision N`. Press **Save changes** to apply everything at once, or **Discard** to throw your edits away (`Draft discarded.`). A field that cannot be read from the host shows `Unavailable`.
+The page is a form made of titled groups. Edit any field and a small mark shows which fields differ from what is saved. A bar at the bottom says either `All changes saved` or `N unsaved changes` and then the names of the changed fields and groups. Press **Save changes** to apply everything at once, or **Discard** to throw your edits away; the bar goes back to `All changes saved`. A field that cannot be read from the host shows `Unavailable`.
 
 If a value is invalid, saving is refused with a message that names the field and the allowed range, for example `Sidebar width must be a whole number from 180 to 360 pixels.` Your draft stays on screen.
 
@@ -31,7 +31,7 @@ Where the Palace lives and how it finds things by meaning. See [Memory](memory.m
 | Label | What it does |
 | --- | --- |
 | Database directory | Where Palace snapshots are stored. Applied at the next start of Gormlin. |
-| Default database | The logical database the local store selects. |
+| Default database | The database a Palace call uses when it names none. |
 | Embedding ollama URL | The Ollama address used to turn text into embeddings. Used by the next embedding or semantic search, no restart. It must be an absolute `http` or `https` URL. The same address is what [Auto routing](auto-routing.md) uses to reach its decision model. |
 | Embedding model | The embedding model name. Must not be empty. |
 | Embedding keep-alive | Ollama's keep-alive value, taken by the next embedding or search. |
@@ -44,13 +44,14 @@ Defaults for the built-in browser (see [Browser](browser.md)).
 | Label | What it does |
 | --- | --- |
 | Homepage | What the Browser tab's Home action opens, immediately. A new session also starts its first tab here. Must be `gormlin://home` or an absolute `https` URL. |
-| Search engine URL prefix | An absolute `http(s)` URL. What you type in the address bar is escaped and appended to it as-is. |
+| Search engine | An absolute `http(s)` URL. What you type in the address bar is escaped and appended to it as-is. |
 | Sidebar width | Default width of the history sidebar in pixels, 180 to 360. A width you have already dragged to wins. |
+| Download folder | Where downloads are saved. Blank uses your Downloads folder. Read at each download, no restart; the folder must already exist and be writable, checked when you save and again at each download. |
 | Sidebar collapsed by default | On or Off. The initial state for a history sidebar with no saved layout. Your own saved width and collapse choice win. |
 
 ### Logging
 
-Where diagnostic output goes and how much of it. Warnings and errors are always kept.
+Where diagnostic output goes and how much of it. At the default level, warnings and errors from every module are written.
 
 | Label | What it does |
 | --- | --- |
@@ -69,7 +70,7 @@ To turn on debug output for specific parts of Gormlin without touching these fie
 <!-- recheck: model-menu -->
 | Label | What it does |
 | --- | --- |
-| Default thinking level | The effort used when neither the chat nor the agent sets one, from the next request. Choices: `provider_default`, `minimal`, `low`, `medium`, `high`, `max`, or **Other (native token)...**, which lets you type a provider's own effort token. If a model lists its effort levels and yours is not among them (including `provider_default`), Gormlin uses the model's own default, then `medium`, then the model's first level. A model that lists no levels gets no effort setting. On Ollama, a value is sent only when the model advertises exactly that thinking value. The composer's Thinking chip shows the level actually sent and where it came from. |
+| Default thinking level | The effort used when neither the chat nor the agent sets one, from the next request. Choices: **Model default** (`provider_default`), `minimal`, `low`, `medium`, `high`, `max`, or **Other (native token)…**, which lets you type a provider's own effort token. If a model lists its effort levels and yours is not among them (including `provider_default`), Gormlin uses the model's own default, then `medium`, then the model's first level. A model that lists no levels gets no effort setting. On Ollama, a value is sent only when the model advertises exactly that thinking value. The composer's Thinking chip shows the level actually sent and where it came from. |
 | Show thinking by default | On: model thinking shows expanded in the transcript. Off: each thinking block starts collapsed; click it to read it. Nothing is hidden or removed either way. |
 
 ### Session
@@ -101,24 +102,22 @@ How Gormlin measures how much of a model's window is usable, and when it recomme
 | Warn at (fraction) | At this fill of usable capacity the context meter recommends compacting. | 0.9 |
 | Hard at (fraction) | At this fill of usable capacity, automatic summarize starts. | 1.0 |
 
-The rule the fields must obey is: margin at least 0, and 0 <= warn <= hard <= 1, with hard above 0. Otherwise saving is refused with that sentence. The group is saved with the rest of General and counts as one unsaved change when edited.
+Saving is refused unless margin ≥ 0 and 0 ≤ warn ≤ hard ≤ 1, with hard above 0: `Compaction fractions must satisfy margin ≥ 0 and 0 ≤ warn ≤ hard ≤ 1, with hard above 0.` A reserve that is not a whole number of tokens, zero or more, gets its own sentence. The group is saved with the rest of General and counts as one unsaved change when edited.
 
 ## Sessions
 
-**Admin > Sessions** shows where the app is pointed and lists your durable conversations. Everything here is read from the host.
+**Admin > Sessions** shows which chat is open, how sessions start, and lists your durable conversations. Everything here is read from the host.
 
 The first card lists:
 
-- **Startup mode**: the saved Default mode (`auto` or `manual`).
-- **Attached standing agent**: the agent this Gormlin is attached to.
-- **GUI-selected conversation**: the id of the conversation the chat view has open.
-- **Selected conversation owner**: the agent and title that conversation belongs to.
-- **Attached conversation**: the host's own current conversation.
+- **When Gormlin starts**: the saved Default mode in words, `Resume the last chat` for `auto` or `Start a new chat` for `manual`.
+- **Attached agent**: the agent this Gormlin is attached to, by its display name.
+- **Open conversation**: the conversation the chat view has open, as its title and agent; `Not in the conversations loaded below` when the list does not hold it.
+- **Agent's main conversation**: the attached agent's own main conversation, in the same form.
 - **Enabled agents**: how many standing agents are enabled.
-- **Catalog revision**: changes whenever the conversation list changes.
 
-**Open selected conversation** switches the chat view to the selected one.
+**Open selected conversation** brings the open conversation into the chat view.
 
-The second card is the **Conversation catalog**: up to 100 recorded conversations. Each row shows the title (or `Untitled conversation`), its id and generation, whether it is that agent's **Canonical Main** conversation, and a token line such as `Tokens: 12,400 of 200,000 budget (6%)`. The token line distinguishes recorded counters, host estimates, missing input/output coverage and unavailable usage. Only complete measured coverage below the warning threshold says **Within budget**. Recorded zero is different from missing counters. Missing rows are not called unused if replay is incomplete or only the largest subtotals are listed. Budget changes and finished requests refresh these figures automatically; failed refreshes retain clearly stale readings. The conversation that is open shows **Open now**; every other row has **Resume**. **Refresh catalog** rereads the list and the token figures.
+The second card is **Conversations**: up to 100 recorded conversations, newest first. Each row shows the title (or `Untitled conversation`), then `Main conversation of <agent>` or just the agent's name, then a token line such as `12,400 recorded. 6% of 200,000 budget. Within budget. Complete measured coverage. 12 counted requests.` The token line distinguishes recorded counters, host estimates, missing input/output coverage and unavailable usage. Only complete measured coverage below the warning threshold says **Within budget**. Recorded zero is different from missing counters. Missing rows are not called unused if replay is incomplete or only the largest subtotals are listed. Budget changes and finished requests refresh these figures automatically; failed refreshes retain clearly stale readings. The conversation that is open shows **Open now**; every other row has **Resume**. **Refresh list** rereads the list and the token figures, and **Older conversations** loads the next page.
 
 For what "Main" means, see [Chat](chat.md#conversations-and-main).

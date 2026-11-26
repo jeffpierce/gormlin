@@ -34,13 +34,9 @@ var restartFixtureBinding = seam.WorkBindingIntent{ModelBindingID: "binding", Ac
 
 func newRestartProfile(t *testing.T, ctx context.Context) *restartProfile {
 	t.Helper()
-	root := t.TempDir()
-	h, err := homes.Open(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root, h := openTestHomes(t)
 	s := NewStore(h, nil)
-	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+	if err := s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
 	parent, err := createRootWithTitleSource(ctx, "parent-agent", "Run owner", "manual")

@@ -5,12 +5,14 @@ package cef
 import "fmt"
 
 type probeEvent struct {
-	Type     string `json:"type"`
-	Trusted  bool   `json:"trusted"`
-	Key      string `json:"key"`
-	CharCode int    `json:"char_code"`
-	Data     string `json:"data"`
-	Value    string `json:"value"`
+	Type     string  `json:"type"`
+	Trusted  bool    `json:"trusted"`
+	Key      string  `json:"key"`
+	CharCode int     `json:"char_code"`
+	Data     string  `json:"data"`
+	Value    string  `json:"value"`
+	ClientX  float64 `json:"client_x"`
+	ClientY  float64 `json:"client_y"`
 }
 
 type probeKeyExpectation struct {

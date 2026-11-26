@@ -146,10 +146,10 @@ extern cef_v8value_t* (*p_cef_v8value_create_function)(
 extern cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*);
 extern cef_v8value_t* (*p_cef_v8value_create_undefined)(void);
 extern cef_v8value_t* (*p_cef_v8value_create_int)(int32_t);
+extern cef_v8value_t* (*p_cef_v8value_create_double)(double);
 extern cef_v8context_t* (*p_cef_v8context_get_current_context)(void);
 extern cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
     const cef_string_t*, size_t);
-
 #define SHELL_MAX_UNITS (64 * 1024 * 1024)
 typedef struct {
   cef_shared_memory_region_t* region;

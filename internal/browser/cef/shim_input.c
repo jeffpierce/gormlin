@@ -36,17 +36,17 @@ static void release_ref(cef_base_ref_counted_t* b) {
   if (b != NULL) b->release(b);
 }
 
-void shim_focus(int handle) {
+int shim_focus(int handle) {
   cef_browser_host_t* h = acquire_host(handle);
-  if (h == NULL) return;
+  if (h == NULL) return 0;
 #if defined(__APPLE__)
   shim_mac_content_t* content = shim_mac_content_get(handle);
-  if (content && content->owner_active) { release_ref(&h->base); return; }
+  if (content && content->owner_active) { release_ref(&h->base); return 1; }
   /* Typing needs the page window key; the shell command needs the shell key. */
   if (content) shim_mac_page_window_make_key(handle);
   else if (handle == g_shell_handle) shim_mac_shell_reclaim_key();
 #elif defined(__linux__)
-  if (shim_linux_owner_active(handle)) { release_ref(&h->base); return; }
+  if (shim_linux_owner_active(handle)) { release_ref(&h->base); return 1; }
   /* Like the Mac key window: the shell needs X focus back from a page. */
   if (handle == g_shell_handle) shim_linux_shell_takes_keyboard();
 #endif
@@ -57,12 +57,13 @@ void shim_focus(int handle) {
   if (handle != g_shell_handle) shim_linux_page_takes_keyboard(handle);
 #endif
   release_ref(&h->base);
+  return 1;
 }
 
-void shim_mouse_move(int handle, int x, int y, int modifiers) {
+int shim_mouse_move(int handle, int x, int y, int modifiers) {
   shim_owner_target(handle, x, y);
   cef_browser_host_t* h = acquire_host(handle);
-  if (h == NULL) return;
+  if (h == NULL) return 0;
   cef_mouse_event_t m;
   memset(&m, 0, sizeof(m));
   m.x = x;
@@ -70,13 +71,14 @@ void shim_mouse_move(int handle, int x, int y, int modifiers) {
   m.modifiers = (uint32_t)modifiers;
   h->send_mouse_move_event(h, &m, 0);
   release_ref(&h->base);
+  return 1;
 }
 
-void shim_mouse_click(int handle, int x, int y, int button, int up,
+int shim_mouse_click(int handle, int x, int y, int button, int up,
                        int click_count, int modifiers) {
   shim_owner_target(handle, x, y);
   cef_browser_host_t* h = acquire_host(handle);
-  if (h == NULL) return;
+  if (h == NULL) return 0;
   cef_mouse_event_t m;
   memset(&m, 0, sizeof(m));
   m.x = x;
@@ -85,6 +87,7 @@ void shim_mouse_click(int handle, int x, int y, int button, int up,
   h->send_mouse_click_event(h, &m, (cef_mouse_button_type_t)button, up,
                             click_count);
   release_ref(&h->base);
+  return 1;
 }
 
 /* macOS must never reach CEF's send_mouse_wheel_event for windowed content:
@@ -128,12 +131,12 @@ int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
  *
  * Not for a macOS page: CEF drops send_key_event there with no error. Mac
  * keys go through shim_mac_content_key (shim_content_key_darwin.m). */
-void shim_key_event(int handle, int type, int windows_key_code,
+int shim_key_event(int handle, int type, int windows_key_code,
                      int native_key_code, int modifiers,
                      unsigned short character,
                      unsigned short unmodified_character) {
   cef_browser_host_t* h = acquire_host(handle);
-  if (h == NULL) return;
+  if (h == NULL) return 0;
   cef_key_event_t e;
   memset(&e, 0, sizeof(e));
   e.size = sizeof(e);
@@ -145,6 +148,7 @@ void shim_key_event(int handle, int type, int windows_key_code,
   e.unmodified_character = unmodified_character;
   h->send_key_event(h, &e);
   release_ref(&h->base);
+  return 1;
 }
 
 int shim_load_url(int handle, const unsigned short* url, int len) {

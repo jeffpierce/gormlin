@@ -174,6 +174,7 @@ type Event struct {
 	JSDialog          JSDialogRequest
 	PageActivation    string // EventPageActivated: pointer_down or focus
 	KeyboardReturn    string // EventKeyboardReturn: the Keyboard* decision
+	KeyboardReturnAux int64  // EventKeyboardReturn: the native decision value
 	SecureRefusal     SecureRefusal
 	AppLink           AppLinkRequest
 }
@@ -238,6 +239,7 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		ev.PageActivation = pageActivationCause(aux)
 	case EventKeyboardReturn:
 		ev.KeyboardReturn = keyboardReturnDecision(aux)
+		ev.KeyboardReturnAux = aux
 	case EventContextCopyImage:
 		ev.ContextKind, ev.ContextTarget = int(aux), str
 	case EventContextSaveImage:

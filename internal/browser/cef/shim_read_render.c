@@ -204,6 +204,7 @@ static void render_context_created_impl(
          (size_t)g_contexts[slot].context_len * sizeof(unsigned short));
   g_contexts[slot].context = context;
   context->base.add_ref(&context->base);
+  shim_input_observe_install(browser, &g_contexts[slot]);
   render_send_lifecycle(frame, 1, bid, frame_id, frame_len, context_id,
                         g_contexts[slot].context_len);
   shim_webmcp_render_created(browser, frame, context,
@@ -225,6 +226,8 @@ static void render_context_released_impl(
     if (frame != NULL && frame->send_process_message != NULL)
       render_send_lifecycle(frame, 2, bid, slot->frame_id, slot->frame_len,
                             slot->context_id, slot->context_len);
+    if (slot->input_observer != NULL)
+      slot->input_observer->base.release(&slot->input_observer->base);
     slot->context->base.release(&slot->context->base);
     memset(slot, 0, sizeof(*slot));
     break;

@@ -167,7 +167,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 			_ = host.host.FocusContext(cef.WithAdditionalInputGuard(ctx, activeGuard), shellHandle)
 		}
 	}
-	readback := b.logNativeVisibility(handle, tabID, "stage.rect", cause, effectiveVisible)
+	readback := b.logNativeVisibility(context.Background(), handle, tabID, "stage.rect", cause, effectiveVisible)
 	b.logNativeOcclusion(handle, tabID, "stage.rect", len(holes), presentationErr, readback)
 	b.rememberRendererRect(renderer, source)
 	b.logRendererRect(ctx, handle, "stage.rect", source, rect, renderer, ev.Visible)

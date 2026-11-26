@@ -1,0 +1,123 @@
+# Every change: build the Windows product with its pinned CEF runtime, typecheck
+# the frontend, confirm the committed wiregen views are current, then vet and
+# test every Go package on its own. Each gate is a separate step, so a red run
+# names the gate that broke and one red package cannot hide the others.
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      # A CI change can be tried on a branch before it lands on main.
+      - 'ci/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref replaces the older run; nothing here writes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # buildversion needs a reachable v* tag; the default shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
+      # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
+      # beside the exe, and links the product exe with cgo.
+      - name: Build (tools/build.ps1)
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
+
+      - name: Frontend typecheck (npx tsc --noEmit)
+        shell: pwsh
+        working-directory: frontend
+        run: |
+          # build.ps1 already ran npm ci; reinstall only if it left no modules.
+          if (-not (Test-Path -LiteralPath node_modules -PathType Container)) {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
+          }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
+
+      - name: wiregen check (committed wire views are current)
+        shell: pwsh
+        run: |
+          go run ./tools/wiregen -check
+          if ($LASTEXITCODE -ne 0) { throw "tools/wiregen -check failed: $LASTEXITCODE" }
+
+      - name: go vet (per package)
+        shell: pwsh
+        run: |
+          # The CEF bindings need the pinned SDK's include root and its
+          # archive-derived cache salt. The build step downloaded the SDK; the
+          # pin only reports where it lives.
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
+          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
+          $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
+          $packages = @(go list ./...)
+          if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
+          if ($packages.Count -eq 0) { throw "go list ./... returned no packages; refusing to report an empty gate as green" }
+          $failed = @()
+          foreach ($pkg in $packages) {
+            go vet $pkg
+            if ($LASTEXITCODE -ne 0) {
+              $failed += $pkg
+              Write-Host "VET FAIL: $pkg"
+            } else {
+              Write-Host "VET OK: $pkg"
+            }
+          }
+          Write-Host "go vet: $($packages.Count - $failed.Count)/$($packages.Count) packages clean"
+          if ($failed.Count -gt 0) {
+            Write-Host "go vet failed for:"
+            $failed | ForEach-Object { Write-Host "  $_" }
+            throw "go vet failed for $($failed.Count) package(s)"
+          }
+
+      - name: go test (per package, -timeout 10m)
+        shell: pwsh
+        run: |
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
+          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
+          $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
+          $packages = @(go list ./...)
+          if ($LASTEXITCODE -ne 0) { throw "go list ./... failed: $LASTEXITCODE" }
+          if ($packages.Count -eq 0) { throw "go list ./... returned no packages; refusing to report an empty gate as green" }
+          # One package per go test run: packages that share machine resources
+          # interfere when run together under load. Failures are collected so
+          # every package still runs and the step names all the red ones.
+          $failed = @()
+          foreach ($pkg in $packages) {
+            Write-Host "==> go test -timeout 10m $pkg"
+            go test -timeout 10m $pkg
+            if ($LASTEXITCODE -ne 0) {
+              $failed += $pkg
+              Write-Host "TEST FAIL: $pkg"
+            }
+          }
+          Write-Host "go test: $($packages.Count - $failed.Count)/$($packages.Count) packages passed"
+          if ($failed.Count -gt 0) {
+            Write-Host "go test failed for:"
+            $failed | ForEach-Object { Write-Host "  $_" }
+            throw "go test failed for $($failed.Count) package(s)"
+          }

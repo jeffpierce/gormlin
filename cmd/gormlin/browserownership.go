@@ -98,7 +98,12 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 		return refuse("target_changed_during_admission", fmt.Errorf("browser target changed during admission"))
 	}
 	guarded := withBrowserTarget(cef.WithInputGuard(ctx, guard), binding)
-	if err := b.ensureRendererViewport(guarded, binding.handle); err != nil {
+	inputAction := false
+	switch action {
+	case "click_selector", "type_into_selector", "scroll", "select_option":
+		inputAction = true
+	}
+	if err := b.ensureRendererViewport(guarded, binding.handle, inputAction); err != nil {
 		return refuse("renderer_viewport_unavailable", err)
 	}
 	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)

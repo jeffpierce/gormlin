@@ -7,7 +7,10 @@ package cef
 */
 import "C"
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // Linux readback reports the actual X11 child XID, shell parent, sibling,
 // physical-pixel bounds, shape, gate, and cursor geometry. X11 does not expose
@@ -24,8 +27,12 @@ type WindowReadback struct {
 type OcclusionRect struct{ X, Y, Width, Height, Radius int }
 
 func (h *Host) WindowReadback(handle Handle) (WindowReadback, error) {
+	return h.WindowReadbackContext(context.Background(), handle)
+}
+
+func (h *Host) WindowReadbackContext(ctx context.Context, handle Handle) (WindowReadback, error) {
 	var raw C.shim_window_readback_t
-	if err := h.Do(func() error {
+	if err := h.DoContext(ctx, func() error {
 		if C.shim_window_readback(C.int(handle), &raw) == 0 {
 			return errors.New("cef: Linux X11 content-window readback unavailable")
 		}

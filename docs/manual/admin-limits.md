@@ -8,14 +8,14 @@
 
 One form edits all three kinds of ceiling, one route and model at a time.
 
-1. **Route and model**: choose a route and model from the list. Each entry reads `model - account - mode`. An entry marked `saved, inventory not observed` has a saved limit but its model list was not seen just now. A line under the list says the account, its billing class and the execution mode.
-2. **Ceiling unit**: `Requests`, `Elapsed time` or `Estimated API cost`. The fields below change with it.
+1. **Route and model**: choose a route and model from the list. Each entry reads `model · account`, plus `Native agent` when that mode applies. An entry marked `saved, inventory not observed` has a saved limit but its model list was not seen just now. A line under the list says the account, its billing class and, for that mode, the execution mode.
+2. **Ceiling unit**: only the units that lane supports. A local lane offers `Elapsed time` alone. A subscription offers `Requests`, and a lane the host prices per token also offers `Estimated API cost`; a metered lane priced per token offers cost alone. The fields below change with it.
 
-When a route's model list could not be read, or the list of routes and models is incomplete, a message at the top of the form names the route and the reason, one line each. Choosing another route and model does not clear it; it changes only when the lists are read again (**Refresh models**). A message about the route and model you are editing, such as a refused save, sits below it and clears when you choose another one.
+When a route's model list could not be read, or the list of routes and models is incomplete, a message at the top of the form names the route and the reason, one line each. Choosing another route and model does not clear it; it changes only when the lists are read again (**Refresh models**). A message about the route and model you are editing, such as a refused save, sits below it and clears when you choose another one; on the elapsed-time and estimated-cost forms, editing a field clears it too.
 
-Every kind has an **Enabled** checkbox, a **UTC start** and a **UTC end**. Times are always UTC, to the second. The limit applies only inside that window; outside it, no limit applies. A route and model with no saved limit shows `This route and model has no saved limit yet. Set the limit and period, then save it.`
+Every kind has an **Enabled** checkbox, a **UTC start**, a **UTC end** and a **Repeats** choice (`Once, over the whole window`, `Every day`, `Every week` or `Every month`). Times are always UTC, to the second. The limit applies only inside that window, and a repeating rule counts only its current period; outside the window, no limit applies. A route and model with no saved request limit shows `This route and model has no saved limit yet. Set the limit and period, then save it.`; the elapsed-time and estimated-money forms say no window is saved and that new rules start disabled.
 
-Pressing the Save button stores the rule as a new configuration revision and says which. If it is refused, your draft stays. The save buttons are disabled until you change something.
+Pressing the Save button stores the rule as a new configuration revision and says `Saved.` If it is refused, your draft stays. The save buttons are disabled until you change something.
 
 #### Requests
 
@@ -23,47 +23,38 @@ Pressing the Save button stores the rule as a new configuration revision and say
 - **Save request limit**.
 - **Refresh saved configuration** rereads what is saved, **Refresh models** rereads the model lists, and **Refresh counts** reads the observed counts.
 
-A short table explains how a request limit behaves:
+A line under the form says `New sends use the saved setting; no limit applies outside this window.` Sends already accepted keep the setting they started with. The count is not a subscription balance. The **Request limit** field's tooltip says `Counts include tool follow-up requests. A send whose outcome is uncertain stays counted.` A request inside an operation that is already running is admitted at the limit rather than parked.
 
-| | |
-| --- | --- |
-| New sends | Use the saved setting. |
-| Already accepted sends | Keep the setting they started with. |
-| Counts | Include tool follow-up requests. |
-| Uncertain outcome | A request whose result is not known still counts. |
-| Balance | This is not a subscription balance. |
-| Outside this UTC window | No limit applies. |
-
-**Refresh counts** needs a valid window and shows **Observed count detail** for it: Occupied, Possible effect, Reserved, Held, Released and Unknown.
+**Refresh counts** needs a valid window and shows **Observed count detail** for it: Occupied, Possible effect, Reserved, Held, Released and Unknown, plus **This period** for a rule that repeats.
 
 #### Elapsed time
 
-- **Saved elapsed-time window**: a list of this route and model's windows, with **Add another window** at the end. New rules start disabled.
+- **Saved elapsed-time window**: this route and model's saved windows, with **Add another window** at the end; with none saved, a line says so and new rules start disabled.
 - **Elapsed limit (seconds)**: how long, in seconds (fractions allowed down to a millisecond).
 - **Save elapsed-time limit**.
-- **Refresh elapsed time** shows the **Observed elapsed-time measurement**: **Elapsed lower bound**, **Coverage** (`Complete` or `Incomplete`), **Qualified intervals** and **Open intervals**.
+- **Refresh elapsed time** shows the **Observed elapsed-time measurement**: **Elapsed lower bound**, **Coverage** (`Complete` or `Incomplete`), **Intervals counted** and **Intervals still running**; a line under the heading says whether reaching the limit warns and work goes on or stops new work.
 
 Overlapping work on the same lane is measured once.
 
 #### Estimated API cost
 
-- **Saved estimated-money window**, with **Add another window**. New rules start disabled.
+- **Saved estimated-money window**, with **Add another window**; with none saved, a line says so and new rules start disabled.
 - **Estimated API cost ceiling**: a non-negative decimal amount.
 - **Currency**: a three-letter code.
 - **Save estimated-money limit**.
-- **Refresh estimated API cost** shows **Estimated API cost** with **Valued amount** (`at least ...` when coverage is incomplete), **Coverage**, and **Valued attempts**.
+- **Refresh estimated API cost** shows **Estimated API cost** with **Valued amount** (`at least ...` when coverage is incomplete), **Coverage**, **Attempts with a cost** and **Attempts with no cost**.
 
 It is an estimate from published prices, not a bill. For some billing classes it is not applicable or not available, and the panel says so.
 
 ### What happens at a ceiling
 
-When a turn would pass a request, time or estimated-cost ceiling, it is parked rather than sent. A card titled `A policy ceiling is waiting for your decision` appears on the Board (see [Work](work.md#needs-your-ruling)) with three choices:
+When a turn would pass a request, estimated-cost or stopping elapsed-time ceiling, it is parked rather than sent; a local lane's elapsed-time ceiling only warns, so work goes on. A card on the Board (see [Work](work.md#needs-your-ruling)) names the model, reads `Parked`, and shows what was measured against each ceiling and its UTC window. It offers up to three choices:
 
 - **Raise the ceiling** or **Raise ceilings** applies higher values to one or several rules in a single ruling. Fields you leave at their current values are skipped. For estimated API cost, enter a decimal amount in the rule's currency. The turn can resume once its limits allow it.
 - **Send once**: let this one turn through and leave the ceiling as it is.
 - **Cancel**.
 
-For an estimated-cost ceiling, the Alerts table also says: `Reached; new work is stopped and held on the Board.`
+A card with no ceiling it can raise, such as one held because its model has no published price, says so instead. Once an estimated-cost or a stopping elapsed-time ceiling is reached, the Alerts table says `Reached; new work is stopped and held on the Board.`; a warning-only lane says `Reached. Work goes on, since nothing is billed.`
 
 ### Published model pricing
 
@@ -80,16 +71,16 @@ Below the ceilings, **Published model pricing** shows where Gormlin's price esti
 
 ### The badge
 
-A preview of the badge on Gormlin's icon: how many things are waiting on you (`Nothing waiting`, `Waiting for your ruling`, or `Dispatch stopped`). Running agents are the normal state and do not add to it. It is on only if the channel setting below enables it.
+A preview of the badge on Gormlin's icon: how many things are waiting on you (`Nothing waiting`, `Waiting for your ruling`, `Dispatch stopped`, or `Waiting state unavailable`). It counts task holds, blocked goals and parked policy ceilings; turning off an event's **Badge** switch below keeps it out of the count. Running agents and other routine outcomes are the normal state and do not add to it.
 
 ### Which events reach which channel
 
-A grid of events down the side and channels across the top. Each cell is an on/off toggle; a cell the host cannot deliver reads `Unavailable`, and a note under the grid gives the host's own reason (for example, macOS notifications turned off in System Settings).
+A grid of events down the side and channels across the top. Each cell is a toggle reading `On`, `Off` or `Not reported`; a cell the host cannot deliver reads `Unavailable`, one that does not apply to its event shows `—`, and a note under the grid gives the host's own reason (for example, macOS notifications turned off in System Settings).
 
 Events:
 
 - A task parked on a hold
-- A request ceiling was reached
+- A cost ceiling was reached
 - A task failed
 - A job finished
 - A conversation reached 80% or 100% of its token budget
@@ -102,7 +93,7 @@ Each click saves immediately. If it cannot be saved, a message says so and the t
 
 ### Ceilings, per lane
 
-A table with one row per route and model that has a ceiling: **Lane**, **Measured in**, **Ceiling**, **Used this period**, and **When it's reached**. The used figure is a bar with a percentage, for a request ceiling `N of M requests`; for money it says `at least ...` when coverage is incomplete. **Refresh** rereads. **Review usage** opens the Usage view. A line shows when it was observed and whether the reading is complete. Set or change a ceiling under [Usage & limits](#policy-limits) above.
+Rows are grouped under collapsible lane headings: a heading names the account and billing class and says how many ceilings its models have and how many are reached. Each row carries **Lane**, **Measured in**, **Ceiling**, **Used this period**, and **When it's reached**. The used cell is a bar beside the figure used: for a request ceiling the bar's accessible text reads `N of M requests`, and for time and money the figure is prefixed `at least` when coverage is incomplete. **Refresh** rereads. **Review usage** opens the Usage view. A line shows when the state was observed and names any details that are unavailable. Set or change a ceiling under [Usage & limits](#policy-limits) above.
 
 
 ### Session token warnings

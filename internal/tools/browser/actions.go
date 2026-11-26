@@ -2,20 +2,18 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// actionResult is what the agent sees of a click or type: that the input was
-// issued, the value read back from the field, and the page it landed on. How
-// the input was delivered, the measured target and the cursor movement go to
-// the "browser input issued" log line. Neither a successful queue callback nor
-// a matching readback proves delivery into that page; CEF input has no
-// expected-context argument.
+// actionResult reports the input outcome, the measured page, and any value
+// read back from the field. Delivery confirmation comes from the native host.
 type actionResult struct {
 	Action                 string  `json:"action"`
 	Outcome                string  `json:"outcome"`
@@ -81,7 +79,7 @@ func (f *Family) clickSelector(ctx context.Context, params map[string]any) (tool
 		return tools.ToolResult{}, refuseErr
 	}
 	cx, cy := target.Rect.Center()
-	inputCtx, dispatchID := withInputDispatch(ctx, "click_selector", append(targetRectAttrs(target),
+	inputCtx, dispatchID := withInputDispatch(seam.WithBrowserInputContext(ctx, target.Context), "click_selector", append(targetRectAttrs(target),
 		slog.Int("selector_len", len(selector)))...)
 	delta, measured, injectErr := measureCursorDelta(func() error {
 		if err := f.Host.MouseMove(inputCtx, cx, cy); err != nil {
@@ -93,20 +91,56 @@ func (f *Family) clickSelector(ctx context.Context, params map[string]any) (tool
 		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "click_selector")
 	}
 	if injectErr != nil {
-		return tools.ToolResult{}, newError(CodeUnknown, "click_selector", "host-injected click failed", injectErr)
+		return tools.ToolResult{}, hostInputError("click_selector", "host-injected click failed", injectErr)
 	}
-	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "click_selector",
+	outcome, delivery := inputOutcome(f.Host)
+	slog.InfoContext(ctx, "browser input "+outcome, "module", FamilyModule, "action", "click_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta,
-		"input_delivery", "not_context_fenced", "target_context_id", target.Context.ContextID,
+		"input_delivery", delivery, "target_context_id", target.Context.ContextID,
 		"target_observed_at", target.ObservedAt, "metadata_source", "target_measurement",
 		"target_rect", target.Rect, "elapsed_ms", time.Since(start).Milliseconds())
 	result, err := tools.JSONResult(actionResult{
-		Action: "click_selector", Outcome: "issued", URL: target.URL, Title: target.Title,
+		Action: "click_selector", Outcome: outcome, URL: target.URL, Title: target.Title,
 	})
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
 	return frameToolResult(ctx, NewWebContentSecurity("browser.click_selector"), result)
+}
+
+func inputOutcome(host BrowserHost) (outcome, delivery string) {
+	if confirming, ok := host.(interface{ ConfirmsInputDelivery() bool }); ok && confirming.ConfirmsInputDelivery() {
+		return "delivered", "renderer_confirmed"
+	}
+	return "issued", "not_context_fenced"
+}
+
+func hostInputError(action, message string, err error) *Error {
+	var unconfirmed interface{ InputDeliveryUnconfirmed() bool }
+	if errors.As(err, &unconfirmed) && unconfirmed.InputDeliveryUnconfirmed() {
+		detail := "The input may have reached the page."
+		var caused interface{ InputRefusalCause() string }
+		if errors.As(err, &caused) {
+			detail += " The host reported " + caused.InputRefusalCause() + "."
+		}
+		return newError(CodeInputDeliveryUnconfirmed, action, detail+" Check the page before acting again.", err)
+	}
+	var named interface{ RefusalCode() string }
+	if errors.As(err, &named) {
+		if code := named.RefusalCode(); code != "" {
+			var caused interface{ InputRefusalCause() string }
+			if errors.As(err, &caused) {
+				code += ", cause " + caused.InputRefusalCause()
+			}
+			detail := "Native input unit refused (" + code + ")."
+			if action == "type_into_selector" {
+				detail += " Earlier input in this action may have reached the page."
+			}
+			return newError(CodeInputRefused, action, detail, err)
+		}
+		return newError(CodeUnknown, action, message+": some input in the unit may have reached the page", err)
+	}
+	return newError(CodeUnknown, action, message, err)
 }
 
 func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
@@ -126,26 +160,25 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		return tools.ToolResult{}, refuseErr
 	}
 	cx, cy := target.Rect.Center()
-	// Only the focus click carries the dispatch receipt: per-key units stay
-	// debug-module records with no flush barrier, and typed text is never logged.
-	clickCtx, dispatchID := withInputDispatch(ctx, "type_into_selector", append(targetRectAttrs(target),
+	// The host correlates every native unit to the measured renderer context.
+	inputCtx, dispatchID := withInputDispatch(seam.WithBrowserInputContext(ctx, target.Context), "type_into_selector", append(targetRectAttrs(target),
 		slog.Int("selector_len", len(selector)), slog.Bool("submit", submit))...)
 
 	delta, measured, injectErr := measureCursorDelta(func() error {
 		// Click to focus, then key events per rune; Enter last when submit.
-		if err := f.Host.MouseMove(ctx, cx, cy); err != nil {
+		if err := f.Host.MouseMove(inputCtx, cx, cy); err != nil {
 			return err
 		}
-		if err := f.Host.MouseClick(clickCtx, cx, cy); err != nil {
+		if err := f.Host.MouseClick(inputCtx, cx, cy); err != nil {
 			return err
 		}
 		for _, r := range text {
-			if err := f.Host.Key(ctx, KeyEvent{Character: r}); err != nil {
+			if err := f.Host.Key(inputCtx, KeyEvent{Character: r}); err != nil {
 				return fmt.Errorf("key event failed: %w", err)
 			}
 		}
 		if submit {
-			return f.Host.Key(ctx, KeyEvent{IsEnter: true})
+			return f.Host.Key(inputCtx, KeyEvent{IsEnter: true})
 		}
 		return nil
 	})
@@ -153,14 +186,15 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "type_into_selector")
 	}
 	if injectErr != nil {
-		return tools.ToolResult{}, newError(CodeUnknown, "type_into_selector", "host-injected type failed", injectErr)
+		return tools.ToolResult{}, hostInputError("type_into_selector", "host-injected type failed", injectErr)
 	}
 
-	result := actionResult{Action: "type_into_selector", Outcome: "issued", URL: target.URL, Title: target.Title}
+	outcome, delivery := inputOutcome(f.Host)
+	result := actionResult{Action: "type_into_selector", Outcome: outcome, URL: target.URL, Title: target.Title}
 	f.readInputValue(ctx, target, selector, &result)
-	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "type_into_selector",
+	slog.InfoContext(ctx, "browser input "+outcome, "module", FamilyModule, "action", "type_into_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta, "submit", submit,
-		"input_delivery", "not_context_fenced", "target_context_id", target.Context.ContextID,
+		"input_delivery", delivery, "target_context_id", target.Context.ContextID,
 		"target_observed_at", target.ObservedAt, "metadata_source", "target_measurement",
 		"target_rect", target.Rect, "elapsed_ms", time.Since(start).Milliseconds(),
 		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,

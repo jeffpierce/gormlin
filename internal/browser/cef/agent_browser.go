@@ -45,8 +45,8 @@ func (h *Host) OpenAgentBrowser(ctx context.Context, url string) (*AgentSession,
 // Handle is the native handle, for logs and read correlation only.
 func (s *AgentSession) Handle() Handle { return s.handle }
 
-func (s *AgentSession) agentCall(ctx context.Context, unit string, call func(C.int) C.int) error {
-	return s.windowlessCall(ctx, func() error {
+func (s *AgentSession) agentInput(ctx context.Context, unit string, call func(C.int) C.int) error {
+	return s.host.sendUnobservedInput(ctx, s.handle, unit, s.windowlessCall, func() error {
 		if call(C.int(s.handle)) == 0 {
 			return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (%s)", s.handle, unit)}
 		}
@@ -87,15 +87,15 @@ func (s *AgentSession) Reload(ctx context.Context) error {
 }
 
 func (s *AgentSession) MouseMove(ctx context.Context, x, y int32) error {
-	return s.agentCall(ctx, "mouse_move", func(h C.int) C.int { return C.shim_agent_mouse_move(h, C.int(x), C.int(y)) })
+	return s.agentInput(ctx, "mouse_move", func(h C.int) C.int { return C.shim_agent_mouse_move(h, C.int(x), C.int(y)) })
 }
 
 func (s *AgentSession) Click(ctx context.Context, x, y int32) error {
-	return s.agentCall(ctx, "click", func(h C.int) C.int { return C.shim_agent_mouse_click(h, C.int(x), C.int(y)) })
+	return s.agentInput(ctx, "click", func(h C.int) C.int { return C.shim_agent_mouse_click(h, C.int(x), C.int(y)) })
 }
 
 func (s *AgentSession) Wheel(ctx context.Context, x, y, dx, dy int32) error {
-	return s.agentCall(ctx, "wheel", func(h C.int) C.int {
+	return s.agentInput(ctx, "wheel", func(h C.int) C.int {
 		return C.shim_agent_mouse_wheel(h, C.int(x), C.int(y), C.int(dx), C.int(dy))
 	})
 }
@@ -103,10 +103,10 @@ func (s *AgentSession) Wheel(ctx context.Context, x, y, dx, dy int32) error {
 // Keys dispatches one coherent stroke (or surrogate pair) as one native unit.
 func (s *AgentSession) Keys(ctx context.Context, events []KeyInput) error {
 	sequence := append([]KeyInput(nil), events...)
-	return s.windowlessCall(ctx, func() error {
-		for _, e := range sequence {
+	return s.host.sendUnobservedInput(ctx, s.handle, "key", s.windowlessCall, func() error {
+		for i, e := range sequence {
 			if C.shim_agent_key(C.int(s.handle), C.int(e.EventType), C.int(e.WindowsKeyCode), C.int(e.Modifiers), C.ushort(e.Character)) == 0 {
-				return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (key)", s.handle)}
+				return &DispatchError{Code: "agent_browser_gone", EffectStarted: i > 0, Cause: fmt.Errorf("cef: agent browser %d is closed (key)", s.handle)}
 			}
 		}
 		return nil
@@ -128,7 +128,12 @@ func (s *AgentSession) Capture(ctx context.Context) (capture.Result, error) {
 	if err != nil {
 		return capture.Result{}, err
 	}
-	if err := s.agentCall(ctx, "invalidate", func(h C.int) C.int { return C.shim_agent_invalidate(h) }); err != nil {
+	if err := s.windowlessCall(ctx, func() error {
+		if C.shim_agent_invalidate(C.int(s.handle)) == 0 {
+			return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (invalidate)", s.handle)}
+		}
+		return nil
+	}); err != nil {
 		return capture.Result{}, err
 	}
 	deadline := time.NewTimer(agentFrameWait)

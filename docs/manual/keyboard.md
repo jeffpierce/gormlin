@@ -4,7 +4,7 @@ This page lists the keys Gormlin responds to. Everything here is wired in the ap
 
 ## Which modifier key
 
-Use **Ctrl** on Windows and Linux and **Cmd** on macOS. Where this page says "Ctrl/Cmd", that is what it means. The in-app handlers actually accept either key on any system, but the browser keys that act while a web page has focus accept only the platform's own key (Ctrl on Windows and Linux, Cmd on macOS).
+Use **Ctrl** on Windows and Linux and **Cmd** on macOS. Where this page says "Ctrl/Cmd", that is what it means. The app's own handlers accept either key on any system, but the Browser's shortcuts want the platform's own key (Ctrl on Windows and Linux, Cmd on macOS), whether the focus is in its toolbar or in the page.
 
 The Quick Actions list prints its hints with "Ctrl" (for example "Ctrl+7") on every system. On a Mac, read that as Cmd.
 
@@ -30,8 +30,9 @@ These work anywhere in the main window, except while a dialog is open (a dialog 
 | Ctrl/Cmd+7 | Open Jobs. |
 | Ctrl/Cmd+8 | Open the usage detail. |
 | Ctrl/Cmd+\ | Collapse the chat. |
-| Ctrl/Cmd+K | Open the conversation picker with its "Search all conversations" box focused. |
+| Ctrl/Cmd+K | Open the conversation picker with its "Search conversation titles" box focused. |
 | Ctrl/Cmd+Shift+P | Open Quick Actions. |
+| F1 | Open Help, the manual, in the stage. |
 | F6 / Shift+F6 | Move focus to the next / previous zone (see below). |
 
 Ctrl/Cmd+5 is reserved for Teams. Teams is not available in this build, so the key does nothing.
@@ -52,7 +53,7 @@ If keyboard focus is inside the Browser (its toolbar or panels, or the page itse
 
 ### Quick Actions
 
-Ctrl/Cmd+Shift+P opens a small command list called Quick Actions. Type to narrow the list, Up and Down move through it, Enter runs the highlighted action and closes the list, and Esc closes it without running anything. The list contains Open Board, Open Jobs, Open Browser, Open Admin, New conversation, Search conversations, Open usage detail, and, only while an agent is driving the browser, "Stop the agent driving the browser".
+Ctrl/Cmd+Shift+P opens a small command list called Quick Actions. Type to narrow the list, Up and Down move through it, Enter runs the highlighted action and closes the list, and Esc closes it without running anything. The list contains Open Board, Open Jobs, Open Browser, Open Admin, Open Help, New conversation, Search conversations, Open usage detail, and, only while an agent is driving the browser, "Stop the agent driving the browser".
 
 ### Esc
 
@@ -154,7 +155,7 @@ These keys always work, even while an agent is browsing: like your toolbar click
 | Ctrl+U (Cmd+Option+U on a Mac) | View page source: open the page's source in a new tab. With focus in the page, a page that uses the key itself (an editor's underline, say) keeps it. A secure tab's source opens in a secure tab. |
 | Ctrl/Cmd+`+`, `-`, `0` | Zoom the page in, out, reset. |
 
-In the address bar, Tab cycles the bar's intent (the small button at its left names the current one) and Shift+Tab cycles backward. Up and Down move through suggestions and Enter picks the highlighted one.
+In the address bar, Tab cycles the bar's intent (the small button at its left names the current one); Shift+Tab leaves the field. Up and Down move through suggestions and Enter picks the highlighted one.
 
 ### Where typing goes
 
@@ -183,4 +184,4 @@ In the address bar, Tab cycles the bar's intent (the small button at its left na
 
 ## Native menu (macOS)
 
-On a Mac, Gormlin installs a standard menu bar with these key equivalents: Hide Gormlin (Cmd+H), Hide Others (Cmd+Option+H), Quit Gormlin (Cmd+Q), Close Window (Cmd+W), Undo (Cmd+Z), Redo (Cmd+Shift+Z), Cut, Copy, Paste and Select All (Cmd+X, C, V, A), and Minimize (Cmd+M). Windows and Linux have no menu bar; the keys above are the full set.
+On a Mac, Gormlin installs a standard menu bar with these key equivalents: Hide Gormlin (Cmd+H), Hide Others (Cmd+Option+H), Quit Gormlin (Cmd+Q), Close Window (Cmd+W), Undo (Cmd+Z), Redo (Cmd+Shift+Z), Cut, Copy, Paste and Select All (Cmd+X, C, V, A), Minimize (Cmd+M), and Gormlin Help (Cmd+?). Windows and Linux have no menu bar; the keys above are the full set.

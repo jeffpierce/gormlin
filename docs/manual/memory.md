@@ -32,13 +32,13 @@ Scores and ranks only mean something inside one recall. Do not compare them betw
 
 ## Admin > Memory Bank
 
-Open Admin and choose **Memory Bank** (see [Admin](admin.md)). The page has, top to bottom:
+Open Admin and choose **Memory Bank** (see [Admin](admin.md)). Below the Session orientation panel, the controls are, top to bottom:
 
 ### Choosing what to look at
 
+- Four search modes, as buttons: **Browse**, **Recall**, **Similarity**, **Graph**.
 - **Database** menu, **Archive** menu, and a **New memory** button.
 - **Create database** (a collapsed section). Give it a name of 1 to 64 letters, numbers, underscores or hyphens, starting with a letter or number, and an optional description of up to 256 bytes. Windows device names such as `con` or `nul` are refused. After it is created, it appears in the Database menu. If the outcome is unclear, **Retry same command** is safe to press.
-- Four search modes, as buttons: **Browse**, **Recall**, **Similarity**, **Graph**.
 
 ### Browse
 
@@ -48,7 +48,7 @@ Type in **Find** (subject, content, type or keyword) and press Enter or **Find**
 
 Type what you are trying to remember and press Enter or **Recall**. This runs the same three-way recall the agents use against the selected database, without changing anything. The result line says how many results came back, by which search method, and why the gate accepted or rejected them (for example "cleared the dense floor" or "every arm was below its floor"). Each result shows its rank, score, number and database, and which evidence matched. A note appears when recall ran degraded. Click a result to open it.
 
-**Authority view** defaults to Current. Choose Historical to include superseded memories and their authority lineage; the Archive menu still controls whether active, archived or all memories are eligible. The result line names the query and authority view that produced that page. Starting a new recall clears the old page while the new request runs.
+**Authority view** defaults to Current. Choose Historical to include superseded memories and their authority lineage; the Archive menu still controls whether active, archived or all memories are eligible. The result line names the query that produced that page; changing the authority view or the Archive menu clears the page rather than relabelling it. Starting a new recall clears the old page while the new request runs.
 
 ### Similarity
 
@@ -93,7 +93,7 @@ Pressing **Stop** or **Resume unfinished** again is always safe, including after
 
 Agents get one tool called `palace`. Each call names an **area** and one action. The areas an agent can reach are:
 
-- **memory**: list databases, query (search), get, save, delete. Saving without an entry number creates an entry. To change one, save with its `memory_id` and the new content; fields left out keep their current values. A save always lands on the current version; the reply and the log name the version it replaced.
+- **memory**: list databases, query (search), get, save, delete. Saving without an entry number creates an entry. To change one, save with its `memory_id` and the new content; fields left out keep their current values, except `archived`, which is always written and saves false when left out. A save always lands on the current version; the reply and the log name the version it replaced.
 - **recall**: the three-way search described above, over one database or up to 16 named databases; `authority_intent` may be `current` or `historical`.
 - **graph** and **crosslink**: read an entry's relationships and neighbourhood, link or unlink entries. Crosslinks connect entries in two different databases.
 - **semantic**, **index** and **similarity**: embed an entry, search by meaning, check or run index maintenance, and read nearest-neighbour data.

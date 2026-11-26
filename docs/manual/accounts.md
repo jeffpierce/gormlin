@@ -6,17 +6,17 @@ You manage accounts in **Admin**, in the **Providers** section (see [Admin](admi
 
 ## The routes you can choose
 
-Every account is enrolled on one route. The **Provider** list in setup and in Admin offers these, in this order:
+Every account is enrolled on one route. The **Provider** list in setup and in Admin offers these, in this order. Setup shows a chip beside the list with the chosen route's billing words (**billed to your plan**, **billed per token** or **no per-token cost**); Admin's list is the same routes in a plain dropdown.
 
-| Provider | Billed how (the chip beside the list) | What it needs |
+| Provider | Billed how (setup chip) | What it needs |
 | --- | --- | --- |
-| Claude subscription | Uses your Claude plan | A Claude Code sign-in on this computer |
-| Claude API | Billed per token | An Anthropic API key |
-| OpenAI Codex | Uses your ChatGPT plan | The Codex program, signed in with ChatGPT |
-| OpenAI API | Billed per token | An OpenAI API key |
-| Gemini API | Billed per token | A Google Gemini API key |
-| Ollama Cloud | Uses your Ollama plan | An Ollama API key |
-| Ollama | Local models are free; cloud models use your Ollama plan | Ollama running on this computer. Signed in to an Ollama account, it also offers Ollama's cloud models |
+| Claude subscription | billed to your plan | A Claude Code sign-in on this computer |
+| Claude API | billed per token | An Anthropic API key |
+| OpenAI Codex | billed to your plan | The Codex program, signed in with ChatGPT |
+| OpenAI API | billed per token | An OpenAI API key |
+| Gemini API | billed per token | A Google Gemini API key |
+| Ollama Cloud | billed per token | An Ollama API key |
+| Ollama | no per-token cost | Ollama running on this computer. Signed in to an Ollama account, it also offers Ollama's cloud models |
 
 OpenAI-compatible hosts (OpenRouter, Fireworks, or a host of your own) are added separately; see [OpenAI-compatible hosts](#openai-compatible-hosts).
 
@@ -33,7 +33,7 @@ Gormlin looks for what it can find itself and only asks for what it cannot.
 
 ### Claude subscription
 
-Gormlin uses the sign-in that Claude Code keeps on your computer (a `.credentials.json` file in your Claude folder). It reads that sign-in each time it sends and renews the access token when it has expired. It never holds a copy of its own, and it does not ask for a pasted token.
+Gormlin uses the sign-in that Claude Code keeps on your computer (a `.credentials.json` file in your Claude folder). It reads that sign-in each time it sends. When the access token has expired it refreshes it and keeps the refreshed session in its own protected store, leaving Claude Code's file unchanged; a new Claude Code sign-in is adopted on the next use. It does not ask for a pasted token.
 
 The status row walks down the same chain each time, offering only a step that can work on your machine:
 
@@ -42,7 +42,7 @@ The status row walks down the same chain each time, offering only a step that ca
 - Claude Code missing but npm present: press **Install Claude Code**. Gormlin shows the exact command it will run and nothing runs until you press **Run the install**.
 - Neither present: "Node.js isn't installed" with a **Get Node.js** link.
 
-Only one Gormlin account can read a given Claude sign-in. If another account already does, the form says "This Claude sign-in is already <account>" and offers nothing to connect, because a second account on the same sign-in would bill the same subscription twice.
+Only one Gormlin account can read a given Claude sign-in. If another account already does, the form says "This Claude sign-in is already used by <account>" and offers nothing to connect, because a second account on the same sign-in would bill the same subscription twice.
 
 ### Claude API, OpenAI API, Gemini API, Ollama Cloud
 
@@ -69,7 +69,7 @@ Gormlin tells you when a Codex account cannot bill the plan you meant. The accou
 
 ### Ollama
 
-The Ollama on this computer is one account. It lists the models that Ollama holds, which are free, and, when that Ollama is signed in to an Ollama account, Ollama's cloud models, which use that account's plan. The form says which: "Ollama is signed in: its cloud models are included" or "Ollama is not signed in: local models only". If you sign in to Ollama later, choose **Ollama** in Add account again and **Connect** adds the cloud models to the account you already have.
+The Ollama on this computer is one account. It lists the models that Ollama holds, which are free, and, when that Ollama is signed in to an Ollama account, Ollama's cloud models, which use that account's plan. The form says which: "Includes cloud models, which use your Ollama plan." or "Local models only. Sign in to Ollama for cloud models." If you sign in to Ollama later, choose **Ollama** in Add account again and **Connect** adds the cloud models to the account you already have ("Adds cloud models to <account>.").
 
 - **Ollama** needs Ollama running on this computer ("Ollama is running"; otherwise "Ollama isn't running" with a **Get Ollama** link). An optional **Endpoint** field lets you use a second Ollama on another port, for example `http://127.0.0.1:11435`. Leave it empty to use the one Gormlin found. The endpoint must be `http://`, point to this computer (`localhost`, `127.0.0.1` or `[::1]`), and have no path; a host on another machine is refused on this route.
 
@@ -146,7 +146,7 @@ You can see who pays in three places:
 Models come from the provider account itself. When you open an account row, or add an account, Gormlin reads that account's model list. **Refresh models** reads it again. Listing models does not send a message.
 
 - A model the provider lists but marks unusable stays in the list with its reason beside it.
-- A saved model that the current listing does not confirm still sends, but the model chip says why: "checking model list", "not in current model list", "model list unavailable" or "model list not read".
+- A saved model that the current listing does not confirm still sends, and the model chip marks it: "not in current model list", or "Model unavailable: ..." when its provider account or route was removed or disabled. While the listing is still being read, no mark is shown.
 - If a listing fails, the row shows the cause. A listing taken before you changed the account's settings is marked as out of date and asks you to refresh.
 
 The chat model menu shows each model's context size and price under its name ("$3 in / $15 out per 1M", or "unpriced" when no price is known). The price comes from the model's known listing and is shown only when both input and output prices are known.
@@ -181,10 +181,10 @@ Claude and Codex subscriptions have no dollar meter. They show the provider's ow
 
 Gormlin never shows a key after you enter it.
 
-- **Pasted keys** are stored in your operating system's protected store: Windows DPAPI on Windows, the Keychain on macOS, the Secret Service on Linux. **Admin**, then **Credentials** says which is in use: "Provider keys and MCP secrets are protected by <store>."
+- **Pasted keys** are stored in your operating system's protected store: Windows DPAPI on Windows, the Keychain on macOS, the Secret Service on Linux. **Admin**, then **Credentials** says which is in use: "Provider keys and MCP secrets are stored in <store>."
 - If that store fails, Gormlin does not refuse your key: it keeps it in plain text so you are not locked out, and **Credentials** shows a notice naming the key and the cause ("... is stored unprotected: ... failed: ..."). Fix the store and the notice clears when the key is protected again.
 - **Keys from your environment** are never copied. Gormlin reads the variable each time it needs it. To change one, change the variable and relaunch Gormlin, or use **Replace key** to paste a different one.
-- **Claude Code and Codex sign-ins** stay in their own files; Gormlin reads them where they are. Gormlin writes a renewed Claude access token back to the same file.
+- **Claude Code and Codex sign-ins** stay in their own files; Gormlin reads them where they are. A refreshed Claude session is kept in Gormlin's own store and Claude Code's file is left alone.
 - Removing an account erases the key Gormlin stored for it.
 
 The **Credentials** section lists each credential with its account and state, and for each an expiry line:

@@ -32,6 +32,8 @@ func (h *Host) dispatchEvent(ev Event) {
 		attrs := []any{"module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String()}
 		if ev.Kind == EventConsole {
 			attrs = append(attrs, consoleLogAttrs(ev.Console)...)
+		} else if ev.Kind == EventKeyboardReturn {
+			attrs = append(attrs, "aux", ev.KeyboardReturnAux, "decision", ev.KeyboardReturn)
 		}
 		h.log.Info("cef.event", attrs...)
 	}

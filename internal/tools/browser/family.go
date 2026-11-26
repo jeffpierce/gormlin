@@ -24,9 +24,11 @@ const (
 	CodeDenied  = "ERR-TOOL-DENIED"
 	CodeTarget  = "ERR-BROWSER-TARGET"
 	CodeCapture = "ERR-BROWSER-CAPTURE"
-	// CodeInputRefused: the host refused a native input unit by name before
-	// dispatching it; nothing reached the page.
+	// CodeInputRefused identifies the native input unit the host declined
+	// before dispatch.
 	CodeInputRefused = "ERR-BROWSER-INPUT-REFUSED"
+	// CodeInputDeliveryUnconfirmed means the unit was sent and its effect is uncertain.
+	CodeInputDeliveryUnconfirmed = "ERR-BROWSER-INPUT-DELIVERY-UNCONFIRMED"
 )
 
 // Error is this family's typed error, matching the fs family's shape

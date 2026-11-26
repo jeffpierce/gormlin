@@ -106,9 +106,16 @@ func TestServiceObservesControlledInstallAndExecutableDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if initial.CodexFound == nil || !*initial.CodexFound || initial.CodexPath != expectedPath {
-		t.Fatalf("fresh discovery did not resolve the controlled executable: found=%v path=%q",
-			initial.CodexFound, initial.CodexPath)
+	if initial.CodexFound == nil {
+		t.Fatalf("fresh discovery reported no found flag: path=%q expected=%q", initial.CodexPath, expectedPath)
+	}
+	if !*initial.CodexFound {
+		t.Fatalf("fresh discovery did not find the controlled executable: path=%q expected=%q",
+			initial.CodexPath, expectedPath)
+	}
+	if !sameExecutablePath(initial.CodexPath, expectedPath) {
+		t.Fatalf("fresh discovery named a different executable: path=%q expected=%q",
+			initial.CodexPath, expectedPath)
 	}
 }
 

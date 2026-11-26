@@ -73,23 +73,34 @@ func (h *Host) beginInputDispatch(ctx context.Context, handle Handle, unit strin
 	return t
 }
 
-// endInputDispatch writes the matching completion after the native call
-// returned. Returning proves only that the shim call came back, not that the
-// page handled the event.
-// endInputDispatch closes the dispatch receipt. A refused native unit (for
-// example a named macOS wheel refusal) records its outcome and code here, so
-// the dispatching/dispatched pair alone says what happened.
+// endInputDispatch records whether the shim issued the native unit. CEF
+// dispatch alone does not confirm that the renderer received the event.
 func (h *Host) endInputDispatch(t *inputDispatchTrace, err error) {
 	if t == nil {
 		return
 	}
 	outcome, decision, code, detail, cause := "dispatched", "dispatched", "", "", "native_wheel_status_ok"
-	if err != nil {
-		outcome, decision, code, cause = "refused", "refused", "unnamed", "unnamed_wheel_refusal"
-		var wheelErr *WheelError
-		if errors.As(err, &wheelErr) {
-			code, detail, cause = wheelErr.Code, wheelErr.Detail, wheelErr.Detail
+	if t.unit != "wheel" {
+		outcome, decision, cause = "issued", "issued", "native_input_issued"
+	}
+	var dispatchErr *DispatchError
+	var wheelErr *WheelError
+	switch {
+	case errors.As(err, &wheelErr):
+		outcome, decision = "refused", "refused"
+		code, detail, cause = wheelErr.Code, wheelErr.Detail, wheelErr.Detail
+	case errors.As(err, &dispatchErr):
+		outcome = "refused"
+		if dispatchErr.EffectStarted {
+			outcome = "effect_uncertain"
 		}
+		decision, code = outcome, dispatchErr.Code
+		if dispatchErr.Cause != nil {
+			detail = dispatchErr.Cause.Error()
+		}
+		cause = "acquire_host_returned_null"
+	case err != nil:
+		outcome, decision, code, cause = "refused", "refused", "unnamed", "unnamed_wheel_refusal"
 	}
 	attrs := []any{"module", moduleBrowser, "receipt", true}
 	for _, attr := range t.dispatch.Attrs {

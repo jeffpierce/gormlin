@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -294,22 +295,46 @@ func TestExactSendNowSignalsWhileLifecycleWriterIsHeld(t *testing.T) {
 	}
 }
 
+// heldTranscriptSync is the hold holdSiblingInboxSync puts on one transcript's sync. transcriptFileSync is read by
+// every transcript write, and a test's message authority keeps writing after the test body returns: a turn that is
+// still finishing records its delivery, and only the authority's Close, in a cleanup, waits for it. A hold that swapped
+// the package-global back in a deferred restore raced that write (go test -race: write in the restore, read in
+// writeTranscriptBytes from a dispatch goroutine). So the global is wrapped once, here, and a hold is put on and taken
+// off with an atomic store: a write that lands after the hold is taken off simply syncs.
+var (
+	heldTranscriptSync  atomic.Pointer[func(*os.File) error]
+	plainTranscriptSync = transcriptFileSync
+)
+
+func init() {
+	transcriptFileSync = func(file *os.File) error {
+		if hold := heldTranscriptSync.Load(); hold != nil {
+			return (*hold)(file)
+		}
+		return plainTranscriptSync(file)
+	}
+}
+
+// holdSiblingInboxSync holds the first sync of id's transcript until release closes and returns the function that
+// takes the hold off. One hold at a time.
 func holdSiblingInboxSync(t *testing.T, s *Store, id seam.OpaqueID, entered chan<- struct{}, release <-chan struct{}) func() {
 	t.Helper()
 	path, _, err := s.transcriptFiles.path(string(id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := transcriptFileSync
 	var once sync.Once
-	transcriptFileSync = func(file *os.File) error {
+	hold := func(file *os.File) error {
 		if file.Name() == path {
 			once.Do(func() {
 				close(entered)
 				<-release
 			})
 		}
-		return previous(file)
+		return plainTranscriptSync(file)
 	}
-	return func() { transcriptFileSync = previous }
+	if !heldTranscriptSync.CompareAndSwap(nil, &hold) {
+		t.Fatal("a transcript sync is already held")
+	}
+	return func() { heldTranscriptSync.CompareAndSwap(&hold, nil) }
 }
