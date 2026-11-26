@@ -26,31 +26,34 @@ type dispatchJob struct {
 	policySummary           *policySummaryCursor
 	summaryCard             *compactionCard // the live chat card of the compaction being prepared
 	policySuspended         bool
-	policyRuntime           *policyRuntimeSelection
-	policyLastEffect        *policyRuntimeSelection
-	policyProviderSource    *seam.PolicyParkResume
-	policyResume            *seam.PolicyParkResume
-	policyAccepted          *seam.Accepted // original source; runtime only
-	policyNativeDecision    *seam.ContinuationDecision
-	policyRuntimeControl    *seam.ContinuationControl
-	policyPendingRequest    *seam.DispatchRequest // exact restored prepared boundary; consumed once
-	policyRestore           *policyCheckpointState
-	keyframe                *harnessKeyframeParts
-	hostDefinitions         []seam.ToolDefinition
-	toolLoad                *toolload.Set             // deferred tool loading for this operation; nil when nothing is deferred
-	admitted                *tools.AdmittedTools      // the role's tool set; nil admits all
-	hostToolPolicy          seam.HostToolWindowPolicy // the adapter's, when it withholds tools a window cannot hold
-	skills                  *seam.SkillCatalog
-	nativeRefresh           *seam.NativeCatalogRefreshRef
-	provider                providerSnapshot
-	possibleProviderEffect  bool
-	usageAttemptIDs         []seam.OpaqueID
-	nextUsageAttemptID      seam.OpaqueID
-	currentAttemptEffect    bool
-	currentAttemptEffectAt  time.Time
-	currentUsageAttemptID   seam.OpaqueID
-	httpRetryBinding        *seam.BindingCoordinate
-	httpRetryBillingLane    string
+	// policyRestoreCause is the last full cause the restore loop logged for a
+	// saved-summary rebuild failure, so a retry once a second logs it once.
+	policyRestoreCause     string
+	policyRuntime          *policyRuntimeSelection
+	policyLastEffect       *policyRuntimeSelection
+	policyProviderSource   *seam.PolicyParkResume
+	policyResume           *seam.PolicyParkResume
+	policyAccepted         *seam.Accepted // original source; runtime only
+	policyNativeDecision   *seam.ContinuationDecision
+	policyRuntimeControl   *seam.ContinuationControl
+	policyPendingRequest   *seam.DispatchRequest // exact restored prepared boundary; consumed once
+	policyRestore          *policyCheckpointState
+	keyframe               *harnessKeyframeParts
+	hostDefinitions        []seam.ToolDefinition
+	toolLoad               *toolload.Set             // deferred tool loading for this operation; nil when nothing is deferred
+	admitted               *tools.AdmittedTools      // the role's tool set; nil admits all
+	hostToolPolicy         seam.HostToolWindowPolicy // the adapter's, when it withholds tools a window cannot hold
+	skills                 *seam.SkillCatalog
+	nativeRefresh          *seam.NativeCatalogRefreshRef
+	provider               providerSnapshot
+	possibleProviderEffect bool
+	usageAttemptIDs        []seam.OpaqueID
+	nextUsageAttemptID     seam.OpaqueID
+	currentAttemptEffect   bool
+	currentAttemptEffectAt time.Time
+	currentUsageAttemptID  seam.OpaqueID
+	httpRetryBinding       *seam.BindingCoordinate
+	httpRetryBillingLane   string
 	// currentAttemptModel/Route: the admitted attempt's vendor model and route,
 	// copied from its usage attribution at admission (usage.go).
 	currentAttemptModel, currentAttemptRoute string
