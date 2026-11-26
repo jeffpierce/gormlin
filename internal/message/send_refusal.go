@@ -9,10 +9,12 @@ import (
 )
 
 func (a *Authority) rejectUnavailableSend(ctx context.Context, cmd seam.SendCommand, env seam.Envelope, sink Sink, decide workDecisionFunc, log *slog.Logger, step, input string, cause error) (seam.Accepted, error) {
+	fullCause, causeBytes, causeTruncated := policyCauseReceipt(cause)
 	typed := policyUnavailable(step, fmt.Sprintf("Could not read %s for conversation %s", input, cmd.ConversationID), cause)
 	log.Warn("message: send input unavailable", "receipt", true, "decision_point", step,
 		"operation_id", env.OperationID, "conversation_id", cmd.ConversationID, "target", input,
-		"cause_type", typedCauseType(cause), "cause", typed.UnderlyingCause.Message, "effect", "turn not sent")
+		"cause_type", typedCauseType(cause), "cause", fullCause, "cause_bytes", causeBytes,
+		"cause_truncated", causeTruncated, "effect", "turn not sent")
 	return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, step)
 }
 

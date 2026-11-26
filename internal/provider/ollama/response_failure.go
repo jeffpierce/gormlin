@@ -2,6 +2,7 @@ package ollama
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,9 +17,23 @@ type ResponseError struct {
 	Reason string
 	// ProviderMessage is Ollama's sanitized one-line reason (stream errors).
 	ProviderMessage string
+	// DoneReason is the final frame's done_reason as Ollama sent it, kept only
+	// when Gormlin refuses the value. It is logged and worded only through
+	// boundedDoneReason (stream_observation.go), so an odd value never carries
+	// unbounded or non-token text into the log or the cause.
+	DoneReason string
+	// DoneReasonKind says how done_reason was decoded: string, null, absent.
+	DoneReasonKind string
 }
 
 func responseFail(reason string) error { return &ResponseError{Reason: reason} }
+
+// unsupportedDoneReason refuses a final frame whose done_reason Gormlin does
+// not accept, keeping the value Ollama sent so the WARN and the cause can name
+// it.
+func unsupportedDoneReason(doneReason, kind string) error {
+	return &ResponseError{Reason: "unsupported_done_reason", DoneReason: doneReason, DoneReasonKind: kind}
+}
 
 func (e *ResponseError) Error() string { return "ollama: " + e.Reason }
 
@@ -26,10 +41,23 @@ func (e *ResponseError) Error() string { return "ollama: " + e.Reason }
 // on the cause (Cause detail) and in the "ollama response failed" log line.
 func (e *ResponseError) DispatchCause() seam.UnderlyingCause {
 	message := "Ollama answered, but Gormlin could not accept its response (" + e.Reason + ")."
+	if e.Reason == "unsupported_done_reason" {
+		message = e.doneReasonMessage()
+	}
 	if e.ProviderMessage != "" {
 		message = "Ollama reported an error during its answer: " + e.ProviderMessage
 	}
 	return seam.UnderlyingCause{Source: "provider.ollama", Type: e.Reason, Reason: e.Reason, Message: message}
+}
+
+// doneReasonMessage names the value Ollama ended the answer with. A value
+// boundedDoneReason omits is described, never quoted.
+func (e *ResponseError) doneReasonMessage() string {
+	value, omitted, _ := boundedDoneReason(e.DoneReason)
+	if omitted {
+		return "Ollama ended the answer with an unrecognized done_reason value, which Gormlin does not recognize and does not record because it is too long or not plain text. The turn did not complete."
+	}
+	return fmt.Sprintf("Ollama ended the answer with done_reason %q, which Gormlin does not recognize. The turn did not complete.", value)
 }
 
 // streamError classifies an "error" object Ollama sent inside a 200 stream.
@@ -66,6 +94,11 @@ func logResponseFailure(log *slog.Logger, err error) {
 		return
 	}
 	attrs := []any{"reason", response.Reason, "request_sent", true, "provider_answered", true}
+	if response.Reason == "unsupported_done_reason" {
+		value, omitted, length := boundedDoneReason(response.DoneReason)
+		attrs = append(attrs, "done_reason_kind", response.DoneReasonKind, "done_reason", value,
+			"done_reason_value_omitted", omitted, "done_reason_bytes", length)
+	}
 	if response.ProviderMessage != "" {
 		attrs = append(attrs, "provider_message", response.ProviderMessage)
 	}

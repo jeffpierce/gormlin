@@ -124,6 +124,17 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		// which includes the historical control blocks.
 		goalHistory, err = a.goalControlHistory(ctx, history, job.cmd)
 		if err != nil {
+			// The typed error carries only the bounded cause; log the full redacted
+			// one here, while the raw error is still in hand (gormlin_bugs:291). The
+			// restore loop retries every second; log only when the cause changes.
+			cause, causeBytes, causeTruncated := policyCauseReceipt(err)
+			if cause != job.policyRestoreCause {
+				job.policyRestoreCause = cause
+				a.logWith(job.op.operationID, job.op.traceID).Warn("message: saved summary source could not be reconstructed", "receipt", true,
+					"decision_point", "policy_summary_goal_control_history", "operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
+					"cause_type", typedCauseType(err), "cause", cause, "cause_bytes", causeBytes, "cause_truncated", causeTruncated,
+					"effect", "the parked turn is not resumed from this source; the bounded cause goes to the dependency wait")
+			}
 			return zero, policyUnavailable("policy_summary_goal_control_history",
 				fmt.Sprintf("Could not reconstruct the saved summary source for conversation %s", job.cmd.ConversationID), err)
 		}

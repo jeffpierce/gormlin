@@ -106,7 +106,9 @@ jobs:
           go test -tags ceftrustedinput -c -o dist/ci/ceftest.exe ./internal/browser/cef/
           if ($LASTEXITCODE -ne 0) { throw "go test -c failed: $LASTEXITCODE" }
           $env:GORMLIN_CEF_RELEASE_DIR = "$PWD\dist\ci\cef"
-          & dist\ci\ceftest.exe -test.run TestHostInjectedInputIsTrusted -test.v
+          # pwsh splits an unquoted native argument at the dot, so the binary
+          # would receive '-test' '.run'; quote each test flag as one argument.
+          & dist\ci\ceftest.exe '-test.run=TestHostInjectedInputIsTrusted' '-test.v'
           if ($LASTEXITCODE -ne 0) { throw "trusted-input test failed: $LASTEXITCODE" }
 
   macos:
@@ -157,13 +159,32 @@ jobs:
         run: sh tools/build-linux.sh | tee build.log
       - name: Trusted input under Xvfb
         run: |
-          package=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' build.log)
+          set -euo pipefail
+          package=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' build.log | tail -n 1)
+          if [ -z "$package" ]; then
+            echo "could not read the portable directory from build.log" >&2
+            exit 1
+          fi
+          if [ ! -f "$package/cef/libcef.so" ]; then
+            echo "no built CEF runtime at $package/cef" >&2
+            exit 1
+          fi
           sdk=$(node tools/cef/pin.mjs sdk-cache-path linux-x64)
           salt=$(node tools/cef/pin.mjs cache-salt linux-x64)
           export CGO_CFLAGS="\"-I$sdk\" -D$salt"
           go test -tags ceftrustedinput -c -o "$RUNNER_TEMP/ceftest" ./internal/browser/cef/
-          GORMLIN_CEF_RELEASE_DIR="$package/cef" xvfb-run -a "$RUNNER_TEMP/ceftest" \
-            -test.run TestHostInjectedInputIsTrusted -test.v
+          # CEF child processes (zygote and helpers) do not read
+          # GORMLIN_CEF_RELEASE_DIR: shim_child_entry_linux.c selects the
+          # runtime from GORMLIN_CEF_DIR, else from the executable's own
+          # directory, and this test binary is built in $RUNNER_TEMP. Name the
+          # directory for both halves of the contract.
+          # Chromium's setuid sandbox needs a root-owned setuid helper; fix its
+          # ownership instead of turning the sandbox off.
+          sudo chown root:root "$package/cef/chrome-sandbox"
+          sudo chmod 4755 "$package/cef/chrome-sandbox"
+          GORMLIN_CEF_RELEASE_DIR="$package/cef" GORMLIN_CEF_DIR="$package/cef" \
+            xvfb-run -a "$RUNNER_TEMP/ceftest" \
+            '-test.run=TestHostInjectedInputIsTrusted' '-test.v'
 
   pull-request:
     needs: [prepare, windows, macos, linux]

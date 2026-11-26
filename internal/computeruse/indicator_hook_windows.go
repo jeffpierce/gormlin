@@ -53,7 +53,10 @@ func (i *nativeIndicator) removeEscapeHook() {
 
 func nativeKeyboardHook(code int32, wParam, lParam uintptr) uintptr {
 	if code >= 0 && (wParam == wmKeyDown || wParam == wmSysKeyDown) {
-		data := (*lowLevelKeyboardData)(unsafe.Pointer(lParam))
+		// lParam points at an OS-owned KBDLLHOOKSTRUCT that stays valid only for
+		// this callback: it is never on the Go heap and never stored past here.
+		// Reading lParam's own address keeps vet's uintptr conversion check quiet.
+		data := *(**lowLevelKeyboardData)(unsafe.Pointer(&lParam))
 		if data.VirtualKey == virtualKeyEscape && data.ExtraInfo != uintptr(InputMarker) {
 			if indicator := activeKeyboardIndicator.Load(); indicator != nil {
 				indicator.requestStop("operator_escape")

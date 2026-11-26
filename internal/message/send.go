@@ -36,7 +36,11 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	var revisionErr error
 	settings := a.generalSettings
 	var settingsErr error
-	if a.readAdmissionConfig != nil {
+	// The atomic snapshot reader returns the revision and the settings from one
+	// read, so a failure there is neither the revision reader's nor the general
+	// settings reader's alone; the refusal names the snapshot (gormlin_bugs:291).
+	admissionConfigRead := a.readAdmissionConfig != nil
+	if admissionConfigRead {
 		revision, settings, settingsErr = a.readAdmissionConfig(ctx)
 	} else {
 		revision, revisionErr = a.acceptanceRevision(ctx)
@@ -69,7 +73,11 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "config_revision", "live configuration revision", revisionErr)
 	}
 	if settingsErr != nil {
-		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "general_settings", "general settings snapshot", settingsErr)
+		step, input := "general_settings", "general settings snapshot"
+		if admissionConfigRead {
+			step, input = "admission_config", "live configuration snapshot"
+		}
+		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, step, input, settingsErr)
 	}
 	// Route-pool choice and runtime acquisition may have effects. Reserve the
 	// exact operation immediately before the first of those calls.
@@ -113,7 +121,13 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}
 	}()
 	if settingsErr != nil {
-		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, "general_settings", "general settings snapshot for the current route", settingsErr)
+		// A route refresh reads through the same atomic snapshot when it is
+		// wired; only the settings-only reader fails into general_settings.
+		step, input := "general_settings", "general settings snapshot for the current route"
+		if a.readAdmissionConfig != nil {
+			step, input = "admission_config", "live configuration snapshot for the current route"
+		}
+		return a.rejectUnavailableSend(ctx, cmd, env, sink, decide, log, step, input, settingsErr)
 	}
 	if err := admitImageInput(cmd, provider.adapter, binding, routeModel); err != nil && typedErr == nil {
 		typed := imageInputFailure(err)
