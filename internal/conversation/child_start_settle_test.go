@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,13 +18,9 @@ import (
 // its child, and the start reads no retained transcript history.
 func TestStartSettlesEarlierVersionChildrenWithoutReadingHistory(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	h, err := homes.Open(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root, h := openTestHomes(t)
 	s := NewStore(h, nil)
-	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+	if err := s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
 	manifest := writeColdWorkFixture(t, ctx, s)

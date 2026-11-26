@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,25 +25,9 @@ func rehomeFixture(t *testing.T) (*Store, seam.ConversationCoordinate, seam.Conv
 	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
 	frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
 	t.Cleanup(func() { processFlight, frameStore = oldFlight, oldFrames; stateSink.Store(oldSink) })
-	root := t.TempDir()
-	h, err := homes.Open(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The jobs store saves its active set (jobs-index/) about 100 ms after the last job change, on its own
-	// goroutine. Wait for that save and close the homes before the temporary directory is removed (cleanups run
-	// last-registered first, so this runs after the record writers below and before RemoveAll); otherwise the
-	// save can land while RemoveAll is emptying the directory and the test fails with "directory not empty".
-	t.Cleanup(func() {
-		if err := h.Jobs.FlushActiveSet(5 * time.Second); err != nil {
-			t.Errorf("save the jobs active set before the temporary directory is removed: %v", err)
-		}
-		if err := h.Close(); err != nil {
-			t.Errorf("close the homes: %v", err)
-		}
-	})
+	root, h := openTestHomes(t)
 	s := NewStore(h, nil)
-	if err = s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+	if err := s.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
 		t.Fatal(err)
 	}
 	from, err := createRootWithTitleSource(context.Background(), "agent", "From", "manual")
