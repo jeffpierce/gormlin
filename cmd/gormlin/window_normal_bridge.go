@@ -14,6 +14,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 	w := c.w
 	d := c.d
 	w.store.SetWorkerRosterProducerOpener(c.producerFactory)
+	w.store.SetWorkerRosterDAGRunReader(c.dagStore.ReadWorkerRosterRun)
 	c.normal.presence = startAgentPresence(w.ctx, d.configAuthority, w.store, w.surface.Endpoint, w.log)
 	c.normal.teams.SetRuntimeReader(func(ctx context.Context, id seam.OpaqueID) (*seam.AgentRuntimeObservation, string, string) {
 		return c.normal.presence.observe(ctx, c.normal.authority, id)

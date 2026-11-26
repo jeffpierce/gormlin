@@ -8,7 +8,7 @@ import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { useWorkerRoster } from './useWorkerRoster';
 import type { HostClient } from '../bridge/client';
 import { workerRosterWaitText, type RosterRouteName } from './workerRosterWait';
-import { CHAT_GONE, canStopChild, isActiveRoster, opState } from './boardWork';
+import { CHAT_GONE, canStopChild, isActiveRoster, opState, workerRunNote } from './boardWork';
 import './workerRoster.css';
 
 /** The state in words: the qualifier when the vocabulary word needs one ("waiting for you", "stopping"), else the word. */
@@ -146,10 +146,10 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
         <div>{edit?.originId === row.work_origin_id ? <form onSubmit={(event) => { event.preventDefault(); void saveRename(); }}>
           <label>Child title<input autoFocus maxLength={200} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>
           <button type="submit">Save title</button><button type="button" onClick={() => { setEdit(null); setRenameError(''); }}>Cancel</button>
-        </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{stateWords(row.state)} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small title={errorDetail(row.error)}><CodedMessage text={row.error.message} /></small>}</div>
+        </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{stateWords(row.state)} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRunNote(row) && <small>{workerRunNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small title={errorDetail(row.error)}><CodedMessage text={row.error.message} /></small>}</div>
         <div className="workerRoster__actions">{(!row.chat_gone || row.current_target) && <button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>}
           {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
-          {onRename && !row.chat_gone && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, title: row.title }); }}>Rename</button>}
+          {onRename && !row.chat_gone && row.run_status !== 'gone' && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, title: row.title }); }}>Rename</button>}
           {canStopChild(row) && <button type="button" onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
         </div>
       </li>)}</ul>

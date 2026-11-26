@@ -126,6 +126,7 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 		applyRosterAbandoned(&row)
 		page.Rows = append(page.Rows, row)
 	}
+	checkedRuns := make(map[seam.WorkProducerIdentity]seam.WorkerRosterRunStatus)
 	for _, x := range list {
 		admission := x.rec.Admission
 		row := seam.WorkerRosterRow{WorkOriginID: admission.WorkOriginID, AdmissionOperationID: admission.OperationID, ConversationID: admission.Child.ConversationID, StandingAgentID: admission.Child.StandingAgentID, ParentConversationID: admission.Source.ConversationID, RootConversationID: admission.RootConversationID, Title: x.title, MetadataRevision: x.metadataRevision, ChatGone: x.chatGone, State: seam.WorkerRosterAdmitted, Reason: "child_admitted_no_invocation", CreatedAt: admission.CreatedAt}
@@ -138,6 +139,9 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			continue
 		}
 		inv, invErr := readLatestWorkInvocation(ctx, admission.WorkOriginID, s.transcriptFiles)
+		if invErr != nil && !isWorkInvocationMissing(invErr) {
+			return seam.WorkerRosterPage{}, invErr
+		}
 		if invErr == nil {
 			row.OperationID = inv.Invocation.Accepted.OperationID
 			row.InvocationSequence = inv.Invocation.Sequence
@@ -149,7 +153,19 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			if err := readOriginalWorkResult(ctx, &inv, s.transcriptFiles); err != nil {
 				return seam.WorkerRosterPage{}, err
 			}
-			producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
+		}
+		producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
+		if openErr != nil {
+			handled, err := s.projectRosterDAGRun(ctx, &row, x.rec, openErr, scanned, trace, checkedRuns)
+			if err != nil {
+				return seam.WorkerRosterPage{}, err
+			}
+			if handled {
+				appendRow(row)
+				continue
+			}
+		}
+		if invErr == nil {
 			if openErr != nil {
 				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission, openErr)
 				if missingErr != nil {
@@ -191,11 +207,10 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			if executionErr == nil && execution.OperatorStop != nil {
 				projectRosterOperatorStop(&row, inv.Invocation.Result, execution.OperatorStop, execution.RolloverCommandID, false)
 			}
-		} else if isWorkInvocationMissing(invErr) {
+		} else {
 			// A child loaded at start never runs in this process: its assignment
 			// job, not a stop of this process, says how it ended.
 			boot := s.childLoadedAtStart(admission.WorkOriginID)
-			producer, openErr := s.openWorkerRosterProducer(ctx, admission.Producer)
 			if openErr != nil {
 				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission, openErr)
 				if missingErr != nil {
@@ -227,8 +242,6 @@ func (s *Store) readWorkerRosterPage(ctx context.Context, principal, parentConve
 			} else {
 				projectRosterPreAdmissionStop(&row, stop)
 			}
-		} else {
-			return seam.WorkerRosterPage{}, invErr
 		}
 		appendRow(row)
 	}
