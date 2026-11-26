@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 const sibling = `<!doctype html>
-<meta charset="utf-8">
+<meta charset="utf-8"><meta name="color-scheme" content="dark"><style>:root{color-scheme:dark}html,body{background:#121212;color:#e6e6e6;font-family:system-ui,sans-serif}button,input{background:#262626;color:#e6e6e6;border:1px solid #444;border-radius:4px;padding:4px 8px}a{color:#8ab4f8}pre{background:#1b1b1b;padding:8px}</style>
 <title>Extension witness sibling</title>
 <h1>Extension witness sibling</h1>
 <button type="button" id="load">Start delayed request</button>
@@ -31,7 +31,7 @@ document.querySelector('#click').onclick = () => {
 </script>`;
 
 const target = `<!doctype html>
-<meta charset="utf-8">
+<meta charset="utf-8"><meta name="color-scheme" content="dark"><style>:root{color-scheme:dark}html,body{background:#121212;color:#e6e6e6;font-family:system-ui,sans-serif}button,input{background:#262626;color:#e6e6e6;border:1px solid #444;border-radius:4px;padding:4px 8px}a{color:#8ab4f8}pre{background:#1b1b1b;padding:8px}</style>
 <title>Extension creation witness target</title>
 <h1 id="api"></h1>
 <p id="url"></p>
@@ -64,6 +64,6 @@ const server = createServer((req, res) => {
   res.end(page);
 });
 
-server.listen(0, '127.0.0.1', () => {
+server.listen(Number(process.env.FIXTURE_PORT) || 0, '127.0.0.1', () => {
   console.log('http://127.0.0.1:' + server.address().port + '/');
 });
