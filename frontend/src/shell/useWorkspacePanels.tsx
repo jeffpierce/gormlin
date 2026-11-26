@@ -91,7 +91,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}
     holdsOpen={adminHoldsOpen} onHoldsOpenChange={setAdminHoldsOpen} jobRunsOpen={adminJobRunsOpen} onJobRunsOpenChange={setAdminJobRunsOpen}
     section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
-    selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
+    selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings} conversationArchive={host.archive}
     onOpenUsage={usage.open} onOpenSetup={setup.open} onOpenBrowser={() => onSelectSurface('browser')} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
     onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />
  {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" retry={{ run: setup.retry }} />}

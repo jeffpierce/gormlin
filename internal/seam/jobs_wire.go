@@ -34,7 +34,8 @@ type JobsListRequest struct {
 
 // JobFileRequest names the one job file an archive, unarchive or delete acts on.
 type JobFileRequest struct {
-	JobID string `json:"job_id"`
+	JobID        string `json:"job_id"`
+	ArchiveMonth string `json:"archive_month,omitempty"`
 }
 
 // ArchivedChildReviewReply is a principal-qualified read of one archived child.
@@ -56,6 +57,7 @@ type ArchivedJobPage struct {
 	TotalExact     bool                `json:"total_exact"`
 	HasMore        bool                `json:"has_more"`
 	NextCursor     string              `json:"next_cursor,omitempty"`
+	CursorReset    bool                `json:"cursor_reset,omitempty"`
 	OrphanSidecars []OrphanJobSidecars `json:"orphan_sidecars"`
 	OrphanTotal    int                 `json:"orphan_total"`
 }
@@ -65,7 +67,9 @@ type JobFileReceipt struct {
 	JobID string `json:"job_id"`
 }
 
-// ArchivedJob is one row of the Archived view.
+// ArchivedJob is one row of the Archived view. Month is the month it is filed under (YYYY-MM, local time: its
+// last activity, jobs/archive/<kind>/<YYYY-MM>/); the view groups by it. ArchivedAt is when it was archived,
+// absent when no time was recorded.
 type ArchivedJob struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
@@ -73,10 +77,12 @@ type ArchivedJob struct {
 	State string `json:"state"`
 	Cause string `json:"cause"`
 	// DeliveryReview describes retained delivery uncertainty separately from the job outcome.
-	DeliveryReview      string    `json:"delivery_review,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	OwnerConversationID string    `json:"owner_conversation_id"`
+	DeliveryReview      string     `json:"delivery_review,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	OwnerConversationID string     `json:"owner_conversation_id"`
+	Month               string     `json:"month"`
+	ArchivedAt          *time.Time `json:"archived_at,omitempty"`
 }
 
 // ArchivedJobList is the Archived view: the newest archived jobs and the total.

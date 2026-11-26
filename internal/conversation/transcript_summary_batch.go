@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -30,14 +31,45 @@ type summaryEntry struct {
 }
 
 // listTranscripts lists the conversations that have a transcript file in this
-// folder. A file whose name is not a transcript name is not a conversation.
+// folder (for the archive: in it and in each of its month folders, transcript_archive_months.go). A file whose
+// name is not a transcript name is not a conversation.
 func (f *TranscriptFiles) listTranscripts(ctx context.Context) ([]listedTranscript, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(f.root)
-	if err != nil {
-		return nil, fmt.Errorf("list conversation transcripts in %s: %w", f.root, err)
+	dirs := []string{f.root}
+	if isArchiveRoot(f.root) {
+		dirs = archiveDirs(f.root)
+	}
+	var out []listedTranscript
+	seen := map[string]bool{}
+	for i, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if i > 0 && errors.Is(err, os.ErrNotExist) {
+			continue // a month folder deleted by hand since the archive was listed
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list conversation transcripts in %s: %w", dir, err)
+		}
+		for _, t := range listTranscriptEntries(dir, entries) {
+			if !seen[t.id] {
+				seen[t.id] = true
+				out = append(out, t)
+			}
+		}
+	}
+	return out, nil
+}
+
+// listTranscriptEntries is the transcripts among one folder's entries. An archive folder's are noted in the archive's
+// index of which month holds which transcript (flat ones as flat), so a listing corrects what the index remembered.
+func listTranscriptEntries(dir string, entries []os.DirEntry) []listedTranscript {
+	month, archiveRoot := "", ""
+	switch {
+	case isArchiveMonthDir(dir):
+		month, archiveRoot = filepath.Base(dir), filepath.Dir(dir)
+	case isArchiveRoot(dir):
+		archiveRoot = dir
 	}
 	out := make([]listedTranscript, 0, len(entries))
 	for _, entry := range entries {
@@ -48,11 +80,11 @@ func (f *TranscriptFiles) listTranscripts(ctx context.Context) ([]listedTranscri
 		if compressed := strings.TrimSuffix(name, gzSuffix); compressed != name {
 			// An archived transcript is stored compressed (transcript_gzip.go); a leftover duplicate of an
 			// active or plain one is not a second conversation.
-			if !strings.HasSuffix(compressed, ".jsonl") || shadowedArchiveCopy(f.root, compressed) {
+			if !strings.HasSuffix(compressed, ".jsonl") || shadowedArchiveCopy(dir, compressed) {
 				continue
 			}
 			name = compressed
-		} else if !strings.HasSuffix(name, ".jsonl") {
+		} else if !strings.HasSuffix(name, ".jsonl") || shadowedMonthlyArchive(dir, name) {
 			continue
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
@@ -62,9 +94,12 @@ func (f *TranscriptFiles) listTranscripts(ctx context.Context) ([]listedTranscri
 			continue
 		}
 		info, _ := entry.Info() // a missing listing is read again by summaryOf
+		if archiveRoot != "" {
+			observeArchived(archiveRoot, name, month)
+		}
 		out = append(out, listedTranscript{id: string(raw), info: info})
 	}
-	return out, nil
+	return out
 }
 
 // summaries returns the summary of every transcript in the folder, in the

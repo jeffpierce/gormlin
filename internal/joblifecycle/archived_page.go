@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -23,10 +24,35 @@ type archivedCursor struct {
 	Principal seam.OpaqueID `json:"p"`
 	Before    time.Time     `json:"t"`
 	ID        string        `json:"i"`
+	Month     string        `json:"m,omitempty"`
 }
+
+// archivedCandidate is one row's place in the Archived view's order: newest month first (the month it is filed
+// under, jobfiles.JobArchiveMonth), then the most recently active (At: its UpdatedAt, else CreatedAt), then by id.
 type archivedCandidate struct {
 	ID        string
 	CreatedAt time.Time
+	At        time.Time
+	Month     string
+}
+
+func archivedCandidateOf(job jobfiles.Job, month string) archivedCandidate {
+	at := job.UpdatedAt
+	if at.IsZero() {
+		at = job.CreatedAt
+	}
+	return archivedCandidate{ID: job.ID, CreatedAt: job.CreatedAt, At: at, Month: month}
+}
+
+// first reports whether a comes before b in the view.
+func (a archivedCandidate) first(b archivedCandidate) bool {
+	switch {
+	case a.Month != b.Month:
+		return a.Month > b.Month
+	case !a.At.Equal(b.At):
+		return a.At.After(b.At)
+	}
+	return a.ID > b.ID
 }
 
 func (s *Service) archiveCursorEncode(c archivedCursor) (string, error) {
@@ -43,9 +69,9 @@ func (s *Service) archiveCursorEncode(c archivedCursor) (string, error) {
 	return encoded, nil
 }
 
-func (s *Service) archiveCursorDecode(raw string, principal seam.OpaqueID) (archivedCursor, error) {
+func (s *Service) archiveCursorDecode(raw string) (archivedCursor, error) {
 	var c archivedCursor
-	bad := fmt.Errorf("archive cursor is invalid or expired; refresh the archive")
+	bad := fmt.Errorf("archive cursor is invalid or expired")
 	if len(raw) > 2048 {
 		return c, bad
 	}
@@ -63,7 +89,7 @@ func (s *Service) archiveCursorDecode(raw string, principal seam.OpaqueID) (arch
 	}
 	mac := hmac.New(sha256.New, s.archiveCursorKey)
 	_, _ = mac.Write(body)
-	if !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || c.Principal != principal || c.Epoch == "" || c.ID == "" || c.Before.IsZero() {
+	if !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || c.Principal == "" || c.Epoch == "" || c.ID == "" || !jobfiles.IsArchiveMonth(c.Month) {
 		return archivedCursor{}, bad
 	}
 	return c, nil
@@ -85,12 +111,14 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 	var cursor archivedCursor
 	var err error
 	if q.Cursor != "" {
-		cursor, err = s.archiveCursorDecode(q.Cursor, principal)
+		cursor, err = s.archiveCursorDecode(q.Cursor)
 		if err != nil {
-			return out, err
-		}
-		stamp := s.jobs.ArchiveStamp()
-		if cursor.Epoch != stamp.Epoch || cursor.Revision != stamp.Revision {
+			s.log.Info("jobs archive restarted from the first page", "module", "jobs", "cause", err.Error())
+			out.CursorReset = true
+			q.Cursor = ""
+		} else if cursor.Principal != principal {
+			return out, fmt.Errorf("archive cursor belongs to another principal")
+		} else if stamp := s.jobs.ArchiveStamp(); cursor.Epoch != stamp.Epoch || cursor.Revision != stamp.Revision {
 			return out, jobfiles.ErrArchiveChanged
 		}
 	}
@@ -118,7 +146,7 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 	}
 	out.Jobs, out.TotalExact = []seam.ArchivedJob{}, true
 	var selected []archivedCandidate
-	stamp, err := s.jobs.ScanArchived(ctx, func(job jobfiles.Job, itemErr error) error {
+	stamp, err := s.jobs.ScanArchived(ctx, func(job jobfiles.Job, month string, itemErr error) error {
 		if itemErr != nil {
 			out.TotalExact = false
 			return nil
@@ -136,21 +164,13 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 		if owner != principal {
 			return nil
 		}
-		if job.CreatedAt.IsZero() {
-			out.TotalExact = false
-			return nil
-		}
 		out.Total++
-		if q.Cursor != "" && !(job.CreatedAt.Before(cursor.Before) || (job.CreatedAt.Equal(cursor.Before) && job.ID < cursor.ID)) {
+		candidate := archivedCandidateOf(job, month)
+		if q.Cursor != "" && !(archivedCandidate{ID: cursor.ID, At: cursor.Before, Month: cursor.Month}).first(candidate) {
 			return nil
 		}
-		selected = append(selected, archivedCandidate{ID: job.ID, CreatedAt: job.CreatedAt})
-		sort.Slice(selected, func(i, j int) bool {
-			if !selected[i].CreatedAt.Equal(selected[j].CreatedAt) {
-				return selected[i].CreatedAt.After(selected[j].CreatedAt)
-			}
-			return selected[i].ID > selected[j].ID
-		})
+		selected = append(selected, candidate)
+		sort.Slice(selected, func(i, j int) bool { return selected[i].first(selected[j]) })
 		if len(selected) > q.Limit+1 {
 			selected = selected[:q.Limit+1]
 		}
@@ -172,8 +192,13 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 		if err := ctx.Err(); err != nil {
 			return seam.ArchivedJobPage{}, err
 		}
-		job, archived, readErr := s.jobs.ReadRetained(item.ID)
-		if readErr != nil || !archived || !job.CreatedAt.Equal(item.CreatedAt) {
+		job, placement, readErr := s.jobs.ReadArchived(ctx, item.ID)
+		if jobfiles.IsMissing(readErr) || errors.Is(readErr, jobfiles.ErrNotArchived) {
+			out.Total--
+			s.log.Info("archived job left out of page", "module", "jobs", "job_id", item.ID, "month", item.Month, "cause", readErr)
+			continue
+		}
+		if readErr != nil || placement.Month != item.Month || !job.CreatedAt.Equal(item.CreatedAt) {
 			return seam.ArchivedJobPage{}, jobfiles.ErrArchiveChanged
 		}
 		read := readers[job.Kind]
@@ -184,7 +209,11 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 		if readErr != nil || owner != principal {
 			return seam.ArchivedJobPage{}, jobfiles.ErrArchiveChanged
 		}
-		row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, OwnerConversationID: job.Owner.ConversationID}
+		row := seam.ArchivedJob{ID: job.ID, Kind: job.Kind, Title: job.Title, State: job.State, Cause: job.Cause, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+			OwnerConversationID: job.Owner.ConversationID, Month: item.Month}
+		if at := placement.ArchivedAt; !at.IsZero() {
+			row.ArchivedAt = &at // a job archived before the stamp existed has no archive time
+		}
 		if reviewer, ok := owners[job.Kind].(ArchivedDeliveryReviewer); ok {
 			review, reviewErr := reviewer.ArchivedJobDeliveryReview(reviewCtx, job)
 			if reviewErr != nil {
@@ -202,7 +231,7 @@ func (s *Service) ListArchivedPage(ctx context.Context, principal seam.OpaqueID,
 	}
 	if out.HasMore && len(selected) > 0 {
 		last := selected[len(selected)-1]
-		out.NextCursor, err = s.archiveCursorEncode(archivedCursor{Epoch: stamp.Epoch, Revision: stamp.Revision, Owners: ownerRevision, Principal: principal, Before: last.CreatedAt, ID: last.ID})
+		out.NextCursor, err = s.archiveCursorEncode(archivedCursor{Epoch: stamp.Epoch, Revision: stamp.Revision, Owners: ownerRevision, Principal: principal, Before: last.At, ID: last.ID, Month: last.Month})
 		if err != nil {
 			return seam.ArchivedJobPage{}, err
 		}

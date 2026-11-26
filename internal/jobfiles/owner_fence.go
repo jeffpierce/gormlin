@@ -146,6 +146,11 @@ func (v *DeleteVerification) CommitArchived(expected Job, by string, archivedBef
 	return v.commit(expected, by, &archiveGate{before: archivedBefore})
 }
 
+// CommitInArchiveMonth only deletes while the job belongs to the selected archive month.
+func (v *DeleteVerification) CommitInArchiveMonth(expected Job, by, month string) (notify func(), err error) {
+	return v.commit(expected, by, &archiveGate{month: month})
+}
+
 func (v *DeleteVerification) commit(expected Job, by string, gate *archiveGate) (notify func(), err error) {
 	s := v.store
 	v.state.mu.Lock()

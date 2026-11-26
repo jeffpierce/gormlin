@@ -36,7 +36,7 @@ func TestArchiveUnarchiveDeleteKeepTheActiveViewTrue(t *testing.T) {
 	if archived, _ := s.ListArchived(""); len(archived) != 1 || archived[0].ID != "b" {
 		t.Fatalf("archived = %v", archived)
 	}
-	if p, _ := s.LogPath("b"); p != "jobs/archive/dag/b.log" {
+	if p, _ := s.LogPath("b"); p != s.archivedHome("dag", "b")+"/b.log" {
 		t.Fatalf("log path after archive = %s", p)
 	}
 	if err := s.Unarchive("b"); err != nil {

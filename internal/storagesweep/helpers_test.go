@@ -15,6 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
+	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,14 +39,14 @@ type env struct {
 	logs     *safeBuf
 	now      time.Time
 	sw       *Sweeper
-	command  *flakyOwner
+	flaky    *flakyOwner // the goal kind's owner, which a test can make fail its drop
 	work     Work        // optional: child, DAG and goal jobs are swept only when it is set
 	tr       Transcripts // optional
 }
 
 var kinds = []string{"command", "child", "dag", "goal", "dag_command"}
 
-// newEnv uses a temporary jobs home and a command owner whose projection drop can fail.
+// newEnv uses a temporary jobs home, the real command job owner with its unattended delete check, and a goal owner\n// whose projection drop can fail.
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	root := t.TempDir()
@@ -55,23 +56,28 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { _ = h.Close() })
 	svc := joblifecycle.New(h.Jobs, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
-	command := &flakyOwner{} // the command owner can be told to fail its drop of an archived job
+	flaky := &flakyOwner{} // the goal owner can be told to fail its drop of an archived job
+	commands := jobs.NewStore(h, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
 	for _, kind := range kinds {
 		var owner joblifecycle.Syncer = joblifecycle.Uncached{}
-		if kind == "command" {
-			owner = command
+		guard := func(context.Context, jobfiles.Job) error { return nil }
+		switch kind {
+		case "command":
+			owner, guard = commands, commands.VerifyUnattendedDelete
+		case "goal":
+			owner = flaky
 		}
 		if err := svc.Register(kind, owner); err != nil {
 			t.Fatal(err)
 		}
-		if err := svc.RegisterDeleteGuard(kind, func(context.Context, jobfiles.Job) error { return nil }); err != nil {
+		if err := svc.RegisterDeleteGuard(kind, guard); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e := &env{t: t, root: root, homes: h, command: command, jobs: h.Jobs, life: &failingLifecycle{Service: svc, fail: map[string]error{}},
+	e := &env{t: t, root: root, homes: h, flaky: flaky, jobs: h.Jobs, life: &failingLifecycle{Service: svc, fail: map[string]error{}},
 		settings: &fakeSettings{}, logs: &safeBuf{}, now: time.Now()}
 	e.jobs.UseClock(func() time.Time { return e.now })
-	e.settings.set(seam.StorageSettings{ArchiveCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7, DeleteArchivedCommandJobsAfterDays: 30}) // the other settings are kept by config and ignored by this pass
+	e.settings.set(seam.StorageSettings{DeleteCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7})
 	e.build()
 	return e
 }
@@ -134,7 +140,7 @@ func (e *env) commandBody(id string, waiter *seam.JobWaiter, delivery *seam.JobR
 	return body
 }
 
-// hot and archived look for the job in every kind folder (jobs/<kind>/, jobs/archive/<kind>/).
+// hot and archived look for the job in every kind folder (jobs/<kind>/, jobs/archive/<kind>/ and its month folders).
 func (e *env) hot(id string) bool {
 	matches, _ := filepath.Glob(filepath.Join(e.root, "jobs", "*", id+".json"))
 	for _, m := range matches {
@@ -145,8 +151,9 @@ func (e *env) hot(id string) bool {
 	return false
 }
 func (e *env) archived(id string) bool {
-	matches, _ := filepath.Glob(filepath.Join(e.root, "jobs", "archive", "*", id+".json"))
-	return len(matches) > 0
+	flat, _ := filepath.Glob(filepath.Join(e.root, "jobs", "archive", "*", id+".json"))
+	months, _ := filepath.Glob(filepath.Join(e.root, "jobs", "archive", "*", "*", id+".json"))
+	return len(flat)+len(months) > 0
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }

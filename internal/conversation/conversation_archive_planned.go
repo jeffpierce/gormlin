@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,10 +19,11 @@ func (s *Store) archiveQuietSized(ctx context.Context, cmd seam.ConversationArch
 // tryLock says hub.action is tried, not waited for (a sweep gives way to whatever holds it); rep is the reply
 // the sweep already built from the conversation's facts, so nothing is parsed under the lock to name it.
 type archivePlan struct {
-	pre     *precompressed
-	recheck func(files *TranscriptFiles) error
-	tryLock bool
-	rep     *seam.ConversationArchiveReply
+	pre          *precompressed
+	recheck      func(files *TranscriptFiles) error
+	tryLock      bool
+	rep          *seam.ConversationArchiveReply
+	lastActivity time.Time // the conversation's last turn: the archive's month folder (transcript_archive_months.go)
 }
 
 func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationArchiveCommand, lineage []seam.OpaqueID, sizes *archiveSizes, plan *archivePlan) (seam.ConversationArchiveReply, error) {
@@ -43,14 +45,16 @@ func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationAr
 		return s.refuseArchive("archive", cmd, err)
 	}
 	var rep seam.ConversationArchiveReply
+	var lastActivity time.Time
 	if plan != nil && plan.rep != nil {
-		rep = *plan.rep // the sweep named the active conversation before the lock; moving it fails if it is gone
+		rep, lastActivity = *plan.rep, plan.lastActivity // the sweep named the active conversation before the lock; moving it fails if it is gone
 	} else {
 		facts, archived, err := s.archiveTarget(ctx, files, cmd.ConversationID)
 		if err != nil {
 			return s.refuseArchive("archive", cmd, err)
 		}
 		rep = seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
+		lastActivity = facts.archiveActivity()
 		if archived {
 			s.logArchive("archive applied", cmd, rep, "decision", "already_archived", "cause", "transcript_in_archive")
 			return rep, nil
@@ -76,7 +80,7 @@ func (s *Store) archiveQuietPlanned(ctx context.Context, cmd seam.ConversationAr
 		}
 		pre = plan.pre
 	}
-	moved, err := files.moveToArchiveWith(string(cmd.ConversationID), pre)
+	moved, err := files.moveToArchiveWith(string(cmd.ConversationID), pre, lastActivity)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}

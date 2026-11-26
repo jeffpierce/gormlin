@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 // errTranscriptChanged says the transcript was appended to between being compressed and being archived.
@@ -30,10 +31,7 @@ func (f *TranscriptFiles) precompress(conversationID string) (*precompressed, er
 	if err != nil {
 		return nil, err
 	}
-	to, err := f.archivePath(conversationID)
-	if err != nil {
-		return nil, err
-	}
+	to := filepath.Join(f.archiveRoot(), transcriptFileName(conversationID))
 	src, err := os.Stat(from)
 	if err != nil {
 		return nil, fmt.Errorf("compress transcript of conversation %s: %w", conversationID, err)

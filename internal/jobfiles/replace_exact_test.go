@@ -32,7 +32,10 @@ type replacementLog struct {
 }
 
 func (l *replacementLog) Enabled(context.Context, slog.Level) bool { return true }
-func (l *replacementLog) Handle(_ context.Context, _ slog.Record) error {
+func (l *replacementLog) Handle(_ context.Context, record slog.Record) error {
+	if record.Message != "job file replaced after exact comparison" {
+		return nil
+	}
 	l.calls++
 	lease, err := l.store.BeginPlacement("child")
 	if err != nil {

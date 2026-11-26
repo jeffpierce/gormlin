@@ -12,25 +12,22 @@ import (
 
 func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 
-// deleteArchivedJobs removes archived jobs whose archive time is older than the person's delete setting for their
-// kind (command jobs, or child/DAG/goal jobs; 0 = never). The archive time is the stamp written when the job was
-// archived, so a job archived before stamps existed has none and is never deleted by age (counted in the receipt).
-// A child or command job that a retained goal lists stays (heldByGoal); a child's own check still runs in the delete
-// (joblifecycle.DeleteArchived): a turn running or a result still owed to its parent refuses it and the job stays.
-func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
+// deleteArchivedJobs removes archived child, DAG and goal jobs whose archive time is older than the person's delete
+// setting (0 = never; command jobs are deleted by deleteCommandJobs and never wait in the archive). The archive time
+// is the stamp written when the job was archived, so a job archived before stamps existed has none and is never
+// deleted by age (counted in the receipt). A child that a retained goal lists stays (heldByGoal); a child's own check
+// still runs in the delete (joblifecycle.DeleteArchived): a turn running or a result still owed to its parent
+// refuses it and the job stays.
+func (p *pass) deleteArchivedJobs(workAfter time.Duration) {
 	rows, unstamped, err := p.s.cfg.Jobs.ArchiveStamps(p.ctx)
 	if err != nil {
-		p.itemFailed(p.tally(seam.StorageKindCommand), "list_archived", "jobs", err)
+		p.itemFailed(p.tally(seam.StorageKindChild), "list_archived", "jobs", err)
 		return
 	}
 	p.unstamped += unstamped
-	shortest := commandAfter
-	if shortest == 0 || (workAfter > 0 && workAfter < shortest) {
-		shortest = workAfter
-	}
 	var due []jobfiles.ArchiveStampRow
 	for _, row := range rows {
-		if row.At.Before(p.now.Add(-shortest)) {
+		if row.At.Before(p.now.Add(-workAfter)) {
 			due = append(due, row)
 		}
 	}
@@ -41,28 +38,29 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 			return
 		}
 		job, _, err := p.s.cfg.Jobs.ReadRetained(row.ID)
-		if err != nil {
-			p.itemFailed(p.tally(seam.StorageKindCommand), "read_archived", row.ID, err)
+		if jobfiles.IsMissing(err) {
+			p.goneByHand(row.ID, "", "read_archived", err)
 			continue
+		}
+		if err != nil {
+			p.itemFailed(p.tally(seam.StorageKindChild), "read_archived", row.ID, err)
+			continue
+		}
+		if !workKind(job.Kind) {
+			continue // command jobs (deleteCommandJobs), setup jobs and the like: not this step's to delete
 		}
 		after := workAfter
-		switch {
-		case job.Kind == seam.StorageKindCommand:
-			after = commandAfter
-		case !workKind(job.Kind) || p.s.cfg.Work == nil:
-			continue // setup jobs and the like: not this sweep's to delete
-		}
-		if after == 0 || !row.At.Before(p.now.Add(-after)) {
-			continue
-		}
 		t := p.tally(job.Kind)
 		t.considered++
-		if (job.Kind == seam.StorageKindChild || (job.Kind == seam.StorageKindCommand && p.s.cfg.Work != nil)) && p.heldByGoal(t, job.ID) {
+		if job.Kind == seam.StorageKindChild && p.heldByGoal(t, job.ID) {
 			continue
 		}
-		size := p.itemBytes(jobfiles.KindArchiveFolder(job.Kind), row.ID)
+		size := p.archivedItemBytes(job.Kind, row.ID, row.Folder)
 		err = p.s.cfg.Lifecycle.DeleteArchived(p.ctx, row.ID, By, p.now.Add(-after))
 		switch {
+		case jobfiles.IsMissing(err):
+			p.goneByHand(row.ID, job.Kind, "delete", err)
+			continue
 		case errors.Is(err, jobfiles.ErrNotArchived), errors.Is(err, jobfiles.ErrArchivedTooRecently), errors.Is(err, jobfiles.ErrArchiveAgeUnknown):
 			t.skip("archive_changed")
 			p.s.cfg.Log.Info("storage sweep: delete refused, the archive changed", "module", "storage", "job_id", row.ID, "kind", job.Kind, "cause", err, "effect", "kept")
@@ -81,7 +79,14 @@ func (p *pass) deleteArchivedJobs(commandAfter, workAfter time.Duration) {
 	}
 }
 
-// heldByGoal says whether a retained goal lists the child or command job as its work; a goal reads its children while it
+// goneByHand is an archived job whose envelope disappeared between the listing and this step: a person deleted its
+// files by hand or from Admin (ruling gormlin:198). That is the outcome the sweep wanted; it is not a failure.
+func (p *pass) goneByHand(id, kind, step string, cause error) {
+	p.s.cfg.Log.Info("storage sweep: archived job already gone", "module", "storage", "job_id", id, "kind", kind, "step", step,
+		"cause", cause.Error(), "effect", "nothing to delete; not counted as a failure")
+}
+
+// heldByGoal says whether a retained goal lists the child job as its work; a goal reads its children while it
 // runs and when it is looked at later, so a timer leaves the job alone (a person's own delete does not ask).
 func (p *pass) heldByGoal(t *tally, id string) bool {
 	holds, err := p.holdsFor(true)

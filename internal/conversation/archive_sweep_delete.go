@@ -29,20 +29,31 @@ type ArchivedTranscript struct {
 	ArchivedAt time.Time
 }
 
-// ArchivedTranscripts lists the archived conversations by file name and time only; nothing is opened.
+// ArchivedTranscripts lists the archived conversations by file name and time only; nothing is opened. It reads the
+// archive folder and each of its month folders (transcript_archive_months.go); a folder that is gone lists nothing.
 func (s *Store) ArchivedTranscripts(ctx context.Context) ([]ArchivedTranscript, error) {
 	files, err := s.archiveFiles()
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(files.archiveRoot())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("list archived transcripts: %w", err)
-	}
 	var out []ArchivedTranscript
+	for _, dir := range archiveDirs(files.archiveRoot()) {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list archived transcripts: %w", err)
+		}
+		if out, err = appendArchivedTranscripts(ctx, out, dir, entries); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// appendArchivedTranscripts adds the archived transcripts among one archive folder's entries to out.
+func appendArchivedTranscripts(ctx context.Context, out []ArchivedTranscript, dir string, entries []os.DirEntry) ([]ArchivedTranscript, error) {
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -52,7 +63,7 @@ func (s *Store) ArchivedTranscripts(ctx context.Context) ([]ArchivedTranscript, 
 			continue
 		}
 		plain, compressed := strings.TrimSuffix(name, gzSuffix), strings.HasSuffix(name, gzSuffix)
-		if !strings.HasSuffix(plain, ".jsonl") || (compressed && shadowedArchiveCopy(files.archiveRoot(), plain)) {
+		if !strings.HasSuffix(plain, ".jsonl") || (compressed && shadowedArchiveCopy(dir, plain)) || (!compressed && shadowedMonthlyArchive(dir, plain)) {
 			continue
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(plain, "gen-"), ".jsonl"))

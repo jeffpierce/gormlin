@@ -3,9 +3,11 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -98,6 +100,13 @@ func jobFilesRequestForPrincipal(ctx context.Context, env Envelope, files JobFil
 			return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "The archive page request is invalid."}
 		}
 		page, err := reader.ListArchivedPage(ctx, principal, q)
+		if q.Cursor == "" && errors.Is(err, jobfiles.ErrArchiveChanged) {
+			log.Info("archive changed during first page read", "module", "bridge", "cause", err.Error())
+			page, err = reader.ListArchivedPage(ctx, principal, q)
+		}
+		if errors.Is(err, jobfiles.ErrArchiveChanged) {
+			return nil, seam.TypedError{Code: seam.CodeGenerationStale, CauseType: seam.RefusalGenerationStale, Message: "The archive changed. Refresh it to see what remains."}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +140,15 @@ func jobFilesRequestForPrincipal(ctx context.Context, env Envelope, files JobFil
 	case SchemaJobsUnarchive:
 		err = files.Unarchive(q.JobID, jobFileActor)
 	case SchemaJobsDelete:
-		if contextual, ok := files.(interface {
+		if q.ArchiveMonth != "" {
+			scoped, ok := files.(interface {
+				DeleteInArchiveMonth(context.Context, string, string, string) error
+			})
+			if !ok {
+				return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Deleting archived jobs by month is unavailable."}
+			}
+			err = scoped.DeleteInArchiveMonth(ctx, q.JobID, jobFileActor, q.ArchiveMonth)
+		} else if contextual, ok := files.(interface {
 			DeleteContext(context.Context, string, string) error
 		}); ok {
 			err = contextual.DeleteContext(ctx, q.JobID, jobFileActor)

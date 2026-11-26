@@ -16,16 +16,20 @@ export interface ArchivedConversation {
   readonly kind: string;
   readonly generation: number;
   readonly created_at: string;
+  readonly month: string;
+  readonly archived_at?: string;
 }
 
 export interface ArchivedConversationList {
   readonly conversations: readonly ArchivedConversation[];
   readonly truncated: boolean;
   readonly next_cursor?: string;
+  readonly cursor_reset?: boolean;
 }
 
 export interface ConversationArchiveCommand {
   readonly conversation_id: string;
+  readonly archive_month?: string;
   readonly by: string;
 }
 

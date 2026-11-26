@@ -38,8 +38,13 @@ func newJobLifecycle(l *homes.Homes, commandJobs *jobcontrol.Authority, log *slo
 	if err := svc.RegisterArchivePrincipal(goals.KindGoal, goals.ArchivePrincipal); err != nil {
 		return nil, err
 	}
-	// A finished command job or goal deletes on request (gormlin:189); the "job deleted" line names the goals
-	// whose records still list it.
+	// A finished command job deletes on request (gormlin:189). The storage sweep deletes finished command jobs too
+	// (gormlin:199); for that unattended delete only, the store keeps a job whose result is still owed to its
+	// conversation or that may still hold process resources.
+	if err := svc.RegisterDeleteGuard(jobs.KindCommand, store.VerifyUnattendedDelete); err != nil {
+		return nil, err
+	}
+	// A finished goal deletes on request too; the "job deleted" line names the goals whose records still list a job.
 	svc.SetDeleteReferences(func(ctx context.Context, job jobfiles.Job) ([]string, error) {
 		return goals.JobReferences(ctx, l.Jobs, job.ID)
 	})

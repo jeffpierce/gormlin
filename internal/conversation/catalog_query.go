@@ -17,6 +17,7 @@ type conversationCursor struct {
 	Revision       int64         `json:"revision"`
 	UpdatedAt      string        `json:"updated_at"`
 	ConversationID seam.OpaqueID `json:"conversation_id"`
+	Month          string        `json:"month,omitempty"` // the archived list's month group (conversation_archive_page.go)
 }
 
 func parseConversationCursor(raw string) (conversationCursor, error) {

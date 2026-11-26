@@ -15,7 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
-// retainedListing is the folders one scan listed (each kind's active and archive folder) and their entries.
+// retainedListing is the folders one scan listed (each kind's active folder and archive folders) and their entries.
 // placedIn counts the folders that list each id, compared without case so that a name the filesystem treats as
 // the same file in both homes is checked as one.
 type retainedListing struct {
@@ -24,7 +24,7 @@ type retainedListing struct {
 	placedIn map[string]int
 }
 
-// listRetained lists kind's two folders, or every kind's when kind is "".
+// listRetained lists kind's folders, or every kind's when kind is "".
 func (s *Store) listRetained(ctx context.Context, kind string) (retainedListing, error) {
 	out := retainedListing{placedIn: make(map[string]int)}
 	kinds := []string{kind}
@@ -37,7 +37,7 @@ func (s *Store) listRetained(ctx context.Context, kind string) (retainedListing,
 		return out, nil // a kind that names no folder has no jobs
 	}
 	for _, k := range kinds {
-		out.folders = append(out.folders, KindFolder(k), KindArchiveFolder(k))
+		out.folders = append(out.folders, s.kindHomes(k)...)
 	}
 	out.homes = make([][]os.DirEntry, len(out.folders))
 	for i, folder := range out.folders {
@@ -158,16 +158,18 @@ func (s *Store) resolveRetained(folder, id string, listed os.DirEntry, bothHomes
 	counts.LockHeld += time.Since(heldFrom)
 	raw := s.readRawEnvelope(folder, id, bothHomes, kind, false)
 	if raw.gone && !bothHomes {
-		// Moved between homes since the listing: read it where it is now.
-		other := otherHome(folder)
-		if homeArchived(other) && !withArchive {
+		// Moved between homes since the listing (archived, restored, or filed into its month): read it where it is now.
+		other, _ := s.uniqueInKind(id, ".json", homeKind(folder))
+		if other != "" && other != folder && homeArchived(other) && !withArchive {
 			// It moved into the archive since the listing; this scan never opens archived envelopes.
 			counts.ArchivedSkipped++
 			return RetainedEntry{ID: id}, false
 		}
-		if moved := s.readRawEnvelope(other, id, false, kind, false); !moved.gone {
-			raw, folder, info = moved, other, nil // the listing's identity belongs to the other home
-			counts.Moved++
+		if other != "" && other != folder {
+			if moved := s.readRawEnvelope(other, id, false, kind, false); !moved.gone {
+				raw, folder, info = moved, other, nil // the listing's identity belongs to the other home
+				counts.Moved++
+			}
 		}
 	}
 	if raw.gone {

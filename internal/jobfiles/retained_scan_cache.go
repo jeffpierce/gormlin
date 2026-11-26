@@ -71,10 +71,11 @@ func (root *rootAuthority) dropScannedLocked(key string) {
 	root.scannedKindBytes[kept.kind] -= kept.cost
 }
 
-// forgetScannedLocked drops what scans kept for id in both of its kind's folders.
-func (root *rootAuthority) forgetScannedLocked(id, kind string) {
-	root.dropScannedLocked(scanKey(KindFolder(kind), id))
-	root.dropScannedLocked(scanKey(KindArchiveFolder(kind), id))
+// forgetScannedLocked drops what scans kept for id in every folder of its kind that can hold it (idHomes).
+func (s *Store) forgetScannedLocked(id, kind string) {
+	for _, home := range s.idHomes(kind, id) {
+		s.dropScannedLocked(scanKey(home, id))
+	}
 }
 
 // scanCacheSizeLocked is how many entries are kept and the bytes they count.

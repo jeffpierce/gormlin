@@ -10,14 +10,12 @@ import (
 
 // Storage retention defaults (gormlin:166). Hours or days as the setting says; 0 means never.
 // Archiving moves a job's files out of the hot directories unchanged and gzips a conversation's transcript;
-// both stay readable.
-// Only archived command jobs are ever deleted by default; archived work jobs and archived
-// transcripts are kept until the person sets a number.
+// both stay readable. A finished command job is deleted a day after it finished (gormlin:199: its result is
+// already in its conversation); archived work jobs and archived transcripts are kept until the person sets a number.
 const (
-	defaultArchiveCommandJobsAfterHours       = 24
+	defaultDeleteCommandJobsAfterHours        = 24
 	defaultArchiveWorkJobsAfterDays           = 7
 	defaultArchiveTranscriptsAfterDays        = 7
-	defaultDeleteArchivedCommandJobsAfterDays = 30
 	defaultDeleteArchivedWorkJobsAfterDays    = 0
 	defaultDeleteArchivedTranscriptsAfterDays = 0
 
@@ -28,10 +26,9 @@ const (
 // DefaultStorageSettings returns the ruled default thresholds.
 func DefaultStorageSettings() seam.StorageSettings {
 	return seam.StorageSettings{
-		ArchiveCommandJobsAfterHours:       defaultArchiveCommandJobsAfterHours,
+		DeleteCommandJobsAfterHours:        defaultDeleteCommandJobsAfterHours,
 		ArchiveWorkJobsAfterDays:           defaultArchiveWorkJobsAfterDays,
 		ArchiveTranscriptsAfterDays:        defaultArchiveTranscriptsAfterDays,
-		DeleteArchivedCommandJobsAfterDays: defaultDeleteArchivedCommandJobsAfterDays,
 		DeleteArchivedWorkJobsAfterDays:    defaultDeleteArchivedWorkJobsAfterDays,
 		DeleteArchivedTranscriptsAfterDays: defaultDeleteArchivedTranscriptsAfterDays,
 	}
@@ -66,10 +63,9 @@ type storageField struct {
 }
 
 var storageFields = []storageField{
-	{"archive_command_jobs_after_hours", "Archive command jobs after", "hours", maxStorageHours, func(s *seam.StorageSettings) *int { return &s.ArchiveCommandJobsAfterHours }},
+	{"delete_command_jobs_after_hours", "Delete finished commands after", "hours", maxStorageHours, func(s *seam.StorageSettings) *int { return &s.DeleteCommandJobsAfterHours }},
 	{"archive_work_jobs_after_days", "Archive child, DAG and goal jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.ArchiveWorkJobsAfterDays }},
 	{"archive_transcripts_after_days", "Archive conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.ArchiveTranscriptsAfterDays }},
-	{"delete_archived_command_jobs_after_days", "Delete archived command jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedCommandJobsAfterDays }},
 	{"delete_archived_work_jobs_after_days", "Delete archived child, DAG and goal jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedWorkJobsAfterDays }},
 	{"delete_archived_transcripts_after_days", "Delete archived conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedTranscriptsAfterDays }},
 }

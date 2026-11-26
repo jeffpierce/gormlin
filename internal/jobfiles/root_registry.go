@@ -27,7 +27,8 @@ type rootAuthority struct {
 
 	layoutOnce sync.Once // the old flat layout is moved into kind folders once per process (layout_migrate.go)
 	layoutErr  error
-	kinds      kindSet // the kinds with a folder (layout.go)
+	kinds      kindSet       // the kinds with a folder (layout.go)
+	months     archiveMonths // which month folder holds each archived id (archive_months.go)
 
 	mu                  sync.Mutex
 	active              map[string]Job         // active envelopes of the kinds in indexedKinds

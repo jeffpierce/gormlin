@@ -1,11 +1,12 @@
 // Package storagesweep is the background cleanup that keeps old finished jobs and idle conversations out of the
 // hot directories (gormlin:166, ruling gormlin:168 option C). It decides which item is old enough and safe to touch,
-// then calls the code that already archives or deletes: joblifecycle's ArchiveIf moves a job's envelope and
+// then calls the code that already archives or deletes: joblifecycle's DeleteFinished deletes a finished command job
+// (its result is already in its conversation, gormlin:199); ArchiveIf moves a child, DAG or goal job's envelope and
 // sidecars into jobs/archive/ by rename (nothing is compressed) and records when; the conversation store gzips an
 // idle transcript into transcripts/archive/; DeleteArchived and DeleteArchivedForStorageSweep remove what has been
 // archived longer than the person's delete setting. This package never moves or removes a file itself.
-// Kinds: command jobs after ArchiveCommandJobsAfterHours, child/DAG/goal jobs after ArchiveWorkJobsAfterDays,
-// transcripts after ArchiveTranscriptsAfterDays. dag_command records are never archived or deleted: they are the
+// Kinds: command jobs deleted after DeleteCommandJobsAfterHours, child/DAG/goal jobs archived after
+// ArchiveWorkJobsAfterDays, transcripts after ArchiveTranscriptsAfterDays. dag_command records are never archived or deleted: they are the
 // idempotency record of a DAG command (a repeat of that command is answered from it, not run again), have no
 // owner in the job lifecycle, and are read from the hot folder only.
 package storagesweep
@@ -27,7 +28,8 @@ const By = conversation.StorageSweepActor
 
 // Jobs is the jobs home as the sweep reads it.
 type Jobs interface {
-	ListEnvelopes(kind string) ([]jobfiles.Job, error) // hot jobs, no bodies
+	ListEnvelopes(kind string) ([]jobfiles.Job, error)              // hot jobs, no bodies
+	ArchivedIDs(ctx context.Context, kind string) ([]string, error) // archived ids of kind, by file name only
 	ListUnfinished(kind string) ([]jobfiles.Job, error)
 	RestoredAt(id string) (time.Time, bool, error)
 	ReadRetained(id string) (jobfiles.Job, bool, error)
@@ -42,6 +44,8 @@ type Transcripts interface {
 	ArchiveForStorageSweep(ctx context.Context, id seam.OpaqueID, idleBefore time.Time) (conversation.StorageArchiveResult, error)
 	ArchivedTranscripts(ctx context.Context) ([]conversation.ArchivedTranscript, error)
 	DeleteArchivedForStorageSweep(ctx context.Context, id seam.OpaqueID, archivedBefore time.Time) (int64, error)
+	// RemoveLeftoverArchiveSummaries removes saved summaries whose archived transcript a person deleted by hand.
+	RemoveLeftoverArchiveSummaries(ctx context.Context) (int, error)
 }
 
 // Holds is what the owners of work jobs say is still in use, read once and trusted for a few seconds.
@@ -71,6 +75,8 @@ type Lifecycle interface {
 	FinishArchive(id, by string, rule func(jobfiles.Job) error) error
 	// DeleteArchived removes a job only if it is archived now and was archived before archivedBefore.
 	DeleteArchived(ctx context.Context, id, by string, archivedBefore time.Time) error
+	// DeleteFinished removes a finished job wherever it lies, with the kind's unattended checks (command jobs).
+	DeleteFinished(ctx context.Context, id, by string) error
 }
 
 // Config composes a Sweeper. Context bounds every pass (a pass never runs on a request's context).
@@ -86,8 +92,8 @@ type Config struct {
 	// Transcripts and Work are optional: without them the pass leaves transcripts, and child/DAG/goal jobs, alone.
 	Transcripts Transcripts
 	Work        Work
-	// Pause is how long a pass rests after each job it moves, so the lifecycle lock is
-	// free for the person's own actions between items; TranscriptPause is the same after a transcript, which
+	// Pause is how long a pass rests after each job it moves (after each batch of command jobs it deletes), so the
+	// lifecycle lock is free for the person's own actions between items; TranscriptPause is the same after a transcript, which
 	// takes CPU to compress. FirstDelay and Every schedule Run.
 	Pause, TranscriptPause, FirstDelay, Every time.Duration
 }

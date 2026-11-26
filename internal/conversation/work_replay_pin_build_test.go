@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -109,8 +110,9 @@ func TestPinTakesATranscriptArchivedBetweenTheListingsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an archive between the listings refused the pin: %v", err)
 	}
-	if len(pin.byID) != 3 || pin.inDir[files.archiveRoot()] != 1 || pin.inDir[files.root] != 2 {
-		t.Fatalf("pinned %d (active %d, archived %d), want 3 (2, 1)", len(pin.byID), pin.inDir[files.root], pin.inDir[files.archiveRoot()])
+	month := filepath.Dir(mustArchivePath(t, files, "b")) // the archive's month folder (transcript_archive_months.go)
+	if len(pin.byID) != 3 || pin.inDir[month] != 1 || pin.inDir[files.root] != 2 {
+		t.Fatalf("pinned %d (active %d, archived %d), want 3 (2, 1)", len(pin.byID), pin.inDir[files.root], pin.inDir[month])
 	}
 	if pin.byID["b"].path != mustArchivePath(t, files, "b")+gzSuffix {
 		t.Fatalf("b pinned at %q, not in the archive", pin.byID["b"].path)

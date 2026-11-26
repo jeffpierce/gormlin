@@ -17,6 +17,12 @@ func (s *Store) archivedRecords(ctx context.Context) (records []seam.JobRecord, 
 	if err != nil {
 		return nil, 0, storeErr("list archived job files", err)
 	}
+	if len(ids) == 0 {
+		// The usual case since finished command jobs are deleted instead of archived (gormlin:199): one directory
+		// listing, no fill lock to wait behind, and whatever was remembered of jobs that are gone is dropped.
+		s.forgetArchivedExcept(nil)
+		return nil, 0, nil
+	}
 	s.archived.fill.Lock()
 	defer s.archived.fill.Unlock()
 	present := make(map[string]struct{}, len(ids))

@@ -94,8 +94,8 @@ func TestArchivedPageFiltersBeforeCountAndCursor(t *testing.T) {
 	if _, err = svc.ListArchivedPage(ctx, "mine", seam.ArchivedJobPageRequest{Cursor: first.NextCursor}); err == nil {
 		t.Fatal("stale cursor accepted after archived replacement")
 	}
-	if _, err = New(jobs, nil).ListArchivedPage(ctx, "mine", seam.ArchivedJobPageRequest{Cursor: first.NextCursor}); err == nil {
-		t.Fatal("prior service cursor accepted after restart")
+	if restarted, err := New(jobs, nil).ListArchivedPage(ctx, "mine", seam.ArchivedJobPageRequest{Cursor: first.NextCursor}); err != nil || !restarted.CursorReset {
+		t.Fatalf("archive did not restart from the first page: reset=%v err=%v", restarted.CursorReset, err)
 	}
 	first, err = svc.ListArchivedPage(ctx, "mine", seam.ArchivedJobPageRequest{Limit: 1})
 	if err != nil {

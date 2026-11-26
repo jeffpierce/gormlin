@@ -63,14 +63,14 @@ func (s *Store) confirmRetainedReplacement(ctx context.Context, attempted Job, a
 	s.mu.Lock()
 	openLockWait = time.Since(mark)
 	home, err := s.uniqueLocked(attempted.ID, ".json", attempted.Kind)
-	wantedHome := homeFor(attempted.Kind, archived)
-	if err != nil || home != wantedHome {
+	if err != nil || home == "" || homeArchived(home) != archived || homeKind(home) != attempted.Kind {
 		s.mu.Unlock()
 		if err != nil {
 			return false, err
 		}
 		return false, fmt.Errorf("job %s replacement placement is unavailable", attempted.ID)
 	}
+	wantedHome := home
 	name, err := s.files.Path(wantedHome + "/" + attempted.ID + ".json")
 	if err != nil {
 		s.mu.Unlock()

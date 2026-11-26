@@ -9,26 +9,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// archiveAndDelete is the body of a pass: archive what is old enough, then delete what has been archived longer than
-// the person asked. Each switch is one setting; 0 turns that step off. A step never stops the next: a kind that
-// fails says so in its own row and the others still run.
+// archiveAndDelete is the body of a pass: delete finished command jobs (they are never archived, gormlin:199),
+// archive the other kinds once old enough, then delete what has been archived longer than the person asked. Each
+// switch is one setting; 0 turns that step off. A step never stops the next: a kind that fails says so in its own
+// row and the others still run.
 func (p *pass) archiveAndDelete(settings seam.StorageSettings) {
-	commandAfter, workAfter, transcriptAfter := hours(settings.ArchiveCommandJobsAfterHours), days(settings.ArchiveWorkJobsAfterDays), days(settings.ArchiveTranscriptsAfterDays)
-	commandCutoff, workCutoff := p.now.Add(-commandAfter), p.now.Add(-workAfter)
+	commandAfter, workAfter, transcriptAfter := hours(settings.DeleteCommandJobsAfterHours), days(settings.ArchiveWorkJobsAfterDays), days(settings.ArchiveTranscriptsAfterDays)
+	workCutoff := p.now.Add(-workAfter)
 	rules := map[string]func(jobfiles.Job) error{}
-	var commandRule func(jobfiles.Job) error
-	if commandAfter > 0 {
-		commandRule = archiveRule(commandCutoff, p.s.cfg.Jobs.RestoredAt)
-		rules[seam.StorageKindCommand] = commandRule
-	}
 	if workAfter > 0 {
 		for kind, rule := range p.workRules(workCutoff) {
 			rules[kind] = rule
 		}
 	}
 	p.finishUnfinished(rules)
-	if commandRule != nil {
-		p.archiveCommandJobs(commandCutoff, commandRule)
+	if commandAfter > 0 {
+		p.deleteCommandJobs(commandAfter)
 	}
 	if workAfter > 0 {
 		p.archiveWorkJobs(workCutoff)
@@ -36,13 +32,26 @@ func (p *pass) archiveAndDelete(settings seam.StorageSettings) {
 	if transcriptAfter > 0 && p.s.cfg.Transcripts != nil {
 		p.archiveTranscripts(transcriptAfter)
 	}
-	commandDelete, workDelete := days(settings.DeleteArchivedCommandJobsAfterDays), days(settings.DeleteArchivedWorkJobsAfterDays)
-	if commandDelete > 0 || (workDelete > 0 && p.s.cfg.Work != nil) {
-		p.deleteArchivedJobs(commandDelete, workDelete)
+	if workDelete := days(settings.DeleteArchivedWorkJobsAfterDays); workDelete > 0 && p.s.cfg.Work != nil {
+		p.deleteArchivedJobs(workDelete)
 	}
 	if transcriptDelete := days(settings.DeleteArchivedTranscriptsAfterDays); transcriptDelete > 0 && p.s.cfg.Transcripts != nil {
 		p.deleteArchivedTranscripts(transcriptDelete)
 	}
+	if p.s.cfg.Transcripts != nil {
+		p.removeLeftoverSummaries()
+	}
+}
+
+// removeLeftoverSummaries clears the summaries of archived chats a person deleted by hand, whatever the delete settings
+// are: nothing else removes them. The conversation store logs what it removed; a failure to list is this pass's.
+func (p *pass) removeLeftoverSummaries() {
+	removed, err := p.s.cfg.Transcripts.RemoveLeftoverArchiveSummaries(p.ctx)
+	if err != nil && p.ctx.Err() == nil {
+		p.itemFailed(p.tally(seam.StorageKindTranscript), "leftover_summaries", "transcripts", err)
+		return
+	}
+	p.s.cfg.Log.Debug("storage sweep: leftover archived summaries checked", "module", "storage", "removed", removed)
 }
 
 // archiveTranscripts gzips the conversations that have been idle for after. Everything that decides "in use" is

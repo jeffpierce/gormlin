@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -59,7 +60,11 @@ func TestArchivedChildRestorePreservesExactFacts(t *testing.T) {
 	// A second Store in this process shares the projection. Reset this test's
 	// root explicitly to model the fresh process whose cold restore is tested.
 	resetArchivedChildProjection(t, s, admission.WorkOriginID)
-	path, err := h.Files.Path("jobs/archive/child/origin.json")
+	archivedJob, _, err := h.Jobs.ReadRetained(string(admission.WorkOriginID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := h.Files.Path(jobfiles.KindArchiveMonthFolder("child", jobfiles.JobArchiveMonth(archivedJob, time.Now())) + "/origin.json")
 	if err != nil {
 		t.Fatal(err)
 	}

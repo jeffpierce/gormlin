@@ -22,7 +22,7 @@ func TestArchiveScanRejectsConcurrentReplacement(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.ScanArchived(context.Background(), func(job Job, itemErr error) error {
+		_, err := s.ScanArchived(context.Background(), func(job Job, _ string, itemErr error) error {
 			if itemErr != nil {
 				return itemErr
 			}

@@ -141,8 +141,12 @@ func TestArchiveIndexDoesNotOpenBodiesOfOtherKinds(t *testing.T) {
 		if err := r.h.Jobs.Archive(id); err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(r.h.Files.Root(), "jobs", "archive", "child", id+".json")
-		if err := os.Truncate(path, 20<<10); err != nil {
+		// Archive files the envelope under its month folder (jobs/archive/child/<YYYY-MM>/).
+		paths, err := filepath.Glob(filepath.Join(r.h.Files.Root(), "jobs", "archive", "child", "*", id+".json"))
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("archived envelope of %s: %v %v", id, paths, err)
+		}
+		if err := os.Truncate(paths[0], 20<<10); err != nil {
 			t.Fatal(err)
 		}
 	}

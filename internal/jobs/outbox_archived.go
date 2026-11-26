@@ -75,6 +75,15 @@ func (s *Store) archivedUnreadable(id string, err error) {
 	s.log.Warn("archived job result unreadable", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "left unread for "+archivedRetryAfter.String()+", then tried again")
 }
 
+// forgetArchived drops what was remembered of one archived job that was deleted.
+func (s *Store) forgetArchived(id string) {
+	s.archived.mu.Lock()
+	delete(s.archived.records, id)
+	delete(s.archived.foreign, id)
+	delete(s.archived.bad, id)
+	s.archived.mu.Unlock()
+}
+
 // forgetArchivedExcept drops what was remembered of an archived job that is no longer there (deleted or restored):
 // it is read afresh if it ever comes back.
 func (s *Store) forgetArchivedExcept(present map[string]struct{}) {

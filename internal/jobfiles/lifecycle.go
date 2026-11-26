@@ -1,13 +1,20 @@
 package jobfiles
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"reflect"
+	"time"
 )
 
-// ArchiveFolder holds archived jobs, one folder per kind (KindArchiveFolder): out of the active view, kept on
-// disk, read on demand by the Archived view.
+// sweepActor is the 'by' the storage sweep passes for its unattended deletes (conversation.StorageSweepActor;
+// jobfiles cannot import conversation).
+const sweepActor = "storage sweep"
+
+// ArchiveFolder holds archived jobs, one folder per kind (KindArchiveFolder) and in it one per month
+// (KindArchiveMonthFolder): out of the active view, kept on disk, read on demand by the Archived view.
 const ArchiveFolder = Folder + "/archive"
 
 // LogPath is the data-root-relative output log of a job, wherever it lives.
@@ -33,7 +40,8 @@ func refuseLive(job Job, action string) error {
 	return nil
 }
 
-// Archive moves the job's file and every sidecar into jobs/archive/<kind>/.
+// Archive moves the job's file and every sidecar into jobs/archive/<kind>/<YYYY-MM>/, the month of its last
+// activity (JobArchiveMonth).
 func (s *Store) Archive(id string) error { return s.place(id, true) }
 
 // Unarchive is also a retry: reconcile both homes even if the envelope moved.
@@ -97,7 +105,19 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	if err := refuseLive(job, "moved"); err != nil {
 		return nil, err
 	}
-	to = homeFor(job.Kind, archive)
+	to = KindFolder(job.Kind)
+	var archivedAt time.Time
+	if archive {
+		to = from
+		if !homeArchived(from) { // a repeat of an archive that finished leaves the job in its month
+			archivedAt = s.nowLocked()
+			month := JobArchiveMonth(job, archivedAt)
+			to = KindArchiveMonthFolder(job.Kind, month)
+			if err := s.prepareArchiveMonth(job.Kind, id, month); err != nil {
+				return nil, fmt.Errorf("prepare archive folder for job %s: %w", id, err)
+			}
+		}
+	}
 	if !archive && homeArchived(from) {
 		if err := s.writeRestoreStampLocked(job.Kind, id); err != nil {
 			s.log.Warn("job restore stamp write failed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "restore stopped before any files moved")
@@ -123,7 +143,7 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	// preceded by the archive stamp, so the envelope only ever lands beside a stamp of this very move.
 	if from != to {
 		if archive {
-			if err := s.writeArchiveStampLocked(job.Kind, id); err != nil {
+			if err := s.writeArchiveStampLocked(to, id, archivedAt); err != nil {
 				return nil, fmt.Errorf("record when job %s was archived (sidecars moved, envelope kept; retry): %w", id, err)
 			}
 		}
@@ -134,10 +154,13 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	if !archive {
 		// Back in the active view: it is no longer archived, so its archive time goes. A failure here is
 		// harmless to the job (only an archived envelope's stamp is read) and the next archive overwrites it.
-		if err := s.removeArchiveStampLocked(job.Kind, id); err != nil {
-			s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(),
-				"effect", "the stamp is ignored while the job is active and replaced by the next archive")
+		for _, home := range s.idArchiveHomes(job.Kind, id) {
+			if err := s.removeArchiveStampLocked(home, id); err != nil {
+				s.log.Warn("job unarchived but its archive stamp was not removed", "module", "jobs", "job_id", id, "folder", home,
+					"cause", err.Error(), "effect", "the stamp is ignored while the job is active")
+			}
 		}
+		s.forgetArchived(job.Kind, id)
 	} else {
 		s.removeRestoreStampLocked(job.Kind, id, "archive")
 	}
@@ -221,7 +244,7 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	if expected != nil && !reflect.DeepEqual(job, *expected) {
 		return fmt.Errorf("job %s changed while its retained result was checked; retry deletion", id)
 	}
-	if err := gate.check(s, id, folder); err != nil { // decided here, under the lock that places the job
+	if err := gate.check(s, job, folder); err != nil { // decided here, under the lock that places the job
 		return err
 	}
 	if err := refuseLive(job, "deleted"); err != nil {
@@ -237,14 +260,22 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 		defer finish()
 		s.changed(kind)
 		if completed {
-			s.log.Info("job deleted", "module", "jobs", "job_id", id, "kind", kind, "title", title, "by", by,
+			// A storage sweep deletes thousands of finished command jobs in one pass and logs one INFO summary
+			// ('storage sweep: finished commands deleted'); its per-job lines are DEBUG so the first pass after
+			// the command-job ruling (gormlin:199, ~17k archived jobs) does not write 17k INFO lines.
+			level := slog.LevelInfo
+			if by == sweepActor {
+				level = slog.LevelDebug
+			}
+			s.log.Log(context.Background(), level, "job deleted", "module", "jobs", "job_id", id, "kind", kind, "title", title, "by", by,
 				"output_reserved_bytes", reservedBytes, "output_reserved_chunks", reservedChunks)
 		}
 	}
 	s.noteFinalizationMutationLocked(id)
 	s.noteRetainedChangeLocked(id, kind)
+	homes := s.idHomes(job.Kind, id)
 	for _, ext := range Sidecars {
-		for _, home := range [2]string{KindFolder(job.Kind), KindArchiveFolder(job.Kind)} {
+		for _, home := range homes {
 			rel := home + "/" + id + ext
 			var err error
 			if ext == CommandActionsExt {
@@ -266,10 +297,13 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	}
 	// The archive stamp goes last, so an envelope that could not be removed keeps the time its next delete is decided by.
 	// A stamp that cannot be removed is a 40-byte leftover of a job that is gone.
-	if err := s.removeArchiveStampLocked(job.Kind, id); err != nil {
-		s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in "+KindArchiveFolder(job.Kind))
+	for _, home := range homes[1:] {
+		if err := s.removeArchiveStampLocked(home, id); err != nil {
+			s.log.Warn("job deleted but its archive stamp was not removed", "module", "jobs", "job_id", id, "cause", err.Error(), "effect", "a leftover file of 40 bytes in "+home)
+		}
 	}
 	s.removeRestoreStampLocked(job.Kind, id, "delete")
+	s.forgetArchived(job.Kind, id)
 	if s.retired == nil {
 		s.retired = make(map[string]struct{})
 	}

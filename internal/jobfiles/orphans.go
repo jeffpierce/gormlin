@@ -12,7 +12,9 @@ type OrphanSidecars struct {
 	Paths []string
 }
 
-// ListOrphanSidecars bounds the returned diagnostics; total reports all groups.
+// ListOrphanSidecars bounds the returned diagnostics; total reports all groups. A group is every leftover file of an
+// id with no envelope in either home: sidecars and the .archived/.restored stamps (leftoverExts), so a stamp a
+// person's hand delete left behind is visible here and goes with the group's Delete.
 func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -26,12 +28,16 @@ func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	homes := make(map[string][]string, len(kinds))
+	for _, kind := range kinds {
+		homes[kind] = s.kindHomes(kind) // active, flat archive and each month folder
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	groups := map[string][]string{}
 	for _, kind := range kinds {
-		for _, folder := range [2]string{KindFolder(kind), KindArchiveFolder(kind)} {
-			for _, ext := range Sidecars {
+		for _, folder := range homes[kind] {
+			for _, ext := range leftoverExts {
 				names, err := s.files.List(folder, ext)
 				if err != nil {
 					return nil, 0, err
@@ -41,15 +47,11 @@ func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 					if !validID.MatchString(id) {
 						continue
 					}
-					active, err := s.exists(KindFolder(kind) + "/" + id + ".json")
+					placed, err := s.envelopeHomeOf(kind, id)
 					if err != nil {
 						return nil, 0, err
 					}
-					archived, err := s.exists(KindArchiveFolder(kind) + "/" + id + ".json")
-					if err != nil {
-						return nil, 0, err
-					}
-					if !active && !archived {
+					if !placed {
 						groups[id] = append(groups[id], folder+"/"+name)
 					}
 				}
@@ -71,6 +73,16 @@ func (s *Store) ListOrphanSidecars(limit int) ([]OrphanSidecars, int, error) {
 		rows = append(rows, OrphanSidecars{ID: id, Paths: groups[id]})
 	}
 	return rows, total, nil
+}
+
+// envelopeHomeOf reports whether kind has an envelope of id in any of its homes (active, flat archive, its month).
+func (s *Store) envelopeHomeOf(kind, id string) (bool, error) {
+	for _, home := range s.idHomes(kind, id) {
+		if ok, err := s.exists(home + "/" + id + ".json"); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
 }
 
 // DeleteOrphanSidecars is only called by an explicit Delete naming this id.
@@ -133,7 +145,7 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	}
 	var folders []string
 	for _, kind := range kinds {
-		folders = append(folders, KindFolder(kind), KindArchiveFolder(kind))
+		folders = append(folders, s.kindHomes(kind)...)
 	}
 	*notify = func() {
 		defer finish()
@@ -149,7 +161,7 @@ func (s *Store) DeleteOrphanSidecarsDeferred(id, by string, notify *func()) erro
 	s.noteFinalizationMutationLocked(id)
 	s.noteSidecarsLocked(id)
 	for _, folder := range folders {
-		for _, ext := range Sidecars {
+		for _, ext := range leftoverExts {
 			rel := folder + "/" + id + ext
 			exists, err := s.exists(rel)
 			if err != nil {

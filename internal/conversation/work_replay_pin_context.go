@@ -57,7 +57,7 @@ func workReplayPinFor(ctx context.Context, files *TranscriptFiles) *workReplayPi
 // reads under, if any.
 func workReplayPinForDir(ctx context.Context, dir string) (*workReplayPin, error) {
 	holder, _ := ctx.Value(workReplayPinKey{}).(*workReplayPinHolder)
-	if holder == nil || (dir != holder.files.root && dir != holder.files.archiveRoot()) {
+	if holder == nil || (dir != holder.files.root && archiveRootOf(dir) != holder.files.archiveRoot()) {
 		return nil, nil
 	}
 	return holder.get()

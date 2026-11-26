@@ -30,12 +30,17 @@ func (s *Store) archiveTarget(ctx context.Context, files *TranscriptFiles, id se
 	if err == nil {
 		return facts, false, nil
 	}
+	defer files.lockCommit(string(id), "archive_target")()
 	view, viewErr := files.archiveView()
 	if viewErr != nil {
 		return facts, false, viewErr
 	}
-	if archived, archivedErr := conversationFactsFrom(ctx, view, id); archivedErr == nil {
+	archived, archivedErr := conversationFactsFrom(ctx, view, id)
+	if archivedErr == nil {
 		return archived, true, nil
+	}
+	if !isConversationMissing(archivedErr) {
+		return facts, false, archivedErr
 	}
 	return facts, false, err
 }
@@ -165,7 +170,21 @@ func (s *Store) UnarchiveConversation(ctx context.Context, cmd seam.Conversation
 // It waits for anything writing into the conversation the way archive does,
 // then applies; an agent whose Main it is gets a new Main.
 func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
+	if cmd.ArchiveMonth != "" {
+		rep, err := s.deleteQuiet(ctx, cmd, []seam.OpaqueID{cmd.ConversationID})
+		if errors.Is(err, errLineageStillWriting) {
+			rep, err = s.deleteWhenQuiet(ctx, cmd)
+		}
+		if isConversationMissing(err) {
+			return rep, seam.TypedError{Code: seam.CodeArchiveItemGone, CauseType: seam.RefusalTargetNotFound, Message: "The archived conversation is already gone."}
+		}
+		return rep, err
+	}
 	return s.beginArchiveAction(ctx, cmd, seam.ArchiveActionDelete, s.deleteWhenQuiet)
+}
+
+func archiveConversationKept(message string) error {
+	return seam.TypedError{Code: seam.CodeArchiveDeleteKept, CauseType: seam.RefusalBusy, Message: message}
 }
 
 func (s *Store) deleteWhenQuiet(ctx context.Context, cmd seam.ConversationArchiveCommand) (seam.ConversationArchiveReply, error) {
@@ -195,6 +214,11 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	if err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
+	if cmd.ArchiveMonth != "" {
+		if !archived || files.archiveListMonth(string(cmd.ConversationID), facts) != cmd.ArchiveMonth {
+			return s.refuseArchive("delete", cmd, archiveConversationKept("The conversation is no longer archived in this month."))
+		}
+	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "delete", Title: facts.Title, Kind: conversationKind(ctx, facts)}
 	release, err := acquireChoiceTransaction(ctx, cmd.ConversationID)
 	if err != nil {
@@ -210,9 +234,13 @@ func (s *Store) deleteQuiet(ctx context.Context, cmd seam.ConversationArchiveCom
 	}
 	defer releaseLease()
 	if err = s.refuseRetainedChildSourceDeletion(ctx, cmd.ConversationID); err != nil {
+		var refusal seam.TypedError
+		if cmd.ArchiveMonth != "" && errors.As(err, &refusal) && refusal.Code == seam.CodeConversationBusy {
+			err = archiveConversationKept(refusal.Message)
+		}
 		return s.refuseArchive("delete", cmd, err)
 	}
-	if _, err = files.removeTranscript(string(cmd.ConversationID)); err != nil {
+	if _, err = files.removeTranscriptFiles(string(cmd.ConversationID), cmd.ArchiveMonth != ""); err != nil {
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)

@@ -23,6 +23,8 @@ export interface ArchivedJob {
   readonly created_at: string;
   readonly updated_at: string;
   readonly owner_conversation_id: string;
+  readonly month: string;
+  readonly archived_at?: string;
 }
 
 export interface ArchivedJobList {
@@ -38,6 +40,7 @@ export interface ArchivedJobPage {
   readonly total_exact: boolean;
   readonly has_more: boolean;
   readonly next_cursor?: string;
+  readonly cursor_reset?: boolean;
   readonly orphan_sidecars: readonly OrphanJobSidecars[];
   readonly orphan_total: number;
 }
@@ -53,6 +56,7 @@ export interface JobFileReceipt {
 
 export interface JobFileRequest {
   readonly job_id: string;
+  readonly archive_month?: string;
 }
 
 export interface OrphanJobSidecars {

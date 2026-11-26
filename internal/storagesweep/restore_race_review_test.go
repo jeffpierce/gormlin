@@ -26,6 +26,6 @@ func TestOrdinarySweepKeepsAJobRestoredAfterItsAgeCheck(t *testing.T) {
 		t.Fatalf("restore refusal missing: %+v", reply)
 	}
 	if !e.hot(id) || e.archived(id) {
-		t.Fatalf("ordinary sweep reversed a manual restore: hot=%v archived=%v", e.hot(id), e.archived(id))
+		t.Fatalf("the sweep deleted a command job a person had just restored: hot=%v archived=%v", e.hot(id), e.archived(id))
 	}
 }

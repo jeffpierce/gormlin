@@ -19,14 +19,17 @@ const (
 // StorageSettings are the retention thresholds. Hours or days as the name says;
 // 0 means never. Archiving moves a job's files out of the hot directories as they
 // are (nothing is compressed) and gzips a conversation's transcript; both stay
-// readable. Deleting is permanent and only ever applies to what is archived.
+// readable. A finished command job is not archived: its result is already in its
+// conversation, so it is deleted (gormlin:199). Every other delete is permanent and
+// only ever applies to what is archived.
 type StorageSettings struct {
+	// DeleteCommandJobsAfterHours is how long after it finished a command job (foreground or background) is deleted.
+	// Settings saved before it existed carry archive_command_jobs_after_hours instead (storage_legacy.go).
+	DeleteCommandJobsAfterHours int `json:"delete_command_jobs_after_hours"`
 	// Archive thresholds: how long after it finished (jobs) or was last written to (transcripts).
-	ArchiveCommandJobsAfterHours int `json:"archive_command_jobs_after_hours"`
-	ArchiveWorkJobsAfterDays     int `json:"archive_work_jobs_after_days"` // child, DAG and goal jobs (DAG command records are never archived)
-	ArchiveTranscriptsAfterDays  int `json:"archive_transcripts_after_days"`
+	ArchiveWorkJobsAfterDays    int `json:"archive_work_jobs_after_days"` // child, DAG and goal jobs (DAG command records are never archived)
+	ArchiveTranscriptsAfterDays int `json:"archive_transcripts_after_days"`
 	// Delete thresholds: how long after it was archived. Permanent.
-	DeleteArchivedCommandJobsAfterDays int `json:"delete_archived_command_jobs_after_days"`
 	DeleteArchivedWorkJobsAfterDays    int `json:"delete_archived_work_jobs_after_days"`
 	DeleteArchivedTranscriptsAfterDays int `json:"delete_archived_transcripts_after_days"`
 	// KeepSupersededRunTranscripts turns the run evidence prune OFF. A run keeps one copy of each conversation's
@@ -67,19 +70,19 @@ type StorageReply struct {
 
 // Kinds a sweep reports on (StorageSweepKind.Kind).
 const (
-	StorageKindCommand     = "command"
-	StorageKindChild       = "child"
-	StorageKindDAG         = "dag"
-	StorageKindGoal        = "goal"
-	StorageKindDAGCommand  = "dag_command"
-	StorageKindTranscript  = "transcript"
-	StorageKindArchivedCmd = "archived_command" // delete pass over archived command jobs
+	StorageKindCommand    = "command"
+	StorageKindChild      = "child"
+	StorageKindDAG        = "dag"
+	StorageKindGoal       = "goal"
+	StorageKindDAGCommand = "dag_command"
+	StorageKindTranscript = "transcript"
 )
 
 // Reasons an item was left alone (StorageSkipReason.Reason). The sweeper may add
 // others; these are the ones the rules in the storage brief name.
 const (
 	StorageSkipRunning            = "running"
+	StorageSkipResourcesRetained  = "resources_retained" // a command an operator resolved while its processes may still exist
 	StorageSkipHeld               = "held"
 	StorageSkipUndeliveredResult  = "undelivered_result"
 	StorageSkipOpenInTab          = "open_in_tab"

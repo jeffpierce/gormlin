@@ -61,8 +61,10 @@ func (s *Store) scanRetainedWorkResults(ctx context.Context, origin seam.OpaqueI
 			return nil
 		})
 	}
-	if err = walkRetainedWorkHome(ctx, files.root, false, visit); err == nil {
-		err = walkRetainedWorkHome(ctx, files.archiveRoot(), true, visit)
+	for i, home := range transcriptHomes(files.root) { // active, flat archive, each archive month
+		if err = walkRetainedWorkHome(ctx, home, i > 0, visit); err != nil {
+			break
+		}
 	}
 	if err != nil {
 		return retainedWorkResultPage{}, err

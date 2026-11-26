@@ -81,7 +81,7 @@ func TestRunDoesAScheduledPassAndStopsWithItsContext(t *testing.T) {
 	for !strings.Contains(e.logs.String(), "storage sweep finished") && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !e.archived("a") || !strings.Contains(e.logs.String(), "trigger=scheduled") {
+	if e.hot("a") || e.archived("a") || !strings.Contains(e.logs.String(), "trigger=scheduled") {
 		t.Fatalf("the scheduled pass did not run:\n%s", e.logs.String())
 	}
 	cancel()

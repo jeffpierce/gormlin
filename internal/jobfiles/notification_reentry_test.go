@@ -109,7 +109,7 @@ func TestLocalJobPartialPlacementStillNotifies(t *testing.T) {
 	if err = localJobFinish(t, func() error { return s.Archive("partial") }); err == nil {
 		t.Fatal("expected conflicting review sidecars")
 	}
-	moved, _ := files.Path(KindArchiveFolder("command") + "/partial" + LogExt)
+	moved, _ := files.Path(s.archivedHome("command", "partial") + "/partial" + LogExt)
 	if _, err = os.Stat(moved); err != nil {
 		t.Fatalf("earlier sidecar move not retained: %v", err)
 	}

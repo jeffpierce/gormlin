@@ -27,19 +27,16 @@ func (x *workCommandIndex) build() {
 	var transcripts, compressed, unread int
 	var bytesRead int64
 	err := func() error {
-		for _, home := range []struct {
-			dir      string
-			optional bool
-		}{{x.root, false}, {filepath.Join(x.root, archiveFolder), true}} {
-			entries, err := os.ReadDir(home.dir)
-			if errors.Is(err, os.ErrNotExist) && home.optional {
+		for i, dir := range transcriptHomes(x.root) { // active, flat archive, each archive month
+			entries, err := os.ReadDir(dir)
+			if errors.Is(err, os.ErrNotExist) && i > 0 {
 				continue
 			}
 			if err != nil {
 				return fmt.Errorf("list transcript home: %w", err)
 			}
 			for _, entry := range entries {
-				id, keep, nameErr := retainedTranscriptName(entry, home.dir)
+				id, keep, nameErr := retainedTranscriptName(entry, dir)
 				if nameErr != nil {
 					return nameErr
 				}
@@ -47,7 +44,10 @@ func (x *workCommandIndex) build() {
 					continue
 				}
 				transcripts++
-				read, gz, readErr := x.indexTranscript(string(id), filepath.Join(home.dir, transcriptFileName(string(id))))
+				read, gz, readErr := x.indexTranscript(string(id), filepath.Join(dir, transcriptFileName(string(id))))
+				if i > 0 && errors.Is(readErr, os.ErrNotExist) {
+					continue // an archived file was removed after its directory was read
+				}
 				bytesRead += read
 				if gz {
 					compressed++

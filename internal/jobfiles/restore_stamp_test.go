@@ -14,7 +14,7 @@ func TestRestoreStampFailureKeepsFilesArchived(t *testing.T) {
 	if err := s.Archive("a"); err != nil {
 		t.Fatal(err)
 	}
-	archived := filepath.Join(root, KindArchiveFolder("command"), "a")
+	archived := filepath.Join(root, s.archivedHome("command", "a"), "a")
 	if err := os.WriteFile(archived+LogExt, []byte("output"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,12 +37,12 @@ func TestRestoreStampRetriesUseEnvelopeHome(t *testing.T) {
 	if err := s.Archive("a"); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(filepath.Join(root, KindArchiveFolder("command"), "a.json"))
+	before, err := os.Stat(filepath.Join(root, s.archivedHome("command", "a"), "a.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Conflicting sidecars interrupt this attempt while the envelope is still archived.
-	for _, home := range []string{KindFolder("command"), KindArchiveFolder("command")} {
+	for _, home := range []string{KindFolder("command"), s.archivedHome("command", "a")} {
 		if err := os.WriteFile(filepath.Join(root, home, "a"+LogExt), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestRestoreStampCleanup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, home := range []string{KindFolder("command"), KindArchiveFolder("command")} {
+			for _, home := range []string{KindFolder("command"), s.archivedHome("command", "a")} {
 				if _, err := os.Stat(filepath.Join(root, home, "a.restored")); !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf("stamp in %s: %v", home, err)
 				}

@@ -53,7 +53,7 @@ func (s *Store) noteSidecarsLocked(id string) {
 	}
 }
 
-// scanSidecars reads every kind's two folders for ext. It takes no lock.
+// scanSidecars reads every folder of every kind for ext (active, flat archive, each month). It takes no lock.
 func (s *Store) scanSidecars(ext string) (map[string]uint8, error) {
 	homes := map[string]uint8{}
 	kinds, err := s.knownKinds(true)
@@ -62,7 +62,10 @@ func (s *Store) scanSidecars(ext string) (map[string]uint8, error) {
 	}
 	folders := map[string]uint8{}
 	for _, kind := range kinds {
-		folders[KindFolder(kind)], folders[KindArchiveFolder(kind)] = homeActive, homeArchive
+		folders[KindFolder(kind)] = homeActive
+		for _, archive := range s.archiveHomes(kind) {
+			folders[archive] = homeArchive
+		}
 	}
 	for folder, bit := range folders {
 		abs, err := s.files.Path(folder)

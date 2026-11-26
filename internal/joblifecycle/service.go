@@ -3,7 +3,8 @@
 // copy of that job's state agree, by asking the owner of the job's declared
 // kind to drop or pick the job back up. Every action is an operator, agent or
 // storage-sweep action (the "by" of its log line says which); the sweep archives
-// by age and deletes only through DeleteArchived.
+// by age and deletes only through DeleteArchived and, for finished command jobs,
+// DeleteFinished.
 package joblifecycle
 
 import (

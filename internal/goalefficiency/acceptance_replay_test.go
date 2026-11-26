@@ -118,7 +118,12 @@ func TestAcceptanceReplayAndIdentity(t *testing.T) {
 	// Existing goal files predate payload fingerprints; their retained event
 	// still supports normalized replay and rejects changed identities.
 	var legacy jobfiles.Job
-	archivePath := "jobs/archive/goal/" + string(first.GoalID) + ".json"
+	// Archive files the envelope under its month folder (jobs/archive/goal/<YYYY-MM>/).
+	monthPaths, globErr := filepath.Glob(filepath.Join(h2.Files.Root(), "jobs", "archive", "goal", "*", string(first.GoalID)+".json"))
+	if globErr != nil || len(monthPaths) != 1 {
+		t.Fatalf("archived goal envelope: %v %v", monthPaths, globErr)
+	}
+	archivePath := "jobs/archive/goal/" + filepath.Base(filepath.Dir(monthPaths[0])) + "/" + string(first.GoalID) + ".json"
 	if err := h2.Files.ReadJSON(archivePath, &legacy); err != nil {
 		t.Fatal(err)
 	}

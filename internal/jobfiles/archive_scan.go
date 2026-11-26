@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,7 +38,7 @@ func (s *Store) ArchiveStamp() ArchiveStamp {
 // across visit. An unreadable or ambiguous item is reported to visit, never
 // silently skipped. The stamp is a cache key for callers that keep what they
 // derived; a change while scanning is not an error, the scan reports what it visited.
-func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) (ArchiveStamp, error) {
+func (s *Store) ScanArchived(ctx context.Context, visit func(Job, string, error) error) (ArchiveStamp, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return ArchiveStamp{}, err
@@ -59,9 +60,20 @@ func (s *Store) ScanArchived(ctx context.Context, visit func(Job, error) error) 
 	return start, nil
 }
 
-// scanArchivedKind streams one kind's archive folder.
-func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Job, error) error) error {
-	path, err := s.files.Path(KindArchiveFolder(kind))
+// scanArchivedKind streams one kind's archive folders: the flat one and each month folder.
+func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Job, string, error) error) error {
+	seen := make(map[string]bool)
+	for _, folder := range s.archiveHomes(kind) {
+		if err := s.scanArchivedFolder(ctx, kind, folder, seen, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scanArchivedFolder streams one archive folder of kind. A folder that is gone (deleted by hand) holds nothing.
+func (s *Store) scanArchivedFolder(ctx context.Context, kind, folder string, seen map[string]bool, visit func(Job, string, error) error) error {
+	path, err := s.files.Path(folder)
 	if err != nil {
 		return err
 	}
@@ -88,15 +100,20 @@ func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Jo
 			}
 			id := strings.TrimSuffix(name, ".json")
 			var job Job
+			var month string
 			var itemErr error
 			if entry.IsDir() || !validID.MatchString(id) {
 				itemErr = fmt.Errorf("archived envelope has an invalid file identity")
 			} else {
-				var archived bool
-				job, archived, itemErr = s.readRetainedHinted(id, kind)
-				if itemErr == nil && !archived {
-					itemErr = fmt.Errorf("archived envelope moved during discovery")
+				if seen[id] {
+					continue // a flat envelope already read may now also be listed in its month
 				}
+				job, month, itemErr = s.readArchiveMonthHinted(id, kind)
+				if IsMissing(itemErr) || errors.Is(itemErr, ErrNotArchived) {
+					s.log.Info("archived job left out of discovery", "module", "jobs", "kind", kind, "job_id", id, "folder", folder, "cause", itemErr)
+					continue
+				}
+				seen[id] = true
 			}
 			// Replay facts are internal retained evidence, not archive rows.
 			// The strict replay inventory uses ScanRetained and still sees them.
@@ -107,16 +124,32 @@ func (s *Store) scanArchivedKind(ctx context.Context, kind string, visit func(Jo
 					continue
 				}
 			}
-			if err := visit(job, itemErr); err != nil {
+			if err := visit(job, month, itemErr); err != nil {
 				return err
 			}
 		}
 		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
+			if errors.Is(readErr, io.EOF) || IsMissing(readErr) {
 				break
 			}
 			return readErr
 		}
 	}
 	return nil
+}
+
+func (s *Store) readArchiveMonthHinted(id, kind string) (Job, string, error) {
+	defer s.lockFor("archive month read")()
+	job, folder, err := s.readRetainedLocked(id, kind)
+	if err != nil {
+		return Job{}, "", err
+	}
+	if !homeArchived(folder) {
+		return Job{}, "", ErrNotArchived
+	}
+	var fallback time.Time
+	if job.UpdatedAt.IsZero() && folder == KindArchiveFolder(kind) {
+		fallback = s.archiveDisplayTimeLocked(job, folder)
+	}
+	return job, s.archiveMonthLocked(job, folder, fallback), nil
 }
