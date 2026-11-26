@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,23 +140,33 @@ func TestSubmitInboxQueuesWhenQueueLineCannotBeWritten(t *testing.T) {
 	}
 }
 
-// A claim whose own record cannot be written goes ahead from memory.
-func TestClaimGoesAheadWhenItsRecordCannotBeWritten(t *testing.T) {
+// A failed claim exposes no input. The next boundary can claim it once storage returns.
+func TestClaimWaitsWhenItsRecordCannotBeWritten(t *testing.T) {
 	ctx := context.Background()
 	s, target, items := claimFixture(t)
-	op := seam.NewOpaqueID()
 	good := s.transcriptFiles
 	s.transcriptFiles = brokenTranscriptFiles(t)
-	err := s.claimInboxStart(ctx, claimCommand(target, items), op)
+	err := s.claimInboxStart(ctx, claimCommand(target, items), seam.NewOpaqueID())
 	claimSettleWG.Wait()
 	s.transcriptFiles = good
-	if err != nil {
-		t.Fatalf("claim refused because its record failed: %v", err)
+	var typed seam.TypedError
+	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "inbox_claim_write_failed" {
+		t.Fatalf("failed claim: %v", err)
+	}
+	for _, item := range items {
+		got, ok := s.ReadInboxItem(item.ItemID)
+		if !ok || got.State != "pending" || got.OperationID != "" {
+			t.Fatalf("unwritten claim exposed input: %+v", got)
+		}
+	}
+	op := seam.NewOpaqueID()
+	if err = s.claimInboxStart(ctx, claimCommand(target, items), op); err != nil {
+		t.Fatalf("claim after storage recovered: %v", err)
 	}
 	for _, item := range items {
 		got, ok := s.ReadInboxItem(item.ItemID)
 		if !ok || got.State != "preparing" || got.OperationID != op {
-			t.Fatalf("claimed input: %+v", got)
+			t.Fatalf("recovered claim: %+v", got)
 		}
 	}
 }

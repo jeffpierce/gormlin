@@ -201,7 +201,7 @@ func (s *Store) claimStepsFromTranscript(ctx context.Context, f *flightMemory, a
 					ClaimID seam.OpaqueID `json:"claim_id"`
 					ItemID  seam.OpaqueID `json:"item_id"`
 				}
-				if json.Unmarshal(raw, &fact) != nil || fact.ClaimID != a.id || fact.ItemID != claimStepItem(step.claim) {
+				if json.Unmarshal(raw, &fact) != nil || fact.ClaimID != a.id || (step.name != factInboxClaim && fact.ItemID != claimStepItem(step.claim)) {
 					continue
 				}
 				if fact.Phase == "claim_aborted" {

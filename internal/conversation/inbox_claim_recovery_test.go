@@ -23,7 +23,7 @@ func TestClaimRecoveryExactPartialFacts(t *testing.T) {
 			attempt, err := s.beginInboxClaimLocked(scope, f, items, op, "next_turn", 0)
 			f.mu.Unlock()
 			flush()
-			if err != nil || len(attempt.steps) != 2 {
+			if err != nil || len(attempt.steps) != 3 {
 				t.Fatalf("claim attempt: %+v %v", attempt, err)
 			}
 			files := s.transcriptFiles
@@ -33,7 +33,7 @@ func TestClaimRecoveryExactPartialFacts(t *testing.T) {
 				unlockConv1()
 				t.Fatal(err)
 			}
-			jobEntry := state.ordered[len(state.ordered)-1].EntryID
+			jobEntry := state.ordered[len(state.ordered)-2].EntryID
 			unlockConv1()
 			if err := files.AppendFact(ctx, string(target.ConversationID), attempt.steps[0].name, attempt.steps[0].abort); err != nil {
 				t.Fatal(err)

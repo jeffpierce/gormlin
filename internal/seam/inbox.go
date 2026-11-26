@@ -58,7 +58,7 @@ const (
 )
 
 // Inbox messages belong to a conversation, never an observed operation generation.
-// Pending is process-local; retained content is review-only after restart.
+// Boot re-offers durable pending items only when the transcript proves they are unclaimed.
 // Preparing is an immutable reservation, not evidence of model receipt.
 type InboxItem struct {
 	Provenance           *TranscriptProvenance `json:"provenance,omitempty"`

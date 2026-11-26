@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Goal binding is durable while the inbox is process-local. Serialize only
+// Goal binding and inbox publication use separate durable records. Serialize only
 // hooked wake admissions so an exact retry cannot bind a second inbox item.
 var wakeHookAdmissionMu sync.Mutex
 
@@ -70,8 +70,8 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 }
 
 // admitWakeWithHook keeps the item, frame and receipt private until the host
-// has saved its binding. After the hook succeeds, publication is process-local
-// and must finish even if the caller's context or producer ends in the interim.
+// has saved its binding. After the hook succeeds, finish publication under
+// the host's ownership even if the caller's context or producer ends.
 func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, hook WakeAdmissionCommitHook) (seam.WakeAdmission, error) {
 	ctx, flushNotifications := stateNotificationScope(ctx)
 	defer flushNotifications()
@@ -194,6 +194,10 @@ func (s *Store) admitWakeWithHook(ctx context.Context, producer *WorkProducer, c
 	if replay {
 		f.mu.Unlock()
 		return out, nil
+	}
+	if err = s.persistWakeInboxLocked(context.WithoutCancel(ctx), f, item, out, cmd, cmd.InboxOrigin == "goal"); err != nil {
+		f.mu.Unlock()
+		return out, err
 	}
 	s.publishWakeInbox(ctx, f, producer.identity, cmd, out, item)
 	f.wakes[out.WorkOriginID] = &wakeRecord{admission: out, command: cmd, queueSequence: queueSequence}

@@ -247,9 +247,17 @@ func (s *Store) RestoreGoalWake(ctx context.Context, target seam.GoalTarget, goa
 		f.mu.Unlock()
 		return wake, nil
 	}
+	if err = s.persistWakeInboxLocked(ctx, f, item, wake, cmd, true); err != nil {
+		f.mu.Unlock()
+		return wake, err
+	}
 	s.publishWakeInbox(ctx, f, wake.Producer, cmd, wake, item)
 	f.wakes[wake.WorkOriginID] = &wakeRecord{admission: wake, command: cmd, queueSequence: queueSequence}
+	queued := item.item
 	f.mu.Unlock()
+	if result.Published {
+		s.logInboxReoffered(queued, wake.Producer.Kind)
+	}
 	s.log.Info("conversation.wake.recovered", "module", "conversation", "goal_id", goalID, "command_id", commandID, "work_origin_id", wake.WorkOriginID,
 		"original_conversation_id", wake.Destination.ConversationID, "conversation_id", target.Current.ConversationID, "historical_frame", result.Published)
 	return wake, nil

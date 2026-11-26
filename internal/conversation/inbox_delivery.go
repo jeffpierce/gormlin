@@ -253,13 +253,19 @@ func ownsInboxDelivery(r *inboxRecord, operationID seam.OpaqueID) bool {
 
 // persistInboxDelivery runs with the exact row reserved and flight.mu free.
 func (s *Store) persistInboxDelivery(ctx context.Context, item seam.InboxItem, durable bool, state seam.InboxState, cause string) error {
-	if durable && state == "failed" {
-		// A failed item stays visible until dismissed but is never replayed.
+	if durable {
+		if cause == "" {
+			cause = string(state)
+		}
 		files, err := settledFiles(s.transcriptFiles)
 		if err != nil {
 			return err
 		}
-		if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, cause); err != nil {
+		if inboxDeliveryUncertain(cause) {
+			if err := files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, inboxQueueLine{Op: inboxLineReview, ItemID: item.ItemID, Cause: inboxDeliveryUnknown}); err != nil {
+				return err
+			}
+		} else if err := appendInboxSettledContext(ctx, files, item.ConversationID, item.ItemID, cause); err != nil {
 			return err
 		}
 	}

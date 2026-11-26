@@ -224,13 +224,21 @@ func (s *Store) publishDurableJobWake(ctx context.Context, producer *WorkProduce
 		f.mu.Unlock()
 		return out, "pending", nil
 	}
+	if err = s.persistWakeInboxLocked(ctx, f, item, out.Wake, cmd, true); err != nil {
+		f.mu.Unlock()
+		return out, "", err
+	}
 	if qualify != nil && mergeWakeOperatorSequence(f, current.ConversationID) != inputSequence {
 		f.mu.Unlock()
 		return out, "", generationStale("merge_wake_input_superseded")
 	}
 	s.publishWakeInbox(ctx, f, out.Wake.Producer, cmd, out.Wake, item)
 	f.wakes[out.Wake.WorkOriginID] = &wakeRecord{admission: out.Wake, command: cmd, queueSequence: queueSequence, mergeQualifier: qualify, mergeFollowSuccessors: followSuccessors}
+	queued := item.item
 	f.mu.Unlock()
+	if published != nil {
+		s.logInboxReoffered(queued, out.Wake.Producer.Kind)
+	}
 	if qualify != nil {
 		notificationID := requested.CommandID
 		if transfer != nil {

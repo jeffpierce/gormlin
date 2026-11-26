@@ -35,12 +35,12 @@ func (s *Store) finishInterruptSubmission(ctx context.Context, f *flightMemory, 
 		onQueued()
 	}
 	appendStarted := time.Now()
-	durable := s.writeInboxQueueLine(ctx, item, "send_now")
+	durable := s.writeInboxQueueLine(ctx, item, submissionReplay(pending), "send_now")
 	appendMS := time.Since(appendStarted).Milliseconds()
 	f.mu.Lock()
 	relocked = true
 	delete(f.appending, item.ItemID)
-	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable}
+	f.inbox[item.ItemID] = &inboxRecord{item: item, principal: pending.principal, mode: pending.mode, requestIdentity: pending.requestIdentity, durable: durable, replay: submissionReplay(pending)}
 	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(item.ConversationID), 0)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "origin", "operator",
 		"state", "pending", "mode", pending.mode, "arrival_sequence", item.ArrivalSequence, "route", "send_now", "append_ms", appendMS)

@@ -43,7 +43,9 @@ func (s *Store) abortInboxClaimLocked(ctx context.Context, f *flightMemory, a *i
 		}
 	}
 	a.aborting = false
-	notifyStateContext(ctx, seam.StateTopicConversationInbox, string(a.conversation), 0)
+	if cause != "claim_write_failed" {
+		notifyStateContext(ctx, seam.StateTopicConversationInbox, string(a.conversation), 0)
+	}
 	if exposed {
 		s.log.Warn("conversation.inbox.claim_released_after_exposure", "module", "conversation", "conversation_id", a.conversation,
 			"operation_id", a.operation, "claim_id", a.id, "boundary", a.boundary, "cause", cause,

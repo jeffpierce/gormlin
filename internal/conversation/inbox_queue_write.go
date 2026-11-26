@@ -11,10 +11,10 @@ import (
 // whether a line may now exist (the record's settle line depends on it). The
 // message is queued from this process's memory either way, so a failed write is
 // logged and never returned.
-func (s *Store) writeInboxQueueLine(ctx context.Context, item seam.InboxItem, route string) bool {
+func (s *Store) writeInboxQueueLine(ctx context.Context, item seam.InboxItem, replay *inboxReplay, route string) bool {
 	files, err := settledFiles(s.transcriptFiles)
 	if err == nil {
-		err = appendInboxQueuedContext(ctx, files, item)
+		err = files.AppendFact(ctx, string(item.ConversationID), factInboxQueue, replayQueueLine(item, replay))
 	}
 	if err == nil {
 		return true

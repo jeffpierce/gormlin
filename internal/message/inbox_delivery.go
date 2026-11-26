@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,6 +15,10 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 	job.inboxBoundaryHumanInput = ""
 	batch, err := store.PrepareInboxTurn(ctx, currentOrdinaryTarget(a, job), working.Revision)
 	if err != nil {
+		var typed seam.TypedError
+		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "inbox_claim_write_failed" {
+			return nil // The current turn can continue; the inbox remains queued.
+		}
 		return err
 	}
 	if batch.Turn == nil {

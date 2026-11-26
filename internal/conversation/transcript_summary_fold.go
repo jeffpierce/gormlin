@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -29,7 +28,6 @@ type summaryFold struct {
 	queued      map[seam.OpaqueID]bool
 	queueOrder  []seam.OpaqueID
 	settled     map[seam.OpaqueID]bool
-	taken       map[seam.OpaqueID]bool     // items an admission accepted
 	listedBy    map[seam.OpaqueID][]string // message entries that name an item
 	inboxUnread string
 	rollovers   []json.RawMessage
@@ -39,7 +37,7 @@ type summaryFold struct {
 func newSummaryFold() *summaryFold {
 	return &summaryFold{lastFact: map[string]int{}, admissionLine: map[string]int{}, closed: map[string]bool{},
 		holds: map[seam.OpaqueID]bool{}, queued: map[seam.OpaqueID]bool{}, settled: map[seam.OpaqueID]bool{},
-		taken: map[seam.OpaqueID]bool{}, listedBy: map[seam.OpaqueID][]string{}}
+		listedBy: map[seam.OpaqueID][]string{}}
 }
 
 // summaryOf is the state's summary fold through its last line. The caller
@@ -74,20 +72,7 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 			f.admitted = append(f.admitted, line.OperationID)
 			f.admissionLine[line.OperationID] = index
 		}
-		if !bytes.Contains(line.Accepted, []byte(`"inbox_items"`)) {
-			break // the admission took no queued message
-		}
-		var accepted struct {
-			InboxItems []struct {
-				ItemID seam.OpaqueID `json:"item_id"`
-			} `json:"inbox_items"`
-		}
-		if err := json.Unmarshal(line.Accepted, &accepted); err != nil {
-			f.inboxFault(fmt.Sprintf("decode admission %s: %v", line.EntryID, err))
-		}
-		for _, item := range accepted.InboxItems {
-			f.taken[item.ItemID] = true
-		}
+
 	case line.Kind == "result":
 		f.closed[line.OperationID] = true
 	case line.Kind == "message" && line.Message != nil:
@@ -210,7 +195,7 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 }
 
 // waiting is unclaimedInConversation's answer read from the fold: queued
-// items that no settle line, admission or committed message took. A queue
+// items that no settle line or committed message took. A queue
 // that could not be read is named so the start pass reads it and reports why.
 func (f *summaryFold) waiting(committed *committedFold) ([]string, string) {
 	if len(f.queueOrder) == 0 {
@@ -224,7 +209,7 @@ func (f *summaryFold) waiting(committed *committedFold) ([]string, string) {
 	}
 	var out []string
 	for _, id := range f.queueOrder {
-		gone := f.settled[id] || f.taken[id]
+		gone := f.settled[id]
 		for _, entry := range f.listedBy[id] {
 			gone = gone || committed.p.entries[entry]
 		}

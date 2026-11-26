@@ -53,29 +53,43 @@ func (s *Store) archiveTranscriptView(id seam.OpaqueID) (*TranscriptFiles, error
 }
 
 // restoreConversationInbox puts the saved, unclaimed queued messages of a
-// conversation that came back from the archive into the inbox, the way a boot
-// restores them: for the operator's review, never as runnable work. Archive
+// conversation that came back from the archive into the inbox for review. Archive
 // dropped them from memory; their queue lines travelled with the transcript.
 func (s *Store) restoreConversationInbox(ctx context.Context, files *TranscriptFiles, id seam.OpaqueID) int {
-	items, err := files.unclaimedInConversation(ctx, string(id))
+	rows, err := files.readInboxRestore(ctx, string(id), false)
 	if err != nil {
 		s.log.Warn("conversation.inbox.unarchive_restore_failed", "module", "conversation", "conversation_id", id,
 			"cause", err.Error(), "effect", "its saved queued messages are restored at the next start")
 		return 0
 	}
 	f := s.flight()
-	f.mu.Lock()
 	restored := 0
-	for _, item := range items {
-		if _, exists := f.inbox[item.ItemID]; exists || f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil ||
-			f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
+	for _, row := range rows {
+		item := row.item
+		if row.replay != nil && row.replay.SourceOwned {
 			continue
 		}
-		item.Revision, item.ArrivalSequence = 1, f.nextInboxSequence()
+		if item.State == seam.InboxStatePending {
+			item.State, item.Cause = seam.InboxStateFailed, "conversation_archived"
+			if err := files.AppendFact(ctx, string(id), factInboxQueue, inboxQueueLine{Op: inboxLineReview, ItemID: item.ItemID, Cause: item.Cause}); err != nil {
+				s.log.Warn("conversation.inbox.unarchive_review_write_failed", "module", "conversation", "conversation_id", id,
+					"item_id", item.ItemID, "cause", err.Error())
+			}
+		}
+		f.mu.Lock()
+		if _, exists := f.inbox[item.ItemID]; exists || f.inboxSubmissions[item.ItemID] != nil || f.rehomeAttempts[item.ItemID] != nil ||
+			f.live[item.ItemID] != nil || f.wakes[item.ItemID] != nil {
+			if existing := f.inbox[item.ItemID]; existing != nil && existing.item.Cause == "conversation_archived" {
+				existing.durable = true
+			}
+			f.mu.Unlock()
+			continue
+		}
+		item.ArrivalSequence = f.nextInboxSequence()
 		f.inbox[item.ItemID] = &inboxRecord{item: item, durable: true}
 		restored++
+		f.mu.Unlock()
 	}
-	f.mu.Unlock()
 	if restored > 0 {
 		s.log.Info("conversation.inbox.unarchive_restored", "module", "conversation", "receipt", true, "conversation_id", id,
 			"item_count", restored, "effect", "saved queued messages are back for review")
