@@ -22,8 +22,8 @@ const state = (overrides = {}) => ({ platform: 'linux', endpoint_scope: 'local',
   install_effects: ['Install only for this user.'], ...overrides });
 const controller = (setupState, operation, endpoint = 'http://127.0.0.1:11434') => ({ reply: { setup_state: setupState,
   config_revision: 1, endpoint, ...(operation ? { operation } : {}) },
-  reading: false, error: '', version: 1, jobs: [], jobsLoading: false, jobsError: '', recoveryReviewRequired: false,
-  read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {} });
+  reading: false, starting: false, cancelling: false, error: '', version: 1, jobs: [], jobsLoading: false, jobsError: '',
+  read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {} });
 
 test('absent Ollama presents user-scoped install consent and the vector-storage requirement', () => {
   const observed = state();
@@ -109,64 +109,82 @@ test('consent payload carries the rendered action and comparison-only target', a
   assert.deepEqual(calls[0].payload, { action: 'install_and_pull_embedding', command_id: 'command-1', ...consent });
 });
 
-test('changed observation requires review before another action', async () => {
+test('a start acts at once even when the shown observation is older than the host revision', async () => {
   const currentState = state({ install_state: 'missing', daemon_state: 'reachable', embedding_state: 'missing' });
   let snapshot = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 7,
     endpoint: 'http://127.0.0.1:11434', inventory_observed: true, models: [], setup_state: currentState };
-  const sent = [];
-  const client = { readOllamaEmbeddingSetup: async () => snapshot, startOllamaEmbeddingSetup: async (...args) => { sent.push(args); return snapshot; },
+  const sent = []; const events = []; let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const replied = { ...snapshot, config_revision: 8, operation: { operation_id: 'command-1', kind: 'embedding_setup', status: 'queued',
+    model: currentState.configured_model, endpoint: snapshot.endpoint, config_revision: 8, observed_at: 'now', completed: 0, total: 0 } };
+  const client = { readOllamaEmbeddingSetup: async () => snapshot, startOllamaEmbeddingSetup: async (...args) => { sent.push(args); await gate; return replied; },
     cancelOllamaEmbeddingSetup: async () => snapshot, listOllamaSetupJobs: async () => ({ jobs: [], total_exact: true }),
     acknowledgeOllamaSetupJob: async () => ({}), retryOllamaSetupPersistence: async () => ({}), subscribeEvents: () => () => {}, uiEvent: async () => {} };
-  const owner = new OllamaSetupOwner(withHostIdentity(client), () => {}, () => 'command-1');
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event), () => 'command-1');
   const stop = owner.subscribe(() => {});
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   await settled();
-  const stale = { setup_action: 'pull', expected_config_revision: 7, expected_endpoint: snapshot.endpoint, expected_model: currentState.configured_model };
+  // The host moved from revision 7 to 8 after this window read it. The click still acts: the host resolves the endpoint
+  // and model from its own configuration, so nothing is held for a reread and no review step is asked for.
   snapshot = { ...snapshot, config_revision: 8 };
   owner.read(); await settled();
-  await owner.start(stale);
-  assert.equal(sent.length, 0);
-  assert.match(owner.snapshot().error, /Check again/);
-  owner.review(); await settled();
-  const fresh = { ...stale, expected_config_revision: 8 };
-  await owner.start(fresh);
-  assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0][1], fresh);
+  const consent = { setup_action: 'pull' };
+  const first = owner.start(consent);
+  const second = owner.start(consent);
+  release(); await first; await second; await settled();
+  assert.equal(sent.length, 1, 'one press sends one start, and a second press while it is on its way sends nothing');
+  assert.equal(sent[0][0], 'command-1');
+  assert.deepEqual(sent[0][1], consent);
+  assert.equal(owner.snapshot().error, '');
+  assert.equal(owner.snapshot().reply?.operation?.status, 'queued', 'what the host answered is what is shown');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_start_sent' && event.operation_id === 'command-1'));
   stop();
 });
 
-test('failed changed setup requires explicit check again, not just a background refresh', async () => {
+test('a failed changed setup stays visible with its plain cause, and the next attempt needs no review step', async () => {
   const currentState = state({ install_state: 'missing', daemon_state: 'reachable', embedding_state: 'missing' });
   const operation = { operation_id: 'changed-1', kind: 'embedding_setup', status: 'failed', cause: 'setup_changed',
     model: currentState.configured_model, endpoint: 'http://127.0.0.1:11434', config_revision: 1, observed_at: '2026-10-20T00:00:00Z' };
   const snapshot = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 1, endpoint: operation.endpoint,
     inventory_observed: true, models: [], setup_state: currentState, operation };
-  const client = { readOllamaEmbeddingSetup: async () => snapshot, startOllamaEmbeddingSetup: async () => snapshot,
+  let starts = 0; const events = [];
+  const client = { readOllamaEmbeddingSetup: async () => snapshot, startOllamaEmbeddingSetup: async () => { starts += 1; return snapshot; },
     cancelOllamaEmbeddingSetup: async () => snapshot, listOllamaSetupJobs: async () => ({ jobs: [], total_exact: true }),
     acknowledgeOllamaSetupJob: async () => ({}), retryOllamaSetupPersistence: async () => ({}), subscribeEvents: () => () => {}, uiEvent: async () => {} };
-  const owner = new OllamaSetupOwner(withHostIdentity(client), () => {});
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event));
   const stop = owner.subscribe(() => {});
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   await settled();
-  assert.match(owner.snapshot().error, /Check again/);
+  const shown = () => renderOllamaSetup({ ...owner.snapshot(), read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
+  assert.equal(owner.snapshot().error, '', 'a moved setup is not an error the person has to clear');
+  assert.match(shown(), /Embedding setup failed/);
+  assert.match(shown(), /Setup changed\. Review the current action\./);
+  // The cause comes from the observation the host reports, so rereading does not lose it.
   owner.read(); await settled();
-  assert.match(owner.snapshot().error, /Check again/);
-  owner.review(); await settled();
   assert.equal(owner.snapshot().error, '');
+  assert.match(shown(), /Embedding setup failed/);
+  assert.doesNotMatch(shown(), /Check again/);
+  assert.ok(events.some((event) => event.event === 'ollama.setup_observed' && event.cause === 'setup_changed'));
+  // The offered action is not gated behind a review: pressing it sends the start.
+  assert.match(shown(), /Pull embedding model/);
+  await owner.start({ setup_action: 'pull' });
+  assert.equal(starts, 1, 'the offered action acts without a review step');
   stop();
 });
 
 
-test('the primary control remains present as running changes to a completed observation', () => {
+test('a running setup offers only its cancel, and a completed observation offers nothing further to press', () => {
   const missing = state({ install_state: 'installed', daemon_state: 'reachable', embedding_state: 'missing' });
   const operation = { operation_id: 'setup-1', kind: 'embedding_setup', status: 'running', stage: 'pull',
     model: missing.configured_model, endpoint: 'http://127.0.0.1:11434', config_revision: 1, observed_at: '2026-10-20T00:00:00Z', completed: 0, total: 0 };
   const running = renderOllamaSetup(controller(missing, operation));
   const complete = renderOllamaSetup(controller({ ...missing, embedding_state: 'present', digest: 'sha256:fixture' }, { ...operation, status: 'succeeded' }));
-  assert.equal((running.match(/<button\b/g) ?? []).length, 1);
-  assert.equal((complete.match(/<button\b/g) ?? []).length, 1);
+  assert.equal((running.match(/<button\b/g) ?? []).length, 1, 'one control while running, so a second setup cannot be started');
   assert.match(running, /Cancel embedding setup/);
-  assert.match(complete, />Check again<\/button>/);
+  assert.doesNotMatch(running, /Pull embedding model|Install Ollama and pull model/);
+  assert.equal((complete.match(/<button\b/g) ?? []).length, 0, 'a ready setup has nothing left to press; it is read on push and on focus');
+  assert.match(complete, /The configured server lists the model with a digest/);
+  assert.doesNotMatch(complete, /Check again|Cancel embedding setup/);
 });
 
 test('each retained job and its cleanup are reviewed separately, and none stops a new consent', async () => {
@@ -196,56 +214,65 @@ test('each retained job and its cleanup are reviewed separately, and none stops 
   await owner.start(consent); assert.equal(sent, 2, 'unresolved cleanup does not stop a new consent'); stop();
 });
 
-test('stale acknowledgement and unavailable configuration stay visible and block setup', async () => {
+test('a stale acknowledgement and unreadable configuration say so plainly, and unreadable configuration blocks setup', async () => {
   const operation = { operation_id: 'earlier', kind: 'embedding_setup', status: 'interrupted', cause: 'outcome_unknown',
     model: 'old-model', endpoint: 'http://old.invalid', config_revision: 1, observed_at: '2026-10-20T00:00:00Z', completed: 0, total: 0 };
   const snapshot = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 0, endpoint: '', inventory_observed: false,
     models: [], configuration_error: 'config_unavailable', operation };
   const row = { job_id: 'job', operation_id: 'earlier', operation, setup_action: 'pull', job_state: 'interrupted',
     effect_state: 'unconfirmed', effect_acknowledged: false, cleanup_unconfirmed: false, version: 'old-version' };
-  let sent = 0; let failList = false;
+  let sent = 0; let failList = false; const events = [];
   const client = { readOllamaEmbeddingSetup: async () => snapshot,
     listOllamaSetupJobs: async () => { if (failList) throw new Error('unavailable'); return { jobs: [row], total_exact: true }; },
     acknowledgeOllamaSetupJob: async () => { throw new Error('stale'); }, startOllamaEmbeddingSetup: async () => { sent += 1; return snapshot; },
     cancelOllamaEmbeddingSetup: async () => snapshot, retryOllamaSetupPersistence: async () => ({}), subscribeEvents: () => () => {}, uiEvent: async () => {} };
-  const owner = new OllamaSetupOwner(withHostIdentity(client), () => {}); const stop = owner.subscribe(() => {});
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event)); const stop = owner.subscribe(() => {});
   await new Promise((resolve) => setImmediate(resolve)); await owner.acknowledgeJob(row);
-  assert.match(owner.snapshot().jobsError, /could not be confirmed/);
-  assert.equal(owner.snapshot().recoveryReviewRequired, true);
-  const markup = renderOllamaSetup({ ...owner.snapshot(), read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
+  // The host refused the stale review: the person sees the plain outcome and the cause stays in the ui event log.
+  assert.equal(owner.snapshot().jobsError, 'Could not mark this setup as reviewed.');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_job_acknowledge_failed' && event.cause === 'setup_reply_invalid' && event.fields?.job_id === 'job'));
+  const markup = renderOllamaSetup({ ...owner.snapshot(), read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
   assert.match(markup, /Current embedding settings could not be read/); assert.match(markup, /http:\/\/old\.invalid/);
-  const archived = renderOllamaSetup({ ...owner.snapshot(), jobs: [{ ...row, archived: true }], read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
-  assert.match(archived, /Unarchive this job/); assert.doesNotMatch(archived, /I checked this result; acknowledge uncertainty/);
-  failList = true; await owner.readJobs(); assert.match(owner.snapshot().jobsError, /history could not be confirmed/);
-  await owner.start({ setup_action: 'pull', expected_config_revision: 7, expected_endpoint: 'http://current.invalid', expected_model: 'model' });
+  // A job the host has archived offers no review action here; the Board owns archived jobs.
+  const archived = renderOllamaSetup({ ...owner.snapshot(), jobs: [{ ...row, archived: true }], read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {} });
+  assert.match(archived, /http:\/\/old\.invalid/); assert.doesNotMatch(archived, /<button\b/);
+  failList = true; await owner.readJobs(); assert.equal(owner.snapshot().jobsError, 'Setup history could not be read.');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_history_failed' && event.cause === 'setup_reply_invalid'));
+  // Settings that cannot be read are what stops a start: nothing is sent, and the panel says why.
+  await owner.start({ setup_action: 'pull' });
   assert.equal(sent, 0); stop();
 });
 
-test('saving an uncertain setup is an explicit versioned action, separate from effects and cleanup', async () => {
+test('saving an uncertain setup is an explicit versioned action that settles nothing else', async () => {
   const operation = { operation_id: 'op-save', kind: 'embedding_setup', status: 'interrupted', cause: 'persistence_unconfirmed',
     model: 'embed', endpoint: 'http://saved.invalid', config_revision: 1, observed_at: '2026-10-20T00:00:00Z', completed: 0, total: 0 };
   let row = { job_id: 'job-save', operation_id: 'op-save', operation, setup_action: 'pull', job_state: 'interrupted',
     effect_state: 'unconfirmed', effect_acknowledged: false, cleanup_unconfirmed: true, blocks_current_action: true, version: 'version-1' };
   const snapshot = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 1, endpoint: operation.endpoint,
     inventory_observed: false, models: [], setup_state: state(), operation };
-  let retries = 0; let effects = 0; let acknowledgements = 0; let fail = true;
+  let retries = 0; let effects = 0; let acknowledgements = 0; let fail = true; const events = [];
   const client = { readOllamaEmbeddingSetup: async () => snapshot, listOllamaSetupJobs: async () => ({ jobs: [row], total_exact: true }),
     retryOllamaSetupPersistence: async (id, version) => { retries += 1; assert.equal(id, 'job-save'); assert.equal(version, 'version-1');
       if (fail) throw new Error('stale'); row = { ...row, operation: { ...operation, cause: 'outcome_unknown' } }; return row; },
     acknowledgeOllamaSetupJob: async () => { acknowledgements += 1; return row; },
     startOllamaEmbeddingSetup: async () => { effects += 1; return snapshot; }, cancelOllamaEmbeddingSetup: async () => snapshot,
     subscribeEvents: () => () => {}, uiEvent: async () => {} };
-  const owner = new OllamaSetupOwner(withHostIdentity(client), () => {}); const stop = owner.subscribe(() => {});
-  await new Promise((resolve) => setImmediate(resolve)); assert.equal(retries, 0);
-  const markup = renderOllamaSetup({ ...owner.snapshot(), read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {} });
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event)); const stop = owner.subscribe(() => {});
+  await new Promise((resolve) => setImmediate(resolve)); assert.equal(retries, 0, 'nothing saves the status on its own');
+  const markup = renderOllamaSetup({ ...owner.snapshot(), read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {} });
   assert.match(markup, /Retry saving setup status/);
-  await owner.retryJobPersistence(row); assert.match(owner.snapshot().jobsError, /could not be confirmed/);
+  await owner.retryJobPersistence(row);
+  assert.equal(owner.snapshot().jobsError, 'Could not save the setup status.');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_job_save_status_failed' && event.cause === 'setup_reply_invalid' && event.fields?.job_id === 'job-save'));
   fail = false; await owner.retryJobPersistence(row);
-  assert.equal(retries, 2); assert.equal(effects, 0); assert.equal(acknowledgements, 0);
-  assert.equal(owner.snapshot().recoveryReviewRequired, true, 'save does not settle cleanup or unknown effect'); stop();
+  assert.equal(retries, 2, 'the save is versioned, and only this press repeats it'); assert.equal(effects, 0); assert.equal(acknowledgements, 0);
+  assert.equal(owner.snapshot().jobsError, '');
+  // The save settled nothing else: the effect is still unconfirmed in the rows the host returned.
+  assert.equal(owner.snapshot().jobs[0].effect_acknowledged, false, 'saving the status does not acknowledge the effect');
+  assert.equal(owner.snapshot().jobs[0].effect_state, 'unconfirmed'); stop();
 });
 
-test('cold process recovery is explicit, versioned, and never automatically repeated after ambiguity', async () => {
+test('cold process recovery is explicit, versioned, and never started automatically', async () => {
   const operation = { operation_id: 'prior-op', kind: 'embedding_setup', status: 'interrupted', cause: 'outcome_unknown',
     model: 'embed', endpoint: 'http://example.invalid', config_revision: 1, observed_at: '2026-10-20T00:00:00Z', completed: 0, total: 0 };
   const process = { resource_id: 'process-opaque', kind: 'process', state: 'unconfirmed', recovery_available: true };
@@ -254,23 +281,24 @@ test('cold process recovery is explicit, versioned, and never automatically repe
     version: 'version-1', resources: [process, { resource_id: 'mount-opaque', kind: 'macos_mount', state: 'unconfirmed', recovery_available: false, recovery_unavailable_reason: 'unsupported_resource' }] };
   const snapshot = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 1, endpoint: operation.endpoint,
     inventory_observed: false, models: [], setup_state: state(), operation };
-  const calls = []; let starts = 0; let acknowledgements = 0;
+  const calls = []; let starts = 0; let acknowledgements = 0; const events = [];
   const client = { readOllamaEmbeddingSetup: async () => snapshot, listOllamaSetupJobs: async () => ({ jobs: [row], total_exact: true }),
     recoverOllamaSetupProcess: async (...args) => { calls.push(args); row = { ...row, version: 'version-2', resources: [{ ...process, recovery_available: false, recovery_state: 'unconfirmed' }, row.resources[1]] }; throw new Error('reply lost'); },
     startOllamaEmbeddingSetup: async () => { starts += 1; return snapshot; }, acknowledgeOllamaSetupJob: async () => { acknowledgements += 1; return row; },
     retryOllamaSetupPersistence: async () => row, cancelOllamaEmbeddingSetup: async () => snapshot, subscribeEvents: () => () => {}, uiEvent: async () => {} };
-  const owner = new OllamaSetupOwner(withHostIdentity(client), () => {}, () => 'recovery-command'); const stop = owner.subscribe(() => {});
-  await new Promise((resolve) => setImmediate(resolve)); assert.equal(calls.length, 0);
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event), () => 'recovery-command'); const stop = owner.subscribe(() => {});
+  await new Promise((resolve) => setImmediate(resolve)); assert.equal(calls.length, 0, 'nothing recovers a process on its own');
   const oldRow = row; await owner.recoverJobProcess(oldRow, process);
-  assert.deepEqual(calls, [['job', 'process-opaque', 'version-1', 'recovery-command']]);
-  assert.match(owner.snapshot().jobsError, /will not be repeated automatically/);
-  await owner.recoverJobProcess(oldRow, process); assert.equal(calls.length, 1);
-  assert.equal(starts, 0); assert.equal(acknowledgements, 0); assert.equal(owner.snapshot().recoveryReviewRequired, true);
-  const setup = { ...owner.snapshot(), read() {}, review() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {}, recoverJobProcess() {} };
-  const pending = renderOllamaSetup(setup); assert.match(pending, /result is not confirmed/); assert.match(pending, /Automatic recovery is unavailable for this resource/);
-  const unsupported = renderOllamaSetup({ ...setup, jobs: [{ ...row, resources: [{ ...process, recovery_available: false, recovery_unavailable_reason: 'platform_unsupported' }] }] });
-  assert.match(unsupported, /Process recovery is unavailable on this platform/);
-  const legacy = renderOllamaSetup({ ...setup, jobs: [{ ...row, resources: [] }] }); assert.match(legacy, /No recoverable process details are available/);
+  assert.deepEqual(calls, [['job', 'process-opaque', 'version-1', 'recovery-command']], 'the version of the row the person saw and one command id are sent');
+  assert.equal(owner.snapshot().jobsError, 'Could not stop the setup process.');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_job_process_recovery_failed' && event.cause === 'setup_reply_invalid' && event.fields?.job_id === 'job'));
+  assert.equal(starts, 0); assert.equal(acknowledgements, 0);
+  // The host answered that the attempt happened and is unconfirmed, so the panel reports that and stops offering the stop.
+  const setup = { ...owner.snapshot(), read() {}, start() {}, cancel() {}, readJobs() {}, acknowledgeJob() {}, retryJobPersistence() {}, recoverJobProcess() {} };
+  const pending = renderOllamaSetup(setup);
+  assert.match(pending, /Something this setup started may still be running or left on disk/);
+  assert.match(pending, /<strong>Setup process<\/strong>: may still exist/);
+  assert.doesNotMatch(pending, /Stop setup process/);
   stop();
 });
 
