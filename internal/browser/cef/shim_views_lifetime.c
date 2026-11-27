@@ -4,7 +4,7 @@
 
 void shim_views_after_created(cef_browser_t* browser) {
   /* BrowserViewDelegate owns handle correlation before slot->view is set. */
-  shim_page_canvas_apply(browser, 1);
+  shim_page_canvas_apply(browser, NULL);
 }
 
 void shim_views_before_close(int handle) {

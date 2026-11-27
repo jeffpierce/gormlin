@@ -182,6 +182,7 @@ static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
   (void)self;
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  shim_page_canvas_load_end(browser, frame);
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);
   if (h != 0) shim_branding_load(h, frame);
   if (h != 0) shim_ext_load_end(browser, frame, h);
@@ -192,7 +193,7 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
                                        cef_transition_type_t transitionType) {
   (void)self;
   if (frame == NULL || !frame->is_main(frame)) return;
-  shim_page_canvas_apply(browser, 2); /* a theme change since may have reset it */
+  shim_page_canvas_apply(browser, frame);
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
   if (h != 0) {

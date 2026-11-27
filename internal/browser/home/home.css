@@ -1,6 +1,7 @@
 /* Shared by native Home documents and the shell-owned Private Home overlay. */
 .home-theme {
-  --home-page-background: oklch(.148 .008 262);
+  --color-surface-base: oklch(0.15 0.01 260);
+  --home-page-background: var(--color-surface-base);
   --home-text: oklch(.95 .01 260);
   --home-secondary-text: oklch(.88 .01 260);
   --home-card-background: oklch(.152 .008 260);
