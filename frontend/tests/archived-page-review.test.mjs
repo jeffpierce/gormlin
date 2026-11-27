@@ -21,6 +21,8 @@ test('partial archive keeps verified jobs and shows no count or bookkeeping noti
 test('archive pagination keeps its control and a failed read is not drawn while results are preserved', () => {
   const html = renderArchivedPageReview();
   assert.match(html, /<button type="button">Load more archived jobs<\/button>/);
+  // b37e188a8 keeps the standalone Refresh control as the read-it-again affordance (src/control-plane/BoardArchived.tsx:98).
+  assert.match(html, /<button type="button" aria-label="Refresh archived jobs">Refresh<\/button>/);
   // ea03785d8 stopped drawing a failed background archive read; the fixture's error text must not appear.
   assert.doesNotMatch(html, /could not be read|temporary failure/);
   assert.match(html, /Verified child/);

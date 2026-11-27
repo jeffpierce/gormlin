@@ -124,20 +124,55 @@ test('a start acts at once even when the shown observation is older than the hos
   const stop = owner.subscribe(() => {});
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   await settled();
-  // The host moved from revision 7 to 8 after this window read it. The click still acts: the host resolves the endpoint
-  // and model from its own configuration, so nothing is held for a reread and no review step is asked for.
+  // The host moved from revision 7 to 8 after this window read it, and nothing reread it: the panel still shows the
+  // older revision. The click still acts (71c85930b): the host resolves the endpoint and model from its own
+  // configuration, so nothing is held for a reread and no review step is asked for. The panel asks for exactly this
+  // consent: { setup_action } from the control the person pressed (src/onboarding/OllamaSetupPanel.tsx:57).
   snapshot = { ...snapshot, config_revision: 8 };
-  owner.read(); await settled();
+  assert.equal(owner.snapshot().reply?.config_revision, 7, 'the panel is still showing the revision the host has left');
+  assert.equal(owner.snapshot().reading, false, 'no read is in flight; the shown revision is simply older');
   const consent = { setup_action: 'pull' };
   const first = owner.start(consent);
   const second = owner.start(consent);
   release(); await first; await second; await settled();
   assert.equal(sent.length, 1, 'one press sends one start, and a second press while it is on its way sends nothing');
   assert.equal(sent[0][0], 'command-1');
+  assert.deepEqual(sent[0][1], consent, 'the send carries the consent the press made, unchanged');
+  assert.equal(owner.snapshot().error, '');
+  assert.equal(owner.snapshot().reply?.operation?.status, 'queued', 'what the host answered is what is shown');
+  assert.ok(events.some((event) => event.event === 'ollama.setup_start_sent' && event.operation_id === 'command-1' && event.fields?.action === 'pull'),
+    'the start is logged with its action at the moment it is sent');
+  stop();
+});
+
+test('a start acts at once while a setup read is in flight', async () => {
+  const currentState = state({ install_state: 'installed', daemon_state: 'reachable', embedding_state: 'missing' });
+  const shown = { schema_version: 'gormlin.onboarding.local-models.v1', config_revision: 7,
+    endpoint: 'http://127.0.0.1:11434', inventory_observed: true, models: [], setup_state: currentState };
+  const replied = { ...shown, config_revision: 8, operation: { operation_id: 'command-1', kind: 'embedding_setup', status: 'queued',
+    model: currentState.configured_model, endpoint: shown.endpoint, config_revision: 8, observed_at: 'now', completed: 0, total: 0 } };
+  const sent = []; const events = []; let reads = 0;
+  const never = () => new Promise(() => undefined);
+  const client = { readOllamaEmbeddingSetup: async () => { reads += 1; return reads === 1 ? shown : never(); },
+    startOllamaEmbeddingSetup: async (...args) => { sent.push(args); return replied; },
+    cancelOllamaEmbeddingSetup: async () => shown, listOllamaSetupJobs: async () => ({ jobs: [], total_exact: true }),
+    acknowledgeOllamaSetupJob: async () => ({}), retryOllamaSetupPersistence: async () => ({}), subscribeEvents: () => () => {}, uiEvent: async () => {} };
+  const owner = new OllamaSetupOwner(withHostIdentity(client), (event) => events.push(event), () => 'command-1');
+  const stop = owner.subscribe(() => {});
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  await settled();
+  assert.equal(owner.snapshot().reply?.config_revision, 7, 'the panel shows what the last read answered');
+  // A refresh the host has not answered yet holds nothing either (71c85930b removed the busy check from the click).
+  owner.read(); await settled();
+  assert.equal(owner.snapshot().reading, true, 'a setup read is in flight');
+  const consent = { setup_action: 'pull' };
+  await owner.start(consent); await settled();
+  assert.equal(sent.length, 1, 'a read in flight does not hold the press');
+  assert.equal(sent[0][0], 'command-1');
   assert.deepEqual(sent[0][1], consent);
   assert.equal(owner.snapshot().error, '');
   assert.equal(owner.snapshot().reply?.operation?.status, 'queued', 'what the host answered is what is shown');
-  assert.ok(events.some((event) => event.event === 'ollama.setup_start_sent' && event.operation_id === 'command-1'));
+  assert.ok(events.some((event) => event.event === 'ollama.setup_start_sent' && event.operation_id === 'command-1' && event.fields?.action === 'pull'));
   stop();
 });
 

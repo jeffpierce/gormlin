@@ -14,7 +14,7 @@ const built = await build({ configFile: false, logLevel: 'silent', resolve: { co
   build: { write: false, minify: false, rollupOptions: { external: (id) => id.startsWith('node:') },
     lib: { entry: fileURLToPath(new URL('./fixtures/goalTagHold.tsx', import.meta.url)), formats: ['es'], fileName: 'goal-tag-hold' } } });
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
-const { goalTag, renderHook } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
+const { goalTag, renderHook, bridgeFailure } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
 // The host's own words for a tag that landed, and for one that already had (internal/goalruntime/job_tag.go).
 const ADDED = 'the goal waits for this job and continues on its result; stopping the goal cancels it';
@@ -109,16 +109,21 @@ test('a repeat tag reads as the host answering Already part of goal', async () =
   assert.equal(view.status().props.role, 'status');
 });
 
+// The host refuses with the real bridge shape: a BridgeFailure object whose message is the host's own words, which is
+// what bridge/client.ts rejects a refused request with (client.ts:160-169). A plain Error here would leave the
+// component's structured-message handling (src/jobs/JobGoalTag.tsx:7) unexercised.
 test('a failed tag says the host words, keeps the cause in a ui event, and the retry is simply sent', async () => {
   const refusal = 'ERR-GOAL-NOT-ACTIVE: goal "goal-1" is no longer active';
   let attempt = 0;
-  const target = host({ tag: async () => { attempt += 1; if (attempt === 1) throw new Error(refusal); return { outcome: 'tagged', effect: ADDED }; } });
+  const target = host({ tag: async () => { attempt += 1; if (attempt === 1) throw bridgeFailure('ERR-GOAL-NOT-ACTIVE', refusal); return { outcome: 'tagged', effect: ADDED }; } });
   const view = await mount({ client: target.client });
   await view.open();
   await view.pick(0);
   assert.equal(view.status().props.role, 'alert');
   assert.equal(textOf(view.status()), refusal, 'the host message in plain words, not replaced by ceremony');
-  assert.deepEqual(target.events, [{ level: 'warn', event: 'jobs.goal_tag_failed', surface: 'jobs', cause: refusal, fields: { job_id: 'run-1', goal_id: 'goal-1' } }]);
+  assert.doesNotMatch(textOf(view.status()), /The goal request failed/, 'the structured refusal is not swallowed by the generic fallback');
+  assert.deepEqual(target.events, [{ level: 'warn', event: 'jobs.goal_tag_failed', surface: 'jobs', cause: refusal, fields: { job_id: 'run-1', goal_id: 'goal-1' } }],
+    'the logged cause is the host message, not the fallback');
   assert.equal(view.button().props.disabled, false, 'a failure holds nothing back');
   await view.open();
   await view.pick(0);
@@ -128,7 +133,7 @@ test('a failed tag says the host words, keeps the cause in a ui event, and the r
 });
 
 test('active goals that cannot be read are said plainly and logged', async () => {
-  const target = host({ choices: async () => { throw new Error('ERR-BRIDGE-NO-REPLY: the host did not answer'); } });
+  const target = host({ choices: async () => { throw bridgeFailure('ERR-BRIDGE-NO-REPLY', 'ERR-BRIDGE-NO-REPLY: the host did not answer'); } });
   const view = await mount({ client: target.client });
   assert.equal(view.status().props.role, 'alert');
   assert.equal(textOf(view.status()), 'Active goals could not be read. ERR-BRIDGE-NO-REPLY: the host did not answer');
