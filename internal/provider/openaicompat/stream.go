@@ -63,7 +63,7 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 			return out, err
 		}
 		if first == '{' {
-			r.repaired(ctx, "bare_json_body", 1)
+			r.repaired("bare_json_body", 1)
 			return r.single(ctx, reader, out)
 		}
 		break
@@ -97,10 +97,11 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 		}
 		var chunk wireReply
 		if json.Unmarshal([]byte(raw), &chunk) != nil {
-			r.l.WarnContext(ctx, "openaicompat invalid stream event", "chunks_seen", chunks, "event_bytes", len(raw), "effect", "turn failed")
+			r.u.Set("invalid_event_bytes", len(raw))
 			return out, errors.New("openaicompat: invalid stream event")
 		}
 		chunks++
+		r.u.Count("chunks", 1)
 		if chunk.Model != "" {
 			r.served = chunk.Model
 		}
@@ -149,7 +150,6 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 	}
 	r.flushRepairs(ctx, rep)
 	if !finished {
-		r.l.WarnContext(ctx, "openaicompat stream ended without a terminal", "chunks_seen", chunks, "effect", "turn failed")
 		return out, errors.New("openaicompat: stream terminal lost")
 	}
 	return r.finishReply(ctx, rep, out)
@@ -205,13 +205,14 @@ func (r *run) noteReasoningKey(ctx context.Context, rep *reply, key string) {
 			match = "differs_from_dialect:" + field.Value
 		}
 	}
-	r.l.DebugContext(ctx, "openaicompat reasoning field seen", "key", key, "dialect", match)
+	r.u.Set("reasoning_key", key)
+	r.u.Set("reasoning_key_dialect", match)
 }
 
 func (r *run) flushRepairs(ctx context.Context, rep *reply) {
 	for kind, n := range rep.repairs {
 		if !strings.HasPrefix(kind, "reasoning_key:") {
-			r.repaired(ctx, kind, n)
+			r.repaired(kind, n)
 		}
 	}
 	rep.repairs = map[string]int{}

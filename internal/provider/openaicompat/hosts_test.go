@@ -57,8 +57,8 @@ func TestOpenRouterShapedStream(t *testing.T) {
 		t.Fatalf("stream_options: %v", req.body["stream_options"])
 	}
 	log := logs.String()
-	mustContain(t, log, `msg="host-routed model"`, "requested_model=openrouter/auto", "served_model=anthropic/claude-served",
-		"usage_source=chunk_with_choices", "repair=sse_comment", "repair=usage_with_choices", "dialect.reasoning_field=declared:reasoning",
+	mustContain(t, log, "msg=unit.end", "unit_kind=provider.openaicompat.attempt", "fields.host_routed=true", "fields.model=openrouter/auto", "served_model=anthropic/claude-served",
+		"usage_source=chunk_with_choices", "counts.repair.sse_comment=2", "counts.repair.usage_with_choices=1", "dialect.reasoning_field=declared:reasoning",
 		"dialect.model_listing=unknown:assumed", "base_url_host=127.0.0.1", "host_reported_cost=0.00042", "module=provider.openaicompat")
 	mustNotContain(t, log, "sk-test-secret", "hello")
 }
@@ -112,7 +112,7 @@ func TestOllamaCloudShapedStreamAllUnknown(t *testing.T) {
 	if so, _ := body["stream_options"].(map[string]any); so["include_usage"] != true {
 		t.Fatalf("stream_options assumed: %v", body)
 	}
-	mustContain(t, logs.String(), "dialect.token_limit_param=unknown:assumed", `msg="dialect assumed"`, "field=token_limit_param", "key=reasoning", "dialect=assumed")
+	mustContain(t, logs.String(), "dialect.token_limit_param=unknown:assumed", "fields.assumed.token_limit_param=", "key=reasoning", "dialect=assumed")
 }
 
 // A host that sends usage unprompted gets no stream_options; a non-streaming
@@ -131,5 +131,5 @@ func TestNonStreamingAndStreamUsageAlways(t *testing.T) {
 	if h.requests[0].body["stream_options"] != nil || h.requests[0].body["stream"] != false {
 		t.Fatalf("body: %v", h.requests[0].body)
 	}
-	mustContain(t, logs.String(), `msg="host-routed model"`, "requested_model=policy/cheap", "served_model=served-x", "usage_source=response_body")
+	mustContain(t, logs.String(), "fields.host_routed=true", "fields.model=policy/cheap", "served_model=served-x", "usage_source=response_body")
 }

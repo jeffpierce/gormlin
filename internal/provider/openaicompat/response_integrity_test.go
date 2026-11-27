@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ type integritySinkFailure struct{ err error }
 
 func (s integritySinkFailure) Emit(seam.StreamEvent) error { return s.err }
 func integrityRun(sink seam.StreamSink) *run {
-	return &run{a: &Adapter{host: "synthetic"}, l: slog.New(slog.NewTextHandler(io.Discard, nil)), sink: sink, began: time.Now()}
+	return &run{a: &Adapter{host: "synthetic"}, sink: sink, began: time.Now()}
 }
 
 func TestProviderIntegrityBareJSONAndRefusal(t *testing.T) {

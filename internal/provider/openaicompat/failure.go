@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -20,7 +19,7 @@ import (
 // run is the state of one dispatch after the request went out.
 type run struct {
 	a         *Adapter
-	l         *slog.Logger
+	u         *diag.Unit // the attempt this run settles; nil-safe
 	req       seam.DispatchRequest
 	sink      seam.StreamSink
 	requestID string
@@ -144,8 +143,14 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 // fail emits the failed terminal for a typed error found in the stream or body.
 func (r *run) fail(ctx context.Context, status int, info errInfo, out seam.DispatchOutcome, retryAfter *int64) (seam.DispatchOutcome, error) {
 	typed := r.typedFor(status, info, retryAfter)
-	r.l.Log(ctx, hostErrorLevel(status), "openaicompat host error", "receipt", hostErrorLevel(status) == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced", "status", status, "code", info.Code, "type", info.Type,
-		"parameter", info.Param, "error_code", typed.Code, "cause_type", typed.UnderlyingCause.Type, "request_id", r.requestID)
+	r.u.Set("host_error.status", status)
+	r.u.Set("host_error.code", info.Code)
+	r.u.Set("host_error.type", info.Type)
+	r.u.Set("host_error.parameter", info.Param)
+	r.u.SetCause(seam.CauseFromTypedError(typed))
+	if status == http.StatusRequestEntityTooLarge {
+		r.u.SetOutcome(seam.UnitOutcomeRefused) // oversized input; the person sees it in chat
+	}
 	if len(out.Evidence) > 0 && info.Code != "" {
 		out.Evidence[0].ProviderErrorCode = info.Code
 	}
@@ -166,29 +171,24 @@ func (r *run) httpFailure(ctx context.Context, resp *http.Response, out seam.Dis
 	info := readError(raw)
 	retryAfter := retryafter.FromHeaders(resp.Header, time.Now())
 	if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" {
-		r.logRateLimit(ctx, resp.Header, retryAfter)
+		r.noteRateLimit(resp.Header, retryAfter)
 	}
 	out, err := r.fail(ctx, resp.StatusCode, info, out, retryAfter)
+	r.u.SetEffect(seam.EffectNone) // the host answered with an error; no reply was produced
 	httpErr := &openai.HTTPError{Code: resp.StatusCode, ProviderCode: info.Code, Param: info.Param, Message: info.Message}
 	usageErr := openai.ObserveUsage(ctx, r.req.UsageObserver, nil, r.requestID, false, "http_error", source)
 	err = errors.Join(err, httpErr, usageErr)
-	r.completed(ctx, out, err)
+	r.completed(out, err)
 	return out, err
 }
 
-func (r *run) logRateLimit(ctx context.Context, h http.Header, retryAfter *int64) {
-	names := make([]string, 0, 8)
+func (r *run) noteRateLimit(h http.Header, retryAfter *int64) {
+	r.u.Set("retry_after_ms", retryAfterValue(retryAfter))
 	for name := range h {
 		if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "ratelimit-") {
-			names = append(names, name)
+			r.u.Set(lower, openai.BoundedMessage(h.Get(name)))
 		}
 	}
-	sort.Strings(names)
-	attrs := []any{"retry_after_ms", retryAfterValue(retryAfter), "request_id", r.requestID}
-	for _, name := range names {
-		attrs = append(attrs, strings.ToLower(name), openai.BoundedMessage(h.Get(name)))
-	}
-	r.l.InfoContext(ctx, "openaicompat rate limit headers", attrs...)
 }
 
 func retryAfterValue(ms *int64) any {
