@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Toggle } from '../primitives/form';
+import '../../../internal/browser/home/home.css';
 import './BrowserPrivateHome.css';
 
 export function isPrivateHomeAddress(url?: string): boolean {
@@ -20,24 +21,30 @@ export function BrowserPrivateHome({ readable, disabled, onChange, popupsBlocked
 }): ReactElement {
   // The native document stays loaded underneath. Its window is clipped out of
   // this shell-owned rectangle so a page cannot operate the privacy switch.
-  return <section className="browser-private-home" aria-label="Private Home" data-browser-overlay data-browser-overlay-rect>
-    <div className="browser-private-home__card">
-      <PrivateTabIcon />
-      <h1>Private Home</h1>
-      <p>Private browsing keeps history, cookies and site data off disk, separate from normal browsing. Closing the last private tab clears the session.</p>
-      <Toggle
-        label="Agents can read this tab"
-        checked={readable}
-        disabled={disabled}
-        onClick={(event) => { event.preventDefault(); onChange(!readable); }}
-      />
-      <Toggle
-        label="Block popups in private tabs"
-        description="Applies to all private tabs."
-        checked={popupsBlocked}
-        disabled={popupSettingDisabled}
-        onClick={(event) => { event.preventDefault(); onPopupSettingChange(!popupsBlocked); }}
-      />
+  return <section className="browser-private-home home-theme" aria-label="Private Home" data-browser-overlay data-browser-overlay-rect>
+    <div className="home-page">
+      <div className="home-card">
+        <div className="home-icon" aria-hidden="true"><span className="home-moon" /></div>
+        <h1>Private Home</h1>
+        <p>Gormlin won’t save browsing history, cookies, site data, or form entries from private tabs in your browser profile. All private tabs share one session that ends when you close the last private tab.</p>
+        <p>Websites you visit, your employer or school, your network administrator, and your internet provider can still see your activity. Gormlin blocks downloads and bookmark creation in private tabs.</p>
+        <p>AI agents can read this tab while “Agents can read this tab” is on.</p>
+        <div className="browser-private-home__settings">
+          <Toggle
+            label="Agents can read this tab"
+            checked={readable}
+            disabled={disabled}
+            onClick={(event) => { event.preventDefault(); onChange(!readable); }}
+          />
+          <Toggle
+            label="Block popups in private tabs"
+            description="Applies to all private tabs."
+            checked={popupsBlocked}
+            disabled={popupSettingDisabled}
+            onClick={(event) => { event.preventDefault(); onPopupSettingChange(!popupsBlocked); }}
+          />
+        </div>
+      </div>
     </div>
   </section>;
 }

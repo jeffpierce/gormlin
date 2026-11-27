@@ -12,7 +12,12 @@ import (
 )
 
 //go:embed home.html
-var homeHTML []byte
+var homeTemplate string
+
+//go:embed home.css
+var homeCSS string
+
+var homeHTML = []byte(strings.Replace(homeTemplate, "/* home-theme */", homeCSS, 1))
 
 var (
 	fontOnce sync.Once
@@ -96,13 +101,12 @@ func LookupPrivate(rawURL string) ([]byte, string, int) {
 	parsed, err := url.Parse(rawURL)
 	if err == nil && isHomeHost(parsed) && parsed.Path == "/private/" {
 		body := statusDocument("Private Home", privateHomeDescription)
-		return []byte(strings.Replace(string(body), "</style>", privateHomeStyle+"</style>", 1)), "text/html; charset=utf-8", 200
+		return []byte(strings.Replace(string(body), `class="home-icon"`, `class="home-icon home-icon--private"`, 1)), "text/html; charset=utf-8", 200
 	}
 	return Lookup(rawURL)
 }
 
 const privateHomeDescription = "Private browsing keeps history, cookies and site data in memory, separate from normal browsing. Closing the last private tab clears the session."
-const privateHomeStyle = ":root { color-scheme: dark; } :root, body { background: #151320; } .home-card { background: #1d192a; border-color: #55476d; border-style: solid; } .home-icon { color: #d2bdf9; background: #332745; }"
 
 // SecureBlockReason is the operator sentence for why a secure tab refused a
 // site, for a refusal cause code (internal/sso reach causes and the native
