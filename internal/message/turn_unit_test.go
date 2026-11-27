@@ -157,7 +157,8 @@ func TestNestedTurnInheritsTheParentTrace(t *testing.T) {
 }
 
 // A refused send ends its turn in send, refused with no effect and the typed
-// cause; nothing is queued, so finalize writes no second event.
+// cause; nothing is queued, so finalize writes no second event. A routine
+// refusal stays at INFO under the floor.
 func TestRefusedTurnEndsInSend(t *testing.T) {
 	w := watchTurns(t)
 	a, cmd := turnRig(t, w, completes)
@@ -171,6 +172,11 @@ func TestRefusedTurnEndsInSend(t *testing.T) {
 	if ev.Outcome != seam.UnitOutcomeRefused || ev.Effect != seam.EffectNone || ev.Cause.Code != accepted.Error.Code ||
 		field(ev, "refusal_stage").String() != "validation" {
 		t.Fatalf("refused turn = %s/%s cause=%+v fields=%+v", ev.Outcome, ev.Effect, ev.Cause, ev.Fields)
+	}
+	// The caller fixes a missing binding, so the refusal is routine: INFO,
+	// following the floor, and not in Recent problems.
+	if accepted.Error.Presentation != seam.PresentationUserAction || ev.Level != slog.LevelInfo || ev.MustRecord || ev.OperatorActionable {
+		t.Fatalf("routine refusal written at %s must=%v actionable=%v (presentation %s)", ev.Level, ev.MustRecord, ev.OperatorActionable, accepted.Error.Presentation)
 	}
 }
 

@@ -56,7 +56,8 @@ func (a *Authority) startRestoredTurn(ctx context.Context, job *dispatchJob, par
 // noteSendDecision records send's admission decision on the turn: accepted
 // (the turn goes on to dispatch), refused, or a replay of an earlier
 // acceptance, which is a noop for this send. cause names why when the
-// acceptance carries no typed error of its own.
+// acceptance carries no typed error of its own. Only a refusal whose typed
+// error asks for operator attention reaches Recent problems.
 func noteSendDecision(turn *diag.Unit, accepted seam.Accepted, cause string) {
 	switch {
 	case cause == "same_command_replay" || cause == "work_decision_replay":
@@ -73,6 +74,12 @@ func noteSendDecision(turn *diag.Unit, accepted seam.Accepted, cause string) {
 		turn.SetEffect(seam.EffectNone)
 		if accepted.Error != nil {
 			setTurnCause(turn, *accepted.Error)
+			// A refusal is routine (INFO, under the floor) unless its typed
+			// error already says an operator must act: a store or policy
+			// read failed, a credential or route is missing.
+			if accepted.Error.Presentation == seam.PresentationOperatorAttention {
+				turn.MarkOperatorActionable()
+			}
 		} else if cause != "" {
 			turn.SetCause(seam.Cause{Code: seam.Code(cause), Source: "internal/message"})
 		}
