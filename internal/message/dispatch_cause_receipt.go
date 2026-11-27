@@ -61,7 +61,7 @@ func dispatchCauseFields(err error, failure *seam.TypedError, receiptCause strin
 // openai/stream_error.go:63-74, whose lowercase token rule still admits
 // sk-ant-…, sk-proj-… and ghp_… shapes.
 func appendBoundedCauseField(fields []any, key, value string) []any {
-	bounded, _, _ := boundPolicyCause(value)
+	_, bounded, _ := boundPolicyCause(value)
 	return append(fields, key, bounded)
 }
 

@@ -162,6 +162,33 @@ func TestAttemptReceiptBoundsProviderRequestID(t *testing.T) {
 	}
 }
 
+// gormlin_bugs:340 round 4 (GPT-6.2-Sol review of 612a8aeab): the typed cause
+// fields took boundPolicyCause's FULL return, so a long provider-worded
+// cause_type / cause_reason / cause_source / failure code escaped the bound.
+func TestAttemptReceiptBoundsTypedCauseFields(t *testing.T) {
+	long := strings.Repeat("x", maxPolicyCauseBytes*4)
+	result := seam.DispatchOutcome{Failure: &seam.TypedError{
+		Code: seam.Code(long), Phase: seam.PhaseProvider,
+		Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationOperatorAttention,
+		Message:         "upstream refused the request.",
+		UnderlyingCause: seam.UnderlyingCause{Source: long, Type: long, Reason: long},
+	}}
+	record, receiptJSON := logAttemptRecord(t, result, provider.HTTPRetryFailure{}, false, nil)
+	for _, key := range []string{"cause_source", "cause_type", "cause_reason", "cause_failure_code"} {
+		value, ok := record[key].(string)
+		if !ok {
+			t.Fatalf("%s missing; this case would pass vacuously: %s", key, receiptJSON)
+		}
+		if len(value) > maxPolicyCauseBytes+len(policyCauseEllipsis) {
+			t.Fatalf("%s is %d bytes; want at most the %d-byte bound plus the ellipsis", key, len(value), maxPolicyCauseBytes)
+		}
+	}
+	if strings.Contains(receiptJSON, long) {
+		t.Fatalf("receipt kept a whole %d-byte provider-worded cause field", len(long))
+	}
+}
+
 // gormlin_bugs:340 round 3: an attempt can answer with a Go error and a typed
 // outcome failure together (codex adapter.go:200, message/usage.go:120). The
 // failure's code is the class the operator needs, and it was dropped whenever
