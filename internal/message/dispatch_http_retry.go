@@ -69,7 +69,7 @@ func (a *Authority) dispatchWithHTTPRetryMode(ctx context.Context, job *dispatch
 		} else if retryable {
 			decision, cause = "retry_exhausted", "retry_count_exhausted"
 		}
-		a.logHTTPAttempt(job, req.Binding, result, failure, retryable, attempt, lastWait, totalWait, decision, cause, delay)
+		a.logHTTPAttempt(job, req.Binding, result, failure, retryable, attempt, lastWait, totalWait, decision, cause, delay, dispatchErr)
 		if canRetry {
 			lastFailure = failure
 			if err := attemptSink.releaseForRetry(); err != nil {
@@ -181,7 +181,8 @@ func retryDecision(result seam.DispatchOutcome, err error, failure provider.HTTP
 }
 
 func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordinate, result seam.DispatchOutcome,
-	failure provider.HTTPRetryFailure, retryable bool, attempt int, wait, total time.Duration, decision, cause string, nextWait time.Duration) {
+	failure provider.HTTPRetryFailure, retryable bool, attempt int, wait, total time.Duration, decision, cause string,
+	nextWait time.Duration, dispatchErr error) {
 	status, requestID := observedHTTPIdentity(result)
 	if failure.Status > 0 {
 		status, requestID = failure.Status, failure.RequestID
@@ -191,16 +192,21 @@ func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordin
 	if cause == "retry_candidate" && retryable {
 		cause = failure.Cause
 	}
-	a.logWith(job.op.operationID, job.op.traceID).Info("message: provider HTTP attempt",
+	attrs := []any{
 		"operation_id", job.op.operationID, "config_revision", job.op.configRevision,
 		"model_binding_id", binding.ModelBindingID, "account_id", binding.AccountID,
 		"route_type_id", binding.RouteTypeID, "route_instance_id", binding.RouteInstanceID,
 		"route_generation", binding.RouteGeneration, "vendor_model_id", binding.VendorModelID,
 		"execution_mode", binding.ExecutionMode,
-		"attempt", attempt, "max_attempts", providerHTTPRetryLimit+1,
+		"attempt", attempt, "max_attempts", providerHTTPRetryLimit + 1,
 		"status", status, "request_id", requestID, "wait_ms", wait.Milliseconds(),
 		"total_wait_ms", total.Milliseconds(), "next_wait_ms", nextWait.Milliseconds(), "decision", decision, "cause", cause,
-		"effect_started", result.Started != nil && *result.Started)
+		"effect_started", result.Started != nil && *result.Started,
+	}
+	// cause_type names the class; the failure's own message says why. A terminal
+	// attempt without it left the operator with an unactionable receipt.
+	attrs = append(attrs, dispatchCauseFields(dispatchErr, cause)...)
+	a.logWith(job.op.operationID, job.op.traceID).Info("message: provider HTTP attempt", attrs...)
 }
 
 func observedHTTPIdentity(result seam.DispatchOutcome) (any, string) {
