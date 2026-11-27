@@ -2,7 +2,9 @@
 # Windows product with its pinned CEF runtime, typecheck and test the frontend,
 # then vet and test every Go package on its own. Each gate is a separate step, so
 # a red run names the gate that broke and one red package cannot hide the others.
-# No gate reports green when it ran nothing.
+# No gate reports green when it ran nothing. These guards catch an accidentally
+# empty gate (no files, no tests, everything skipped); they don't defend against
+# test code written to fake a result, which an empty test function already does.
 name: ci
 
 on:
@@ -94,7 +96,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath $count -PathType Leaf)) { throw "node --test wrote no test count; refusing to report an empty gate as green" }
           $result = Get-Content -LiteralPath $count -Raw | ConvertFrom-Json
-          foreach ($file in @($result.empty_files)) { Write-Host "::warning file=frontend/$file::test file declares no tests" }
           if ([int]$result.real_passed -eq 0) { throw "node --test ran no test bodies; refusing to report an empty gate as green" }
           Write-Host "node --test: $($result.real_passed) tests passed"
 
@@ -145,18 +146,30 @@ jobs:
           # every package still runs and the step names all the red ones.
           # go test exits 0 for a package with no test files, a _test.go with no
           # tests, benchmarks only, or only skipped tests. So each package runs with
-          # -v, the step counts the '--- PASS:' result lines Go writes for tests that
-          # ran and passed, and it refuses a run where no test passed anywhere. The
-          # per-test RUN/PASS chatter is left out of the log.
+          # -json and the step counts a pass event only for a test the go tool saw
+          # start (a run event for the same test): once the testing package runs,
+          # test2json frames its own lines, and a TestMain that prints a PASS line
+          # and exits before m.Run never produces a run event. The step refuses a run
+          # where no test passed anywhere. The log shows the tests' output without
+          # the per-test RUN/PASS chatter.
           $failed = @()
           $passedTests = 0
           foreach ($pkg in $packages) {
-            Write-Host "==> go test -v -timeout 10m $pkg"
-            go test -v -timeout 10m $pkg 2>&1 | ForEach-Object {
+            Write-Host "==> go test -json -timeout 10m $pkg"
+            $started = @{}
+            go test -json -timeout 10m $pkg 2>&1 | ForEach-Object {
               $line = "$_"
-              if ($line -match '^\s*--- PASS: ') { $passedTests += 1; return }
-              if ($line -match '^=== (RUN|PAUSE|CONT|NAME)\s') { return }
-              Write-Host $line
+              $event = $null
+              try { $event = $line | ConvertFrom-Json -ErrorAction Stop } catch { Write-Host $line; return }
+              if ($event.Action -eq 'run' -and $event.Test) { $started["$($event.Package) $($event.Test)"] = $true; return }
+              if ($event.Action -eq 'pass' -and $event.Test) {
+                if ($started.ContainsKey("$($event.Package) $($event.Test)")) { $passedTests += 1 }
+                return
+              }
+              if ($event.Action -ne 'output' -or -not $event.Output) { return }
+              $text = $event.Output.TrimEnd("`r", "`n")
+              if ($text -match '^\s*(=== (RUN|PAUSE|CONT|NAME)|--- PASS: )') { return }
+              Write-Host $text
             }
             if ($LASTEXITCODE -ne 0) {
               $failed += $pkg
