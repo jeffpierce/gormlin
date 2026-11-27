@@ -15,6 +15,12 @@ import (
 type Failure struct {
 	Kind  FailureKind
 	Cause seam.Cause
+	// OperatorActionable marks a refusal only the operator can clear (the
+	// host never froze a tier; an approval is needed and nobody can be asked).
+	// RecordCall then marks the unit, so the event is written at WARN whatever
+	// the floor. Ordinary refusals the model reads and works around follow the
+	// floor at INFO.
+	OperatorActionable bool
 }
 
 // FailureKind says who answers for a failed call, which decides how loud its
@@ -93,6 +99,13 @@ func refusedResult(callID string, code seam.Code, typ, message string) ToolResul
 	result := errorToolResult(callID, message)
 	result.Failure = &Failure{Kind: FailureRefused, Cause: seam.Cause{
 		Code: code, Source: registrySource, Type: typ, Detail: message}}
+	return result
+}
+
+// actionableRefusal is a refusal the operator has to act on (Failure.OperatorActionable).
+func actionableRefusal(callID string, code seam.Code, typ, message string) ToolResult {
+	result := refusedResult(callID, code, typ, message)
+	result.Failure.OperatorActionable = true
 	return result
 }
 

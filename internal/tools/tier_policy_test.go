@@ -136,7 +136,7 @@ func TestFaceTierReceiptNamesTheFaceAndPalaceDatabase(t *testing.T) {
 	if event == nil || fields == nil {
 		t.Fatalf("tool.run unit event is missing: %s", logs.String())
 	}
-	if event["outcome"] != "refused" || event["effect_state"] != "none" || event["level"] != "WARN" || event["operation_id"] != "operation-1" {
+	if event["outcome"] != "refused" || event["effect_state"] != "none" || event["level"] != "INFO" || event["operator_actionable"] != nil || event["operation_id"] != "operation-1" {
 		t.Errorf("event = %+v", event)
 	}
 	if cause, _ := event["cause"].(map[string]any); cause["code"] != tools.CodeToolTierDenied || cause["type"] != "tier_denied" {

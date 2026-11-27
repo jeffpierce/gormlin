@@ -213,7 +213,7 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		if !decision.Allow {
 			resolved := origin.PermissionTier
 			if !resolved.Tier.Valid() {
-				return refusedResult(call.ID, CodeToolTierDenied, "tier_missing", CodeToolTierDenied+": "+decision.Reason), nil
+				return actionableRefusal(call.ID, CodeToolTierDenied, "tier_missing", CodeToolTierDenied+": "+decision.Reason), nil
 			}
 			class := ActionClass(family, action)
 			return refusedResult(call.ID, CodeToolTierDenied, "tier_denied", CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil

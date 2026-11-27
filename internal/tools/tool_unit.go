@@ -62,10 +62,12 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 // not be retained).
 //
 // The mapping keeps routine model-facing failures out of the problems list:
-// a tool that answered the model with an error completed its round trip, so
-// the event is written at INFO with the tool's cause. Refusals, timeouts,
-// cancellations with an unconfirmed effect and host faults are written
-// whatever the floor, as the unit vocabulary says (seam.UnitOutcome).
+// a tool that answered the model with an error completed its round trip, and
+// an ordinary refusal is the model's to work around, so both follow the floor
+// at INFO with their cause. A refusal only the operator can clear is marked
+// operator-actionable (WARN at every floor); timeouts, cancellations with an
+// unconfirmed effect and host faults are written whatever the floor, as the
+// unit vocabulary says (seam.UnitOutcome).
 func RecordCall(unit *diag.Unit, call ToolCall, result ToolResult) {
 	if unit == nil {
 		return
@@ -83,6 +85,9 @@ func RecordCall(unit *diag.Unit, call ToolCall, result ToolResult) {
 	unit.SetEffect(effect)
 	if !cause.IsZero() {
 		unit.SetCause(cause)
+	}
+	if result.Failure != nil && result.Failure.OperatorActionable {
+		unit.MarkOperatorActionable()
 	}
 	if result.IsError {
 		kind := FailureTool

@@ -94,8 +94,9 @@ func TestRunKeepsTheHandlerErrorsType(t *testing.T) {
 	}
 }
 
-// A routine tool error is a completed round trip at INFO, kept out of
-// Recent problems; a refusal is WARN.
+// A routine tool error and an ordinary refusal follow the floor at INFO and
+// stay out of Recent problems; a refusal only the operator can clear (no tier
+// was ever frozen) is WARN and marked operator-actionable.
 func TestRunEventLevelsKeepRoutineErrorsOutOfProblems(t *testing.T) {
 	_, events := runFailing(t, context.Background(), errors.New("file not found"))
 	if len(events) != 1 || events[0]["level"] != "INFO" || events[0]["effect_state"] != "observed" {
@@ -105,10 +106,25 @@ func TestRunEventLevelsKeepRoutineErrorsOutOfProblems(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
-	result, _ := tools.NewRegistry().Run(fullTierContext(context.Background()), tools.ToolCall{ID: "c", Name: "missing"})
-	if result.Failure == nil || result.Failure.Kind != tools.FailureRefused ||
-		!strings.Contains(logs.String(), `"level":"WARN","msg":"unit.end"`) || !strings.Contains(logs.String(), `"type":"tool_not_registered"`) {
-		t.Fatalf("unregistered tool: %+v %s", result.Failure, logs.String())
+	registry := tools.NewRegistry()
+	registry.Register(tools.ToolDefinition{Name: "ok"}, func(context.Context, tools.ToolCall) (string, error) { return "", nil })
+	for _, tc := range []struct {
+		ctx              context.Context
+		name, typ, level string
+		actionable       any
+	}{
+		{fullTierContext(context.Background()), "missing", "tool_not_registered", "INFO", nil},
+		{context.Background(), "ok", "tier_missing", "WARN", true},
+	} {
+		logs.Reset()
+		result, _ := registry.Run(tc.ctx, tools.ToolCall{ID: "c", Name: tc.name})
+		var event map[string]any
+		_ = json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &event)
+		cause, _ := event["cause"].(map[string]any)
+		if result.Failure == nil || result.Failure.Kind != tools.FailureRefused || event["msg"] != "unit.end" ||
+			event["level"] != tc.level || event["operator_actionable"] != tc.actionable || cause["type"] != tc.typ {
+			t.Errorf("%s: %+v %s", tc.typ, result.Failure, logs.String())
+		}
 	}
 }
 

@@ -76,7 +76,9 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	}
 	if execution.EnterTool == nil || execution.AcceptedOrigin == nil {
 		recordPermission(ctx, req, "ask_unraisable", verdict.RuleKey, verdict.Revision)
-		return refusalOf(call.ID, "no_operator_conversation", verdict.Reason+", and this call has no operator conversation to ask")
+		result := refusalOf(call.ID, "no_operator_conversation", verdict.Reason+", and this call has no operator conversation to ask")
+		result.Failure.OperatorActionable = true
+		return result
 	}
 	complete, err := execution.EnterTool(ctx, call.ID, true)
 	if err != nil {
