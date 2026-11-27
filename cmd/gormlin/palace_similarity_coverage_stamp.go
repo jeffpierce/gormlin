@@ -13,8 +13,8 @@ func similarityCoverageMatches(sim seam.PalaceSimilarityNeighborsReply, cov seam
 		sim.Generation.Sequence == cov.Generation.Sequence && sim.Generation.Digest == cov.Generation.Digest &&
 		sim.Generation.GraphRevision == cov.Generation.GraphRevision && sim.Generation.Digest != "" &&
 		sim.ConfigRevision == cov.ConfigRevision && sim.Cohort.Model != "" && sim.Cohort.InputScheme != "" &&
-		sim.Cohort.ModelDigest != "" && sim.Cohort.Dimensions > 0 && sim.Cohort.Model == cov.Cohort.Model &&
-		sim.Cohort.InputScheme == cov.Cohort.InputScheme && sim.Cohort.ModelDigest == cov.Cohort.ModelDigest &&
+		sim.Cohort.Dimensions > 0 && sim.Cohort.Model == cov.Cohort.Model &&
+		sim.Cohort.InputScheme == cov.Cohort.InputScheme &&
 		sim.Cohort.Dimensions == cov.Cohort.Dimensions
 }
 
