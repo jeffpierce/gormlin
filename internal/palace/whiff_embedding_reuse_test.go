@@ -117,13 +117,32 @@ func TestWhiffEmbeddingReuseReturnsStoredVectorWithoutModelReads(t *testing.T) {
 		t.Fatalf("cancelled cache lookup reached provider: %s", calls())
 	}
 
-	cfg.Revision++
-	_, _, err = store.generateEmbedding(ctx, "reused exact segment")
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "embedding_profile_changed" {
-		t.Fatalf("changed config error = %#v, want embedding_profile_changed", err)
+	// An edit that changes no vector (the global revision it bumps, keep-alive,
+	// the operator's timeout) keeps the cached vector: still a hit, still no I/O.
+	cfg.Revision, cfg.KeepAlive, cfg.TimeoutSeconds = cfg.Revision+1, "5m", 30
+	unrelated, _, err := store.generateEmbedding(ctx, "reused exact segment")
+	if err != nil || !reflectVectorEqual(unrelated, vectors[1]) {
+		t.Fatalf("hit after an unrelated config edit = %v, %v; want the cached vector", unrelated, err)
 	}
 	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
-		t.Fatalf("changed config bypassed the run profile: %s", calls())
+		t.Fatalf("unrelated config edit discarded the cache: %s", calls())
+	}
+
+	// A different model or endpoint would give a different vector: refused.
+	for _, edit := range []func(*EmbeddingConfig){
+		func(c *EmbeddingConfig) { c.Model = "other-embed" },
+		func(c *EmbeddingConfig) { c.OllamaURL = server.URL + "/elsewhere" },
+	} {
+		saved := cfg
+		edit(&cfg)
+		_, _, err = store.generateEmbedding(ctx, "reused exact segment")
+		if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "embedding_profile_changed" {
+			t.Fatalf("model/endpoint change error = %#v, want embedding_profile_changed", err)
+		}
+		cfg = saved
+	}
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
+		t.Fatalf("changed model or endpoint bypassed the run profile: %s", calls())
 	}
 }
 

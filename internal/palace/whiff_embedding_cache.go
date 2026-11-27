@@ -71,7 +71,8 @@ func rememberWhiffEmbeddings(ctx context.Context, inputs []string, vectors [][]f
 	defer cache.mu.Unlock()
 	if !cache.pinned {
 		cache.config, cache.profile, cache.pinned = config, profile, true
-	} else if cache.config != config || cache.profile != profile {
+	} else if !sameEmbeddingSource(cache.config, config) || cache.profile.InputScheme != profile.InputScheme ||
+		cache.profile.Dimensions != profile.Dimensions || !sameEmbeddingModel(cache.profile.Model, profile.Model) {
 		return
 	}
 	for i, input := range inputs {

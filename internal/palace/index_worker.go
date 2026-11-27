@@ -67,15 +67,15 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		receipt, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
 		if err == nil && run.Profile.Dimensions == 0 {
 			// The run's profile gains the dimensions of the first vector it really
-			// produced: nothing observed them at start, and a stored digest is not
-			// required or re-checked (jeff 2026-11-27 14:58).
-			if run, err = s.persistRun(database, runID, func(current *indexRun) {
-				current.Profile, current.UpdatedAt = receipt.Profile, indexNow()
-			}); err != nil {
+			// produced; a repair run adds what that size makes a target
+			// (index_repair_dims.go). A digest is never required (jeff 2026-11-27 14:58).
+			var added []int64
+			if run, added, err = s.learnRunProfile(database, runID, receipt.Profile); err != nil {
 				s.markRuntimeFailure(database, runID, "The index run halted because its embedding profile could not be persisted.")
 				s.indexRecordDiagnostic("error", run, target, "profile_persist_failed", "snapshot_save_failed")
 				return
 			}
+			queue = append(queue, added...)
 		}
 		if err != nil {
 			if indexPersistenceFailure(err) {
@@ -232,28 +232,7 @@ func (s *IndexService) persistTarget(database, runID string, id int64, state, co
 }
 
 func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	engine, err := s.store.readExistingEngineLocked(database)
-	if err != nil {
-		return indexRun{}, err
-	}
-	original := engine.IndexRuns[runID]
-	candidate := cloneSnapshot(engine)
-	run, ok := candidate.IndexRuns[runID]
-	if !ok {
-		return indexRun{}, errors.New("index run unavailable")
-	}
-	mutate(&run)
-	run.Revision++
-	candidate.IndexRuns[runID] = run
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
-		delete(s.store.engines, database)
-		return original, err
-	}
-	s.changed(database)
-	return run, nil
+	return s.persistRunIn(database, runID, func(run *indexRun, _ map[int64]*Memory) { mutate(run) })
 }
 
 func (s *IndexService) releaseHandle(database string, handle *indexWorkerHandle) {

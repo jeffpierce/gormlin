@@ -62,7 +62,8 @@ import { clipboardRequests } from './clipboardClient';
 export type RecoveryClient = ReturnType<typeof recoveryRequests>;
 type EventListener = (event: SchemaEvent) => void;
 
-export type ClientRequest = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number, observeCorrelation?: (correlationID: string) => void) => Promise<unknown>;
+/** deadlineMs: omitted uses the client's timeoutMs (none by default); null arms no timer at all. */
+export type ClientRequest = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number | null, observeCorrelation?: (correlationID: string) => void) => Promise<unknown>;
 
 export function composeClientRequests(request: ClientRequest, subscribeEvents: (fn: EventListener) => () => void, recovery: RecoveryClient) {
   return {

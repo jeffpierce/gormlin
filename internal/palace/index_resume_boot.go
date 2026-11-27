@@ -126,10 +126,12 @@ func (s *IndexService) resumeInterrupted() {
 		if s.ctx.Err() != nil {
 			return
 		}
-		// A run can resume when its recorded profile names the model, the input
-		// scheme and the dimensions that model produced. A digest is not required:
-		// none is observed any more (jeff 2026-11-27 14:58).
-		if run.Profile.Model == "" || run.Profile.InputScheme == "" || run.Profile.Dimensions < 1 {
+		// A run can resume when its recorded profile names the model and the input
+		// scheme. Dimensions 0 means "not yet known": a run interrupted before its
+		// first successful embedding resumes and learns them from its next one
+		// (index_worker.go). A digest is not required: none is observed any more
+		// (jeff 2026-11-27 14:58).
+		if run.Profile.Model == "" || run.Profile.InputScheme == "" {
 			s.reportAutoResumeFailure(run, "captured_profile_unavailable")
 			continue
 		}

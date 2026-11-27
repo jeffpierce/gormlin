@@ -121,7 +121,7 @@ func computeIndexCoverageWithinBudget(ctx context.Context, view View, cohort Vec
 					return false
 				}
 				// A projection must own the strings it retains after the View is released.
-				mc.Model, mc.InputScheme, mc.ModelDigest = strings.Clone(mc.Model), strings.Clone(mc.InputScheme), strings.Clone(mc.ModelDigest)
+				mc.Model, mc.InputScheme = strings.Clone(mc.Model), strings.Clone(mc.InputScheme)
 				cohortBytes = nextBytes
 				stat = &VectorCohortStat{Cohort: mc}
 				otherCohorts[mc] = stat

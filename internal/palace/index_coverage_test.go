@@ -54,7 +54,7 @@ func TestIndexCoverageRebuildCounts(t *testing.T) {
 	if st.counts.Embedded != 2 || st.counts.Missing != 1 || st.counts.NonFinite != 1 || st.counts.LegacyUnrecorded != 1 {
 		t.Fatalf("cohort counts = %+v", st.counts)
 	}
-	if len(st.counts.OtherCohorts) != 1 || st.counts.OtherCohorts[0].Memories != 1 || st.counts.OtherCohorts[0].Cohort.ModelDigest != "digestB" {
+	if len(st.counts.OtherCohorts) != 1 || st.counts.OtherCohorts[0].Memories != 1 || st.counts.OtherCohorts[0].Cohort.ModelDigest != "" {
 		t.Fatalf("other cohorts = %+v", st.counts.OtherCohorts)
 	}
 	if len(st.missingSample) != 1 || st.missingSample[0] != 3 {

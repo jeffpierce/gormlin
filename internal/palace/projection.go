@@ -56,9 +56,9 @@ type Generation struct {
 // VectorCohort is the exact embedding cohort a vector scan is confined to. Its
 // identity is the configured model, the input scheme and the dimensions of the
 // returned vectors, so vectors from a superseded model are never scored against a
-// current query. ModelDigest stays on the struct because old vectors carry one and
-// the wire and disk shapes still name it; it is never required and never compared
-// (jeff 2026-11-27 14:58).
+// current query. ModelDigest stays only because wire and disk shapes name it: no
+// cohort Palace builds fills it (storedVectorCohort, cohortFromProfile,
+// recallCohort), so nothing splits, requires or compares by digest (jeff 2026-11-27).
 //
 // A cohort is supplied by the caller from its pinned embedding profile. A View
 // does not invent one: configuration is not snapshot state.

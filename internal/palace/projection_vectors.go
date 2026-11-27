@@ -18,7 +18,7 @@ import (
 // this store would refuse to score (non-finite, zero-norm, out of bounds), are
 // reported under the zero cohort, so an index-coverage projection can see the
 // uncovered population without a vector ever leaving the view. Order is
-// deterministic: the zero cohort first, then model, scheme, digest, dimension.
+// deterministic: the zero cohort first, then model, scheme, dimension.
 func (v *storeView) VectorCohorts(ctx context.Context) ([]VectorCohortStat, error) {
 	if !v.borrow() {
 		return nil, v.releasedError()
@@ -80,12 +80,12 @@ func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func
 	return nil
 }
 
-// storedVectorCohort reads the cohort out of a stored record. EmbedModelVersion
-// is where this store keeps the input scheme, which is the field the semantic
-// compatibility gate already compares.
+// storedVectorCohort is a stored vector's cohort: the model that made it, its
+// input scheme (kept in EmbedModelVersion) and its returned dimensions. A digest an old vector still carries
+// is left out, so two vectors that differ only by digest are one cohort in every
+// count, projection and comparison (jeff 2026-11-27 14:58).
 func storedVectorCohort(memory Memory) VectorCohort {
-	return VectorCohort{Model: memory.EmbedModel, InputScheme: memory.EmbedModelVersion,
-		ModelDigest: memory.EmbedModelDigest, Dimensions: len(memory.Vector)}
+	return VectorCohort{Model: memory.EmbedModel, InputScheme: memory.EmbedModelVersion, Dimensions: len(memory.Vector)}
 }
 
 func vectorCohortLess(a, b VectorCohort) bool {
@@ -94,9 +94,6 @@ func vectorCohortLess(a, b VectorCohort) bool {
 	}
 	if a.InputScheme != b.InputScheme {
 		return a.InputScheme < b.InputScheme
-	}
-	if a.ModelDigest != b.ModelDigest {
-		return a.ModelDigest < b.ModelDigest
 	}
 	return a.Dimensions < b.Dimensions
 }

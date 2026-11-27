@@ -55,8 +55,8 @@ func TestPinnedCohortFromStoreReadsTheIndexRunProfile(t *testing.T) {
 	if source != PinnedCohortSourceIndexRun {
 		t.Fatalf("source = %q, want %q", source, PinnedCohortSourceIndexRun)
 	}
-	want := VectorCohort{Model: "nomic-embed-text", InputScheme: "subject+content-v2",
-		ModelDigest: "digestA", Dimensions: 768}
+	// The recorded digest is not carried into the cohort (jeff 2026-11-27 14:58).
+	want := VectorCohort{Model: "nomic-embed-text", InputScheme: "subject+content-v2", Dimensions: 768}
 	if cohort != want {
 		t.Fatalf("cohort = %+v, want %+v", cohort, want)
 	}
@@ -76,9 +76,9 @@ func TestPinnedCohortFromStorePrefersTheLatestRecord(t *testing.T) {
 				CreatedAt: pinStamp(0), UpdatedAt: pinStamp(0)},
 		}, nil),
 		"beta": pinSnapshot(map[string]indexRun{
-			"run-new": {RunID: "run-new", Profile: pinProfile("m", "digestNEW", "scheme-v1", 512),
+			"run-new": {RunID: "run-new", Profile: pinProfile("m", "digestNEW", "scheme-v1", 1024),
 				CreatedAt: pinStamp(time.Hour), UpdatedAt: pinStamp(2 * time.Hour)},
-			"run-mid": {RunID: "run-mid", Profile: pinProfile("m", "digestMID", "scheme-v1", 512),
+			"run-mid": {RunID: "run-mid", Profile: pinProfile("m", "digestMID", "scheme-v1", 768),
 				CreatedAt: pinStamp(30 * time.Minute), UpdatedAt: pinStamp(time.Hour)},
 		}, nil),
 	})
@@ -87,8 +87,8 @@ func TestPinnedCohortFromStorePrefersTheLatestRecord(t *testing.T) {
 	// seen" would pass this only sometimes. Repeat until that is not luck.
 	for attempt := 0; attempt < 32; attempt++ {
 		cohort, source := PinnedCohortFromStore(store, "m")
-		if source != PinnedCohortSourceIndexRun || cohort.ModelDigest != "digestNEW" {
-			t.Fatalf("attempt %d resolved %+v from %q, want digestNEW from an index run",
+		if source != PinnedCohortSourceIndexRun || cohort.Dimensions != 1024 || cohort.ModelDigest != "" {
+			t.Fatalf("attempt %d resolved %+v from %q, want run-new's 1024 dimensions and no digest",
 				attempt, cohort, source)
 		}
 	}
@@ -103,12 +103,12 @@ func TestPinnedCohortFromStoreFallsBackToAnEmbedReceipt(t *testing.T) {
 			"cmd-1": {CommandID: "cmd-1", MemoryID: 7, SavedAt: pinStamp(0),
 				Profile: pinProfile("m", "digestR1", "scheme-v1", 384)},
 			"cmd-2": {CommandID: "cmd-2", MemoryID: 8, SavedAt: pinStamp(time.Minute),
-				Profile: pinProfile("m", "digestR2", "scheme-v1", 384)},
+				Profile: pinProfile("m", "digestR2", "scheme-v1", 1536)},
 		}),
 	})
 	cohort, source := PinnedCohortFromStore(store, "m")
-	if source != PinnedCohortSourceEmbedReceipt || cohort.ModelDigest != "digestR2" {
-		t.Fatalf("resolved %+v from %q, want the later embed receipt's digestR2", cohort, source)
+	if source != PinnedCohortSourceEmbedReceipt || cohort.Dimensions != 1536 || cohort.ModelDigest != "" {
+		t.Fatalf("resolved %+v from %q, want the later embed receipt's 1536 dimensions", cohort, source)
 	}
 
 	// An index run for the same model outranks any receipt, however much later the
@@ -119,12 +119,12 @@ func TestPinnedCohortFromStoreFallsBackToAnEmbedReceipt(t *testing.T) {
 				CreatedAt: pinStamp(-time.Hour), UpdatedAt: pinStamp(-time.Hour)},
 		}, map[string]semanticEmbeddingReceipt{
 			"cmd-9": {CommandID: "cmd-9", SavedAt: pinStamp(time.Hour),
-				Profile: pinProfile("m", "digestR9", "scheme-v1", 384)},
+				Profile: pinProfile("m", "digestR9", "scheme-v1", 4096)},
 		}),
 	})
 	if cohort, source := PinnedCohortFromStore(withRun, "m"); source != PinnedCohortSourceIndexRun ||
-		cohort.ModelDigest != "digestRUN" {
-		t.Fatalf("resolved %+v from %q, want the index run's digestRUN", cohort, source)
+		cohort.Dimensions != 384 {
+		t.Fatalf("resolved %+v from %q, want the index run's 384 dimensions", cohort, source)
 	}
 }
 
@@ -249,7 +249,7 @@ func TestPinnedCohortResolvesAgainstARealStoresPersistedRun(t *testing.T) {
 	fixture.store.mu.Unlock()
 
 	cohort, source := PinnedCohortFromStore(fixture.store, "m")
-	if source != PinnedCohortSourceIndexRun || cohort.ModelDigest != "digestLIVE" ||
+	if source != PinnedCohortSourceIndexRun || cohort.ModelDigest != "" ||
 		cohort.InputScheme != embeddingInputScheme || cohort.Dimensions != 768 {
 		t.Fatalf("resolved %+v from %q, want the persisted run's complete cohort", cohort, source)
 	}

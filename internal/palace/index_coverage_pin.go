@@ -89,8 +89,7 @@ func sameVectorCohort(stored, cohort VectorCohort) bool {
 // scan is confined to. The fields map one to one, and ConfigRevision is not part
 // of a cohort (it travels in BuiltUnder beside it).
 func cohortFromProfile(profile seam.PalaceEmbeddingProfile) VectorCohort {
-	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme,
-		ModelDigest: profile.ModelDigest, Dimensions: profile.Dimensions}
+	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme, Dimensions: profile.Dimensions}
 }
 
 // pinnedCohortCandidate is one persisted profile under consideration, with the

@@ -131,7 +131,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		profile = capturedProfile
 	case pinned:
 		profile = pinnedProfile
-		if cfg != pinnedConfig {
+		if !sameEmbeddingSource(cfg, pinnedConfig) {
 			return nil, profile, embeddingFailure("Embedding settings changed during this automatic Palace lookup.", "embedding_profile_changed")
 		}
 	default:
@@ -191,6 +191,11 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	dimensions, validationErr := validateEmbeddingBatch(reply, profile.Model, len(inputs))
 	if validationErr != nil {
 		return nil, profile, validationErr
+	}
+	if captured && capturedProfile.Dimensions > 0 && dimensions != capturedProfile.Dimensions {
+		// An index run that already learned its model's size does not store a
+		// vector of another size as a success (index_repair_dims.go).
+		return nil, profile, embeddingDimensionsChanged(capturedProfile.Dimensions, dimensions)
 	}
 	profile.Dimensions = dimensions
 	stage = "complete"

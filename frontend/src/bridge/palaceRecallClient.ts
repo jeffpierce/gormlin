@@ -10,9 +10,11 @@ export interface PalaceRecallClient {
   readonly palaceRecallMany: (payload: PalaceRecallManyQuery) => Promise<PalaceRecallPage>;
 }
 
+// Recall embeds its query, so it arms no reply timer (null): the host's operator
+// memory_embedding_timeout is its only bound, and unmount or cancel still ends it.
 export function palaceRecallRequests(request: PalaceRequest): PalaceRecallClient {
   const send = async (body: Record<string, unknown>): Promise<PalaceRecallPage> =>
-    (await request('query', SchemaPalaceRecallQuery, body, [SchemaPalaceRecallQuery])) as PalaceRecallPage;
+    (await request('query', SchemaPalaceRecallQuery, body, [SchemaPalaceRecallQuery], null)) as PalaceRecallPage;
   const options = (payload: { readonly archive?: PalaceArchive; readonly limit?: number; readonly authority_intent?: PalaceRecallIntent }) =>
     ({ archive: payload.archive ?? 'active', ...(payload.limit === undefined ? {} : { limit: payload.limit }),
       ...(payload.authority_intent === undefined ? {} : { authority_intent: payload.authority_intent }) });

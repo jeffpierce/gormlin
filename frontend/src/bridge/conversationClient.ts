@@ -36,7 +36,7 @@ export type DetachConversationRequest = Stamped<DetachConversationCommand>;
 export type DuplicateConversationRequest = Stamped<DuplicateConversationCommand>;
 export type ConversationTabPreferenceRequest = Stamped<ConversationTabPreferenceCommand>;
 
-type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
+type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number | null) => Promise<unknown>;
 
 const commandId = (value?: string): string => value ?? crypto.randomUUID();
 const clampLimit = (limit?: number): number => Math.max(1, Math.min(100, limit ?? 100));

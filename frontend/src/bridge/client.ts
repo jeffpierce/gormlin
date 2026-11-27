@@ -19,8 +19,12 @@ import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type O
 import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';
 export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, SchemaEvent, Accepted, BridgeErrorReply, BridgeFailure, CancelReply, HostClientOptions, HostReady, SendInput, TranscriptReply };
 
-// Wait for the host unless a caller supplied a deadline. The default fits setTimeout.
-const defaultReplyTimeoutMs = 2_147_000_000;
+// A request waits for its reply unless a deadline was supplied: the caller's own,
+// else the client's options.timeoutMs. With neither, no timer is armed at all (a
+// huge default timer still fired a reply-timeout on a page left open long enough).
+// A caller that must never time out passes null, which arms no timer even when
+// the client has a timeoutMs (Palace recall and semantic search/embed: the host's
+// operator memory_embedding_timeout is their only bound; jeff 2026-11-27).
 
 export type HostClient = ReturnType<typeof composeClientRequests> & {
   ready(): Promise<HostReady>;
@@ -39,7 +43,7 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   subscribeEvents(fn: (event: SchemaEvent) => void): () => void;
 };
 export function createHostClient(options: HostClientOptions = {}): HostClient {
-  const timeoutMs = options.timeoutMs ?? defaultReplyTimeoutMs;
+  const timeoutMs = options.timeoutMs;
   const transport = options.transport ?? createTransport();
   const tracker = options.tracker ?? createOperationTracker();
   const readySubscriptions = createReadySubscriptions();
@@ -63,14 +67,15 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     coordinates = next;
   };
   const hostState = (): 'host' | 'no-host' => (transport.state().state === 'no-host' ? 'no-host' : 'host');
-  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs, observeCorrelation): Promise<unknown> => {
+  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs, observeCorrelation): Promise<unknown> => {
+    const deadline = deadlineMs === null ? undefined : deadlineMs ?? timeoutMs;
     let correlation_id: string;
     try { correlation_id = mintId(); observeCorrelation?.(correlation_id); }
     catch (cause: unknown) { return Promise.reject(cause); }
     requestedSchemas.add(schema_version);
     // A zero-deadline command waits for its actual reply, whatever its schema.
     return pending.request({ kind, schema_version, correlation_id, payload }, schemas,
-      kind === 'command' && deadlineMs === 0 ? undefined : deadlineMs);
+      kind === 'command' && deadline === 0 ? undefined : deadline);
   };
   const ingestEvent = (inbound: InboundEnvelope): void => {
     const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : undefined;
@@ -189,7 +194,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     if (readyPromise) return readyPromise;
     readyPromise = new Promise<HostReady>((resolve, reject) => {
       resolveReady = resolve; rejectReady = reject;
-      readyTimer = setTimeout(() => {
+      if (timeoutMs !== undefined) readyTimer = setTimeout(() => {
         if (!resolveReady) return;
         resolveReady = null; rejectReady = null; readyPromise = null; readyTimer = undefined;
         reject(failure('reply-timeout', Schema.HostReady, null, 'The host ready event did not arrive before the deadline.'));

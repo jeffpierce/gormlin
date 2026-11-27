@@ -166,6 +166,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 			run.Targets[id] = indexTarget{MemoryID: id, UpdatedAt: memory.UpdatedAt.UTC().Format(timeRFC3339Nano)}
 		}
 	}
+	addRepairDimensionProbe(&run, engine, profile)
 	run.Total = len(run.Targets)
 	run.Pending = run.Total
 	candidate := cloneSnapshot(engine)
