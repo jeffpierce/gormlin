@@ -178,8 +178,9 @@ func TestRootMintsAW3CTraceWhenSuppliedIsNotOne(t *testing.T) {
 	}
 }
 
-// Failures, refusals and unknown effects pass every floor, the ERROR maximum
-// included; a predictable success follows the floor.
+// Failures, unknown effects and operator-actionable ends pass every floor,
+// the ERROR maximum included; predictable ends, plain refusals among them,
+// follow the floor.
 func TestUnitFloorRules(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -187,16 +188,20 @@ func TestUnitFloorRules(t *testing.T) {
 		outcome seam.UnitOutcome
 		effect  seam.EffectState
 		err     error
+		act     bool
 		written bool
 	}{
-		{"failure at warn", slog.LevelWarn, "", seam.EffectNone, errors.New("x"), true},
-		{"failure at error", slog.LevelError, "", seam.EffectNone, errors.New("x"), true},
-		{"refusal at error", slog.LevelError, seam.UnitOutcomeRefused, "", nil, true},
-		{"partial at error", slog.LevelError, seam.UnitOutcomePartial, seam.EffectCommitted, nil, true},
-		{"undeclared effect at error", slog.LevelError, "", "", nil, true},
-		{"success at warn", slog.LevelWarn, "", seam.EffectCommitted, nil, false},
-		{"success at info", slog.LevelInfo, "", seam.EffectCommitted, nil, true},
-		{"noop at warn", slog.LevelWarn, seam.UnitOutcomeNoop, "", nil, false},
+		{"failure at warn", slog.LevelWarn, "", seam.EffectNone, errors.New("x"), false, true},
+		{"failure at error", slog.LevelError, "", seam.EffectNone, errors.New("x"), false, true},
+		{"routine refusal at warn", slog.LevelWarn, seam.UnitOutcomeRefused, "", nil, false, false},
+		{"routine refusal at info", slog.LevelInfo, seam.UnitOutcomeRefused, "", nil, false, true},
+		{"actionable refusal at error", slog.LevelError, seam.UnitOutcomeRefused, "", nil, true, true},
+		{"actionable held at warn", slog.LevelWarn, seam.UnitOutcomeHeld, "", nil, true, true},
+		{"partial at error", slog.LevelError, seam.UnitOutcomePartial, seam.EffectCommitted, nil, false, true},
+		{"undeclared effect at error", slog.LevelError, "", "", nil, false, true},
+		{"success at warn", slog.LevelWarn, "", seam.EffectCommitted, nil, false, false},
+		{"success at info", slog.LevelInfo, "", seam.EffectCommitted, nil, false, true},
+		{"noop at warn", slog.LevelWarn, seam.UnitOutcomeNoop, "", nil, false, false},
 	}
 	for _, tc := range cases {
 		log, sink := unitLogger(tc.floor)
@@ -205,12 +210,56 @@ func TestUnitFloorRules(t *testing.T) {
 			defer unit.End(&err)
 			unit.SetOutcome(tc.outcome)
 			unit.SetEffect(tc.effect)
+			if tc.act {
+				unit.MarkOperatorActionable()
+			}
 			return tc.err
 		}()
-		if got := len(unitRecords(sink)) == 1; got != tc.written {
+		recs := unitRecords(sink)
+		if got := len(recs) == 1; got != tc.written {
 			t.Fatalf("%s: written = %v, want %v", tc.name, got, tc.written)
 		}
+		if !tc.written {
+			continue
+		}
+		_, marked := flat(recs[0])["operator_actionable"]
+		if marked != tc.act {
+			t.Fatalf("%s: operator_actionable present = %v, want %v", tc.name, marked, tc.act)
+		}
+		if tc.act && tc.err == nil && recs[0].Level != slog.LevelWarn {
+			t.Fatalf("%s: level = %v, want WARN", tc.name, recs[0].Level)
+		}
+		if tc.outcome == seam.UnitOutcomeRefused && !tc.act && recs[0].Level != slog.LevelInfo {
+			t.Fatalf("%s: routine refusal level = %v, want INFO", tc.name, recs[0].Level)
+		}
 	}
+}
+
+// ContextWithUnit hands the unit on without the starting context's
+// cancellation: work queued under a cancelled request still has its parent.
+func TestContextWithUnitDropsTheStartingContext(t *testing.T) {
+	log, sink := unitLogger(LevelTrace)
+	start, cancel := context.WithCancel(context.Background())
+	started, parent := StartUnit(start, log, UnitSpec{Kind: "test.handoff"})
+	cancel()
+	if started.Err() == nil {
+		t.Fatal("the ctx StartUnit returned should carry the start's cancellation")
+	}
+	worker := ContextWithUnit(context.Background(), parent)
+	if worker.Err() != nil || UnitFrom(worker) != parent {
+		t.Fatal("ContextWithUnit must carry the unit and not the start's cancellation")
+	}
+	if got := ContextWithUnit(worker, nil); got != worker {
+		t.Fatal("a nil unit must return ctx unchanged")
+	}
+	_, child := StartUnit(worker, log, UnitSpec{Kind: "test.worker"})
+	child.End(nil)
+	parent.End(nil)
+	recs := unitRecords(sink)
+	if len(recs) != 2 {
+		t.Fatalf("unit events = %d, want 2", len(recs))
+	}
+	wantField(t, flat(recs[0]), "parent_unit_id", parent.UnitID())
 }
 
 func TestUnitOutcomeAndCauseFromErrors(t *testing.T) {
