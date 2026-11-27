@@ -15,7 +15,9 @@ type eventStreamBody struct {
 	io.ReadCloser
 	observer *rawObserver
 	// owner is the progress token of the request this body answers.
-	owner   string
+	owner string
+	// wire records a broken stream for the call that owns it (callWire).
+	wire    *callWire
 	pending []byte
 	out     []byte
 	readErr error
@@ -32,6 +34,7 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 		b.emitWholeEvents()
 		if err != nil {
 			b.readErr = err
+			b.wire.noteBody(err)
 			b.out, b.pending = append(b.out, b.pending...), nil
 		}
 	}

@@ -1,0 +1,90 @@
+package mcpclient
+
+import (
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// callEnd is how one MCP tool call ended, as its unit event records it.
+type callEnd struct {
+	outcome seam.UnitOutcome
+	effect  seam.EffectState
+	cause   seam.Cause
+	// actionable: an operator must act (server down, credentials, protocol
+	// fault). A person's stop, a bad argument or a hidden tool is not.
+	actionable bool
+	httpStatus int   // 0 when no HTTP answer was seen
+	rpcCode    int64 // 0 when no JSON-RPC error was answered
+	// remoteIsError: the server ran the tool and its result says the tool
+	// failed. That is the tool's answer to the agent, not a client failure.
+	remoteIsError bool
+	// rawRecovered: the SDK rejected the typed result and the raw one was used.
+	rawRecovered bool
+}
+
+// record writes the end onto the call's unit. It runs once, just before the
+// deferred End writes the event.
+func (e callEnd) record(unit *diag.Unit) {
+	unit.SetOutcome(e.outcome)
+	unit.SetEffect(e.effect)
+	if !e.cause.IsZero() {
+		unit.SetCause(e.cause)
+	}
+	if e.actionable {
+		unit.MarkOperatorActionable()
+	}
+	if e.httpStatus != 0 {
+		unit.Set("http_status", int64(e.httpStatus))
+	}
+	if e.rpcCode != 0 {
+		unit.Set("jsonrpc_code", e.rpcCode)
+	}
+	if e.remoteIsError {
+		unit.Set("remote_is_error", true)
+	}
+	if e.rawRecovered {
+		unit.Set("raw_result_recovered", true)
+	}
+}
+
+// word is the one-word cause the call's error text has always carried
+// ("MCP call failed: <word>"). It is now the typed cause's type.
+func (e callEnd) word() string {
+	if e.cause.Type == "" {
+		return "unclassified"
+	}
+	return e.cause.Type
+}
+
+// CallFailure is the error Call returns. Its text is exactly the text the
+// call has always returned, so nothing a person or a model reads changes; it
+// also carries the call's typed cause for a caller that records its own event
+// (internal/tools reads it with CallCause instead of logging an untyped
+// error). Unwrap reaches the original error, so errors.Is still finds a
+// sentinel such as errHiddenTool.
+type CallFailure struct {
+	err   error
+	cause seam.Cause
+}
+
+func (f *CallFailure) Error() string { return f.err.Error() }
+func (f *CallFailure) Unwrap() error { return f.err }
+
+// Cause is the typed cause the call's unit event recorded (unredacted and
+// unbounded: diag redacts and bounds it when it writes an event).
+func (f *CallFailure) Cause() seam.Cause {
+	c := f.cause
+	c.Chain = append([]string(nil), c.Chain...)
+	return c
+}
+
+// CallCause returns the typed cause of an error Call returned.
+func CallCause(err error) (seam.Cause, bool) {
+	var f *CallFailure
+	if errors.As(err, &f) {
+		return f.Cause(), true
+	}
+	return seam.Cause{}, false
+}

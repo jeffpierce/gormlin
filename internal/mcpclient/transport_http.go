@@ -17,12 +17,14 @@ type observedRoundTripper struct {
 }
 
 func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	wire := callWireFrom(request.Context())
 	// Check before resolving credentials, observing the body, or dialing. SSE
 	// advertised endpoints and SDK retries need this check even without redirects.
 	if err := t.boundary.check(request); err != nil {
 		if request.Body != nil {
 			_ = request.Body.Close()
 		}
+		wire.noteTransport(err)
 		return nil, err
 	}
 	copyRequest := request.Clone(request.Context())
@@ -52,15 +54,19 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		if isListen {
 			t.observer.listen.httpAnswered(listen, 0, err, nil)
 		}
+		wire.noteTransport(err)
 		return nil, err
 	}
+	wire.noteStatus(response.StatusCode)
 	if sent != nil {
 		t.observer.delivered(sent)
 	}
 	t.observer.observeHTTP(request.Context(), response.StatusCode)
 	if response.Body != nil {
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner}
+			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner, wire: wire}
+		} else if refused, err := refuseMismatchedAnswer(response, sent, wire); refused {
+			return nil, err
 		} else {
 			response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer}
 		}
@@ -77,3 +83,29 @@ type replayedBody struct {
 }
 
 func (b *replayedBody) Close() error { return b.original.Close() }
+
+// refuseMismatchedAnswer reads a JSON answer to a request and refuses it when
+// its id is not the request's (wire_observation.go). Refusing it as a round
+// trip error ends the call at once instead of leaving it waiting for a
+// response that cannot come; the SDK reports it as rejected by transport and
+// keeps the connection. The body is restored when the answer is kept.
+func refuseMismatchedAnswer(response *http.Response, sent []byte, wire *callWire) (bool, error) {
+	sentID := requestIDOf(sent)
+	if sentID == "" || response.StatusCode < 200 || response.StatusCode >= 300 {
+		return false, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxObservedFrame+1))
+	if err != nil || len(body) > maxObservedFrame {
+		// Unread or oversized: pass on what was read and the rest unchanged.
+		response.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(body), response.Body), original: response.Body}
+		wire.noteBody(err)
+		return false, nil
+	}
+	_ = response.Body.Close()
+	if mismatch := mismatchedAnswer(sentID, response.StatusCode, body); mismatch != nil {
+		wire.noteMismatch(mismatch)
+		return true, mismatch
+	}
+	response.Body = io.NopCloser(bytes.NewReader(body))
+	return false, nil
+}

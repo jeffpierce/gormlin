@@ -112,8 +112,8 @@ func TestInputRoundsContinueUntilComplete(t *testing.T) {
 	if outcome.err != nil || text(outcome.result) != "accept folder="+fileURI(workspace) {
 		t.Fatalf("call = %q, %v", text(outcome.result), outcome.err)
 	}
-	if lines := h.log.lines("tool call observed", "outcome=ok", "input_rounds=3"); len(lines) != 1 {
-		t.Fatalf("call receipt = %v", h.log.lines("tool call observed"))
+	if lines := h.log.lines("unit.end", "unit_kind=mcp.call", "outcome=completed", "counts.input_rounds=3"); len(lines) != 1 {
+		t.Fatalf("call event = %v", h.log.lines("unit_kind=mcp.call"))
 	}
 	h.receipts()
 }

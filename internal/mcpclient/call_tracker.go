@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"context"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"sync"
 	"time"
 
@@ -150,9 +151,10 @@ func (r *serverRequests) settle(call *trackedCall) {
 		r.observer.forgetDelivery(key)
 	}
 	if owed > 0 {
-		r.log.Info("mcp client stopped call answered the server first", "module", "mcp.client", "receipt", true,
-			"server", r.server, "generation", r.generation, "operation_id", call.execution.OperationID,
-			"tool_call_id", call.execution.ToolCallID, "answers_owed", owed, "answers_late", len(late),
-			"wait_ms", time.Since(started).Milliseconds(), "effect", "the call itself is cancelled after")
+		// Recorded on the call's own event (call.go), not a line of its own.
+		unit := diag.UnitFrom(call.ctx)
+		unit.Count("answers_owed_at_stop", int64(owed))
+		unit.Count("answers_late_at_stop", int64(len(late)))
+		unit.AddStage("settle_answers", time.Since(started))
 	}
 }

@@ -1,10 +1,12 @@
 package mcpclient
 
 import (
+	"bytes"
 	"errors"
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 type connectionFailure struct{ cause, stderr string }
@@ -31,32 +33,63 @@ var credentialPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\b[A-Za-z0-9_./+=-]{48,}\b`),
 }
 
-// stderrTail is a thread-safe byte tail. Redaction happens when exposed so
-// partial writes cannot bypass a pattern boundary.
+// stderrTail is a thread-safe byte tail, exposed redacted. Redaction runs
+// BEFORE the tail is cut to size: cutting first can cut a credential's prefix
+// off ("api_key=" losing "api_") and leave the value where no pattern matches
+// it. So the raw window kept is twice the exposed size, trimmed at a line
+// break, and the exposed text is cut only after redaction. When the window
+// could not be trimmed at a line break, its first token, which may be the
+// tail of a credential whose prefix was dropped, is dropped too.
 type stderrTail struct {
 	mu sync.Mutex
 	b  []byte
+	// partial: the window starts mid-line, after bytes that were dropped.
+	partial bool
 }
+
+const stderrWindow = 2 * maxStderrTail
 
 func (t *stderrTail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.b = append(t.b, p...)
-	if len(t.b) > maxStderrTail {
-		t.b = append(t.b[:0], t.b[len(t.b)-maxStderrTail:]...)
+	if len(t.b) > stderrWindow {
+		cut := len(t.b) - stderrWindow
+		if nl := bytes.IndexByte(t.b[cut:], '\n'); nl >= 0 && nl < maxStderrTail {
+			cut, t.partial = cut+nl+1, false
+		} else {
+			t.partial = true
+		}
+		t.b = append(t.b[:0], t.b[cut:]...)
 	}
 	return len(p), nil
 }
 
 func (t *stderrTail) String() string {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	value := strings.ToValidUTF8(string(t.b), "[invalid-utf8]")
+	raw, partial := string(t.b), t.partial
+	t.mu.Unlock()
+	if partial {
+		if i := strings.IndexAny(raw, " \t\r\n"); i >= 0 {
+			raw = raw[i:]
+		} else {
+			raw = ""
+		}
+	}
+	value := redactStderr(strings.ToValidUTF8(raw, "[invalid-utf8]"))
+	if len(value) > maxStderrTail {
+		cut := len(value) - maxStderrTail
+		for cut < len(value) && !utf8.RuneStart(value[cut]) {
+			cut++
+		}
+		value = value[cut:]
+	}
+	return strings.TrimSpace(value)
+}
+
+func redactStderr(value string) string {
 	for _, pattern := range credentialPatterns {
 		value = pattern.ReplaceAllString(value, "$1[REDACTED]")
 	}
-	if len(value) > maxStderrTail {
-		value = value[len(value)-maxStderrTail:]
-	}
-	return strings.TrimSpace(strings.ToValidUTF8(value, "[invalid-utf8]"))
+	return value
 }

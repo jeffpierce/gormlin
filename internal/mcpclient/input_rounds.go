@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"sync"
 	"time"
 
@@ -31,6 +32,8 @@ type roundsOutcome struct {
 	err    error
 	cause  string
 	rounds int
+	// wire is what the last round's HTTP exchange showed (callWire).
+	wire wireSnapshot
 }
 
 // callWithInputRounds sends the call and answers its input rounds until the
@@ -81,9 +84,11 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 			out.err, out.cause = fmt.Errorf("MCP server asked for input more than %d times in one call", maxInputRounds-1), "input_round_bound"
 			return out
 		}
-		s.requests.log.Debug("mcp client input round", "module", "mcp.client", "server", s.serverName,
-			"generation", s.generation, "operation_id", call.execution.OperationID, "tool_call_id", call.execution.ToolCallID,
-			"round", round, "input_requests", len(pending.InputRequests), "kinds", inputKinds(pending.InputRequests))
+		unit := diag.UnitFrom(call.ctx)
+		unit.Count("input_requests", int64(len(pending.InputRequests)))
+		for kind, n := range inputKinds(pending.InputRequests) {
+			unit.Count("input_kind_"+kind, int64(n))
+		}
 		answers, err := s.requests.fulfill(call, pending.InputRequests, inputRoundOrders(out.raw))
 		if err != nil {
 			out.err, out.cause = err, "input_request_unanswerable"
@@ -104,10 +109,11 @@ func (s *runtimeSession) sendRound(ctx context.Context, call *trackedCall, tool 
 	params := &mcp.CallToolParams{Meta: mcp.Meta{"progressToken": token}, Name: tool, Arguments: arguments,
 		InputResponses: responses, RequestState: state}
 	roundCtx, auth := observeAuthentication(ctx)
+	roundCtx, wire := observeCallWire(roundCtx)
 	_, typedErr := s.client.CallTool(roundCtx, params)
 	typedErr = authenticationError(roundCtx, auth, typedErr)
 	raw, ok := s.observer.take(token)
-	return roundsOutcome{raw: raw, captured: ok, typedErr: typedErr}
+	return roundsOutcome{raw: raw, captured: ok, typedErr: typedErr, wire: wire.snapshot()}
 }
 
 // deliverCancel sends the answers of a stopped round, the open questions
@@ -116,13 +122,16 @@ func (s *runtimeSession) deliverCancel(ctx context.Context, call *trackedCall, t
 	cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), cancelDeliveryTimeout)
 	defer stop()
 	out := s.sendRound(cancelCtx, call, tool, arguments, responses, state)
-	decision, cause := "cancel_delivered", ""
-	if !out.captured {
-		decision, cause = "cancel_not_delivered", callFailureCause(cancelCtx, out.typedErr)
+	// Recorded on the call's own event (call.go): the result of the cancel
+	// round is discarded either way.
+	unit := diag.UnitFrom(call.ctx)
+	if out.captured {
+		unit.Set("cancel_round", "delivered")
+		return
 	}
-	s.requests.log.Info("mcp client stopped call told the server", "module", "mcp.client", "receipt", true, "server", s.serverName,
-		"generation", s.generation, "operation_id", call.execution.OperationID, "tool_call_id", call.execution.ToolCallID,
-		"decision", decision, "cause", cause, "effect", "the result of the cancel round is discarded")
+	unit.Set("cancel_round", "not_delivered")
+	end := classifyCallFailure(cancelCtx, out.wire, out.typedErr, s.client.ID())
+	unit.Set("cancel_round_cause", end.word())
 }
 
 // fulfill answers one round's input requests together, so several questions
