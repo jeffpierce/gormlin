@@ -25,7 +25,7 @@ func (r *runEvidenceRefresh) awaitSources() bool {
 	case r.ctx.Err() != nil:
 		return false
 	case err != nil:
-		r.log.Warn("Jobs run evidence refresh could not wait for the archived job index", "source", "run_artifacts", "wait_ms", waited, "cause", cause(err),
+		r.log.Warn("Jobs run evidence refresh could not wait for the archived job index", "source", "run_artifacts", "wait_ms", waited, causeAttr(err),
 			"effect", "refreshing now; a run whose archived jobs are not read yet is retried at backoff")
 	case left > 0:
 		r.log.Warn("Jobs run evidence refresh found archived jobs it could not read", "source", "run_artifacts", "unread_at_start", unread, "unread_left", left, "wait_ms", waited,

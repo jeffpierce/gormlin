@@ -26,7 +26,7 @@ func (s *Service) deliverMergeConflictWakes(ctx context.Context, runID seam.Opaq
 	}
 	notifications, err := s.cfg.Store.MergeConflictNotifications(ctx, runID)
 	if err != nil {
-		s.cfg.Logger.Warn("DAG merge conflict notification scan failed", "run_id", runID, "cause", cause(err))
+		s.cfg.Logger.Warn("DAG merge conflict notification scan failed", "run_id", runID, causeAttr(err))
 		s.book.armScanRetry()
 		return
 	}
@@ -40,7 +40,7 @@ func (s *Service) deliverMergeConflictWakes(ctx context.Context, runID seam.Opaq
 			_, goalState, _ := seam.GoalNotActiveOf(err)
 			s.cfg.Logger.Info("DAG merge conflict notification deferred", "module", "dag", "receipt", true,
 				"run_id", runID, "task_id", notice.TaskID, "hold_id", notice.HoldID,
-				"goal_id", notice.Owner.GoalID, "goal_state", goalState, "cause", cause(err))
+				"goal_id", notice.Owner.GoalID, "goal_state", goalState, causeAttr(err))
 		}
 	}
 }
@@ -137,7 +137,7 @@ func (s *Service) logMergeWakeHandoff(notice dag.MergeConflictNotification, wake
 		"owner_standing_agent_id", wake.Source.StandingAgentID, "wake_conversation_id", wake.Destination.ConversationID,
 		"wake_origin_id", wake.WorkOriginID, "outcome", disposition, "elapsed_ms", elapsed.Milliseconds()}
 	if settleErr != nil {
-		s.cfg.Logger.Warn("DAG merge conflict wake handed off but not settled", append(args, "cause", cause(settleErr),
+		s.cfg.Logger.Warn("DAG merge conflict wake handed off but not settled", append(args, causeAttr(settleErr),
 			"effect", "the notification stays owed and is offered again on the next pass")...)
 		return
 	}
