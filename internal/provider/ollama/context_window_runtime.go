@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -51,24 +51,44 @@ func (a *Adapter) runningContexts(ctx context.Context, cred seam.CredentialHandl
 	return out, nil
 }
 
-func warnContextWindowLoad(log *slog.Logger, plan contextWindowPlan, probeErr error) {
+// noteLoadFailure names the remedy when Ollama could not load the model at
+// the planned num_ctx for lack of memory: the chat request carries the same
+// num_ctx, so Ollama's refusal will be shown to the operator next.
+func noteLoadFailure(u *diag.Unit, configured, numCtx int64, probeErr error) {
 	var httpErr *HTTPError
-	if plan.numCtx <= 0 || !errors.As(probeErr, &httpErr) || httpErr.ProviderErrorCode != "model_insufficient_memory" {
+	if numCtx <= 0 || !errors.As(probeErr, &httpErr) || httpErr.ProviderErrorCode != "model_insufficient_memory" {
 		return
 	}
 	remedy := "unload other models or choose a smaller model"
-	if plan.configured > 0 {
+	if configured > 0 {
 		remedy = "lower this agent's Context window in Admin › Standing Agents, unload other models, or choose a smaller model"
 	}
-	log.Warn("ollama context window failed to load", "configured_context_window", plan.configured,
-		"num_ctx", plan.numCtx, "context_window_source", plan.decisionSource,
-		"model_trained_context", plan.trained, "cause", boundedError(probeErr), "remedy", remedy,
-		"consequence", "the chat request carries the same num_ctx and Ollama's refusal will be shown to the operator")
+	u.Set("configured_context_window", configured)
+	u.Set("remedy", remedy)
 }
 
 // loadModel sends the same resolved num_ctx and shift/truncate flags as chat,
 // so the subsequent request reuses this exact runner when the load succeeds.
-func (a *Adapter) loadModel(ctx context.Context, cred seam.CredentialHandle, numCtx int64) error {
+// It is its own HTTP attempt and writes its own event.
+func (a *Adapter) loadModel(ctx context.Context, cred seam.CredentialHandle, configured, numCtx int64) (err error) {
+	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindLoadProbe})
+	defer unit.End(&err)
+	unit.Set("num_ctx", numCtx)
+	if err = a.sendLoadProbe(ctx, cred, numCtx); err != nil {
+		setCause(unit, err, seam.PhaseProvider)
+		noteLoadFailure(unit, configured, numCtx, err)
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) {
+			unit.Set("status", httpErr.Code)
+			unit.SetEffect(seam.EffectObserved)
+		}
+		return err
+	}
+	unit.SetEffect(seam.EffectObserved)
+	return nil
+}
+
+func (a *Adapter) sendLoadProbe(ctx context.Context, cred seam.CredentialHandle, numCtx int64) error {
 	request := map[string]any{"model": a.binding.VendorModelID, "messages": []any{},
 		"stream": false, "shift": false, "truncate": false}
 	if numCtx > 0 {
@@ -138,30 +158,20 @@ func withDefaultTag(name string) string {
 	return name
 }
 
-func (p contextWindowPlan) logAttrs() []any {
-	return []any{"num_ctx_sent", p.numCtx > 0, "num_ctx", p.numCtx, "planned_context_window", p.numCtx,
-		"observed_runner_context_window", p.observedTokens, "observed_runner_context_at", p.observedAt,
-		"context_window_source", p.source, "context_window_decision_source", p.decisionSource,
-		"context_window_observation_source", p.observationSource(), "context_window_observation_reason", p.observationReason,
-		"configured_context_window", p.configured, "model_trained_context", p.trained,
-		"memory_cap_context", p.memoryCap, "memory_cap_known", p.capKnown,
+// note records the window decision on the preparation event: what was
+// planned, why, and what the loaded runner reported, kept apart.
+func (p contextWindowPlan) note(u *diag.Unit) {
+	note(u, "window", "decision", p.decisionSource, "cause", p.decisionCause, "source", p.source,
+		"num_ctx_sent", p.numCtx > 0, "planned", p.numCtx, "configured", p.configured,
+		"model_trained", p.trained, "memory_cap", p.memoryCap, "memory_cap_known", p.capKnown,
 		"physical_memory_bytes", p.physicalMemory, "model_size_bytes", p.modelSize, "model_size_source", p.modelSizeSource,
 		"available_kv_cache_bytes", p.kvLimitBytes, "kv_cache_bytes_at_trained_context", p.kvAtTrained,
-		"kv_cache_bytes_per_token", p.kvBytesPerToken,
-		"memory_cap_cause", p.decisionCause, "load_probe", p.loadProbe}
-}
-
-func (p contextWindowPlan) receiptAttrs() []any {
-	return []any{"decision", p.decisionSource, "cause", p.decisionCause,
-		"model_trained_context", p.trained, "memory_cap_context", p.memoryCap,
-		"planned_context_window", p.numCtx, "observed_runner_context_window", p.observedTokens,
-		"observed_runner_context_at", p.observedAt, "observation_source", p.observationSource(),
-		"observation_reason", p.observationReason, "configured_context_window", p.configured,
-		"physical_memory_bytes", p.physicalMemory, "model_size_bytes", p.modelSize, "model_size_source", p.modelSizeSource,
-		"available_kv_cache_bytes", p.kvLimitBytes, "kv_cache_bytes_at_trained_context", p.kvAtTrained,
-		"kv_cache_bytes_per_token", p.kvBytesPerToken,
-		"memory_cap_known", p.capKnown, "source", p.decisionSource,
-		"modelfile_num_ctx_ignored", "not_used_for_window_resolution"}
+		"kv_cache_bytes_per_token", p.kvBytesPerToken, "load_probe", p.loadProbe,
+		"observed_runner", p.observedTokens, "observed_runner_at", p.observedAt,
+		"observation_source", p.observationSource(), "observation_reason", p.observationReason)
+	if p.memoryErr != nil {
+		u.Set("window.physical_memory_error", p.memoryErr.Error())
+	}
 }
 
 func (p contextWindowPlan) observationSource() seam.ContextWindowObservationSource {

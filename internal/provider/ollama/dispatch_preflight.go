@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/ollamatags"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,6 +22,7 @@ import (
 // logged at WARN with their cause.
 func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.CredentialHandle) (dispatchFacts, error) {
 	facts := dispatchFacts{tools: toolsUnreported}
+	u := diag.UnitFrom(ctx)
 	if a.relay {
 		if err := a.qualifyRelayStatus(ctx, log, c); err != nil {
 			return facts, err
@@ -35,7 +37,7 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 		if kind := unreachableKind(inventoryErr); kind != "" {
 			return facts, a.unreachable(kind)
 		}
-		a.logModelAdvice(log, "inventory", "unavailable", inventoryErr)
+		a.noteModelAdvice(u, log, "inventory", "unavailable", inventoryErr)
 	} else {
 		for i := range models {
 			if models[i].ID() == a.binding.VendorModelID {
@@ -44,11 +46,11 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 			}
 		}
 		if selected == nil {
-			a.logModelAdvice(log, "inventory", "selected_model_absent", nil)
+			a.noteModelAdvice(u, log, "inventory", "selected_model_absent", nil)
 		} else if err := a.qualifyObservedDestination(*selected); err != nil {
 			return facts, err
 		} else {
-			a.logModelAdvice(log, "inventory", "selected_model_observed", nil)
+			a.noteModelAdvice(u, log, "inventory", "selected_model_observed", nil)
 		}
 	}
 	if selected != nil {
@@ -68,8 +70,8 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 		if kind := unreachableKind(err); kind != "" {
 			return facts, a.unreachable(kind)
 		}
-		a.logModelAdvice(log, "show", "unavailable", err)
-		facts.destination = a.observeDestination(log, selected, showWire{})
+		a.noteModelAdvice(u, log, "show", "unavailable", err)
+		facts.destination = a.observeDestination(u, selected, showWire{})
 		return facts, nil
 	}
 	facts = show.facts()
@@ -85,16 +87,16 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 	case err != nil:
 		return facts, err
 	case a.relay && localBlobSource(show.Modelfile):
-		a.logModelAdvice(log, "show", "positive_local_blob_source", nil)
+		a.noteModelAdvice(u, log, "show", "positive_local_blob_source", nil)
 		return facts, fail("relay_local_model_confirmed")
 	case show.Capabilities == nil:
-		a.logModelAdvice(log, "show", "capabilities_unreported", nil)
+		a.noteModelAdvice(u, log, "show", "capabilities_unreported", nil)
 	case !hasCapability(show.Capabilities, "completion"):
-		a.logModelAdvice(log, "show", "completion_not_advertised", nil)
+		a.noteModelAdvice(u, log, "show", "completion_not_advertised", nil)
 	default:
-		a.logModelAdvice(log, "show", "completion_advertised", nil)
+		a.noteModelAdvice(u, log, "show", "completion_advertised", nil)
 	}
-	facts.destination = a.observeDestination(log, selected, show)
+	facts.destination = a.observeDestination(u, selected, show)
 	return facts, nil
 }
 
@@ -103,7 +105,7 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 // local when the inventory lists it without them or show names a local weight
 // file, and "" when neither read said. The direct cloud API serves every model
 // itself, so it records none. Valuation prefers this over the model's name.
-func (a *Adapter) observeDestination(log *slog.Logger, selected *ollamatags.Model, show showWire) seam.ObservedDestination {
+func (a *Adapter) observeDestination(u *diag.Unit, selected *ollamatags.Model, show showWire) seam.ObservedDestination {
 	if !a.local && !a.relay {
 		return ""
 	}
@@ -118,8 +120,8 @@ func (a *Adapter) observeDestination(log *slog.Logger, selected *ollamatags.Mode
 	case localBlobSource(show.Modelfile):
 		destination, basis = seam.DestinationLocal, "api_show_local_weight_file"
 	}
-	log.Info("ollama model destination observed", "model_binding_id", a.binding.ModelBindingID,
-		"destination", destination, "basis", basis)
+	u.Set("destination", destination)
+	u.Set("destination_basis", basis)
 	return destination
 }
 
@@ -133,20 +135,29 @@ func (a *Adapter) qualifyObservedDestination(m ollamatags.Model) error {
 	return nil
 }
 
-// logModelAdvice records one pre-send observation. A missing observation is a
-// WARN: dispatch continues, but tool, thinking and context facts for this
-// exact request are then unknown, and the cause says why.
-func (a *Adapter) logModelAdvice(log *slog.Logger, source, observation string, err error) {
-	fields := []any{"model_binding_id", a.binding.ModelBindingID, "source", source, "observation", observation}
+// noteModelAdvice records one pre-send observation on the preparation event.
+// A missing observation also warns once per model and source: dispatch
+// continues, but tool, thinking and context facts for this exact request are
+// then unknown, and the cause says why.
+func (a *Adapter) noteModelAdvice(u *diag.Unit, log *slog.Logger, source, observation string, err error) {
+	u.Set("observed."+source, observation)
 	if err != nil {
-		fields = append(fields, "cause", boundedError(err))
+		u.Set("observed."+source+"_cause", causeText(err))
 	}
 	if observation == "unavailable" {
-		warnOnce(log, "dispatch_obs|"+string(a.binding.ModelBindingID)+"|"+source+"|"+observation, "ollama model dispatch observation", append(fields,
-			"consequence", "dispatch continues with this model's "+source+" facts unknown")...)
-		return
+		warnOnce(log, "dispatch_obs|"+string(a.binding.ModelBindingID)+"|"+source+"|"+observation, "ollama model dispatch observation",
+			"model_binding_id", a.binding.ModelBindingID, "source", source, "observation", observation, "cause", boundedError(err),
+			"consequence", "dispatch continues with this model's "+source+" facts unknown")
 	}
-	log.Info("ollama model dispatch observation", fields...)
+}
+
+// causeText is boundedError's code when the adapter named one, and the error's
+// own text otherwise, so an unnamed cause is never reduced to a placeholder.
+func causeText(err error) string {
+	if code := boundedError(err); code != "observation_failed" {
+		return code
+	}
+	return err.Error()
 }
 
 func boundedError(err error) string {

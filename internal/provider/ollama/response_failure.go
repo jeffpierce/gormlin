@@ -3,8 +3,8 @@ package ollama
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -102,22 +102,22 @@ func (d *decoder) finishResponseFailure(err error) error {
 	return err
 }
 
-// logResponseFailure records why a 200 answer was not accepted. Ollama's
-// sanitized reason is logged so a runner crash is diagnosable without the
-// Ollama server log.
-func logResponseFailure(log *slog.Logger, err error) {
+// noteResponseFailure records why a 200 answer was not accepted. Ollama's
+// sanitized reason stays on the event so a runner crash is diagnosable
+// without the Ollama server log.
+func noteResponseFailure(u *diag.Unit, err error) {
 	var response *ResponseError
 	if !errors.As(err, &response) {
 		return
 	}
-	attrs := []any{"reason", response.Reason, "request_sent", true, "provider_answered", true}
+	setCause(u, err, seam.PhaseStream)
+	u.Set("response_failure", response.Reason)
 	if response.namesDoneReason() {
 		value, omitted, length := boundedDoneReason(response.DoneReason)
-		attrs = append(attrs, "done_reason_kind", response.DoneReasonKind, "done_reason", value,
+		note(u, "", "done_reason_kind", response.DoneReasonKind, "done_reason", value,
 			"done_reason_value_omitted", omitted, "done_reason_bytes", length)
 	}
 	if response.ProviderMessage != "" {
-		attrs = append(attrs, "provider_message", response.ProviderMessage)
+		u.Set("provider_message", response.ProviderMessage)
 	}
-	log.Warn("ollama response failed", append(attrs, "effect", "turn failed; Ollama answered but the reply was not usable")...)
 }

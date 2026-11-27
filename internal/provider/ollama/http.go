@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -106,7 +107,7 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		}
 		resp, err = readhttp.Do(a.client, r, route)
 	} else {
-		resp, err = a.client.Do(r) // POST metadata is not a read-only GET.
+		resp, err = a.post(ctx, r, endpoint) // POST metadata is not a read-only GET.
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -135,4 +136,29 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		return "", fail("metadata_provider_error")
 	}
 	return boundedHeader(resp.Header.Get("x-request-id")), nil
+}
+
+// post sends one POST metadata read as its own attempt with its own event.
+// The event is written once the reply's headers are in; the caller reads and
+// judges the body.
+func (a *Adapter) post(ctx context.Context, r *http.Request, endpoint string) (resp *http.Response, err error) {
+	_, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindMetadata})
+	defer unit.End(&err)
+	unit.Set("endpoint", endpoint)
+	resp, err = a.client.Do(r)
+	if err != nil {
+		unit.SetEffect(seam.EffectNone)
+		if kind := dialFailureKind(err); kind != "" {
+			unit.Set("dial_failure_kind", kind)
+		}
+		return nil, err
+	}
+	unit.SetEffect(seam.EffectObserved)
+	unit.Set("status", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		unit.SetOutcome(seam.UnitOutcomeFailed)
+		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "http_rejected", Phase: seam.PhaseProvider,
+			Detail: "HTTP " + strconv.Itoa(resp.StatusCode) + " from " + endpoint})
+	}
+	return resp, nil
 }

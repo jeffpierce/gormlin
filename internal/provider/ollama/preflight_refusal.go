@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +17,10 @@ import (
 // authority classifies it as a definite no-request failure and shows the
 // refusal's named sentence (its own typed presentation, or the fixed refusal
 // sentence for its reason code). A failure from client.Do stays possible-effect.
-func (a *Adapter) preflightFailure(ctx context.Context, log *slog.Logger, cause error) (seam.DispatchOutcome, error) {
+//
+// The attempt's event records it with effect_state none: a refusal on
+// positive evidence is refused, an Ollama that could not be reached failed.
+func (a *Adapter) preflightFailure(ctx context.Context, cause error) (seam.DispatchOutcome, error) {
 	started := false
 	out := seam.DispatchOutcome{Started: &started}
 	cause = a.presentRefusal(ctx, cause)
@@ -33,12 +36,16 @@ func (a *Adapter) preflightFailure(ctx context.Context, log *slog.Logger, cause 
 		}
 		out.Evidence = []seam.Evidence{{Source: "ollama.preflight", ProviderStatus: status, RedactionStatus: "body_excluded"}}
 	}
-	if isTransportFailure(cause) {
-		log.Warn("ollama request refused before sending", "reason", reason, "transport_kind", kind,
-			"request_sent", false, "endpoint_host", a.host(), "effect", "turn failed; Ollama unreachable")
-	} else {
-		log.Info("ollama request refused before sending", "receipt", true, "reason", reason, "transport_kind", kind,
-			"request_sent", false, "endpoint_host", a.host())
+	u := diag.UnitFrom(ctx)
+	u.SetEffect(seam.EffectNone)
+	u.Set("refusal_reason", reason)
+	u.Set("endpoint_host", a.host())
+	if kind != "" {
+		u.Set("transport_kind", kind)
+	}
+	setCause(u, cause, seam.PhaseValidation)
+	if !isTransportFailure(cause) {
+		u.SetOutcome(seam.UnitOutcomeRefused)
 	}
 	return out, cause
 }
@@ -125,17 +132,30 @@ func (a *Adapter) unreachable(kind string) error {
 // reachability opens one bare connection to the daemon's root ("Ollama is
 // running"). It carries no credential and no model input. It returns the
 // dial-phase kind when the connection never opened, else "".
-func (a *Adapter) reachability(ctx context.Context) string {
+//
+// The probe is its own HTTP attempt and writes its own event; a connection
+// that never opened is the answer it looks for, so it is recorded, not raised.
+func (a *Adapter) reachability(ctx context.Context) (kind string) {
+	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindReachability})
+	var err error
+	defer unit.End(&err)
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	r, err := http.NewRequestWithContext(probeCtx, http.MethodGet, a.base+"/", nil)
 	if err != nil {
 		return ""
 	}
-	resp, err := a.client.Do(r)
-	if err != nil {
-		return dialFailureKind(err)
+	resp, sendErr := a.client.Do(r)
+	if sendErr != nil {
+		kind = dialFailureKind(sendErr)
+		unit.Set("dial_failure_kind", kind)
+		unit.SetEffect(seam.EffectNone)
+		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "reachability_probe_failed", Phase: seam.PhaseTransport, Detail: sendErr.Error()})
+		unit.SetOutcome(seam.UnitOutcomeCompleted) // the probe answered its question
+		return kind
 	}
+	unit.Set("status", resp.StatusCode)
+	unit.SetEffect(seam.EffectObserved)
 	_ = resp.Body.Close()
 	return ""
 }
