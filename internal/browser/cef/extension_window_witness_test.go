@@ -138,9 +138,9 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 	}
 	opened := make(chan extensionWitnessTab, 8)
 	var failPrivateBlank atomic.Bool
-	host.SetExtensionWindowOpen(func(ctx context.Context, address string, private bool) (string, error) {
+	host.SetExtensionWindowOpen(func(ctx context.Context, address string, private bool) (ExtensionWindowReplacement, error) {
 		if strings.HasSuffix(address, "?api=fallback") || (private && address == "" && failPrivateBlank.Load()) {
-			return "", ErrExtensionShellUnavailable
+			return ExtensionWindowReplacement{}, ErrExtensionShellUnavailable
 		}
 		destination := address
 		if address == "" {
@@ -155,21 +155,25 @@ func TestHostAdoptsExtensionWindows(t *testing.T) {
 		}
 		handle, err := create(destination, Rect{W: 800, H: 600})
 		if err != nil {
-			return "", err
+			return ExtensionWindowReplacement{}, err
 		}
+		replacement := ExtensionWindowReplacement{TabID: fmt.Sprintf("cef-%d", handle)}
 		key, ok := host.BrowserKey(handle)
 		if !ok {
-			return "", fmt.Errorf("owned browser key unavailable for %d", handle)
+			return replacement, fmt.Errorf("owned browser key unavailable for %d", handle)
+		}
+		replacement.Rollback = func(ctx context.Context, _ error) error {
+			_, err := host.CloseBrowser(ctx, key, CloseVisible).Wait(ctx)
+			return err
 		}
 		if _, err := host.ShowBrowser(ctx, key, true).Wait(ctx); err != nil {
-			return "", err
+			return replacement, err
 		}
 		if err := extensionWitnessCommit(ctx, host, handle, destination); err != nil {
-			return "", err
+			return replacement, err
 		}
-		id := fmt.Sprintf("cef-%d", handle)
-		opened <- extensionWitnessTab{address, id, handle, private}
-		return id, nil
+		opened <- extensionWitnessTab{address, replacement.TabID, handle, private}
+		return replacement, nil
 	})
 
 	fixture := filepath.Join("tools", "witness", "extension-create")

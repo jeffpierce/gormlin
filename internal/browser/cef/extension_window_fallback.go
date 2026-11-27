@@ -16,6 +16,15 @@ import (
 
 var errExtensionWindowMissingTab = errors.New("extension tab open returned no tab ID")
 
+// ExtensionWindowReplacement records the tab created by one native request.
+type ExtensionWindowReplacement struct {
+	TabID      string
+	Unselected bool
+	// Rollback reports nil only after the replacement can no longer appear
+	// in the strip. Normal fallback needs that proof before showing the source.
+	Rollback func(context.Context, error) error
+}
+
 // ExtensionWindowOpenError retains the replacement failure and the number of
 // activation attempts started by the time the open settled.
 type ExtensionWindowOpenError struct {
@@ -34,6 +43,39 @@ func (h *Host) postPrivateExtensionWindowOutcome(failed bool) {
 	if notify := h.life.extensionOutcome.Load(); notify != nil && *notify != nil {
 		(*notify)(failed)
 	}
+}
+
+func extensionWindowAdoptedEffect(private, unselected bool) (effect, elapsedKey string) {
+	switch {
+	case private:
+		return "gormlin_private_tab_opened_native_browser_closed", "creation_to_tab_opened_ms"
+	case unselected:
+		return "gormlin_tab_retained_native_browser_closed", "creation_to_tab_opened_ms"
+	default:
+		return "gormlin_tab_shown_native_browser_closed", "creation_to_tab_shown_ms"
+	}
+}
+
+func (h *Host) settleExtensionWindowFallback(key BrowserKey, private bool, replacement ExtensionWindowReplacement, cause string, failure error) (string, error) {
+	if !private && replacement.TabID != "" {
+		// A close already requested for the source may still settle. Keep the
+		// committed replacement and leave the source out of view in that case.
+		if cause == "native_close_timeout" {
+			return "native_window_restore_withheld", nil
+		}
+		if replacement.Rollback == nil {
+			return "native_window_restore_withheld", errors.New("replacement close cannot be observed")
+		}
+		if failure == nil {
+			failure = errors.New(cause)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := replacement.Rollback(ctx, failure); err != nil {
+			return "native_window_restore_withheld", err
+		}
+	}
+	return h.finishExtensionWindowFallback(key, private)
 }
 
 func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (string, error) {

@@ -19,10 +19,9 @@ const extensionWindowTimeout = 12 * time.Second
 const extensionWindowPoll = 40 * time.Millisecond
 const extensionWindowSettle = time.Second
 
-// ExtensionWindowOpen opens a tab in the requested profile. A private tab may
-// stay in the strip when a newer operator selection owns presentation.
-// An empty address requests that profile's Home.
-type ExtensionWindowOpen func(ctx context.Context, address string, private bool) (tabID string, err error)
+// ExtensionWindowOpen opens a tab in the requested profile. An empty address
+// requests that profile's Home.
+type ExtensionWindowOpen func(ctx context.Context, address string, private bool) (ExtensionWindowReplacement, error)
 
 var (
 	ErrExtensionShellUnavailable = errors.New("shell_unavailable")
@@ -145,7 +144,8 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 		settleOutcome = "interrupted"
 	}
 
-	var tabID, cause string
+	var replacement ExtensionWindowReplacement
+	var cause string
 	failureErr := probeErr
 	if failureErr == nil {
 		failureErr = ctx.Err()
@@ -166,8 +166,8 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 			cause = "unsupported_native_address"
 			break
 		}
-		tabID, failureErr = open(ctx, destination, private)
-		if failureErr == nil && tabID == "" {
+		replacement, failureErr = open(ctx, destination, private)
+		if failureErr == nil && replacement.TabID == "" {
 			failureErr = errExtensionWindowMissingTab
 		}
 		switch {
@@ -202,30 +202,30 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 				case <-tick.C:
 				}
 			}
-			if h.BrowserClosed(key) {
-				effect, elapsedKey := "gormlin_tab_shown_native_browser_closed", "creation_to_tab_shown_ms"
-				if private {
-					effect, elapsedKey = "gormlin_private_tab_opened_native_browser_closed", "creation_to_tab_opened_ms"
-				}
-				h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true,
-					"source_browser_id", id, "url_host", host, "new_tab_id", tabID,
-					"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome,
-					"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect)
-				if private {
-					h.postPrivateExtensionWindowOutcome(false)
-				}
-				return
+		}
+		if h.BrowserClosed(key) {
+			effect, elapsedKey := extensionWindowAdoptedEffect(private, replacement.Unselected)
+			h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true,
+				"source_browser_id", id, "url_host", host, "new_tab_id", replacement.TabID,
+				"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome, "unselected", replacement.Unselected,
+				"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect)
+			if private {
+				h.postPrivateExtensionWindowOutcome(false)
 			}
-			cause, failureErr = "native_close_timeout", ctx.Err()
-		} else if err != nil {
+			return
+		}
+		switch {
+		case err != nil:
 			cause, failureErr = "native_close_dispatch_failed", err
-		} else {
+		case status == C.SHIM_EXTENSION_READY:
+			cause, failureErr = "native_close_timeout", ctx.Err()
+		default:
 			cause = extensionWindowCause(status)
 		}
 	}
 
-	effect, cleanupErr := h.finishExtensionWindowFallback(key, private)
-	h.extensionWindowFallback(id, host, cause, tabID, effect, profile, settleOutcome, settleMS, failureErr, cleanupErr)
+	effect, cleanupErr := h.settleExtensionWindowFallback(key, private, replacement, cause, failureErr)
+	h.extensionWindowFallback(id, host, cause, replacement.TabID, effect, profile, settleOutcome, settleMS, failureErr, cleanupErr)
 	if private {
 		h.postPrivateExtensionWindowOutcome(true)
 	}

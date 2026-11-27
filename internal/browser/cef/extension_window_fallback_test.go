@@ -4,6 +4,7 @@ package cef
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -25,5 +26,29 @@ func TestExtensionWindowFallbackRetainsOpenFailure(t *testing.T) {
 	}
 	if receipt.Error != err.Cause.Error() || receipt.Attempts != 3 || receipt.Effect != "native_browser_closed" {
 		t.Fatalf("unexpected fallback receipt: %s", out.String())
+	}
+}
+
+func TestNormalExtensionWindowFallbackWithholdsRestore(t *testing.T) {
+	host := &Host{}
+	openFailure := errors.New("replacement load failed")
+	closeFailure := errors.New("replacement close declined")
+	called := false
+	replacement := ExtensionWindowReplacement{TabID: "replacement", Rollback: func(_ context.Context, cause error) error {
+		called = true
+		if cause != openFailure {
+			t.Fatalf("rollback cause = %v, want %v", cause, openFailure)
+		}
+		return closeFailure
+	}}
+	effect, err := host.settleExtensionWindowFallback(BrowserKey{}, false, replacement, "tab_open_failed", openFailure)
+	if !called || effect != "native_window_restore_withheld" || err != closeFailure {
+		t.Fatalf("rollback called=%t, fallback effect=%q, cleanup error=%v", called, effect, err)
+	}
+
+	called = false
+	effect, err = host.settleExtensionWindowFallback(BrowserKey{}, false, replacement, "native_close_timeout", context.DeadlineExceeded)
+	if called || effect != "native_window_restore_withheld" || err != nil {
+		t.Fatalf("native close pending: rollback called=%t, fallback effect=%q, cleanup error=%v", called, effect, err)
 	}
 }

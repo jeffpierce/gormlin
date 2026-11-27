@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -83,14 +84,14 @@ func (b *browserWiring) adoptionSelectionCurrent(a *browserPopupAdoption) bool {
 	return b.activeHandle == a.initialActive && b.activeTabID == a.initialTabID
 }
 
-func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
+func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) (*tabCloseRequest, error) {
 	a.mu.Lock()
 	a.err = err
 	keep := a.keepAfterStay
 	a.mu.Unlock()
 	if a.host.BrowserClosed(a.key) {
 		b.finishTabCloseKey(a.key, "popup_adoption_actual_close")
-		return
+		return nil, nil
 	}
 	b.persistence.mu.Lock()
 	preparation := b.persistence.preparation
@@ -107,6 +108,8 @@ func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
 		tab.LoadError = "Popup presentation failed. The page remains open until its close is confirmed."
 	}
 	b.mu.Unlock()
+	var req *tabCloseRequest
+	var closeErr error
 	effect := "tab_projection_gone"
 	if live {
 		effect = "tab_retained_in_strip"
@@ -116,7 +119,8 @@ func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
 		var dispatch *cef.DispatchError
 		ownerChanged := errors.As(err, &dispatch) && (dispatch.Code == "input_owner_rejected" || dispatch.Code == "native_input_owner_unavailable")
 		if a.privateExtension || (!errors.As(err, &presentation) && !ownerChanged) {
-			if _, closeErr := b.requestTabClosePurpose(context.Background(), a.host, a.key.Handle(), a.tabID, false, tabCloseAdoptionFailure); closeErr != nil {
+			req, closeErr = b.requestTabClosePurpose(context.Background(), a.host, a.key.Handle(), a.tabID, false, tabCloseAdoptionFailure)
+			if closeErr != nil {
 				b.log.Warn("browser popup tab cleanup request failed", "module", "browser", "receipt", true,
 					"tab_id", a.tabID, "browser_key", a.key.String(), "error", closeErr)
 			} else {
@@ -127,6 +131,10 @@ func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
 	b.log.Warn("browser popup tab adoption pending cleanup", "module", "browser", "receipt", true,
 		"tab_id", a.tabID, "browser_key", a.key.String(), "error", err, "effect", effect)
 	b.postState()
+	if req == nil && closeErr == nil && live {
+		closeErr = fmt.Errorf("replacement tab %s retained during adoption cleanup", a.tabID)
+	}
+	return req, closeErr
 }
 
 func (b *browserWiring) keepAdoptedAfterStay(key cef.BrowserKey) {

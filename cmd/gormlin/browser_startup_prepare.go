@@ -92,7 +92,7 @@ func (b *browserWiring) attachStartupBrowser(lifetime context.Context) error {
 	}
 	host.SetPrivatePopupPolicy(b.privatePopupsBlocked)
 	host.SetPrivateExtensionWindowOutcome(b.postPrivateExtensionWindowOutcome)
-	host.SetExtensionWindowOpen(func(ctx context.Context, url string, private bool) (string, error) {
+	host.SetExtensionWindowOpen(func(ctx context.Context, url string, private bool) (cef.ExtensionWindowReplacement, error) {
 		return b.openExtensionWindow(ctx, host, url, private)
 	})
 

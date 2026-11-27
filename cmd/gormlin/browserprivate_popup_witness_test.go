@@ -128,7 +128,8 @@ func TestPrivateBrowserPopupWitness(t *testing.T) {
 		t.Fatal(err)
 	}
 	normal := handleFor(normalID)
-	openerID, err := b.openExtensionWindow(ctx, host, "", true)
+	replacement, err := b.openExtensionWindow(ctx, host, "", true)
+	openerID := replacement.TabID
 	if err != nil {
 		t.Fatal(err)
 	}

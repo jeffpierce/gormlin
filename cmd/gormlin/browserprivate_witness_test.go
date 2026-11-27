@@ -179,11 +179,11 @@ func TestPrivateBrowserAgentAccessWitness(t *testing.T) {
 	}
 	create := func() string {
 		t.Helper()
-		tabID, err := b.openExtensionWindow(ctx, host, "", true)
+		replacement, err := b.openExtensionWindow(ctx, host, "", true)
 		if err != nil {
 			t.Fatalf("adopt blank private extension tab: %v", err)
 		}
-		return tabID
+		return replacement.TabID
 	}
 	tabID := create()
 	readAllowed()

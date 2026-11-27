@@ -31,6 +31,8 @@ type browserTabCreation struct {
 	opts               tabCreateOptions
 	done               chan struct{}
 	err                error
+	cleanup            *tabCloseRequest
+	cleanupErr         error
 	registered         bool
 	navigationAccepted bool
 	hide, navigate     *cef.DispatchTicket
@@ -120,7 +122,7 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 		defer releaseClaim()
 		operation.err = b.advanceCreatedTab(operation)
 		if operation.err != nil && operation.registered {
-			b.failPopupAdoption(a, operation.err)
+			operation.cleanup, operation.cleanupErr = b.failPopupAdoption(a, operation.err)
 		}
 		b.postState()
 	})
