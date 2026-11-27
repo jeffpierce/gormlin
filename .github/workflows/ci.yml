@@ -102,7 +102,9 @@ jobs:
           # Declaration files are .d.ts/.d.mts/.d.cts only; TypeScript checks a .d.tsx as
           # ordinary source. -Force includes hidden files. The two sides are compared as
           # path sets, not counts.
-          $isSource = { param($n) $n -match '\.(ts|tsx|mts|cts)$' -and $n -notmatch '\.d\.(ts|mts|cts)$' }
+          # Case-sensitive, as TypeScript is: Panel.D.ts is ordinary source. Declarations
+          # include arbitrary-extension ones (style.d.css.ts), which skipLibCheck skips.
+          $isSource = { param($n) $n -cmatch '\.(ts|tsx|mts|cts)$' -and $n -cnotmatch '\.d\.(ts|mts|cts)$' -and $n -cnotmatch '\.d\.[^./\\]+\.ts$' }
           $inputs = @($listed | ForEach-Object { $_ -replace '\\', '/' } | Where-Object { $_.StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and (& $isSource $_) } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
           $onDisk = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Force | Where-Object { & $isSource $_.Name })
           if ($onDisk.Count -eq 0) { throw "frontend/src has no TypeScript source files; refusing to report an empty gate as green" }
