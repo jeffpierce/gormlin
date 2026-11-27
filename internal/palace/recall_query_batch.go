@@ -10,9 +10,9 @@ package palace
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -100,15 +100,15 @@ func (s *RecallService) embedWhiffQueries(ctx context.Context, texts []string) (
 		if cause == "" {
 			_, cause = validateRecallQueryEmbedding(nil, profile, err)
 		}
-		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", "module", string(seam.ModulePalaceRecall),
+		recordQueryEmbedding(diag.UnitFrom(ctx), cause, profile, err)
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append([]any{"module", string(seam.ModulePalaceRecall),
 			"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
-			"effect", "recall is keyword-only until embeddings return", "cause", cause, "error_type", fmt.Sprintf("%T", err),
-			"queries", len(texts), "profile_revision", profile.ConfigRevision, "profile_model", profile.Model)
+			"effect", "recall is keyword-only until embeddings return", "cause", cause,
+			"queries", len(texts), "profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)
 		return nil, profile
 	}
+	recordQueryEmbedding(diag.UnitFrom(ctx), "embedded", profile, nil)
 	s.embedFailing.Recover(s.log, "embed", "recall_recovered", "module", string(seam.ModulePalaceRecall),
-		"mode", "hybrid", "receipt", true, "cause", "embedding_available")
-	s.log.Debug("recall_admit", "module", string(seam.ModulePalaceRecall), "queries", len(texts),
-		"profile_revision", profile.ConfigRevision, "stage", "query_batch")
+		"mode", "hybrid", "cause", "embedding_available")
 	return out, profile
 }

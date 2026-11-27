@@ -1,20 +1,13 @@
 package palace
 
 import (
-	"context"
-	"errors"
-	"time"
-
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *RecallService) recallPageFailure(op, database string, started time.Time, err error) (seam.PalaceRecallPage, error) {
-	cause := "recall_page_failed"
-	if errors.Is(err, context.Canceled) {
-		cause = "cancelled"
-	} else if errors.Is(err, context.DeadlineExceeded) {
-		cause = "deadline_exceeded"
-	}
-	s.doneLog(op, database, started, 0, "", "", "failed", cause)
+// recallPageFailure ends a call whose page could not be shaped. The unit
+// derives cancelled, timeout or failed from err and keeps err as its cause.
+func (s *RecallService) recallPageFailure(unit *diag.Unit, database string, err error) (seam.PalaceRecallPage, error) {
+	recallDone(unit, database, 0, "", "", "failed", "recall_page_failed")
 	return seam.PalaceRecallPage{}, err
 }

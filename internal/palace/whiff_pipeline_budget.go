@@ -6,18 +6,17 @@ package palace
 // The whiff runs before a message is sent, so the person waits for it. It has
 // one budget for the whole run, never one per segment: when the budget ends
 // the run starts no further retrieval, evaluates and packs what it has already
-// gathered, and says so at INFO. Ending on the budget is not a failure and
-// does not mark the run degraded. A cause that lost context does mark it, and
-// is logged once per run as one WARN with how often it occurred, however many
-// candidates or segments it touched; each occurrence is a DEBUG line.
+// gathered, and says so on its INFO unit event. Ending on the budget is not a
+// failure and does not mark the run degraded. A cause that lost context does
+// mark it, and is counted on the run's one unit event with how often it
+// occurred, however many candidates or segments it touched.
 
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // WhiffBudget bounds one automatic whiff from the prompt arriving to the
@@ -106,23 +105,11 @@ func (r *whiffRun) stopped() bool {
 	return whiffStopped(r.parent, r.ctx, r.observation, r.report)
 }
 
-// logWhiffDone writes one WARN per cause that lost context, then the run's one
-// INFO line: elapsed time against the budget and what was returned.
-func (p *WhiffPipeline) logWhiffDone(observation *WhiffObservation, report *whiffReport) {
-	module := string(seam.ModulePalaceToolFace)
-	for _, cause := range report.order {
-		entry := report.causes[cause]
-		p.log.Warn("whiff retrieval incomplete", "module", module, "cause_type", cause,
-			"occurrences", entry.occurrences, "segments", len(entry.segments), "databases", strings.Join(entry.databases, ","),
-			"effect", "what this cause touched is missing from this message's context")
-	}
-	p.log.Info("whiff done", "module", module, "outcome", report.outcome,
-		"elapsed_ms", time.Since(report.started).Milliseconds(), "budget_ms", report.budget.Milliseconds(),
-		"budget_reached", report.budgetReached, "segmented_at_ms", report.segmentedAt.Milliseconds(),
-		"prepared_at_ms", report.preparedAt.Milliseconds(), "segments", observation.PromptSegments,
-		"segments_retrieved", report.retrieved, "considered", observation.Considered,
-		"hits", len(observation.Payload.Hits), "truncated", observation.Payload.TruncatedCount,
-		"candidates_changed", report.changed, "query_vectors", report.queryVectors, "views", report.views,
-		"generations", strings.Join(report.generations, ","),
-		"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause)
+// logWhiffDone records the run's one account on its unit when Run returns:
+// what was returned and each cause that lost context (whiff_unit.go), and the
+// elapsed time against the budget.
+func (p *WhiffPipeline) logWhiffDone(unit *diag.Unit, observation *WhiffObservation, report *whiffReport) {
+	recordWhiffReport(unit, observation, report)
+	unit.Set("budget_ms", report.budget.Milliseconds())
+	unit.Set("budget_reached", report.budgetReached)
 }

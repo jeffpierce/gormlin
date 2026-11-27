@@ -42,8 +42,6 @@ func (r *whiffRun) qualifyRecallItem(item seam.PalaceRecallItem, segment int) (M
 		// A memory saved after one side read it. Not lost context: the next
 		// message reads the newer revision.
 		r.report.changed++
-		r.log.Debug("whiff candidate changed since recall", "module", string(seam.ModulePalaceToolFace),
-			"database", database, "segment", segment, "in_view", ok, "effect", "this candidate is left out")
 		return Memory{}, false
 	}
 	return memory, true
@@ -59,14 +57,12 @@ func (r *whiffRun) markWhiffDegraded(cause string) {
 }
 
 // failRetrieval records one occurrence of a cause that lost context. The
-// decision and the DEBUG line are per occurrence; the WARN is the run's one
-// line for the cause, written when the run ends (whiff_pipeline_budget.go).
+// decision is per occurrence; the run's one unit event counts each cause
+// (whiff_unit.go).
 func (r *whiffRun) failRetrieval(cause, database string, segment int) {
 	r.markWhiffDegraded(cause)
 	r.record(WhiffDecision{Stage: whiffRetrievalStageName, Reason: WhiffReasonDegradedFailClosed, Applied: WhiffAdmissionThreshold()})
 	r.report.fail(cause, database, segment)
-	r.log.Debug("whiff retrieval incomplete", "module", string(seam.ModulePalaceToolFace), "database", database,
-		"segment", segment, "cause_type", cause, "effect", "unqualified candidates omitted")
 }
 
 // whiffRetrievalCause names a refused retrieval by its typed cause, prefixed

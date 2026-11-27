@@ -107,8 +107,8 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 		// match list (whiff_arm_evidence.go).
 		arm, score, terms := whiffArmEvidence(item)
 		// A lexical-only candidate must match 2+ distinct terms or 2+ fields
-		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision logs.
-		if !p.admitWhiffCandidate(run, item, arm, page.Degradation != nil, segment.Index) {
+		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision is counted.
+		if !p.admitWhiffCandidate(run, item, arm, page.Degradation != nil) {
 			continue
 		}
 		candidates = append(candidates, WhiffCandidate{
@@ -128,10 +128,6 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 			SegmentIndex: segment.Index,
 		})
 	}
-	p.log.Debug("whiff_retrieval", "module", string(seam.ModulePalaceToolFace),
-		"segment", segment.Index, "kind", string(segment.Kind), "databases", len(p.databases),
-		"candidates", len(candidates), "search_method", page.SearchMethod,
-		"gate_reason", page.GateReasonCode, "views", run.report.views)
 	return candidates, true
 }
 

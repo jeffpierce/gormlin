@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // writeAfterAcquire is the Store with one change: right after it hands a run
@@ -34,12 +36,18 @@ func (s *writeAfterAcquire) AcquireViews(ctx context.Context, databases []string
 	return set, err
 }
 
+// whiffDoneLine is the whiff's one unit event, at whatever level it was
+// written (INFO, or WARN when the run lost context).
 func whiffDoneLine(t *testing.T, f *whiffFixture) whiffLogRecord {
 	t.Helper()
-	info := slog.LevelInfo
-	lines := f.logs.matching(&info, "whiff done")
+	var lines []whiffLogRecord
+	for _, record := range f.logs.matching(nil, diag.UnitEventMessage) {
+		if record.attrs["unit_kind"] == whiffUnitKind {
+			lines = append(lines, record)
+		}
+	}
 	if len(lines) != 1 {
-		t.Fatalf("whiff done lines = %d, want exactly one per whiff", len(lines))
+		t.Fatalf("whiff unit events = %d, want exactly one per whiff", len(lines))
 	}
 	return lines[0]
 }
@@ -161,7 +169,8 @@ func TestWhiffStopsWaitingOnTheStoreAtItsBudget(t *testing.T) {
 	if observation.Degraded {
 		t.Fatalf("a whiff that ended on its budget was marked degraded: %s", observation.DegradedCause)
 	}
-	if done := whiffDoneLine(t, f); done.attrs["budget_reached"] != "true" || done.attrs["outcome"] != "budget_reached" {
+	if done := whiffDoneLine(t, f); done.attrs["budget_reached"] != "true" || done.attrs["whiff_outcome"] != "budget_reached" ||
+		done.attrs["outcome"] != "completed" || done.level != slog.LevelInfo {
 		t.Fatalf("whiff done = %s", done)
 	}
 }

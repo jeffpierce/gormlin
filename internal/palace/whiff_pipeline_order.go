@@ -71,6 +71,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -93,14 +94,17 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 		observation.Degraded, observation.DegradedCause = true, "pipeline_unavailable"
 		return observation
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	// The run's one unit (whiff_unit.go). Its ctx is what segmentation, the
+	// query embedding and every segment's recall run under, so each of them
+	// names this whiff as its parent. End runs after logWhiffDone below has
+	// recorded the run's account on it.
+	ctx, unit := diag.StartUnit(ctx, p.log, diag.UnitSpec{Kind: whiffUnitKind, Module: seam.ModulePalaceToolFace})
+	defer unit.End(nil)
 	// One budget for the whole run (whiff_pipeline_budget.go). parent stays the
 	// caller's context so a cancelled caller is told apart from a budget that
 	// ended; the run's one INFO line is written whichever way Run returns.
 	report := &whiffReport{started: time.Now(), budget: p.budget(), outcome: "completed", views: "none"}
-	defer p.logWhiffDone(&observation, report)
+	defer p.logWhiffDone(unit, &observation, report)
 	parent := ctx
 	ctx, cancel := context.WithTimeout(parent, report.budget)
 	defer cancel()
@@ -113,8 +117,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	observation.Decisions = append(observation.Decisions, eligibility)
 	if !eligibility.Admit {
 		report.outcome = "ineligible"
-		p.log.Debug("whiff_admit", "module", string(seam.ModulePalaceToolFace),
-			"stage", eligibility.Stage, "admit", false, "reason", string(eligibility.Reason))
+		unit.Set("ineligible", string(eligibility.Reason))
 		return observation
 	}
 	// Segmenter and recall share only this eligible lookup's exact-input cache,

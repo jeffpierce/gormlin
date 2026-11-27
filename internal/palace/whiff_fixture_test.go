@@ -167,8 +167,7 @@ func (l *whiffLogRecords) Handle(_ context.Context, r slog.Record) error {
 	record := whiffLogRecord{level: r.Level, msg: r.Message, attrs: map[string]string{}}
 	parts := make([]string, 0, r.NumAttrs())
 	r.Attrs(func(a slog.Attr) bool {
-		record.attrs[a.Key] = a.Value.String()
-		parts = append(parts, a.Key+"="+a.Value.String())
+		parts = record.add("", a, parts)
 		return true
 	})
 	record.text = strings.Join(parts, " ")
@@ -176,6 +175,24 @@ func (l *whiffLogRecords) Handle(_ context.Context, r slog.Record) error {
 	l.records = append(l.records, record)
 	l.mu.Unlock()
 	return nil
+}
+
+// add flattens one attribute into the record. A group's members (a unit
+// event's fields, counts and stage_ms) are kept under "group.key" and, when no
+// top-level key already has the name, under their bare key too.
+func (r *whiffLogRecord) add(prefix string, a slog.Attr, parts []string) []string {
+	if a.Value.Kind() == slog.KindGroup {
+		for _, member := range a.Value.Group() {
+			parts = r.add(prefix+a.Key+".", member, parts)
+		}
+		return parts
+	}
+	value := a.Value.String()
+	r.attrs[prefix+a.Key] = value
+	if _, taken := r.attrs[a.Key]; prefix != "" && !taken {
+		r.attrs[a.Key] = value
+	}
+	return append(parts, prefix+a.Key+"="+value)
 }
 
 func (l *whiffLogRecords) reset() {

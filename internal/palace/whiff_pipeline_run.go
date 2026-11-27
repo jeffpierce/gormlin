@@ -77,9 +77,6 @@ type whiffRun struct {
 	// are appended after the prompt-scoped ones so the receipt reads in the
 	// order the pipeline actually ran, matching whiff_shadow.go's ordering.
 	candidate []WhiffDecision
-
-	// admissionLogs counts whiff_admission lines so one message stays bounded.
-	admissionLogs int
 }
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {

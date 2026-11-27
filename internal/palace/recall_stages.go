@@ -24,6 +24,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -169,7 +170,7 @@ func (s *RecallService) runLocal(ctx context.Context, op string, view View, norm
 	log.Debug("recall_fuse", "k", RRFK, "fused", len(local.fused), "top_rank", recallTopRank(local.fused))
 
 	local.gate = GateFusedCandidates(local.fused)
-	s.gateLog(log, local.gate)
+	recordRecallGate(diag.UnitFrom(ctx), local.gate)
 	local.accepted = local.gate.Candidates
 	if len(local.accepted) > normalized.Limit {
 		local.accepted = local.accepted[:normalized.Limit]
@@ -234,21 +235,6 @@ func recallTopRank(fused []FusedCandidate) int {
 		return 0
 	}
 	return fused[0].Rank
-}
-
-// gateLog emits the page-level gate line plus one decision-level line per
-// candidate. IDs are operation-scoped fields on these lines, never labels.
-func (s *RecallService) gateLog(log *slog.Logger, gate RelevanceGateResult) {
-	accepted := 0
-	for _, decision := range gate.Decisions {
-		if decision.Accepted {
-			accepted++
-		}
-	}
-	log.Debug("recall_gate", "accepted", accepted, "rejected", len(gate.Decisions)-accepted, "reason", gate.ReasonCode)
-	for _, decision := range gate.Decisions {
-		log.Debug("recall_gate", "id", decision.ID, "reason_code", decision.ReasonCode)
-	}
 }
 
 // stageLog binds the fields every recall line carries: the sub-module, the
