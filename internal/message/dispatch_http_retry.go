@@ -203,9 +203,10 @@ func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordin
 		"total_wait_ms", total.Milliseconds(), "next_wait_ms", nextWait.Milliseconds(), "decision", decision, "cause", cause,
 		"effect_started", result.Started != nil && *result.Started,
 	}
-	// cause_type names the class; the failure's own message says why. A terminal
-	// attempt without it left the operator with an unactionable receipt.
-	attrs = append(attrs, dispatchCauseFields(dispatchErr, cause)...)
+	// cause names the class; the failure's own message and classified cause say
+	// why. A terminal attempt that carried only the class left the operator with
+	// an unactionable receipt.
+	attrs = append(attrs, dispatchCauseFields(dispatchErr, result.Failure, cause)...)
 	a.logWith(job.op.operationID, job.op.traceID).Info("message: provider HTTP attempt", attrs...)
 }
 
