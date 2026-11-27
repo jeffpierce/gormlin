@@ -47,6 +47,7 @@ type dispatchJob struct {
 	nativeRefresh          *seam.NativeCatalogRefreshRef
 	provider               providerSnapshot
 	possibleProviderEffect bool
+	partialCommitted       bool // the terminal commit kept partial work; the turn ends partial
 	usageAttemptIDs        []seam.OpaqueID
 	nextUsageAttemptID     seam.OpaqueID
 	currentAttemptEffect   bool

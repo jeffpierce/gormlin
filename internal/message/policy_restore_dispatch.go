@@ -11,7 +11,7 @@ import (
 
 func (a *Authority) runPolicyRestore(job *dispatchJob) {
 	state := *job.policyRestore
-	ctx, cancelCause := context.WithCancelCause(context.Background())
+	ctx, cancelCause := context.WithCancelCause(dispatchParent(job))
 	cancel := func() { cancelCause(context.Canceled) }
 	a.mu.Lock()
 	job.op.cancelFunc = cancel

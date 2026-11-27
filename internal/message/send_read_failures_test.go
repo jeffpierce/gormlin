@@ -237,20 +237,25 @@ func checkSendReadFailureWarning(t *testing.T, output string, accepted seam.Acce
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
 			t.Fatalf("invalid log record: %v: %s", err, line)
 		}
-		if record["level"] != "WARN" || record["msg"] != "message: send input unavailable" {
+		if record["level"] != "WARN" || record["msg"] != "unit.end" || record["unit_kind"] != "message.turn" ||
+			record["operation_id"] != string(accepted.OperationID) {
 			continue
 		}
 		count++
-		cause, _ := record["cause"].(string)
-		if record["module"] != "message" || record["conversation_id"] != string(accepted.ConversationID) ||
-			record["operation_id"] != string(accepted.OperationID) || record["decision_point"] != step ||
-			record["receipt"] != true || record["target"] != input || record["effect"] != "turn not sent" ||
-			record["cause_type"] == "" || record["cause_type"] == nil || !strings.Contains(cause, failure.Error()) {
-			t.Fatalf("send refusal warning lacked target, reason or effect: %s", line)
+		fields, _ := record["fields"].(map[string]any)
+		cause, _ := record["cause"].(map[string]any)
+		inputCause, _ := fields["input_cause"].(string)
+		detail, _ := cause["detail"].(string)
+		if record["module"] != "message" || record["outcome"] != "refused" || record["effect_state"] != "none" ||
+			fields["conversation_id"] != string(accepted.ConversationID) || fields["refusal_stage"] != step ||
+			fields["unavailable_input"] != input || cause["type"] != step || cause["code"] != string(seam.CodePolicyUnavailable) ||
+			fields["input_cause_type"] == "" || fields["input_cause_type"] == nil ||
+			!strings.Contains(inputCause, failure.Error()) || !strings.Contains(detail, failure.Error()) {
+			t.Fatalf("send refusal event lacked target, reason or effect: %s", line)
 		}
 	}
 	if count != 1 {
-		t.Fatalf("send refusal warnings = %d; want one: %s", count, output)
+		t.Fatalf("send refusal events = %d; want one: %s", count, output)
 	}
 }
 

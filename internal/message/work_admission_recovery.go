@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -112,7 +111,6 @@ func (a *Authority) releasePendingWorkOnShutdown() {
 			}()
 			p.owner.ReleaseRetainedWorkDispatch(p.job.op.operationID)
 		}()
-		a.log.Log(context.Background(), slog.LevelWarn, "message: unresolved work admission released at shutdown", "module", "message", "operation_id", p.job.op.operationID,
-			"command_id", p.job.cmd.CommandID, "effect", "the admission remains unresolved; no provider work was started")
+		endReleasedTurn(p.job.op.turn)
 	}
 }

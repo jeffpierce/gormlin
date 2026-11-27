@@ -68,6 +68,7 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 		}
 		return conversationBusyError("a different local worker owns this conversation")
 	}
+	a.startRestoredTurn(ctx, job, parkID)
 	a.mu.Lock()
 	job.queuedAt = time.Now()
 	a.cmdQueue = append(a.cmdQueue, job)

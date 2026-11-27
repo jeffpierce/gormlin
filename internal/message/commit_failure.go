@@ -29,9 +29,15 @@ func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, re
 	result.Error, result.PartialCommitted = &typed, false
 	result.ConversationHeadID, result.ConversationGeneration = job.cmd.ConversationHeadID, job.cmd.ExpectedConversationGeneration
 	receipt.Outcome, receipt.Error = result.Outcome, &typed
-	log.Error("message: local commit did not acknowledge durability", "module", "message", "receipt", true,
-		"decision_point", "commit", "operation_id", result.OperationID, "outcome", result.Outcome,
-		"commit_uncertain", uncertain, "cause", cause.Error())
+	// The provider finished: its work was seen, but the transcript does not
+	// hold it, or nobody can say whether it does.
+	turn := job.op.turn
+	turn.Set("commit_uncertain", uncertain)
+	turn.Set("commit_cause", cause.Error())
+	turn.SetEffect(seam.EffectObserved)
+	if uncertain {
+		turn.SetEffect(seam.EffectUnknown)
+	}
 	if !uncertain {
 		if err := a.recordTerminal(receipt, result); err != nil {
 			log.Error("message: terminal failure retention failed", "operation_id", result.OperationID, "cause", err)

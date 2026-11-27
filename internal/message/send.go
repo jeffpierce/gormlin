@@ -11,13 +11,32 @@ import (
 type admissionFunc func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error)
 type workDecisionFunc func(context.Context, seam.SendCommand, seam.Accepted, seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error)
 
-func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, admit admissionFunc, decide workDecisionFunc) (seam.Accepted, error) {
+func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, admit admissionFunc, decide workDecisionFunc) (sent seam.Accepted, err error) {
 	operationID := seam.NewOpaqueID()
-	traceID := seam.NewOpaqueID()
+	// The trace is the turn unit's: inherited from a parent unit in ctx (nested
+	// work), minted only at a root.
+	ctx, turn := a.startTurn(ctx, operationID, cmd)
+	traceID := seam.OpaqueID(turn.TraceID())
+	providerTransferred := false
+	// send ends the turn unless the operation took it (queued, or retained for a
+	// later reconcile), in which case finalize does. End is deferred directly
+	// inside so a panic is recorded on the turn and continues unchanged.
+	defer func() {
+		if providerTransferred {
+			return
+		}
+		p := recover()
+		settleUnqueuedTurn(turn, err)
+		func() {
+			defer turn.End(&err)
+			if p != nil {
+				panic(p)
+			}
+		}()
+	}()
 	if !a.beginSend() {
 		failure := runtimeAdmissionFailure("message_authority_closed")
-		logSendAcceptance(a.logWith(operationID, traceID), cmd,
-			seam.Accepted{Envelope: seam.Envelope{OperationID: operationID}, State: seam.AcceptanceRejected}, string(failure.Code))
+		noteSendDecision(turn, seam.Accepted{Envelope: seam.Envelope{OperationID: operationID}, State: seam.AcceptanceRejected, Error: &failure}, "")
 		return seam.Accepted{}, failure
 	}
 	defer a.admissionWG.Done()
@@ -114,7 +133,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	if typedErr == nil {
 		typedErr = expectedJobCredentialFailure(cmd.ExpectedCredentialReference, provider)
 	}
-	providerTransferred := false
 	defer func() {
 		if !providerTransferred {
 			provider.release()
@@ -183,10 +201,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	}
 	markAcceptStage(ctx, "request_settings")
 	if typedErr != nil {
-		log.Info("message: rejected at validation", "receipt", true, "reason", typedErr.Code, "decision_point", "route_selection",
-			"cause_type", typedErr.UnderlyingCause.Type, "cause", typedErr.UnderlyingCause.Message,
-			"conversation_id", cmd.ConversationID, "caller_head", cmd.ConversationHeadID,
-			"caller_generation", cmd.ExpectedConversationGeneration)
 		return a.emitRejection(ctx, cmd, env, *typedErr, sink, decide, log, "validation")
 	}
 
@@ -196,7 +210,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	cmd.Envelope = env
 	cmd.SchemaVersion = seam.SchemaSendCommand
 	receiptID := seam.NewOpaqueID()
-	op := &opState{configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
+	op := &opState{turn: turn, configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
 	op.usageMetadata = provider.metadata
 	sink = &firstEventLogSink{down: sink, log: log, op: op}
 	op.requestSettings = seam.CloneModelRequestSettings(requestSettings)
@@ -243,8 +257,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		if value := recover(); value != nil {
 			if !providerTransferred {
 				a.releaseUndispatched(op)
-				log.Warn("message: admission panicked; the send is released", "module", "message", "decision_point", "durable_admission",
-					"operation_id", operationID, "command_id", cmd.CommandID, "effect", "nothing was queued or sent; the next send for this conversation proceeds")
+				turn.Set("released_on_panic", true) // nothing was queued or sent; the next send proceeds
 			}
 			panic(value)
 		}
