@@ -75,25 +75,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
           # tsc can exit 0 having checked nothing: "noCheck" turns checking off, and a
           # tsconfig can resolve to no inputs, only to declaration files (skipLibCheck
-          # leaves them unchecked), or to files outside src. Counting inputs kept
-          # missing cases, so the step proves checking instead: it drops a canary with
-          # a known type error into src and requires tsc to report that error there.
+          # leaves them unchecked), or to files outside src. So the step proves it two
+          # ways. (1) It drops a canary with a known type error into src and requires
+          # tsc to report that error there: the checker is on. (2) Every .ts/.tsx file
+          # under src (not .d.ts) must be in the program and none may opt out with
+          # @ts-nocheck, so a narrowed include or a generator that starts emitting
+          # that pragma turns the gate red instead of quietly checking less.
           $canary = Join-Path $PWD 'src\__ci_typecheck_canary.ts'
           Set-Content -LiteralPath $canary -Value 'export const ciTypecheckCanary: number = "not a number";'
           try {
             $out = @(npx tsc --noEmit --pretty false 2>&1 | ForEach-Object { "$_" })
             $code = $LASTEXITCODE
           } finally {
-            Remove-Item -LiteralPath $canary -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $canary -Force -ErrorAction SilentlyContinue
           }
+          if (Test-Path -LiteralPath $canary) { throw "could not remove the typecheck canary $canary; refusing to let it reach later steps" }
           $caught = @($out | Where-Object { $_ -match '__ci_typecheck_canary\.ts\(\d+,\d+\): error TS2322' })
           if ($code -eq 0 -or $caught.Count -eq 0) {
             $out | ForEach-Object { Write-Host $_ }
             throw "tsc did not report the canary's type error in src, so it is not checking frontend/src types; refusing to report an empty gate as green"
           }
-          $src = ((Join-Path $PWD 'src') -replace '\\', '/') + '/'
-          $inputs = @(npx tsc --noEmit --listFilesOnly | Where-Object { ($_ -replace '\\', '/').StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\.tsx?$' -and $_ -notmatch '\.d\.tsx?$' })
-          Write-Host "tsc: canary type error caught in src; $($inputs.Count) src source files in the program"
+          $srcRoot = (Join-Path $PWD 'src')
+          $src = ($srcRoot -replace '\\', '/') + '/'
+          $listed = @(npx tsc --noEmit --listFilesOnly)
+          if ($LASTEXITCODE -ne 0) { throw "npx tsc --listFilesOnly failed: $LASTEXITCODE" }
+          $inputs = @($listed | ForEach-Object { $_ -replace '\\', '/' } | Where-Object { $_.StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\.tsx?$' -and $_ -notmatch '\.d\.tsx?$' } | Sort-Object -Unique)
+          $onDisk = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File | Where-Object { $_.Name -match '\.tsx?$' -and $_.Name -notmatch '\.d\.tsx?$' })
+          if ($onDisk.Count -eq 0) { throw "frontend/src has no .ts/.tsx source files; refusing to report an empty gate as green" }
+          if ($inputs.Count -ne $onDisk.Count) { throw "tsc's program holds $($inputs.Count) of the $($onDisk.Count) .ts/.tsx files under frontend/src; refusing to report a partial typecheck as green" }
+          $unchecked = @($onDisk | Select-String -Pattern '@ts-nocheck' -SimpleMatch -List | ForEach-Object { $_.Path })
+          if ($unchecked.Count -gt 0) { $unchecked | ForEach-Object { Write-Host "  @ts-nocheck: $_" }; throw "$($unchecked.Count) frontend/src file(s) opt out of type checking with @ts-nocheck; refusing to report them as checked" }
+          Write-Host "tsc: canary type error caught; all $($inputs.Count) frontend/src source files checked"
 
       # The frontend's own tests. tsc proves the types; this proves the tests a
       # Node strip-only loader has to run still pass, so a stale assertion or an
