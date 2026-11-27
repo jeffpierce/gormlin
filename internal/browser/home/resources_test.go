@@ -39,7 +39,11 @@ func TestPrivateHomeRequiresPrivateContext(t *testing.T) {
 	}
 	body, _, status := LookupPrivate(url)
 	if page := string(body); status != 200 || !strings.Contains(page, "<title>Private Home</title>") ||
-		!strings.Contains(page, "color-scheme: dark") {
-		t.Fatalf("private Home status = %d, title or dark scheme missing", status)
+		!strings.Contains(page, `class="home-icon home-icon--private"`) {
+		t.Fatalf("private Home status = %d, title or moon icon missing", status)
+	}
+	publicBody, _, _ := Lookup("gormlin://home/")
+	if !strings.Contains(string(publicBody), homeCSS) || !strings.Contains(string(body), homeCSS) {
+		t.Fatal("Home and Private Home must both embed the shared stylesheet")
 	}
 }

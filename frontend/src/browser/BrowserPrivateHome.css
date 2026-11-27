@@ -13,55 +13,25 @@
   grid-column: 2;
   grid-row: 5;
   z-index: 1;
-  display: grid;
-  box-sizing: border-box;
-  place-items: center;
   min-height: 0;
   min-width: 0;
   overflow: auto;
-  padding: clamp(16px, 5%, 40px);
-  color-scheme: dark;
-  background: #151320;
-  color: #f2ebfc;
 }
 
-.browser-private-home__card {
-  box-sizing: border-box;
-  width: min(100%, 34rem);
-  padding: clamp(20px, 5%, 32px);
-  display: grid;
-  justify-items: start;
-  gap: 14px;
-  border: 1px solid #55476d;
-  border-radius: 12px;
-  background: #1d192a;
-}
-
-.browser-private-home h1 {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
-.browser-private-home p {
-  max-width: 42ch;
-  margin: 0;
-  color: #ded4ec;
-  font-size: 0.875rem;
-  line-height: 1.6;
+.browser-private-home .home-card > p,
+.browser-private-home__settings {
+  width: 100%;
+  max-width: 32rem;
+  text-align: start;
 }
 
 .browser-private-home .toggle {
-  --form-control-text: #f2ebfc;
-  --form-control-surface-selected: #bfa6ed;
-  --form-control-border: #a89abd;
+  --form-control-text: var(--home-text);
+  --form-control-supporting-text: var(--home-secondary-text);
+  --form-control-border: var(--color-text-secondary);
   align-items: center;
   min-height: 44px;
 }
-
-.browser-private-home .toggle__control[aria-checked='true'] { color: #261738; }
-
-.browser-private-home .toggle__description { color: #ded4ec; }
 
 .browser-private-popup-notice {
   display: flex;
@@ -93,5 +63,4 @@
 
 @media (forced-colors: active) {
   .browser-private-icon { box-shadow: none; border: 2px solid currentColor; border-block-start-color: transparent; }
-  .browser-private-home__card { border-color: CanvasText; }
 }
