@@ -1,0 +1,46 @@
+package seam
+
+import "testing"
+
+func TestUnitOutcomeVocabulary(t *testing.T) {
+	must := map[UnitOutcome]bool{
+		UnitOutcomeCompleted: false, UnitOutcomeNoop: false, UnitOutcomeRefused: true, UnitOutcomeHeld: false,
+		UnitOutcomeCancelled: false, UnitOutcomeTimeout: true, UnitOutcomeFailed: true, UnitOutcomePartial: true,
+		UnitOutcomeSuperseded: false, UnitOutcomeUnknown: true,
+	}
+	for o, want := range must {
+		if !o.Valid() || o.MustRecord() != want {
+			t.Fatalf("%q: valid=%v must=%v, want valid and must=%v", o, o.Valid(), o.MustRecord(), want)
+		}
+	}
+	for _, o := range []UnitOutcome{UnitOutcomeUnset, "interrupted", "COMPLETED"} {
+		if o.Valid() {
+			t.Fatalf("%q must not be valid", o)
+		}
+	}
+	for _, e := range []EffectState{EffectNone, EffectObserved, EffectCommitted, EffectUnknown} {
+		if !e.Valid() {
+			t.Fatalf("%q must be valid", e)
+		}
+	}
+	if EffectUnset.Valid() || EffectState("partial").Valid() {
+		t.Fatal("unset and unnamed effect states must not be valid")
+	}
+}
+
+func TestCauseFromTypedErrorCopiesTheChain(t *testing.T) {
+	e := TypedError{Code: CodeRateLimited, Phase: PhaseProvider, Retryability: RetrySafeAfterBackoff, Message: "outer",
+		UnderlyingCause: UnderlyingCause{Source: "anthropic", Type: "http_429", CauseChain: []string{"a", "b"}}}
+	c := CauseFromTypedError(e)
+	if c.Code != CodeRateLimited || c.Phase != PhaseProvider || c.Retryability != RetrySafeAfterBackoff ||
+		c.Source != "anthropic" || c.Type != "http_429" || c.Detail != "outer" || len(c.Chain) != 2 {
+		t.Fatalf("cause = %+v", c)
+	}
+	e.UnderlyingCause.CauseChain[0] = "changed"
+	if c.Chain[0] != "a" {
+		t.Fatal("the cause must not share the error's chain")
+	}
+	if c.IsZero() || !(Cause{}).IsZero() {
+		t.Fatal("IsZero is wrong")
+	}
+}

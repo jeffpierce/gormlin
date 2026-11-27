@@ -1,0 +1,221 @@
+package diag
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// UnitEventSchemaVersion is the schema_version of the unit event. Bump it when
+// a field changes meaning; adding a field does not.
+const UnitEventSchemaVersion = 1
+
+// UnitEvent is one finished unit, as built for every transport. The slog
+// record and any listener receive the same values. Text fields are already
+// bounded and redacted.
+type UnitEvent struct {
+	EventID        string
+	TraceID        string
+	UnitID         string
+	ParentUnitID   string
+	OperationID    seam.OpaqueID
+	SessionID      string
+	ProcessSeq     uint64
+	BuildCommit    string
+	ConfigRevision string
+	Module         seam.ModuleName
+	Kind           string
+	StartedAt      time.Time
+	EndedAt        time.Time
+	Elapsed        time.Duration
+	Stages         []UnitStage
+	Counts         []UnitCount
+	Fields         []slog.Attr
+	Outcome        seam.UnitOutcome
+	Effect         seam.EffectState
+	Cause          seam.Cause
+	Panicked       bool
+	// MustRecord: written whatever the log floor (failure, refusal, unknown or
+	// partial effect, panic). Otherwise the event follows the floor.
+	MustRecord bool
+	Level      slog.Level
+	Dropped    int
+	// Anomalies the producer should know about, empty when none.
+	TraceIDConflict string
+	OutcomeInvalid  string
+	EffectInvalid   string
+}
+
+// UnitStage is one named stage's accumulated time.
+type UnitStage struct {
+	Name     string
+	Duration time.Duration
+}
+
+// UnitCount is one named counter.
+type UnitCount struct {
+	Name string
+	N    int64
+}
+
+// End finishes the unit: it writes the one canonical event, then returns.
+// Defer it directly (defer unit.End(&err)); only then can it see a panic,
+// which it records as failed and re-raises unchanged. errp may be nil.
+//
+// End never changes *errp and never panics on its own account. A second End
+// on the same unit writes nothing and is counted (UnitStats).
+func (u *Unit) End(errp *error) {
+	p := recover()
+	if u != nil {
+		var err error
+		if errp != nil {
+			err = *errp
+		}
+		u.finish(err, p)
+	}
+	if p != nil {
+		panic(p)
+	}
+}
+
+func (u *Unit) finish(err error, p any) {
+	if !u.ended.CompareAndSwap(false, true) {
+		unitDoubleEnds.Add(1)
+		return
+	}
+	ended := time.Now()
+	ev, ok := u.buildGuarded(err, p, ended)
+	if !ok {
+		unitEmitFailures.Add(1)
+		ev = u.minimalEvent(p, ended)
+	}
+	if !emitUnit(u.log, ev) {
+		unitEmitFailures.Add(1)
+	}
+}
+
+// buildGuarded builds the event and reports false if building panicked.
+func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return u.build(err, p, ended), true
+}
+
+func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
+	u.mu.Lock()
+	setOutcome, setEffect, setCause := u.outcome, u.effect, u.cause
+	stages := make([]UnitStage, len(u.stages))
+	for i, s := range u.stages {
+		stages[i] = UnitStage{Name: s.name, Duration: s.d}
+	}
+	counts := make([]UnitCount, len(u.counts))
+	for i, c := range u.counts {
+		counts[i] = UnitCount{Name: c.name, N: c.n}
+	}
+	raw := append([]slog.Attr(nil), u.fields...)
+	dropped := u.dropped
+	u.mu.Unlock()
+
+	ev := u.baseEvent(ended)
+	ev.Stages, ev.Counts, ev.Dropped = stages, counts, dropped
+	ev.Fields = make([]slog.Attr, 0, len(raw))
+	for _, a := range raw {
+		f, good := scalarAttr(a)
+		if !good {
+			ev.Dropped++
+		}
+		ev.Fields = append(ev.Fields, f)
+	}
+
+	ev.Panicked = p != nil
+	ev.Outcome = resolveOutcome(setOutcome, err, ev.Panicked)
+	if setOutcome != seam.UnitOutcomeUnset && !setOutcome.Valid() {
+		ev.OutcomeInvalid = boundText(string(setOutcome), maxKeyBytes)
+	}
+	ev.Effect = resolveEffect(setEffect, ev.Outcome)
+	if setEffect != seam.EffectUnset && !setEffect.Valid() {
+		ev.EffectInvalid = boundText(string(setEffect), maxKeyBytes)
+	}
+	switch {
+	case ev.Panicked:
+		ev.Cause = causeFromPanic(p)
+	case !setCause.IsZero():
+		ev.Cause = setCause
+	case err != nil && ev.Outcome != seam.UnitOutcomeCompleted && ev.Outcome != seam.UnitOutcomeNoop:
+		ev.Cause = causeFromError(err)
+	}
+	ev.Cause = boundCause(ev.Cause)
+	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked)
+	return ev
+}
+
+// baseEvent fills every field that cannot fail to build.
+func (u *Unit) baseEvent(ended time.Time) UnitEvent {
+	session, commit, revision := currentUnitProcess()
+	return UnitEvent{
+		EventID: mintHexID(16), TraceID: u.traceID, UnitID: u.unitID, ParentUnitID: u.parentID,
+		OperationID: seam.OpaqueID(boundText(string(u.opID), maxIDBytes)), SessionID: session,
+		ProcessSeq: unitSeq.Add(1), BuildCommit: commit, ConfigRevision: revision,
+		Module: u.module, Kind: boundText(u.kind, maxKeyBytes), StartedAt: u.started, EndedAt: ended,
+		Elapsed: ended.Sub(u.started), TraceIDConflict: u.conflict,
+	}
+}
+
+// minimalEvent is written when building the full event failed: the ids, the
+// times, and an outcome nobody can vouch for (failed for a panic).
+func (u *Unit) minimalEvent(p any, ended time.Time) UnitEvent {
+	ev := u.baseEvent(ended)
+	ev.Panicked = p != nil
+	ev.Outcome = seam.UnitOutcomeUnknown
+	if ev.Panicked {
+		ev.Outcome = seam.UnitOutcomeFailed
+	}
+	ev.Effect = seam.EffectUnknown
+	ev.Cause = seam.Cause{Source: "diag", Type: "unit_event_build_failed"}
+	ev.MustRecord, ev.Level = true, slog.LevelError
+	return ev
+}
+
+func resolveOutcome(set seam.UnitOutcome, err error, panicked bool) seam.UnitOutcome {
+	switch {
+	case panicked:
+		return seam.UnitOutcomeFailed
+	case set.Valid():
+		return set
+	case set != seam.UnitOutcomeUnset:
+		return seam.UnitOutcomeUnknown
+	case err == nil:
+		return seam.UnitOutcomeCompleted
+	}
+	return outcomeFromError(err)
+}
+
+// resolveEffect: an unrecorded effect is none only where the outcome means no
+// effect was attempted; anywhere else it is unknown, because nobody said.
+func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectState {
+	if set.Valid() {
+		return set
+	}
+	switch outcome {
+	case seam.UnitOutcomeNoop, seam.UnitOutcomeRefused, seam.UnitOutcomeHeld:
+		return seam.EffectNone
+	}
+	return seam.EffectUnknown
+}
+
+// unitSeverity: humans see the symptom's level; the floor decides only for
+// predictable ends.
+func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked bool) (must bool, level slog.Level) {
+	switch {
+	case panicked, o == seam.UnitOutcomeFailed, o == seam.UnitOutcomeTimeout,
+		o == seam.UnitOutcomePartial, o == seam.UnitOutcomeUnknown:
+		return true, slog.LevelError
+	case o == seam.UnitOutcomeRefused, e == seam.EffectUnknown:
+		return true, slog.LevelWarn
+	}
+	return false, slog.LevelInfo
+}

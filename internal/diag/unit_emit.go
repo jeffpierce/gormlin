@@ -1,0 +1,146 @@
+package diag
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// UnitEventMessage is the message of every unit event, so "every canonical
+// line" is one filter: msg=unit.end. What the unit was is unit_kind.
+const UnitEventMessage = "unit.end"
+
+// unitAttrs renders ev as the record's attributes, in a fixed order. Every
+// canonical key is always present so the schema has a fixed width; optional
+// anomalies and the cause group appear only when they carry something.
+func unitAttrs(ev UnitEvent) []slog.Attr {
+	attrs := make([]slog.Attr, 0, 32)
+	attrs = append(attrs,
+		slog.Int("schema_version", UnitEventSchemaVersion),
+		slog.String("event_id", ev.EventID),
+		slog.String(seam.KeyTraceID, ev.TraceID),
+		slog.String(seam.KeyUnitID, ev.UnitID),
+		slog.String(seam.KeyParentUnitID, ev.ParentUnitID),
+		slog.String(seam.KeyOperationID, string(ev.OperationID)),
+	)
+	if ev.SessionID != "" {
+		attrs = append(attrs, slog.String("session_id", ev.SessionID))
+	}
+	attrs = append(attrs,
+		slog.Uint64("process_seq", ev.ProcessSeq),
+		slog.String("build_commit", ev.BuildCommit),
+		slog.String("config_revision", ev.ConfigRevision),
+	)
+	if ev.Module != "" {
+		attrs = append(attrs, slog.String(AttrModule, string(ev.Module)))
+	}
+	attrs = append(attrs,
+		slog.String(seam.KeyUnitKind, ev.Kind),
+		slog.Time("started_at", ev.StartedAt),
+		slog.Time("ended_at", ev.EndedAt),
+		slog.Float64("elapsed_ms", msOf(ev.Elapsed)),
+	)
+	if len(ev.Stages) > 0 {
+		stages := make([]any, 0, len(ev.Stages))
+		for _, s := range ev.Stages {
+			stages = append(stages, slog.Float64(s.Name, msOf(s.Duration)))
+		}
+		attrs = append(attrs, slog.Group("stage_ms", stages...))
+	}
+	attrs = append(attrs,
+		slog.String(seam.KeyOutcome, string(ev.Outcome)),
+		slog.String(seam.KeyEffectState, string(ev.Effect)),
+	)
+	if !ev.Cause.IsZero() {
+		attrs = append(attrs, causeGroup(ev.Cause))
+	}
+	if ev.Panicked {
+		attrs = append(attrs, slog.Bool("panicked", true))
+	}
+	if len(ev.Counts) > 0 {
+		counts := make([]any, 0, len(ev.Counts))
+		for _, c := range ev.Counts {
+			counts = append(counts, slog.Int64(c.Name, c.N))
+		}
+		attrs = append(attrs, slog.Group("counts", counts...))
+	}
+	if len(ev.Fields) > 0 {
+		fields := make([]any, 0, len(ev.Fields))
+		for _, f := range ev.Fields {
+			fields = append(fields, f)
+		}
+		attrs = append(attrs, slog.Group("fields", fields...))
+	}
+	for _, opt := range []slog.Attr{
+		{Key: "dropped", Value: slog.IntValue(ev.Dropped)},
+		slog.String("trace_id_conflict", ev.TraceIDConflict),
+		slog.String("outcome_invalid", ev.OutcomeInvalid),
+		slog.String("effect_invalid", ev.EffectInvalid),
+	} {
+		if !opt.Value.Equal(slog.IntValue(0)) && !opt.Value.Equal(slog.StringValue("")) {
+			attrs = append(attrs, opt)
+		}
+	}
+	return attrs
+}
+
+func causeGroup(c seam.Cause) slog.Attr {
+	parts := make([]any, 0, 7)
+	for _, kv := range [][2]string{
+		{"code", string(c.Code)}, {"source", c.Source}, {"type", c.Type},
+		{"phase", string(c.Phase)}, {"retryability", string(c.Retryability)}, {"detail", c.Detail},
+	} {
+		if kv[1] != "" {
+			parts = append(parts, slog.String(kv[0], kv[1]))
+		}
+	}
+	if len(c.Chain) > 0 {
+		parts = append(parts, slog.Any("chain", c.Chain))
+	}
+	return slog.Group("cause", parts...)
+}
+
+// emitUnit writes ev through log and hands it to the listener. It reports
+// false when either failed; it never panics and never returns an error to the
+// work, whose result is already decided.
+//
+// A must-record event skips the floor. When the logger's handler is diag's
+// own, that means forwarding straight to its sinks, the same path crash
+// evidence takes past the floor and the boot hold (handler.go Handle). Any
+// other handler gets the record without its Enabled check.
+func emitUnit(log *slog.Logger, ev UnitEvent) (ok bool) {
+	ok = true
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	if fn := unitListener.Load(); fn != nil {
+		ok = callListener(*fn, ev)
+	}
+	ctx := context.Background()
+	r := slog.NewRecord(ev.EndedAt, ev.Level, UnitEventMessage, 0)
+	r.AddAttrs(unitAttrs(ev)...)
+	h := log.Handler()
+	var err error
+	switch dh, own := h.(*Handler); {
+	case ev.MustRecord && own:
+		err = dh.forward(ctx, r)
+	case ev.MustRecord:
+		err = h.Handle(ctx, r)
+	case h.Enabled(ctx, r.Level):
+		err = h.Handle(ctx, r)
+	}
+	return ok && err == nil
+}
+
+func callListener(fn func(UnitEvent), ev UnitEvent) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	fn(ev)
+	return true
+}

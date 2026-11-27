@@ -1,0 +1,98 @@
+package diag
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// outcomeFromError classifies an error that came back with no stated outcome.
+func outcomeFromError(err error) seam.UnitOutcome {
+	var typed seam.TypedError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return seam.UnitOutcomeTimeout
+	case errors.Is(err, context.Canceled):
+		return seam.UnitOutcomeCancelled
+	case errors.As(err, &typed) && typed.Code == seam.CodeCancelled:
+		return seam.UnitOutcomeCancelled
+	}
+	return seam.UnitOutcomeFailed
+}
+
+// causeFromError derives a cause from the returned error: the wire contract's
+// TypedError when one is in the chain, otherwise the Go error's type and text.
+// The chain is the unwrap chain's messages, innermost last.
+func causeFromError(err error) seam.Cause {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return seam.CauseFromTypedError(typed)
+	}
+	c := seam.Cause{Source: "go", Type: fmt.Sprintf("%T", err), Detail: err.Error()}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		c.Source, c.Type = "context", "deadline_exceeded"
+	case errors.Is(err, context.Canceled):
+		c.Source, c.Type, c.Code = "context", "canceled", seam.CodeCancelled
+	}
+	for next := errors.Unwrap(err); next != nil && len(c.Chain) < maxChainLinks; next = errors.Unwrap(next) {
+		c.Chain = append(c.Chain, next.Error())
+	}
+	return c
+}
+
+func causeFromPanic(p any) seam.Cause {
+	return seam.Cause{Source: "go", Type: "panic", Detail: fmt.Sprint(p)}
+}
+
+// boundCause redacts and bounds every free-text part of c. Code, Phase and
+// Retryability are closed vocabularies and are only bounded.
+func boundCause(c seam.Cause) seam.Cause {
+	c.Code = seam.Code(boundText(string(c.Code), maxKeyBytes))
+	c.Phase = seam.Phase(boundText(string(c.Phase), maxKeyBytes))
+	c.Retryability = seam.Retryability(boundText(string(c.Retryability), maxKeyBytes))
+	c.Source = safeText(c.Source, maxKeyBytes)
+	c.Type = safeText(c.Type, maxKeyBytes*2)
+	c.Detail = safeText(c.Detail, maxDetailBytes)
+	if len(c.Chain) > maxChainLinks {
+		c.Chain = c.Chain[:maxChainLinks]
+	}
+	chain := make([]string, len(c.Chain))
+	for i, link := range c.Chain {
+		chain[i] = safeText(link, maxChainBytes)
+	}
+	c.Chain = chain
+	return c
+}
+
+// scalarAttr reduces one field to a scalar the sinks cannot fail on. Strings
+// are redacted and bounded; anything that is not a plain scalar is rendered
+// with %v first. ok is false when the value could not be rendered at all; the
+// field is then kept with a fixed marker so its absence is visible.
+func scalarAttr(a slog.Attr) (out slog.Attr, ok bool) {
+	defer func() {
+		if recover() != nil {
+			out, ok = slog.String(a.Key, "<unrenderable>"), false
+		}
+	}()
+	v := a.Value.Resolve() // slog recovers a panicking LogValue into an error value
+	switch v.Kind() {
+	case slog.KindString:
+		return slog.String(a.Key, safeText(v.String(), maxValueBytes)), true
+	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
+		return slog.Attr{Key: a.Key, Value: v}, true
+	case slog.KindTime:
+		return slog.Time(a.Key, v.Time()), true
+	}
+	raw := v.Any()
+	if err, isErr := raw.(error); isErr {
+		return slog.String(a.Key, safeText(err.Error(), maxValueBytes)), true
+	}
+	return slog.String(a.Key, safeText(fmt.Sprintf("%v", raw), maxValueBytes)), true
+}
+
+func msOf(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
