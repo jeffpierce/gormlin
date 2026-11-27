@@ -2,7 +2,8 @@
 # Windows product with its pinned CEF runtime, typecheck and test the frontend,
 # then vet and test every Go package on its own. Each gate is a separate step, so
 # a red run names the gate that broke and one red package cannot hide the others.
-# No gate reports green when it ran nothing. These guards catch an accidentally
+# The build, typecheck and test gates refuse to report green when they ran
+# nothing (wiregen's guard is only its place before Build). These catch an accidentally
 # empty gate (no files, no tests, everything skipped); they don't defend against
 # test code written to fake a result, which an empty test function already does.
 name: ci
@@ -106,6 +107,8 @@ jobs:
           # refuses zero.
           $count = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test-count.json'
           Remove-Item -LiteralPath $count -ErrorAction SilentlyContinue
+          # The custom reporter stays a relative path: Node refuses an absolute
+          # Windows path there (ERR_UNSUPPORTED_ESM_URL_SCHEME).
           node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../tools/ci/node-test-count.mjs --test-reporter-destination=$count
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath $count -PathType Leaf)) { throw "node --test wrote no test count; refusing to report an empty gate as green" }
