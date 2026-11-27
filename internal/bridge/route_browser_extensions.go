@@ -122,15 +122,20 @@ func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps De
 			done.Extension = &changed
 		}
 	case BrowserExtensionsRemove:
-		err = authority.RemoveExtension(ctx, cmd.ID)
+		done.Cancelled, err = authority.RemoveExtension(ctx, cmd.ID)
 	case BrowserExtensionsOpenOptions:
 		err = authority.OpenExtensionOptions(ctx, cmd.ID)
 	case BrowserExtensionsOpenPopup:
 		err = authority.OpenExtensionPopup(ctx, cmd.ID)
 	}
 	if err != nil {
-		logRefusalContext(log, "bridge: browser extensions refused", err, seam.CodeRouteUnavailable,
-			"action", cmd.Action, "extension_id", cmd.ID, "duration_ms", time.Since(started).Milliseconds(), "error", err.Error())
+		attrs := []any{"action", cmd.Action, "extension_id", cmd.ID, "duration_ms", time.Since(started).Milliseconds(), "error", err.Error()}
+		if cmd.Action == BrowserExtensionsRemove {
+			log.Warn("bridge: browser extensions refused", append(attrs, "module", string(seam.ModuleBridge), "receipt", true,
+				"correlation_id", env.CorrelationID, "code", typedCode(err, seam.CodeRouteUnavailable))...)
+		} else {
+			logRefusalContext(log, "bridge: browser extensions refused", err, seam.CodeRouteUnavailable, attrs...)
+		}
 		r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 		return
 	}

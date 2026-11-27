@@ -141,7 +141,7 @@ type BrowserExtensionsListReply struct {
 
 // BrowserExtensionsDoneReply answers every other action; which fields are
 // present depends on the action (extension for install and set_enabled,
-// folder or cancelled for pick_folder).
+// folder for pick_folder, and cancelled for pick_folder or remove).
 type BrowserExtensionsDoneReply struct {
 	Action    BrowserExtensionsAction `json:"action"`
 	Extension *BrowserExtension       `json:"extension,omitempty"`

@@ -27,6 +27,8 @@ type Control interface {
 	// ExtensionRun runs an async function expression in the page and returns
 	// the JSON of its value, or Chrome's own message when it fails.
 	ExtensionRun(ctx context.Context, body string) (string, error)
+	// ExtensionUninstall requests Chrome's native confirmation for one extension.
+	ExtensionUninstall(ctx context.Context, id string) (cancelled bool, err error)
 	// ExtensionChooseFolder makes the next folder chooser the page opens
 	// continue with folder; release disarms it.
 	ExtensionChooseFolder(ctx context.Context, folder string) (release func(), err error)

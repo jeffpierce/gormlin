@@ -4,8 +4,8 @@ import { SchemaBrowserExtensions as BROWSER_EXTENSIONS, extensionsFromEvent, ext
 import type { BrowserExtensionsCommand } from '../bridge/generated/browserExtensions.gen';
 
 const REPLY_MS = 20_000;
-// The host bounds the folder chooser at ten minutes; the page waits slightly longer so the host's answer wins.
-const PICK_MS = 10 * 60_000 + 15_000;
+// Native confirmation and folder dialogs allow ten minutes for an answer.
+const DIALOG_MS = 10 * 60_000 + 15_000;
 const MAX_PENDING = 8;
 
 export interface BrowserExtensionsApi {
@@ -49,7 +49,7 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
     if (waiting.current >= MAX_PENDING) throw new Error('Too many extension requests are waiting on the host.');
     waiting.current += 1;
     try {
-      const payload = await client.request('command', BROWSER_EXTENSIONS, { ...command }, [BROWSER_EXTENSIONS], command.action === 'pick_folder' ? PICK_MS : REPLY_MS);
+      const payload = await client.request('command', BROWSER_EXTENSIONS, { ...command }, [BROWSER_EXTENSIONS], command.action === 'pick_folder' || command.action === 'remove' ? DIALOG_MS : REPLY_MS);
       return extensionsReplyOf(payload, command.action);
     } catch (cause) {
       if (cause instanceof Error) throw cause;
@@ -80,7 +80,14 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
     });
   }, [run, send]);
   const setEnabled = useCallback((id: string, enabled: boolean): void => { void run(id, async () => { await send({ action: 'set_enabled', id, enabled }); }); }, [run, send]);
-  const remove = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'remove', id }); }); }, [run, send]);
+  const remove = useCallback((id: string): void => {
+    void run(id, async () => {
+      await send({ action: 'remove', id });
+      const seen = pushes.current;
+      const list = await send({ action: 'list' });
+      if (mounted.current && pushes.current === seen && list.extensions !== undefined) setExtensions(list.extensions);
+    });
+  }, [run, send]);
   const openOptions = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_options', id }); }); }, [run, send]);
   const openPopup = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_popup', id }); }); }, [run, send]);
   const dismissError = useCallback((): void => setError(''), []);

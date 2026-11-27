@@ -47,27 +47,30 @@ func (a *Authority) SetExtensionEnabled(ctx context.Context, id string, enabled 
 }
 
 // RemoveExtension uninstalls an extension and removes Gormlin's copy of it.
-func (a *Authority) RemoveExtension(ctx context.Context, id string) error {
+func (a *Authority) RemoveExtension(ctx context.Context, id string) (bool, error) {
 	if err := checkID(id); err != nil {
-		return err
+		return false, refused(err.Error())
 	}
 	e, err := a.find(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	quoted, _ := json.Marshal(id)
-	body := managementBody(fmt.Sprintf("await cb(chrome.management,'uninstall',%s,{showConfirmDialog:false})", quoted))
-	if _, err := a.control.ExtensionRun(ctx, body); err != nil {
-		return err
+	cancelled, err := a.control.ExtensionUninstall(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if cancelled {
+		a.log.Info("extension removal cancelled", "module", string(seam.ModuleBrowser), "receipt", true, "id", id)
+		return true, nil
 	}
 	if e.ext.Managed {
 		if err := os.RemoveAll(e.path); err != nil {
-			return fmt.Errorf("Chrome removed the extension, but its copy at %s could not be removed: %w", e.path, err)
+			return false, fmt.Errorf("Chrome removed the extension, but its copy at %s could not be removed: %w", e.path, err)
 		}
 	}
 	a.log.Info("extension removed", "module", string(seam.ModuleBrowser), "receipt", true,
 		"id", id, "name", e.ext.Name, "managed", e.ext.Managed)
-	return nil
+	return false, nil
 }
 
 // OpenExtensionOptions opens the extension's options page in a browser tab.

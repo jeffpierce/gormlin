@@ -17,6 +17,5 @@
 .browser-extensions__error { grid-column: 1 / -1; margin: 0; padding: 0 6px; color: var(--color-shell-control-text); font-size: .75rem; line-height: 1.45; overflow-wrap: anywhere; }
 .browser-extensions__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .browser-extensions__actions button { background: var(--color-shell-menu-selected); }
-.browser-extensions__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .75rem; }
 .browser-extensions__empty { margin: 0; padding: 0 6px; color: var(--color-shell-grip); font-size: .75rem; line-height: 1.45; }
 @media (forced-colors: active) { .browser-extensions__panel { border-color: CanvasText; } }
