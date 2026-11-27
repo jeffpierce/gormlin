@@ -70,12 +70,7 @@ static cef_registration_t* observe(cef_browser_host_t* host, int message_id, int
 static int dark_profile(cef_browser_host_t* host) {
   cef_request_context_t* context = host->get_request_context(host);
   if (!context) return 0;
-  if (context->set_chrome_color_scheme && context->get_chrome_color_scheme_color) {
-    cef_color_t accent = context->get_chrome_color_scheme_color(context);
-    context->set_chrome_color_scheme(context, CEF_COLOR_VARIANT_DARK, accent);
-  }
-  int dark = context->get_chrome_color_scheme_mode &&
-      context->get_chrome_color_scheme_mode(context) == CEF_COLOR_VARIANT_DARK;
+  int dark = shim_profile_is_dark(context);
   context->base.base.release(&context->base.base);
   return dark;
 }
@@ -85,26 +80,30 @@ static int anchor(cef_browser_host_t* host, unsigned long long owner, shim_ext_u
   HWND child = host->get_window_handle(host);
   HWND main = (HWND)(uintptr_t)owner;
   RECT main_bounds, previous;
-  if (!child || !main || child == main || GetAncestor(child, GA_ROOT) != main ||
-      GetForegroundWindow() != main || !IsWindowVisible(main) || IsIconic(main) ||
-      !GetWindowRect(main, &main_bounds) || !GetWindowRect(child, &previous)) return 0;
+  if (!IsWindowVisible(main) || IsIconic(main))
+    return SHIM_EXT_UNINSTALL_OWNER_NOT_VISIBLE;
+  if (!child || child == main || GetAncestor(child, GA_ROOT) != main ||
+      !GetWindowRect(main, &main_bounds) || !GetWindowRect(child, &previous))
+    return SHIM_EXT_UNINSTALL_ANCHOR_FAILED;
   HWND parent = GetParent(child);
   POINT old = {previous.left, previous.top};
   POINT center = {main_bounds.left + (main_bounds.right - main_bounds.left) / 2,
                   main_bounds.top + (main_bounds.bottom - main_bounds.top) / 2};
-  if (!parent || !ScreenToClient(parent, &center) || !ScreenToClient(parent, &old)) return 0;
+  if (!parent || !ScreenToClient(parent, &center) || !ScreenToClient(parent, &old))
+    return SHIM_EXT_UNINSTALL_ANCHOR_FAILED;
   /* Position Chrome's 1px dialog host at the center of its native root.
    * Chrome constructs the window-modal widget from that host; Win32 uses
    * the top-level ancestor as the owner of a popup parented to a child. */
   if (!SetWindowPos(child, HWND_BOTTOM, center.x, center.y, 0, 0,
-                    SWP_NOSIZE | SWP_NOACTIVATE)) return 0;
+                    SWP_NOSIZE | SWP_NOACTIVATE)) return SHIM_EXT_UNINSTALL_ANCHOR_FAILED;
   state->child = (unsigned long long)(uintptr_t)child;
   state->x = old.x;
   state->y = old.y;
-  return 1;
-#else
-  (void)host; (void)owner; (void)state;
   return 0;
+#else
+  /* ExtensionUninstall refuses before native dispatch on Linux and macOS. */
+  (void)host; (void)owner; (void)state;
+  return SHIM_EXT_UNINSTALL_ANCHOR_FAILED;
 #endif
 }
 
@@ -140,8 +139,10 @@ const char* shim_ext_uninstall_begin(int handle, unsigned long long owner,
   state->browser_id = browser->get_identifier(browser);
   if (!host->add_dev_tools_message_observer || !host->send_dev_tools_message) {
     error = "CEF's native DevTools connection is unavailable";
-  } else if (!anchor(host, owner, state)) {
+  } else if ((state->anchor_failure = anchor(host, owner, state)) != 0) {
     error = "Chrome's uninstall confirmation cannot be attached to Gormlin's main window";
+    if (state->anchor_failure == SHIM_EXT_UNINSTALL_OWNER_NOT_VISIBLE)
+      error = "Show or restore Gormlin's main window before removing an extension.";
   } else {
     state->dark = dark_profile(host);
     state->registration = observe(host, message_id, state->browser_id);

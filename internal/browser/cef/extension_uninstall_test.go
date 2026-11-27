@@ -42,7 +42,11 @@ func TestExtensionUninstallOutcome(t *testing.T) {
 		cancelled     bool
 	}{
 		{name: "confirmed"},
-		{name: "cancelled", message: "Extension " + uninstallTestID + " uninstall canceled by user.", cancelled: true},
+		// Keep these literals tied to Chromium's wire response independently
+		// of the classifier. Similar errors must remain refusals.
+		{name: "chromium_158_cancelled", message: "Extension lnoflecboefkeedapbmpechgdhghblmo uninstall canceled by user.", cancelled: true},
+		{name: "cancelled_for_other_extension", message: "Extension cmlaaiokcglfgjcdpoephephcfelibfl uninstall canceled by user."},
+		{name: "different_cancellation_text", message: "Extension lnoflecboefkeedapbmpechgdhghblmo uninstall canceled by user"},
 		{name: "refused", message: refused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,9 +55,9 @@ func TestExtensionUninstallOutcome(t *testing.T) {
 			if cancelled != tc.cancelled {
 				t.Fatalf("cancelled = %v, err = %v", cancelled, err)
 			}
-			if tc.message == refused {
+			if tc.message != "" && !tc.cancelled {
 				var typed seam.TypedError
-				if !errors.As(err, &typed) || typed.Code != seam.CodeBrowserExtensionRefused || typed.Message != refused {
+				if !errors.As(err, &typed) || typed.Code != seam.CodeBrowserExtensionRefused || typed.Message != tc.message {
 					t.Fatalf("refusal = %#v", err)
 				}
 			} else if err != nil {

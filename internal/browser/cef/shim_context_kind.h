@@ -39,6 +39,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
                         const unsigned short* shell_dir, int shell_len);
 void shim_contexts_stop(void);
 cef_request_context_t* shim_context_for_kind(int kind);
+int shim_profile_is_dark(cef_request_context_t* context);
 void shim_context_readiness_reset(void);
 void shim_context_readiness_clear(int kind);
 unsigned int shim_context_readiness_state(void);

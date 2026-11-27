@@ -38,6 +38,14 @@ type extUninstallReply struct {
 // ExtensionUninstall is the sole gesture-bearing extension operation. The
 // shell bridge supplies the id and Chrome collects the native confirmation.
 func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) {
+	switch runtime.GOOS {
+	case "linux":
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_unsupported_linux",
+			"Removing extensions is not supported on Linux yet: Chrome's confirmation dialog cannot be attached to the Gormlin window here.")
+	case "darwin":
+		return false, h.extensionUninstallRefusal(id, "extension_uninstall_unsupported_macos",
+			"Removing extensions is not supported on macOS yet")
+	}
 	if !extUninstallBusy.CompareAndSwap(false, true) {
 		return false, errors.New("Chrome is already asking whether to remove an extension")
 	}
@@ -73,15 +81,18 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 				h.log.Warn("cef.extensions.uninstall_cleanup_failed", "module", moduleBrowser,
 					"handle", handle, "cause", "could not park the extension control window")
 			}
-			return errors.New(C.GoString(cause))
+			message := C.GoString(cause)
+			switch native.anchor_failure {
+			case C.SHIM_EXT_UNINSTALL_OWNER_NOT_VISIBLE:
+				return h.extensionUninstallRefusal(id, "main_window_not_visible", message)
+			case C.SHIM_EXT_UNINSTALL_ANCHOR_FAILED:
+				return h.extensionUninstallRefusal(id, "extension_uninstall_anchor_unavailable", message)
+			}
+			return errors.New(message)
 		}
 		h.log.Info("cef.extensions.uninstall_requested", "module", moduleBrowser, "receipt", true,
 			"handle", handle, "extension_id", id, "cdp_message_id", messageID, "owner", uint64(owner),
 			"user_gesture", true, "profile_dark", native.dark != 0)
-		if native.dark == 0 {
-			h.log.Warn("cef.extensions.uninstall_dark_unconfirmed", "module", moduleBrowser,
-				"handle", handle, "extension_id", id, "cause", "CEF did not report a dark Chrome profile")
-		}
 		return nil
 	})
 	if _, err := start.Wait(context.Background()); err != nil {
@@ -107,6 +118,14 @@ func (h *Host) ExtensionUninstall(ctx context.Context, id string) (bool, error) 
 		h.extDrop(handle, "uninstall_confirmation_timed_out")
 		return false, errors.New("Chrome did not finish the extension removal within ten minutes")
 	}
+}
+
+func (h *Host) extensionUninstallRefusal(id, cause, message string) error {
+	h.log.Warn("cef.extensions.uninstall_refused", "module", moduleBrowser, "receipt", true,
+		"extension_id", id, "platform", runtime.GOOS, "cause", cause, "error", message)
+	return seam.TypedError{Code: seam.CodeBrowserExtensionRefused, Message: message,
+		CauseType:       seam.RefusalDependencyUnavailable,
+		UnderlyingCause: seam.UnderlyingCause{Source: "cef.extensions.uninstall", Type: cause}}
 }
 
 // If confirmation and the deadline raced, prefer the effect Chrome reported
@@ -205,6 +224,7 @@ func extUninstallOutcome(id string, reply extUninstallReply) (bool, error) {
 	switch message {
 	case "":
 		return false, nil
+	// Chromium 158 management_api_constants.h, kUninstallCanceledError.
 	case "Extension " + id + " uninstall canceled by user.":
 		return true, nil
 	default:

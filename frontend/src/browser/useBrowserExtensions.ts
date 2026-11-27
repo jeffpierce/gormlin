@@ -63,14 +63,14 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
     try { await work(); } catch (cause) { if (mounted.current) setError(messageOf(cause)); } finally { if (mounted.current) setBusy(null); }
   }, []);
 
-  const refresh = useCallback((): void => {
+  const readList = useCallback(async (): Promise<void> => {
     const seen = pushes.current;
-    void run('list', async () => {
-      const reply = await send({ action: 'list' });
-      // A push that arrived while this request was in flight is newer than this reply.
-      if (mounted.current && pushes.current === seen && reply.extensions !== undefined) setExtensions(reply.extensions);
-    });
-  }, [run, send]);
+    const reply = await send({ action: 'list' });
+    // A push that arrived while this request was in flight is newer than this reply.
+    if (mounted.current && pushes.current === seen && reply.extensions !== undefined) setExtensions(reply.extensions);
+  }, [send]);
+
+  const refresh = useCallback((): void => { void run('list', readList); }, [run, readList]);
 
   const addFromFolder = useCallback((): void => {
     void run('install', async () => {
@@ -82,12 +82,16 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
   const setEnabled = useCallback((id: string, enabled: boolean): void => { void run(id, async () => { await send({ action: 'set_enabled', id, enabled }); }); }, [run, send]);
   const remove = useCallback((id: string): void => {
     void run(id, async () => {
-      await send({ action: 'remove', id });
-      const seen = pushes.current;
-      const list = await send({ action: 'list' });
-      if (mounted.current && pushes.current === seen && list.extensions !== undefined) setExtensions(list.extensions);
+      const failure = await send({ action: 'remove', id }).then(() => undefined, messageOf);
+      try {
+        await readList();
+      } catch (cause) {
+        if (failure !== undefined) throw new Error(`${failure} Could not refresh extensions: ${messageOf(cause)}`);
+        throw cause;
+      }
+      if (failure !== undefined) throw new Error(failure);
     });
-  }, [run, send]);
+  }, [run, send, readList]);
   const openOptions = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_options', id }); }); }, [run, send]);
   const openPopup = useCallback((id: string): void => { void run(id, async () => { await send({ action: 'open_popup', id }); }); }, [run, send]);
   const dismissError = useCallback((): void => setError(''), []);
