@@ -33,7 +33,8 @@ func (s *Store) settleVerdicts(rec *transitions, r *runDoc) bool {
 				// Silence is not approval: the reviewer holds, and so do tasks behind it.
 				t.State, t.Reason = "held", "review_no_verdict"
 				r.appendLog("review_no_verdict", string(t.ID), string(a.ID), "the reviewer finished without logging a verdict; it holds for the operator", "")
-				rec.add(transition{name: "reviewer_hold", held: true, task: t.ID, attempt: a.ID, cause: holdCause("review_no_verdict"),
+				// No hold wake follows this one, so the event is how an operator finds it.
+				rec.add(transition{name: "reviewer_hold", held: true, actionable: true, task: t.ID, attempt: a.ID, cause: holdCause("review_no_verdict"),
 					fields: []slog.Attr{slog.String("task_state", t.State)}})
 				changed = true
 			}

@@ -52,6 +52,7 @@ func settleUnitOnError(u *diag.Unit, phase seam.Phase, errp *error) {
 type transition struct {
 	name          string // attempt_reconciled, worker_hold, reviewer_hold, review_escalation, review_hold
 	held          bool
+	actionable    bool // an operator must act and nothing else tells them: WARN at every floor
 	task, attempt seam.OpaqueID
 	operation     string // the attempt's invocation operation, when known
 	cause         seam.Cause
@@ -95,6 +96,9 @@ func writeTransition(ctx context.Context, log *slog.Logger, runID seam.OpaqueID,
 	}
 	if row.held {
 		unit.SetOutcome(seam.UnitOutcomeHeld)
+	}
+	if row.actionable {
+		unit.MarkOperatorActionable()
 	}
 	if !row.cause.IsZero() {
 		unit.SetCause(row.cause)

@@ -108,3 +108,24 @@ func TestReviewStepRefusalIsRoutine(t *testing.T) {
 		t.Fatalf("refused step event: %s", text.String())
 	}
 }
+
+// Only a row marked actionable escalates: a held transition is INFO unless an
+// operator has to act on it, then it is WARN and says so.
+func TestTransitionActionableMark(t *testing.T) {
+	var records []slog.Record
+	log := slog.New(captureHandler{records: &records})
+	writeTransitions(context.Background(), log, "run", []transition{
+		{name: "worker_hold", held: true, task: "t1", cause: holdCause("operator_wait")},
+		{name: "reviewer_hold", held: true, actionable: true, task: "t2", cause: holdCause("review_no_verdict")},
+	})
+	if len(records) != 2 {
+		t.Fatalf("events=%d want 2", len(records))
+	}
+	plain, marked := records[0], records[1]
+	if plain.Level != slog.LevelInfo || unitAttr(plain, "operator_actionable") != "" {
+		t.Fatalf("unmarked hold escalated: level=%v", plain.Level)
+	}
+	if marked.Level != slog.LevelWarn || unitAttr(marked, "operator_actionable") != "true" || unitAttr(marked, seam.KeyOutcome) != "held" {
+		t.Fatalf("marked hold: level=%v outcome=%q", marked.Level, unitAttr(marked, seam.KeyOutcome))
+	}
+}

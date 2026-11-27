@@ -171,6 +171,11 @@ func checkReconcileEvents(t *testing.T, mode string, events []slog.Record) {
 			unitAttr(tr, seam.KeyTraceID) != unitAttr(pass, seam.KeyTraceID) {
 			t.Fatalf("saved hold event is not a committed held child of the pass: %v", tr)
 		}
+		// A reviewer without a verdict holds for the operator and posts no
+		// wake, so its event is operator-actionable: WARN whatever the floor.
+		if tr.Level != slog.LevelWarn || unitAttr(tr, "operator_actionable") != "true" {
+			t.Fatalf("no-verdict hold is not operator-actionable at WARN: level=%v %v", tr.Level, tr)
+		}
 		if unitAttr(pass, seam.KeyOutcome) != "completed" || unitAttr(pass, seam.KeyEffectState) != "committed" {
 			t.Fatalf("saved pass event: %v", pass)
 		}
