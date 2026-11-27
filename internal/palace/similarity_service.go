@@ -23,6 +23,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -63,8 +64,9 @@ func similarityWirePolicy(p SimilarityPolicy) seam.PalaceSimilarityPolicy {
 	return seam.PalaceSimilarityPolicy{Threshold: p.Threshold, TopK: p.TopK, Margin: p.Margin, RequireReciprocal: p.RequireReciprocal}
 }
 
-// SimilarityNeighbors implements seam.PalaceSimilarityService.
-func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
+// neighbors answers SimilarityNeighbors (similarity_service_unit.go), which
+// owns the read's unit event.
+func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
 	if err := similarityValidNeighborsRequest(in); err != nil {
 		return seam.PalaceSimilarityNeighborsReply{}, err
 	}
@@ -75,6 +77,7 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 	var finishRead func()
 	unlimited := SimilarityQueryOptions{IncludeArchived: in.IncludeArchived, MinScore: in.MinScore, ReciprocalOnly: in.ReciprocalOnly}
 	for {
+		unit.Count("read_attempts", 1)
 		selected, ok, err := s.selectForRead(ctx, in.Database, freshness)
 		if err != nil {
 			return seam.PalaceSimilarityNeighborsReply{}, err
@@ -107,7 +110,9 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 				continue
 			}
 			var flags map[int64]bool
+			stop := unit.Stage("on_demand_scan")
 			all, flags, err = similarityScanSource(ctx, view, selected.stamp.builtUnder.Cohort, selected.stamp.policy, in.MemoryID)
+			stop()
 			view.Release()
 			if err != nil {
 				finishRead()
@@ -173,8 +178,9 @@ func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.Pal
 	return reply, nil
 }
 
-// SimilarityStats implements seam.PalaceSimilarityService.
-func (s *SimilarityService) SimilarityStats(ctx context.Context, in seam.PalaceSimilarityStatsRequest) (seam.PalaceSimilarityStatsReply, error) {
+// stats answers SimilarityStats (similarity_service_unit.go), which owns the
+// read's unit event.
+func (s *SimilarityService) stats(ctx context.Context, unit *diag.Unit, in seam.PalaceSimilarityStatsRequest) (seam.PalaceSimilarityStatsReply, error) {
 	if in.Database == "" {
 		return seam.PalaceSimilarityStatsReply{}, projectionRefused("A Palace similarity stats request must name a database.", "projection_database_invalid")
 	}
@@ -182,6 +188,7 @@ func (s *SimilarityService) SimilarityStats(ctx context.Context, in seam.PalaceS
 	var stats SimilarityStats
 	var stamp similarityReadStamp
 	for {
+		unit.Count("read_attempts", 1)
 		selected, ok, err := s.selectForRead(ctx, in.Database, freshness)
 		if err != nil {
 			return seam.PalaceSimilarityStatsReply{}, err

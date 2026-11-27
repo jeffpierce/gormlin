@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -206,7 +207,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		s.releaseReservation(in.Database, run.RunID)
 		return indexRunWire(run), nil
 	}
-	if !s.launch(in.Database, run.RunID, run.Attempt) {
+	if !s.launch(ctx, in.Database, run.RunID, run.Attempt) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetrySafeNow, "The index start was saved, but its worker could not start. Refresh or retry the same command.", "start_owner_unavailable")
 	}
 	reserved = false
@@ -224,7 +225,9 @@ func (s *IndexService) reserve(database, runID string) bool {
 	s.active[database] = &indexWorkerHandle{runID: runID}
 	return true
 }
-func (s *IndexService) launch(database, runID string, attempt int) bool {
+
+// launch runs the worker under s.ctx; its unit is a child of ctx's unit.
+func (s *IndexService) launch(ctx context.Context, database, runID string, attempt int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -233,7 +236,7 @@ func (s *IndexService) launch(database, runID string, attempt int) bool {
 	if handle, exists := s.active[database]; exists && (handle == nil || handle.runID != runID || handle.cancel != nil) {
 		return false
 	}
-	runCtx, cancel := context.WithCancel(s.ctx)
+	runCtx, cancel := context.WithCancel(diag.ContextWithUnit(s.ctx, diag.UnitFrom(ctx)))
 	handle := &indexWorkerHandle{runID: runID, attempt: attempt, cancel: cancel}
 	s.active[database] = handle
 	s.wg.Add(1)

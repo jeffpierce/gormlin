@@ -4,35 +4,46 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// runWorker owns one attempt of an index run and ends its one unit event
+// (index_run_unit.go) after the attempt's last state is persisted.
 func (s *IndexService) runWorker(ctx context.Context, database, runID string, handle *indexWorkerHandle) {
 	defer s.wg.Done()
 	defer s.releaseHandle(database, handle)
 	defer handle.cancel()
+	ctx, unit := s.startIndexRunUnit(ctx, database, runID, handle.attempt)
+	defer unit.End(nil)
+	committed := false         // a record of this attempt reached the snapshot
+	var recordCause seam.Cause // the latest record failure, for a partial end
+	settle := func() { s.settleWorker(ctx, unit, committed, database, runID, handle.attempt) }
 	run, err := s.loadRun(database, runID)
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not be read by its owner.")
-		s.indexDiagnostic("error", runID, database, "startup_failed", "run_unavailable")
+		indexRunFailed(unit, "startup_failed", seam.PhaseReconciliation, "run_unavailable", err)
 		return
 	}
+	describeIndexRun(unit, run)
 	if ctx.Err() != nil || run.State == indexStateStopping {
-		s.settleWorker(ctx, database, runID, handle.attempt)
+		settle()
 		return
 	}
+	stop := unit.Stage("persist")
 	started, err := s.persistRun(database, runID, func(current *indexRun) {
 		if current.State == indexStateQueued {
 			current.State, current.CurrentMemoryID, current.UpdatedAt = indexStateRunning, 0, indexNow()
 		}
 	})
+	stop()
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not persist its running state.")
-		s.indexDiagnostic("error", runID, database, "startup_persist_failed", "snapshot_save_failed")
+		indexRunFailed(unit, "startup_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
 		return
 	}
 	if started.State != indexStateRunning {
-		s.settleWorker(ctx, database, runID, handle.attempt)
+		settle()
 		return
 	}
 
@@ -41,84 +52,107 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		memoryID := queue[0]
 		queue = queue[1:]
 		if ctx.Err() != nil {
-			s.settleWorker(ctx, database, runID, handle.attempt)
+			settle()
 			return
 		}
 		run, err = s.loadRun(database, runID)
 		if err != nil {
 			s.markRuntimeFailure(database, runID, "The index run could not be read by its owner.")
-			s.indexDiagnostic("error", runID, database, "read_failed", "run_unavailable")
+			indexRunFailed(unit, "read_failed", seam.PhaseReconciliation, "run_unavailable", err)
 			return
 		}
 		target, ok := run.Targets[memoryID]
 		if !ok || target.State == "succeeded" || target.State == "deleted" {
 			continue
 		}
-		if _, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() }); err != nil {
+		stop = unit.Stage("persist")
+		_, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() })
+		stop()
+		if err != nil {
 			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
-			s.indexRecordDiagnostic("error", run, target, "progress_persist_failed", "snapshot_save_failed")
+			unit.Set("memory_id", memoryID)
+			indexRunFailed(unit, "progress_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
 			return
 		}
-		s.indexRecordDiagnostic("info", run, target, "progress", "")
+		unit.Count("records_attempted", 1)
 		// The worker is host housekeeping: its derived embed commands key under
 		// the worker kind and the RunID, and it never becomes a memory's UpdatedBy.
 		captured := withCapturedEmbedding(withIndexRunTrace(workerContext(ctx, WriterKindIndexWorker, run.RunID), run.RunID), run.Config, &run.Profile)
+		stop = unit.Stage("embed")
 		_, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
+		stop()
 		if err != nil {
 			if indexPersistenceFailure(err) {
 				s.markRuntimeFailure(database, runID, "The index run halted because an embedding receipt could not be persisted.")
-				s.indexRecordDiagnostic("error", run, target, "embedding_persist_failed", "snapshot_save_failed")
+				unit.Set("memory_id", memoryID)
+				indexRunFailed(unit, "embedding_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
 				return
 			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-				s.settleWorker(ctx, database, runID, handle.attempt)
+				settle()
 				return
 			}
 			if indexStale(err) {
+				stop = unit.Stage("reconcile")
 				retry, reconcileErr := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, false)
+				stop()
 				if reconcileErr != nil {
 					if ctx.Err() != nil || errors.Is(reconcileErr, context.Canceled) {
-						s.settleWorker(ctx, database, runID, handle.attempt)
+						settle()
 					} else {
 						s.markRuntimeFailure(database, runID, "The index run could not update the entry for a changed record.")
-						s.indexDiagnostic("error", runID, database, "reconcile_failed", errorCause(reconcileErr))
+						unit.Set("memory_id", memoryID)
+						indexRunFailed(unit, "reconcile_failed", seam.PhaseReconciliation, errorCause(reconcileErr), reconcileErr)
 					}
 					return
 				}
+				committed = true
 				if retry {
 					queue = append(queue, memoryID)
 				}
 				continue
 			}
 			code, message := indexIssueFromError(err)
-			if _, err = s.persistTarget(database, runID, memoryID, "failed", code, cleanIndexMessage(message)); err != nil {
+			stop = unit.Stage("persist")
+			_, persistErr := s.persistTarget(database, runID, memoryID, "failed", code, cleanIndexMessage(message))
+			stop()
+			if persistErr != nil {
 				s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
-				s.indexDiagnostic("error", runID, database, "failure_persist_failed", "snapshot_save_failed")
+				unit.Set("memory_id", memoryID)
+				indexRunFailed(unit, "failure_persist_failed", seam.PhaseCommit, "snapshot_save_failed", persistErr)
 				return
 			}
-			s.indexRecordDiagnostic("error", run, target, "failed", code)
+			// Which record failed stays in the run's Issues; the unit counts it and
+			// keeps the latest record cause for a partial end.
+			committed = true
+			unit.Count("records_failed", 1)
+			unit.Set("last_record_failure_memory_id", memoryID)
+			recordCause = indexRunCause(seam.PhaseProvider, "record_failed", err)
 			continue
 		}
+		stop = unit.Stage("reconcile")
 		retry, err := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, true)
+		stop()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				s.settleWorker(ctx, database, runID, handle.attempt)
+				settle()
 				return
 			}
 			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
-			s.indexDiagnostic("error", runID, database, "success_persist_failed", "snapshot_save_failed")
+			unit.Set("memory_id", memoryID)
+			indexRunFailed(unit, "success_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
 			return
 		}
+		committed = true
 		if retry {
 			queue = append(queue, memoryID)
-		} else {
-			s.indexRecordDiagnostic("info", run, target, "settled", "")
 		}
 	}
 	if ctx.Err() != nil {
-		s.settleWorker(ctx, database, runID, handle.attempt)
+		settle()
 		return
 	}
+	stop = unit.Stage("persist")
 	finished, err := s.persistRun(database, runID, func(current *indexRun) {
 		if current.State == indexStateStopping {
 			return
@@ -131,24 +165,29 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			current.State, current.LastError = indexStateCompleted, ""
 		}
 	})
+	stop()
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run halted because completion could not be persisted.")
-		s.indexDiagnostic("error", runID, database, "completion_persist_failed", "snapshot_save_failed")
+		indexRunFailed(unit, "completion_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
 		return
 	}
 	if finished.State == indexStateStopping {
-		s.settleWorker(ctx, database, runID, handle.attempt)
+		settle()
+		return
 	}
+	indexRunCompleted(unit, finished, recordCause)
 }
 
-func (s *IndexService) settleWorker(ctx context.Context, database, runID string, attempt int) {
+// settleWorker persists a stopped or interrupted end and records it on unit.
+func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, committed bool, database, runID string, attempt int) {
 	s.store.mu.Lock()
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
 	interrupt := closed || (errors.Is(ctx.Err(), context.Canceled) && s.ctx.Err() != nil)
 	engine, err := s.store.readExistingEngineLocked(database)
-	cause, outcome := "snapshot_unavailable", ""
+	cause := "snapshot_unavailable"
+	var settled indexRun
 	if err == nil {
 		run, ok := engine.IndexRuns[runID]
 		if !ok {
@@ -156,7 +195,7 @@ func (s *IndexService) settleWorker(ctx context.Context, database, runID string,
 			err = errors.New("index run unavailable")
 		} else if run.Attempt != attempt || !stateIsLive(run.State) {
 			s.store.mu.Unlock()
-			s.indexDiagnostic("info", runID, database, "settlement_skipped", "attempt_or_state_changed")
+			indexRunSuperseded(unit, committed)
 			return
 		} else {
 			candidate := cloneSnapshot(engine)
@@ -165,10 +204,10 @@ func (s *IndexService) settleWorker(ctx context.Context, database, runID string,
 			if run.State != indexStateStopping && interrupt {
 				state = indexStateInterrupted
 			}
-			outcome = state
 			run.State, run.CurrentMemoryID, run.UpdatedAt, run.Revision = state, 0, indexNow(), run.Revision+1
 			recomputeIndexCounts(&run)
 			candidate.IndexRuns[runID] = run
+			settled = run
 			s.store.engines[database] = candidate
 			if err = s.store.saveSnapshotLocked(database); err != nil {
 				cause = "snapshot_save_failed"
@@ -179,10 +218,10 @@ func (s *IndexService) settleWorker(ctx context.Context, database, runID string,
 	s.store.mu.Unlock()
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not persist its stopped state.")
-		s.indexDiagnostic("error", runID, database, "settlement_persist_failed", cause)
+		indexRunFailed(unit, "settlement_persist_failed", seam.PhaseCommit, cause, err)
 	} else {
 		s.changed(database)
-		s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "action", "index_settle", "database", database, "run_id", runID, "attempt", attempt, "outcome", outcome)
+		indexRunSettled(unit, settled)
 	}
 }
 
@@ -255,14 +294,4 @@ func (s *IndexService) releaseHandle(database string, handle *indexWorkerHandle)
 		s.changed(database)
 	}
 	s.wakeAuto(database)
-}
-func (s *IndexService) indexDiagnostic(level, runID, database, outcome, cause string) {
-	s.store.semanticDiagnostic(level, "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "run_id", runID, "database", database, "outcome", outcome, "cause", cause)
-}
-
-func (s *IndexService) indexRecordDiagnostic(level string, run indexRun, target indexTarget, outcome, cause string) {
-	s.store.semanticDiagnostic(level, "palace index maintenance", "module", "palace", "receipt", true,
-		"action", "index_record", "run_id", run.RunID, "database", run.Database, "memory_id", target.MemoryID,
-		"source_updated_at", target.UpdatedAt, "config_revision", run.Profile.ConfigRevision,
-		"model", run.Profile.Model, "model_digest", run.Profile.ModelDigest, "outcome", outcome, "cause", cause)
 }
