@@ -39,14 +39,17 @@ func (s *Store) existingAttempt(ctx context.Context, a seam.UsageAttribution, pr
 			return true, err
 		}
 	}
-	// A retained hold answers again as held; any other repeat is refused,
-	// because provider dispatch must never repeat.
+	// A retained hold answers again as held (a parked boundary replayed). Any
+	// other repeat is refused because provider dispatch must never repeat; a
+	// caller asking twice is a defect someone has to look at, so it is marked
+	// operator-actionable.
 	unit := diag.UnitFrom(ctx)
 	unit.Set("existing_attempt_outcome", v.Outcome)
 	if v.Outcome == "held" {
 		unit.SetOutcome(seam.UnitOutcomeHeld)
 	} else {
 		unit.SetOutcome(seam.UnitOutcomeRefused)
+		unit.MarkOperatorActionable()
 	}
 	if v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyHeld {
 		return true, newAdmissionError(typedPolicy(seam.CodeRequestLimit, "The request limit is reached for this connection and period.", "retained_request_limit"), &v, true)

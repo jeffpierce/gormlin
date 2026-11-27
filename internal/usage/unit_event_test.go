@@ -121,8 +121,9 @@ func TestAttemptWritesOneAdmitAndOneSettleEvent(t *testing.T) {
 	}
 }
 
-// At the default WARN floor a clean attempt writes nothing, while a refused
-// duplicate admission and a settlement that failed are written with their
+// At the default WARN floor a clean attempt and a routine refusal (the
+// recovery fence) write nothing, while a duplicate admission (marked
+// operator-actionable) and a settlement that failed are written with their
 // causes, and the error the caller gets is unchanged.
 func TestFailuresAreWrittenAtWarnFloor(t *testing.T) {
 	ctx := context.Background()
@@ -134,8 +135,14 @@ func TestFailuresAreWrittenAtWarnFloor(t *testing.T) {
 	if err := s.FinishAttempt(ctx, a.AttemptID, seam.UsageAttemptResult{Outcome: "cancelled", NoEffectQualified: true}); err != nil {
 		t.Fatal(err)
 	}
+	fenced := errors.New("conversation is recovering")
+	s.SetDispatchGuard(func(context.Context, seam.OpaqueID) error { return fenced })
+	if err := s.BeginAttempt(ctx, unitAttribution("att-fenced")); !errors.Is(err, fenced) {
+		t.Fatalf("the fence's error is returned unchanged: %v", err)
+	}
+	s.SetDispatchGuard(nil)
 	if buf.Len() != 0 {
-		t.Fatalf("a predictable admission and settlement follow the floor:\n%s", buf)
+		t.Fatalf("a predictable admission, settlement and fence refusal follow the floor:\n%s", buf)
 	}
 
 	err := s.BeginAttempt(ctx, a)
@@ -152,7 +159,7 @@ func TestFailuresAreWrittenAtWarnFloor(t *testing.T) {
 		t.Fatalf("want the refusal and the failure, got %d:\n%s", len(got), buf)
 	}
 	refused, failed := got[0], got[1]
-	if refused[seam.KeyUnitKind] != unitKindAdmit || refused[seam.KeyOutcome] != "refused" || refused["level"] != "WARN" ||
+	if refused[seam.KeyUnitKind] != unitKindAdmit || refused[seam.KeyOutcome] != "refused" || refused["level"] != "WARN" || refused["operator_actionable"] != true ||
 		refused[seam.KeyEffectState] != "none" || !strings.Contains(group(refused, "cause")["detail"].(string), "already exists") {
 		t.Fatalf("refused admission: %v", refused)
 	}
