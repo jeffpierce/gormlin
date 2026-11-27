@@ -5,6 +5,7 @@ package cef
 /*
 #include "shim.h"
 extern unsigned int shim_context_readiness_state(void);
+extern int shim_content_profile_is_dark(void);
 */
 import "C"
 
@@ -34,8 +35,12 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 	started := time.Now()
 	var state uint32
 	for {
+		var profileDark bool
 		err := h.DoContext(ctx, func() error {
 			state = uint32(C.shim_context_readiness_state())
+			if state&requestContextReadyMask == requestContextReadyMask {
+				profileDark = C.shim_content_profile_is_dark() != 0
+			}
 			return nil
 		})
 		if err != nil {
@@ -50,9 +55,14 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 			secure, secureOff := securePrefFields()
 			h.log.Info("cef.request_contexts.ready", append([]any{"module", moduleBrowser,
 				"receipt", true, "content_ready", true, "shell_ready", true, "secure_ready", true,
+				"profile_dark", profileDark,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"chrome_download_bubble", bubble, "chrome_download_bubble_cause", bubbleCause,
 				"wait_ms", time.Since(started).Milliseconds()}, secure...)...)
+			if !profileDark {
+				h.log.Warn("cef.content_profile.dark_unconfirmed", "module", moduleBrowser,
+					"receipt", true, "context", ContentContext, "cause", "CEF did not report a dark Chrome profile after initialization")
+			}
 			if !secureOff {
 				h.log.Warn("cef.secure_prefs.not_all_off", append([]any{"module", moduleBrowser,
 					"receipt", true, "cause", "secure_pref_not_off", "effect", "secure_tab_prefs_not_fully_locked_down"}, secure...)...)

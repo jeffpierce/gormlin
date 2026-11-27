@@ -88,7 +88,16 @@ static void set_bool_pref(cef_request_context_t* context,
    * releasing it again called through the freed wrapper (0xc0000005 here). */
 }
 
+int shim_profile_is_dark(cef_request_context_t* context) {
+  return context && context->get_chrome_color_scheme_mode &&
+      context->get_chrome_color_scheme_mode(context) == CEF_COLOR_VARIANT_DARK;
+}
+
 void shim_profile_prefs_apply(cef_request_context_t* context) {
+  if (context->set_chrome_color_scheme && context->get_chrome_color_scheme_color) {
+    cef_color_t accent = context->get_chrome_color_scheme_color(context);
+    context->set_chrome_color_scheme(context, CEF_COLOR_VARIANT_DARK, accent);
+  }
   set_bool_pref(context, "password_manager.biometric_authentication_filling", 1, &g_reauth);
   set_bool_pref(context, "download_bubble.partial_view_enabled", 0, &g_download_bubble);
 }

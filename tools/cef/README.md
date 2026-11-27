@@ -32,6 +32,8 @@ security posture.
 `.github/workflows/cef-update.yml` runs this daily and opens a PR with
 per-platform build results.
 
+- On each pin change, check Chromium's `extensions/browser/api/management/management_api_constants.h` (`kUninstallCanceledError`) against the exact Cancel reply in `internal/browser/cef/extension_uninstall_test.go`.
+
 ## Trusted input
 
 The host-injected click/key path must produce `isTrusted === true` events on a

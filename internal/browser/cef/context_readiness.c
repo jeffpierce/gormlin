@@ -67,6 +67,10 @@ unsigned int shim_context_readiness_state(void) {
   return __atomic_load_n(&g_context_readiness, __ATOMIC_ACQUIRE);
 }
 
+int shim_content_profile_is_dark(void) {
+  return shim_profile_is_dark(shim_context_for_kind(SHIM_CONTEXT_CONTENT));
+}
+
 cef_request_context_t* shim_context_create_ready(
     const cef_request_context_settings_t* settings, int kind) {
  return shim_context_create_profile(settings,kind,0);

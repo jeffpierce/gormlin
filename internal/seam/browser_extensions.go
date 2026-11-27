@@ -44,8 +44,9 @@ type BrowserExtensionAuthority interface {
 	// data root and loads the copy.
 	InstallExtensionFolder(ctx context.Context, folder string) (BrowserExtension, error)
 	SetExtensionEnabled(ctx context.Context, id string, enabled bool) (BrowserExtension, error)
-	// RemoveExtension uninstalls it and, when Managed, removes Gormlin's copy.
-	RemoveExtension(ctx context.Context, id string) error
+	// RemoveExtension asks Chrome to uninstall it and then deletes any managed copy.
+	// Dismissing Chrome's confirmation returns cancelled without an error.
+	RemoveExtension(ctx context.Context, id string) (cancelled bool, err error)
 	// OpenExtensionOptions opens the extension's options page in a browser tab.
 	OpenExtensionOptions(ctx context.Context, id string) error
 	OpenExtensionPopup(ctx context.Context, id string) error
@@ -54,7 +55,6 @@ type BrowserExtensionAuthority interface {
 	SubscribeExtensions(notify func([]BrowserExtension)) (cancel func())
 }
 
-// CodeBrowserExtensionRefused is an extension operation refused for what the
-// operator supplied: a folder that is not an extension, one too large to copy,
-// or a manifest Chrome rejects.
+// CodeBrowserExtensionRefused identifies invalid extension input or an
+// operation Chrome declined, such as an uninstall blocked by policy.
 const CodeBrowserExtensionRefused Code = "ERR-BROWSER-EXTENSION-REFUSED"

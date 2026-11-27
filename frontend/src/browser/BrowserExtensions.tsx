@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { Toggle } from '../primitives/form';
 import { stateFor } from '../state-vocab';
@@ -22,9 +22,9 @@ function PuzzleIcon(): ReactElement {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h2.5V4a1 1 0 1 0 2 0V2.5H13V6h-1.5a1 1 0 1 0 0 2H13v5.5H9.5V12a1 1 0 1 0-2 0v1.5H3V9h1.5a1 1 0 1 0 0-2H3V2.5h3Z" /></svg>;
 }
 
-function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
-  readonly item: BrowserExtension; readonly busy: boolean; readonly anyBusy: boolean; readonly confirming: boolean;
-  readonly onConfirm: (id: string | null) => void; readonly api: ReturnType<typeof useBrowserExtensions>;
+function ExtensionRow({ item, busy, anyBusy, api }: {
+  readonly item: BrowserExtension; readonly busy: boolean; readonly anyBusy: boolean;
+  readonly api: ReturnType<typeof useBrowserExtensions>;
 }): ReactElement {
   return <li data-state={item.state} aria-busy={busy || undefined}>
     <span className="browser-extensions__icon" aria-hidden="true">{item.icon_data_url === '' ? <PuzzleIcon /> : <img src={item.icon_data_url} alt="" />}</span>
@@ -39,12 +39,8 @@ function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
     <span className="browser-extensions__actions">
       {item.has_popup && item.state === 'enabled' && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Open ${item.name}`} onClick={() => api.openPopup(item.id)}>Open</button>}
       {item.has_options && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Options for ${item.name}`} onClick={() => api.openOptions(item.id)}>Options</button>}
-      {!confirming && <button type="button" className="target-size" disabled={anyBusy} aria-label={`Remove ${item.name}`} onClick={() => onConfirm(item.id)}>Remove</button>}
-      {confirming && <span className="browser-extensions__confirm" role="group" aria-label={`Confirm removing ${item.name}`}>
-        <span>Remove {item.name}?</span>
-        <button type="button" className="target-size browser-extensions__danger" disabled={anyBusy} onClick={() => { onConfirm(null); api.remove(item.id); }}>Remove it</button>
-        <button type="button" className="target-size" onClick={() => onConfirm(null)}>Keep</button>
-      </span>}
+      <button type="button" className="target-size" disabled={anyBusy} aria-label={`Remove ${item.name}`}
+        onClick={(event) => { if (event.nativeEvent.isTrusted) api.remove(item.id); }}>Remove</button>
     </span>
   </li>;
 }
@@ -59,14 +55,13 @@ export interface BrowserExtensionsProps {
 /** Toolbar button and the panel listing the browser profile's extensions. The browser's panel state owns open. */
 export function BrowserExtensions({ open, onOpenChange, onOpenTab, disabled = false }: BrowserExtensionsProps): ReactElement {
   const api = useBrowserExtensions();
-  const [confirming, setConfirming] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const anyBusy = api.busy !== null;
   const { extensions, refresh } = api;
   useEffect(() => { if (open) panelRef.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
   // The list is read when the panel opens, never on toolbar mount; a failed list is retried on the next open.
   useEffect(() => { if (open && extensions === null) refresh(); }, [open, extensions, refresh]);
-  const close = (): void => { onOpenChange(false); setConfirming(null); };
+  const close = (): void => onOpenChange(false);
   const openTab = (url: string): void => { close(); onOpenTab(url); };
   return <span className="browser-extensions">
     <button type="button" data-browser-panel="extensions-toggle" className="browser-chrome__icon-button target-size" aria-label="Extensions" aria-expanded={open} title="Extensions" disabled={disabled} onClick={() => (open ? close() : onOpenChange(true))}>
@@ -85,8 +80,7 @@ export function BrowserExtensions({ open, onOpenChange, onOpenTab, disabled = fa
       {extensions === null ? (api.error === '' ? <p className="browser-extensions__empty" role="status">Reading the browser profile…</p> : null)
         : extensions.length === 0 ? <p className="browser-extensions__empty">No extensions are installed.</p>
           : <ul aria-label="Installed extensions">
-            {extensions.map((item) => <ExtensionRow key={item.id} item={item} busy={api.busy === item.id} anyBusy={anyBusy}
-              confirming={confirming === item.id} onConfirm={setConfirming} api={api} />)}
+            {extensions.map((item) => <ExtensionRow key={item.id} item={item} busy={api.busy === item.id} anyBusy={anyBusy} api={api} />)}
           </ul>}
     </section>}
   </span>;
