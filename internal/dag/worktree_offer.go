@@ -15,61 +15,113 @@ import (
 // (offerWithRetry). A
 // refused discard (the branch or worktree holds work) is such a failure.
 func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
+	_, err := s.offerFinishedWorktreesCounted(ctx, runID)
+	return err
+}
+
+// offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
+// reports how many offer outcomes it saved.
+func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.OpaqueID) (saved int, err error) {
 	if err := tryWorktreeOffer(ctx, &s.offering); err != nil {
-		return err
+		return 0, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
 	var use *deletionGuardUse
 	defer s.releaseOffering(notices, &use)
-	use, err := s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
+	use, err = s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	jobs, err := s.jobs()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err = use.retainForOffer(ctx, jobs); err != nil {
-		return err
+		return 0, err
 	}
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
 			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
-			// Read before the offer: an empty worktree's branch is gone after it.
-			base, tip := s.worktreeTip(ctx, run, a)
-			state, proposal, cause := s.offerWithRetry(ctx, run, t, a)
-			errText := ""
-			if cause != nil {
-				cause = s.nameMovedBranch(ctx, run, a, cause)
-				errText = cause.Error()
-				// The status entry (worktree.state=offer_failed, worktree.error) and the run log carry it;
-				// no child-result path exists for a task whose result was already captured.
-				s.admissionLogger(ctx).Warn("DAG worktree offer failed; no review changeset for this task", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-					"branch", a.Worktree.Branch, "state", state, "cause", errText)
+			ok, err := s.offerAttemptWorktree(ctx, run, t, a)
+			if ok {
+				saved++
 			}
-			if err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
-				_, ra := r.attempt(a.ID)
-				if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
-					return errNoChange
-				}
-				ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
-				r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
-				r.touch()
-				return nil
-			}); err != nil {
-				return err
+			if err != nil {
+				return saved, err
 			}
-			s.admissionLogger(ctx).Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-				"branch", a.Worktree.Branch, "base_commit", base, "start_commit", a.Worktree.start(run), "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
 		}
 	}
-	return nil
+	return saved, nil
+}
+
+// offerAttemptWorktree offers one finished attempt's worktree and saves the
+// outcome on the attempt. It is one unit (dag.worktree.offer) whose event is
+// written after that save. A failed offer is saved too (worktree.state
+// offer_failed, worktree.error, the run log) and its event is a failure with
+// the cause: no child-result path exists for a task whose result was already
+// captured, so the event is where the operator learns there is no changeset.
+func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (saved bool, err error) {
+	ctx, unit := startDAGUnit(ctx, s.admissionLogger(ctx), unitWorktreeOffer)
+	defer unit.End(&err)
+	defer settleUnitOnError(unit, seam.PhaseCommit, &err)
+	unit.Set("run_id", string(run.RunID))
+	unit.Set("task_id", string(t.ID))
+	unit.Set("attempt_id", string(a.ID))
+	unit.Set("branch", a.Worktree.Branch)
+	unit.Set("start_commit", a.Worktree.start(run))
+	// Read before the offer: an empty worktree's branch is gone after it.
+	stop := unit.Stage("read_tip")
+	base, tip := s.worktreeTip(ctx, run, a)
+	stop()
+	unit.Set("base_commit", base)
+	unit.Set("branch_tip", tip)
+	stop = unit.Stage("offer")
+	state, proposal, cause := s.offerWithRetry(ctx, run, t, a)
+	stop()
+	errText := ""
+	if cause != nil {
+		cause = s.nameMovedBranch(ctx, run, a, cause)
+		errText = cause.Error()
+	}
+	unit.Set("state", state)
+	unit.Set("proposal_id", string(proposal))
+	stop = unit.Stage("save")
+	err = s.admissionMutate(ctx, run.RunID, func(r *runDoc) error {
+		saved = false
+		_, ra := r.attempt(a.ID)
+		if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
+			return errNoChange
+		}
+		ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
+		r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
+		r.touch()
+		saved = true
+		return nil
+	})
+	stop()
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case !saved:
+		// Another pass recorded this attempt's offer first; what this pass's
+		// own offer left behind is not known.
+		unit.SetOutcome(seam.UnitOutcomeSuperseded)
+		unit.SetEffect(seam.EffectUnknown)
+	case cause != nil:
+		unit.SetOutcome(seam.UnitOutcomeFailed)
+		unit.SetCause(diagnosticUnitCause(seam.PhaseReconciliation, cause))
+		unit.SetEffect(seam.EffectUnknown) // the offer or discard may have begun
+	default:
+		unit.SetEffect(seam.EffectCommitted)
+	}
+	return saved, nil
 }
 
 func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {
@@ -105,7 +157,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 }
 
 // worktreeTip names the run base commit and the attempt branch's tip for the
-// task-end receipt. An unreadable tip is logged as such, never guessed.
+// offer's event. An unreadable tip is logged as such, never guessed.
 func (s *Store) worktreeTip(ctx context.Context, run *runDoc, a *attemptDoc) (base, tip string) {
 	if run.WorktreeBase == nil {
 		return "", ""

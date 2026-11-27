@@ -1,75 +1,19 @@
 package dag
 
 import (
-	"context"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// observed is what the conversation side currently says about one attempt. It
-// is gathered from a private copy of the run so no conversation call runs
-// under the registry mutex.
-type observed struct {
-	task, attempt seam.OpaqueID
-	observations  []seam.ChildResultObservation
-	latest        seam.ChildResultObservation
-	operation     string
-	invoked       bool
-}
-
-// Reconcile brings a run's attempts, holds, task readiness and state in line
-// with the qualified child results the conversation side has produced.
-func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
-	if err := s.RecoverAdmissions(ctx, runID); err != nil {
-		return err
-	}
-	producer, identity, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
-	if err != nil {
-		return err
-	}
-	run, err := s.copyRun(runID)
-	if err != nil {
-		return err
-	}
-	var seen []observed
-	for _, t := range run.Tasks {
-		for _, a := range t.Attempts {
-			if a.WorkOriginID == "" || a.AdmissionPending != nil {
-				continue
-			}
-			o := observed{task: t.ID, attempt: a.ID}
-			if o.observations, err = s.qualifiedAttemptObservations(ctx, producer, run, t.ID, a.ID); err != nil {
-				return err
-			}
-			if o.latest, err = s.effectiveAttempt(ctx, producer, run, t.ID, a.ID); err != nil {
-				return err
-			}
-			if o.operation, err = s.invocationOperation(ctx, identity, a.WorkOriginID); err != nil {
-				return err
-			}
-			if o.latest.ResultID == "" && t.Current == a.ID {
-				if o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID); err != nil {
-					return err
-				}
-			}
-			seen = append(seen, o)
-		}
-	}
-	if err = s.commitReconciled(ctx, runID, seen); err != nil {
-		return err
-	}
-	s.armUnstartedAttempts(run, seen)
-	s.armTransientRetries(runID)
-	return s.offerFinishedWorktrees(ctx, runID)
-}
-
 // applyObserved records new results and the attempt's state on r.
 func (s *Store) applyObserved(r *runDoc, o observed) bool {
-	return s.applyObservedWithLogger(s.log, r, o)
+	return s.applyObservedWithLogger(s.log, nil, r, o)
 }
 
-func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed) bool {
+// applyObservedWithLogger records o on r; each attempt or task change it makes
+// is added to rec, which Reconcile writes once the run file holds it.
+func (s *Store) applyObservedWithLogger(log *slog.Logger, rec *transitions, r *runDoc, o observed) bool {
 	t, a := r.attempt(o.attempt)
 	if a == nil {
 		return false
@@ -110,7 +54,9 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 				t.State, t.Reason = state, reason
 			}
 			r.appendLog("attempt_reconciled", string(t.ID), string(a.ID), reason, o.latest.Outcome)
-			log.Info("DAG attempt reconciliation prepared", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "state", state, "reason", reason, "source", o.latest.Source.Kind, "effect", "transition prepared; run persistence follows")
+			rec.add(transition{name: "attempt_reconciled", task: t.ID, attempt: a.ID, operation: a.OperationID, fields: []slog.Attr{
+				slog.String("attempt_state", state), slog.String("task_state", t.State),
+				slog.String("reason", reason), slog.Any("result_source", o.latest.Source.Kind), slog.String("result_id", string(o.latest.ResultID))}})
 			changed = true
 		}
 		return changed
@@ -146,10 +92,9 @@ func (s *Store) applyObservedWithLogger(log *slog.Logger, r *runDoc, o observed)
 		}
 		if holdChanged {
 			changed = true
-			log.Info("DAG worker hold transition prepared", "module", "dag", "run_id", r.RunID,
-				"run_revision", r.Revision, "task_id", t.ID, "attempt_id", a.ID, "operation_id", a.OperationID,
-				"config_revision", a.ConfigRevision, "task_state", t.State, "attempt_state", a.State,
-				"reason", "operator_wait", "effect", "transition prepared; run persistence follows")
+			rec.add(transition{name: "worker_hold", held: true, task: t.ID, attempt: a.ID, operation: a.OperationID, cause: holdCause("operator_wait"), fields: []slog.Attr{
+				slog.Int64("run_revision", r.Revision), slog.Uint64("attempt_config_revision", a.ConfigRevision),
+				slog.String("task_state", t.State), slog.String("attempt_state", a.State)}})
 		}
 		return changed
 	}
