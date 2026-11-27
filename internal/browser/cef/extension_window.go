@@ -140,8 +140,7 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 		}
 	}
 	if !blankSince.IsZero() && settleOutcome == "" {
-		settleMS = time.Since(blankSince).Milliseconds()
-		settleOutcome = "interrupted"
+		settleMS, settleOutcome = time.Since(blankSince).Milliseconds(), "interrupted"
 	}
 
 	var replacement ExtensionWindowReplacement
@@ -188,11 +187,12 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 	}
 
 	if cause == "" {
+		var visibility C.shim_extension_visibility_t
 		shownMS := time.Since(created).Milliseconds()
 		status = C.SHIM_EXTENSION_WAIT
 		err := h.extensionWindowDispatch(ctx, func() {
 			if ctx.Err() == nil {
-				status = C.shim_extension_window_finish(C.uint64_t(key.token), u16ptr(address), length)
+				status = C.shim_extension_window_finish(C.uint64_t(key.token), u16ptr(address), length, &visibility)
 			}
 		})
 		if err == nil && status == C.SHIM_EXTENSION_READY {
@@ -208,7 +208,10 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 			h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true,
 				"source_browser_id", id, "url_host", host, "new_tab_id", replacement.TabID,
 				"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome, "unselected", replacement.Unselected,
-				"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect)
+				"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect,
+				"window_count", int(visibility.window_count), "visible_ms", int(visibility.visible_ms),
+				"first_show_tick_ms", uint64(visibility.first_show_tick_ms), "native_visibility_observed", visibility.native_visibility_observed != 0,
+				"blocked_show_count", int(visibility.blocked_show_count), "blocked_focus_count", int(visibility.blocked_focus_count))
 			if private {
 				h.postPrivateExtensionWindowOutcome(false)
 			}

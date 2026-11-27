@@ -16,7 +16,17 @@ enum {
   SHIM_EXTENSION_SHELL_UNAVAILABLE = -10,
   SHIM_EXTENSION_CLOSE_FAILED = -11
 };
+typedef struct {
+  int window_count;
+  int visible_ms;
+  uint64_t first_show_tick_ms;
+  int native_visibility_observed;
+  int blocked_show_count;
+  int blocked_focus_count;
+} shim_extension_visibility_t;
+
 int shim_extension_window_probe(uint64_t key, unsigned short* url, int capacity,
                                int* length, int* hide_ms);
-int shim_extension_window_finish(uint64_t key, const unsigned short* url, int length);
+int shim_extension_window_finish(uint64_t key, const unsigned short* url, int length,
+                                 shim_extension_visibility_t* visibility);
 #endif

@@ -83,7 +83,7 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 	// Keep close admission alive across a busy UI queue. Only the observation
 	// of an accepted close has a deadline.
 	err := h.extensionWindowDispatch(context.Background(), func() {
-		status = C.shim_extension_window_finish(C.uint64_t(key.token), nil, 0)
+		status = C.shim_extension_window_finish(C.uint64_t(key.token), nil, 0, nil)
 	})
 	if private {
 		if status == C.SHIM_EXTENSION_SOURCE_CLOSED {

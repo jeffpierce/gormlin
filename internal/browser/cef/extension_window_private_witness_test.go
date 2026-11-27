@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -141,6 +142,11 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		if receipt.TabID != tab.id || receipt.SourceID == 0 || receipt.Profile != profile ||
 			receipt.Host != expectedHost || receipt.Effect != expectedEffect {
 			t.Fatalf("adoption did not confirm the expected tab, profile and native closure: %+v", receipt)
+		}
+		if runtime.GOOS == "windows" &&
+			(!receipt.VisibilityObserved || receipt.WindowCount < 1 || receipt.BlockedShowCount < 1 ||
+				receipt.VisibleMS != 0 || receipt.FirstShowTickMS != 0) {
+			t.Fatalf("native window show was not suppressed for this adoption: %+v", receipt)
 		}
 		if blank && !update && (receipt.SettleMS < 900 || receipt.SettleOutcome != "home") {
 			t.Fatalf("blank create did not wait about one second: %+v", receipt)

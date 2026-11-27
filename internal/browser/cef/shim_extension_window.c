@@ -2,6 +2,13 @@
 
 #include "shim_views_private.h"
 #include "shim_extension_window.h"
+#if defined(_WIN32)
+#include "shim_extension_window_win.h"
+extern void goCefExtensionWindowGuardFailed(int, int, unsigned long);
+#endif
+
+int shim_extension_same_window(cef_window_handle_t, cef_window_handle_t);
+int shim_extension_native_visibility(cef_window_handle_t, cef_window_handle_t, int);
 
 extern int goCefExtensionWindowCreated(unsigned long long, int, int);
 extern void goCefExtensionPrivateWindowHidden(int, int);
@@ -15,6 +22,10 @@ typedef struct extension_window {
   cef_window_t* window;
   cef_window_handle_t native;
   int committed, private_tab;
+#if defined(_WIN32)
+  int guard_attempted;
+  shim_extension_win_guard_t* guard;
+#endif
 } extension_window_t;
 
 static extension_window_t* windows;
@@ -31,69 +42,42 @@ static void forget_window(extension_window_t* w) {
   while (*at != w) at = &(*at)->next;
   *at = w->next;
   if (w->window) w->window->base.base.base.release(&w->window->base.base.base);
+#if defined(_WIN32)
+  shim_extension_win_guard_release(w->guard);
+#endif
   if (w->private_tab) shim_private_context_prune(SHIM_CONTEXT_PRIVATE);
   free(w);
 }
-#if defined(__APPLE__)
-int shim_mac_extension_same_window(cef_window_handle_t first, cef_window_handle_t second);
-int shim_mac_extension_window_visibility(cef_window_handle_t native,
-    cef_window_handle_t shell, int visible);
-#endif
-
 static cef_window_handle_t browser_window(cef_browser_t* browser) {
   cef_browser_host_t* host = browser->get_host(browser);
   cef_window_handle_t native = host ? host->get_window_handle(host) : 0;
   if (host) host->base.release(&host->base);
   return native;
 }
-static int same_window(cef_window_handle_t first, cef_window_handle_t second) {
-  if (!first || !second) return 0;
-#if defined(_WIN32)
-  return GetAncestor(first, GA_ROOT) == GetAncestor(second, GA_ROOT);
-#elif defined(__APPLE__)
-  return shim_mac_extension_same_window(first, second);
-#else
-  return first == second;
-#endif
-}
-
 static int separate_window(cef_window_handle_t native, cef_window_handle_t shell,
                            cef_browser_t* browser) {
-  if (!native || same_window(native, shell)) return 0;
+  if (!native || shim_extension_same_window(native, shell)) return 0;
   for (shim_lifecycle_browser_t* e = shim_lifecycle_browsers; e; e = e->next) {
     if (e->browser && e->browser != browser &&
         (e->kind != SHIM_CONTEXT_NATIVE_CHROME || !find_window(e->token)) &&
-        same_window(native, browser_window(e->browser))) return 0;
+        shim_extension_same_window(native, browser_window(e->browser))) return 0;
   }
   return 1;
 }
-static int native_visibility(cef_window_handle_t native,
-    cef_window_handle_t shell, int visible) {
-  if (!native || native == shell) return 0;
-#if defined(_WIN32)
-  HWND root = GetAncestor(native, GA_ROOT);
-  if (!root || root == GetAncestor(shell, GA_ROOT)) return 0;
-  ShowWindow(root, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
-  return !!IsWindowVisible(root) == visible;
-#elif defined(__APPLE__)
-  return shim_mac_extension_window_visibility(native, shell, visible);
-#elif defined(__linux__)
-  Display* x11 = p_cef_get_xdisplay ? p_cef_get_xdisplay() : NULL;
-  XWindowAttributes attributes;
-  if (!x11 || !XGetWindowAttributes(x11, native, &attributes)) return 0;
-  if (visible) XMapWindow(x11, native);
-  else XUnmapWindow(x11, native);
-  return XGetWindowAttributes(x11, native, &attributes) &&
-      (attributes.map_state != IsUnmapped) == visible;
-#endif
-}
-
 static int hide_window(extension_window_t* w, cef_browser_t* browser) {
   if (!g_window) return 0;
   cef_window_handle_t shell = g_window->get_window_handle(g_window);
   if (!shell) return 0;
   cef_window_handle_t native = browser_window(browser);
   if (!separate_window(native, shell, browser)) return 0;
+#if defined(_WIN32)
+  if (!w->guard_attempted) {
+    w->guard_attempted = 1;
+    int id = browser->get_identifier(browser);
+    w->guard = shim_extension_win_guard_arm(native, id);
+    if (!w->guard) goCefExtensionWindowGuardFailed(id, SHIM_EXTENSION_GUARD_ARM, GetLastError());
+  }
+#endif
   if (!w->window) {
     browser->base.add_ref(&browser->base);
     cef_browser_view_t* view = p_cef_browser_view_get_for_browser(browser);
@@ -112,7 +96,7 @@ static int hide_window(extension_window_t* w, cef_browser_t* browser) {
     if (w->window->base.base.is_visible(&w->window->base.base)) return 0;
   } else {
     if (w->native && w->native != native) return 0;
-    if (!native_visibility(native, shell, 0)) return 0;
+    if (!shim_extension_native_visibility(native, shell, 0)) return 0;
     w->native = native;
   }
   if (!w->hidden_at) {
@@ -125,6 +109,9 @@ static int hide_window(extension_window_t* w, cef_browser_t* browser) {
 
 static int restore_window(extension_window_t* w, cef_browser_t* browser) {
   if (!w->hidden_at) return SHIM_EXTENSION_UNTOUCHED;
+#if defined(_WIN32)
+  shim_extension_win_guard_allow_show(w->guard);
+#endif
   if (w->window && !w->window->is_closed(w->window)) {
     w->window->show(w->window);
     return w->window->base.base.is_visible(&w->window->base.base)
@@ -132,7 +119,7 @@ static int restore_window(extension_window_t* w, cef_browser_t* browser) {
   }
   cef_window_handle_t native = browser_window(browser);
   cef_window_handle_t shell = g_window ? g_window->get_window_handle(g_window) : 0;
-  return w->native && w->native == native && native_visibility(native, shell, 1)
+  return w->native && w->native == native && shim_extension_native_visibility(native, shell, 1)
       ? SHIM_EXTENSION_READY : SHIM_EXTENSION_RESTORE_FAILED;
 }
 
@@ -246,7 +233,8 @@ int shim_extension_window_probe(uint64_t key, unsigned short* out, int capacity,
   return result;
 }
 
-int shim_extension_window_finish(uint64_t key, const unsigned short* expected, int length) {
+int shim_extension_window_finish(uint64_t key, const unsigned short* expected, int length,
+                                 shim_extension_visibility_t* visibility) {
   extension_window_t* w = find_window(key);
   shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
   if (!w || !owner || !owner->browser) return SHIM_EXTENSION_SOURCE_CLOSED;
@@ -263,6 +251,11 @@ int shim_extension_window_finish(uint64_t key, const unsigned short* expected, i
   if (url) p_cef_string_userfree_utf16_free(url);
   if (!same) return SHIM_EXTENSION_SOURCE_CHANGED;
   if (!hide_window(w, owner->browser)) return SHIM_EXTENSION_WINDOW_UNAVAILABLE;
+#if defined(_WIN32)
+  shim_extension_win_guard_read(w->guard, visibility);
+#else
+  (void)visibility;
+#endif
   /* Cloning loses the returned tab ID, opener, POST body and sessionStorage.
    * The replacement is settled before force-closing the old WebContents. */
   return close_extension_browser(owner->browser);
