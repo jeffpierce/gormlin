@@ -35,6 +35,19 @@ func unsupportedDoneReason(doneReason, kind string) error {
 	return &ResponseError{Reason: "unsupported_done_reason", DoneReason: doneReason, DoneReasonKind: kind}
 }
 
+// toolCallsDoneWithoutCalls refuses a final frame that says done_reason
+// "tool_calls" while the turn carried no tool call at all: the claim
+// contradicts the answer, and completing it would be an empty success.
+func toolCallsDoneWithoutCalls(doneReason, kind string) error {
+	return &ResponseError{Reason: "tool_calls_done_without_calls", DoneReason: doneReason, DoneReasonKind: kind}
+}
+
+// namesDoneReason reports whether the failure is about the final frame's
+// done_reason, so the WARN and the cause keep the bounded value.
+func (e *ResponseError) namesDoneReason() bool {
+	return e.Reason == "unsupported_done_reason" || e.Reason == "tool_calls_done_without_calls"
+}
+
 func (e *ResponseError) Error() string { return "ollama: " + e.Reason }
 
 // DispatchCause names the response failure itself. Ollama's own reason is kept
@@ -43,6 +56,10 @@ func (e *ResponseError) DispatchCause() seam.UnderlyingCause {
 	message := "Ollama answered, but Gormlin could not accept its response (" + e.Reason + ")."
 	if e.Reason == "unsupported_done_reason" {
 		message = e.doneReasonMessage()
+	}
+	if e.Reason == "tool_calls_done_without_calls" {
+		// The literal is Gormlin's own accepted token, never provider text.
+		message = "Ollama ended the answer with done_reason \"tool_calls\", but the turn carried no tool call. The turn did not complete."
 	}
 	if e.ProviderMessage != "" {
 		message = "Ollama reported an error during its answer: " + e.ProviderMessage
@@ -94,7 +111,7 @@ func logResponseFailure(log *slog.Logger, err error) {
 		return
 	}
 	attrs := []any{"reason", response.Reason, "request_sent", true, "provider_answered", true}
-	if response.Reason == "unsupported_done_reason" {
+	if response.namesDoneReason() {
 		value, omitted, length := boundedDoneReason(response.DoneReason)
 		attrs = append(attrs, "done_reason_kind", response.DoneReasonKind, "done_reason", value,
 			"done_reason_value_omitted", omitted, "done_reason_bytes", length)

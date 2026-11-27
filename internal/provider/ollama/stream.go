@@ -180,6 +180,17 @@ func (d *decoder) chunk(raw []byte) error {
 		d.out.StopReason = seam.StopReasonEndTurn
 	case "length":
 		d.out.StopReason = seam.StopReasonMaxTokens
+	case "tool_calls":
+		// MiniMax (on the Ollama cloud relay) ends a frame that carries tool
+		// calls with the OpenAI-style "tool_calls" instead of "stop". The
+		// calls themselves usually arrive on an earlier frame of the same
+		// turn, so the check is on the whole turn, not this frame. Claiming
+		// tool calls with none received is refused rather than completed as
+		// an empty success.
+		if len(d.out.ToolCalls) == 0 {
+			return toolCallsDoneWithoutCalls(doneReason, doneReasonKind)
+		}
+		d.out.StopReason = seam.StopReasonToolUse
 	default:
 		return unsupportedDoneReason(doneReason, doneReasonKind)
 	}
