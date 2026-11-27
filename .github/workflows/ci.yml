@@ -55,6 +55,21 @@ jobs:
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
 
+      # The frontend's own tests. tsc proves the types; this proves the tests a
+      # Node strip-only loader has to run still pass, so a stale assertion or an
+      # unsupported syntax cannot rot here unnoticed.
+      - name: Frontend tests (node --test)
+        shell: pwsh
+        working-directory: frontend
+        run: |
+          # build.ps1 already ran npm ci; reinstall only if it left no modules.
+          if (-not (Test-Path -LiteralPath node_modules -PathType Container)) {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
+          }
+          node --test
+          if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
+
       - name: wiregen check (committed wire views are current)
         shell: pwsh
         run: |
