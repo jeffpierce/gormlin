@@ -170,7 +170,7 @@ func midStreamFailure(errorType string) *seam.TypedError {
 		return &failure
 	}
 	failure := anthropicFailure(seam.CodeProviderRejected, seam.RetryCauseDependent, seam.PresentationTransient, "stream_error_event", errorType,
-		"Anthropic ended this reply with an error ("+errorType+"). Any partial reply above is incomplete. Send again; if it repeats, the anthropic.sse.receipt log line has the error type.")
+		"Anthropic ended this reply with an error ("+errorType+"). Any partial reply above is incomplete. Send again; if it repeats, the provider.anthropic.attempt event in the log has the error type (sse.provider_error_type).")
 	return &failure
 }
 

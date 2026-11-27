@@ -55,9 +55,9 @@ type inputTransformation struct {
 	Reason string `json:"reason"`
 }
 
-// logInputTransformations makes a provider-side drop of replayed reasoning
+// noteInputTransformations makes a provider-side drop of replayed reasoning
 // visible: the reply proceeds, but without the dropped blocks' reasoning.
-func (s *streamState) logInputTransformations(entries []inputTransformation) {
+func (s *streamState) noteInputTransformations(entries []inputTransformation) {
 	if len(entries) == 0 {
 		return
 	}
@@ -78,7 +78,9 @@ func (s *streamState) logInputTransformations(entries []inputTransformation) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	s.log.WarnContext(s.ctx, "anthropic: provider transformed replayed thinking",
-		"decision", "thinking_blocks_dropped_by_provider", "entries", len(entries), "dropped", s.thinkingDropped,
-		"types_and_reasons", strings.Join(keys, ","), "first_path", first, "effect", "provider removed thinking blocks from the replayed history")
+	// The dropped blocks also reach the outcome as a reasoning_replay adjustment.
+	s.unit.Set("sse.input_transformations", len(entries))
+	s.unit.Set("sse.thinking_dropped", s.thinkingDropped)
+	s.unit.Set("sse.transformation_types_and_reasons", strings.Join(keys, ","))
+	s.unit.Set("sse.transformation_first_path", first)
 }

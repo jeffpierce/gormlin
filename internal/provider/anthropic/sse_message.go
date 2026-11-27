@@ -31,8 +31,8 @@ func (s *streamState) handleMessageStart(data []byte) error {
 	if err := s.observeUsage("usage_update"); err != nil {
 		return err
 	}
-	s.log.InfoContext(s.ctx, "anthropic.sse.message_start", "provider_session", p.Message.ID, "usage", len(s.usageFacts) > 0)
-	s.logInputTransformations(p.Message.InputTransformations)
+	s.unit.Set("sse.provider_session", p.Message.ID)
+	s.noteInputTransformations(p.Message.InputTransformations)
 	return nil
 }
 
@@ -64,7 +64,6 @@ func (s *streamState) handleMessageDelta(data []byte) error {
 	if err := s.observeUsage("usage_update"); err != nil {
 		return err
 	}
-	s.log.InfoContext(s.ctx, "anthropic.sse.message_delta", "stop_reason", s.stopReason, "stop_category", s.stopCategory, "usage", len(s.usageFacts) > 0)
 	return nil
 }
 
@@ -86,9 +85,7 @@ func (s *streamState) handleMessageStop() error {
 		return err
 	}
 	s.terminal, s.terminalType = true, seam.StreamMessageCompleted
-	s.log.InfoContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
-		"terminal_event_type", string(s.terminalType), "stop_reason", s.stopReason,
-		"tool_count", len(s.toolCalls), "usage", len(s.usageFacts) > 0)
+	s.unit.Set("sse.usage_reported", len(s.usageFacts) > 0)
 	return nil
 }
 
@@ -107,10 +104,7 @@ func (s *streamState) failEarlyStop() error {
 		return err
 	}
 	s.terminal, s.terminalType, s.terminalErr = true, seam.StreamMessageFailed, stop
-	s.log.InfoContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
-		"terminal_event_type", string(s.terminalType), "stop_reason", s.stopReason,
-		"stop_category", s.stopCategory, "decision", "reply_ended_early_failed",
-		"usage", len(s.usageFacts) > 0)
+	s.unit.Set("sse.usage_reported", len(s.usageFacts) > 0)
 	return nil
 }
 
@@ -125,7 +119,7 @@ func (s *streamState) handleError(data []byte) error {
 		return err
 	}
 	// Anthropic's free-form message can echo submitted content, so only its
-	// documented type travels; the message length is logged for diagnosis.
+	// documented type travels; the message length is recorded for diagnosis.
 	providerErr := &SSEProviderError{Type: boundedToken(p.Error.Type)}
 	if providerErr.Type == "" {
 		providerErr.Type = "error"
@@ -137,8 +131,7 @@ func (s *streamState) handleError(data []byte) error {
 	}
 	s.terminal, s.terminalType = true, seam.StreamMessageFailed
 	s.terminalErr = &SSEError{Event: "error", Cause: providerErr}
-	s.log.WarnContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
-		"terminal_event_type", string(s.terminalType), "error_type", providerErr.Type,
-		"provider_message_bytes", len(p.Error.Message), "effect", "turn failed with a provider error")
+	s.unit.Set("sse.provider_error_type", providerErr.Type)
+	s.unit.Set("sse.provider_message_bytes", len(p.Error.Message))
 	return nil
 }

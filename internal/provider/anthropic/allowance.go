@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -92,18 +93,19 @@ func parseFraction(s string) (float64, bool) {
 	return f, err == nil && f >= 0
 }
 
-// logAllowance records what the server said about the subscription. Paid extra
-// usage is a warning: it is the server saying this turn cost cash.
-func logAllowance(log *slog.Logger, a *seam.Allowance, model string) {
+// noteAllowance records what the server said about the subscription. Paid
+// extra usage is operator-actionable: it is the server saying this turn cost cash.
+func noteAllowance(unit *diag.Unit, log *slog.Logger, a *seam.Allowance, model string) {
 	if a == nil {
 		log.Debug("anthropic: no subscription allowance headers on response", "model", model)
 		return
 	}
-	attrs := []any{"model", model, "representative_claim", a.RepresentativeClaim, "five_hour_reported", a.FiveHour != nil,
-		"seven_day_reported", a.SevenDay != nil, "overage_billed", a.OverageBilled, "suspected_overage", a.SuspectedOverage}
+	unit.Set("allowance.representative_claim", a.RepresentativeClaim)
+	unit.Set("allowance.five_hour_reported", a.FiveHour != nil)
+	unit.Set("allowance.seven_day_reported", a.SevenDay != nil)
+	unit.Set("allowance.overage_billed", a.OverageBilled)
+	unit.Set("allowance.suspected_overage", a.SuspectedOverage)
 	if a.OverageBilled {
-		log.Warn("anthropic: turn billed as paid extra usage (overage), not the included subscription allowance", append(attrs, "effect", "turn billed as cash extra usage")...)
-		return
+		unit.MarkOperatorActionable()
 	}
-	log.Debug("anthropic: subscription allowance read", attrs...)
 }

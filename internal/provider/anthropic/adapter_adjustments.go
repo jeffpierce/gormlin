@@ -2,10 +2,10 @@ package anthropic
 
 import (
 	"encoding/json"
-	"fmt"
-	"log/slog"
 	"strconv"
+	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -45,7 +45,19 @@ func wireThinkingReceipt(body []byte) (string, string, int) {
 	return value, effort, request.MaxTokens
 }
 
-func logRequestDispatch(log *slog.Logger, req seam.DispatchRequest, body []byte, adjustments []seam.RequestAdjustment) {
+// noteBinding records which route and model this dispatch is bound to.
+func noteBinding(unit *diag.Unit, req seam.DispatchRequest) {
+	unit.Set("account_id", req.Binding.AccountID)
+	unit.Set("route_instance_id", req.Binding.RouteInstanceID)
+	unit.Set("route_generation", req.Binding.RouteGeneration)
+	unit.Set("route_type_id", req.Binding.RouteTypeID)
+	unit.Set("model", req.Binding.VendorModelID)
+}
+
+// noteRequest records what this attempt's body carried. The adjustments are
+// one field (setting:decision:reason:sent, in order) so a long list cannot
+// push other facts past the event's field cap.
+func noteRequest(unit *diag.Unit, req seam.DispatchRequest, body []byte, adjustments []seam.RequestAdjustment) {
 	wireThinking, wireEffort, wireOutputCap := wireThinkingReceipt(body)
 	decision, cause := "dispatch_provider_request", "accepted_request_setting"
 	if req.Purpose == ContextSummaryPurpose {
@@ -54,22 +66,34 @@ func logRequestDispatch(log *slog.Logger, req seam.DispatchRequest, body []byte,
 	if req.ContextSummaryRetry {
 		decision, cause = "retry_context_summary", "off_or_lowest_valid_effort"
 	}
-	attrs := []any{"receipt", true,
-		"operation_id", req.Command.OperationID, "decision", decision, "cause", cause,
-		"purpose", req.Purpose, "requested_output_cap", req.MaxTokens, "wire_output_cap", wireOutputCap,
-		"context_summary_retry", req.ContextSummaryRetry, "wire_thinking", wireThinking, "wire_effort", wireEffort,
-		"account_id", req.Binding.AccountID, "route_instance_id", req.Binding.RouteInstanceID,
-		"route_generation", req.Binding.RouteGeneration, "route_type_id", req.Binding.RouteTypeID,
-		"model", req.Binding.VendorModelID, "stream", req.Command.Stream,
-		"tool_count", countToolBlocks(req.Command.Input), "body_bytes", len(body)}
+	unit.Set("decision", decision)
+	unit.Set("decision_cause", cause)
+	unit.Set("purpose", req.Purpose)
+	unit.Set("requested_output_cap", req.MaxTokens)
+	unit.Set("wire_output_cap", wireOutputCap)
+	unit.Set("context_summary_retry", req.ContextSummaryRetry)
+	unit.Set("wire_thinking", wireThinking)
+	unit.Set("wire_effort", wireEffort)
+	unit.Set("stream", req.Command.Stream)
+	unit.Set("tool_count", countToolBlocks(req.Command.Input))
+	unit.Set("body_bytes", len(body))
 	wireTools, wireDeferred, wireNames := wireToolsReceipt(body)
-	attrs = append(attrs, "wire_tool_definitions", wireTools, "wire_tools_deferred", wireDeferred, "wire_tool_names", wireNames)
+	unit.Set("wire_tool_definitions", wireTools)
+	unit.Set("wire_tools_deferred", wireDeferred)
+	unit.Set("wire_tool_names", wireNames)
 	systemBytes, toolBytes, deferredBytes, messageBytes := wireSectionBytes(body)
-	attrs = append(attrs, "wire_system_bytes", systemBytes, "wire_tools_bytes", toolBytes, "wire_deferred_tools_bytes", deferredBytes, "wire_messages_bytes", messageBytes)
-	for i, adjustment := range adjustments {
-		attrs = append(attrs, fmt.Sprintf("request_adjustment_%d", i), adjustment.Setting+":"+adjustment.Decision+":"+adjustment.Reason+":"+adjustment.Sent)
+	unit.Set("wire_system_bytes", systemBytes)
+	unit.Set("wire_tools_bytes", toolBytes)
+	unit.Set("wire_deferred_tools_bytes", deferredBytes)
+	unit.Set("wire_messages_bytes", messageBytes)
+	if len(adjustments) == 0 {
+		return
 	}
-	log.Info("anthropic: request dispatch", attrs...)
+	parts := make([]string, len(adjustments))
+	for i, adjustment := range adjustments {
+		parts[i] = adjustment.Setting + ":" + adjustment.Decision + ":" + adjustment.Reason + ":" + adjustment.Sent
+	}
+	unit.Set("request_adjustments", strings.Join(parts, ","))
 }
 
 func encodeBody(codec RequestCodec, req seam.DispatchRequest) ([]byte, []seam.RequestAdjustment, error) {

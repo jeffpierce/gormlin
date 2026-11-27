@@ -1,10 +1,7 @@
 package anthropic
 
 import (
-	"context"
 	"encoding/json"
-	"log/slog"
-	"mime"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -27,11 +24,9 @@ type sendPlan struct {
 	stripped  int  // thinking blocks the strip removed (applied plans only)
 }
 
-// sendResult is the final attempt: a 2xx response for the caller to decode, a
-// non-2xx evidence row and error, or a transport error. applied is what that
-// final attempt actually carried.
+// sendResult is one attempt's send: a non-2xx evidence row and error, or a
+// transport error. applied is what that attempt actually carried.
 type sendResult struct {
-	resp    *http.Response
 	ev      seam.Evidence
 	perr    error
 	err     error
@@ -45,64 +40,6 @@ type sendResult struct {
 var outputLimits sync.Map
 
 var maxTokensRejection = regexp.MustCompile(`max_tokens: (\d+) > (\d+)`)
-
-// sendWithRecovery sends the encoded body and replays it when Anthropic rejects
-// it for a reason the vendor documents a fix for: an invalidated replayed
-// thinking block (drop_block, then strip) or a max_tokens above the model's
-// output limit (lowered to that limit). The usage effect marker runs once.
-func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
-	cred seam.HTTPCredentialHandle, body []byte, encoded []seam.RequestAdjustment, beforeEffect func(context.Context) error) sendResult {
-	account, model := string(req.Binding.AccountID), req.Binding.VendorModelID
-	plan := sendPlan{dropBlock: rememberedBindingMode(req.Binding) == "drop_block"}
-	if limit, ok := outputLimits.Load(recoveryKey(req.Binding)); ok && recoveryScopeComplete(req.Binding) {
-		plan.maxTokens = limit.(int)
-	}
-	replays := map[string]int{}
-	for attempt := 1; ; attempt++ {
-		wire, beta, applied := applySendPlan(body, plan)
-		if applied.maxTokens > 0 && attempt == 1 {
-			log.Info("anthropic: max_tokens lowered to the model's output limit learned from Anthropic",
-				"receipt", true, "decision", "max_tokens_clamped", "model_id", model, "max_tokens_sent", applied.maxTokens)
-		}
-		logRequestDispatch(log.With("attempt", attempt), req, wire, append(seam.CloneRequestAdjustments(encoded), recoveryAdjustments(body, wire, applied)...))
-		trace := &sendTrace{}
-		effect := beforeEffect
-		if attempt > 1 {
-			effect = nil // this attempt's effect boundary is already recorded
-		}
-		resp, err := a.transport.send(ctx, wire, cred, effect, beta, trace)
-		if err != nil {
-			return sendResult{err: err, wire: wire, trace: trace, applied: applied}
-		}
-		mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-		if mediaErr != nil || len(mediaType) > 128 {
-			mediaType = "unavailable"
-		}
-		log.Info("anthropic: response received", "receipt", true, "status", resp.StatusCode, "attempt", attempt,
-			"requested_stream", req.Command.Stream, "response_media_type", mediaType,
-			"thinking_drop_block", applied.dropBlock, "thinking_stripped", applied.strip,
-			"thinking_blocks_stripped", applied.stripped)
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return sendResult{resp: resp, wire: wire, trace: trace, applied: applied}
-		}
-		ev, perr := captureNon2xx(resp)
-		_, canDropBlock := withDropBlock(wire)
-		next, decision, kind := nextSendPlan(applied, resp.StatusCode, perr, req.Binding, canDropBlock)
-		if decision == "" || replays[kind] >= replayBudget[kind] {
-			if decision != "" {
-				log.Warn("anthropic: documented recovery already used for this request; not replaying",
-					"decision", "recovery_budget_exhausted", "next_recovery", decision, "attempt", attempt,
-					"rejected_request_id", ev.ProviderRequestID, "account_id", account, "model_id", model)
-			}
-			return sendResult{ev: ev, perr: perr, wire: wire, trace: trace, applied: applied}
-		}
-		replays[kind]++
-		log.Info("anthropic: request rejected; replaying with the documented recovery",
-			"receipt", true, "decision", decision, "attempt", attempt, "status", resp.StatusCode,
-			"rejected_request_id", ev.ProviderRequestID, "account_id", account, "model_id", model)
-		plan = next
-	}
-}
 
 // applySendPlan rewrites the encoded body for one attempt. A drop_block plan on
 // a request without thinking cannot apply and is reported as not applied.

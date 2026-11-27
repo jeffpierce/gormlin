@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -82,7 +83,7 @@ func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.Opaq
 		if name == "" {
 			return &SSEError{Event: "event_type", Cause: fmt.Errorf("SSE frame has no event type")}
 		}
-		state.log.DebugContext(ctx, "anthropic.sse.frame", "event", name, "bytes", len(data))
+		state.unit.Count("sse_frames", 1)
 		return state.handleEvent(name, []byte(data))
 	}
 
@@ -123,9 +124,10 @@ func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.Opaq
 		return state.result(), err
 	}
 
-	err := &StreamTerminalError{}
-	state.log.WarnContext(ctx, "anthropic.sse.terminal_lost", "error_type", fmt.Sprintf("%T", err), "effect", "turn failed; the reply stream ended without a terminal event")
-	return state.result(), err
+	// The reply stream ended without a terminal event; the attempt's event
+	// takes its cause from this error.
+	state.unit.Set("sse.terminal_lost", true)
+	return state.result(), &StreamTerminalError{}
 }
 
 type sseFrame struct {
@@ -172,6 +174,7 @@ type streamState struct {
 	stream  seam.OpaqueID
 	sink    seam.StreamSink
 	log     *slog.Logger
+	unit    *diag.Unit // the attempt this reply belongs to; nil-safe
 	seq     int64
 	message seam.OpaqueID
 
@@ -209,7 +212,7 @@ func newStreamState(ctx context.Context, codec SSECodec, streamID seam.OpaqueID,
 		log = log.With(seam.LogKeyTraceID, string(traceID))
 	}
 	observer, requestID := usageObserverFromContext(ctx)
-	return &streamState{ctx: ctx, codec: codec, stream: streamID, sink: sink, log: log,
+	return &streamState{ctx: ctx, unit: diag.UnitFrom(ctx), codec: codec, stream: streamID, sink: sink, log: log,
 		usageFacts: make(map[string]json.RawMessage), tools: newToolAccumulatorSet(), parts: newAssistantParts(bindingFromContext(ctx), routeModelFromContext(ctx)),
 		usageObserver: observer, requestID: requestID, allowance: allowanceFromContext(ctx)}
 }

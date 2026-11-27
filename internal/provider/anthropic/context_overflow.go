@@ -3,11 +3,11 @@ package anthropic
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -100,7 +100,7 @@ var digitsOnly = regexp.MustCompile(`^([0-9][0-9,]*)$`)
 // rejectedOutcome is the non-2xx outcome. A classified context overflow
 // carries the one typed seam error on Failure and in the error chain; every
 // other rejection keeps the classifier-owned raw evidence path unchanged.
-func rejectedOutcome(log *slog.Logger, req seam.DispatchRequest, ev seam.Evidence, err error) (seam.DispatchOutcome, error) {
+func rejectedOutcome(unit *diag.Unit, req seam.DispatchRequest, ev seam.Evidence, err error) (seam.DispatchOutcome, error) {
 	out := seam.DispatchOutcome{Evidence: []seam.Evidence{ev}}
 	var perr *providerError
 	if !errors.As(err, &perr) {
@@ -114,9 +114,10 @@ func rejectedOutcome(log *slog.Logger, req seam.DispatchRequest, ev seam.Evidenc
 	typed.UnderlyingCause.ProviderStatus, typed.UnderlyingCause.ProviderRequestID = ev.ProviderStatus, ev.ProviderRequestID
 	out.Evidence[0].ProviderErrorCode = overflow.ProviderCode
 	out.Failure = &typed
-	log.Info("anthropic: context overflow classified", "receipt", true, "request_id", ev.ProviderRequestID,
-		"model", req.Binding.VendorModelID, "provider_code", overflow.ProviderCode, "limit_kind", overflow.LimitKind,
-		"limit_tokens", countValue(overflow.LimitTokens), "requested_tokens", countValue(overflow.RequestedTokens))
+	unit.Set("overflow.provider_code", overflow.ProviderCode)
+	unit.Set("overflow.limit_kind", overflow.LimitKind)
+	unit.Set("overflow.limit_tokens", countValue(overflow.LimitTokens))
+	unit.Set("overflow.requested_tokens", countValue(overflow.RequestedTokens))
 	return out, errors.Join(typed, err)
 }
 
