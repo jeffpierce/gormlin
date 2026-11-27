@@ -75,6 +75,10 @@ func (o *streamObservation) log(log *slog.Logger, result seam.DispatchOutcome) {
 		"final_assistant_reasoning_bytes", assistantReasoningBytes,
 		"final_assistant_reasoning_sha256", hex.EncodeToString(assistantReasoningHash),
 		"mapped_stop_reason", result.StopReason,
+		// tool_calls_received pairs with done_reason: a "tool_calls" final
+		// frame whose calls arrived on earlier frames still completes as a
+		// tool turn, and this count is what proves the turn carried them.
+		"tool_calls_received", len(result.ToolCalls),
 	}
 	log.Debug("ollama stream observation", attrs...)
 }

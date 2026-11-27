@@ -22,7 +22,7 @@ func TestUnsupportedDoneReasonNamesBoundedValue(t *testing.T) {
 		logged  string
 		omitted bool
 	}{
-		{"vendor token", "tool_calls", "tool_calls", false},
+		{"vendor token", "unload", "unload", false},
 		{"overlong value", long, "omitted", true},
 		{"value with a space", "tool calls", "omitted", true},
 	}
