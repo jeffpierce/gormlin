@@ -3,6 +3,7 @@ package codex
 import (
 	"encoding/json"
 
+	"github.com/jeffpierce/gormlin/internal/provider/codex/managedbroker"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -42,10 +43,17 @@ func (h *hostDispatch) observeOwnMCP(msg InboundMessage) ([]hostMCPCall, bool) {
 			"tool", item.Tool, "method", msg.Method, "projection", "suppressed")
 		return nil, true
 	}
-	if item.ID != "" {
+	var releasedTurn string
+	if msg.Decision == managedbroker.ReleasedHostMCPIntent {
+		releasedTurn = nativeTurnID(msg)
+		if releasedTurn == "" || releasedTurn == h.session.ProviderTurnID || nativeThreadID(msg) != h.session.ProviderSessionID {
+			h.log.Warn("codex: released host MCP intent coordinates invalid", "receipt", true, "item_id", item.ID, "tool", item.Tool)
+			return nil, true
+		}
+	} else if item.ID != "" {
 		h.ownMCPItems[item.ID] = true
 	}
-	matched, ready, err := h.mcpIntents.start(item.ID, item.Tool, item.Arguments)
+	matched, ready, err := h.mcpIntents.start(item.ID, item.Tool, item.Arguments, releasedTurn)
 	if err != nil {
 		h.log.Warn("codex: operation-local MCP intent was not joinable", "receipt", true,
 			"item_id", item.ID, "tool", item.Tool, "method", msg.Method, "cause_type", "native_intent_invalid", "effect", "tool call will not be matched to its native item")
@@ -56,7 +64,7 @@ func (h *hostDispatch) observeOwnMCP(msg InboundMessage) ([]hostMCPCall, bool) {
 		}
 		h.log.Info("codex: operation-local MCP intent observed", "receipt", true,
 			"thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID,
-			"item_id", item.ID, "tool", item.Tool, "state", state, "call_ids", hostMCPCallIDs(matched))
+			"item_id", item.ID, "tool", item.Tool, "state", state, "call_ids", hostMCPCallIDs(matched), "old_turn_id", releasedTurn)
 	}
 	h.log.Debug("codex: operation-local MCP lifecycle echo", "item_id", item.ID,
 		"tool", item.Tool, "method", msg.Method, "projection", "suppressed")
@@ -96,6 +104,11 @@ func (h *hostDispatch) pendingMCPIntentCount() int {
 
 func (h *hostDispatch) dispatchMatchedMCP(a *Adapter, calls []hostMCPCall, sink seam.StreamSink, seq *int64, messageID seam.OpaqueID) {
 	for _, call := range calls {
+		itemID := h.mcpIntents.claimedIntentID(call.callID)
+		if oldTurn := h.mcpIntents.intents[itemID].releasedTurn; oldTurn != "" {
+			h.answerUnjoinedMCP(call, managedbroker.ReleasedHostMCPIntent, "Codex sent this tool request for a released turn. Gormlin did not run it in the current turn.", itemID, oldTurn)
+			continue
+		}
 		h.admitMCP(a, call, sink, seq, messageID)
 	}
 }

@@ -41,7 +41,7 @@ const (
 // edge normalizer in native_projection.go for older observed payloads.
 const (
 	itemTypeCommandExecution  = "commandExecution"
-	itemTypeMCPToolCall       = "mcpToolCall"
+	itemTypeMCPToolCall       = appserver.ItemTypeMCPToolCall
 	itemTypeContextCompaction = "contextCompaction"
 	legacyCommandExecution    = "command_execution"
 	legacyMCPToolCall         = "mcp_tool_call"

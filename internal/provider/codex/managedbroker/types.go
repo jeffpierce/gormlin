@@ -4,7 +4,6 @@ package managedbroker
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -92,7 +91,7 @@ type broker struct {
 	latePending          int
 	lateSealed           bool
 	lateErr              error
-	threadResources      map[threadResourceKey]io.Closer
+	threadResources      map[threadResourceKey]threadResource
 }
 
 type turnKey struct{ thread, turn string }

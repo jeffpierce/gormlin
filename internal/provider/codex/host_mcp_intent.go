@@ -8,10 +8,11 @@ import (
 )
 
 type hostMCPIntent struct {
-	itemID string
-	tool   string
-	args   []byte
-	active bool
+	itemID       string
+	tool         string
+	args         []byte
+	active       bool
+	releasedTurn string
 }
 
 type hostMCPIntentQueue struct {
@@ -92,7 +93,7 @@ func (q *hostMCPIntentQueue) offer(call hostMCPCall) ([]hostMCPCall, bool, error
 	return nil, false, nil
 }
 
-func (q *hostMCPIntentQueue) start(itemID, tool string, raw json.RawMessage) ([]hostMCPCall, bool, error) {
+func (q *hostMCPIntentQueue) start(itemID, tool string, raw json.RawMessage, releasedTurn string) ([]hostMCPCall, bool, error) {
 	q.pruneCancelled()
 	if q.closed || itemID == "" || tool == "" {
 		return nil, false, fmt.Errorf("native MCP intent is unqualified")
@@ -104,7 +105,7 @@ func (q *hostMCPIntentQueue) start(itemID, tool string, raw json.RawMessage) ([]
 	if _, exists := q.intents[itemID]; exists {
 		return nil, false, fmt.Errorf("native MCP item identity repeated")
 	}
-	intent := hostMCPIntent{itemID: itemID, tool: tool, args: args, active: true}
+	intent := hostMCPIntent{itemID: itemID, tool: tool, args: args, active: true, releasedTurn: releasedTurn}
 	q.intents[itemID] = intent
 	q.intentOrder = append(q.intentOrder, itemID)
 	for _, callID := range q.order {
@@ -134,7 +135,6 @@ func (q *hostMCPIntentQueue) complete(itemID string) {
 }
 
 func (q *hostMCPIntentQueue) cancelPending() []hostMCPCall {
-	q.pruneCancelled()
 	q.closed = true
 	var calls []hostMCPCall
 	for _, callID := range q.order {

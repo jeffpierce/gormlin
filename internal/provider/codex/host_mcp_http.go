@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,6 +24,7 @@ type hostMCPCall struct {
 	tool       string
 	arguments  json.RawMessage
 	ctx        context.Context
+	receivedAt time.Time
 	reply      func(*hostMCPToolResult, error)
 }
 type hostMCPRequest struct {
@@ -170,7 +172,7 @@ func (s *hostMCPServer) handleToolCall(w http.ResponseWriter, r *http.Request, r
 	unregister := s.registerCancel(r.Header.Get("Mcp-Session-Id"), request.ID, cancel)
 	defer func() { unregister(); cancel() }()
 	response := make(chan hostMCPWaiter, 1)
-	call := hostMCPCall{callID: callID, requestKey: requestKey, tool: params.Name, arguments: params.Arguments, ctx: callCtx,
+	call := hostMCPCall{callID: callID, requestKey: requestKey, tool: params.Name, arguments: params.Arguments, ctx: callCtx, receivedAt: time.Now(),
 		reply: func(result *hostMCPToolResult, err error) { response <- hostMCPWaiter{result: result, err: err} }}
 	select {
 	case host.mcpCalls <- call:
@@ -181,18 +183,25 @@ func (s *hostMCPServer) handleToolCall(w http.ResponseWriter, r *http.Request, r
 		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host operation was cancelled.")})
 		return
 	}
+	var reply hostMCPWaiter
 	select {
-	case reply := <-response:
-		if reply.err != nil || reply.result == nil {
-			writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host tool result is unavailable.")})
-			return
-		}
-		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: reply.result})
+	case reply = <-response:
 	case <-callCtx.Done():
 		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host tool request was cancelled.")})
+		return
 	case <-host.ctx.Done():
-		writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host operation was cancelled.")})
+		// Terminal settlement can post a result just before the dispatch closes.
+		select {
+		case reply = <-response:
+		default:
+			writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: failedHostMCPResult("Host operation was cancelled.")})
+			return
+		}
 	}
+	if reply.err != nil || reply.result == nil {
+		reply.result = failedHostMCPResult("Host tool result is unavailable.")
+	}
+	writeHostMCP(w, hostMCPResponse{JSONRPC: "2.0", ID: request.ID, Result: reply.result})
 }
 
 type hostMCPWaiter struct {

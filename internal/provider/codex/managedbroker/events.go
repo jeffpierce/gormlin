@@ -152,6 +152,9 @@ func (b *broker) routeWithRetentionLocked(event managedprocess.Event, replay boo
 	}
 	if ids.TurnID != "" {
 		if (retained.closed || b.pendingTurnLocked(turnKey{ids.ThreadID, ids.TurnID})) && (owner.turn != ids.TurnID || (owner.released && event.Method != appserver.NotifTurnCompleted)) {
+			if b.routeReleasedHostMCPStartLocked(owner, event, ids) {
+				return
+			}
 			b.rejectLocked(event, "released_turn")
 			b.record(owner, "late_event_tombstone", event.Method)
 			return

@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/egress"
+	"github.com/jeffpierce/gormlin/internal/provider/codex/managedbroker"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const hostMCPServerName = "gormlin_host"
+const hostMCPServerName = managedbroker.HostMCPServerName
 
 // codexReasoningSummary is the reasoning-summary setting sent with every
 // thread: Codex chooses the fullest summary the model offers.
