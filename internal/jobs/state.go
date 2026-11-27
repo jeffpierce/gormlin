@@ -2,7 +2,9 @@ package jobs
 
 import (
 	"context"
+	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -31,33 +33,39 @@ func (s *Store) Lookup(_ context.Context, id seam.OpaqueID) (seam.JobRecord, err
 
 // Settle writes the terminal evidence. A job that is already terminal keeps
 // its first evidence. A detached foreground job's parent is told through the
-// in-process result outbox once the file is written.
-func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (seam.JobRecord, error) {
-	if err := validateTarget(target); err != nil {
-		return seam.JobRecord{}, err
+// in-process result outbox once the file is written. Every call ends in one
+// terminal job event (terminal_event.go), written after the file write.
+func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (settled seam.JobRecord, err error) {
+	var b body
+	var finish func()
+	var wait time.Duration
+	if err = validateTarget(target); err == nil {
+		if !validOutcome(settlement.Outcome) || settlement.ReasonCode == "" {
+			err = jobErr(seam.CodeJobInvalid, "job settlement evidence is incomplete")
+		} else {
+			b, finish, wait, err = s.lockedLoad(ctx, target)
+		}
 	}
-	if !validOutcome(settlement.Outcome) || settlement.ReasonCode == "" {
-		return seam.JobRecord{}, jobErr(seam.CodeJobInvalid, "job settlement evidence is incomplete")
-	}
-	finish, err := s.beginMutation(ctx, target.JobID)
+	unit := s.startTerminalUnit(ctx, unitJobSettle, target, b.Record.Producer.OperationID)
+	defer unit.End(&err)
+	unit.AddStage("lock_wait", wait)
+	unit.Set("offered_outcome", string(settlement.Outcome))
+	unit.Set("offered_reason", settlement.ReasonCode)
+	wrote := false
+	defer func() { endTerminalFailure(unit, err, wrote) }()
 	if err != nil {
 		return seam.JobRecord{}, err
 	}
-	s.mu.Lock()
 	defer s.unlockMutation(finish)
-	b, err := s.load(target)
-	if err != nil {
-		return seam.JobRecord{}, err
-	}
 	record := b.Record
 	if !sameOwner(record.Owner, owner) {
 		return seam.JobRecord{}, jobErr(seam.CodeJobDenied, "job settlement owner does not match admission owner")
 	}
 	if record.State == seam.JobTerminal {
-		s.afterMutation(func() {
-			s.log.Info("job settlement ignored", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-				"decision", "already_terminal", "outcome", record.Outcome, "offered_outcome", settlement.Outcome)
-		})
+		recordTerminal(unit, record, jobfiles.WriteReport{})
+		unit.Set("decision", "already_terminal")
+		unit.SetOutcome(seam.UnitOutcomeNoop)
+		unit.SetEffect(seam.EffectNone)
 		return record, nil
 	}
 	if err := validateSettlement(record, settlement); err != nil {
@@ -74,17 +82,21 @@ func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.Ho
 	}
 	b.Record.ControlRevision++
 	result := settleWaiter(&b)
-	if err = s.saveMutation(b); err != nil {
+	var report jobfiles.WriteReport
+	wrote = true
+	if err = s.saveTerminal(b, &report); err != nil {
 		return seam.JobRecord{}, err
 	}
 	delete(s.active, target)
 	if result != nil {
 		s.insertResult(*result, b.Record.UpdatedAt)
 	}
-	s.logState(b.Record, "settled")
+	recordTerminal(unit, b.Record, report)
+	unit.SetEffect(seam.EffectCommitted)
 	if unconfirmed {
-		s.log.Info("job settled with container completion unconfirmed", "module", "jobs", "receipt", true, "job_id", target.JobID,
-			"job_attempt_id", target.JobAttemptID, "outcome", settlement.Outcome, "reason", settlement.ReasonCode, "cause", b.Record.Cause)
+		// The settlement completed; a leftover container may still be running,
+		// which an operator checks (WARN, Recent problems).
+		unit.MarkOperatorActionable()
 	}
 	return b.Record, nil
 }

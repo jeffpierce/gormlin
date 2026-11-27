@@ -21,6 +21,10 @@ type accounting struct {
 func (p *process) observe() {
 	result := seam.JobProcessExit{}
 	var observedErr error
+	// Group membership is polled every 25 ms; its changes are counted for the
+	// one end line instead of a line per change.
+	var membershipChanges int
+	var peakActive uint32
 	defer func() {
 		if recover() != nil {
 			observedErr = errors.Join(observedErr, failure("observer_panic", errors.New("process observation was interrupted")))
@@ -31,7 +35,8 @@ func (p *process) observe() {
 		// A failing diagnostic cannot suppress the immutable observation.
 		defer func() { _ = recover() }()
 		fields := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken,
-			"root_exited", result.RootExited, "group_empty", result.GroupEmpty, "output_drain_complete", result.OutputDrainComplete}
+			"root_exited", result.RootExited, "group_empty", result.GroupEmpty, "output_drain_complete", result.OutputDrainComplete,
+			"membership_changes", membershipChanges, "peak_active_processes", peakActive}
 		if result.RootExitCode != nil {
 			fields = append(fields, "root_exit_code", *result.RootExitCode)
 		}
@@ -61,8 +66,8 @@ func (p *process) observe() {
 			return
 		}
 		if counts.ActiveProcesses != lastActive {
-			p.log.Debug("job group membership count changed", "module", "jobs", "pid", p.id.PID,
-				"active_processes", counts.ActiveProcesses, "total_processes", counts.TotalProcesses)
+			membershipChanges++
+			peakActive = max(peakActive, counts.ActiveProcesses)
 			lastActive = counts.ActiveProcesses
 		}
 		if counts.ActiveProcesses == 0 && result.RootExited {
