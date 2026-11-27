@@ -5,9 +5,8 @@ import "time"
 type embeddingPhaseTimes struct {
 	configRead  time.Duration
 	gateWait    time.Duration
-	modelBefore time.Duration
+	modelLookup time.Duration
 	embedPost   time.Duration
-	modelAfter  time.Duration
 }
 
 type embeddingRuntimeMetrics struct {

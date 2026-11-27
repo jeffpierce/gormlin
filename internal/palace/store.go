@@ -28,6 +28,7 @@ type Store struct {
 	embedding             EmbeddingConfig
 	embeddingReader       func(context.Context) (EmbeddingConfig, error)
 	embeddingGate         chan struct{}
+	embeddingModels       sync.Map // endpoint\x00model -> embeddingModel, observed once per process
 	modelContexts         sync.Map // model digest -> embeddingModelContext, read once per digest
 	autoIndex             *IndexService
 	log                   *slog.Logger

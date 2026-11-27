@@ -3,9 +3,8 @@ package palace
 // whiff_query_vectors.go — Gormlin-native. How one whiff run gets a query
 // vector for every segment from one embedding request.
 //
-// Each embedding request costs two model-digest reads on the provider's paced
-// read route and, with the embedding model's keep-alive at its default of
-// zero, a model load. So the run asks once: the prompt's exact anchors ride
+// Each embedding request, with the embedding model's keep-alive at its default
+// of zero, may load the model. So the run asks once: the prompt's exact anchors ride
 // on the segmentation batch (whiffAnchorBatch), a prose segment's query vector
 // is the one segmentation already produced for it (its own block's vector, or
 // for a segment of several blocks the mean of theirs, which is the earlier

@@ -2,11 +2,10 @@ package palace
 
 // recall_query_batch.go — Gormlin-native. Stage 0's embedding capture for
 // several queries at once. One automatic whiff asks recall one query per prompt
-// segment; embedding them one call at a time cost two model-digest reads per
-// segment on the provider's paced read route, which is most of what made a
-// whiff take tens of seconds. The texts are embedded here in one batch under
-// one captured profile, and each vector is validated by the same rule stage 0
-// applies to a single query.
+// segment; embedding them one call at a time cost a model-digest read per
+// segment, which is most of what made a whiff take tens of seconds. The texts
+// are embedded here in one batch under one captured profile, and each vector is
+// validated by the same rule stage 0 applies to a single query.
 
 import (
 	"context"

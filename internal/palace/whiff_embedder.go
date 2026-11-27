@@ -13,8 +13,8 @@
 // NewStoreRecallEmbedder is declared in recall.go — store.go belongs to the
 // Store owner and this adapter adds no Store method.
 //
-// Single and batched inputs both pass through the Store's one captured profile,
-// request gate and model-stability checks. Batches map Ollama's ordered array
+// Single and batched inputs both pass through the Store's one captured profile
+// and request gate. Batches map Ollama's ordered array
 // response back to the segmenter without exposing vectors across the seam.
 package palace
 

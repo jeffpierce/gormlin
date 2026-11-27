@@ -26,14 +26,13 @@ func TestWhiffEmbedBatchUsesOneOrderedStoreRequest(t *testing.T) {
 				Model     string   `json:"model"`
 				Input     []string `json:"input"`
 				KeepAlive string   `json:"keep_alive"`
-				Truncate  bool     `json:"truncate"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Errorf("decode request: %v", err)
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if request.Model != "fixture:latest" || request.KeepAlive != "0" || request.Truncate ||
+			if request.Model != "fixture:latest" || request.KeepAlive != "0" ||
 				!reflect.DeepEqual(request.Input, []string{"first bounded text", "second bounded text"}) {
 				t.Errorf("request fields = %+v", request)
 			}
@@ -55,8 +54,8 @@ func TestWhiffEmbedBatchUsesOneOrderedStoreRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tags.Load() != 2 || embeds.Load() != 1 {
-		t.Fatalf("provider calls: tags=%d embeds=%d, want 2 digest observations and one batched embed", tags.Load(), embeds.Load())
+	if tags.Load() != 1 || embeds.Load() != 1 {
+		t.Fatalf("provider calls: tags=%d embeds=%d, want one model observation and one batched embed", tags.Load(), embeds.Load())
 	}
 	if !reflect.DeepEqual(vectors, [][]float32{{1, 0}, {0, 1}}) {
 		t.Fatalf("vectors = %v, want response order preserved", vectors)

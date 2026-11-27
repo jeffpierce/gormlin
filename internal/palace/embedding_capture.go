@@ -52,17 +52,12 @@ func (s *Store) captureIndexProfile(ctx context.Context) (EmbeddingConfig, seam.
 	return cfg, profile, err
 }
 
-func checkCapturedEmbedding(ctx context.Context, observed seam.PalaceEmbeddingProfile, checkDimensions bool) error {
+// capturedProfileFrom returns the profile an index worker was started with. Every
+// embed under that run carries it, so no per-request model observation is needed.
+func capturedProfileFrom(ctx context.Context) (seam.PalaceEmbeddingProfile, bool) {
 	capture, ok := ctx.Value(capturedEmbeddingKey{}).(capturedEmbedding)
 	if !ok || capture.profile == nil {
-		return nil
+		return seam.PalaceEmbeddingProfile{}, false
 	}
-	required := capture.profile
-	if observed.Model != required.Model || observed.ModelDigest != required.ModelDigest || observed.InputScheme != required.InputScheme {
-		return embeddingFailure("The embedding model no longer matches this index run's captured profile. Restore that model to resume, or start a new run.", "index_profile_changed")
-	}
-	if checkDimensions && observed.Dimensions != required.Dimensions {
-		return embeddingFailure("The embedding dimensions no longer match this index run's captured profile. No replacement vector was saved.", "index_dimensions_changed")
-	}
-	return nil
+	return *capture.profile, true
 }

@@ -17,7 +17,6 @@ type embeddingRequest struct {
 	Model     string            `json:"model"`
 	Input     any               `json:"input"`
 	KeepAlive string            `json:"keep_alive"`
-	Truncate  bool              `json:"truncate"`
 	Options   *embeddingOptions `json:"options,omitempty"`
 }
 

@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// observeEmbeddingModel reports the name and manifest digest Ollama has for the
+// configured model. It is reached from embeddingModelFor, at most once per
+// process, and is the only /api/tags read on the embedding path.
 func observeEmbeddingModel(ctx context.Context, client *http.Client, endpoint, selected string) (string, string, error) {
 	var reply struct {
 		Models []struct {
@@ -64,11 +66,7 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 		req.Header.Set("Content-Type", "application/json")
 	}
 	var resp *http.Response
-	if method == http.MethodGet {
-		resp, err = readhttp.Do(client, req, "ollama.embedding.models")
-	} else {
-		resp, err = client.Do(req)
-	}
+	resp, err = client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return embeddingContextError(ctx.Err())

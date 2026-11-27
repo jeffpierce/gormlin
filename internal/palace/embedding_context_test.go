@@ -17,10 +17,11 @@ import (
 // context; the declared context is read once per digest and receipted; an
 // entry beyond it stays refused under its own cause.
 func TestEmbeddingServesModelAtDeclaredContext(t *testing.T) {
-	var shows atomic.Int32
+	var shows, tags atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
+			tags.Add(1)
 			fmt.Fprintf(w, `{"models":[{"name":"fixture:latest","digest":"sha256:%s"}]}`, strings.Repeat("a", 64))
 		case "/api/show":
 			shows.Add(1)
@@ -58,8 +59,8 @@ func TestEmbeddingServesModelAtDeclaredContext(t *testing.T) {
 			t.Fatalf("long entry within the declared context must embed: %v", err)
 		}
 	}
-	if shows.Load() != 1 || strings.Count(logs.String(), "palace embedding model context") != 1 {
-		t.Fatalf("model context reads = %d, want one /api/show and one receipt per digest", shows.Load())
+	if tags.Load() != 1 || shows.Load() != 1 || strings.Count(logs.String(), "palace embedding model context") != 1 {
+		t.Fatalf("model reads = tags:%d show:%d, want one digest observation and one /api/show per digest", tags.Load(), shows.Load())
 	}
 	_, _, err = store.generateEmbeddings(context.Background(), []string{strings.Repeat("x", 5000)})
 	if err == nil || !strings.Contains(err.Error(), "longer than the embedding model's context") {
