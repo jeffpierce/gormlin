@@ -89,7 +89,7 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $canary -Force -ErrorAction SilentlyContinue
           }
-          if (Test-Path -LiteralPath $canary) { throw "could not remove the typecheck canary $canary; refusing to let it reach later steps" }
+          if (Test-Path -LiteralPath $canary) { $out | ForEach-Object { Write-Host $_ }; throw "could not remove the typecheck canary $canary; refusing to let it reach later steps" }
           $caught = @($out | Where-Object { $_ -match '__ci_typecheck_canary\.ts\(\d+,\d+\): error TS2322' })
           if ($code -eq 0 -or $caught.Count -eq 0) {
             $out | ForEach-Object { Write-Host $_ }
@@ -99,12 +99,23 @@ jobs:
           $src = ($srcRoot -replace '\\', '/') + '/'
           $listed = @(npx tsc --noEmit --listFilesOnly)
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --listFilesOnly failed: $LASTEXITCODE" }
-          $inputs = @($listed | ForEach-Object { $_ -replace '\\', '/' } | Where-Object { $_.StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\.tsx?$' -and $_ -notmatch '\.d\.tsx?$' } | Sort-Object -Unique)
-          $onDisk = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File | Where-Object { $_.Name -match '\.tsx?$' -and $_.Name -notmatch '\.d\.tsx?$' })
-          if ($onDisk.Count -eq 0) { throw "frontend/src has no .ts/.tsx source files; refusing to report an empty gate as green" }
-          if ($inputs.Count -ne $onDisk.Count) { throw "tsc's program holds $($inputs.Count) of the $($onDisk.Count) .ts/.tsx files under frontend/src; refusing to report a partial typecheck as green" }
-          $unchecked = @($onDisk | Select-String -Pattern '@ts-nocheck' -SimpleMatch -List | ForEach-Object { $_.Path })
-          if ($unchecked.Count -gt 0) { $unchecked | ForEach-Object { Write-Host "  @ts-nocheck: $_" }; throw "$($unchecked.Count) frontend/src file(s) opt out of type checking with @ts-nocheck; refusing to report them as checked" }
+          # Declaration files are .d.ts/.d.mts/.d.cts only; TypeScript checks a .d.tsx as
+          # ordinary source. -Force includes hidden files. The two sides are compared as
+          # path sets, not counts.
+          $isSource = { param($n) $n -match '\.(ts|tsx|mts|cts)$' -and $n -notmatch '\.d\.(ts|mts|cts)$' }
+          $inputs = @($listed | ForEach-Object { $_ -replace '\\', '/' } | Where-Object { $_.StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and (& $isSource $_) } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
+          $onDisk = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Force | Where-Object { & $isSource $_.Name })
+          if ($onDisk.Count -eq 0) { throw "frontend/src has no TypeScript source files; refusing to report an empty gate as green" }
+          $diskSet = @($onDisk | ForEach-Object { ($_.FullName -replace '\\', '/').ToLowerInvariant() } | Sort-Object -Unique)
+          $diff = @(Compare-Object -ReferenceObject $diskSet -DifferenceObject $inputs)
+          if ($diff.Count -gt 0) {
+            $diff | Select-Object -First 20 | ForEach-Object { Write-Host ("  {0} {1}" -f $(if ($_.SideIndicator -eq '<=') { 'not in tsc program:' } else { 'in program, not on disk:' }), $_.InputObject) }
+            throw "tsc's program and the TypeScript files under frontend/src differ ($($diff.Count) path(s)); refusing to report a partial typecheck as green"
+          }
+          # Per-file opt-outs: @ts-nocheck, and a no-default-lib reference (which
+          # skipDefaultLibCheck then leaves unchecked).
+          $unchecked = @($onDisk | Select-String -Pattern '@ts-nocheck', 'no-default-lib' -SimpleMatch -List | ForEach-Object { $_.Path })
+          if ($unchecked.Count -gt 0) { $unchecked | ForEach-Object { Write-Host "  opts out of checking: $_" }; throw "$($unchecked.Count) frontend/src file(s) opt out of type checking (@ts-nocheck or no-default-lib); refusing to report them as checked" }
           Write-Host "tsc: canary type error caught; all $($inputs.Count) frontend/src source files checked"
 
       # The frontend's own tests. tsc proves the types; this proves the tests a
