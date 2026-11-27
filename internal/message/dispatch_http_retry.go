@@ -192,6 +192,19 @@ func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordin
 	if cause == "retry_candidate" && retryable {
 		cause = failure.Cause
 	}
+	// Everything the host can word goes through the same redact-and-bound rule as
+	// the cause message: cause is the classifier's cause, request_id is the raw
+	// upstream request-id / x-request-id header (anthropic/client.go:133-146),
+	// and a transport_error status embeds the cause. The remaining attributes are
+	// left verbatim because they are Gormlin constants or configured ids, never
+	// response text: operation_id/trace_id, config_revision, the binding ids,
+	// execution_mode, decision, and the attempt counters.
+	_, loggedCause, _ := boundPolicyCause(cause)
+	_, loggedRequestID, _ := boundPolicyCause(requestID)
+	loggedStatus := status
+	if text, ok := status.(string); ok {
+		_, loggedStatus, _ = boundPolicyCause(text)
+	}
 	attrs := []any{
 		"operation_id", job.op.operationID, "config_revision", job.op.configRevision,
 		"model_binding_id", binding.ModelBindingID, "account_id", binding.AccountID,
@@ -199,8 +212,8 @@ func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordin
 		"route_generation", binding.RouteGeneration, "vendor_model_id", binding.VendorModelID,
 		"execution_mode", binding.ExecutionMode,
 		"attempt", attempt, "max_attempts", providerHTTPRetryLimit + 1,
-		"status", status, "request_id", requestID, "wait_ms", wait.Milliseconds(),
-		"total_wait_ms", total.Milliseconds(), "next_wait_ms", nextWait.Milliseconds(), "decision", decision, "cause", cause,
+		"status", loggedStatus, "request_id", loggedRequestID, "wait_ms", wait.Milliseconds(),
+		"total_wait_ms", total.Milliseconds(), "next_wait_ms", nextWait.Milliseconds(), "decision", decision, "cause", loggedCause,
 		"effect_started", result.Started != nil && *result.Started,
 	}
 	// cause names the class; the failure's own message and classified cause say
