@@ -1,15 +1,21 @@
 package palace
 
 // whiff_budget_test.go — targeted regression support for the automatic
-// whiff's three expensive failures: a whiff that ran for tens of seconds
-// before a message could be sent, a whiff that threw away every candidate of
-// a database because an agent wrote a memory while it ran, and a long message
-// whose recall was refused outright.
+// whiff's expensive message-path failures: a whiff that threw away every
+// candidate of a database because an agent wrote a memory while it ran, a
+// whiff whose own deadline cut a slow embedding short so the memories were
+// never searched, and a cancelled caller that must still end the run.
+//
+// The whiff holds no time budget of its own (gormlin_bugs:148, Jeff
+// 2026-11-27): an embedding request is bounded by the operator's
+// memory_embedding_timeout where the request is made, and by nothing a caller
+// wraps around the run. Waiting is not a fault.
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,6 +40,25 @@ func (s *writeAfterAcquire) AcquireViews(ctx context.Context, databases []string
 	return set, err
 }
 
+// slowWhiffOllama delays every embedding request the way a model that must
+// load before it embeds does. It stops waiting when the caller's context ends
+// or the test closes stop, so cleanup does not outlive the test.
+func slowWhiffOllama(delay time.Duration, stop <-chan struct{}) http.Handler {
+	inner := whiffFixtureOllama()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/embed" {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			case <-stop:
+				return
+			}
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
 func whiffDoneLine(t *testing.T, f *whiffFixture) whiffLogRecord {
 	t.Helper()
 	info := slog.LevelInfo
@@ -44,11 +69,11 @@ func whiffDoneLine(t *testing.T, f *whiffFixture) whiffLogRecord {
 	return lines[0]
 }
 
-// TestWhiffKeepsCandidatesWithinBudgetWhileAWriterCommits is the event that
-// produced 162 warnings in twelve seconds: agents writing memories while the
-// whiff ran. The whiff must finish inside its budget, return candidates from
-// the database being written, and not be marked degraded.
-func TestWhiffKeepsCandidatesWithinBudgetWhileAWriterCommits(t *testing.T) {
+// TestWhiffKeepsCandidatesWhileAWriterCommits is the event that produced 162
+// warnings in twelve seconds: agents writing memories while the whiff ran. The
+// whiff must return candidates from the database being written and not be
+// marked degraded.
+func TestWhiffKeepsCandidatesWhileAWriterCommits(t *testing.T) {
 	f := newWhiffFixture(t, []whiffFixtureMemory{
 		{"compositor frame budget", "we raised compositor_frame_budget after the vsync stalls in the rendering pipeline"},
 		{"rendering pipeline frame drops", "compositor_frame_budget decides when the rendering pipeline drops a frame"},
@@ -73,10 +98,8 @@ func TestWhiffKeepsCandidatesWithinBudgetWhileAWriterCommits(t *testing.T) {
 		f.write(t, 0, "written during the whiff", "a memory that lands after the whiff took its views", "")
 	}}
 	f.logs.reset()
-	started := time.Now()
 	observation := f.pipeline(source, f.recall).Run(context.Background(),
 		"why did we raise compositor_frame_budget for the rendering pipeline", "")
-	elapsed := time.Since(started)
 	close(stop)
 	<-stopped
 
@@ -91,16 +114,16 @@ func TestWhiffKeepsCandidatesWithinBudgetWhileAWriterCommits(t *testing.T) {
 			t.Fatalf("hit from %q, want the written database", hit.Database)
 		}
 	}
-	if elapsed > WhiffBudget {
-		t.Fatalf("whiff took %s, over its %s budget", elapsed, WhiffBudget)
-	}
 	current, err := f.store.CurrentGeneration(context.Background(), "main")
 	if err != nil || len(source.acquired) != 1 || current.Sequence <= source.acquired[0].Sequence {
 		t.Fatalf("generation did not move during the whiff: acquired=%v current=%+v err=%v", source.acquired, current, err)
 	}
 	done := whiffDoneLine(t, f)
-	if done.attrs["budget_reached"] != "false" || done.attrs["views"] != "held" || done.attrs["degraded"] != "false" {
+	if done.attrs["outcome"] != "completed" || done.attrs["views"] != "held" || done.attrs["degraded"] != "false" {
 		t.Fatalf("whiff done = %s", done)
+	}
+	if _, reported := done.attrs["budget_ms"]; reported {
+		t.Fatalf("whiff done still reports a budget: %s", done)
 	}
 	for _, record := range f.logs.matching(nil, "") {
 		if record.level >= slog.LevelWarn && strings.HasPrefix(record.msg, "whiff") {
@@ -110,59 +133,94 @@ func TestWhiffKeepsCandidatesWithinBudgetWhileAWriterCommits(t *testing.T) {
 	t.Logf("%s (writer committed %d memories while the test ran)", done, commits.Load())
 }
 
-// blockingViews holds the run's view acquisition the way a write holding the
-// Store does, and reports when the set it finally hands out is released.
-type blockingViews struct {
-	*Store
-	entered  atomic.Bool
-	hold     chan struct{}
-	released chan struct{}
-}
-
-type signalledSet struct {
-	ViewSet
-	released chan struct{}
-}
-
-func (s signalledSet) Release() { s.ViewSet.Release(); close(s.released) }
-
-func (s *blockingViews) AcquireViews(ctx context.Context, databases []string) (ViewSet, error) {
-	s.entered.Store(true)
-	<-s.hold
-	set, err := s.Store.AcquireViews(context.Background(), databases)
-	if err != nil {
-		return nil, err
-	}
-	return signalledSet{ViewSet: set, released: s.released}, nil
-}
-
-// TestWhiffStopsWaitingOnTheStoreAtItsBudget: a whiff never waits behind a
-// Store that is busy past its budget. It returns at the budget, is not marked
-// degraded, says so in its one INFO line, and the Views that arrive later are
-// released rather than held.
-func TestWhiffStopsWaitingOnTheStoreAtItsBudget(t *testing.T) {
-	f := newWhiffFixture(t, []whiffFixtureMemory{{"compositor frame budget", "compositor_frame_budget notes"}}, 10)
-	source := &blockingViews{Store: f.store, hold: make(chan struct{}), released: make(chan struct{})}
-	pipeline := f.pipeline(source, f.recall)
-	pipeline.Budget = 1500 * time.Millisecond
+// TestWhiffWaitsForASlowEmbedding is the reported failure: the embedding took
+// longer than three seconds, the whiff's own three-second budget cut the
+// request, and the message's memories were never searched. The run must wait
+// for the embedding, return its hits, and say at INFO how long the message
+// waited and on which stage.
+func TestWhiffWaitsForASlowEmbedding(t *testing.T) {
+	const delay = 5 * time.Second
+	stop := make(chan struct{})
+	defer close(stop)
+	f := newWhiffFixtureOllama(t, []whiffFixtureMemory{
+		{"compositor frame budget", "we raised compositor_frame_budget after the vsync stalls in the rendering pipeline"},
+	}, 10, slowWhiffOllama(delay, stop))
 	f.logs.reset()
 	started := time.Now()
-	observation := pipeline.Run(context.Background(), "what is compositor_frame_budget set to now", "")
+	observation := f.pipeline(f.store, f.recall).Run(context.Background(),
+		"why did we raise compositor_frame_budget for the rendering pipeline", "")
 	elapsed := time.Since(started)
-	close(source.hold)
-	if !source.entered.Load() {
-		t.Fatalf("the whiff never asked for its views; outcome %s", whiffDoneLine(t, f))
-	}
-	<-source.released
 
-	if elapsed > pipeline.Budget+time.Second {
-		t.Fatalf("whiff waited %s behind a busy Store; budget %s", elapsed, pipeline.Budget)
+	if elapsed < delay {
+		t.Fatalf("whiff returned in %s, before the %s embedding could finish", elapsed, delay)
 	}
 	if observation.Degraded {
-		t.Fatalf("a whiff that ended on its budget was marked degraded: %s", observation.DegradedCause)
+		t.Fatalf("a slow embedding degraded the whiff: %s", observation.DegradedCause)
 	}
-	if done := whiffDoneLine(t, f); done.attrs["budget_reached"] != "true" || done.attrs["outcome"] != "budget_reached" {
+	if len(observation.Payload.Hits) == 0 {
+		t.Fatalf("slow embedding returned no hits; considered=%d segments=%d", observation.Considered, observation.PromptSegments)
+	}
+	done := whiffDoneLine(t, f)
+	if done.attrs["outcome"] != "completed" || done.attrs["degraded"] != "false" {
 		t.Fatalf("whiff done = %s", done)
+	}
+	if _, reported := done.attrs["budget_ms"]; reported {
+		t.Fatalf("whiff done still reports a budget: %s", done)
+	}
+	if _, reported := done.attrs["budget_reached"]; reported {
+		t.Fatalf("whiff done still reports budget_reached: %s", done)
+	}
+	info := slog.LevelInfo
+	slow := f.logs.matching(&info, "whiff waited on a slow stage")
+	if len(slow) != 1 {
+		t.Fatalf("slow-stage lines = %d, want exactly one: %v", len(slow), slow)
+	}
+	if slow[0].attrs["stage"] == "" || slow[0].attrs["stage_ms"] == "" || slow[0].attrs["elapsed_ms"] == "" {
+		t.Fatalf("slow-stage line does not name the stage and the wait: %s", slow[0])
+	}
+	t.Logf("the slow stage the message waited on: %s", slow[0])
+}
+
+// TestWhiffStopsWhenTheCallerCancels pins the other end of the contract: with
+// no budget of its own, only the caller's cancellation ends a run. It returns
+// promptly, reports cancelled rather than an embedding failure, and packs
+// nothing.
+func TestWhiffStopsWhenTheCallerCancels(t *testing.T) {
+	stop := make(chan struct{})
+	f := newWhiffFixtureOllama(t, []whiffFixtureMemory{
+		{"compositor frame budget", "compositor_frame_budget notes"},
+	}, 10, slowWhiffOllama(30*time.Second, stop))
+	// Runs before the fixture's server.Close (LIFO): an aborted request's
+	// handler would otherwise keep the fake embedder busy until the test ends.
+	t.Cleanup(func() { close(stop) })
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(250 * time.Millisecond)
+		cancel()
+	}()
+	f.logs.reset()
+	started := time.Now()
+	observation := f.pipeline(f.store, f.recall).Run(ctx, "what is compositor_frame_budget set to now", "")
+	elapsed := time.Since(started)
+	t.Logf("the cancelled whiff returned in %s", elapsed)
+
+	if elapsed > 5*time.Second {
+		t.Fatalf("a cancelled whiff took %s to return", elapsed)
+	}
+	if !observation.Degraded || observation.DegradedCause != "cancelled" {
+		t.Fatalf("cancelled whiff degraded=%v cause=%q, want the caller's cancellation", observation.Degraded, observation.DegradedCause)
+	}
+	if len(observation.Payload.Hits) != 0 {
+		t.Fatalf("a cancelled whiff packed %d hits", len(observation.Payload.Hits))
+	}
+	done := whiffDoneLine(t, f)
+	if done.attrs["outcome"] != "cancelled" {
+		t.Fatalf("whiff done = %s, want outcome cancelled", done)
+	}
+	for _, record := range f.logs.matching(nil, "") {
+		if record.level >= slog.LevelWarn && strings.HasPrefix(record.msg, "whiff") {
+			t.Fatalf("cancelled whiff warned: %s", record)
+		}
 	}
 }
 

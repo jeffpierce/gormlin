@@ -92,8 +92,8 @@ func (s *RecallService) embedWhiffQueries(ctx context.Context, texts []string) (
 		}
 	}
 	if err != nil && ctx.Err() != nil {
-		// The caller stopped waiting (its budget ended or it was cancelled):
-		// that is not an embedding failure, and the caller reports it.
+		// The caller stopped waiting (it was cancelled): that is not an
+		// embedding failure, and the caller reports it.
 		return nil, profile
 	}
 	if err != nil {

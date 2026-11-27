@@ -95,13 +95,20 @@ type whiffFixture struct {
 // fake's cohort, plus filler memories that share none of their words.
 func newWhiffFixture(t *testing.T, memories []whiffFixtureMemory, filler int) *whiffFixture {
 	t.Helper()
+	return newWhiffFixtureOllama(t, memories, filler, whiffFixtureOllama())
+}
+
+// newWhiffFixtureOllama is newWhiffFixture over a caller-supplied Ollama stand-in,
+// so a test can make the embedder as slow as the failure it protects.
+func newWhiffFixtureOllama(t *testing.T, memories []whiffFixtureMemory, filler int, ollama http.Handler) *whiffFixture {
+	t.Helper()
 	logs := &whiffLogRecords{}
 	log := slog.New(logs)
 	store, err := Open(context.Background(), t.TempDir(), "main", log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(whiffFixtureOllama())
+	server := httptest.NewServer(ollama)
 	t.Cleanup(server.Close)
 	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: server.URL, Model: "fixture:latest", KeepAlive: "5m", TimeoutSeconds: 30})
 	for i := 0; i < filler; i++ {

@@ -32,8 +32,9 @@
 //  4. RETRIEVAL (recall). The cost steps 1-3 exist to avoid paying. The run
 //     takes one ViewSet and embeds every surviving segment's query in one
 //     batch, then makes one recall call per segment over the named databases
-//     against that one set (whiff_pipeline_gather.go's prepare), all inside
-//     the run's one time budget (whiff_pipeline_budget.go). Every candidate
+//     against that one set (whiff_pipeline_gather.go's prepare). A slow
+//     embedding or a slow retrieval is waited for, and only the caller's own
+//     cancellation ends the run (whiff_pipeline_budget.go). Every candidate
 //     below has already cleared recall's own
 //     relevance gate, by EITHER of that gate's arms. The value the later
 //     score-reading stages weigh is the gate-normalised score of the arm that
@@ -96,15 +97,13 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// One budget for the whole run (whiff_pipeline_budget.go). parent stays the
-	// caller's context so a cancelled caller is told apart from a budget that
-	// ended; the run's one INFO line is written whichever way Run returns.
-	report := &whiffReport{started: time.Now(), budget: p.budget(), outcome: "completed", views: "none"}
+	// No deadline of the run's own: the automatic whiff waits for its embedding
+	// and its retrieval (whiff_pipeline_budget.go). Only the caller's own
+	// cancellation ends a run early, and the run's one INFO line is written
+	// whichever way Run returns.
+	report := &whiffReport{started: time.Now(), outcome: "completed", views: "none"}
 	defer p.logWhiffDone(&observation, report)
-	parent := ctx
-	ctx, cancel := context.WithTimeout(parent, report.budget)
-	defer cancel()
-	if whiffStopped(parent, ctx, &observation, report) {
+	if whiffCancelled(ctx, &observation, report) {
 		return observation
 	}
 
@@ -125,10 +124,12 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// STEP 2 — segmentation. One batched embed call, never a blob; the
 	// prompt's anchors ride on it so their query vectors cost no second call.
 	segmenter, anchorBatch := p.runSegmenter(prompt)
+	segmentStarted := time.Now()
 	segmentation := segmenter.Segment(ctx, prompt)
+	report.observeStage(whiffStageSegmentation, time.Since(segmentStarted))
 	observation.PromptSegments = len(segmentation.Segments)
 	report.segmentedAt = time.Since(report.started)
-	if whiffStopped(parent, ctx, &observation, report) {
+	if whiffCancelled(ctx, &observation, report) {
 		return observation
 	}
 	if segmentation.Degraded {
@@ -147,7 +148,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	}
 
 	run := p.newRun(ctx, &observation, modelContext, prompt)
-	run.parent, run.report = parent, report
+	run.report = report
 	defer run.release()
 
 	// GATE 3 — context redundancy on the QUERY. Still before retrieval; see the
@@ -176,7 +177,8 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 
 	// STEPS 4 AND 5 — retrieval, then the candidate gates, per segment. The
 	// run's Views and every query vector are prepared once, then each segment
-	// is retrieved and ruled on in turn until the segments or the budget end.
+	// is retrieved and ruled on in turn until the segments end or the caller
+	// cancels.
 	p.prepare(run, queries, anchorBatch)
 	report.preparedAt = time.Since(report.started)
 	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
@@ -225,10 +227,10 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 			survivors = append(survivors, *candidate)
 		}
 	}
-	if parent.Err() != nil {
-		// A cancelled caller is not answered; a run that ended on its budget
-		// still packs what it gathered.
-		whiffStopped(parent, ctx, &observation, report)
+	if ctx.Err() != nil {
+		// A cancelled caller is not answered; nothing is packed for a person
+		// who stopped waiting.
+		whiffCancelled(ctx, &observation, report)
 		observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
 		return observation
 	}

@@ -1,13 +1,14 @@
 package palace
 
 // whiff_pipeline_views.go — Gormlin-native. How a whiff run takes its one
-// ViewSet without waiting on the Store past its budget.
+// ViewSet while the Store may be busy.
 //
 // The Store hands Views out under its own lock, which a write holds while it
 // commits; a run cannot interrupt that wait. So the acquisition runs beside the
-// run's other preparation, the run stops waiting for it when its budget ends,
-// and a set that arrives after the run stopped waiting is released as soon as
-// it arrives, so nothing is held past a Generation by a run that has returned.
+// run's other preparation and the run waits for it to arrive; a caller that
+// cancels first ends the run, and a set that arrives after that is released as
+// soon as it arrives, so nothing is held past a Generation by a run that has
+// returned.
 
 type whiffAcquired struct {
 	set ViewSet
@@ -29,9 +30,9 @@ func (r *whiffRun) startAcquire(databases []string) chan whiffAcquired {
 	return done
 }
 
-// finishAcquire waits for the set within the run's budget. A refusal while the
-// budget still runs is lost context (the databases could not be read) and is
-// counted once; a budget that ended first is reported by the run itself.
+// finishAcquire waits for the set. A refusal while the caller still waits is
+// lost context (the databases could not be read) and is counted once; a caller
+// that cancelled first is reported by the run itself.
 func (r *whiffRun) finishAcquire(done chan whiffAcquired) {
 	if done == nil {
 		return

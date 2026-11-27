@@ -41,10 +41,10 @@ type whiffPinnedRecall interface {
 // with anyone is the caller-owned habituation stage, which is internally
 // synchronized, and the Views it borrows, which are immutable once published.
 type whiffRun struct {
-	// ctx carries the run's budget; parent is the caller's own context, so a
-	// budget that ended is told apart from a caller that cancelled.
+	// ctx is the caller's context. It is the run's only lifetime boundary: no
+	// deadline of the run's own cuts an embedding or a retrieval short, so a
+	// cancelled caller is the one thing that ends a run early.
 	ctx         context.Context
-	parent      context.Context
 	source      ProjectionSource
 	log         *slog.Logger
 	redundancy  *ContextRedundancyStage
@@ -85,7 +85,6 @@ type whiffRun struct {
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
 	run := &whiffRun{
 		ctx:           ctx,
-		parent:        ctx,
 		source:        p.source,
 		log:           p.log,
 		redundancy:    NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),

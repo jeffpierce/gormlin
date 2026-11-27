@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,7 +28,9 @@ func (p *WhiffPipeline) prepare(run *whiffRun, queries []WhiffSegment, anchors *
 	pending := run.startAcquire(p.databases)
 	pinned, canPin := p.recall.(whiffPinnedRecall)
 	if canPin && pending != nil {
+		embedStarted := time.Now()
 		run.vectors, run.profile = whiffQueryVectors(run.ctx, pinned, queries, anchors)
+		run.report.observeStage(whiffStageQueryEmbed, time.Since(embedStarted))
 		run.report.queryVectors = len(run.vectors)
 	}
 	run.finishAcquire(pending)
@@ -67,10 +70,12 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	opts.GraphContext = false
 	opts.GraphExpand = false
 
+	retrievalStarted := time.Now()
 	page, err := p.recallPage(run, opts)
+	run.report.observeStage(whiffStageRecall, time.Since(retrievalStarted))
 	if err != nil {
 		if run.ctx.Err() != nil {
-			// The budget ended or the caller cancelled; the run reports that.
+			// The caller cancelled; the run reports that.
 			return nil, false
 		}
 		// Fail closed and explicable: retrieval refused, so this segment
