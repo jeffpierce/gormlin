@@ -93,6 +93,7 @@ void shim_table_free(int handle) {
   shim_owner_forget(handle);
   shim_ax_retire(handle);
   shim_branding_retire(handle);
+  shim_page_canvas_retire(slot);
   cef_browser_t* browser = slot->browser;
   slot->browser = NULL;
   free(slot->owner_state);

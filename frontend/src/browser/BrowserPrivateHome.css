@@ -21,7 +21,7 @@
   overflow: auto;
   padding: clamp(16px, 5%, 40px);
   color-scheme: dark;
-  background: #151320;
+  background: var(--color-surface-base);
   color: #f2ebfc;
 }
 

@@ -22,6 +22,7 @@ typedef struct shim_slot_t {
   struct _cef_overlay_controller_t* overlay;
   cef_registration_t* ax_registration;
   struct shim_branding_state* branding;
+  struct shim_page_canvas_state* page_canvas;
   int branding_attempted;
   void* owner_state;       /* platform-native owner state */
   struct shim_mac_content_t* mac_content;

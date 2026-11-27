@@ -102,7 +102,7 @@ func LookupPrivate(rawURL string) ([]byte, string, int) {
 }
 
 const privateHomeDescription = "Private browsing keeps history, cookies and site data in memory, separate from normal browsing. Closing the last private tab clears the session."
-const privateHomeStyle = ":root { color-scheme: dark; } :root, body { background: #151320; } .home-card { background: #1d192a; border-color: #55476d; border-style: solid; } .home-icon { color: #d2bdf9; background: #332745; }"
+const privateHomeStyle = ".home-card { background: #1d192a; border-color: #55476d; border-style: solid; } .home-icon { color: #d2bdf9; background: #332745; }"
 
 // SecureBlockReason is the operator sentence for why a secure tab refused a
 // site, for a refusal cause code (internal/sso reach causes and the native
