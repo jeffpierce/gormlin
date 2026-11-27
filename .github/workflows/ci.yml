@@ -1,7 +1,8 @@
-# Every change: build the Windows product with its pinned CEF runtime, typecheck
-# the frontend, confirm the committed wiregen views are current, then vet and
-# test every Go package on its own. Each gate is a separate step, so a red run
-# names the gate that broke and one red package cannot hide the others.
+# Every change: confirm the committed wiregen views are current, build the
+# Windows product with its pinned CEF runtime, typecheck and test the frontend,
+# then vet and test every Go package on its own. Each gate is a separate step, so
+# a red run names the gate that broke and one red package cannot hide the others.
+# No gate reports green when it ran nothing.
 name: ci
 
 on:
@@ -84,8 +85,9 @@ jobs:
           }
           # node --test exits 0 when it finds no test files, reports a test file
           # that declares nothing as one passing test, and counts skip/todo and
-          # describe() suites in its totals. tools/ci/node-test-count.mjs counts
-          # only passing tests that ran a body, and the step refuses zero.
+          # describe() suites in its totals. tools/ci/node-test-count.mjs adds up
+          # each test file's own per-file summary (passed only), and the step
+          # refuses zero.
           $count = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test-count.json'
           Remove-Item -LiteralPath $count -ErrorAction SilentlyContinue
           node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../tools/ci/node-test-count.mjs --test-reporter-destination=$count
@@ -141,16 +143,24 @@ jobs:
           # One package per go test run: packages that share machine resources
           # interfere when run together under load. Failures are collected so
           # every package still runs and the step names all the red ones.
+          # A package with no test files exits 0 too, so the step also counts the
+          # packages that had tests and refuses a run where none did.
           $failed = @()
+          $untested = 0
           foreach ($pkg in $packages) {
             Write-Host "==> go test -timeout 10m $pkg"
-            go test -timeout 10m $pkg
-            if ($LASTEXITCODE -ne 0) {
+            $out = @(go test -timeout 10m $pkg 2>&1)
+            $code = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            if ($code -ne 0) {
               $failed += $pkg
               Write-Host "TEST FAIL: $pkg"
+            } elseif ($out -match '\[no test files\]') {
+              $untested += 1
             }
           }
-          Write-Host "go test: $($packages.Count - $failed.Count)/$($packages.Count) packages passed"
+          Write-Host "go test: $($packages.Count - $failed.Count)/$($packages.Count) packages passed ($untested without test files)"
+          if ($failed.Count -eq 0 -and $untested -eq $packages.Count) { throw "go test found no test files in any package; refusing to report an empty gate as green" }
           if ($failed.Count -gt 0) {
             Write-Host "go test failed for:"
             $failed | ForEach-Object { Write-Host "  $_" }

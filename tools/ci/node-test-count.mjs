@@ -1,37 +1,32 @@
 // A node --test reporter for CI's empty-gate check. It writes one JSON line:
-//   {"real_passed": N, "failed": N, "empty_files": ["path", ...]}
-// real_passed counts passing tests that actually ran a test body: not skipped,
-// not todo, not a describe() suite, and not the stand-in point Node reports for
-// a test file that declared no tests at all. Node gives that stand-in the file's
-// own path as its name and places it at line 1, column 1; a real test() call
-// can't sit at 1:1 because its import comes first.
+//   {"real_passed": N, "files_with_tests": N, "empty_files": ["path", ...]}
+// Each test file runs in its own process and reports a test:summary event whose
+// data.file names it (Node documents file as undefined only for the summary of
+// several files). That per-file summary is the child's own count, so its
+// counts.passed already leaves out skip, todo and describe() suites. A test file
+// that declares nothing sends no per-file summary at all: the runner just reports
+// a stand-in pass named after the file. real_passed is the sum of the per-file
+// passed counts, and a file seen in a test event but with no summary of its own is
+// listed in empty_files.
 import path from 'node:path';
 
-function isFileStandIn(data) {
-  if (data.line !== 1 || data.column !== 1 || !data.file) return false;
-  const name = String(data.name).replaceAll('\\', '/');
-  const file = String(data.file).replaceAll('\\', '/');
-  return file.endsWith('/' + name) || path.basename(file) === name;
-}
+const rel = (file) => path.relative(process.cwd(), String(file)).replaceAll('\\', '/');
 
 export default async function* nodeTestCount(source) {
   let realPassed = 0;
-  let failed = 0;
-  const emptyFiles = [];
+  const summarized = new Set();
+  const seen = new Set();
   for await (const event of source) {
-    const data = event.data;
-    if (event.type === 'test:fail') {
-      failed += 1;
+    const data = event.data ?? {};
+    if (event.type === 'test:summary') {
+      if (data.file) {
+        summarized.add(rel(data.file));
+        realPassed += Number(data.counts?.passed ?? 0);
+      }
       continue;
     }
-    if (event.type !== 'test:pass') continue;
-    if (data.skip || data.todo) continue;
-    if (data.details?.type === 'suite') continue;
-    if (isFileStandIn(data)) {
-      emptyFiles.push(String(data.name).replaceAll('\\', '/'));
-      continue;
-    }
-    realPassed += 1;
+    if ((event.type === 'test:pass' || event.type === 'test:fail') && data.file) seen.add(rel(data.file));
   }
-  yield JSON.stringify({ real_passed: realPassed, failed, empty_files: emptyFiles }) + '\n';
+  const emptyFiles = [...seen].filter((file) => !summarized.has(file)).sort();
+  yield JSON.stringify({ real_passed: realPassed, files_with_tests: summarized.size, empty_files: emptyFiles }) + '\n';
 }
