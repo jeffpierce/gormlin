@@ -16,6 +16,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.mu.Lock()
 	if b.adapter == nil || b.adapter.host == nil {
 		b.mu.Unlock()
+		cef.LogPopupTabProjection(b.log, ev, "refused", "browser_adapter_unavailable")
 		return
 	}
 	host := b.adapter.host
@@ -33,6 +34,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		b.secure.mu.Unlock()
 	}
 	if !key.Valid() || !classified || (p.PrivateOpener && !private) {
+		cef.LogPopupTabProjection(b.log, ev, "refused", "native_profile_identity_unavailable")
 		b.log.Warn("browser popup tab adoption retained outside tab projection", "module", "browser", "receipt", true,
 			"reason", "native_profile_identity_unavailable", "effect", "exact_native_owner_retained")
 		if p.PrivateOpener {
@@ -61,6 +63,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	stopping := b.shuttingDown
 	if b.tabs[ev.Handle] != nil {
 		b.mu.Unlock()
+		cef.LogPopupTabProjection(b.log, ev, "refused", "tab_handle_already_projected")
 		return
 	}
 	owner.initialActive, owner.initialTabID = b.activeHandle, b.activeTabID
@@ -75,6 +78,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.tabs[ev.Handle] = tab
 	b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	b.mu.Unlock()
+	cef.LogPopupTabProjection(b.log, ev, "opened_as_tab", "tab_registered")
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
 		"tab_id", tabID, "browser_key", key.String(), "background", background, "secure", secure,
 		"private", private, "target_url", tabLogURL(private, secure, p.URL)}
@@ -85,6 +89,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	}
 	b.postState()
 	if stopping || b.browserWindowTearingDown() {
+		cef.LogPopupTabProjection(b.log, ev, "presentation_deferred", "window_tearing_down")
 		return
 	}
 	if secure {
@@ -92,6 +97,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	}
 	work, finish, err := b.beginOrdinaryDriver(context.Background())
 	if err != nil {
+		cef.LogPopupTabProjection(b.log, ev, "presentation_deferred", "ordinary_driver_unavailable")
 		return
 	} // native child stays retained; no new post-Stay epoch
 	b.startBrowserSettlement(func() { defer finish(); b.presentAdoptedTab(work, owner) })

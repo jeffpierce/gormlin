@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 #include "include/capi/cef_jsdialog_handler_capi.h"
 
 /*
@@ -26,6 +27,8 @@ extern void goCefJSDialogRaised(int handle, unsigned long long dialog_id, int ki
     const unsigned short* message, int message_len, int message_full_len,
     const unsigned short* default_text, int default_len);
 extern void goCefJSDialogReset(int handle, unsigned long long dialog_id, int cause);
+extern void goCefPageDebugDialogOutcome(int browser_id, int handle, unsigned long long dialog_id,
+    int kind, int accept, int cause);
 
 #define JSD_MAX 32
 #define JSD_TEXT_CAP 4096 /* UTF-16 units handed to Go; Go bounds further */
@@ -35,6 +38,7 @@ typedef struct {
   unsigned long long id;
   int browser_id;
   int handle;
+  int kind;
   int close_prompt; /* a tab page's beforeunload for leaving, not a reload or a popup */
   uint64_t key,attempt;
   int popup;
@@ -91,16 +95,24 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
   int popup = 0;
   int owner = dialog_owner(browser, &popup);
   dialog_t* d = owner > 0 || popup ? dialog_free_slot() : NULL;
-  if (d == NULL || callback == NULL) return 0;
+  if (d == NULL || callback == NULL) {
+    shim_page_debug_ui(browser, NULL, (shim_page_detail_t){.kind = PAGE_DEBUG_DIALOG,
+      .code = kind, .flag = reload, .url = origin, .text = message,
+      .decision = "cef_default", .cause = callback ? "dialog_table_full_or_owner_missing" : "callback_missing"});
+    return 0;
+  }
   memset(d, 0, sizeof(*d));
   d->id = g_next_id++;
   d->browser_id = browser->get_identifier(browser);
   d->handle = owner;
+  d->kind = kind;
   d->close_prompt = kind == 4 && !reload;
   d->popup=popup;
   shim_lifecycle_browser_t* entry=shim_lifecycle_find_browser(browser);
   if(entry){d->key=entry->token;d->attempt=entry->close_attempt;}
   d->callback = callback;
+  shim_page_debug_ui(browser, NULL, (shim_page_detail_t){.kind = PAGE_DEBUG_DIALOG,
+    .id = d->id, .code = kind, .flag = reload, .url = origin, .text = message, .decision = "held_for_operator"});
   goCefJSDialogRaised(owner, d->id, kind, popup, reload,entry && entry->kind==SHIM_CONTEXT_SECURE,
       origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
       message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
@@ -140,6 +152,7 @@ static void dialog_drop(dialog_t* d, int cause) {
   dialog_t done = *d;
   memset(d, 0, sizeof(*d));
   done.callback->base.release(&done.callback->base);
+  goCefPageDebugDialogOutcome(done.browser_id, done.handle, done.id, done.kind, 0, cause);
   goCefJSDialogReset(done.handle, done.id, cause);
 }
 
@@ -164,23 +177,28 @@ static void CEF_CALLBACK on_dialog_closed(cef_jsdialog_handler_t* self, cef_brow
 
 /* Answers a held dialog. accept 1 is OK; text is the prompt's input. Returns 1
  * when answered, 0 when the dialog is unknown or already gone. */
-int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len) {
+static int dialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len, int cause) {
   dialog_t* d = dialog_by_id(dialog_id);
   if (d == NULL) return 0;
   cef_jsdialog_callback_t* callback = d->callback;
   int stay = d->close_prompt && accept == 0, handle = d->handle;
-  uint64_t key=d->key,attempt=d->attempt;int popup=d->popup,browser_id=d->browser_id;
+  uint64_t key=d->key,attempt=d->attempt;int popup=d->popup,browser_id=d->browser_id,kind=d->kind;
   memset(d, 0, sizeof(*d)); /* before cont(): it re-enters on_dialog_closed */
   cef_string_t input;
   shim_set_str(&input, text, text_len);
   callback->cont(callback, accept != 0, &input);
   callback->base.release(&callback->base);
+  goCefPageDebugDialogOutcome(browser_id, handle, dialog_id, kind, accept, cause);
   if(stay && attempt){
     shim_lifecycle_declined(key,attempt);
     if(popup){extern void shim_popup_close_declined(int);shim_popup_close_declined(browser_id);}
     else shim_page_close_declined(handle);
   }
   return 1;
+}
+
+int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len) {
+  return dialog_respond(dialog_id, accept, text, text_len, 0);
 }
 
 // Reopening one host attempt must not answer an independent navigation or
@@ -196,7 +214,7 @@ void shim_jsdialog_decline_attempt(uint64_t epoch,uint64_t attempt) {
     shim_lifecycle_browser_t* e=shim_lifecycle_find(d->key);
     if(!e || e->retired || e->close_attempt!=attempt || e->browser_id!=d->browser_id)continue;
     int handle=d->handle;
-    if(shim_jsdialog_respond(ids[i],0,NULL,0))goCefJSDialogReset(handle,ids[i],4);
+    if(dialog_respond(ids[i],0,NULL,0,4))goCefJSDialogReset(handle,ids[i],4);
   }
 }
 

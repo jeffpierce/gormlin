@@ -20,6 +20,7 @@
  */
 
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 
 #define SHIM_TERM_TEXT_CAP 512
 
@@ -52,6 +53,8 @@ static void CEF_CALLBACK on_render_process_terminated(
   if (browser != NULL && browser->get_identifier != NULL)
     bid = browser->get_identifier(browser);
   h = shim_table_find_by_browser_id(bid); /* UI thread only. */
+  shim_page_debug_ui(browser, NULL, (shim_page_detail_t){.kind = PAGE_DEBUG_RENDER_GONE,
+    .code = error_code, .status = status, .text = error_string});
 #if defined(__APPLE__)
   shim_owner_forget(h);
 #endif
@@ -60,7 +63,9 @@ static void CEF_CALLBACK on_render_process_terminated(
    * — the same '|'-joined shape on_console_message uses (see shim.h). */
   n = shim_write_decimal(buf, SHIM_TERM_TEXT_CAP - 1, error_code);
   buf[n++] = (unsigned short)'|';
-  if (error_string != NULL && error_string->str != NULL &&
+  shim_slot_t* slot = h > 0 ? shim_slot_get(h) : NULL;
+  if (slot && slot->context_kind == SHIM_CONTEXT_CONTENT &&
+      error_string != NULL && error_string->str != NULL &&
       error_string->length > 0) {
     copy = error_string->length;
     if (copy > (size_t)(SHIM_TERM_TEXT_CAP - n))

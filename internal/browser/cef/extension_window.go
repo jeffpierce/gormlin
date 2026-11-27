@@ -64,6 +64,7 @@ func goCefExtensionWindowSkipped(id, status, privateTab, closeRequested C.int) {
 //export goCefExtensionPrivateWindowHidden
 func goCefExtensionPrivateWindowHidden(id, elapsedMS C.int) {
 	if h := getActiveHost(); h != nil {
+		h.extensionWindowDebug(int(id), "private", "hidden", "early_hide", "creation_to_hide_ms", int(elapsedMS))
 		h.log.Info("browser extension private window hidden", "module", moduleBrowser, "receipt", true,
 			"source_browser_id", int(id), "creation_to_hide_ms", int(elapsedMS))
 	}
@@ -205,6 +206,13 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 		}
 		if h.BrowserClosed(key) {
 			effect, elapsedKey := extensionWindowAdoptedEffect(private, replacement.Unselected)
+			if pageDebugEnabled(h) {
+				attrs := []any{"handle", replacement.Handle, "tab_id", replacement.TabID, "effect", effect}
+				if !private {
+					attrs = append(attrs, "target_url", pageLogURL(destination), "untrusted", true)
+				}
+				h.extensionWindowDebug(id, profile, "opened_as_tab", "native_window_replaced", attrs...)
+			}
 			h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true, "native_visibility_sample", "before_close_request",
 				"source_browser_id", id, "url_host", host, "new_tab_id", replacement.TabID,
 				"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome, "unselected", replacement.Unselected,
@@ -250,31 +258,6 @@ func (h *Host) extensionWindowDispatch(ctx context.Context, fn func()) error {
 		}
 	}
 	return ctx.Err()
-}
-
-func extensionWindowCause(status C.int) string {
-	switch status {
-	case C.SHIM_EXTENSION_PROFILE_MISMATCH:
-		return "profile_mismatch"
-	case C.SHIM_EXTENSION_CONTEXT_UNAVAILABLE:
-		return "private_context_unavailable"
-	case C.SHIM_EXTENSION_WINDOW_UNAVAILABLE:
-		return "native_window_unavailable"
-	case C.SHIM_EXTENSION_SOURCE_CLOSED:
-		return "source_already_closed"
-	case C.SHIM_EXTENSION_ADDRESS_UNSUPPORTED:
-		return "unsupported_native_address"
-	case C.SHIM_EXTENSION_SOURCE_CHANGED:
-		return "source_address_changed"
-	case C.SHIM_EXTENSION_HOST_CLOSING:
-		return "host_closing"
-	case C.SHIM_EXTENSION_SHELL_UNAVAILABLE:
-		return "shell_unavailable"
-	case C.SHIM_EXTENSION_CLOSE_FAILED:
-		return "native_close_refused"
-	default:
-		return "native_window_dispatch_failed"
-	}
 }
 
 func extensionWindowDestination(address string) (target, hostname string, supported bool) {

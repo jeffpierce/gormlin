@@ -14,10 +14,23 @@ import (
 	"time"
 )
 
+func (h *Host) extensionWindowDebug(id int, profile, decision, cause string, details ...any) {
+	if !pageDebugEnabled(h) {
+		return
+	}
+	attrs := []any{"module", moduleBrowser, "source_browser_id", id, "route", "extension_window",
+		"decision", decision, "cause", cause, "profile", profile}
+	if profile == "private" {
+		attrs = append(attrs, "private", true, "detail_withheld", true)
+	}
+	h.log.Debug("cef.page_popup.decision", append(attrs, details...)...)
+}
+
 var errExtensionWindowMissingTab = errors.New("extension tab open returned no tab ID")
 
 // ExtensionWindowReplacement records the tab created by one native request.
 type ExtensionWindowReplacement struct {
+	Handle     Handle
 	TabID      string
 	Unselected bool
 	// Rollback reports nil only after the replacement can no longer appear
@@ -136,6 +149,11 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 }
 
 func (h *Host) extensionWindowFallback(id int, host, cause, tabID, effect, profile, settleOutcome string, settleMS int64, err, cleanupErr error) {
+	decision := "native_fallback"
+	if profile == "private" {
+		decision = "refused"
+	}
+	h.extensionWindowDebug(id, profile, decision, cause, "effect", effect, "tab_id", tabID)
 	attempts := 0
 	var openErr *ExtensionWindowOpenError
 	if errors.As(err, &openErr) {
@@ -150,4 +168,29 @@ func (h *Host) extensionWindowFallback(id int, host, cause, tabID, effect, profi
 		"source_browser_id", id, "url_host", host, "new_tab_id", tabID, "cause", cause, "effect", effect,
 		"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome,
 		"error", err, "native_cause", nativeCause, "presentation_attempts", attempts, "cleanup_error", cleanupErr)
+}
+
+func extensionWindowCause(status C.int) string {
+	switch status {
+	case C.SHIM_EXTENSION_PROFILE_MISMATCH:
+		return "profile_mismatch"
+	case C.SHIM_EXTENSION_CONTEXT_UNAVAILABLE:
+		return "private_context_unavailable"
+	case C.SHIM_EXTENSION_WINDOW_UNAVAILABLE:
+		return "native_window_unavailable"
+	case C.SHIM_EXTENSION_SOURCE_CLOSED:
+		return "source_already_closed"
+	case C.SHIM_EXTENSION_ADDRESS_UNSUPPORTED:
+		return "unsupported_native_address"
+	case C.SHIM_EXTENSION_SOURCE_CHANGED:
+		return "source_address_changed"
+	case C.SHIM_EXTENSION_HOST_CLOSING:
+		return "host_closing"
+	case C.SHIM_EXTENSION_SHELL_UNAVAILABLE:
+		return "shell_unavailable"
+	case C.SHIM_EXTENSION_CLOSE_FAILED:
+		return "native_close_refused"
+	default:
+		return "native_window_dispatch_failed"
+	}
 }

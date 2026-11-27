@@ -52,7 +52,7 @@ extern void goCefLifecycleBrowser(unsigned long long epoch, unsigned long long k
  unsigned long long attempt, int state);
 
 int shim_private_popup_admitted(shim_lifecycle_browser_t* opener, cef_browser_t* browser,
- const cef_string_t* url, cef_window_open_disposition_t disposition);
+ cef_frame_t* frame, const cef_string_t* url, int id, cef_window_open_disposition_t disposition, int gesture);
 void shim_private_popup_refused(int handle, const cef_string_t* url, const char* cause);
 int shim_private_popup_adopt(shim_lifecycle_browser_t* entry, cef_browser_t* browser);
 long long shim_private_popup_elapsed(cef_browser_t* browser);

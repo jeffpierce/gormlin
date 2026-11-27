@@ -63,6 +63,7 @@ func (b *browserWiring) openExtensionWindow(ctx context.Context, host *cef.Host,
 		}
 		b.mu.Unlock()
 		if failed == nil && committed && owner != nil && b.popupAdoptionLive(owner) {
+			replacement.Handle = owner.key.Handle()
 			replacement.Unselected = unselected
 			if replacement.Unselected {
 				b.log.Info("browser extension replacement accepted unselected", "module", "browser", "receipt", true,

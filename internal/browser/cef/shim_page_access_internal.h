@@ -28,6 +28,7 @@ int shim_popup_request_note(int opener_id, int opener_handle, int popup_id,
                             const cef_string_t* url);
 int shim_popup_request_take(int opener_id, int popup_id, unsigned short* out);
 void shim_popup_request_drop(int opener_id, int popup_id, int opener_handle);
+void shim_popup_emit_opened(cef_browser_t* browser, int opener_handle, int opener, int popup_id, int id);
 
 /* Popup frames (shim_popup_frame_windows.c); other platforms keep CEF's default.
  * prepare returns 0, cause in *win32_error, when the popup must be refused.

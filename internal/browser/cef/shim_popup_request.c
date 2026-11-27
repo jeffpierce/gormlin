@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 
 /* Target URLs of allowed popups, kept from on_before_popup until the popup's
  * browser exists so popup_opened names where it was sent. Only the origin and
@@ -66,4 +67,31 @@ void shim_popup_request_drop(int opener_id, int popup_id, int opener_handle) {
                           (r->opener_id == opener_id && (popup_id < 0 || r->popup_id == popup_id)));
     if (hit) memset(r, 0, sizeof(*r));
   }
+}
+
+/* Emits popup_opened with the target origin and path from the popup's request
+ * (matched by the frame's popup id, else the opener's only pending request),
+ * else CEF's main-frame URL. aux = browser id | url source << 24. */
+void shim_popup_emit_opened(cef_browser_t* browser, int opener_handle, int opener, int popup_id, int id) {
+  static unsigned short buf[SHIM_POPUP_URL_CAP];
+  cef_string_t target;
+  cef_frame_t* frame;
+  cef_string_userfree_t url = NULL;
+  int n = shim_popup_request_take(opener, popup_id, buf);
+  if (n >= 0) {
+    shim_set_str(&target, buf, n);
+    shim_page_debug_popup(browser, NULL, &target, popup_id, 0, -1, "opened_as_window", "native_popup_created");
+    shim_emit_event(opener_handle, SHIM_EV_POPUP_OPENED, &target,
+                    (id & 0xffffff) | ((popup_id >= 0 ? 1 : 2) << 24));
+    return;
+  }
+  frame = browser->get_main_frame(browser);
+  if (frame != NULL) {
+    url = frame->get_url(frame);
+    frame->base.release(&frame->base);
+  }
+  shim_page_debug_popup(browser, NULL, url, popup_id, 0, -1, "opened_as_window", "native_popup_created");
+  shim_emit_event(opener_handle, SHIM_EV_POPUP_OPENED, url,
+                  (id & 0xffffff) | ((url != NULL && url->length > 0 ? 3 : 0) << 24));
+  if (url != NULL) p_cef_string_userfree_utf16_free(url);
 }

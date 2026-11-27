@@ -53,6 +53,7 @@ type hostLifecycle struct {
 	profileReleases  map[*profileLeaseGroup]bool
 
 	privatePopupPolicy atomic.Pointer[func() bool]
+	pageLogOwners      sync.Map // CEF browser ID -> pageLogOwner, shared with resource callbacks on IO
 }
 
 type ShutdownAttempt struct {

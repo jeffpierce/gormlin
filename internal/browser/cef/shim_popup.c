@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 #include "shim_presentation_trace.h"
 
 /*
@@ -105,29 +106,38 @@ static int CEF_CALLBACK on_before_popup(
   int no_js = no_javascript_access != NULL && *no_javascript_access != 0;
   int as_tab = popup_as_tab(handle, target_disposition);
   unsigned int frame_error = 0;
-  (void)self; (void)frame; (void)target_frame_name; (void)client;
+  (void)self; (void)target_frame_name; (void)client;
+  #define DECISION(decision, cause) shim_page_debug_popup(browser, frame, target_url, popup_id, target_disposition, user_gesture, decision, cause)
   /* aux: popup id (20 bits), gesture, no_javascript_access, as_tab, disposition. */
   int aux = (popup_id & 0xfffff) | ((user_gesture ? 1 : 0) << 20) | (no_js << 21) |
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
   /* Another application's link opens no tab or window, whatever the cap:
    * it is offered on the opener's tab like a same-tab link. */
   if (shim_popup_opener_kind(handle) != SHIM_CONTEXT_PRIVATE &&
-      shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
+      shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) {
+    DECISION("blocked", "external_app_link");
+    return 1;
+  }
   if (!as_tab && (popup_count() >= POPUP_MAX || !shim_lifecycle_popup_capacity_reserve_current())) {
+    DECISION("refused", "popup_capacity_exhausted");
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
   }
   shim_emit_event(handle, SHIM_EV_POPUP_REQUESTED, target_url, aux);
   /* A tab is created at the stage; refusals carry their own receipt. */
   if (as_tab && !shim_popup_tab_prepare(handle, opener, popup_id, (int)target_disposition,
-                                        window_info, extra_info))
+                                        window_info, extra_info)) {
+    DECISION("refused", "tab_reservation_failed");
     return 1;
+  }
   /* A page's popup gets Gormlin's frame; no frame means no popup, never Chrome's. */
   if (!as_tab && frames_popups(opener) &&
       !shim_popup_frame_prepare(handle, opener, popup_id, features, window_info, &frame_error)) {
+    DECISION("refused", "native_frame_creation_failed");
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, -(int)(frame_error & 0x7fffffff) - 1);
     return 1;
   }
+  #undef DECISION
   shim_popup_request_note(opener, handle, popup_id, target_url);
   if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
   /* Only a popup adopted as a tab has the address-bar badge; a framed or
@@ -149,31 +159,6 @@ static void CEF_CALLBACK on_before_popup_aborted(
 void shim_popup_install(cef_life_span_handler_t* lifespan) {
   lifespan->on_before_popup = on_before_popup;
   lifespan->on_before_popup_aborted = on_before_popup_aborted;
-}
-
-/* Emits popup_opened with the target origin and path from the popup's request
- * (matched by the frame's popup id, else the opener's only pending request),
- * else CEF's main-frame URL. aux = browser id | url source << 24. */
-static void emit_opened(cef_browser_t* browser, int opener_handle, int opener, int popup_id, int id) {
-  static unsigned short buf[SHIM_POPUP_URL_CAP];
-  cef_string_t target;
-  cef_frame_t* frame;
-  cef_string_userfree_t url = NULL;
-  int n = shim_popup_request_take(opener, popup_id, buf);
-  if (n >= 0) {
-    shim_set_str(&target, buf, n);
-    shim_emit_event(opener_handle, SHIM_EV_POPUP_OPENED, &target,
-                    (id & 0xffffff) | ((popup_id >= 0 ? 1 : 2) << 24));
-    return;
-  }
-  frame = browser->get_main_frame(browser);
-  if (frame != NULL) {
-    url = frame->get_url(frame);
-    frame->base.release(&frame->base);
-  }
-  shim_emit_event(opener_handle, SHIM_EV_POPUP_OPENED, url,
-                  (id & 0xffffff) | ((url != NULL && url->length > 0 ? 3 : 0) << 24));
-  if (url != NULL) p_cef_string_userfree_utf16_free(url);
 }
 
 /* Returns 1 when browser is a popup that is now tracked. */
@@ -203,7 +188,7 @@ int shim_popup_after_created(cef_browser_t* browser) {
   p->key=entry->token; p->browser=browser; p->browser_id=id;
   p->opener_browser_id=opener;
   p->frame=shim_popup_frame_adopt(browser,p->opener_handle,opener,&popup_id);
-  emit_opened(browser,p->opener_handle,opener,popup_id,id);
+  shim_popup_emit_opened(browser,p->opener_handle,opener,popup_id,id);
   return 1;
 }
 

@@ -1,5 +1,6 @@
 //go:build windows || darwin || linux
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 
 /* CEF transfers one reference for each non-self RefPtr callback argument.
  * Lifespan backing hooks borrow browser/frame; this proxy consumes them
@@ -90,16 +91,19 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  cef_browser_settings_t* settings,cef_dictionary_value_t** extra,int* no_js) {
  life_handler_t* p=(life_handler_t*)self;
  shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
+ #define POPUP_DECISION(decision, cause) shim_page_debug_popup(browser,frame,url,popup_id,disposition,gesture,decision,cause)
  if(!opener){
+  POPUP_DECISION("refused","opener_unavailable");
   if(p->entry && p->entry->kind==SHIM_CONTEXT_PRIVATE)
    shim_private_popup_refused(p->entry->handle,url,"private_opener_unavailable");
   return 1;
  }
  int private_popup=opener->kind==SHIM_CONTEXT_PRIVATE;
  uint64_t started=private_popup?GetTickCount64():0;
- if(private_popup && !shim_private_popup_admitted(opener,browser,url,disposition))return 1;
+ if(private_popup && !shim_private_popup_admitted(opener,browser,frame,url,popup_id,disposition,gesture))return 1;
  shim_lifecycle_browser_t* e=shim_lifecycle_reserve(0,opener->kind,opener->profile,opener->browser_id,popup_id);
  if(!e){
+  POPUP_DECISION("refused",shim_creation_error());
   if(private_popup)shim_private_popup_refused(opener->handle,url,shim_creation_error());
   return 1;
  }
@@ -111,14 +115,19 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
  if(private_popup && (refused || !client || !shim_popup_tab_reserved(e->opener_id,popup_id))){
   shim_popup_tab_abort(e->opener_id,popup_id);
   shim_popup_request_drop(e->opener_id,popup_id,0);
+  POPUP_DECISION("refused","private_tab_reservation_failed");
   shim_private_popup_refused(opener->handle,url,"private_tab_reservation_failed");
   shim_lifecycle_envelope_released(e);return 1;
  }
- if(refused || !client) {shim_lifecycle_envelope_released(e);return 1;}
+ if(refused || !client) {
+  if(!refused)POPUP_DECISION("refused","client_unavailable");
+  shim_lifecycle_envelope_released(e);return 1;
+ }
 #if defined(_WIN32)
  if(!shim_popup_tab_reserved(e->opener_id,popup_id)){
   e->root_window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
   if(!e->root_window_token){
+   POPUP_DECISION("refused","native_root_reservation_failed");
    shim_popup_frame_abort(e->opener_id,popup_id,0);shim_popup_request_drop(e->opener_id,popup_id,0);
    shim_lifecycle_envelope_released(e);return 1;
   }
@@ -132,20 +141,24 @@ static int before_popup_impl(cef_life_span_handler_t* self,cef_browser_t* browse
 #endif
  if(native_window){
   e->window_token=shim_lifecycle_window_reserve(SHIM_WINDOW_POPUP);
-  if(!e->window_token){shim_lifecycle_envelope_released(e);return 1;}
+  if(!e->window_token){POPUP_DECISION("refused","native_window_reservation_failed");shim_lifecycle_envelope_released(e);return 1;}
   shim_lifecycle_window_profile(e->window_token,e->profile);
  }
 #endif
  cef_client_t* source=*client==p->owner?p->client:*client;
  cef_client_t* proxy=shim_lifecycle_client(source?source:p->client,e);
  if(!proxy){
+  POPUP_DECISION("refused","lifecycle_client_allocation_failed");
   if(private_popup)shim_private_popup_refused(opener->handle,url,"lifecycle_client_allocation_failed");
   shim_popup_frame_abort(e->opener_id,popup_id,0);shim_popup_tab_abort(e->opener_id,popup_id);
   shim_popup_request_drop(e->opener_id,popup_id,0);
   shim_lifecycle_popup_aborted(e->opener_id,popup_id);shim_lifecycle_envelope_released(e);return 1;
  }
  if(*client)(*client)->base.release(&(*client)->base);
- *client=proxy;return 0;
+ *client=proxy;
+ POPUP_DECISION("admitted",shim_popup_tab_reserved(e->opener_id,popup_id)?"tab_reserved":"native_window");
+ #undef POPUP_DECISION
+ return 0;
 }
 /* By-ref inputs are transfers too. Replacements consume the old input at the
  * assignment site; unchanged inputs are consumed here. CEF compares the old
@@ -173,6 +186,7 @@ static void CEF_CALLBACK popup_aborted(cef_life_span_handler_t* self,cef_browser
  shim_lifecycle_browser_t* opener=shim_lifecycle_find_browser(browser);
  if(opener && opener->kind==SHIM_CONTEXT_PRIVATE)
   shim_private_popup_refused(opener->handle,NULL,"creation_aborted");
+ shim_page_debug_popup(browser,NULL,NULL,popup_id,0,-1,"aborted","cef_creation_aborted");
  shim_lifecycle_popup_aborted(browser->get_identifier(browser),popup_id);
  if(p->backing && p->backing->on_before_popup_aborted)p->backing->on_before_popup_aborted(p->backing,browser,popup_id);
  browser->base.release(&browser->base);

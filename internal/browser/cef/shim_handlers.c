@@ -13,6 +13,7 @@
 
 #include "shim_internal.h"
 #include "shim_branding.h"
+#include "shim_page_debug.h"
 #include "shim_presentation_trace.h"
 #include "shim_download.h"
 #include "shim_find.h"
@@ -96,6 +97,7 @@ static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
   (void)self;
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  shim_page_debug_ui(browser, frame, (shim_page_detail_t){.kind = PAGE_DEBUG_ADDRESS, .url = url});
   if (h == 0) shim_popup_address(browser, url);
   if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, shim_address_entry_has_post_data(browser));
   if (h != 0) shim_native_address_change(h, browser, frame, url);
@@ -107,8 +109,10 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
                                            const cef_string_t* message,
                                            const cef_string_t* source,
                                            int line) {
-  (void)self; (void)level;
-  /* A secure page's console stays in the page: never Go, never cef.log. */
+  (void)self;
+  shim_page_debug_ui(browser, NULL, (shim_page_detail_t){.kind = PAGE_DEBUG_CONSOLE,
+    .code = level, .status = line, .text = message, .source = source});
+  /* A secure page's console content stays in the page. */
   if (shim_secure_browser(browser)) return 1;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h == 0) return 0;
@@ -156,6 +160,7 @@ static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
     shim_emit_event(g_pending_handle, SHIM_EV_CREATED, NULL,
                     browser->get_identifier(browser));
   }
+  shim_page_debug_lifetime(browser, 1);
   if (browser) shim_branding_create(
       shim_table_find_by_browser_id(browser->get_identifier(browser)));
 }
@@ -164,6 +169,7 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
                                          cef_browser_t* browser) {
   (void)self;
   shim_page_access_browser_closing(browser);
+  shim_page_debug_lifetime(browser, 0);
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) {
     shim_shell_retire(h, 1);
@@ -180,6 +186,7 @@ static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
                                      cef_browser_t* browser, cef_frame_t* frame,
                                      int httpStatusCode) {
   (void)self;
+  shim_page_debug_ui(browser, frame, (shim_page_detail_t){.kind = PAGE_DEBUG_LOAD_END, .status = httpStatusCode});
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   shim_page_canvas_load_end(browser, frame);
@@ -209,6 +216,8 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                        const cef_string_t* errorText,
                                        const cef_string_t* failedUrl) {
   (void)self;
+  shim_page_debug_ui(browser, frame, (shim_page_detail_t){.kind = PAGE_DEBUG_LOAD_ERROR,
+    .code = errorCode, .text = errorText, .url = failedUrl});
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_ext_load_error(h, (int)errorCode, errorText);
@@ -217,10 +226,7 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                          failedUrl);
 }
 
-/* Returning a ref-counted struct from a CEF callback TRANSFERS one reference to
- * the caller (same C-API ownership rule as parameter passing). Without the
- * add_ref below, every CEF call to one of these getters released a reference
- * the shim never granted, freeing the shared handlers while in use. */
+/* Each getter transfers a CEF reference to its caller. */
 static cef_display_handler_t* CEF_CALLBACK get_display_handler(cef_client_t* self) {
   (void)self;
   g_display->base.add_ref(&g_display->base);

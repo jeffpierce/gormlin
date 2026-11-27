@@ -3,8 +3,8 @@
 #include "shim_internal.h"
 #include "shim_attachment_download.h"
 #include "shim_secure.h"
+#include "shim_page_debug.h"
 #include <stdint.h>
-
 #define NAV_TEXT_CAP 512
 #define NAV_FLAG_USER_GESTURE 1
 #define NAV_FLAG_REDIRECT 2
@@ -78,6 +78,7 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
   (void)self;
+  shim_page_debug_before_browse(browser, frame, request, is_redirect);
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
   if (!frame_is_main(frame) || request == NULL) return 0;
   bid = browser_id(browser);
@@ -120,9 +121,7 @@ static void CEF_CALLBACK on_resource_redirect(
     cef_string_t* new_url) {
   nav_resource_handler_t* h = (nav_resource_handler_t*)self;
   int trunc = 0;
-  (void)browser;
-  (void)frame;
-  (void)request;
+  shim_page_debug_redirect(browser, frame, request, response, new_url);
   h->url_len = copy_string(new_url, h->url, &trunc);
   h->truncated |= trunc;
   emit_native(0, SHIM_NAV_RESOURCE_REDIRECT, h->browser_id, h->request_id,
@@ -137,9 +136,7 @@ static void CEF_CALLBACK on_resource_load_complete(
     cef_frame_t* frame, cef_request_t* request, cef_response_t* response,
     cef_urlrequest_status_t status, int64_t received_content_length) {
   nav_resource_handler_t* h = (nav_resource_handler_t*)self;
-  (void)browser;
-  (void)frame;
-  (void)request;
+  shim_page_debug_resource_complete(browser, frame, request, response, status);
   (void)received_content_length;
   emit_native(0, SHIM_NAV_RESOURCE_COMPLETE, h->browser_id, h->request_id,
               (int)status,
@@ -157,7 +154,8 @@ static cef_resource_request_handler_t* CEF_CALLBACK request_get_resource(
   nav_resource_handler_t* h;
   int trunc_frame = 0, trunc_url = 0;
   (void)self, (void)is_download, (void)request_initiator, (void)disable_default_handling;
-  if (!is_navigation || !frame_is_main(frame) || request == NULL) return NULL;
+  if (!is_navigation || !frame_is_main(frame) || request == NULL)
+    return shim_page_debug_io_enabled(browser) ? shim_page_debug_resource_handler(is_navigation) : NULL;
   h = (nav_resource_handler_t*)shim_nav_rc_new(
       sizeof(cef_resource_request_handler_t), sizeof(*h));
   if (h == NULL) return NULL;
@@ -285,6 +283,7 @@ void shim_native_navigation_install(cef_client_t* client) {
       g_request->on_document_available_in_main_frame =
           on_document_available_in_main_frame;
       shim_responsive_install(g_request);
+      shim_page_debug_request_hooks(g_request);
     }
   }
   if (g_frame == NULL) {

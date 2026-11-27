@@ -1,6 +1,7 @@
 //go:build windows || darwin || linux
 
 #include "shim_internal.h"
+#include "shim_page_debug.h"
 
 extern int goCefPrivatePopupPolicy(int, unsigned short*, int);
 extern void goCefPrivatePopupOutcome(int, unsigned short*, int, char*);
@@ -30,10 +31,15 @@ void shim_private_popup_refused(int handle, const cef_string_t* url, const char*
 }
 
 int shim_private_popup_admitted(shim_lifecycle_browser_t* opener,
-    cef_browser_t* browser, const cef_string_t* url, cef_window_open_disposition_t disposition) {
+    cef_browser_t* browser, cef_frame_t* frame, const cef_string_t* url,
+    int id, cef_window_open_disposition_t disposition, int gesture) {
   if (goCefPrivatePopupPolicy(opener->handle, url ? (unsigned short*)url->str : NULL,
-                             url ? (int)url->length : 0)) return 0;
+                             url ? (int)url->length : 0)) {
+    shim_page_debug_popup(browser, frame, url, id, disposition, gesture, "blocked", "user_setting");
+    return 0;
+  }
   if (!in_private_session(browser)) {
+    shim_page_debug_popup(browser, frame, url, id, disposition, gesture, "refused", "private_context_unavailable");
     shim_private_popup_refused(opener->handle, url, "private_context_unavailable");
     return 0;
   }
@@ -41,6 +47,7 @@ int shim_private_popup_admitted(shim_lifecycle_browser_t* opener,
       shim_popup_opener_kind(opener->handle) != SHIM_CONTEXT_PRIVATE ||
       (disposition != CEF_WOD_NEW_FOREGROUND_TAB && disposition != CEF_WOD_NEW_BACKGROUND_TAB &&
        disposition != CEF_WOD_NEW_POPUP && disposition != CEF_WOD_NEW_WINDOW)) {
+    shim_page_debug_popup(browser, frame, url, id, disposition, gesture, "refused", "private_tab_route_unavailable");
     shim_private_popup_refused(opener->handle, url, "private_tab_route_unavailable");
     return 0;
   }
@@ -51,6 +58,7 @@ int shim_private_popup_admitted(shim_lifecycle_browser_t* opener,
 
 void shim_private_popup_fail_created(shim_lifecycle_browser_t* entry,
                                     cef_browser_t* browser, const char* cause) {
+  shim_page_debug_popup(browser, NULL, NULL, entry->popup_id, 0, -1, "refused", cause);
   shim_private_popup_refused(entry->popup.opener_handle, NULL, cause);
   entry->close_on_created = 0; /* The forced close below replaces the ordinary close. */
   /* This browser never had a published tab. Do not let an unowned window

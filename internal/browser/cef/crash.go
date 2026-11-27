@@ -99,7 +99,7 @@ func (h *Host) markRendererGone(handle Handle, info RenderGoneInfo) {
 		// Reported, but there is no live handle to fence.
 		h.log.Warn("cef.renderer.terminated", "module", moduleBrowser, "receipt", true,
 			"handle", int32(handle), "status", info.StatusName(), "status_code", info.Status,
-			"error_code", info.Code, "error_text", info.Text, "fenced", false)
+			"error_code", info.Code, "error_text", pageLogText(info.Text), "fenced", false)
 		return
 	}
 	h.mu.Lock()
@@ -111,7 +111,7 @@ func (h *Host) markRendererGone(handle Handle, info RenderGoneInfo) {
 	h.mu.Unlock()
 	h.log.Warn("cef.renderer.terminated", "module", moduleBrowser, "receipt", true,
 		"handle", int32(handle), "status", info.StatusName(), "status_code", info.Status,
-		"error_code", info.Code, "error_text", info.Text, "fenced", true, "handle_live", live)
+		"error_code", info.Code, "error_text", pageLogText(info.Text), "fenced", true, "handle_live", live)
 	h.failReadsForHandle(handle)
 	h.failObservedRendererReads(handle, RendererGoneCode)
 }
