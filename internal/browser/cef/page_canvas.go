@@ -11,7 +11,7 @@ import (
 	"unsafe"
 )
 
-var canvasPhases = map[int]string{1: "browser_created", 2: "main_frame_commit", 3: "renderer_paint_ready", 4: "load_end_fallback"}
+var canvasPhases = map[int]string{1: "browser_created", 2: "main_frame_commit", 3: "renderer_probe", 4: "load_end_fallback"}
 var canvasKinds = map[int]string{1: "prepaint", 2: "blank", 3: "gormlin", 4: "web_pending", 5: "web_light", 6: "web_dark", 7: "unmanaged_chrome"}
 
 //export goCefPageCanvas
@@ -121,11 +121,23 @@ func goCefPageCanvasRequest(stage, id C.int, raw *C.char, size C.int) *C.char {
 
 //export goCefPageCanvasScheme
 func goCefPageCanvasScheme(raw *C.char, size C.int) C.int {
+	return C.int(decodePageCanvasScheme(C.GoBytes(unsafe.Pointer(raw), size)))
+}
+
+// CEF's on_dev_tools_method_result passes the outer CDP result dictionary.
+func decodePageCanvasScheme(payload []byte) int {
 	var response struct {
-		Result struct{ Value int }
+		Result struct {
+			Type  string `json:"type"`
+			Value int    `json:"value"`
+		} `json:"result"`
+		Exception json.RawMessage `json:"exceptionDetails"`
 	}
-	if json.Unmarshal(C.GoBytes(unsafe.Pointer(raw), size), &response) != nil || response.Result.Value < 1 || response.Result.Value > 4 {
+	if err := json.Unmarshal(payload, &response); err != nil || response.Exception != nil {
 		return 0
 	}
-	return C.int(response.Result.Value)
+	if response.Result.Type != "number" || response.Result.Value < 1 || response.Result.Value > 4 {
+		return 0
+	}
+	return response.Result.Value
 }
