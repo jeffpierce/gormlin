@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
@@ -66,7 +67,6 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 	}
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", st.baseline != nil, "provider_completion_proven", false, "observed_destination", v.ObservedDestination)
 	return nil
 }
 
@@ -104,9 +104,13 @@ func (s *Store) nativeBaseline(v seam.UsageAttemptView) *seam.UsageCounters {
 	return &total
 }
 
-func (s *Store) FinishAttempt(ctx context.Context, id seam.OpaqueID, result seam.UsageAttemptResult) error {
+// FinishAttempt settles the attempt and writes its usage.settle event
+// (unit_settle.go) once the line is written and the book updated.
+func (s *Store) FinishAttempt(ctx context.Context, id seam.OpaqueID, result seam.UsageAttemptResult) (err error) {
+	ctx, unit := s.startSettleUnit(ctx, id)
+	defer unit.End(&err)
 	s.opMu.Lock()
-	err := s.finish(ctx, id, result)
+	err = s.finish(ctx, id, result)
 	s.opMu.Unlock()
 	if err != nil {
 		return err
@@ -121,14 +125,17 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		return err
 	}
 	v := st.view
+	unit := diag.UnitFrom(ctx)
 	if v.FinishedAt != nil {
 		if v.Outcome != result.Outcome || v.NoEffectQualified != result.NoEffectQualified {
 			return errors.New("usage terminal result conflicts with retained outcome")
 		}
+		unit.SetOutcome(seam.UnitOutcomeNoop) // already settled with the same result
 		return nil
 	}
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
+			unit.SetOutcome(seam.UnitOutcomeRefused)
 			return err
 		}
 	}
@@ -176,18 +183,26 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		v.Coverage = "partial"
 	}
 	st.view = v
+	recordSettlement(unit, st, providerFinal)
+	effect := seam.EffectNone // a no-effect request writes no usage-log line
 	if !v.NoEffectQualified {
+		stop := unit.Stage("valuation")
 		cost := s.costOf(ctx, v)
-		if err := s.usageLog.Append(lineFor(st, cost)); err != nil {
-			return err
+		stop()
+		unit.Set("cost_known", cost != nil)
+		unit.Set("ledger_path", usagelog.Path(*v.FinishedAt))
+		stop = unit.Stage("ledger_append")
+		err := s.usageLog.Append(lineFor(st, cost))
+		stop()
+		if err != nil {
+			return err // effect stays unset: the line may be partly written
 		}
-		s.log.Info("usage: request written", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID,
-			"trace_id", v.Attribution.TraceID, "attempt_id", id, "conversation_id", v.Attribution.ConversationID,
-			"path", usagelog.Path(*v.FinishedAt), "decision", "written", "cost_known", cost != nil)
 		s.budgetFinished(ctx, v)
+		effect = seam.EffectCommitted
 	}
 	s.attempts.put(st)
-	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "stop_reason", v.StopReason, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount)
+	unit.SetEffect(effect)
+	unit.SetOutcome(seam.UnitOutcomeCompleted)
 	return nil
 }
 

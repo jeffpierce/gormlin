@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,8 +26,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution
 	}
 	observationReason, err := observed.applicable(ctx, s.attempts, selections, auth)
 	if err != nil {
-		s.log.Info("usage: money admission recapture required", "module", "usage", "operation_id", a.OperationID,
-			"attempt_id", a.AttemptID, "reason", observationReason, "provider_dispatch_attempted", false)
+		diag.UnitFrom(ctx).Set("money_recapture_reason", observationReason)
 		return nil, false, err
 	}
 	price := observed.priceProbe()

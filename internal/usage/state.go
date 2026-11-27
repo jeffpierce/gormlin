@@ -40,6 +40,15 @@ func (b *book) get(id seam.OpaqueID) (attemptState, bool) {
 	return cloneAttemptState(st), ok
 }
 
+// identity returns the attempt's operation and trace ids without the deep
+// copy get makes; both are fixed at admission.
+func (b *book) identity(id seam.OpaqueID) (operation, trace seam.OpaqueID, ok bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	st, ok := b.attempts[id]
+	return st.view.Attribution.OperationID, st.view.Attribution.TraceID, ok
+}
+
 func (b *book) put(st attemptState) {
 	b.mu.Lock()
 	b.attempts[st.view.Attribution.AttemptID] = cloneAttemptState(st)

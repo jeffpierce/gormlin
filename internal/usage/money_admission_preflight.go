@@ -41,7 +41,7 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 	captures, err := s.captureMoneyAdmission(ctx, a, p, out)
 	if err != nil {
 		out.reason = "money_preflight_unavailable"
-		s.logMoneyPreflightCause(a, out.reason, nil, err)
+		recordMoneyPreflightCause(ctx, out.reason, nil, err)
 		return out, moneyContextError(ctx, err)
 	}
 	out.captures = captures
@@ -57,7 +57,7 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 			if err := moneyContextError(ctx, valueErr); err != nil {
 				return out, err
 			}
-			s.logMoneyPreflightCause(a, "money_valuation_unavailable", &captured.summary, valueErr)
+			recordMoneyPreflightCause(ctx, "money_valuation_unavailable", &captured.summary, valueErr)
 			continue
 		}
 		out.summaries[moneyObservationKey(summary.MoneyPolicyQuery)] = summary
@@ -148,14 +148,4 @@ func (o *moneyAdmissionObservation) applicable(ctx context.Context, b *book, sel
 		}
 	}
 	return "", nil
-}
-
-func (s *Store) logMoneyPreflightCause(a seam.UsageAttribution, reason string, summary *seam.MoneyPolicySummary, err error) {
-	var currency, revision any
-	if summary != nil {
-		currency, revision = summary.Currency, summary.Revision
-	}
-	s.log.Info("usage: money preflight unavailable", "module", "usage", "operation_id", a.OperationID,
-		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "reason", reason,
-		"currency", currency, "usage_revision", revision, "cause_type", policyCauseType(err), "ordinary_dispatch_permitted", true)
 }

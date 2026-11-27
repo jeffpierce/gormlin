@@ -112,6 +112,5 @@ func (s *Store) observeLocked(id seam.OpaqueID, o seam.UsageObservation, late bo
 	}
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: evidence retained", "module", "usage", "operation_id", v.Attribution.OperationID, "attempt_id", id, "event_id", event, "source", o.Source, "scope", o.Scope, "coverage", v.Coverage, "service_tier_observed", o.ObservedServiceTier != "", "service_tier", o.ObservedServiceTier, "reason", v.Reason)
 	return nil
 }

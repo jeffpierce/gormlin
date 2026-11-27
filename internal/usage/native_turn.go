@@ -48,7 +48,6 @@ func (s *Store) BindNativeTurn(ctx context.Context, id seam.OpaqueID, session se
 	v.ProviderSession = &bound
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: native turn bound", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "provider_session_id", session.ProviderSessionID, "provider_turn_id", session.ProviderTurnID)
 	return nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
@@ -73,9 +74,12 @@ func (s *Store) BeginAttempt(ctx context.Context, a seam.UsageAttribution) error
 	return s.beginAttempt(ctx, a, nil)
 }
 
-func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) error {
+func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (err error) {
 	a = cloneUsageData(a)
 	preparation = cloneUsageData(preparation)
+	ctx, unit := s.startAdmitUnit(ctx, a)
+	defer unit.End(&err)
+	unit.Set("prepared", preparation != nil)
 	if a.AttemptID == "" || a.OperationID == "" || a.SelectedBinding.AccountID == "" || a.AdmittedAt.IsZero() {
 		return errors.New("usage attribution identity incomplete")
 	}
@@ -96,6 +100,7 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 		if !errors.Is(err, errMoneyAdmissionChanged) {
 			return err
 		}
+		unit.Count("money_recaptures", 1)
 		// Relevant evidence, rules or authorization changed while pricing.
 		// Recapture without holding the writer; no grant/slot was consumed.
 	}
@@ -107,8 +112,10 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	unit := diag.UnitFrom(ctx)
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, a.OperationID); err != nil {
+			unit.SetOutcome(seam.UnitOutcomeRefused)
 			return err
 		}
 	}
@@ -141,22 +148,12 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 			admissionReason = reasonModelPriceUnavailable
 		}
 	}
-	scope := policyScope(a)
-	var requestLimit, period, periodStart any
-	if decision.Rule != nil {
-		requestLimit = decision.Rule.RequestLimit
-		period, periodStart = decision.Rule.Period, decision.Rule.PeriodQuery(a.AdmittedAt).WindowStart
+	recordRequestAdmission(unit, a, decision, countReason, admissionReason, requestHeld, held, continuing,
+		admissionCeilingRule(continuing, requestHeld, timeHeld, moneyHeld, countReason, timeReason(timeDecision), moneyReason(moneyDecision)), policyErr)
+	recordMoneySummary(unit, moneyDecision)
+	if timeDecision == nil {
+		unit.Set("time_policy_outcome", "not_evaluated")
 	}
-	s.log.Info("usage: request policy admission", "module", "usage", "operation_id", a.OperationID,
-		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "policy_id", decision.PolicyID,
-		"policy_outcome", decision.Outcome, "decision_reason", countReason, "request_held", requestHeld, "admission_held", held,
-		"admission_reason", admissionReason, "operation_in_flight", continuing,
-		"in_flight_rule", admissionCeilingRule(continuing, requestHeld, timeHeld, moneyHeld, countReason, timeReason(timeDecision), moneyReason(moneyDecision)),
-		"policy_cause_type", policyCauseType(policyErr),
-		"occupied_before", decision.OccupiedBefore, "request_limit", requestLimit, "period", period, "period_start", periodStart,
-		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
-		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,
-		"model_binding_id", scope.ModelBindingID, "billing_lane_id", scope.BillingLaneID)
 	v := seam.UsageAttemptView{Attribution: a, Outcome: "admitted", Coverage: "pending", Reason: "no_provider_usage_observed", UsageEvidenceClass: "pending", ProviderSession: a.ProviderSession, PolicyDecision: &decision, TimePolicyDecision: timeDecision}
 	v.PolicyAuthorization = authorization
 	v.MoneyPolicyDecision = moneyDecision
@@ -182,22 +179,12 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	}
 	s.attempts.put(st)
 	if held && preparation != nil {
-		s.logPolicyPark(v, *preparation)
+		unit.Set("park_checkpoint_phase", preparation.Checkpoint.Phase)
 	}
-	if held {
-		timeOutcome := "not_evaluated"
-		if timeDecision != nil {
-			timeOutcome = timeDecision.Outcome
-		}
-		moneyOutcome := "not_evaluated"
-		if moneyDecision != nil {
-			moneyOutcome = moneyDecision.Outcome
-		}
-		s.log.Info("usage: admission hold retained", "module", "usage", "receipt", true, "operation_id", a.OperationID, "trace_id", a.TraceID, "config_revision", a.ConfigRevision, "attempt_id", a.AttemptID, "admission_reason", admissionReason, "request_policy_outcome", decision.Outcome, "time_policy_outcome", timeOutcome, "money_policy_outcome", moneyOutcome, "provider_dispatch_attempted", false, "paid_effect_proven", false)
-	} else {
+	if !held {
 		s.warnPolicyUnavailableContinued(a, decision, countReason, policyErr, timeDecision, moneyDecision)
-		s.log.Info("usage: dispatch intent held in process", "module", "usage", "receipt", true, "operation_id", a.OperationID, "trace_id", a.TraceID, "config_revision", a.ConfigRevision, "attempt_id", a.AttemptID, "account_id", a.SelectedBinding.AccountID, "route_instance_id", a.SelectedBinding.RouteInstanceID, "billing_lane_id", a.Metadata.BillingLaneID, "dispatch_ordinal", a.DispatchOrdinal, "paid_effect_proven", false)
 	}
+	admitted(unit, held)
 	if held {
 		holdErr := policyErr
 		if timeHeld {
