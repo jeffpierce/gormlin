@@ -79,6 +79,7 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 	case seam.AcceptanceHeld:
 		unit.SetOutcome(seam.UnitOutcomeHeld)
 		unit.SetEffect(seam.EffectNone)
+		unit.MarkOperatorActionable() // a named operator hold: the work waits until an operator clears it
 		if accepted.Hold != nil {
 			unit.Set("hold_id", accepted.Hold.HoldID)
 		}
