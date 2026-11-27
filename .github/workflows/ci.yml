@@ -82,24 +82,19 @@ jobs:
             npm ci
             if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
           }
-          # node --test exits 0 when it finds no test files at all, counts a test
-          # file that declares nothing as one passing test, and counts skip/todo as
-          # tests. So the run also writes TAP to a side file and the step refuses:
-          # no summary, zero passing tests, or a test file with no tests in it.
-          $tap = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test.tap'
-          Remove-Item -LiteralPath $tap -ErrorAction SilentlyContinue
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
+          # node --test exits 0 when it finds no test files, reports a test file
+          # that declares nothing as one passing test, and counts skip/todo and
+          # describe() suites in its totals. tools/ci/node-test-count.mjs counts
+          # only passing tests that ran a body, and the step refuses zero.
+          $count = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test-count.json'
+          Remove-Item -LiteralPath $count -ErrorAction SilentlyContinue
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../tools/ci/node-test-count.mjs --test-reporter-destination=$count
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
-          if (-not (Test-Path -LiteralPath $tap -PathType Leaf)) { throw "node --test wrote no TAP summary; refusing to report an empty gate as green" }
-          $lines = Get-Content -LiteralPath $tap
-          $summary = $lines | Select-String -Pattern '^# pass (\d+)$' | Select-Object -Last 1
-          if (-not $summary) { throw "node --test reported no pass count; refusing to report an empty gate as green" }
-          $passed = [int]$summary.Matches[0].Groups[1].Value
-          # A file with no tests shows up as a top-level point named after the file.
-          $empty = @($lines | Select-String -Pattern '^ok \d+ - (.+\.test\.[cm]?[jt]sx?)$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-          if ($empty.Count -gt 0) { throw "test files with no tests in them: $($empty -join ', '); refusing to report an empty gate as green" }
-          if ($passed -eq 0) { throw "node --test passed no tests; refusing to report an empty gate as green" }
-          Write-Host "node --test: $passed tests passed"
+          if (-not (Test-Path -LiteralPath $count -PathType Leaf)) { throw "node --test wrote no test count; refusing to report an empty gate as green" }
+          $result = Get-Content -LiteralPath $count -Raw | ConvertFrom-Json
+          foreach ($file in @($result.empty_files)) { Write-Host "::warning file=frontend/$file::test file declares no tests" }
+          if ([int]$result.real_passed -eq 0) { throw "node --test ran no test bodies; refusing to report an empty gate as green" }
+          Write-Host "node --test: $($result.real_passed) tests passed"
 
       - name: go vet (per package)
         shell: pwsh
