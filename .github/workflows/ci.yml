@@ -36,6 +36,15 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Before Build: build.ps1's frontend prebuild regenerates these views, so a
+      # check after it would compare the regenerated files with themselves and
+      # pass even when the committed ones are stale or missing.
+      - name: wiregen check (committed wire views are current)
+        shell: pwsh
+        run: |
+          go run ./tools/wiregen -check
+          if ($LASTEXITCODE -ne 0) { throw "tools/wiregen -check failed: $LASTEXITCODE" }
+
       # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
       # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
       # beside the exe, and links the product exe with cgo.
@@ -73,24 +82,24 @@ jobs:
             npm ci
             if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
           }
-          # node --test exits 0 when it finds no test files at all, so the run also
-          # writes TAP to a side file and the step refuses a count of zero.
+          # node --test exits 0 when it finds no test files at all, counts a test
+          # file that declares nothing as one passing test, and counts skip/todo as
+          # tests. So the run also writes TAP to a side file and the step refuses:
+          # no summary, zero passing tests, or a test file with no tests in it.
           $tap = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test.tap'
           Remove-Item -LiteralPath $tap -ErrorAction SilentlyContinue
           node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath $tap -PathType Leaf)) { throw "node --test wrote no TAP summary; refusing to report an empty gate as green" }
-          $summary = Select-String -LiteralPath $tap -Pattern '^# tests (\d+)$' | Select-Object -Last 1
-          if (-not $summary) { throw "node --test reported no test count; refusing to report an empty gate as green" }
-          $count = [int]$summary.Matches[0].Groups[1].Value
-          if ($count -eq 0) { throw "node --test ran no tests; refusing to report an empty gate as green" }
-          Write-Host "node --test: $count tests passed"
-
-      - name: wiregen check (committed wire views are current)
-        shell: pwsh
-        run: |
-          go run ./tools/wiregen -check
-          if ($LASTEXITCODE -ne 0) { throw "tools/wiregen -check failed: $LASTEXITCODE" }
+          $lines = Get-Content -LiteralPath $tap
+          $summary = $lines | Select-String -Pattern '^# pass (\d+)$' | Select-Object -Last 1
+          if (-not $summary) { throw "node --test reported no pass count; refusing to report an empty gate as green" }
+          $passed = [int]$summary.Matches[0].Groups[1].Value
+          # A file with no tests shows up as a top-level point named after the file.
+          $empty = @($lines | Select-String -Pattern '^ok \d+ - (.+\.test\.[cm]?[jt]sx?)$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          if ($empty.Count -gt 0) { throw "test files with no tests in them: $($empty -join ', '); refusing to report an empty gate as green" }
+          if ($passed -eq 0) { throw "node --test passed no tests; refusing to report an empty gate as green" }
+          Write-Host "node --test: $passed tests passed"
 
       - name: go vet (per package)
         shell: pwsh
