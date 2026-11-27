@@ -36,7 +36,6 @@ static extension_window_t* find_window(uint64_t key) {
     if (w->key == key) return w;
   return NULL;
 }
-
 static void forget_window(extension_window_t* w) {
   extension_window_t** at = &windows;
   while (*at != w) at = &(*at)->next;
@@ -106,21 +105,26 @@ static int hide_window(extension_window_t* w, cef_browser_t* browser) {
   }
   return 1;
 }
-
 static int restore_window(extension_window_t* w, cef_browser_t* browser) {
-  if (!w->hidden_at) return SHIM_EXTENSION_UNTOUCHED;
-#if defined(_WIN32)
-  shim_extension_win_guard_allow_show(w->guard);
-#endif
-  if (w->window && !w->window->is_closed(w->window)) {
-    w->window->show(w->window);
-    return w->window->base.base.is_visible(&w->window->base.base)
-        ? SHIM_EXTENSION_READY : SHIM_EXTENSION_RESTORE_FAILED;
-  }
   cef_window_handle_t native = browser_window(browser);
+  int guarded = 0;
+#if defined(_WIN32)
+  guarded = shim_extension_win_guard_allow_show(w->guard, native);
+#endif
+  if (!w->hidden_at && !guarded) return SHIM_EXTENSION_UNTOUCHED;
+  cef_window_t* window = w->window;
+  if (w->hidden_at && window && !window->is_closed(window)) {
+    window->base.base.base.add_ref(&window->base.base.base);
+    window->show(window);
+    int visible = window->base.base.is_visible(&window->base.base);
+    window->base.base.base.release(&window->base.base.base);
+    return visible ? SHIM_EXTENSION_READY : SHIM_EXTENSION_RESTORE_FAILED;
+  }
   cef_window_handle_t shell = g_window ? g_window->get_window_handle(g_window) : 0;
-  return w->native && w->native == native && shim_extension_native_visibility(native, shell, 1)
-      ? SHIM_EXTENSION_READY : SHIM_EXTENSION_RESTORE_FAILED;
+  int ready = w->hidden_at ? SHIM_EXTENSION_READY : SHIM_EXTENSION_REVEALED_AFTER_HIDE_FAILURE;
+  return (guarded || (w->native && w->native == native)) &&
+      separate_window(native, shell, browser) && shim_extension_native_visibility(native, shell, 1)
+      ? ready : SHIM_EXTENSION_RESTORE_FAILED;
 }
 
 static int close_extension_browser(cef_browser_t* browser) {
@@ -130,7 +134,6 @@ static int close_extension_browser(cef_browser_t* browser) {
   host->base.release(&host->base);
   return SHIM_EXTENSION_READY;
 }
-
 static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
                                       cef_browser_t* browser) {
   (void)self;
@@ -203,7 +206,6 @@ static cef_string_userfree_t current_address(cef_browser_t* browser) {
   frame->base.release(&frame->base);
   return url;
 }
-
 int shim_extension_window_probe(uint64_t key, unsigned short* out, int capacity,
                                 int* length, int* hide_ms) {
   extension_window_t* w = find_window(key);
@@ -233,17 +235,26 @@ int shim_extension_window_probe(uint64_t key, unsigned short* out, int capacity,
   return result;
 }
 
+int shim_extension_window_fallback(uint64_t key, int abandon) {
+  extension_window_t* w = find_window(key);
+  if (!w) return SHIM_EXTENSION_SOURCE_CLOSED;
+  shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
+  cef_browser_t* browser = owner ? owner->browser : NULL;
+  int result = browser ? SHIM_EXTENSION_UNTOUCHED : SHIM_EXTENSION_SOURCE_CLOSED;
+  if (!abandon && browser && w->private_tab) return close_extension_browser(browser);
+  if (!abandon && browser) result = restore_window(w, browser);
+#if defined(_WIN32)
+  else shim_extension_win_guard_allow_show(w->guard, 0);
+#endif
+  if ((w = find_window(key))) forget_window(w); /* Show can reenter before_close. */
+  return result;
+}
+
 int shim_extension_window_finish(uint64_t key, const unsigned short* expected, int length,
                                  shim_extension_visibility_t* visibility) {
   extension_window_t* w = find_window(key);
   shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
   if (!w || !owner || !owner->browser) return SHIM_EXTENSION_SOURCE_CLOSED;
-  if (!expected) {
-    if (w->private_tab) return close_extension_browser(owner->browser);
-    int result = restore_window(w, owner->browser);
-    forget_window(w);
-    return result;
-  }
   if (!shim_lifecycle_admits_creation()) return SHIM_EXTENSION_HOST_CLOSING;
   cef_string_userfree_t url = current_address(owner->browser);
   int same = url && url->length == (size_t)length &&
@@ -256,8 +267,7 @@ int shim_extension_window_finish(uint64_t key, const unsigned short* expected, i
 #else
   (void)visibility;
 #endif
-  /* Cloning loses the returned tab ID, opener, POST body and sessionStorage.
-   * The replacement is settled before force-closing the old WebContents. */
+  /* The replacement is settled before force-closing the old WebContents. */
   return close_extension_browser(owner->browser);
 }
 static cef_life_span_handler_t* CEF_CALLBACK get_lifespan(cef_client_t* client) {

@@ -205,7 +205,7 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 		}
 		if h.BrowserClosed(key) {
 			effect, elapsedKey := extensionWindowAdoptedEffect(private, replacement.Unselected)
-			h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true,
+			h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true, "native_visibility_sample", "before_close_request",
 				"source_browser_id", id, "url_host", host, "new_tab_id", replacement.TabID,
 				"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome, "unselected", replacement.Unselected,
 				"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect,

@@ -33,6 +33,7 @@ type extensionWitnessReceipt struct {
 	Profile            string `json:"profile"`
 	SettleMS           int64  `json:"settle_ms"`
 	SettleOutcome      string `json:"settle_outcome"`
+	VisibilitySample   string `json:"native_visibility_sample"`
 	VisibilityObserved bool   `json:"native_visibility_observed"`
 	WindowCount        int    `json:"window_count"`
 	VisibleMS          int    `json:"visible_ms"`
@@ -54,7 +55,8 @@ func (out extensionWitnessReceipts) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	switch row.Message {
-	case "browser extension window adopted", "browser extension window fallback", "browser extension private window hidden":
+	case "browser extension window adopted", "browser extension window fallback",
+		"browser extension private window hidden", "browser extension window visibility closed":
 		out <- row
 	}
 	return len(p), nil
