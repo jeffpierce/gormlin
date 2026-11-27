@@ -30,9 +30,11 @@ test('one accepted human+child batch has one identical passive label and retains
   const mixed = renderPendingBatch([chips[0], { ...chips[1], item: { ...chips[1].item, state: 'pending' } }]);
   assert.equal(passiveQueued(mixed), 1);
   assert.match(mixed, />Queued<\/span><\/summary>/); assert.match(mixed, />Edit<\/button>/); assert.match(mixed, />Remove<\/button>/);
-  const errors = renderPendingBatch(chips.map((chip) => ({ ...chip, error: `Unconfirmed ${chip.item.item_id}`, item: { ...chip.item, state: 'pending' } })));
-  assert.equal((errors.match(/>Queued<\/span><\/summary>/g) ?? []).length, 2);
-  assert.equal((errors.match(/>Check saved submission<\/button>/g) ?? []).length, 2);
+  // A failed send is the item's own failure: its row says so and offers Retry, not the old host-check button.
+  const errors = renderPendingBatch(chips.map((chip) => ({ ...chip, error: `Unconfirmed ${chip.item.item_id}`, retryable: true, item: { ...chip.item, state: 'pending' } })));
+  assert.equal((errors.match(/>Send failed<\/span><\/summary>/g) ?? []).length, 2);
+  assert.equal((errors.match(/>Retry<\/button>/g) ?? []).length, 2);
+  assert.doesNotMatch(errors, /Check saved submission/);
   for (const chip of chips) assert.match(errors, new RegExp(`role="alert">Unconfirmed ${chip.item.item_id}<`));
   const pending = renderPendingBatch(chips.map((chip) => ({ ...chip, item: { ...chip.item, state: 'pending' } })));
   assert.equal((pending.match(/>Queued<\/span><\/summary>/g) ?? []).length, 2);
