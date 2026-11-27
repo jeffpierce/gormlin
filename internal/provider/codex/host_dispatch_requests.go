@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -57,6 +58,9 @@ func (h *hostDispatch) requestMCP(a *Adapter, request hostMCPCall, sink seam.Str
 		h.log.Info("codex: host MCP call cancelled before admission", "receipt", true, "call_id", request.callID, "cause_type", "mcp_request_cancelled_before_admission")
 		return nil
 	}
+	if request.receivedAt.IsZero() {
+		request.receivedAt = time.Now()
+	}
 	priorIntent := h.mcpIntents.claimedIntentID(request.callID)
 	matched, ready, err := h.mcpIntents.offer(request)
 	if err != nil {
@@ -76,9 +80,7 @@ func (h *hostDispatch) requestMCP(a *Adapter, request hostMCPCall, sink seam.Str
 	}
 	h.log.Info("codex: host MCP request matched native intent", "receipt", true,
 		"call_id", request.callID, "item_id", h.mcpIntents.claimedIntentID(request.callID), "tool", request.tool, "state", state)
-	for _, call := range matched {
-		h.admitMCP(a, call, sink, seq, messageID)
-	}
+	h.dispatchMatchedMCP(a, matched, sink, seq, messageID)
 	return nil
 }
 

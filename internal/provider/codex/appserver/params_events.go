@@ -81,6 +81,7 @@ const (
 	ItemTypeReasoning         = "reasoning"
 	ItemTypeUserMessage       = "userMessage"
 	ItemTypeContextCompaction = "contextCompaction"
+	ItemTypeMCPToolCall       = "mcpToolCall"
 )
 
 const (

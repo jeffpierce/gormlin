@@ -73,9 +73,16 @@ func (a *Adapter) transportFailure(session *seam.ProviderSession, kind string, c
 // terminal framing.
 func (a *Adapter) protocolFailure(session *seam.ProviderSession, sink seam.StreamSink, seq *int64, messageID seam.OpaqueID, kind string, cause error) (seam.DispatchOutcome, error) {
 	terminal := seam.StreamEventType("")
+	uc := seam.UnderlyingCause{Source: "internal/provider/codex", Type: "protocol_unqualified", Message: cause.Error()}
+	var typed *seam.TypedError
+	if kind == hostMCPIntentUnjoined {
+		uc.Type = kind
+		typed = &seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseProvider,
+			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever, Resumption: seam.ResumptionManual,
+			Presentation: seam.PresentationOperatorAttention, Message: hostMCPIntentUnjoinedMessage, UnderlyingCause: uc}
+	}
 	if seq != nil {
-		uc := &seam.UnderlyingCause{Source: "internal/provider/codex", Type: "protocol_unqualified", Message: cause.Error()}
-		if emitErr := a.emit(sink, seq, messageID, seam.StreamMessageFailed, nil, nil, true, uc); emitErr != nil {
+		if emitErr := a.emit(sink, seq, messageID, seam.StreamMessageFailed, nil, nil, true, &uc); emitErr != nil {
 			a.log.Error("codex: failed to emit protocol-failure terminal event", "err", emitErr, "effect", "stream may end without terminal framing")
 		} else {
 			terminal = seam.StreamMessageFailed
@@ -83,6 +90,7 @@ func (a *Adapter) protocolFailure(session *seam.ProviderSession, sink seam.Strea
 	}
 	return seam.DispatchOutcome{
 		ProviderSession: session,
+		Failure:         typed,
 		Evidence: []seam.Evidence{{
 			Source: "codex.app-server", ProviderStatus: "protocol_unqualified:" + kind, RedactionStatus: "redacted",
 		}},

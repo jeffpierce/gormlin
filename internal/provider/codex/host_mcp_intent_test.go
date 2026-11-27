@@ -130,7 +130,7 @@ func TestHostMCPRequestContextCancelsOnlyItsExecution(t *testing.T) {
 	call := hostMCPCall{callID: "wire-cancel", requestKey: "key-cancel", tool: "inspect",
 		arguments: json.RawMessage(`{}`), ctx: requestCtx,
 		reply: func(value *hostMCPToolResult, err error) { result <- hostMCPWaiter{result: value, err: err} }}
-	if _, ready, err := host.mcpIntents.start("native-cancel", "inspect", json.RawMessage(`{}`)); err != nil || ready {
+	if _, ready, err := host.mcpIntents.start("native-cancel", "inspect", json.RawMessage(`{}`), ""); err != nil || ready {
 		t.Fatalf("native intent setup: ready=%v err=%v", ready, err)
 	}
 	if err := host.requestMCP(a, call, sink, new(int64), "message"); err != nil {

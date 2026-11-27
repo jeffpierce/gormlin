@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/provider/codex/managedbroker"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolprogress"
 )
@@ -148,6 +149,11 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 					exit := turn.exit(fmt.Errorf("codex: emit warning: %w", err))
 					return exit.out, exit.err
 				}
+				continue
+			}
+			if msg.Decision == managedbroker.ReleasedHostMCPIntent {
+				matched, _ := host.observeOwnMCP(msg)
+				host.dispatchMatchedMCP(a, matched, sink, &seq, messageID)
 				continue
 			}
 			if !belongsToTurn(msg, session) {

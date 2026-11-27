@@ -15,13 +15,17 @@ func (a *Adapter) finishNativeTurn(log *slog.Logger, session *seam.ProviderSessi
 	var cause *seam.UnderlyingCause
 	switch status {
 	case "completed":
-		if pending := host.pendingMCPIntentCount(); pending > 0 {
-			host.cancelPendingMCPIntents(fmt.Errorf("provider completed before a matching native MCP intent was observed"))
-			return a.protocolFailure(session, sink, seq, messageID, "host_mcp_intent_unjoined",
-				fmt.Errorf("codex: provider completed with %d MCP request(s) lacking a current-turn native intent", pending))
-		}
+		orphans := host.settleUnjoinedMCPAtTerminal()
 		if host.inFlight != 0 {
+			log.Warn("codex: native host-tool terminal decision", "receipt", true,
+				"thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID,
+				"unjoined_count", orphans, "in_flight", host.inFlight, "decision", "failed", "cause_type", "host_tools_pending_at_terminal")
 			return a.protocolFailure(session, sink, seq, messageID, "host_tools_pending_at_terminal", fmt.Errorf("codex: provider completed while host tools remained active"))
+		}
+		if orphans > 0 {
+			log.Info("codex: native host-tool terminal decision", "receipt", true,
+				"thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID,
+				"unjoined_count", orphans, "in_flight", 0, "decision", "completed", "cause_type", hostMCPIntentUnjoined)
 		}
 		terminal = seam.StreamMessageCompleted
 	case "interrupted":

@@ -204,6 +204,11 @@ func (p *Participant) finishLocked() {
 	}
 	if p.thread != "" && p.turn != "" {
 		b.rememberTurnLocked(turnKey{p.thread, p.turn})
+		key := threadResourceKey{p.thread, HostMCPServerName}
+		if resource, exists := b.threadResources[key]; exists && p.turnIssued && p.terminalSeen && b.threads[p.thread] == p {
+			resource.previousTurn = p.turn
+			b.threadResources[key] = resource
+		}
 	}
 	if b.threads[p.thread] == p && (!p.turnIssued || p.terminalSeen) && !b.fences[p.thread] {
 		delete(b.threads, p.thread)
