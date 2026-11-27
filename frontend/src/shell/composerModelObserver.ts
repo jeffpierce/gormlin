@@ -3,6 +3,12 @@ import { observeComposerModels, newerInventory, type Inventory } from './compose
 export type ComposerObservation = Awaited<ReturnType<typeof observeComposerModels>>;
 /** One mounted picker owns its initial listing and explicit operator refreshes. */
 export class ComposerModelObserver {
+    private readonly client: HostClient;
+    private readonly refreshTopology: () => Promise<unknown>;
+    private inventories: ReadonlyMap<string, Inventory>;
+    private readonly observed: (value: ComposerObservation) => void;
+    private readonly failed: (cause: unknown) => void;
+    private readonly busy: (value: boolean) => void;
     private live = false;
     private working = false;
     private rerun = false;
@@ -10,7 +16,13 @@ export class ComposerModelObserver {
     private condition = '';
     private occurrences = 0;
     private firstObservedAt = '';
-    constructor(private readonly client: HostClient, private readonly refreshTopology: () => Promise<unknown>, private inventories: ReadonlyMap<string, Inventory>, private readonly observed: (value: ComposerObservation) => void, private readonly failed: (cause: unknown) => void, private readonly busy: (value: boolean) => void) {
+    constructor(client: HostClient, refreshTopology: () => Promise<unknown>, inventories: ReadonlyMap<string, Inventory>, observed: (value: ComposerObservation) => void, failed: (cause: unknown) => void, busy: (value: boolean) => void) {
+        this.client = client;
+        this.refreshTopology = refreshTopology;
+        this.inventories = inventories;
+        this.observed = observed;
+        this.failed = failed;
+        this.busy = busy;
     }
     start(): void {
         this.live = true;
