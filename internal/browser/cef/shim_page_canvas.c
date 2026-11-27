@@ -10,7 +10,7 @@ extern void goCefPageCanvas(int handle, int browser_id, int phase, int kind,
 extern char* goCefPageCanvasRequest(int stage, int id, const char* result, int size);
 extern int goCefPageCanvasScheme(const char* result, int size);
 
-enum { CREATED = 1, COMMITTED, PAINT_READY, LOAD_FALLBACK };
+enum { CREATED = 1, COMMITTED, RENDERER_PROBE, LOAD_FALLBACK };
 enum { PREPAINT = 1, BLANK, GORMLIN, WEB_PENDING, WEB_LIGHT, WEB_DARK, UNMANAGED_CHROME };
 enum { APPLIED = 1, KEPT, UNAVAILABLE, PROBE_FAILED };
 enum { FRAME_TREE = 1, ISOLATED_WORLD, READ_SCHEME };
@@ -42,9 +42,10 @@ static void paint(cef_browser_t* browser, int phase, int kind, const char* cause
     return;
   }
 
-  /* CEF #3891 leaves Chrome-style renderer bases transparent. This color
-   * sits under the document, including under any author-painted background. */
-  cef_color_t target = (kind == WEB_LIGHT || kind == UNMANAGED_CHROME)
+  /* Chrome-style CEF leaves the renderer base transparent. Start web
+   * documents on white at commit so default dark text can paint immediately.
+   * Author backgrounds still paint above this view. */
+  cef_color_t target = (kind == WEB_PENDING || kind == WEB_LIGHT || kind == UNMANAGED_CHROME)
       ? 0xFFFFFFFFu : SHIM_PAGE_PALETTE_ARGB;
   cef_color_t before = view->base.get_background_color(&view->base);
   cef_color_t theme = view->base.get_theme_color(&view->base, CEF_ColorPrimaryBackground);
@@ -65,9 +66,9 @@ static page_canvas_state_t* canvas_for(cef_browser_t* browser) {
 static void probe_failed(page_canvas_state_t* state, cef_browser_t* browser, const char* cause) {
   state->pending = 0;
   state->failed = 1;
-  goCefPageCanvas(state->handle, state->browser_id, PAINT_READY, WEB_PENDING,
+  goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
                  PROBE_FAILED, 0, 0, 0, cause);
-  if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_LIGHT, cause);
+  if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
 }
 
 static void submit(page_canvas_state_t* state, cef_browser_t* browser,
@@ -80,6 +81,7 @@ static void submit(page_canvas_state_t* state, cef_browser_t* browser,
   if (next_request == 0x51FFFFFF) next_request = 0x51000000;
   int id = ++next_request;
   char* request = goCefPageCanvasRequest(stage, id, reply, size);
+  int request_valid = request != NULL;
   state->stage = stage;
   state->pending = id;
   int accepted = request && host->send_dev_tools_message &&
@@ -88,7 +90,8 @@ static void submit(page_canvas_state_t* state, cef_browser_t* browser,
   host->base.release(&host->base);
   /* Sending can deliver a reply reentrantly. Recheck both lifetime and ID. */
   if (!accepted && canvas_for(browser) == state && state->pending == id)
-    probe_failed(state, browser, "paint_probe_submission_failed");
+    probe_failed(state, browser, request_valid ? "paint_probe_submission_failed"
+                                               : "paint_probe_request_invalid");
 }
 
 static void CEF_CALLBACK result(cef_dev_tools_message_observer_t* self,
@@ -96,14 +99,16 @@ static void CEF_CALLBACK result(cef_dev_tools_message_observer_t* self,
   page_canvas_state_t* state = (page_canvas_state_t*)self;
   if (canvas_for(browser) != state || state->pending != id) goto done;
   state->pending = 0;
-  if (!success || size > MAX_REPLY_BYTES) {
-    probe_failed(state, browser, "paint_probe_reply_failed");
+  if (!success) {
+    probe_failed(state, browser, "paint_probe_protocol_error");
+  } else if (size > MAX_REPLY_BYTES) {
+    probe_failed(state, browser, "paint_probe_reply_too_large");
   } else if (state->stage != READ_SCHEME) {
     submit(state, browser, state->stage + 1, reply, (int)size);
   } else {
     int scheme = goCefPageCanvasScheme(reply, (int)size);
     if (scheme == 0) probe_failed(state, browser, "paint_probe_scheme_unavailable");
-    else paint(browser, PAINT_READY, (scheme & 1) ? WEB_LIGHT : WEB_DARK,
+    else paint(browser, RENDERER_PROBE, (scheme & 1) ? WEB_LIGHT : WEB_DARK,
                scheme <= 2 ? "first_paint_observed" : "post_load_animation_frame");
   }
 done:
@@ -164,7 +169,8 @@ void shim_page_canvas_apply(cef_browser_t* browser, cef_frame_t* frame) {
   int kind = frame ? page_kind(frame) : PREPAINT;
   page_canvas_state_t* state = slot ? slot->page_canvas : NULL;
   if (state) state->pending = state->loaded = state->failed = 0;
-  paint(browser, frame ? COMMITTED : CREATED, kind, NULL);
+  paint(browser, frame ? COMMITTED : CREATED, kind,
+        kind == WEB_PENDING ? "web_scheme_pending_light_backing" : NULL);
   if (kind != WEB_PENDING) goto done;
 
   slot = shim_slot_get(handle);
@@ -180,7 +186,7 @@ void shim_page_canvas_apply(cef_browser_t* browser, cef_frame_t* frame) {
     }
   }
   if (state) submit(state, browser, FRAME_TREE, NULL, 0);
-  else goCefPageCanvas(handle, id, PAINT_READY, WEB_PENDING, PROBE_FAILED,
+  else goCefPageCanvas(handle, id, RENDERER_PROBE, WEB_PENDING, PROBE_FAILED,
                       0, 0, 0, "paint_probe_observer_unavailable");
 
 done:
@@ -194,12 +200,13 @@ void shim_page_canvas_load_end(cef_browser_t* browser, cef_frame_t* frame) {
   if (!slot || !shim_kind_is_page(slot->context_kind)) return;
   page_canvas_state_t* state = slot->page_canvas;
   if (!state) {
-    paint(browser, LOAD_FALLBACK, WEB_LIGHT, "paint_probe_observer_unavailable");
+    paint(browser, LOAD_FALLBACK, WEB_PENDING, "paint_probe_observer_unavailable");
     return;
   }
   state->loaded = 1;
   if (state->failed) {
     state->failed = 0;
+    paint(browser, LOAD_FALLBACK, WEB_PENDING, "paint_probe_retry_after_load");
     submit(state, browser, FRAME_TREE, NULL, 0);
   }
 }
