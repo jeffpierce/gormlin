@@ -94,6 +94,27 @@ static void submit(page_canvas_state_t* state, cef_browser_t* browser,
                                                : "paint_probe_request_invalid");
 }
 
+/* CEF's adapter calls every observer callback, including agent attach. */
+static int CEF_CALLBACK message(cef_dev_tools_message_observer_t* self,
+    cef_browser_t* browser, const void* data, size_t size) {
+  (void)self; (void)data; (void)size;
+  if (browser) browser->base.release(&browser->base);
+  return 0; /* Let CEF dispatch method results to result. */
+}
+
+static void CEF_CALLBACK event(cef_dev_tools_message_observer_t* self,
+    cef_browser_t* browser, const cef_string_t* method,
+    const void* params, size_t size) {
+  (void)self; (void)method; (void)params; (void)size;
+  if (browser) browser->base.release(&browser->base);
+}
+
+static void CEF_CALLBACK attached(cef_dev_tools_message_observer_t* self,
+    cef_browser_t* browser) {
+  (void)self;
+  if (browser) browser->base.release(&browser->base);
+}
+
 static void CEF_CALLBACK result(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser, int id, int success, const void* reply, size_t size) {
   page_canvas_state_t* state = (page_canvas_state_t*)self;
@@ -130,7 +151,10 @@ static page_canvas_state_t* observe(shim_slot_t* slot, cef_browser_host_t* host)
   if (!state) return NULL;
   state->handle = slot->handle;
   state->browser_id = slot->browser_id;
+  state->api.on_dev_tools_message = message;
   state->api.on_dev_tools_method_result = result;
+  state->api.on_dev_tools_event = event;
+  state->api.on_dev_tools_agent_attached = attached;
   state->api.on_dev_tools_agent_detached = detached;
   state->api.base.add_ref(&state->api.base); /* transfer the call reference */
   state->registration = host->add_dev_tools_message_observer(host, &state->api);
