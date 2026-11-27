@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -91,27 +90,20 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 
 // admitReviewStep admits one ordered step. A DAG refusal here is routine (the
 // task is not admissible yet, or can never be and is then held), so it ends
-// as noop with its cause kept rather than as a refusal for the operator.
+// refused with its cause, unmarked: it follows the floor at INFO.
 func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, reviewerRerun bool) (err error) {
 	ctx, unit := startDAGUnit(ctx, s.admissionLogger(ctx), unitReviewStep)
 	unit.Set("run_id", string(runID))
 	unit.Set("task_id", string(taskID))
 	unit.Set("reviewer_rerun", reviewerRerun)
 	defer unit.End(&err)
-	defer settleReviewStep(unit, &err)
+	defer settleUnitOnError(unit, seam.PhaseReconciliation, &err)
 	snap, err := s.admitTaskLocked(ctx, producer, runID, taskID, true)
 	if err == nil {
 		unit.Set("attempt_id", string(snap.AttemptID))
 		unit.SetEffect(seam.EffectCommitted)
 	}
 	return err
-}
-
-func settleReviewStep(unit *diag.Unit, errp *error) {
-	settleUnitOnError(unit, seam.PhaseReconciliation, errp)
-	if outcome, _ := unitEnd(*errp); *errp != nil && outcome == seam.UnitOutcomeRefused {
-		unit.SetOutcome(seam.UnitOutcomeNoop)
-	}
 }
 
 // holdAfterRefusal holds a task whose ordered escalation can never be admitted.

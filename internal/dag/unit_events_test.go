@@ -87,7 +87,7 @@ func (h captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h captureHandler) WithGroup(string) slog.Handler      { return h }
 
 // A routine refusal of an ordered review step keeps its cause but is not an
-// operator problem: noop at INFO, not refused at WARN.
+// operator problem: refused at INFO, following the floor, not operator_actionable.
 func TestReviewStepRefusalIsRoutine(t *testing.T) {
 	var records []slog.Record
 	log := slog.New(captureHandler{records: &records})
@@ -95,7 +95,7 @@ func TestReviewStepRefusalIsRoutine(t *testing.T) {
 	func() {
 		_, unit := startDAGUnit(context.Background(), log, unitReviewStep)
 		defer unit.End(&err)
-		defer settleReviewStep(unit, &err)
+		defer settleUnitOnError(unit, seam.PhaseReconciliation, &err)
 	}()
 	if len(records) != 1 {
 		t.Fatalf("events=%d want 1", len(records))
@@ -103,7 +103,8 @@ func TestReviewStepRefusalIsRoutine(t *testing.T) {
 	r := records[0]
 	var text strings.Builder
 	_ = slog.NewTextHandler(&text, nil).Handle(context.Background(), r)
-	if unitAttr(r, seam.KeyOutcome) != "noop" || r.Level != slog.LevelInfo || !strings.Contains(text.String(), "cause.type="+causeNoHigherMember) {
+	if unitAttr(r, seam.KeyOutcome) != "refused" || r.Level != slog.LevelInfo || !strings.Contains(text.String(), "cause.type="+causeNoHigherMember) ||
+		strings.Contains(text.String(), "operator_actionable") {
 		t.Fatalf("refused step event: %s", text.String())
 	}
 }
