@@ -3,7 +3,7 @@
  * 11px top padding. The scroll viewport reserves 6px around the targets for
  * the dual focus ring without changing the strip layout height. */
 .browser-chrome__tabs { box-sizing: border-box; display: flex; align-items: flex-start; min-height: 44px; height: 44px; gap: 2px; padding: 0 10px; overflow: visible; border-bottom: 1px solid oklch(.26 .01 260); background: var(--color-surface-sunken); }
-.browser-chrome__tab-primitive { min-width: 0; flex: 1 1 auto; flex-direction: row; background: transparent; }
+.browser-chrome__tab-primitive { --browser-private-accent: #d2bdf9; min-width: 0; flex: 1 1 auto; flex-direction: row; background: transparent; }
 .browser-chrome__tab-primitive .tabs__bar { min-width: 0; height: 44px; flex: 1 1 auto; align-items: flex-start; padding: 0; overflow: visible; border: 0; background: transparent; }
 .browser-chrome__tab-primitive .tabs__tablist { height: 44px; align-items: flex-start; overflow: visible; }
 .browser-chrome__tab-primitive .tabs__viewport { box-sizing: border-box; height: 56px; margin: -6px; padding: 6px; gap: 2px; align-items: flex-start; align-self: flex-start; overflow-x: auto; overflow-y: hidden; }
@@ -16,6 +16,8 @@
 .browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::before { background: var(--color-surface-selected); }
 .browser-chrome__tab-primitive .tabs__tab::after { display: block; inset: 6px 0 auto; height: 2px; background: transparent; pointer-events: none; }
 .browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::after { background: var(--color-border-selected); }
+.browser-chrome__tab-primitive .tabs__item[data-tone='private'] .tabs__tab::before { border-block-end: 2px solid var(--browser-private-accent); }
+.browser-chrome__tab-primitive .tabs__overflow-item[data-tone='private'] { border-inline-start: 2px solid var(--browser-private-accent); padding-inline-start: 8px; }
 .browser-chrome__tab-primitive .tabs__tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-chrome__tab-primitive .tabs__tab-icon { color: var(--color-text-emphasis); }
 .browser-chrome__pin-mark { display: inline-flex; width: 11px; height: 11px; margin-inline-end: 3px; color: var(--color-link-hover); }
@@ -38,4 +40,8 @@
   .browser-chrome__tab-primitive .tabs__tab[aria-selected='true']::before { background: Highlight; }
   .browser-chrome__tab-primitive .tabs__tab[aria-selected='true'] { color: HighlightText; }
   .browser-chrome__tab-primitive .tabs__tab-icon { color: inherit; }
+  .browser-chrome__tab-primitive .tabs__item[data-tone='private'] .tabs__tab::before { border-block-end-color: CanvasText; }
+  .browser-chrome__tab-primitive .tabs__overflow-item[data-tone='private'] { border-inline-start-color: CanvasText; }
+  .browser-chrome__tab-primitive .tabs__item[data-tone='private'] .tabs__tab[aria-selected='true']::before { border-block-end-color: HighlightText; }
+  .browser-chrome__tab-primitive .tabs__overflow-item[data-tone='private'][aria-current='true'] { border-inline-start-color: HighlightText; }
 }
