@@ -66,6 +66,9 @@ type browserWiring struct {
 	// externalOpenSeq counts links the OS handed this host (Gormlin as the default
 	// browser); the page reveals the Browser stage when it changes. Guarded by mu.
 	externalOpenSeq uint64
+
+	privateExtensionNotice string // projected through BrowserState.Error, guarded by mu
+
 	ownership       *ownership.Authority
 	ownerStore      *ownership.Store
 	ownerEndpoint   seam.SurfaceEndpoint

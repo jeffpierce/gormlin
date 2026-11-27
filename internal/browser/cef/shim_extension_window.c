@@ -5,7 +5,7 @@
 
 extern int goCefExtensionWindowCreated(unsigned long long, int, int);
 extern void goCefExtensionPrivateWindowHidden(int, int);
-extern void goCefExtensionWindowSkipped(int, int);
+extern void goCefExtensionWindowSkipped(int, int, int, int);
 extern void goCefExtensionDefaultClientClosing(void);
 
 typedef struct extension_window {
@@ -136,6 +136,14 @@ static int restore_window(extension_window_t* w, cef_browser_t* browser) {
       ? SHIM_EXTENSION_READY : SHIM_EXTENSION_RESTORE_FAILED;
 }
 
+static int close_extension_browser(cef_browser_t* browser) {
+  cef_browser_host_t* host = browser->get_host(browser);
+  if (!host) return SHIM_EXTENSION_CLOSE_FAILED;
+  host->close_browser(host, 1);
+  host->base.release(&host->base);
+  return SHIM_EXTENSION_READY;
+}
+
 static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
                                       cef_browser_t* browser) {
   (void)self;
@@ -147,23 +155,28 @@ static void CEF_CALLBACK after_created(cef_life_span_handler_t* self,
   uint64_t profile = kind == SHIM_CONTEXT_SECURE ? shim_lifecycle_secure_generation() : 0;
   shim_lifecycle_browser_t* owner = shim_lifecycle_reserve_native(SHIM_CONTEXT_NATIVE_CHROME, profile, -1);
   if (owner) shim_lifecycle_created(owner, browser);
-  if (!owner || !adoptable || !shim_lifecycle_admits_creation()) {
-    goCefExtensionWindowSkipped(id, !owner ? SHIM_EXTENSION_WINDOW_UNAVAILABLE :
-        !adoptable ? SHIM_EXTENSION_PROFILE_MISMATCH : SHIM_EXTENSION_HOST_CLOSING);
-  } else {
+  int private_tab = kind == SHIM_CONTEXT_PRIVATE;
+  int skipped = !owner ? SHIM_EXTENSION_WINDOW_UNAVAILABLE :
+      !adoptable ? SHIM_EXTENSION_PROFILE_MISMATCH :
+      !shim_lifecycle_admits_creation() ? SHIM_EXTENSION_HOST_CLOSING : 0;
+  if (!skipped) {
     extension_window_t* w = calloc(1, sizeof(*w));
-    if (!w) {
-      goCefExtensionWindowSkipped(id, SHIM_EXTENSION_WINDOW_UNAVAILABLE);
-    } else if (goCefExtensionWindowCreated(owner->token, id, kind == SHIM_CONTEXT_PRIVATE)) {
+    if (!w) skipped = SHIM_EXTENSION_WINDOW_UNAVAILABLE;
+    else if (!goCefExtensionWindowCreated(owner->token, id, private_tab)) {
+      skipped = SHIM_EXTENSION_SHELL_UNAVAILABLE;
+      free(w);
+    } else {
       w->key = owner->token;
       w->created_at = created_at;
-      w->private_tab = kind == SHIM_CONTEXT_PRIVATE;
+      w->private_tab = private_tab;
       w->next = windows;
       windows = w;
       hide_window(w, browser);
-    } else {
-      free(w);
     }
+  }
+  if (skipped) {
+    int closing = private_tab && close_extension_browser(browser) == SHIM_EXTENSION_READY;
+    goCefExtensionWindowSkipped(id, skipped, private_tab, closing);
   }
   browser->base.release(&browser->base);
   shim_lifecycle_callbacks--;
@@ -238,6 +251,7 @@ int shim_extension_window_finish(uint64_t key, const unsigned short* expected, i
   shim_lifecycle_browser_t* owner = shim_lifecycle_find(key);
   if (!w || !owner || !owner->browser) return SHIM_EXTENSION_SOURCE_CLOSED;
   if (!expected) {
+    if (w->private_tab) return close_extension_browser(owner->browser);
     int result = restore_window(w, owner->browser);
     forget_window(w);
     return result;
@@ -249,13 +263,9 @@ int shim_extension_window_finish(uint64_t key, const unsigned short* expected, i
   if (url) p_cef_string_userfree_utf16_free(url);
   if (!same) return SHIM_EXTENSION_SOURCE_CHANGED;
   if (!hide_window(w, owner->browser)) return SHIM_EXTENSION_WINDOW_UNAVAILABLE;
-  cef_browser_host_t* host = owner->browser->get_host(owner->browser);
-  if (!host) return SHIM_EXTENSION_SOURCE_CLOSED;
   /* Cloning loses the returned tab ID, opener, POST body and sessionStorage.
    * The replacement is settled before force-closing the old WebContents. */
-  host->close_browser(host, 1);
-  host->base.release(&host->base);
-  return SHIM_EXTENSION_READY;
+  return close_extension_browser(owner->browser);
 }
 static cef_life_span_handler_t* CEF_CALLBACK get_lifespan(cef_client_t* client) {
   (void)client;

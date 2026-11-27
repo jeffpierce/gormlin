@@ -12,7 +12,9 @@ enum {
   SHIM_EXTENSION_HOST_CLOSING = -6,
   SHIM_EXTENSION_RESTORE_FAILED = -7,
   SHIM_EXTENSION_UNTOUCHED = -8,
-  SHIM_EXTENSION_CONTEXT_UNAVAILABLE = -9
+  SHIM_EXTENSION_CONTEXT_UNAVAILABLE = -9,
+  SHIM_EXTENSION_SHELL_UNAVAILABLE = -10,
+  SHIM_EXTENSION_CLOSE_FAILED = -11
 };
 int shim_extension_window_probe(uint64_t key, unsigned short* url, int capacity,
                                int* length, int* hide_ms);

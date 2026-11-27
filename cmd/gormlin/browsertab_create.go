@@ -3,17 +3,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type tabCreateOptions struct {
-	cause      string
-	background bool
-	pageOwner  bool
-	secure     bool
-	private    bool
+	cause                string
+	background           bool
+	pageOwner            bool
+	secure               bool
+	private              bool
+	presentationAttempts *atomic.Int32
 }
 
 func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
@@ -101,6 +103,7 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 	closing := preparation != nil && !preparation.declined
 	b.persistence.mu.Unlock()
 	a := &browserPopupAdoption{host: host, tabID: tabID, background: opts.background, secure: opts.secure,
+		privateExtension:   opts.private && cause == causeExtensionWindow,
 		initialPreparation: preparation, startedClosing: closing, initialActive: initialActive, initialTabID: initialTabID}
 	a.activation.host, a.activation.activeID = host, tabID
 	operation := &browserTabCreation{adoption: a, ctx: ctx, url: url, pinned: pinned, opts: opts, done: make(chan struct{})}

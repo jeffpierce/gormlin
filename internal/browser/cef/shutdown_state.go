@@ -28,6 +28,7 @@ type hostLifecycle struct {
 	started          bool
 	initializeCalled atomic.Bool
 	extensionWindow  atomic.Pointer[ExtensionWindowOpen]
+	extensionOutcome atomic.Pointer[func(bool)]
 	extensionClosing atomic.Bool
 	dispatchBodies   dispatchBodyOwners
 	shellObservers   shellObserverBodies

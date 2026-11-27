@@ -19,7 +19,8 @@ const extensionWindowTimeout = 12 * time.Second
 const extensionWindowPoll = 40 * time.Millisecond
 const extensionWindowSettle = time.Second
 
-// ExtensionWindowOpen opens and presents a tab in the selected profile.
+// ExtensionWindowOpen opens a tab in the requested profile. A private tab may
+// stay in the strip when a newer operator selection owns presentation.
 // An empty address requests that profile's Home.
 type ExtensionWindowOpen func(ctx context.Context, address string, private bool) (tabID string, err error)
 
@@ -41,9 +42,23 @@ func goCefExtensionDefaultClientClosing() {
 }
 
 //export goCefExtensionWindowSkipped
-func goCefExtensionWindowSkipped(id, status C.int) {
+func goCefExtensionWindowSkipped(id, status, privateTab, closeRequested C.int) {
 	if h := getActiveHost(); h != nil {
-		h.extensionWindowFallback(int(id), "", extensionWindowCause(status), "", "native_window_untouched", "", "", 0)
+		profile, effect := "", "native_window_untouched"
+		if status == C.SHIM_EXTENSION_SHELL_UNAVAILABLE {
+			profile = "normal"
+		}
+		if privateTab != 0 {
+			profile, effect = "private", "native_browser_close_requested"
+			if closeRequested == 0 {
+				effect = "native_browser_close_unconfirmed"
+			}
+		}
+		h.extensionWindowFallback(int(id), "", extensionWindowCause(status), "", effect, profile, "", 0, nil, nil)
+		if privateTab != 0 {
+			// Posting shell state can dispatch back to the CEF UI thread.
+			go h.postPrivateExtensionWindowOutcome(true)
+		}
 	}
 }
 
@@ -68,7 +83,6 @@ func goCefExtensionWindowCreated(token C.ulonglong, id, privateTab C.int) C.int 
 	}
 	open := h.life.extensionWindow.Load()
 	if open == nil || *open == nil {
-		h.extensionWindowFallback(int(id), "", "shell_unavailable", "", "native_window_untouched", profile, "", 0)
 		return 0
 	}
 	key := BrowserKey{epoch: h.life.epoch, token: uint64(token)}
@@ -132,6 +146,10 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 	}
 
 	var tabID, cause string
+	failureErr := probeErr
+	if failureErr == nil {
+		failureErr = ctx.Err()
+	}
 	switch {
 	case ctx.Err() != nil && status == C.SHIM_EXTENSION_WINDOW_UNAVAILABLE:
 		cause = "native_window_unavailable"
@@ -148,18 +166,23 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 			cause = "unsupported_native_address"
 			break
 		}
-		var err error
-		tabID, err = open(ctx, destination, private)
+		tabID, failureErr = open(ctx, destination, private)
+		if failureErr == nil && tabID == "" {
+			failureErr = errExtensionWindowMissingTab
+		}
 		switch {
 		case ctx.Err() != nil:
 			cause = "tab_open_timeout"
-		case errors.Is(err, ErrExtensionShellUnavailable):
+			if failureErr == nil {
+				failureErr = ctx.Err()
+			}
+		case errors.Is(failureErr, ErrExtensionShellUnavailable):
 			cause = "shell_unavailable"
-		case errors.Is(err, ErrExtensionTabNotShown):
+		case errors.Is(failureErr, ErrExtensionTabNotShown):
 			cause = "tab_not_shown"
-		case errors.Is(err, ErrPrivateContextUnavailable):
+		case errors.Is(failureErr, ErrPrivateContextUnavailable):
 			cause = "private_context_unavailable"
-		case err != nil || tabID == "":
+		case failureErr != nil:
 			cause = "tab_open_failed"
 		}
 	}
@@ -180,35 +203,32 @@ func (h *Host) adoptExtensionWindow(key BrowserKey, id int, created time.Time, o
 				}
 			}
 			if h.BrowserClosed(key) {
+				effect, elapsedKey := "gormlin_tab_shown_native_browser_closed", "creation_to_tab_shown_ms"
+				if private {
+					effect, elapsedKey = "gormlin_private_tab_opened_native_browser_closed", "creation_to_tab_opened_ms"
+				}
 				h.log.Info("browser extension window adopted", "module", moduleBrowser, "receipt", true,
 					"source_browser_id", id, "url_host", host, "new_tab_id", tabID,
 					"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome,
-					"creation_to_hide_ms", int(hideMS), "creation_to_tab_shown_ms", shownMS,
-					"effect", "gormlin_tab_shown_native_browser_closed")
+					"creation_to_hide_ms", int(hideMS), elapsedKey, shownMS, "effect", effect)
+				if private {
+					h.postPrivateExtensionWindowOutcome(false)
+				}
 				return
 			}
-			cause = "native_close_timeout"
+			cause, failureErr = "native_close_timeout", ctx.Err()
 		} else if err != nil {
-			cause = "native_close_dispatch_failed"
+			cause, failureErr = "native_close_dispatch_failed", err
 		} else {
 			cause = extensionWindowCause(status)
 		}
 	}
 
-	effect := "native_window_visible"
-	status = C.SHIM_EXTENSION_WAIT
-	err := h.extensionWindowDispatch(context.Background(), func() {
-		status = C.shim_extension_window_finish(C.uint64_t(key.token), nil, 0)
-	})
-	switch {
-	case status == C.SHIM_EXTENSION_SOURCE_CLOSED:
-		effect = "native_browser_already_closed"
-	case status == C.SHIM_EXTENSION_UNTOUCHED:
-		effect = "native_window_untouched"
-	case err != nil || status != C.SHIM_EXTENSION_READY:
-		effect = "native_window_visibility_unconfirmed"
+	effect, cleanupErr := h.finishExtensionWindowFallback(key, private)
+	h.extensionWindowFallback(id, host, cause, tabID, effect, profile, settleOutcome, settleMS, failureErr, cleanupErr)
+	if private {
+		h.postPrivateExtensionWindowOutcome(true)
 	}
-	h.extensionWindowFallback(id, host, cause, tabID, effect, profile, settleOutcome, settleMS)
 }
 
 // These small CEF UI commands finish synchronously. Keep the calling Go
@@ -229,12 +249,6 @@ func (h *Host) extensionWindowDispatch(ctx context.Context, fn func()) error {
 	return ctx.Err()
 }
 
-func (h *Host) extensionWindowFallback(id int, host, cause, tabID, effect, profile, settleOutcome string, settleMS int64) {
-	h.log.Warn("browser extension window fallback", "module", moduleBrowser, "receipt", true,
-		"source_browser_id", id, "url_host", host, "new_tab_id", tabID, "cause", cause, "effect", effect,
-		"profile", profile, "settle_ms", settleMS, "settle_outcome", settleOutcome)
-}
-
 func extensionWindowCause(status C.int) string {
 	switch status {
 	case C.SHIM_EXTENSION_PROFILE_MISMATCH:
@@ -251,6 +265,10 @@ func extensionWindowCause(status C.int) string {
 		return "source_address_changed"
 	case C.SHIM_EXTENSION_HOST_CLOSING:
 		return "host_closing"
+	case C.SHIM_EXTENSION_SHELL_UNAVAILABLE:
+		return "shell_unavailable"
+	case C.SHIM_EXTENSION_CLOSE_FAILED:
+		return "native_close_refused"
 	default:
 		return "native_window_dispatch_failed"
 	}

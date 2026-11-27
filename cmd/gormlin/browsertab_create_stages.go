@@ -68,7 +68,12 @@ func (b *browserWiring) advanceCreatedTab(op *browserTabCreation) error {
 	// Navigation acceptance is not a load-complete observation. The fanout
 	// owns address/loading state; never overwrite a synchronous native event.
 	if !op.opts.background && b.adoptionSelectionCurrent(a) {
-		if err = b.restoreSavedActivation(op.ctx, &a.activation); err != nil {
+		if op.opts.cause == causeExtensionWindow {
+			err = b.presentPopupActivation(op.ctx, a, op.opts.presentationAttempts)
+		} else {
+			err = b.restoreSavedActivation(op.ctx, &a.activation)
+		}
+		if err != nil {
 			return err
 		}
 		b.mu.Lock()

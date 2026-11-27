@@ -14,6 +14,7 @@ type browserPopupAdoption struct {
 	key                           cef.BrowserKey
 	tabID                         string
 	background, secure            bool
+	privateExtension              bool
 	initialActive                 cef.Handle
 	initialTabID                  string
 	hide                          *cef.DispatchTicket
@@ -52,7 +53,7 @@ func (b *browserWiring) presentAdoptedTab(work context.Context, a *browserPopupA
 		}
 	}
 	if !a.background && b.adoptionSelectionCurrent(a) {
-		err := b.restoreSavedActivation(ctx, &a.activation)
+		err := b.presentPopupActivation(ctx, a, nil)
 		// No fresh epoch after timeout/cancellation. Existing tickets stay
 		// retained on the tab for factual settlement or explicit Retry.
 		if err != nil {
@@ -106,16 +107,25 @@ func (b *browserWiring) failPopupAdoption(a *browserPopupAdoption, err error) {
 		tab.LoadError = "Popup presentation failed. The page remains open until its close is confirmed."
 	}
 	b.mu.Unlock()
+	effect := "tab_projection_gone"
+	if live {
+		effect = "tab_retained_in_strip"
+	}
 	if live && !a.startedClosing && !interrupted && !keep && !b.browserWindowTearingDown() {
 		var presentation *cef.PresentationError
 		var dispatch *cef.DispatchError
 		ownerChanged := errors.As(err, &dispatch) && (dispatch.Code == "input_owner_rejected" || dispatch.Code == "native_input_owner_unavailable")
-		if !errors.As(err, &presentation) && !ownerChanged {
-			_, _ = b.requestTabClosePurpose(context.Background(), a.host, a.key.Handle(), a.tabID, false, tabCloseAdoptionFailure)
+		if a.privateExtension || (!errors.As(err, &presentation) && !ownerChanged) {
+			if _, closeErr := b.requestTabClosePurpose(context.Background(), a.host, a.key.Handle(), a.tabID, false, tabCloseAdoptionFailure); closeErr != nil {
+				b.log.Warn("browser popup tab cleanup request failed", "module", "browser", "receipt", true,
+					"tab_id", a.tabID, "browser_key", a.key.String(), "error", closeErr)
+			} else {
+				effect = "tab_retained_until_matching_native_close"
+			}
 		}
 	}
 	b.log.Warn("browser popup tab adoption pending cleanup", "module", "browser", "receipt", true,
-		"tab_id", a.tabID, "browser_key", a.key.String(), "effect", "tab_retained_until_matching_native_close")
+		"tab_id", a.tabID, "browser_key", a.key.String(), "error", err, "effect", effect)
 	b.postState()
 }
 

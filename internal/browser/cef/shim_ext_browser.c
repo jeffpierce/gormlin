@@ -165,7 +165,7 @@ int shim_ext_dialog_arm(const unsigned short* folder, int folder_len) {
 
 void shim_ext_dialog_disarm(void) { g_folder_len = 0; }
 
-/* loadUnpacked's directory chooser can arrive as FILE_DIALOG_OPEN on Windows.
+/* loadUnpacked's directory chooser can arrive as FILE_DIALOG_OPEN on Windows and Linux.
  * Supply its managed directory only during the bound control browser's arm. */
 static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
     cef_browser_t* browser, cef_file_dialog_mode_t mode,
@@ -178,7 +178,7 @@ static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
   int armed = g_folder_len > 0;
   int expired = armed && shim_now_ms() - g_folder_armed_ms > EXT_ARM_TTL_MS;
   int open_chooser = mode == FILE_DIALOG_OPEN_FOLDER;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
   open_chooser = open_chooser || mode == FILE_DIALOG_OPEN;
 #endif
   (void)self; (void)title; (void)default_file_path; (void)accept_filters;

@@ -17,6 +17,10 @@ type browserRestoreActivation struct {
 }
 
 func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTabRestoreState) error {
+	return b.restoreTabActivation(ctx, s, nil)
+}
+
+func (b *browserWiring) restoreTabActivation(ctx context.Context, s *browserTabRestoreState, adoption *browserPopupAdoption) error {
 	ctx = b.ordinaryEffectContext(ctx)
 	s.activationMu.Lock()
 	defer s.activationMu.Unlock()
@@ -79,6 +83,11 @@ func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTa
 			b.presentationMu.Unlock()
 			return fmt.Errorf("restore activation target retired")
 		}
+		if adoption != nil && (b.activeHandle != adoption.initialActive || b.activeTabID != adoption.initialTabID) {
+			b.mu.Unlock()
+			b.presentationMu.Unlock()
+			return errRestoreSelectionSuperseded
+		}
 		b.activeHandle, b.activeTabID = target.Handle, target.ID
 		b.url, b.title, b.loading = target.URL, target.Title, target.Loading
 		b.attached = false
@@ -98,7 +107,7 @@ func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTa
 		defer b.mu.Unlock()
 		tab := b.tabs[a.target.Handle()]
 		if tab == nil || tab.Key != a.target || b.activeHandle != a.target.Handle() {
-			return fmt.Errorf("restore selection superseded")
+			return errRestoreSelectionSuperseded
 		}
 		return nil
 	}
@@ -136,7 +145,7 @@ func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTa
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			if b.stageRect != stage || b.stageVisible != visible || b.stageZoom != zoom || !sameBrowserOcclusions(b.stageOcclusions, holes) {
-				return fmt.Errorf("restore geometry superseded")
+				return errRestoreGeometrySuperseded
 			}
 			return nil
 		}
@@ -161,8 +170,11 @@ func (b *browserWiring) restoreSavedActivation(ctx context.Context, s *browserTa
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	target := b.tabs[a.target.Handle()]
-	if target == nil || target.ID != a.targetID || target.Key != a.target || b.activeHandle != target.Handle {
+	if target == nil || target.ID != a.targetID || target.Key != a.target {
 		return fmt.Errorf("restore activation target changed")
+	}
+	if b.activeHandle != target.Handle {
+		return errRestoreSelectionSuperseded
 	}
 	b.observation.NativeBrowserID = target.NativeBrowserID
 	b.attached = true

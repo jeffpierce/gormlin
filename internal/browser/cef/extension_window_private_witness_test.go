@@ -117,27 +117,29 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 			t.Fatalf("missing native hidden observation during settle: hidden browser=%d receipt=%+v", hiddenSourceID, receipt)
 		}
 		if fallback {
-			if receipt.Cause != "shell_unavailable" || receipt.Effect != "native_window_visible" || receipt.TabID != "" {
-				t.Fatalf("fallback did not preserve the source browser window: %+v", receipt)
-			}
+			expectedEffect := "native_window_visible"
 			if private {
-				visible, err := host.extensionWindowVisibleForWitness(receipt.SourceID)
-				if err != nil || !visible || receipt.Profile != "private" || receipt.SettleOutcome != "home" || receipt.SettleMS < 900 {
-					t.Fatalf("native incognito browser %d after fallback: visible=%t read error=%v receipt=%+v", receipt.SourceID, visible, err, receipt)
-				}
-				t.Logf("native incognito browser %d is visible after fallback", receipt.SourceID)
+				expectedEffect = "native_browser_closed"
+			}
+			if receipt.Cause != "shell_unavailable" || receipt.Effect != expectedEffect || receipt.TabID != "" {
+				t.Fatalf("unexpected fallback disposition: %+v", receipt)
+			}
+			if private && (receipt.Profile != "private" || receipt.SettleOutcome != "home" || receipt.SettleMS < 900) {
+				t.Fatalf("private fallback did not settle and close the source: %+v", receipt)
 			}
 			return tab
 		}
 		profile := "normal"
 		expectedHost := ""
+		expectedEffect := "gormlin_tab_shown_native_browser_closed"
 		if private {
+			expectedEffect = "gormlin_private_tab_opened_native_browser_closed"
 			profile = "private"
 		} else if target != "" {
 			expectedHost = "127.0.0.1"
 		}
 		if receipt.TabID != tab.id || receipt.SourceID == 0 || receipt.Profile != profile ||
-			receipt.Host != expectedHost || receipt.Effect != "gormlin_tab_shown_native_browser_closed" {
+			receipt.Host != expectedHost || receipt.Effect != expectedEffect {
 			t.Fatalf("adoption did not confirm the expected tab, profile and native closure: %+v", receipt)
 		}
 		if blank && !update && (receipt.SettleMS < 900 || receipt.SettleOutcome != "home") {

@@ -200,6 +200,9 @@ func (b *browserWiring) postState() {
 			stateError = tab.LoadError
 		}
 	}
+	if stateError == "" {
+		stateError = b.privateExtensionNotice
+	}
 	if stateError != "" {
 		state.Error = stateError
 	}
