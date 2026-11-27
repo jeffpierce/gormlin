@@ -61,10 +61,10 @@ func (h *Host) settleExtensionWindowFallback(key BrowserKey, private bool, repla
 		// A close already requested for the source may still settle. Keep the
 		// committed replacement and leave the source out of view in that case.
 		if cause == "native_close_timeout" {
-			return "native_window_restore_withheld", nil
+			return "native_window_restore_withheld", h.abandonExtensionWindow(key)
 		}
 		if replacement.Rollback == nil {
-			return "native_window_restore_withheld", errors.New("replacement close cannot be observed")
+			return "native_window_restore_withheld", errors.Join(errors.New("replacement close cannot be observed"), h.abandonExtensionWindow(key))
 		}
 		if failure == nil {
 			failure = errors.New(cause)
@@ -72,10 +72,19 @@ func (h *Host) settleExtensionWindowFallback(key BrowserKey, private bool, repla
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := replacement.Rollback(ctx, failure); err != nil {
-			return "native_window_restore_withheld", err
+			return "native_window_restore_withheld", errors.Join(err, h.abandonExtensionWindow(key))
 		}
 	}
 	return h.finishExtensionWindowFallback(key, private)
+}
+
+func (h *Host) abandonExtensionWindow(key BrowserKey) error {
+	if !key.Valid() || h.BrowserClosed(key) {
+		return nil
+	}
+	return h.extensionWindowDispatch(context.Background(), func() {
+		C.shim_extension_window_fallback(C.uint64_t(key.token), 1)
+	})
 }
 
 func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (string, error) {
@@ -83,7 +92,7 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 	// Keep close admission alive across a busy UI queue. Only the observation
 	// of an accepted close has a deadline.
 	err := h.extensionWindowDispatch(context.Background(), func() {
-		status = C.shim_extension_window_finish(C.uint64_t(key.token), nil, 0)
+		status = C.shim_extension_window_fallback(C.uint64_t(key.token), 0)
 	})
 	if private {
 		if status == C.SHIM_EXTENSION_SOURCE_CLOSED {
@@ -93,7 +102,8 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 			return "native_browser_close_unconfirmed", err
 		}
 		if status != C.SHIM_EXTENSION_READY {
-			return "native_browser_close_unconfirmed", fmt.Errorf("native private close refused: status %d", int(status))
+			return "native_browser_close_unconfirmed", errors.Join(
+				fmt.Errorf("native private close refused: status %d", int(status)), h.abandonExtensionWindow(key))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -102,7 +112,7 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 		for !h.BrowserClosed(key) {
 			select {
 			case <-ctx.Done():
-				return "native_browser_close_unconfirmed", ctx.Err()
+				return "native_browser_close_unconfirmed", errors.Join(ctx.Err(), h.abandonExtensionWindow(key))
 			case <-tick.C:
 			}
 		}
@@ -116,6 +126,8 @@ func (h *Host) finishExtensionWindowFallback(key BrowserKey, private bool) (stri
 		return "native_window_untouched", nil
 	case err != nil:
 		return "native_window_visibility_unconfirmed", err
+	case status == C.SHIM_EXTENSION_REVEALED_AFTER_HIDE_FAILURE:
+		return "native_window_visible_after_hide_failure", nil
 	case status != C.SHIM_EXTENSION_READY:
 		return "native_window_visibility_unconfirmed", fmt.Errorf("native window visibility restore failed: status %d", int(status))
 	default:

@@ -42,7 +42,7 @@ func TestNormalExtensionWindowFallbackWithholdsRestore(t *testing.T) {
 		return closeFailure
 	}}
 	effect, err := host.settleExtensionWindowFallback(BrowserKey{}, false, replacement, "tab_open_failed", openFailure)
-	if !called || effect != "native_window_restore_withheld" || err != closeFailure {
+	if !called || effect != "native_window_restore_withheld" || !errors.Is(err, closeFailure) {
 		t.Fatalf("rollback called=%t, fallback effect=%q, cleanup error=%v", called, effect, err)
 	}
 

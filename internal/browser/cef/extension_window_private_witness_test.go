@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -60,13 +61,15 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		deadline := time.NewTimer(16 * time.Second)
 		defer deadline.Stop()
 		var tab extensionWitnessTab
-		var receipt extensionWitnessReceipt
+		var receipt, finalVisibility extensionWitnessReceipt
 		fallback := name == "fallback" || name == "incognito-blank-fallback"
 		var settleCheck <-chan time.Time
 		var hiddenSourceID int
 		var checkedWhileSettling bool
 		hits := 0
-		for receipt.Message == "" || (!fallback && tab.handle == 0) || (fallback && !blank && hits == 0) {
+		wantFinalVisibility := runtime.GOOS == "windows" && (!fallback || private)
+		for receipt.Message == "" || (!fallback && tab.handle == 0) || (fallback && !blank && hits == 0) ||
+			(wantFinalVisibility && finalVisibility.Message == "") {
 			select {
 			case seen := <-opened:
 				if seen.address != target || seen.private != private {
@@ -79,6 +82,10 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 				}
 			case row := <-receipts:
 				t.Logf("extension window receipt %+v", row)
+				if row.Message == "browser extension window visibility closed" {
+					finalVisibility = row
+					continue
+				}
 				if row.Message == "browser extension private window hidden" {
 					if private && blank {
 						hiddenSourceID = row.SourceID
@@ -116,6 +123,12 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		if private && blank && (!checkedWhileSettling || hiddenSourceID != receipt.SourceID) {
 			t.Fatalf("missing native hidden observation during settle: hidden browser=%d receipt=%+v", hiddenSourceID, receipt)
 		}
+		if wantFinalVisibility &&
+			(finalVisibility.SourceID != receipt.SourceID || finalVisibility.VisibilitySample != "last_hwnd_destroyed" ||
+				!finalVisibility.VisibilityObserved || finalVisibility.WindowCount < 1 || finalVisibility.VisibleMS != 0 ||
+				finalVisibility.FirstShowTickMS != 0 || finalVisibility.BlockedShowCount < 1) {
+			t.Fatalf("unexpected final native visibility: %+v for %+v", finalVisibility, receipt)
+		}
 		if fallback {
 			expectedEffect := "native_window_visible"
 			if private {
@@ -123,6 +136,12 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 			}
 			if receipt.Cause != "shell_unavailable" || receipt.Effect != expectedEffect || receipt.TabID != "" {
 				t.Fatalf("unexpected fallback disposition: %+v", receipt)
+			}
+			if !private {
+				visible, err := host.extensionWindowVisibleForWitness(receipt.SourceID)
+				if err != nil || !visible {
+					t.Fatalf("native source after normal fallback: visible=%t read error=%v", visible, err)
+				}
 			}
 			if private && (receipt.Profile != "private" || receipt.SettleOutcome != "home" || receipt.SettleMS < 900) {
 				t.Fatalf("private fallback did not settle and close the source: %+v", receipt)
@@ -141,6 +160,12 @@ func witnessExtensionAdoption(t *testing.T, ctx context.Context, host *Host, con
 		if receipt.TabID != tab.id || receipt.SourceID == 0 || receipt.Profile != profile ||
 			receipt.Host != expectedHost || receipt.Effect != expectedEffect {
 			t.Fatalf("adoption did not confirm the expected tab, profile and native closure: %+v", receipt)
+		}
+		if runtime.GOOS == "windows" &&
+			(!receipt.VisibilityObserved || receipt.VisibilitySample != "before_close_request" ||
+				receipt.WindowCount < 1 || receipt.BlockedShowCount < 1 ||
+				receipt.VisibleMS != 0 || receipt.FirstShowTickMS != 0) {
+			t.Fatalf("native window show was not suppressed for this adoption: %+v", receipt)
 		}
 		if blank && !update && (receipt.SettleMS < 900 || receipt.SettleOutcome != "home") {
 			t.Fatalf("blank create did not wait about one second: %+v", receipt)

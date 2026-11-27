@@ -22,17 +22,23 @@ import (
 )
 
 type extensionWitnessReceipt struct {
-	Message       string `json:"msg"`
-	SourceID      int    `json:"source_browser_id"`
-	Host          string `json:"url_host"`
-	TabID         string `json:"new_tab_id"`
-	Cause         string `json:"cause"`
-	Effect        string `json:"effect"`
-	HideMS        int    `json:"creation_to_hide_ms"`
-	ShownMS       int64  `json:"creation_to_tab_shown_ms"`
-	Profile       string `json:"profile"`
-	SettleMS      int64  `json:"settle_ms"`
-	SettleOutcome string `json:"settle_outcome"`
+	Message            string `json:"msg"`
+	SourceID           int    `json:"source_browser_id"`
+	Host               string `json:"url_host"`
+	TabID              string `json:"new_tab_id"`
+	Cause              string `json:"cause"`
+	Effect             string `json:"effect"`
+	HideMS             int    `json:"creation_to_hide_ms"`
+	ShownMS            int64  `json:"creation_to_tab_shown_ms"`
+	Profile            string `json:"profile"`
+	SettleMS           int64  `json:"settle_ms"`
+	SettleOutcome      string `json:"settle_outcome"`
+	VisibilitySample   string `json:"native_visibility_sample"`
+	VisibilityObserved bool   `json:"native_visibility_observed"`
+	WindowCount        int    `json:"window_count"`
+	VisibleMS          int    `json:"visible_ms"`
+	FirstShowTickMS    uint64 `json:"first_show_tick_ms"`
+	BlockedShowCount   int    `json:"blocked_show_count"`
 }
 
 type extensionWitnessTab struct {
@@ -49,7 +55,8 @@ func (out extensionWitnessReceipts) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	switch row.Message {
-	case "browser extension window adopted", "browser extension window fallback", "browser extension private window hidden":
+	case "browser extension window adopted", "browser extension window fallback",
+		"browser extension private window hidden", "browser extension window visibility closed":
 		out <- row
 	}
 	return len(p), nil
