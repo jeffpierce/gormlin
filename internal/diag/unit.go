@@ -64,6 +64,8 @@ type Unit struct {
 	counts  []unitCount
 	fields  []slog.Attr
 	dropped int
+	// actionable: MarkOperatorActionable was called.
+	actionable bool
 }
 
 // UnitSpec names a unit when it starts.

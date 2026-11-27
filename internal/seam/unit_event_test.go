@@ -4,7 +4,7 @@ import "testing"
 
 func TestUnitOutcomeVocabulary(t *testing.T) {
 	must := map[UnitOutcome]bool{
-		UnitOutcomeCompleted: false, UnitOutcomeNoop: false, UnitOutcomeRefused: true, UnitOutcomeHeld: false,
+		UnitOutcomeCompleted: false, UnitOutcomeNoop: false, UnitOutcomeRefused: false, UnitOutcomeHeld: false,
 		UnitOutcomeCancelled: false, UnitOutcomeTimeout: true, UnitOutcomeFailed: true, UnitOutcomePartial: true,
 		UnitOutcomeSuperseded: false, UnitOutcomeUnknown: true,
 	}

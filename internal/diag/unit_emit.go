@@ -58,6 +58,9 @@ func unitAttrs(ev UnitEvent) []slog.Attr {
 	if ev.Panicked {
 		attrs = append(attrs, slog.Bool("panicked", true))
 	}
+	if ev.OperatorActionable {
+		attrs = append(attrs, slog.Bool("operator_actionable", true))
+	}
 	if len(ev.Counts) > 0 {
 		counts := make([]any, 0, len(ev.Counts))
 		for _, c := range ev.Counts {

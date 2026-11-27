@@ -59,13 +59,13 @@ func (o UnitOutcome) Valid() bool {
 }
 
 // MustRecord reports whether an event with this outcome is written whatever
-// the log floor: a failure, a refusal, or an end nobody can vouch for.
-// Predictable ends (completed, noop, held, cancelled, superseded) follow the
-// floor.
+// the log floor: a failure, or an end nobody can vouch for. Predictable ends
+// (completed, noop, refused, held, cancelled, superseded) follow the floor;
+// a producer escalates one that needs an operator with
+// diag.Unit.MarkOperatorActionable.
 func (o UnitOutcome) MustRecord() bool {
 	switch o {
-	case UnitOutcomeRefused, UnitOutcomeTimeout, UnitOutcomeFailed,
-		UnitOutcomePartial, UnitOutcomeUnknown:
+	case UnitOutcomeTimeout, UnitOutcomeFailed, UnitOutcomePartial, UnitOutcomeUnknown:
 		return true
 	}
 	return false

@@ -144,6 +144,22 @@ func (u *Unit) SetCause(c seam.Cause) {
 	u.mu.Unlock()
 }
 
+// MarkOperatorActionable says this unit's end is one an operator has to act
+// on: a refusal because a credential is missing or a policy blocks the route,
+// as opposed to a refusal of a malformed request that the caller will fix.
+// The event is then written at WARN whatever the log floor and carries
+// operator_actionable=true. Without the mark a refused, held, cancelled or
+// superseded unit follows the floor at INFO. Failures need no mark: they are
+// always written at ERROR. The mark cannot be taken back.
+func (u *Unit) MarkOperatorActionable() {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	u.actionable = true
+	u.mu.Unlock()
+}
+
 // boundText cuts s to at most n bytes without splitting a UTF-8 sequence,
 // marking a cut with "…" inside the bound.
 func boundText(s string, n int) string {
