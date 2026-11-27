@@ -46,6 +46,8 @@ export function OverflowMenu({
                 type="button"
                 role="menuitem"
                 className="tabs__overflow-item"
+                data-tone={tab.tone}
+                aria-label={tab.tone === 'private' ? tab.ariaLabel : undefined}
                 disabled={tab.disabled}
                 aria-current={
                   tab.id === activeTabId ? 'true' : undefined
