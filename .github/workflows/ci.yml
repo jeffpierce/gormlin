@@ -72,6 +72,12 @@ jobs:
           }
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
+          # A tsconfig that resolves to no inputs (e.g. a solution-style config with
+          # "files": []) typechecks nothing and exits 0.
+          $inputs = @(npx tsc --noEmit --listFilesOnly | Where-Object { $_ -match '[\\/]frontend[\\/]src[\\/].+\.tsx?$' })
+          if ($LASTEXITCODE -ne 0) { throw "npx tsc --listFilesOnly failed: $LASTEXITCODE" }
+          if ($inputs.Count -eq 0) { throw "tsc checked no frontend/src files; refusing to report an empty gate as green" }
+          Write-Host "tsc: $($inputs.Count) frontend/src files checked"
 
       # The frontend's own tests. tsc proves the types; this proves the tests a
       # Node strip-only loader has to run still pass, so a stale assertion or an
@@ -166,6 +172,7 @@ jobs:
                 if ($started.ContainsKey("$($event.Package) $($event.Test)")) { $passedTests += 1 }
                 return
               }
+              if ($event.Action -eq 'build-output' -and $event.Output) { Write-Host $event.Output.TrimEnd("`r", "`n"); return }
               if ($event.Action -ne 'output' -or -not $event.Output) { return }
               $text = $event.Output.TrimEnd("`r", "`n")
               if ($text -match '^\s*(=== (RUN|PAUSE|CONT|NAME)|--- PASS: )') { return }
