@@ -10,7 +10,7 @@
 import { createHostClient, type HostClient } from '../../src/bridge/client';
 import { Schema } from '../../src/bridge/schemaNames';
 import { SchemaJobsGoalChoices, SchemaJobsGoalTag } from '../../src/bridge/generated/jobs.gen';
-import type { JobGoalChoice, JobGoalChoices } from '../../src/bridge/generated/jobs.gen';
+import type { JobGoalChoice } from '../../src/bridge/generated/jobs.gen';
 import { SchemaUIEvent } from '../../src/bridge/generated/uiEvent.gen';
 import type { FlatEnvelope, Transport } from '../../src/bridge/transport';
 import { JobGoalTag } from '../../src/jobs/JobGoalTag';
@@ -30,7 +30,7 @@ export function goalTag(client: HostClient | undefined, jobId: string, running: 
 export const seamMessage = (code: string, message: string): string => `${code}: ${message}`;
 
 export interface GoalHost {
-  /** The page's real host client, with the picker read bounded by the test's deadline. */
+  /** The page's real host client, unchanged: every request goes through its own methods. */
   readonly client: HostClient;
   /** Every envelope the page sent, in order. */
   readonly sent: readonly FlatEnvelope[];
@@ -46,9 +46,9 @@ export interface GoalHost {
 
 /** The page's real host client over a transport this test drives. `goals` answers the
  * picker read; leaving it out leaves the read unanswered so the client's own reply
- * deadline fires. `deadlineMs` is the same request jobsClient.ts sends with 30_000 ms
- * (src/bridge/jobsClient.ts:65); only a host that never answers can see the difference. */
-export function goalHost(options: { readonly goals?: readonly JobGoalChoice[]; readonly deadlineMs?: number } = {}): GoalHost {
+ * deadline (src/bridge/jobsClient.ts:65, 30_000 ms) is what fails it. The client is
+ * not wrapped or patched here, so a change to its request shape reaches the tests. */
+export function goalHost(options: { readonly goals?: readonly JobGoalChoice[] } = {}): GoalHost {
   const sent: FlatEnvelope[] = [];
   const listeners = new Set<(env: FlatEnvelope) => void>();
   const hear = (env: FlatEnvelope, schema_version: string, payload: unknown): void => {
@@ -69,8 +69,7 @@ export function goalHost(options: { readonly goals?: readonly JobGoalChoice[]; r
   };
   const client = createHostClient({ transport });
   return {
-    client: { ...client, jobsGoalChoices: () => client.request('query', SchemaJobsGoalChoices, {}, [SchemaJobsGoalChoices],
-      options.deadlineMs ?? 30_000) as Promise<JobGoalChoices> },
+    client,
     sent,
     reply: (env, payload) => { hear(env, env.schema_version, payload); },
     refuse: (env, code, message) => { hear(env, Schema.BridgeError, { code, message, cause_type: 'revision-conflict' }); },

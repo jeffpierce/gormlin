@@ -161,15 +161,32 @@ test('active goals that cannot be read are said plainly and logged', async () =>
   // No goal list ever arrives: the page waits on the host, and what fails the read is the client's own
   // reply deadline (pendingRequests.ts:35, the deadline jobsClient.ts:65 sets at 30_000 ms). That failure
   // keeps the request's schema, so a caller reading it sees the picker read, not the bridge error schema.
-  const target = goalHost({ deadlineMs: 25 });
+  // The production jobsGoalChoices() runs unchanged. Only the clock is shortened: a 30-second timer is
+  // started as a few milliseconds, and the test records that the client really asked for 30_000.
+  const realSetTimeout = globalThis.setTimeout;
+  const deadlines = [];
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    if (ms === 30_000) { deadlines.push(ms); return realSetTimeout(fn, 5, ...rest); }
+    return realSetTimeout(fn, ms, ...rest);
+  };
   const failures = [];
-  const client = { ...target.client, jobsGoalChoices: async () => {
-    try { return await target.client.jobsGoalChoices(); }
-    catch (failure) { failures.push(failure); throw failure; }
-  } };
-  const view = await mount({ client });
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  await view.hook.settle();
+  let view, events, picker;
+  try {
+    const target = goalHost();
+    const client = { ...target.client, jobsGoalChoices: async () => {
+      try { return await target.client.jobsGoalChoices(); }
+      catch (failure) { failures.push(failure); throw failure; }
+    } };
+    view = await mount({ client });
+    await new Promise((resolve) => realSetTimeout(resolve, 60));
+    await view.hook.settle();
+    events = target.uiEvents();
+    picker = target.sent.filter((env) => env.schema_version === SchemaJobsGoalChoices);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  assert.equal(picker.length, 1, 'the page sent its own picker request');
+  assert.deepEqual(deadlines, [30_000], "the client's own 30-second deadline is the one that fired");
   assert.equal(failures.length, 1);
   assert.equal(failures[0].code, 'reply-timeout');
   assert.equal(failures[0].message, NO_REPLY);
@@ -177,7 +194,7 @@ test('active goals that cannot be read are said plainly and logged', async () =>
   assert.equal(failures[0].delivery, 'uncertain');
   assert.equal(view.status().props.role, 'alert');
   assert.equal(textOf(view.status()), `Active goals could not be read. ${NO_REPLY}`);
-  assert.deepEqual(target.uiEvents(), [{ level: 'warn', event: 'jobs.goal_choices_failed', surface: 'jobs', cause: NO_REPLY, fields: { job_id: 'run-1' } }]);
+  assert.deepEqual(events, [{ level: 'warn', event: 'jobs.goal_choices_failed', surface: 'jobs', cause: NO_REPLY, fields: { job_id: 'run-1' } }]);
   assert.equal(view.button().props.disabled, true);
 });
 
