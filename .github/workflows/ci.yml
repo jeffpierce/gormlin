@@ -41,7 +41,13 @@ jobs:
       # beside the exe, and links the product exe with cgo.
       - name: Build (tools/build.ps1)
         shell: pwsh
-        run: pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
+        run: |
+          $exe = "$PWD\dist\ci\gormlin.exe"
+          pwsh -NoProfile -File tools/build.ps1 -OutputPath $exe
+          if ($LASTEXITCODE -ne 0) { throw "tools/build.ps1 failed: $LASTEXITCODE" }
+          # A build that exits 0 without leaving the product exe is not a green build.
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
+          if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
       - name: Frontend typecheck (npx tsc --noEmit)
         shell: pwsh
@@ -67,8 +73,18 @@ jobs:
             npm ci
             if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
           }
-          node --test
+          # node --test exits 0 when it finds no test files at all, so the run also
+          # writes TAP to a side file and the step refuses a count of zero.
+          $tap = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test.tap'
+          Remove-Item -LiteralPath $tap -ErrorAction SilentlyContinue
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $tap -PathType Leaf)) { throw "node --test wrote no TAP summary; refusing to report an empty gate as green" }
+          $summary = Select-String -LiteralPath $tap -Pattern '^# tests (\d+)$' | Select-Object -Last 1
+          if (-not $summary) { throw "node --test reported no test count; refusing to report an empty gate as green" }
+          $count = [int]$summary.Matches[0].Groups[1].Value
+          if ($count -eq 0) { throw "node --test ran no tests; refusing to report an empty gate as green" }
+          Write-Host "node --test: $count tests passed"
 
       - name: wiregen check (committed wire views are current)
         shell: pwsh
