@@ -17,7 +17,7 @@ func TestToolLoopStopsAfterThreeIdenticalFailures(t *testing.T) {
 	var logs bytes.Buffer
 	registry := tools.NewRegistry()
 	registry.Register(tools.ToolDefinition{Name: "broken_tool"}, func(context.Context, tools.ToolCall) (string, error) {
-		return "private_failure_body", errors.New("same failure")
+		return "private_failure_body", errors.New("same failure: upstream said Bearer private_bearer_token_value")
 	})
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	op := &opState{operationID: "loop-operation", traceID: "loop-trace"}
@@ -27,8 +27,9 @@ func TestToolLoopStopsAfterThreeIdenticalFailures(t *testing.T) {
 	call := func(id string) tools.ToolCall {
 		return tools.ToolCall{ID: id, Name: "broken_tool", Arguments: json.RawMessage(`{"private":"private_argument_value","n":1}`)}
 	}
-	// Full tier, so the handler runs: under a bare context every call was
-	// refused at admission and "same failure" was never produced.
+	// Full tier, so the handler runs. (Under a bare context every call was
+	// refused at admission, so the old assertion that the handler's error text
+	// stayed out of the log never exercised the handler.)
 	outcome, parts, err := RunToolLoop(fullTierCtx(), ToolLoopParams{
 		OperationID: op.operationID, MessageID: "loop-message", Sink: sink, Registry: registry, Log: log, UnitLog: log,
 		Redispatch: func(context.Context, []seam.ContentBlock) (ToolLoopOutcome, error) {
@@ -55,9 +56,10 @@ func TestToolLoopStopsAfterThreeIdenticalFailures(t *testing.T) {
 		t.Fatalf("loop notice = %q", notice)
 	}
 	// The stop is a field of the third call's event. The handler's error text
-	// is the call's typed cause (never dropped); the arguments and the result
-	// body stay out.
-	for _, field := range []string{`"loop_stopped":"identical_tool_failure_repeated"`, "loop-operation", "broken_tool", `"detail":"same failure"`, "private_argument_value", "private_failure_body"} {
+	// is the call's typed cause (never dropped) and is redacted on the way out;
+	// the arguments and the result body stay out.
+	for _, field := range []string{`"loop_stopped":"identical_tool_failure_repeated"`, "loop-operation", "broken_tool",
+		`"detail":"same failure: upstream said Bearer `, "private_bearer_token_value", "private_argument_value", "private_failure_body"} {
 		contains := strings.Contains(logs.String(), field)
 		if want := !strings.HasPrefix(field, "private_"); contains != want {
 			t.Errorf("log contains %q = %t, want %t", field, contains, want)
