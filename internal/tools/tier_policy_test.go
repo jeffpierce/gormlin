@@ -118,23 +118,35 @@ func TestFaceTierReceiptNamesTheFaceAndPalaceDatabase(t *testing.T) {
 		t.Fatalf("face denial = %+v", result)
 	}
 
-	var receipt map[string]any
+	// The decision is fields on the call's one unit event, not a line of its own.
+	var event, fields map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var record map[string]any
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
 			t.Fatalf("tier log is not JSON: %v: %s", err, line)
 		}
 		if record["msg"] == "tool tier decision" {
-			receipt = record
+			t.Fatalf("tier decision written as its own line: %s", line)
+		}
+		if record["msg"] == "unit.end" && record["unit_kind"] == tools.UnitKindToolRun {
+			event = record
+			fields, _ = record["fields"].(map[string]any)
 		}
 	}
-	if receipt == nil {
-		t.Fatalf("tool tier decision receipt is missing: %s", logs.String())
+	if event == nil || fields == nil {
+		t.Fatalf("tool.run unit event is missing: %s", logs.String())
 	}
-	for field, want := range map[string]any{"msg": "tool tier decision", "origin_kind": "tool-face", "origin_id": "claude-code",
-		"tier": "plan", "tier_source": "admin_default", "config_revision": float64(23), "resource_kind": "database", "resource": "prime"} {
-		if got := receipt[field]; got != want {
-			t.Errorf("receipt %s = %v, want %v; receipt=%+v", field, got, want, receipt)
+	if event["outcome"] != "refused" || event["effect_state"] != "none" || event["level"] != "WARN" || event["operation_id"] != "operation-1" {
+		t.Errorf("event = %+v", event)
+	}
+	if cause, _ := event["cause"].(map[string]any); cause["code"] != tools.CodeToolTierDenied || cause["type"] != "tier_denied" {
+		t.Errorf("cause = %+v", event["cause"])
+	}
+	for field, want := range map[string]any{"origin_kind": "tool-face", "origin_id": "claude-code",
+		"tier": "plan", "tier_source": "admin_default", "tier_config_revision": "23", "resource_kind": "database", "resource": "prime",
+		"tier_allow": false, "tool": "palace_memory", "failure_kind": "refused"} {
+		if got := fields[field]; got != want {
+			t.Errorf("field %s = %v, want %v; fields=%+v", field, got, want, fields)
 		}
 	}
 }

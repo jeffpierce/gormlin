@@ -2,11 +2,9 @@ package message
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolload"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -91,8 +89,16 @@ type ToolLoopParams struct {
 	// BeforeRedispatch runs after every tool result was retained and before
 	// the next provider request. The common conversation inbox owns this boundary.
 	BeforeRedispatch func(context.Context, []seam.ContentBlock, seam.DispatchOutcome) error
-	Log              *slog.Logger  // carries module and op_id (Authority.logWith); receipts do not repeat them
-	Loader           *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
+	Log              *slog.Logger // carries module, op_id and trace_id (Authority.logWith)
+	// UnitLog is the logger each call's unit event is written through. It
+	// carries no module, operation or trace attributes: the event writes its
+	// own (Authority.logWith's would repeat them). Nil is slog.Default.
+	UnitLog *slog.Logger
+	// TraceID is the operation's trace. A call's unit inherits the trace of a
+	// unit already in ctx instead; with none, this one is used when it is
+	// W3C-shaped and a fresh one is minted otherwise (diag.StartUnit).
+	TraceID seam.OpaqueID
+	Loader  *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
 }
 
 // RunToolLoop drains one or more tool round-trips for a single operation
@@ -106,6 +112,9 @@ type ToolLoopParams struct {
 //     dropped call, because tools.Registry.Run itself never drops one;
 //  4. appends the tool_call and tool_result content blocks to parts, in that
 //     order.
+//
+// Steps 1-3 are one "tool.call" unit with one canonical event
+// (toolcall_unit.go).
 //
 // It then calls p.Redispatch with the accumulated parts so the SAME
 // operation's provider turn continues with every tool result seen so far,
@@ -154,90 +163,21 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 
 		loopStopped := false
 		for callIndex, call := range outcome.ToolCalls {
-			started := time.Now()
-
-			if err := emitToolStarted(p.Sink, p.MessageID, call); err != nil {
-				return outcome, parts, fmt.Errorf("tool.started retention: %w", err)
+			rest := outcome.ToolCalls[callIndex+1:]
+			result, stop, repeats, err := p.runToolCall(ctx, call, iteration, len(rest), outcome, &failures, log)
+			if err != nil {
+				return outcome, parts, err
 			}
-
-			callCtx := ctx
-			cancel := func() {}
-			if p.CallTimeout > 0 && !p.Registry.IsOperatorWait(tools.WaitSubject(call)) && !toolOwnsExecutionDeadline(call.Name) {
-				callCtx, cancel = context.WithTimeout(ctx, p.CallTimeout)
-			}
-			// One completion point: the call's usage attempt, tool call id and the
-			// admitted attempt's model and route become the Palace writer stamp.
-			callCtx = tools.WithCallWriter(callCtx, tools.ExecutionContextFrom(callCtx), outcome.UsageAttemptID, call.ID, outcome.Model, outcome.Route)
-			result, runErr := p.runCallWithProgress(callCtx, call, iteration, log)
-			cancel()
-			if runErr != nil {
-				// Registry.Run's own contract never returns a non-nil error
-				// for a registered handler's failure -- that becomes
-				// IsError:true instead. A non-nil err here would be a
-				// host-side fault Run could not turn into a result; convert
-				// it the same way regardless, so a call is never dropped.
-				result = tools.ToolResult{ToolCallID: call.ID, Content: runErr.Error(), IsError: true}
-			}
-
-			duration := time.Since(started)
-			result = withToolTiming(result, started, duration)
-			result, completedEvent, oversize := prepareToolCompleted(p.Sink, p.MessageID, call, result)
-			if oversize {
-				log.WarnContext(ctx, "message: tool result cannot be retained in one frame; returned to the model as a tool error",
-					"module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID),
-					"tool_call_id", call.ID, "tool", call.Name, "cause", result.Content)
-			}
-			retentionErr := p.Sink.emitPrepared(completedEvent)
-			summary := tools.SummarizeToolCall(call.Name, call.Arguments)
-			errorCode, cause := toolReceiptFailure(call.Name, result)
-			decision := "completed"
-			if result.IsError {
-				decision = "failed"
-			}
-			// p.Log already carries module and op_id. An absent tool call id is
-			// omitted, never replaced by a placeholder.
-			var attrs []any
-			if call.ID != "" {
-				attrs = append(attrs, "tool_call_id", call.ID)
-			}
-			attrs = append(attrs, "tool", call.Name, "action", receiptAction(call.Name, summary.Action),
-				"decision", decision, "cause", cause, "usage_attempt_id", string(outcome.UsageAttemptID),
-				"iteration", iteration, "duration_ms", duration.Milliseconds(), "is_error", result.IsError,
-				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil)
-			if result.IsError {
-				attrs = appendRefusalCause(append(attrs, "error_code", errorCode), result)
-			}
-			if retentionErr != nil {
-				attrs = append(attrs, "retention_error", retentionErr.Error())
-			}
-			// This receipt is emitted after the host call has returned and after
-			// the stream retention attempt. Preserve those two facts separately:
-			// a sink failure cannot erase evidence that the tool ran, and a result
-			// is never called retained until tool.completed was accepted.
-			diag.Receipt(log).InfoContext(ctx, "message: tool call completed", attrs...)
-			if retentionErr != nil {
-				return outcome, parts, fmt.Errorf("tool.completed retention: %w", retentionErr)
-			}
-
 			parts = append(parts, toolCallBlock(call), toolResultBlock(result))
-			if result.EndTurn && !result.IsError {
-				parts = appendNotRun(parts, outcome.ToolCalls[callIndex+1:], "Not run because an earlier tool call in this turn ended the turn.")
-				log.InfoContext(ctx, "message: tool call ended the turn", "module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID),
-					"tool_call_id", call.ID, "tool", call.Name, "skipped_calls", len(outcome.ToolCalls)-callIndex-1)
-				outcome.LoopStopped, loopStopped = true, true
-				break
+			if stop == callEndedTurn {
+				parts = appendNotRun(parts, rest, "Not run because an earlier tool call in this turn ended the turn.")
 			}
-			repeats, stopLoop := failures.observe(call, result)
-			if stopLoop {
-				notice := repeatedToolFailureNotice(call.Name, repeats)
-				parts = append(parts, seam.ContentBlock{Type: seam.ContentBlockText, Text: notice})
-				parts = appendNotRun(parts, outcome.ToolCalls[callIndex+1:], "Not run because the repeated failing tool call loop was stopped.")
-				diag.Receipt(log).InfoContext(ctx, "message: repeated failing tool call stopped",
-					"module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID), "decision_point", "tool_round",
-					"decision", "stop_redispatch", "cause", "identical_tool_failure_repeated",
-					"tool", safeToolLabel(call.Name), "repeated_count", repeats, "threshold", repeatedToolFailureLimit)
-				outcome.LoopStopped = true
-				loopStopped = true
+			if stop == callRepeatedFailure {
+				parts = append(parts, seam.ContentBlock{Type: seam.ContentBlockText, Text: repeatedToolFailureNotice(call.Name, repeats)})
+				parts = appendNotRun(parts, rest, "Not run because the repeated failing tool call loop was stopped.")
+			}
+			if stop != callContinue {
+				outcome.LoopStopped, loopStopped = true, true
 				break
 			}
 		}

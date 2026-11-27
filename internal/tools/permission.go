@@ -2,11 +2,13 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
@@ -69,14 +71,12 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 			"config_revision", verdict.Revision)
 		return nil
 	case toolperm.Deny:
-		slog.InfoContext(ctx, "tool permission denied", "module", "tools", "receipt", true, "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "rule", verdict.RuleKey, "config_revision", verdict.Revision)
-		return refusal(call.ID, verdict.Reason)
+		recordPermission(ctx, req, "deny", verdict.RuleKey, verdict.Revision)
+		return refusalOf(call.ID, "permission_rule_denied", verdict.Reason)
 	}
 	if execution.EnterTool == nil || execution.AcceptedOrigin == nil {
-		slog.InfoContext(ctx, "tool permission ask could not be raised", "module", "tools", "receipt", true, "effect", "the call was refused", "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "cause", "no_operator_conversation")
-		return refusal(call.ID, verdict.Reason+", and this call has no operator conversation to ask")
+		recordPermission(ctx, req, "ask_unraisable", verdict.RuleKey, verdict.Revision)
+		return refusalOf(call.ID, "no_operator_conversation", verdict.Reason+", and this call has no operator conversation to ask")
 	}
 	complete, err := execution.EnterTool(ctx, call.ID, true)
 	if err != nil {
@@ -92,14 +92,30 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 		return &result
 	}
 	if !decision.Allowed {
-		return refusal(call.ID, decision.Reason)
+		recordPermission(ctx, req, "ask_declined", verdict.RuleKey, verdict.Revision)
+		return refusalOf(call.ID, "permission_ask_declined", decision.Reason)
 	}
 	return nil
 }
 
 func refusal(callID, reason string) *ToolResult {
-	result := errorToolResult(callID, CodeToolPermissionDenied+": "+reason)
+	return refusalOf(callID, "permission_denied", reason)
+}
+
+func refusalOf(callID, typ, reason string) *ToolResult {
+	result := refusedResult(callID, CodeToolPermissionDenied, typ, CodeToolPermissionDenied+": "+reason)
 	return &result
+}
+
+// recordPermission puts a refused permission decision on the call's unit
+// event (tool_unit.go); the refusal itself is the event's cause.
+func recordPermission(ctx context.Context, req toolperm.Request, decision, rule string, revision any) {
+	unit := diag.UnitFrom(ctx)
+	unit.Set("permission_decision", decision)
+	unit.Set("permission_subject", req.Subject())
+	unit.Set("permission_scopes", strings.Join(req.Scopes, ","))
+	unit.Set("permission_rule", rule)
+	unit.Set("permission_config_revision", fmt.Sprint(revision))
 }
 
 // permissionScopes turns the call's bounded resource into rule scopes.

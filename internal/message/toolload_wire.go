@@ -21,12 +21,12 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition) *toollo
 		names[i] = d.Name
 	}
 	if set == nil {
-		log.Info("message: deferred tool loading not used", "receipt", true,
+		log.Info("message: deferred tool loading not used",
 			"decision_point", "tool_deferral", "decision", "none_deferred", "admitted_tools", len(defs), "admitted_names", strings.Join(names, ","))
 		return nil
 	}
 	deferred := set.DeferredNames()
-	log.Info("message: deferred tool loading enabled", "receipt", true,
+	log.Info("message: deferred tool loading enabled",
 		"decision_point", "tool_deferral", "decision", "deferred", "admitted_tools", len(defs),
 		"always_loaded", len(defs)-len(deferred), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
 	return set
@@ -44,34 +44,34 @@ func (job *dispatchJob) advertisedDefinitions() []seam.ToolDefinition {
 }
 
 // runCall executes one provider tool call. tool_search is answered by the
-// operation's loader; every other call goes to the registry as before.
-func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, iteration int) (tools.ToolResult, error) {
+// operation's loader; every other call goes to the registry as before. The
+// loader's decision is recorded on the call's unit event (toolcall_unit.go),
+// never as a line of its own.
+func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, _ int) (tools.ToolResult, error) {
 	if p.Loader == nil {
 		return p.Registry.Run(ctx, call)
 	}
-	log := diag.Receipt(p.Log)
+	unit := diag.UnitFrom(ctx)
 	if call.Name == toolload.SearchToolName {
 		outcome, err := p.Loader.Search(call.Arguments)
 		if err != nil {
-			log.InfoContext(ctx, "message: tool_search refused",
-				"tool_call_id", call.ID, "decision_point", "tool_search",
-				"decision", "refused", "cause", err.Error(), "iteration", iteration)
-			return tools.ToolResult{ToolCallID: call.ID, Content: err.Error(), IsError: true}, nil
+			unit.Set("tool_search_decision", "refused")
+			return tools.ToolResult{ToolCallID: call.ID, Content: err.Error(), IsError: true, Failure: &tools.Failure{
+				Kind: tools.FailureTool, Cause: seam.Cause{Source: "internal/toolload.Set", Type: "tool_search_refused", Detail: err.Error()}}}, nil
 		}
 		result := p.Loader.Result(call.ID, outcome)
-		log.InfoContext(ctx, "message: tool_search resolved",
-			"tool_call_id", call.ID, "decision_point", "tool_search",
-			"decision", searchDecision(outcome), "query_chars", len(outcome.Query), "limit", outcome.Limit,
-			"loaded_now", strings.Join(outcome.Matched, ","), "not_deferred", strings.Join(outcome.Missing, ","),
-			"loaded_total", strings.Join(p.Loader.Loaded(), ","), "iteration", iteration)
+		unit.Set("tool_search_decision", searchDecision(outcome))
+		unit.Set("query_chars", len(outcome.Query))
+		unit.Set("limit", outcome.Limit)
+		unit.Set("loaded_now", strings.Join(outcome.Matched, ","))
+		unit.Set("not_deferred", strings.Join(outcome.Missing, ","))
+		unit.Set("loaded_total", strings.Join(p.Loader.Loaded(), ","))
 		return tools.ToolResult{ToolCallID: call.ID, Content: toolload.SearchToolName + " resolved " + outcome.Query, Canonical: &result}, nil
 	}
 	if p.Loader.IsDeferred(call.Name) && !p.Loader.IsLoaded(call.Name) {
 		// Not refused: an Anthropic route keeps tools it loaded in an earlier
 		// turn through tool_reference history, which this operation never saw.
-		log.InfoContext(ctx, "message: deferred tool called without a tool_search in this operation",
-			"tool_call_id", call.ID,
-			"decision_point", "tool_search", "decision", "run_unloaded_deferred", "tool", call.Name, "iteration", iteration)
+		unit.Set("tool_search_decision", "run_unloaded_deferred")
 	}
 	return p.Registry.Run(ctx, call)
 }
