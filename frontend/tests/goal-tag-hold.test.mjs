@@ -7,14 +7,17 @@ import { build, normalizePath } from 'vite';
 // hooks served by tests/fixtures/hookHarness.ts. The old per-client reservation
 // registry (src/jobs/goalTagSession.ts) was deleted by 71a76a4d6: the host answers
 // a repeat tag with "already_tagged", so the control holds nothing and asks nothing.
+// The component's own 'react' imports get the harness; the bridge client the fixture
+// also bundles keeps the real React it pulls in for useSyncExternalStore.
 const harness = normalizePath(fileURLToPath(new URL('./fixtures/hookHarness.ts', import.meta.url)));
+const component = normalizePath(fileURLToPath(new URL('../src/jobs/JobGoalTag.tsx', import.meta.url)));
 const built = await build({ configFile: false, logLevel: 'silent', resolve: { conditions: ['node'] }, esbuild: { jsx: 'automatic' },
   plugins: [{ name: 'hook-harness', enforce: 'pre',
-    resolveId: (id, importer) => id === 'react' && importer && !importer.includes('node_modules') ? harness : null }],
+    resolveId: (id, importer) => id === 'react' && normalizePath(importer ?? '').endsWith(component) ? harness : null }],
   build: { write: false, minify: false, rollupOptions: { external: (id) => id.startsWith('node:') },
     lib: { entry: fileURLToPath(new URL('./fixtures/goalTagHold.tsx', import.meta.url)), formats: ['es'], fileName: 'goal-tag-hold' } } });
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
-const { goalTag, renderHook, bridgeFailure } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
+const { goalTag, goalHost, seamMessage, renderHook, Schema, SchemaJobsGoalChoices, SchemaJobsGoalTag } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
 // The host's own words for a tag that landed, and for one that already had (internal/goalruntime/job_tag.go).
 const ADDED = 'the goal waits for this job and continues on its result; stopping the goal cancels it';
@@ -109,35 +112,72 @@ test('a repeat tag reads as the host answering Already part of goal', async () =
   assert.equal(view.status().props.role, 'status');
 });
 
-// The host refuses with the real bridge shape: a BridgeFailure object whose message is the host's own words, which is
-// what bridge/client.ts rejects a refused request with (client.ts:160-169). A plain Error here would leave the
-// component's structured-message handling (src/jobs/JobGoalTag.tsx:7) unexercised.
-test('a failed tag says the host words, keeps the cause in a ui event, and the retry is simply sent', async () => {
-  const refusal = 'ERR-GOAL-NOT-ACTIVE: goal "goal-1" is no longer active';
-  let attempt = 0;
-  const target = host({ tag: async () => { attempt += 1; if (attempt === 1) throw bridgeFailure('ERR-GOAL-NOT-ACTIVE', refusal); return { outcome: 'tagged', effect: ADDED }; } });
-  const view = await mount({ client: target.client });
+// The host refuses a tag for a goal that is no longer active: seam.TypedError{Code: CodeJobConflict,
+// Message: "goal %s is %s; a job can be added only to an active goal, so resume it first"}
+// (internal/goalruntime/job_tag.go:89), whose Error() is "ERR-JOB-CONFLICT: <that message>" and which the jobs
+// route sends as the bridge error's message (internal/bridge/route_jobs.go:60). The page's own client turns that
+// reply into a rejection (client.ts handleInbound -> pendingRequests.settle, which tags it delivery:'uncertain'),
+// so the refusal here is the product's, not a stand-in.
+const JOB_CONFLICT = 'ERR-JOB-CONFLICT';
+const NO_REPLY = 'No correlated host reply arrived before the deadline.';
+const INACTIVE = seamMessage(JOB_CONFLICT, 'goal goal-1 is paused; a job can be added only to an active goal, so resume it first');
+const tagRequests = (target) => target.sent.filter((env) => env.schema_version === SchemaJobsGoalTag);
+const lastTag = (target) => tagRequests(target).at(-1);
+
+test('a refused tag says the host words, keeps the cause in a ui event, and the retry is simply sent', async () => {
+  const target = goalHost({ goals });
+  const rejected = [];
+  const client = { ...target.client, jobsGoalTag: async (request) => {
+    try { return await target.client.jobsGoalTag(request); }
+    catch (failure) { rejected.push(failure); throw failure; }
+  } };
+  const view = await mount({ client });
   await view.open();
   await view.pick(0);
+  target.refuse(lastTag(target), JOB_CONFLICT, INACTIVE);
+  await view.hook.settle();
   assert.equal(view.status().props.role, 'alert');
-  assert.equal(textOf(view.status()), refusal, 'the host message in plain words, not replaced by ceremony');
+  assert.equal(textOf(view.status()), INACTIVE, 'the host message in plain words, not replaced by ceremony');
   assert.doesNotMatch(textOf(view.status()), /The goal request failed/, 'the structured refusal is not swallowed by the generic fallback');
-  assert.deepEqual(target.events, [{ level: 'warn', event: 'jobs.goal_tag_failed', surface: 'jobs', cause: refusal, fields: { job_id: 'run-1', goal_id: 'goal-1' } }],
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].code, JOB_CONFLICT);
+  assert.equal(rejected[0].message, INACTIVE);
+  assert.equal(rejected[0].schema_version, Schema.BridgeError, 'a refusal comes back on the bridge error schema');
+  assert.equal(rejected[0].cause_type, 'revision-conflict', "ERR-JOB-CONFLICT is the host's revision-conflict refusal (internal/bridge/refusal_cause_map.go:41)");
+  assert.equal(rejected[0].delivery, 'uncertain', 'the client marks a refused host answer uncertain, not unsent (pendingRequests.ts:25)');
+  assert.deepEqual(target.uiEvents(), [{ level: 'warn', event: 'jobs.goal_tag_failed', surface: 'jobs', cause: INACTIVE, fields: { job_id: 'run-1', goal_id: 'goal-1' } }],
     'the logged cause is the host message, not the fallback');
   assert.equal(view.button().props.disabled, false, 'a failure holds nothing back');
   await view.open();
   await view.pick(0);
-  assert.equal(target.sent.length, 2, 'the next try reaches the host');
+  assert.equal(tagRequests(target).length, 2, 'the next try reaches the host');
+  target.reply(lastTag(target), { goal_id: 'goal-1', goal_revision: 4, job_id: 'run-1', job_kind: 'command', outcome: 'tagged', effect: ADDED });
+  await view.hook.settle();
   assert.equal(view.status().props.role, 'status');
   assert.equal(textOf(view.status()), `Added to goal "Ship the goal tag control". ${ADDED.charAt(0).toUpperCase()}${ADDED.slice(1)}.`);
 });
 
 test('active goals that cannot be read are said plainly and logged', async () => {
-  const target = host({ choices: async () => { throw bridgeFailure('ERR-BRIDGE-NO-REPLY', 'ERR-BRIDGE-NO-REPLY: the host did not answer'); } });
-  const view = await mount({ client: target.client });
+  // No goal list ever arrives: the page waits on the host, and what fails the read is the client's own
+  // reply deadline (pendingRequests.ts:35, the deadline jobsClient.ts:65 sets at 30_000 ms). That failure
+  // keeps the request's schema, so a caller reading it sees the picker read, not the bridge error schema.
+  const target = goalHost({ deadlineMs: 25 });
+  const failures = [];
+  const client = { ...target.client, jobsGoalChoices: async () => {
+    try { return await target.client.jobsGoalChoices(); }
+    catch (failure) { failures.push(failure); throw failure; }
+  } };
+  const view = await mount({ client });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await view.hook.settle();
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].code, 'reply-timeout');
+  assert.equal(failures[0].message, NO_REPLY);
+  assert.equal(failures[0].schema_version, SchemaJobsGoalChoices, "the timeout names the request's own schema");
+  assert.equal(failures[0].delivery, 'uncertain');
   assert.equal(view.status().props.role, 'alert');
-  assert.equal(textOf(view.status()), 'Active goals could not be read. ERR-BRIDGE-NO-REPLY: the host did not answer');
-  assert.deepEqual(target.events, [{ level: 'warn', event: 'jobs.goal_choices_failed', surface: 'jobs', cause: 'ERR-BRIDGE-NO-REPLY: the host did not answer', fields: { job_id: 'run-1' } }]);
+  assert.equal(textOf(view.status()), `Active goals could not be read. ${NO_REPLY}`);
+  assert.deepEqual(target.uiEvents(), [{ level: 'warn', event: 'jobs.goal_choices_failed', surface: 'jobs', cause: NO_REPLY, fields: { job_id: 'run-1' } }]);
   assert.equal(view.button().props.disabled, true);
 });
 
