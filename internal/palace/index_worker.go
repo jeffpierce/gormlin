@@ -63,7 +63,20 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		// The worker is host housekeeping: its derived embed commands key under
 		// the worker kind and the RunID, and it never becomes a memory's UpdatedBy.
 		captured := withCapturedEmbedding(withIndexRunTrace(workerContext(ctx, WriterKindIndexWorker, run.RunID), run.RunID), run.Config, &run.Profile)
-		_, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
+		var receipt seam.PalaceEmbedReceipt
+		receipt, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
+		if err == nil && run.Profile.Dimensions == 0 {
+			// The run's profile gains the dimensions of the first vector it really
+			// produced: nothing observed them at start, and a stored digest is not
+			// required or re-checked (jeff 2026-11-27 14:58).
+			if run, err = s.persistRun(database, runID, func(current *indexRun) {
+				current.Profile, current.UpdatedAt = receipt.Profile, indexNow()
+			}); err != nil {
+				s.markRuntimeFailure(database, runID, "The index run halted because its embedding profile could not be persisted.")
+				s.indexRecordDiagnostic("error", run, target, "profile_persist_failed", "snapshot_save_failed")
+				return
+			}
+		}
 		if err != nil {
 			if indexPersistenceFailure(err) {
 				s.markRuntimeFailure(database, runID, "The index run halted because an embedding receipt could not be persisted.")

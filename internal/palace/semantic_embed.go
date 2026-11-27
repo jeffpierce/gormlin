@@ -79,7 +79,7 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	if err != nil {
 		return seam.PalaceEmbedReceipt{}, false, err
 	}
-	if !validEmbeddingVector(vector) || profile.InputScheme != embeddingInputScheme || profile.Model == "" || profile.ModelDigest == "" || profile.Dimensions != len(vector) {
+	if !validEmbeddingVector(vector) || profile.InputScheme != embeddingInputScheme || profile.Model == "" || profile.Dimensions != len(vector) {
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryCauseDependent, "The embedding provider returned an unusable result.", "invalid_embedding_result")
 	}
 	if err := memoryContext(ctx); err != nil {

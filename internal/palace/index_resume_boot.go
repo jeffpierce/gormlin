@@ -126,7 +126,10 @@ func (s *IndexService) resumeInterrupted() {
 		if s.ctx.Err() != nil {
 			return
 		}
-		if run.Profile.Model == "" || run.Profile.ModelDigest == "" || run.Profile.InputScheme == "" || run.Profile.Dimensions < 1 {
+		// A run can resume when its recorded profile names the model, the input
+		// scheme and the dimensions that model produced. A digest is not required:
+		// none is observed any more (jeff 2026-11-27 14:58).
+		if run.Profile.Model == "" || run.Profile.InputScheme == "" || run.Profile.Dimensions < 1 {
 			s.reportAutoResumeFailure(run, "captured_profile_unavailable")
 			continue
 		}

@@ -6,25 +6,20 @@ import (
 	"encoding/hex"
 )
 
-// maxEmbeddingBatchInputs is the most one automatic whiff sends in its one
-// request: every block of the prompt and every exact anchor lifted out of it.
+// maxEmbeddingBatchInputs is the documented most one automatic whiff sends in
+// one request: every block of the prompt and every exact anchor lifted out of
+// it. It is not a runtime check: every caller is bounded by construction
+// (single input, recall_query_batch's chunks, whiffMaxBlocks, whiffMaxAnchors),
+// and the request that carries them is the one embedding request.
 const (
 	maxEmbeddingBatchInputs     = whiffMaxBlocks + whiffMaxAnchors
 	embeddingBatchResponseLimit = 64 << 20
 )
 
 type embeddingRequest struct {
-	Model     string            `json:"model"`
-	Input     any               `json:"input"`
-	KeepAlive string            `json:"keep_alive"`
-	Options   *embeddingOptions `json:"options,omitempty"`
-}
-
-// embeddingOptions asks Ollama to serve the model at its declared context
-// instead of its smaller default, so long entries are not refused for a limit
-// the model does not have.
-type embeddingOptions struct {
-	NumCtx int64 `json:"num_ctx"`
+	Model     string `json:"model"`
+	Input     any    `json:"input"`
+	KeepAlive string `json:"keep_alive"`
 }
 
 type embeddingReply struct {

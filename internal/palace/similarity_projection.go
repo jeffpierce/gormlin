@@ -46,8 +46,9 @@ type SimilarityPolicyReader func(ctx context.Context) (SimilarityPolicy, uint64,
 
 // SimilarityCohortReader supplies the caller's pinned embedding profile as a
 // VectorCohort (the cohort comes from the caller's pinned embedding profile;
-// the projection never invents one). A nil reader defaults to Store.captureIndexProfile, the same
-// pinned-profile capture semantic_search.go and the index worker already use.
+// the projection never invents one). A nil reader defaults to the network-free
+// persisted pin for the configured model (index_coverage_pin.go); nothing is
+// embedded to learn a cohort.
 // Tests inject a fixed reader so Rebuild needs no live embedding provider.
 type SimilarityCohortReader func(ctx context.Context) (VectorCohort, error)
 
@@ -95,7 +96,8 @@ var _ Projection = (*SimilarityProjection)(nil)
 
 // NewSimilarityProjection returns a similarity projection over store. policy
 // may be nil (DefaultSimilarityPolicy at revision 0); cohort may be nil
-// (Store.captureIndexProfile); log may be nil (no diagnostics).
+// (the network-free persisted pin for the configured model); log may be nil (no
+// diagnostics).
 func NewSimilarityProjection(store *Store, policy SimilarityPolicyReader, cohort SimilarityCohortReader, log *slog.Logger) *SimilarityProjection {
 	p := &SimilarityProjection{store: store, policy: policy, cohort: cohort, log: log, built: map[string]*similarityBuilt{}}
 	if store != nil && !store.registerSimilarityProjection(p) {

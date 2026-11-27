@@ -111,7 +111,12 @@ func indexTargetEligible(memory Memory, mode string, profile seam.PalaceEmbeddin
 	case "missing":
 		return len(memory.Vector) == 0
 	default:
-		return len(memory.Vector) == 0 || !embeddingCompatible(memory, profile)
+		// Repair re-embeds what no current vector records: a missing vector, or
+		// one made by another model or input scheme. The configured model's
+		// dimensions are unknown until the run's first embedding, and a digest is
+		// never read, so neither is part of a target test (jeff 2026-11-27 14:58).
+		return len(memory.Vector) == 0 || !sameEmbeddingModel(memory.EmbedModel, profile.Model) ||
+			memory.EmbedModelVersion != profile.InputScheme
 	}
 }
 

@@ -43,13 +43,17 @@ func withCapturedEmbedding(ctx context.Context, cfg EmbeddingConfig, profile *se
 	return context.WithValue(ctx, capturedEmbeddingKey{}, capture)
 }
 
-func (s *Store) captureIndexProfile(ctx context.Context) (EmbeddingConfig, seam.PalaceEmbeddingProfile, error) {
+// configuredEmbeddingProfile is the profile an index run or similarity rebuild
+// starts under: the configured model name and input scheme, with no dimensions
+// and no digest. Nothing is embedded to learn it and nothing is read from
+// /api/tags or /api/show (jeff 2026-11-27 14:58). The first real embedding of an
+// index run fills its dimensions in (index_worker.go).
+func (s *Store) configuredEmbeddingProfile(ctx context.Context) (EmbeddingConfig, seam.PalaceEmbeddingProfile, error) {
 	cfg, _, err := s.embeddingRuntime(ctx)
 	if err != nil {
 		return cfg, seam.PalaceEmbeddingProfile{}, embeddingFailure("Palace embedding configuration is unavailable.", "config_unavailable")
 	}
-	_, profile, err := s.generateEmbedding(withCapturedEmbedding(ctx, cfg, nil), "Palace embedding profile")
-	return cfg, profile, err
+	return cfg, seam.PalaceEmbeddingProfile{ConfigRevision: cfg.Revision, Model: cfg.Model, InputScheme: embeddingInputScheme}, nil
 }
 
 // capturedProfileFrom returns the profile an index worker was started with. Every

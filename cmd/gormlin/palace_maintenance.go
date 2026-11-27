@@ -29,11 +29,11 @@ package main
 //     contract names cannot report different numbers for one snapshot.
 //
 // THE PINNED COHORT IS RESOLVED FROM PERSISTED STATE, AND ITS SOURCE IS REPORTED.
-// A cohort is model, input scheme, model digest and dimension
-// (the index-coverage contract's Identity). Configuration knows only the model name:
-// the digest and the dimension are things the embedding provider reports
-// (internal/palace/embedding_http.go asks /api/tags for the digest and learns the
-// dimension from a real embed call), and a coverage read may not make a network
+// A cohort's identity is model, input scheme and dimension (the index-coverage
+// contract's Identity); a stored model digest is still readable on old vectors but
+// is never required or compared. Configuration knows only the model name: the
+// dimension is what the embedding provider reports on a real embed call (no digest
+// is observed at all, jeff 2026-11-27 14:58), and a coverage read may not make a network
 // call — "this contract counts and never acts", "no re-embed". This file therefore
 // pinned the model alone and reported `pinned_cohort_complete=false` forever.
 //
@@ -174,8 +174,8 @@ func (w palaceMaintenanceWiring) registerMaintenanceTool(registry *tools.Registr
 // configured model plus what the Store ALREADY PERSISTED about that model, with no
 // network call and no embedder probe: internal/palace/index_coverage_pin.go reads
 // the seam.PalaceEmbeddingProfile recorded on the Store's own index runs and embed
-// receipts, which carries the input scheme, model digest and dimension that model
-// actually reported on this host.
+// receipts, which carries the input scheme and dimension that model actually
+// reported on this host.
 //
 // It returns the cohort and the source it came from, so the receipt reports
 // provenance rather than only completeness. A nil store or a model with nothing

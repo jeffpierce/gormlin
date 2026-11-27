@@ -43,7 +43,7 @@ func (s *Store) SearchMemories(ctx context.Context, in seam.PalaceSemanticQuery)
 		s.semanticDiagnostic("error", "palace semantic search", "action", "search", "database", in.Database, "input_sha256", queryHash, "input_bytes", len([]byte(in.Text)), "outcome", "failed", "cause", "embedding_request_failed")
 		return seam.PalaceSemanticPage{}, err
 	}
-	if !validEmbeddingVector(vector) || profile.InputScheme != embeddingInputScheme || profile.Model == "" || profile.ModelDigest == "" || profile.Dimensions != len(vector) {
+	if !validEmbeddingVector(vector) || profile.InputScheme != embeddingInputScheme || profile.Model == "" || profile.Dimensions != len(vector) {
 		return seam.PalaceSemanticPage{}, semanticError(seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryCauseDependent, "The embedding provider returned an unusable result.", "invalid_embedding_result")
 	}
 	if err := memoryContext(ctx); err != nil {
@@ -117,9 +117,14 @@ func archiveMatches(memory Memory, archive string) bool {
 	}
 }
 
+// embeddingCompatible is the compatibility gate: the stored vector was made by
+// the configured model and input scheme, at the dimensions the query vector has.
+// A stored digest is readable but never compared: the digest is no longer
+// observed, so requiring it would reject every vector written from now on, and
+// re-checking it would reject every vector written before (jeff 2026-11-27 14:58).
 func embeddingCompatible(memory Memory, profile seam.PalaceEmbeddingProfile) bool {
-	return memory.EmbedModel == profile.Model && memory.EmbedModelDigest == profile.ModelDigest &&
-		memory.EmbedModelVersion == embeddingInputScheme && len(memory.Vector) == profile.Dimensions && validEmbeddingVector(memory.Vector)
+	return sameEmbeddingModel(memory.EmbedModel, profile.Model) && memory.EmbedModelVersion == embeddingInputScheme &&
+		len(memory.Vector) == profile.Dimensions && validEmbeddingVector(memory.Vector)
 }
 
 func cosine(left, right []float32) float64 {

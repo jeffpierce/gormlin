@@ -54,8 +54,8 @@ func TestWhiffEmbedBatchUsesOneOrderedStoreRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tags.Load() != 1 || embeds.Load() != 1 {
-		t.Fatalf("provider calls: tags=%d embeds=%d, want one model observation and one batched embed", tags.Load(), embeds.Load())
+	if tags.Load() != 0 || embeds.Load() != 1 {
+		t.Fatalf("provider calls: tags=%d embeds=%d, want no model observation and one batched embed", tags.Load(), embeds.Load())
 	}
 	if !reflect.DeepEqual(vectors, [][]float32{{1, 0}, {0, 1}}) {
 		t.Fatalf("vectors = %v, want response order preserved", vectors)

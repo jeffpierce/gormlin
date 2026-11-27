@@ -156,15 +156,15 @@ func TestPinnedCohortFromStoreNeverPromotesAnotherModel(t *testing.T) {
 }
 
 // TestPinnedCohortFromStoreSkipsAnIncompleteRecord keeps a partially written
-// profile from becoming a pin. An in-flight run that has a model but no digest
-// yet, or a dimension of zero, is not the four-field Identity a vector scan can be
-// confined to, and adopting three of four fields would silently exclude every
-// real vector.
+// profile from becoming a pin. An in-flight run that has a model but no input
+// scheme, or a dimension of zero, is not the identity a vector scan can be confined
+// to, and adopting part of it would silently exclude every real vector. A
+// digest-less profile IS complete: the digest is no longer observed, so a run
+// started now records none (jeff 2026-11-27 14:58).
 func TestPinnedCohortFromStoreSkipsAnIncompleteRecord(t *testing.T) {
 	for name, profile := range map[string]seam.PalaceEmbeddingProfile{
-		"no digest":    pinProfile("m", "", "scheme-v1", 512),
-		"no scheme":    pinProfile("m", "digestA", "", 512),
-		"no dimension": pinProfile("m", "digestA", "scheme-v1", 0),
+		"no scheme":    pinProfile("m", "", "", 512),
+		"no dimension": pinProfile("m", "", "scheme-v1", 0),
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := pinStore(map[string]*snapshotData{
@@ -178,6 +178,17 @@ func TestPinnedCohortFromStoreSkipsAnIncompleteRecord(t *testing.T) {
 				t.Fatalf("resolved %+v from %q, want the model alone", cohort, source)
 			}
 		})
+	}
+	// A digest-less profile is the shape a run started now records, and it resolves.
+	fresh := pinStore(map[string]*snapshotData{
+		"fixture": pinSnapshot(map[string]indexRun{
+			"run-1": {RunID: "run-1", Profile: pinProfile("m", "", "scheme-v1", 512),
+				CreatedAt: pinStamp(0), UpdatedAt: pinStamp(0)},
+		}, nil),
+	})
+	cohort, source := PinnedCohortFromStore(fresh, "m")
+	if source != PinnedCohortSourceIndexRun || cohort != (VectorCohort{Model: "m", InputScheme: "scheme-v1", Dimensions: 512}) {
+		t.Fatalf("digest-less run resolved %+v from %q, want its model, scheme and dimension", cohort, source)
 	}
 }
 

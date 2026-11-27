@@ -57,12 +57,12 @@ func (v *storeView) VectorCohorts(ctx context.Context) ([]VectorCohortStat, erro
 // EachVector yields ascending memory ID, the stored vector's backing array, and
 // the archived flag. An incomplete cohort is refused rather than
 // matched loosely: a partly-specified cohort would silently score vectors from
-// a superseded model.
+// a superseded model. A stored digest is not part of the match.
 func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func(id int64, vector []float32, archived bool) bool) error {
 	if !v.borrow() {
 		return v.releasedError()
 	}
-	if cohort.Model == "" || cohort.InputScheme == "" || cohort.ModelDigest == "" || cohort.Dimensions < 1 {
+	if !cohortComplete(cohort) {
 		return projectionRefused("The Palace vector cohort is incomplete.", "projection_cohort_invalid")
 	}
 	for _, id := range v.ids {
@@ -70,7 +70,7 @@ func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func
 			return err
 		}
 		stored := v.snap.Memories[id]
-		if stored == nil || !validEmbeddingVector(stored.Vector) || storedVectorCohort(*stored) != cohort {
+		if stored == nil || !validEmbeddingVector(stored.Vector) || !sameVectorCohort(storedVectorCohort(*stored), cohort) {
 			continue
 		}
 		if !fn(stored.ID, stored.Vector, stored.IsArchived) {

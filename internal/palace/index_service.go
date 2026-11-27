@@ -131,7 +131,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if run, found, err := s.replayIndexStart(ctx, in, key); found || err != nil {
 		return run, err
 	}
-	cfg, profile, err := s.store.captureIndexProfile(probeCtx)
+	cfg, profile, err := s.store.configuredEmbeddingProfile(probeCtx)
 	if err != nil {
 		return seam.PalaceIndexRun{}, err
 	}

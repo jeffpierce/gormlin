@@ -50,9 +50,11 @@ func (s *Store) generateEmbedding(ctx context.Context, input string) ([]float32,
 }
 
 // generateEmbeddings is the one Store-owned Ollama path for one or many exact
-// inputs. Multi-input calls use /api/embed's ordered input array in one POST;
-// the captured index profile (or a pinned whiff profile) carries the model
-// digest, and the two-slot gate surrounds the POST.
+// inputs. Multi-input calls use /api/embed's ordered input array in one POST.
+// One embedding is exactly one HTTP request to the embedder: nothing here reads
+// /api/tags or /api/show, neither per request nor at index start (jeff
+// 2026-11-27 14:58). The cohort identity is the configured model name plus the
+// dimensions of the returned vectors. The gate surrounds the POST.
 func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vectors [][]float32, profile seam.PalaceEmbeddingProfile, err error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -66,7 +68,6 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	var phases embeddingPhaseTimes
 	var ollama embeddingRuntimeMetrics
 	stage := "entry"
-	modelContextTokens := int64(0)
 	inputBytes, inputDigest := embeddingInputsFingerprint(inputs)
 	configuredTimeoutMS := int64(0)
 	callerDeadlineMS := int64(0)
@@ -104,11 +105,11 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"input_sha256", inputDigest, "keep_alive", cfg.KeepAlive, "stage", stage,
 			"configured_timeout_ms", configuredTimeoutMS, "caller_deadline_remaining_ms", callerDeadlineMS, "timeout_scope", timeoutScope,
 			"config_read_ms", phases.configRead.Milliseconds(), "gate_wait_ms", phases.gateWait.Milliseconds(),
-			"model_lookup_ms", phases.modelLookup.Milliseconds(), "embed_post_ms", phases.embedPost.Milliseconds(),
+			"embed_post_ms", phases.embedPost.Milliseconds(),
 			"ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
-			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError, "model_context_tokens", modelContextTokens}
+			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,
@@ -134,8 +135,17 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			return nil, profile, embeddingFailure("Embedding settings changed during this automatic Palace lookup.", "embedding_profile_changed")
 		}
 	default:
-		profile.ConfigRevision, profile.InputScheme = cfg.Revision, embeddingInputScheme
+		profile.ConfigRevision, profile.Model, profile.InputScheme = cfg.Revision, cfg.Model, embeddingInputScheme
 	}
+	if profile.Model == "" {
+		// The configured name is the identity; a profile handed in without one
+		// takes it rather than asking the embedder what the tag resolves to.
+		profile.Model = cfg.Model
+	}
+	// No digest is observed, so none is current: a digest carried by an old
+	// captured run stays readable there, but a vector written now records no
+	// digest rather than a stale one.
+	profile.ModelDigest = ""
 	stage = "settings_validation"
 	base, timeout, validationErr := validateEmbeddingConfig(cfg)
 	if validationErr != nil {
@@ -159,32 +169,9 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := strings.TrimRight(base.String(), "/")
-	name := profile.Model
-	modelDigest := profile.ModelDigest
-	if name == "" {
-		stage = "model_lookup"
-		phaseStarted = time.Now()
-		observed, lookupErr := s.embeddingModelFor(ctx, client, endpoint, cfg.Model)
-		phases.modelLookup = time.Since(phaseStarted)
-		if lookupErr != nil {
-			return nil, profile, lookupErr
-		}
-		name, modelDigest = observed.name, observed.digest
-		profile.Model, profile.ModelDigest = name, modelDigest
-	}
-	stage = "model_context"
-	phaseStarted = time.Now()
-	modelContext, readNow := s.embeddingContextFor(ctx, client, endpoint, name, modelDigest)
-	modelContextTokens = modelContext.tokens
-	if readNow {
-		s.log.Info("palace embedding model context", "module", "palace", "receipt", true, "model", name, "model_digest", modelDigest,
-			"model_context_tokens", modelContext.tokens, "source", "ollama /api/show", "outcome", modelContext.cause,
-			"effect", "embed requests set options.num_ctx to this value", "elapsed_ms", time.Since(phaseStarted).Milliseconds())
-	}
-	request := embeddingRequest{Model: name, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive}
-	if modelContext.tokens > 0 {
-		request.Options = &embeddingOptions{NumCtx: modelContext.tokens}
-	}
+	// The configured model name is what is sent. Nothing asks the embedder to
+	// resolve a tag, read a manifest digest or declare a context length.
+	request := embeddingRequest{Model: profile.Model, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive}
 	body, _ := json.Marshal(request)
 	var reply embeddingReply
 	stage = "embed_post"
@@ -201,7 +188,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	ollama = embeddingRuntimeMetrics{total: embeddingMetricDuration(reply.TotalDuration), load: embeddingMetricDuration(reply.LoadDuration),
 		promptEvalTokens: embeddingMetricCount(reply.PromptEvalCount), promptEval: embeddingMetricDuration(reply.PromptEvalDuration)}
 	stage = "response_validation"
-	dimensions, validationErr := validateEmbeddingBatch(reply, name, len(inputs))
+	dimensions, validationErr := validateEmbeddingBatch(reply, profile.Model, len(inputs))
 	if validationErr != nil {
 		return nil, profile, validationErr
 	}

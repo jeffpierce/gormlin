@@ -3,10 +3,9 @@ package palace
 import "time"
 
 type embeddingPhaseTimes struct {
-	configRead  time.Duration
-	gateWait    time.Duration
-	modelLookup time.Duration
-	embedPost   time.Duration
+	configRead time.Duration
+	gateWait   time.Duration
+	embedPost  time.Duration
 }
 
 type embeddingRuntimeMetrics struct {

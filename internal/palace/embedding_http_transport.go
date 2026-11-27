@@ -3,8 +3,6 @@ package palace
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,33 +13,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// observeEmbeddingModel reports the name and manifest digest Ollama has for the
-// configured model. It is reached from embeddingModelFor, at most once per
-// process, and is the only /api/tags read on the embedding path.
-func observeEmbeddingModel(ctx context.Context, client *http.Client, endpoint, selected string) (string, string, error) {
-	var reply struct {
-		Models []struct {
-			Name   string `json:"name"`
-			Digest string `json:"digest"`
-		} `json:"models"`
-	}
-	if err := embeddingHTTP(ctx, client, "GET", endpoint+"/api/tags", nil, &reply); err != nil {
-		return "", "", err
-	}
-	for _, model := range reply.Models {
-		if !sameEmbeddingModel(model.Name, selected) {
-			continue
-		}
-		digest := strings.TrimPrefix(model.Digest, "sha256:")
-		decoded, err := hex.DecodeString(digest)
-		if err != nil || len(decoded) != sha256.Size {
-			return "", "", embeddingFailure("Ollama did not report a valid model digest.", "invalid_model_digest")
-		}
-		return model.Name, strings.ToLower(digest), nil
-	}
-	return "", "", embeddingFailure("The configured embedding model is not installed on the selected Ollama endpoint.", "model_not_installed")
-}
-
+// sameEmbeddingModel compares the configured model name with the name the
+// embedder reported for the reply, so "model" and "model:latest" are one
+// identity. Nothing reads a manifest digest: there is no /api/tags request on
+// the embedding path (jeff 2026-11-27 14:58).
 func sameEmbeddingModel(a, b string) bool {
 	return strings.TrimSuffix(a, ":latest") == strings.TrimSuffix(b, ":latest")
 }

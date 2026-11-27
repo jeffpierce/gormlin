@@ -30,9 +30,9 @@ package main
 //
 // ★ THE COHORT. The cohort comes from the caller's
 // pinned embedding profile (seam.PalaceEmbeddingProfile); the projection never
-// invents one. The projection's own default for a nil reader is
-// Store.captureIndexProfile, which EMBEDS A PROBE STRING against the configured
-// provider — a network call on a read path. This file supplies the reader instead,
+// invents one. The projection's own default for a nil reader is the same
+// network-free persisted pin below, so nothing on this path embeds a probe. This
+// file supplies the reader instead,
 // and it is the same network-free source palace_maintenance.go pins coverage with:
 // palacestore.PinnedCohortFromStore reads the profile the Store already persisted
 // on its own index runs and embed receipts (internal/palace/index_coverage_pin.go),
@@ -221,7 +221,7 @@ func similarityCohortReader(palace *palacestore.Store, authority *config.Authori
 		if !palacestore.PinnedCohortComplete(cohort) {
 			return palacestore.VectorCohort{}, seam.TypedError{
 				Code:    seam.CodeRouteUnavailable,
-				Message: "The Palace similarity cohort is not resolved: no completed index run or embed receipt records the configured embedding model's digest and dimension on this host, so no stored vector could match it.",
+				Message: "The Palace similarity cohort is not resolved: no completed index run or embed receipt records the configured embedding model's dimensions on this host, so no stored vector could match it.",
 				UnderlyingCause: seam.UnderlyingCause{Source: string(seam.ModulePalaceSimilarity),
 					Type: palacestore.CauseProjectionUnavailable, Message: "pinned cohort source " + source},
 				CauseType: seam.RefusalDependencyUnavailable,
