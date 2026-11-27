@@ -31,7 +31,14 @@ const policyCauseEllipsis = "…"
 // the full redacted text beside the bounded form. A cut happens on a UTF-8 rune
 // boundary so the bounded text stays valid UTF-8.
 func policyCauseText(err error) (full, bounded string, truncated bool) {
-	full, _ = diag.RedactOperatorSummary(err.Error())
+	return boundPolicyCause(err.Error())
+}
+
+// boundPolicyCause is policyCauseText for cause text that did not come from a
+// Go error (a typed failure's own sentence), so every operator-facing cause is
+// redacted by the same stricter rule and bounded by the same limit.
+func boundPolicyCause(text string) (full, bounded string, truncated bool) {
+	full, _ = diag.RedactOperatorSummary(text)
 	if len(full) <= maxPolicyCauseBytes {
 		return full, full, false
 	}
