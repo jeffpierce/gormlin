@@ -215,6 +215,7 @@ func (b *browserWiring) addBookmarkContext(ctx context.Context, source string) e
 		return fmt.Errorf("no bookmarkable observed page")
 	}
 	if b.refusePrivateStore("bookmark", tab) {
+		b.mu.Unlock()
 		return fmt.Errorf("a private tab can't be bookmarked")
 	}
 	if b.refuseSecureStore(ctx, "bookmark", tab) {
