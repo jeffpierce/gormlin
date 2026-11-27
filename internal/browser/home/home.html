@@ -8,6 +8,9 @@
     @font-face { font-family: Inter; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/Inter-400.ttf') format('truetype'); }
     @font-face { font-family: Inter; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/Inter-600.ttf') format('truetype'); }
     /* home-theme */
+    /* The root element owns the document's color scheme: scrollbars, form
+       controls and the canvas follow :root, not body.home-theme. */
+    :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { min-height: 100%; margin: 0; }
     .home-page { min-height: 100vh; }
