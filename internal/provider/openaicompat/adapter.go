@@ -116,7 +116,9 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return out, err
 	}
 	if err = checkTools(unit, a, body); err != nil {
+		// The host cannot call tools: only a change of host or model fixes it.
 		unit.SetOutcome(seam.UnitOutcomeRefused)
+		unit.MarkOperatorActionable()
 		return out, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, bytes.NewReader(body))

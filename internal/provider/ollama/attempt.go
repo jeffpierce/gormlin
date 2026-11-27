@@ -83,3 +83,13 @@ func setCause(u *diag.Unit, err error, phase seam.Phase) {
 		u.SetCause(c)
 	}
 }
+
+// markActionable marks u's end as one an operator must act on when err
+// carries a presentation that asks for operator attention (a remedy in
+// Admin or the Ollama app). Other refusals follow the log floor.
+func markActionable(u *diag.Unit, err error) {
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.Presentation == seam.PresentationOperatorAttention {
+		u.MarkOperatorActionable()
+	}
+}

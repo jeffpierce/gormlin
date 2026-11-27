@@ -115,3 +115,42 @@ func TestRejectedDispatchKeepsProviderCause(t *testing.T) {
 		t.Fatalf("attempt fields = %v", fields)
 	}
 }
+
+// A refusal on positive evidence names its remedy, so its end is marked as
+// one an operator must act on; nothing was sent to /api/chat.
+func TestRefusedDispatchIsOperatorActionableWithNoEffect(t *testing.T) {
+	events := unitEvents(t, UnitKindAttempt)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/tags":
+			_, _ = io.WriteString(w, `{"models":[{"name":"model:latest","remote_model":"model","remote_host":"https://ollama.com"}]}`)
+		case "/api/chat":
+			t.Errorf("chat request sent after a refusal")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: localRoute,
+		RouteGeneration: 1, VendorModelID: "model:latest", ExecutionMode: seam.ExecutionModeOrdinary}
+	adapter, err := NewAdapter(binding, server.URL, server.Client(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := seam.DispatchRequest{Binding: binding, Credential: localTestCredential{},
+		Command: seam.SendCommand{ModelBindingID: binding.ModelBindingID, ExecutionMode: seam.ExecutionModeOrdinary,
+			Input: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "hello"}}}}}
+	if _, err := adapter.Dispatch(context.Background(), req, &ollamaTestSink{}); err == nil {
+		t.Fatal("Dispatch() = nil, want the local-only refusal")
+	}
+	got := events()
+	if len(got) != 1 {
+		t.Fatalf("attempt events = %d, want 1", len(got))
+	}
+	ev := got[0]
+	if ev.Outcome != seam.UnitOutcomeRefused || ev.Effect != seam.EffectNone || !ev.OperatorActionable ||
+		eventFields(ev)["refusal_reason"] != "remote_model_prohibited_on_local_route" {
+		t.Fatalf("attempt = %s/%s actionable=%v fields %v", ev.Outcome, ev.Effect, ev.OperatorActionable, eventFields(ev))
+	}
+}

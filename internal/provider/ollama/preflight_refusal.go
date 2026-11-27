@@ -46,6 +46,7 @@ func (a *Adapter) preflightFailure(ctx context.Context, cause error) (seam.Dispa
 	setCause(u, cause, seam.PhaseValidation)
 	if !isTransportFailure(cause) {
 		u.SetOutcome(seam.UnitOutcomeRefused)
+		markActionable(u, cause)
 	}
 	return out, cause
 }
