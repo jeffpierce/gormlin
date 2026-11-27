@@ -8,6 +8,10 @@ import { setupCause } from './setupDiagnostics';
 export interface CodexInstallView { readonly panelOpen: boolean; readonly observation?: CodexInstallObservation; readonly busy: boolean; readonly error: string }
 /** Renderer observation lifetime; the host owns the installer beyond this panel. */
 export class CodexInstallOwner {
+  private readonly client: CodexInstallClient & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
+  private readonly report: (event: UIEventInput) => void;
+  private readonly rediscover: () => void;
+  private readonly surface: UISurface;
   private panelOpen = false;
   private observation?: CodexInstallObservation;
   private busy = false;
@@ -17,7 +21,9 @@ export class CodexInstallOwner {
   private stopPush?: () => void;
   private listener?: (state: CodexInstallView) => void;
   private settled?: string;
-  constructor(private readonly client: CodexInstallClient & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>, private readonly report: (event: UIEventInput) => void, private readonly rediscover: () => void, private readonly surface: UISurface = 'admin') {}
+  constructor(client: CodexInstallClient & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>, report: (event: UIEventInput) => void, rediscover: () => void, surface: UISurface = 'admin') {
+    this.client = client; this.report = report; this.rediscover = rediscover; this.surface = surface;
+  }
   snapshot(): CodexInstallView { return { panelOpen: this.panelOpen, observation: this.observation, busy: this.busy, error: this.error }; }
   start(listener: (state: CodexInstallView) => void): void {
     this.alive = true; this.epoch += 1; this.listener = listener; this.publish();

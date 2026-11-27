@@ -67,7 +67,8 @@ export class ReadInvalidated extends Error {
 }
 /** ES2020-compatible aggregate; original causes remain opaque, never log them. */
 export class RequiredReadFailures extends Error {
-  constructor(readonly errors: readonly unknown[]) { super('Required reads failed.'); this.name = 'RequiredReadFailures'; }
+  readonly errors: readonly unknown[];
+  constructor(errors: readonly unknown[]) { super('Required reads failed.'); this.errors = errors; this.name = 'RequiredReadFailures'; }
 }
 /** Original causes remain opaque: never log errors/messages/bodies. */
 export function throwReadFailures(errors: readonly unknown[]): void {

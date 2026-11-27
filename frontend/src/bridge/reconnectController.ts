@@ -1,10 +1,10 @@
 import type { HostClient } from './client';
 
 export type ReconnectFailureKind = 'transient' | 'auth' | 'protocol' | 'oversize' | 'unknown';
-/** cause is safe diagnostic text only; original is opaque evidence, never render/log it. */
 // Fields are declared and assigned rather than written as constructor parameter
 // properties: tests load this file through Node's strip-only TypeScript mode,
 // which refuses parameter properties (ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX).
+/** cause is safe diagnostic text only; original is opaque evidence, never render/log it. */
 export class ReconnectFailure extends Error {
   readonly kind: ReconnectFailureKind;
   readonly original?: unknown;

@@ -26,6 +26,9 @@ function readyScope(ready: Pick<HostReady, 'endpoint'> | null): string | undefin
 /** Host operation ownership survives panel changes; the renderer only observes. Start and Cancel act at once: nothing is
  * reserved or held, and a reply that never arrives is answered by reading the operation back, which the panel shows as it is. */
 export class OllamaSetupOwner {
+  private readonly client: Client;
+  private readonly report: (event: UIEventInput) => void;
+  private readonly mint: () => string;
   private reply?: LocalModelSnapshot;
   private operationID?: string;
   private jobs: readonly OllamaSetupJob[] = [];
@@ -46,7 +49,10 @@ export class OllamaSetupOwner {
   private stopPush?: () => void;
   private stopWindow?: () => void;
   private listeners = new Set<(state: OllamaSetupView, urgent?: boolean) => void>();
-  constructor(private readonly client: Client, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) { this.scope = hostScope(client); }
+  constructor(client: Client, report: (event: UIEventInput) => void, mint: () => string = () => crypto.randomUUID()) {
+    this.client = client; this.report = report; this.mint = mint;
+    this.scope = hostScope(client);
+  }
 
   snapshot(): OllamaSetupView {
     return { reply: this.reply, reading: this.busy, starting: this.starting, cancelling: this.cancelling, error: this.error, version: this.version, jobs: this.jobs, jobsLoading: this.jobsLoading, jobsError: this.jobsError, jobsNextCursor: this.jobsNextCursor };
