@@ -1,7 +1,11 @@
-# Every change: build the Windows product with its pinned CEF runtime, typecheck
-# the frontend, confirm the committed wiregen views are current, then vet and
-# test every Go package on its own. Each gate is a separate step, so a red run
-# names the gate that broke and one red package cannot hide the others.
+# Every change: confirm the committed wiregen views are current, build the
+# Windows product with its pinned CEF runtime, typecheck and test the frontend,
+# then vet and test every Go package on its own. Each gate is a separate step, so
+# a red run names the gate that broke and one red package cannot hide the others.
+# The build, typecheck and test gates refuse to report green when they ran
+# nothing (wiregen's guard is only its place before Build). These catch an accidentally
+# empty gate (no files, no tests, everything skipped); they don't defend against
+# test code written to fake a result, which an empty test function already does.
 name: ci
 
 on:
@@ -69,6 +73,52 @@ jobs:
           }
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
+          # tsc can exit 0 having checked nothing: "noCheck" turns checking off, and a
+          # tsconfig can resolve to no inputs, only to declaration files (skipLibCheck
+          # leaves them unchecked), or to files outside src. So the step proves it two
+          # ways. (1) It drops a canary with a known type error into src and requires
+          # tsc to report that error there: the checker is on. (2) Every .ts/.tsx file
+          # under src (not .d.ts) must be in the program and none may opt out with
+          # @ts-nocheck, so a narrowed include or a generator that starts emitting
+          # that pragma turns the gate red instead of quietly checking less.
+          $canary = Join-Path $PWD 'src\__ci_typecheck_canary.ts'
+          Set-Content -LiteralPath $canary -Value 'export const ciTypecheckCanary: number = "not a number";'
+          try {
+            $out = @(npx tsc --noEmit --pretty false 2>&1 | ForEach-Object { "$_" })
+            $code = $LASTEXITCODE
+          } finally {
+            Remove-Item -LiteralPath $canary -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path -LiteralPath $canary) { $out | ForEach-Object { Write-Host $_ }; throw "could not remove the typecheck canary $canary; refusing to let it reach later steps" }
+          $caught = @($out | Where-Object { $_ -match '__ci_typecheck_canary\.ts\(\d+,\d+\): error TS2322' })
+          if ($code -eq 0 -or $caught.Count -eq 0) {
+            $out | ForEach-Object { Write-Host $_ }
+            throw "tsc did not report the canary's type error in src, so it is not checking frontend/src types; refusing to report an empty gate as green"
+          }
+          $srcRoot = (Join-Path $PWD 'src')
+          $src = ($srcRoot -replace '\\', '/') + '/'
+          $listed = @(npx tsc --noEmit --listFilesOnly)
+          if ($LASTEXITCODE -ne 0) { throw "npx tsc --listFilesOnly failed: $LASTEXITCODE" }
+          # Declaration files are .d.ts/.d.mts/.d.cts only; TypeScript checks a .d.tsx as
+          # ordinary source. -Force includes hidden files. The two sides are compared as
+          # path sets, not counts.
+          # Case-sensitive, as TypeScript is: Panel.D.ts is ordinary source. Declarations
+          # include arbitrary-extension ones (style.d.css.ts), which skipLibCheck skips.
+          $isSource = { param($n) $n -cmatch '\.(ts|tsx|mts|cts)$' -and $n -cnotmatch '\.d\.(ts|mts|cts)$' -and $n -cnotmatch '\.d\.[^./\\]+\.ts$' }
+          $inputs = @($listed | ForEach-Object { $_ -replace '\\', '/' } | Where-Object { $_.StartsWith($src, [StringComparison]::OrdinalIgnoreCase) -and (& $isSource $_) } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
+          $onDisk = @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Force | Where-Object { & $isSource $_.Name })
+          if ($onDisk.Count -eq 0) { throw "frontend/src has no TypeScript source files; refusing to report an empty gate as green" }
+          $diskSet = @($onDisk | ForEach-Object { ($_.FullName -replace '\\', '/').ToLowerInvariant() } | Sort-Object -Unique)
+          $diff = @(Compare-Object -ReferenceObject $diskSet -DifferenceObject $inputs)
+          if ($diff.Count -gt 0) {
+            $diff | Select-Object -First 20 | ForEach-Object { Write-Host ("  {0} {1}" -f $(if ($_.SideIndicator -eq '<=') { 'not in tsc program:' } else { 'in program, not on disk:' }), $_.InputObject) }
+            throw "tsc's program and the TypeScript files under frontend/src differ ($($diff.Count) path(s)); refusing to report a partial typecheck as green"
+          }
+          # Per-file opt-outs: @ts-nocheck, and a no-default-lib reference (which
+          # skipDefaultLibCheck then leaves unchecked).
+          $unchecked = @($onDisk | Select-String -Pattern '@ts-nocheck', 'no-default-lib' -SimpleMatch -List | ForEach-Object { $_.Path })
+          if ($unchecked.Count -gt 0) { $unchecked | ForEach-Object { Write-Host "  opts out of checking: $_" }; throw "$($unchecked.Count) frontend/src file(s) opt out of type checking (@ts-nocheck or no-default-lib); refusing to report them as checked" }
+          Write-Host "tsc: canary type error caught; all $($inputs.Count) frontend/src source files checked"
 
       # The frontend's own tests. tsc proves the types; this proves the tests a
       # Node strip-only loader has to run still pass, so a stale assertion or an
@@ -82,24 +132,21 @@ jobs:
             npm ci
             if ($LASTEXITCODE -ne 0) { throw "npm ci failed: $LASTEXITCODE" }
           }
-          # node --test exits 0 when it finds no test files at all, counts a test
-          # file that declares nothing as one passing test, and counts skip/todo as
-          # tests. So the run also writes TAP to a side file and the step refuses:
-          # no summary, zero passing tests, or a test file with no tests in it.
-          $tap = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test.tap'
-          Remove-Item -LiteralPath $tap -ErrorAction SilentlyContinue
-          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=$tap
+          # node --test exits 0 when it finds no test files, reports a test file
+          # that declares nothing as one passing test, and counts skip/todo and
+          # describe() suites in its totals. tools/ci/node-test-count.mjs adds up
+          # each test file's own per-file summary (passed only), and the step
+          # refuses zero.
+          $count = Join-Path ([System.IO.Path]::GetTempPath()) 'gormlin-node-test-count.json'
+          Remove-Item -LiteralPath $count -ErrorAction SilentlyContinue
+          # The custom reporter stays a relative path: Node refuses an absolute
+          # Windows path there (ERR_UNSUPPORTED_ESM_URL_SCHEME).
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../tools/ci/node-test-count.mjs --test-reporter-destination=$count
           if ($LASTEXITCODE -ne 0) { throw "node --test failed: $LASTEXITCODE" }
-          if (-not (Test-Path -LiteralPath $tap -PathType Leaf)) { throw "node --test wrote no TAP summary; refusing to report an empty gate as green" }
-          $lines = Get-Content -LiteralPath $tap
-          $summary = $lines | Select-String -Pattern '^# pass (\d+)$' | Select-Object -Last 1
-          if (-not $summary) { throw "node --test reported no pass count; refusing to report an empty gate as green" }
-          $passed = [int]$summary.Matches[0].Groups[1].Value
-          # A file with no tests shows up as a top-level point named after the file.
-          $empty = @($lines | Select-String -Pattern '^ok \d+ - (.+\.test\.[cm]?[jt]sx?)$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-          if ($empty.Count -gt 0) { throw "test files with no tests in them: $($empty -join ', '); refusing to report an empty gate as green" }
-          if ($passed -eq 0) { throw "node --test passed no tests; refusing to report an empty gate as green" }
-          Write-Host "node --test: $passed tests passed"
+          if (-not (Test-Path -LiteralPath $count -PathType Leaf)) { throw "node --test wrote no test count; refusing to report an empty gate as green" }
+          $result = Get-Content -LiteralPath $count -Raw | ConvertFrom-Json
+          if ([int]$result.real_passed -eq 0) { throw "node --test ran no test bodies; refusing to report an empty gate as green" }
+          Write-Host "node --test: $($result.real_passed) tests passed"
 
       - name: go vet (per package)
         shell: pwsh
@@ -132,7 +179,7 @@ jobs:
             throw "go vet failed for $($failed.Count) package(s)"
           }
 
-      - name: go test (per package, -timeout 10m)
+      - name: go test (per package, -count=1 -timeout 10m)
         shell: pwsh
         run: |
           $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
@@ -146,16 +193,44 @@ jobs:
           # One package per go test run: packages that share machine resources
           # interfere when run together under load. Failures are collected so
           # every package still runs and the step names all the red ones.
+          # go test exits 0 for a package with no test files, a _test.go with no
+          # tests, benchmarks only, or only skipped tests. So each package runs with
+          # -json and the step counts a pass event only for a test the go tool saw
+          # start (a run event for the same test): once the testing package runs,
+          # test2json frames its own lines, and a TestMain that prints a PASS line
+          # and exits before m.Run never produces a run event. The step refuses a run
+          # where no test passed anywhere. The log shows the tests' output without
+          # the per-test RUN/PASS chatter. -count=1 because setup-go restores the
+          # build cache, test results included, between runs, and Go's cache key
+          # covers files and env vars only: a cached pass can stand in for a test
+          # that would skip today because a service it probes is gone.
           $failed = @()
+          $passedTests = 0
           foreach ($pkg in $packages) {
-            Write-Host "==> go test -timeout 10m $pkg"
-            go test -timeout 10m $pkg
+            Write-Host "==> go test -json -count=1 -timeout 10m $pkg"
+            $started = @{}
+            go test -json -count=1 -timeout 10m $pkg 2>&1 | ForEach-Object {
+              $line = "$_"
+              $event = $null
+              try { $event = $line | ConvertFrom-Json -ErrorAction Stop } catch { Write-Host $line; return }
+              if ($event.Action -eq 'run' -and $event.Test) { $started["$($event.Package) $($event.Test)"] = $true; return }
+              if ($event.Action -eq 'pass' -and $event.Test) {
+                if ($started.ContainsKey("$($event.Package) $($event.Test)")) { $passedTests += 1 }
+                return
+              }
+              if ($event.Action -eq 'build-output' -and $event.Output) { Write-Host $event.Output.TrimEnd("`r", "`n"); return }
+              if ($event.Action -ne 'output' -or -not $event.Output) { return }
+              $text = $event.Output.TrimEnd("`r", "`n")
+              if ($text -match '^\s*(=== (RUN|PAUSE|CONT|NAME)|--- PASS: )') { return }
+              Write-Host $text
+            }
             if ($LASTEXITCODE -ne 0) {
               $failed += $pkg
               Write-Host "TEST FAIL: $pkg"
             }
           }
-          Write-Host "go test: $($packages.Count - $failed.Count)/$($packages.Count) packages passed"
+          Write-Host "go test: $($packages.Count - $failed.Count)/$($packages.Count) packages passed, $passedTests tests passed"
+          if ($failed.Count -eq 0 -and $passedTests -eq 0) { throw "go test passed no tests in any package; refusing to report an empty gate as green" }
           if ($failed.Count -gt 0) {
             Write-Host "go test failed for:"
             $failed | ForEach-Object { Write-Host "  $_" }
