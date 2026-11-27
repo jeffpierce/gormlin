@@ -36,8 +36,12 @@ type UnitEvent struct {
 	Effect         seam.EffectState
 	Cause          seam.Cause
 	Panicked       bool
-	// MustRecord: written whatever the log floor (failure, refusal, unknown or
-	// partial effect, panic). Otherwise the event follows the floor.
+	// OperatorActionable: the producer marked this end as one an operator
+	// must act on (MarkOperatorActionable).
+	OperatorActionable bool
+	// MustRecord: written whatever the log floor (failure, timeout, partial or
+	// unknown outcome, unknown effect, panic, or an operator-actionable end).
+	// Otherwise the event follows the floor.
 	MustRecord bool
 	Level      slog.Level
 	Dropped    int
@@ -117,7 +121,7 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 		counts[i] = UnitCount{Name: c.name, N: c.n}
 	}
 	raw := append([]slog.Attr(nil), u.fields...)
-	dropped := u.dropped
+	dropped, actionable := u.dropped, u.actionable
 	u.mu.Unlock()
 
 	ev := u.baseEvent(ended)
@@ -149,7 +153,8 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 		ev.Cause = causeFromError(err)
 	}
 	ev.Cause = boundCause(ev.Cause)
-	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked)
+	ev.OperatorActionable = actionable
+	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
 	return ev
 }
 
@@ -208,13 +213,15 @@ func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectSt
 }
 
 // unitSeverity: humans see the symptom's level; the floor decides only for
-// predictable ends.
-func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked bool) (must bool, level slog.Level) {
+// predictable ends. A refusal is predictable (validation saying no is the
+// system working) and follows the floor at INFO unless its producer marked
+// it operator-actionable; then, like an unknown effect, it is a WARN that
+// every floor writes.
+func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked, actionable bool) (must bool, level slog.Level) {
 	switch {
-	case panicked, o == seam.UnitOutcomeFailed, o == seam.UnitOutcomeTimeout,
-		o == seam.UnitOutcomePartial, o == seam.UnitOutcomeUnknown:
+	case panicked, o.MustRecord():
 		return true, slog.LevelError
-	case o == seam.UnitOutcomeRefused, e == seam.EffectUnknown:
+	case actionable, e == seam.EffectUnknown:
 		return true, slog.LevelWarn
 	}
 	return false, slog.LevelInfo
