@@ -72,12 +72,20 @@ jobs:
           }
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --noEmit failed: $LASTEXITCODE" }
-          # A tsconfig that resolves to no inputs (e.g. a solution-style config with
-          # "files": []) typechecks nothing and exits 0.
-          $inputs = @(npx tsc --noEmit --listFilesOnly | Where-Object { $_ -match '[\\/]frontend[\\/]src[\\/].+\.tsx?$' })
+          # tsc also exits 0 having checked nothing: with "noCheck" set it skips
+          # type checking entirely, and a tsconfig can resolve to no inputs (e.g. a
+          # solution-style config with "files": []) or only to declaration files,
+          # which skipLibCheck leaves unchecked. So the step refuses noCheck in the
+          # resolved config and counts only frontend/src .ts/.tsx files that are
+          # not .d.ts.
+          $resolved = (npx tsc --showConfig) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "npx tsc --showConfig failed: $LASTEXITCODE" }
+          $config = $resolved | ConvertFrom-Json
+          if ($config.compilerOptions.noCheck -eq $true) { throw "tsconfig sets noCheck, so tsc checked no types; refusing to report an empty gate as green" }
+          $inputs = @(npx tsc --noEmit --listFilesOnly | Where-Object { $_ -match '[\\/]frontend[\\/]src[\\/].+\.tsx?$' -and $_ -notmatch '\.d\.tsx?$' })
           if ($LASTEXITCODE -ne 0) { throw "npx tsc --listFilesOnly failed: $LASTEXITCODE" }
-          if ($inputs.Count -eq 0) { throw "tsc checked no frontend/src files; refusing to report an empty gate as green" }
-          Write-Host "tsc: $($inputs.Count) frontend/src files checked"
+          if ($inputs.Count -eq 0) { throw "tsc checked no frontend/src source files (declaration files don't count); refusing to report an empty gate as green" }
+          Write-Host "tsc: $($inputs.Count) frontend/src source files checked"
 
       # The frontend's own tests. tsc proves the types; this proves the tests a
       # Node strip-only loader has to run still pass, so a stale assertion or an
@@ -136,7 +144,7 @@ jobs:
             throw "go vet failed for $($failed.Count) package(s)"
           }
 
-      - name: go test (per package, -timeout 10m)
+      - name: go test (per package, -count=1 -timeout 10m)
         shell: pwsh
         run: |
           $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
@@ -157,13 +165,16 @@ jobs:
           # test2json frames its own lines, and a TestMain that prints a PASS line
           # and exits before m.Run never produces a run event. The step refuses a run
           # where no test passed anywhere. The log shows the tests' output without
-          # the per-test RUN/PASS chatter.
+          # the per-test RUN/PASS chatter. -count=1 because setup-go restores the
+          # build cache, test results included, between runs, and Go's cache key
+          # covers files and env vars only: a cached pass can stand in for a test
+          # that would skip today because a service it probes is gone.
           $failed = @()
           $passedTests = 0
           foreach ($pkg in $packages) {
-            Write-Host "==> go test -json -timeout 10m $pkg"
+            Write-Host "==> go test -json -count=1 -timeout 10m $pkg"
             $started = @{}
-            go test -json -timeout 10m $pkg 2>&1 | ForEach-Object {
+            go test -json -count=1 -timeout 10m $pkg 2>&1 | ForEach-Object {
               $line = "$_"
               $event = $null
               try { $event = $line | ConvertFrom-Json -ErrorAction Stop } catch { Write-Host $line; return }
