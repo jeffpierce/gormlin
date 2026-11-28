@@ -41,6 +41,11 @@ func embeddingContextError(err error) error {
 // a slow connection before the operator's timeout did.
 var embeddingDialer = &net.Dialer{KeepAlive: 30 * time.Second}
 
+// embeddingResponseChecked runs after a reply is decoded and validated, just
+// before the configured deadline is checked a last time. It does nothing in
+// the product; a test uses it to let the deadline pass at that point.
+var embeddingResponseChecked = func(context.Context) {}
+
 func newEmbeddingTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil

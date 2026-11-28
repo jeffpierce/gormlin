@@ -16,8 +16,6 @@ package palace
 //     (embeddingCompatible), so repair is the only thing that brings them back.
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"sort"
 
@@ -115,27 +113,35 @@ func (s *IndexService) addNextRepairProbe(database, runID string) (int64, error)
 // embedding: once the run knows the model's size, a row whose stored vector is
 // the configured model's, usable and of that size is not a repair target (it was
 // a probe, or something else embedded it meanwhile). A pending one leaves the
-// run; a failed one keeps its failure and is not tried again.
-func (s *IndexService) skipUnneededRepairTarget(ctx context.Context, run indexRun, target indexTarget) (bool, error) {
+// run; a failed one keeps its failure and is not tried again. The row is read
+// under the same Store lock that removes the target, so a text edit that clears
+// its vector cannot land between the check and the removal.
+func (s *IndexService) skipUnneededRepairTarget(run indexRun, target indexTarget) (bool, error) {
 	if run.Mode != "repair" || run.Profile.Dimensions < 1 || target.State == "succeeded" {
 		return false, nil
 	}
-	memory, err := s.store.Get(ctx, run.Database, target.MemoryID)
-	if err != nil || !sameModelVector(memory, run.Profile) || len(memory.Vector) != run.Profile.Dimensions {
-		return false, nil
-	}
-	if target.State != "" {
-		return true, nil
-	}
-	_, err = s.persistRun(run.Database, run.RunID, func(current *indexRun) {
-		if pending, ok := current.Targets[target.MemoryID]; ok && pending.State == "" {
-			delete(current.Targets, target.MemoryID)
-			delete(current.Issues, target.MemoryID)
-			current.UpdatedAt = indexNow()
-			recomputeIndexCounts(current)
+	skip := false
+	_, err := s.persistRunIf(run.Database, run.RunID, func(current *indexRun, memories map[int64]*Memory) bool {
+		now, targeted := current.Targets[target.MemoryID]
+		memory := memories[target.MemoryID]
+		if !targeted || now.State == "succeeded" || memory == nil || current.Profile.Dimensions < 1 ||
+			!sameModelVector(*memory, current.Profile) || len(memory.Vector) != current.Profile.Dimensions {
+			return false
 		}
+		skip = true
+		if now.State != "" {
+			return false // a failed target keeps its failure; nothing to save
+		}
+		delete(current.Targets, target.MemoryID)
+		delete(current.Issues, target.MemoryID)
+		current.UpdatedAt = indexNow()
+		recomputeIndexCounts(current)
+		return true
 	})
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return skip, nil
 }
 
 // learnRunProfile records the profile of the run's first real embedding and,
@@ -181,59 +187,4 @@ func addRepairSizeTargets(run *indexRun, memories map[int64]*Memory) []int64 {
 	}
 	sort.Slice(pending, func(i, j int) bool { return pending[i] < pending[j] })
 	return pending
-}
-
-// learnFirstProfileInCommit puts what a run's first embedding teaches it into the
-// same snapshot save as the vector: the run's profile, the target's success and,
-// for a repair run, the targets that size implies. With two saves, a restart
-// between them resumed a run that had a committed vector but no dimensions, and
-// it re-embedded that row, overwriting the vector it should have learned from.
-// Only the index worker's own command for that exact pending target qualifies.
-func learnFirstProfileInCommit(ctx context.Context, candidate *snapshotData, in seam.PalaceEmbedRequest, profile seam.PalaceEmbeddingProfile) {
-	runID, _ := ctx.Value(indexRunTraceKey{}).(string)
-	run, ok := candidate.IndexRuns[runID]
-	if runID == "" || !ok || run.Profile.Dimensions != 0 || !stateIsLive(run.State) || profile.Dimensions < 1 {
-		return
-	}
-	target, ok := run.Targets[in.MemoryID]
-	if !ok || target.State != "" || targetCommandID(runID, in.MemoryID, target.UpdatedAt) != in.CommandID {
-		return
-	}
-	run = cloneIndexRun(run)
-	run.Profile = profile
-	target.State, target.Code, target.Message = "succeeded", "", ""
-	run.Targets[in.MemoryID] = target
-	delete(run.Issues, in.MemoryID)
-	addRepairSizeTargets(&run, candidate.Memories)
-	recomputeIndexCounts(&run)
-	run.Revision++
-	run.UpdatedAt = indexNow()
-	candidate.IndexRuns[runID] = run
-}
-
-// persistRunIn is persistRun with the candidate snapshot's memories in view, so
-// a mutation can read records under the same lock that saves the run.
-func (s *IndexService) persistRunIn(database, runID string, mutate func(*indexRun, map[int64]*Memory)) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	engine, err := s.store.readExistingEngineLocked(database)
-	if err != nil {
-		return indexRun{}, err
-	}
-	original := engine.IndexRuns[runID]
-	candidate := cloneSnapshot(engine)
-	run, ok := candidate.IndexRuns[runID]
-	if !ok {
-		return indexRun{}, errors.New("index run unavailable")
-	}
-	mutate(&run, candidate.Memories)
-	run.Revision++
-	candidate.IndexRuns[runID] = run
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
-		delete(s.store.engines, database)
-		return original, err
-	}
-	s.changed(database)
-	return run, nil
 }

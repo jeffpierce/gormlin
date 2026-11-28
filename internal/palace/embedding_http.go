@@ -196,6 +196,12 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		// vector of another size as a success (index_repair_dims.go).
 		return nil, profile, embeddingDimensionsChanged(capturedProfile.Dimensions, dimensions)
 	}
+	embeddingResponseChecked(ctx)
+	if ctx.Err() != nil {
+		// The configured timeout bounds the whole request, decoding and
+		// validation included: a vector finished after it is not returned.
+		return nil, profile, embeddingContextError(ctx.Err())
+	}
 	profile.Dimensions = dimensions
 	stage = "complete"
 	vectors = cloneEmbeddingVectors(reply.Embeddings)

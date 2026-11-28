@@ -66,10 +66,12 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			return
 		}
 		target, ok := run.Targets[memoryID]
-		if !ok || target.State == "succeeded" || target.State == "deleted" {
+		// A failed target was already tried in this attempt (resume resets
+		// failures to pending), so it is not tried again before the run ends.
+		if !ok || target.State == "succeeded" || target.State == "deleted" || target.State == "failed" {
 			continue
 		}
-		if skip, skipErr := s.skipUnneededRepairTarget(ctx, run, target); skipErr != nil {
+		if skip, skipErr := s.skipUnneededRepairTarget(run, target); skipErr != nil {
 			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
 			s.indexRecordDiagnostic("error", run, target, "skip_persist_failed", "snapshot_save_failed")
 			return
@@ -97,7 +99,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				s.indexRecordDiagnostic("error", run, target, "profile_persist_failed", "snapshot_save_failed")
 				return
 			}
-			queue = append(queue, added...)
+			queue = appendUnqueued(queue, added...)
 		}
 		if err != nil {
 			if indexPersistenceFailure(err) {

@@ -92,6 +92,10 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	if err != nil {
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetrySafeAfterBackoff, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
+	if indexRunCommitRefused(ctx, engine) {
+		s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", sourceUpdatedAt, "outcome", "skipped", "cause", "index_run_not_running")
+		return seam.PalaceEmbedReceipt{}, false, context.Canceled
+	}
 	current := engine.Memories[in.MemoryID]
 	currentUpdatedAt := ""
 	if current != nil {
