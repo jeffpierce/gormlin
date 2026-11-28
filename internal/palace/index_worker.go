@@ -218,20 +218,6 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 	return nil
 }
 
-func (s *IndexService) loadRun(database, runID string) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	engine, err := s.store.readExistingEngineLocked(database)
-	if err != nil {
-		return indexRun{}, err
-	}
-	run, ok := engine.IndexRuns[runID]
-	if !ok {
-		return indexRun{}, errors.New("index run unavailable")
-	}
-	return cloneIndexRun(run), nil
-}
-
 func (s *IndexService) persistTarget(database, runID string, id int64, state, code, message string) (indexRun, error) {
 	return s.persistRun(database, runID, func(run *indexRun) {
 		target := run.Targets[id]
@@ -273,18 +259,4 @@ func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)
 	}
 	s.changed(database)
 	return run, nil
-}
-
-func (s *IndexService) releaseHandle(database string, handle *indexWorkerHandle) {
-	released := false
-	s.mu.Lock()
-	if current, ok := s.active[database]; ok && current == handle {
-		delete(s.active, database)
-		released = true
-	}
-	s.mu.Unlock()
-	if released {
-		s.changed(database)
-	}
-	s.wakeAuto(database)
 }
