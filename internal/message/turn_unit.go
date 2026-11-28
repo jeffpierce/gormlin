@@ -62,6 +62,7 @@ func (a *Authority) startRestoredTurn(ctx context.Context, job *dispatchJob, par
 	turn.Set("conversation_id", string(op.conversationID))
 	turn.Set("command_id", string(op.commandID))
 	turn.Set("restored", true)
+	job.segmentAttemptBase = len(job.usageAttemptIDs)
 	turn.Set("park_id", string(parkID))
 	if start := job.dispatchStartedAt; start != nil && !start.IsZero() {
 		turn.Set("original_dispatch_started_at", start.UTC().Format(time.RFC3339Nano))

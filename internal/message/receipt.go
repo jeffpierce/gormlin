@@ -268,6 +268,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		}
 	}
 
+	op.turn.End(nil) // the turn event is written before anyone hears the operation ended; the defer covers a panic
 	if a.onTerminal != nil {
 		a.onTerminal(op.operationID)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -85,8 +86,7 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		}
 	}
 	if job.policySuspended {
-		a.logWith(job.op.operationID, job.op.traceID).Info("message: restored policy park suspended",
-			"park_id", job.op.policyParkID, "terminal_written", false, "inbox_settled", false)
+		endSuspendedTurn(job, time.Now()) // the durable park stays resumable; only this process's segment ends
 		return
 	}
 	if err != nil && outcome.Started == nil {

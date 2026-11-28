@@ -182,8 +182,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	a.applyCompactionIntent(job, &req)
 	outcome, responseParts, dispatchErr := a.dispatchProviderRounds(dispatchCtx, job, adapter, req, wrapped, &working, ordinaryWorking)
 	if job.policySuspended {
-		log.Info("message: policy park suspended", "decision_point", "shutdown", "park_id", op.policyParkID,
-			"terminal_written", false, "inbox_settled", false)
+		endSuspendedTurn(job, time.Now()) // the durable park stays resumable; only this process's segment ends
 		return
 	}
 
