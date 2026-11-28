@@ -2,6 +2,7 @@ package workexecution
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -59,7 +60,7 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 	stop()
 	if err != nil {
 		unit.Set("stage", how.sendStage)
-		settleSendFailure(unit, result.Accepted)
+		settleSendFailure(unit, result.Accepted, err)
 		return at(how.sendStage, err)
 	}
 	settleSendAnswer(unit, result.Accepted)
@@ -85,8 +86,24 @@ func recordAccepted(unit *diag.Unit, accepted seam.Accepted) {
 // a rejection whose recording failed is still a rejection with known ids.
 // The error stays the unit's cause, and the effect stays unknown, because the
 // authority may have saved part of its answer before it failed.
-func settleSendFailure(unit *diag.Unit, accepted seam.Accepted) {
-	unit.SetEffect(seam.EffectUnknown)
+//
+// The exception is a refusal the usage owner qualified as made before any
+// possible effect (seam.UsageEffectRefusal): its effect is none, and a
+// qualified cancellation (a child stopped before admission) is cancelled,
+// the same reading message/dispatch_support.go gives it.
+func settleSendFailure(unit *diag.Unit, accepted seam.Accepted, err error) {
+	var noEffect seam.UsageEffectRefusal
+	var typed seam.TypedError
+	switch {
+	case errors.As(err, &noEffect) && noEffect.NoEffectQualified():
+		unit.SetEffect(seam.EffectNone)
+		unit.Set("no_effect_qualified", true)
+		if errors.As(err, &typed) && typed.Code == seam.CodeCancelled {
+			unit.SetOutcome(seam.UnitOutcomeCancelled)
+		}
+	default:
+		unit.SetEffect(seam.EffectUnknown)
+	}
 	if accepted.OperationID == "" && accepted.State == "" {
 		return // the authority returned no envelope
 	}

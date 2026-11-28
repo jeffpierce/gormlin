@@ -85,7 +85,11 @@ func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDeliv
 		settleFailed(unit, err, seam.EffectUnknown)
 		return
 	}
-	unit.Set("fence", "not_saved")
+	if unconfirmedWrite(err) {
+		unit.Set("fence", "unconfirmed") // the store attempted the fence write and could not read it back
+	} else {
+		unit.Set("fence", "not_saved")
+	}
 	if d.started > 0 {
 		// This call asked children to stop before the store answered, so their stops may already have taken
 		// effect even when the store refused the fence: partial, never refused with no effect.

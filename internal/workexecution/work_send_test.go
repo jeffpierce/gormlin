@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -51,8 +52,9 @@ func TestFailedSendKeepsTheReturnedEnvelope(t *testing.T) {
 			_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
 			defer unit.End(&err)
 			unit.Set("stage", "send_work")
-			settleSendFailure(unit, accepted)
-			return errors.New("record work refusal: synthetic store failure")
+			err = errors.New("record work refusal: synthetic store failure")
+			settleSendFailure(unit, accepted, err)
+			return err
 		}()
 		if err == nil {
 			t.Fatal("the error was dropped")
@@ -73,5 +75,41 @@ func TestFailedSendKeepsTheReturnedEnvelope(t *testing.T) {
 	// With no envelope returned, nothing is invented.
 	if line = send(seam.Accepted{}); strings.Contains(line, "accepted_operation_id") || strings.Contains(line, "rejection_code") {
 		t.Fatalf("an empty envelope wrote envelope fields: %s", line)
+	}
+}
+
+// qualifiedRefusal is a synthetic seam.UsageEffectRefusal: the usage owner's
+// mark that a refusal came before any possible effect.
+type qualifiedRefusal struct{ cause error }
+
+func (e qualifiedRefusal) Error() string           { return e.cause.Error() }
+func (e qualifiedRefusal) Unwrap() error           { return e.cause }
+func (e qualifiedRefusal) NoEffectQualified() bool { return true }
+
+// A child stopped before admission is a qualified pre-dispatch cancellation:
+// cancelled with no effect, below the WARN floor, never an unknown-effect
+// warning. An unqualified cancellation stays unknown.
+func TestQualifiedPreDispatchCancelHasNoEffect(t *testing.T) {
+	end := func(err error) string {
+		var out bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		func() {
+			_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+			defer unit.End(&err)
+			settleSendFailure(unit, seam.Accepted{}, err)
+		}()
+		t.Logf("emitted: %s", strings.TrimSpace(out.String()))
+		return out.String()
+	}
+	cancelled := seam.TypedError{Code: seam.CodeCancelled, Message: "synthetic child stopped before admission"}
+	line := end(fmt.Errorf("send work: %w", qualifiedRefusal{cause: cancelled}))
+	for _, want := range []string{"level=INFO", "outcome=cancelled", "effect_state=none", "no_effect_qualified=true"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("event lacks %q: %s", want, line)
+		}
+	}
+	line = end(fmt.Errorf("send work: %w", cancelled))
+	if !strings.Contains(line, "effect_state=unknown") || strings.Contains(line, "no_effect_qualified") {
+		t.Fatalf("an unqualified cancellation was read as no effect: %s", line)
 	}
 }

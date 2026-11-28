@@ -98,12 +98,12 @@ func TestUnconfirmedStoreWriteIsNeverRefused(t *testing.T) {
 		line := settleOne(t, seam.DAGMutation{}, unconfirmed, tc.stopping, tc.d)
 		requireFields(t, line, "outcome=unknown", "effect_state=unknown", "store_write=unconfirmed", "cause.code="+string(seam.CodeDAGHeld))
 		if tc.stopping {
-			requireFields(t, line, "query the run before repeating")
+			requireFields(t, line, "query the run before repeating", "fence=unconfirmed")
 		}
 	}
 	line := settleOne(t, seam.DAGMutation{}, unconfirmed, true, stopDelivery{path: stopPathActFirst, started: 2})
-	requireFields(t, line, "outcome=partial", "effect_state=unknown", "store_write=unconfirmed", "child_delivery=requested", "remedy=")
-	if strings.Contains(line, "refused_by") {
+	requireFields(t, line, "outcome=partial", "effect_state=unknown", "store_write=unconfirmed", "child_delivery=requested", "fence=unconfirmed", "remedy=")
+	if strings.Contains(line, "refused_by") || strings.Contains(line, "fence=not_saved") {
 		t.Fatalf("an unconfirmed write was named a refusal: %s", line)
 	}
 
