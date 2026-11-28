@@ -92,6 +92,10 @@ func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.Ho
 		s.insertResult(*result, b.Record.UpdatedAt)
 	}
 	recordTerminal(unit, b.Record, report)
+	// The record keeps only the flag it was admitted with; this settlement's
+	// own uncertainty (restart recovery infers it, jobcontrol/recovery.go) is
+	// said in its cause. The event carries the effective value it acted on.
+	unit.Set("external_outcome_unconfirmed", unconfirmed)
 	unit.SetEffect(seam.EffectCommitted)
 	if unconfirmed {
 		// The settlement completed; a leftover container may still be running,

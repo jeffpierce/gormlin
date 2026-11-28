@@ -140,8 +140,13 @@ func endTerminalFailure(unit *diag.Unit, err error, wrote bool) {
 	var je *Error
 	if !errors.As(err, &je) {
 		// A context end or another error: diag derives outcome and cause from it.
+		// Before the terminal write (cancelled waiting for mutation admission or
+		// the owner operation) nothing was changed; once the write was attempted
+		// the file may have been replaced.
 		if wrote {
 			unit.SetEffect(seam.EffectUnknown)
+		} else {
+			unit.SetEffect(seam.EffectNone)
 		}
 		return
 	}
