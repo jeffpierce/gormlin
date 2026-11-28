@@ -114,7 +114,7 @@ func namedBadRequest(provider *providerError, errorType, message string, wire []
 			"Anthropic refused an anthropic-beta feature named on this request"+request+". Check this account's access in the Anthropic Console, and report this with the request ID.")
 	}
 	return rejected("invalid_request", errorType,
-		"Anthropic rejected this request as invalid"+request+". The \"anthropic: error response\" log line names the request fields involved ("+fields+").")
+		"Anthropic rejected this request as invalid"+request+". The provider.anthropic.attempt event names the request fields involved (request_fields: "+fields+").")
 }
 
 // streamFailure words a reply that ended early or with a mid-stream error

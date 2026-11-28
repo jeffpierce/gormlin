@@ -126,8 +126,7 @@ func stopReasonFromWire(s string) seam.StopReason {
 		return seam.StopReason("")
 	default:
 		// Unknown future stop reasons carry no pending tool calls, so the
-		// host-safe mapping is end_turn; the raw value is already on the
-		// terminal log line above.
+		// host-safe mapping is end_turn.
 		return seam.StopReasonEndTurn
 	}
 }

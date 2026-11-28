@@ -32,14 +32,29 @@ type read struct {
 }
 
 // attempt is one GET: it waits for the origin's pace slot, sends, and settles
-// the attempt, backoff included, before its event is written. retry is true
+// the attempt, backoff included, before its event is written; the final
+// answer's event waits until the caller has read and closed its body. retry is true
 // only when the backoff ran to completion and another attempt may go out.
 //
 // A GET is read-only, so an attempt's effect is observed (an answer arrived)
 // or none (nothing came back); it is never unknown.
 func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	ctx, unit := diag.StartUnit(r.ctx, nil, diag.UnitSpec{Kind: UnitKindAttempt, Module: module, TraceID: r.trace})
-	defer unit.End(&err)
+	held := false
+	defer func() {
+		if !held {
+			unit.End(&err)
+		}
+	}()
+	// hand returns the final answer to the caller: its event waits for the
+	// body to be read and closed (attempt_body.go).
+	hand := func() (*http.Response, bool, error) {
+		if response.Body != nil {
+			holdUntilClose(r.ctx, unit, response, r.route)
+			held = true
+		}
+		return response, false, nil
+	}
 	unit.Set("route", r.route)
 	unit.Set("origin", r.origin)
 	unit.Set("attempt", n)
@@ -62,6 +77,7 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	stopSend()
 	if sendErr != nil {
 		unit.SetEffect(seam.EffectNone)
+		unit.SetCause(transportCause(r.route, sendErr))
 		// Keep the connection error under ErrTransport so a caller can tell a
 		// refused or unresolvable connection from one that failed after the
 		// request was written.
@@ -79,7 +95,7 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	unit.SetEffect(seam.EffectObserved)
 	unit.Set("status", response.StatusCode)
 	if !retryStatus(response.StatusCode) {
-		return response, false, nil
+		return hand()
 	}
 
 	status := response.StatusCode
@@ -105,7 +121,7 @@ func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 		}
 		unit.SetCause(statusCause)
 		unit.Set("retries_exhausted", true)
-		return response, false, nil
+		return hand()
 	}
 	if response.Body != nil {
 		response.Body.Close()

@@ -116,8 +116,11 @@ func TestRefusedConnectionKeepsItsCauseAndNoEffect(t *testing.T) {
 		t.Fatal("no attempt event")
 	}
 	last := got[len(got)-1]
+	// Typed facts, not Unix wording: Windows words the same refusal differently.
+	chain := strings.Join(last.Cause.Chain, " ")
 	if last.Outcome != seam.UnitOutcomeFailed || last.Effect != seam.EffectNone || !last.MustRecord ||
-		!strings.Contains(last.Cause.Detail, "connection refused") {
+		last.Cause.Type != "transport_connection_refused" || last.Cause.Phase != seam.PhaseTransport ||
+		!strings.Contains(chain, "op=dial") || !strings.Contains(chain, "net=tcp") || !strings.Contains(chain, "errno=") {
 		t.Fatalf("refused attempt = %s/%s must=%v cause=%+v", last.Outcome, last.Effect, last.MustRecord, last.Cause)
 	}
 }

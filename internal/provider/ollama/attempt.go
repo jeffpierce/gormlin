@@ -26,8 +26,9 @@ const UnitKindLoadProbe = "provider.ollama.load_probe"
 // turn whether the connection to Ollama opened at all.
 const UnitKindReachability = "provider.ollama.reachability"
 
-// UnitKindMetadata is the unit_kind of one POST metadata read (/api/show).
-// Read-only GETs go through readhttp and write provider.read.attempt events.
+// UnitKindMetadata is the unit_kind of one metadata read (GET /api/tags,
+// /api/ps, /api/status; POST /api/show), settled after its body is read and
+// decoded. A GET's wire attempts (readhttp) are its children.
 const UnitKindMetadata = "provider.ollama.metadata"
 
 // note folds slog-style key/value pairs into u's fields under prefix, so a

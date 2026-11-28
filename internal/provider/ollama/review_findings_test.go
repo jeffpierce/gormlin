@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -85,4 +86,75 @@ func TestRefusedOverflowKeepsUsageWriteFailure(t *testing.T) {
 	if rec["outcome"] != "refused" || rec["level"] != "WARN" || fields["usage_observation_error"] == nil {
 		t.Fatalf("attempt = %v at %v fields=%v", rec["outcome"], rec["level"], fields)
 	}
+}
+
+// metadataRecord reads endpoint from a server answering with status and body
+// and returns the one metadata record the logger wrote.
+func metadataRecord(t *testing.T, method, endpoint string, status int, body string) map[string]any {
+	t.Helper()
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: localRoute,
+		RouteGeneration: 1, VendorModelID: "model:latest", ExecutionMode: seam.ExecutionModeOrdinary}
+	adapter, err := NewAdapter(binding, server.URL, server.Client(), nil, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target map[string]any
+	var payload []byte
+	if method == http.MethodPost {
+		payload = []byte(`{"model":"model:latest"}`)
+	}
+	_, _ = adapter.metadata(context.Background(), method, endpoint, payload, localTestCredential{}, &target)
+	var found map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) == nil && rec["unit_kind"] == UnitKindMetadata {
+			if found != nil {
+				t.Fatalf("more than one metadata record:\n%s", logs.String())
+			}
+			found = rec
+		}
+	}
+	if found == nil {
+		t.Fatalf("no metadata record:\n%s", logs.String())
+	}
+	return found
+}
+
+// Finding 3: a metadata read is settled after its status, read and decode.
+func TestMetadataOutcomeIsSettledAfterDecode(t *testing.T) {
+	cases := []struct {
+		name, method, endpoint string
+		status                 int
+		body, outcome, cause   string
+	}{
+		{"show answered", http.MethodPost, "/api/show", 200, `{"capabilities":["completion"]}`, "completed", ""},
+		{"show 401", http.MethodPost, "/api/show", 401, `{"error":"unauthorized"}`, "refused", "http_rejected"},
+		{"show bad json", http.MethodPost, "/api/show", 200, `{"capabilities":`, "failed", "metadata_invalid_json"},
+		{"show error envelope", http.MethodPost, "/api/show", 200, `{"error":"model ` + reviewPrompt + ` not loaded"}`, "failed", "metadata_provider_error"},
+		{"tags 401", http.MethodGet, "/api/tags", 401, `{"error":"unauthorized"}`, "refused", "http_rejected"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := metadataRecord(t, tc.method, tc.endpoint, tc.status, tc.body)
+			if raw, _ := json.Marshal(rec); strings.Contains(string(raw), reviewPrompt) {
+				t.Fatalf("record kept Ollama's text: %s", raw)
+			}
+			cause, _ := rec["cause"].(map[string]any)
+			if rec["outcome"] != tc.outcome || (tc.cause != "" && !strings.HasPrefix(fmtAny(cause["type"]), tc.cause)) {
+				t.Fatalf("%s: outcome=%v cause=%v; want %s/%s", tc.name, rec["outcome"], cause, tc.outcome, tc.cause)
+			}
+		})
+	}
+}
+
+func fmtAny(v any) string {
+	s, _ := v.(string)
+	return s
 }
