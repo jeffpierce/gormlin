@@ -2,6 +2,7 @@ package dagcontrol
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -38,28 +39,16 @@ func (s *Service) tick(wokenBy string) {
 	stopScan := unit.Stage("scan")
 	runs, more, scanErr := s.cfg.Store.ScanRuns(pass, after, runsPerScan)
 	stopScan()
-	if scanErr != nil && s.ctx.Err() != nil {
-		// The service closed during the scan: not a discovery failure, and nothing was read or advanced.
-		unit.SetOutcome(seam.UnitOutcomeCancelled)
-		unit.SetEffect(seam.EffectNone)
-		unit.Set("cancelled_at", "scan")
-		return
-	}
 	if scanErr != nil {
-		s.scanFailing.Fail(s.cfg.Logger, slog.LevelWarn, "scan", causeKey(scanErr), "DAG discovery unavailable", causeAttr(scanErr), "effect", "no runs are advanced until the scan recovers; retried at backoff")
-		s.book.armScanRetry()
-		// Held, not failed: the scan is retried at backoff and its episode is reported once above.
-		unit.SetOutcome(seam.UnitOutcomeHeld)
-		unit.SetEffect(seam.EffectNone)
-		unit.SetCause(causeOf(scanErr))
-		unit.Set("held_at", "scan")
+		s.settleScanFailure(unit, scanErr)
 		return
 	}
 	s.book.disarmScanRetry()
 	s.scanFailing.Recover(s.cfg.Logger, "scan", "DAG discovery recovered")
 	unit.Count("runs_scanned", int64(len(runs)))
-	remaining, paced, interrupted, cancelled := admissionsPerScan, false, false, false
-	defer func() { settlePass(unit, remaining, interrupted, cancelled) }()
+	remaining, paced, cancelled := admissionsPerScan, false, false
+	var ran runResult
+	defer func() { settlePass(unit, remaining, ran, cancelled) }()
 	for _, run := range runs {
 		if s.ctx.Err() != nil {
 			unit.Set("cancelled_at", "before_run")
@@ -73,9 +62,10 @@ func (s *Service) tick(wokenBy string) {
 			unit.Count("runs_settled_skipped", 1)
 			continue
 		}
-		var cut bool
-		remaining, paced, cut = s.passRun(pass, run, remaining, paced)
-		interrupted = interrupted || cut
+		var one runResult
+		remaining, paced, one = s.passRun(pass, run, remaining, paced)
+		ran.interrupted = ran.interrupted || one.interrupted
+		ran.unconfirmed = ran.unconfirmed || one.unconfirmed
 	}
 	s.goalHeld.Store(s.cfg.Store.HasGoalHeldWork())
 	if s.ctx.Err() != nil {
@@ -104,29 +94,62 @@ func (s *Service) tick(wokenBy string) {
 	}
 }
 
+// runResult is what one run's part of a pass leaves the pass event: the service closed under its store
+// calls, or a store write in it could not be confirmed.
+type runResult struct{ interrupted, unconfirmed bool }
+
 // settlePass names how a pass that read its page ended. The store's own writes are reported where they
 // are made (internal/dag); the pass vouches only that it read the page and, where it admitted or released
 // work, that the store confirmed those writes. A pass the service closed under ends cancelled, never
-// completed, and a run whose store call was cut short leaves the effect unknown.
-func settlePass(unit *diag.Unit, remaining int, interrupted, cancelled bool) {
+// completed; a run whose store call was cut short, or whose write the store could not confirm, leaves the
+// effect unknown, and an unconfirmed write the outcome unknown too.
+func settlePass(unit *diag.Unit, remaining int, ran runResult, cancelled bool) {
 	unit.Count("admissions_left", int64(remaining))
 	switch {
-	case interrupted:
+	case ran.interrupted || ran.unconfirmed:
 		unit.SetEffect(seam.EffectUnknown)
 	case remaining < admissionsPerScan:
 		unit.SetEffect(seam.EffectCommitted)
 	default:
 		unit.SetEffect(seam.EffectObserved)
 	}
-	if interrupted || cancelled {
+	if ran.unconfirmed {
+		unit.Set("store_write", "unconfirmed")
+	}
+	switch {
+	case ran.interrupted || cancelled:
 		unit.SetOutcome(seam.UnitOutcomeCancelled)
+	case ran.unconfirmed:
+		unit.SetOutcome(seam.UnitOutcomeUnknown)
+	}
+}
+
+// settleScanFailure ends a pass whose scan failed. Only the service's own cancellation reaching the scan
+// is a cancelled pass; any other error is a discovery failure, even while the service closes, and keeps
+// its cause: held, retried at backoff, its episode reported once.
+func (s *Service) settleScanFailure(unit *diag.Unit, scanErr error) {
+	if s.ctx.Err() != nil && (errors.Is(scanErr, context.Canceled) || errors.Is(scanErr, context.DeadlineExceeded)) {
+		// The service closed during the scan: nothing was read or advanced.
+		unit.SetOutcome(seam.UnitOutcomeCancelled)
+		unit.SetEffect(seam.EffectNone)
+		unit.Set("cancelled_at", "scan")
+		return
+	}
+	s.scanFailing.Fail(s.cfg.Logger, slog.LevelWarn, "scan", causeKey(scanErr), "DAG discovery unavailable", causeAttr(scanErr), "effect", "no runs are advanced until the scan recovers; retried at backoff")
+	s.book.armScanRetry()
+	// Held, not failed: the scan is retried at backoff and its episode is reported once above.
+	unit.SetOutcome(seam.UnitOutcomeHeld)
+	unit.SetEffect(seam.EffectNone)
+	unit.SetCause(causeOf(scanErr))
+	unit.Set("held_at", "scan")
+	if s.ctx.Err() != nil {
+		unit.Set("closing", true)
 	}
 }
 
 // passRun is one run's part of a pass. pass carries the pass unit, so work the store starts from it is a
-// child of the pass. Stage times accumulate on the pass unit; a failed stage holds the run. It reports
-// whether the service closed under the run's store calls: such a run is neither passed nor held.
-func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remaining int, paced bool) (int, bool, bool) {
+// child of the pass. Stage times accumulate on the pass unit; a failed stage holds the run (recordRun).
+func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remaining int, paced bool) (int, bool, runResult) {
 	unit := diag.UnitFrom(pass)
 	// Stop delivery is not part of this pass: it runs on its own goroutines (cancel_deliver.go),
 	// so a slow run ahead of this one never delays it.
@@ -177,19 +200,34 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 		s.deliverMergeConflictWakes(wakeCtx, run.RunID)
 		finishWake()
 	}
+	return remaining, paced, s.recordRun(unit, run, stage, err, started, !time.Now().Before(state.until))
+}
+
+// recordRun counts one run's part of a pass. A run whose store calls the service closed under is neither
+// passed nor held. A held run whose failed stage was a store write that could not be confirmed is also
+// counted under runs_write_unconfirmed, so the pass event cannot read as observed. due says the run's
+// backoff was over, so a clean pass ends its hold.
+func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage string, err error, started time.Time, due bool) runResult {
 	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
 		unit.Count("runs_interrupted", 1)
 		unit.Count("runs_interrupted."+stage, 1)
-		return remaining, paced, true
+		return runResult{interrupted: true}
 	}
 	unit.Count("runs_passed", 1)
-	if err != nil {
-		unit.Count("runs_held", 1) // counted only once hold recorded it
-		unit.Count("runs_held."+stage, 1)
-	} else if s.noteSettled(run); !time.Now().Before(state.until) {
-		delete(s.holds, run.RunID)
+	if err == nil {
+		if s.noteSettled(run); due {
+			delete(s.holds, run.RunID)
+		}
+		return runResult{}
 	}
-	return remaining, paced, false
+	unit.Count("runs_held", 1) // counted only once hold recorded it
+	unit.Count("runs_held."+stage, 1)
+	if !unconfirmedWrite(err) {
+		return runResult{}
+	}
+	unit.Count("runs_write_unconfirmed", 1)
+	unit.Count("runs_write_unconfirmed."+stage, 1)
+	return runResult{unconfirmed: true}
 }
 
 // releaseHolds lets every held run be passed now instead of at its backoff time: the configuration it was
