@@ -1,6 +1,8 @@
 package dag
 
 import (
+	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,11 +14,20 @@ import (
 // than report no effect, because the next pass re-offers this attempt and the
 // review authority hands back the proposal it already holds.
 type offerEnd struct {
-	review  string // proposal_saved, discarded, failed
+	review  string // proposal_saved, discarded, failed, not_attempted
 	dagSave string // saved, already_recorded, busy, unknown, failed
 	outcome seam.UnitOutcome
 	effect  seam.EffectState
 	cause   seam.Cause
+}
+
+// causeOfferAuthority is offerOne's refusal before any review or git call:
+// no offerer, run base or child admission, so nothing external was written.
+const causeOfferAuthority = "worktree_offer_authority"
+
+func offerNotAttempted(err error) bool {
+	var typedErr seam.TypedError
+	return errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == causeOfferAuthority
 }
 
 func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved bool, saveErr error) offerEnd {
@@ -27,6 +38,8 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 		e.review, reviewEffect = "proposal_saved", seam.EffectCommitted
 	case state == "empty":
 		e.review, reviewEffect = "discarded", seam.EffectCommitted
+	case offerNotAttempted(offerCause):
+		e.review, reviewEffect = "not_attempted", seam.EffectNone
 	default:
 		e.review = "failed"
 	}
@@ -51,11 +64,19 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 		if offerCause != nil {
 			e.outcome = seam.UnitOutcomeFailed
 		}
+		if e.review == "not_attempted" {
+			e.effect = seam.EffectCommitted // only the DAG's record of the failure
+		}
 	}
 	if e.cause.IsZero() && offerCause != nil {
 		e.cause = diagnosticUnitCause(seam.PhaseReconciliation, offerCause)
 	}
 	return e
+}
+
+// reviewKept reports whether the review authority kept a proposal or discard.
+func (e offerEnd) reviewKept() bool {
+	return e.review == "proposal_saved" || e.review == "discarded"
 }
 
 // apply records e on u. An unset outcome is left to diag (completed when the

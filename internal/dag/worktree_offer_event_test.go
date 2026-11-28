@@ -22,6 +22,7 @@ func TestClassifyOfferKeepsBothOutcomes(t *testing.T) {
 	busy := fmt.Errorf("save offer: %w", jobfiles.ErrStoreBusy)
 	refused := &runWriteDispositionError{RunID: "run", Cause: errors.New("envelope unreadable")}
 	unconfirmed := &runWriteDispositionError{RunID: "run", AttemptedHere: true, Cause: errors.New("read back failed")}
+	noAuthority := invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
 	for _, tc := range []struct {
 		name         string
 		state        string
@@ -41,6 +42,8 @@ func TestClassifyOfferKeepsBothOutcomes(t *testing.T) {
 		{"already recorded", "offered", "p", nil, false, nil, "proposal_saved", "already_recorded", seam.UnitOutcomeSuperseded, seam.EffectCommitted},
 		{"offer failed, saved", "offer_failed", "", errors.New("git"), true, nil, "failed", "saved", seam.UnitOutcomeFailed, seam.EffectUnknown},
 		{"offer failed, busy", "offer_failed", "", errors.New("git"), false, busy, "failed", "busy", seam.UnitOutcomeSuperseded, seam.EffectUnknown},
+		{"no authority, saved", "offer_failed", "", noAuthority, true, nil, "not_attempted", "saved", seam.UnitOutcomeFailed, seam.EffectCommitted},
+		{"no authority, refused", "offer_failed", "", noAuthority, false, refused, "not_attempted", "failed", seam.UnitOutcomeUnset, seam.EffectNone},
 	} {
 		e := classifyOffer(tc.state, tc.proposal, tc.offerErr, tc.saved, tc.saveErr)
 		if e.review != tc.review || e.dagSave != tc.save || e.outcome != tc.outcome || e.effect != tc.effect {
@@ -148,5 +151,39 @@ func TestRefusedOfferSaveAfterProposalIsCommitted(t *testing.T) {
 	if l["effect_state"] != "committed" || l["outcome"] != "failed" || l["level"] != "ERROR" ||
 		f["review_offer"] != "proposal_saved" || f["dag_save"] != "failed" || f["proposal_id"] != "proposal" {
 		t.Fatalf("refused-save offer line: %v", l)
+	}
+}
+
+// End to end through offerFinishedWorktreesCounted with no offer authority:
+// nothing external was attempted, so the event says not_attempted and its
+// only effect is the DAG's saved record of the failure, never unknown; the
+// pass counts no offer kept by review.
+func TestOfferWithoutAuthorityIsNotUnknown(t *testing.T) {
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _, read := realDiagLogger(t, slog.LevelInfo)
+	s := &Store{homes: h, log: log}
+	task := &taskDoc{ID: "task", Key: "task", Current: "attempt", Attempts: []*attemptDoc{{ID: "attempt", State: "completed", Admission: &seam.ChildAdmission{}, Worktree: &worktreeDoc{State: "active", Branch: "branch", Path: t.TempDir()}}}}
+	run := &runDoc{RunID: "run", Principal: "principal", State: "running", CreatedAt: now(), WorktreeBase: &gitworktree.Base{Repo: t.TempDir(), Commit: "base"}, Tasks: []*taskDoc{task}}
+	if err = s.insert(run); err != nil {
+		t.Fatal(err)
+	}
+	offers, err := s.offerFinishedWorktreesCounted(context.Background(), "run")
+	if err != nil || offers.saved != 1 || offers.kept != 0 {
+		t.Fatalf("offer counts %+v err %v", offers, err)
+	}
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 {
+		t.Fatalf("offer lines=%d", len(lines))
+	}
+	l := lines[0]
+	f, _ := l["fields"].(map[string]any)
+	if f["review_offer"] != "not_attempted" || f["dag_save"] != "saved" || l["effect_state"] != "committed" || l["outcome"] != "failed" || l["level"] != "ERROR" {
+		t.Fatalf("no-authority offer line: %v", l)
+	}
+	if testing.Verbose() {
+		t.Logf("level=%v outcome=%v effect=%v review_offer=%v dag_save=%v", l["level"], l["outcome"], l["effect_state"], f["review_offer"], f["dag_save"])
 	}
 }

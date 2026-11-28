@@ -57,7 +57,7 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 			if ok {
 				n.saved++
 			}
-			if end.effect == seam.EffectCommitted {
+			if end.reviewKept() {
 				n.kept++
 			}
 			if err != nil {
@@ -122,7 +122,7 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 
 func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {
 	if s.offerer == nil || run.WorktreeBase == nil || a.Admission == nil {
-		return "offer_failed", "", invalid("worktree_offer_authority", "Review offer authority is unavailable for this worktree.")
+		return "offer_failed", "", invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
 	}
 	if s.inheritedOnly(ctx, run, t, a) {
 		if err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, a.Worktree.StartCommit); err != nil {
