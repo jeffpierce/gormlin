@@ -55,7 +55,13 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 		unit.SetEffect(seam.EffectNone) // nothing was handed to the message authority
 		return at(how.buildStage, err)
 	}
-	stop = unit.Stage("send")
+	return e.sendAdmission(ctx, unit, admission, how)
+}
+
+// sendAdmission hands a built admission to the message authority and settles
+// the unit from its answer.
+func (e *Executor) sendAdmission(ctx context.Context, unit *diag.Unit, admission seam.WorkDispatchAdmission, how workSend) error {
+	stop := unit.Stage("send")
 	result, err := e.messages.SendWork(ctx, admission, discardSink{})
 	stop()
 	if err != nil {
@@ -65,6 +71,17 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 	}
 	settleSendAnswer(unit, result.Accepted)
 	return nil
+}
+
+// stoppedBeforeAdmission reports the conversation store's refusal for a child
+// whose stop was recorded before provider admission
+// (conversation/child_stop.go childStopRefusal). Prepare returns it bare and
+// SendWork passes it through unchanged (message/work_send.go), before any
+// dispatch: nothing was sent.
+func stoppedBeforeAdmission(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeCancelled &&
+		typed.UnderlyingCause.Source == "internal/conversation" && typed.UnderlyingCause.Type == "child_stopped_before_admission"
 }
 
 // recordAccepted writes what the authority returned: the envelope it
@@ -87,7 +104,9 @@ func recordAccepted(unit *diag.Unit, accepted seam.Accepted) {
 // The error stays the unit's cause, and the effect stays unknown, because the
 // authority may have saved part of its answer before it failed.
 //
-// The exception is a refusal the usage owner qualified as made before any
+// The exceptions are a child whose stop was recorded before admission (the
+// conversation store's refusal, see stoppedBeforeAdmission): cancelled with
+// no effect; and a refusal the usage owner qualified as made before any
 // possible effect (seam.UsageEffectRefusal): its effect is none, and a
 // qualified cancellation (a child stopped before admission) is cancelled,
 // the same reading message/dispatch_support.go gives it.
@@ -95,6 +114,10 @@ func settleSendFailure(unit *diag.Unit, accepted seam.Accepted, err error) {
 	var noEffect seam.UsageEffectRefusal
 	var typed seam.TypedError
 	switch {
+	case stoppedBeforeAdmission(err):
+		unit.SetOutcome(seam.UnitOutcomeCancelled)
+		unit.SetEffect(seam.EffectNone)
+		unit.Set("stopped_before_admission", true)
 	case errors.As(err, &noEffect) && noEffect.NoEffectQualified():
 		unit.SetEffect(seam.EffectNone)
 		unit.Set("no_effect_qualified", true)

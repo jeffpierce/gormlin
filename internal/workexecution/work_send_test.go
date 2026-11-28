@@ -11,6 +11,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -111,5 +112,64 @@ func TestQualifiedPreDispatchCancelHasNoEffect(t *testing.T) {
 	line = end(fmt.Errorf("send work: %w", cancelled))
 	if !strings.Contains(line, "effect_state=unknown") || strings.Contains(line, "no_effect_qualified") {
 		t.Fatalf("an unqualified cancellation was read as no effect: %s", line)
+	}
+}
+
+// stoppedChildAdmission stands in for a conversation work dispatch whose
+// child was stopped before admission: Prepare returns the conversation
+// store's refusal, built field for field as conversation/child_stop.go builds
+// it, and no later method may run.
+type stoppedChildAdmission struct{ t *testing.T }
+
+func (stoppedChildAdmission) MatchesStores(seam.MessageStore, seam.DispatchJournal) bool { return true }
+func (stoppedChildAdmission) Prepare(context.Context) (seam.SendCommand, *seam.Accepted, error) {
+	return seam.SendCommand{}, nil, seam.TypedError{
+		Code: seam.CodeCancelled, Phase: seam.PhaseCancellation,
+		Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+		Message:         "The child was stopped before provider admission.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "child_stopped_before_admission"},
+	}
+}
+func (a stoppedChildAdmission) BeginWorkDispatch(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error) {
+	a.t.Fatal("dispatch began after a pre-admission stop")
+	return nil, nil
+}
+func (a stoppedChildAdmission) RecordWorkDecision(context.Context, seam.SendCommand, seam.Accepted, seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error) {
+	a.t.Fatal("a decision was recorded after a pre-admission stop")
+	return nil, nil, nil
+}
+
+// A child stopped before admission goes through the real message authority's
+// SendWork, which returns Prepare's bare refusal, and ends cancelled with no
+// effect at INFO: no unknown-effect warning, nothing at a WARN floor.
+func TestPreAdmissionStopThroughSendWorkHasNoEffect(t *testing.T) {
+	msg := message.New(message.Config{})
+	t.Cleanup(msg.Close)
+	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelWarn} {
+		var out bytes.Buffer
+		e := &Executor{messages: msg, log: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: level}))}
+		err := func() (err error) {
+			ctx, unit := diag.StartUnit(context.Background(), e.log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+			defer unit.End(&err)
+			return e.sendAdmission(ctx, unit, stoppedChildAdmission{t: t}, plannedWorkSend)
+		}()
+		if errorStage(err) != "send_work" {
+			t.Fatalf("stage = %q (err %v)", errorStage(err), err)
+		}
+		line := strings.TrimSpace(out.String())
+		t.Logf("emitted at floor %v: %s", level, line)
+		if level == slog.LevelWarn {
+			if line != "" {
+				t.Fatalf("a pre-admission stop wrote above the WARN floor: %s", line)
+			}
+			continue
+		}
+		for _, want := range []string{"level=INFO", "outcome=cancelled", "effect_state=none", "cause.code=ERR-CANCELLED",
+			"cause.type=child_stopped_before_admission", "stopped_before_admission=true", "stage=send_work"} {
+			if !strings.Contains(line, want) {
+				t.Fatalf("event lacks %q: %s", want, line)
+			}
+		}
 	}
 }
