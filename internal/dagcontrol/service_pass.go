@@ -77,14 +77,14 @@ func (s *Service) tick(wokenBy string) {
 		remaining, paced, cut = s.passRun(pass, run, remaining, paced)
 		interrupted = interrupted || cut
 	}
+	s.goalHeld.Store(s.cfg.Store.HasGoalHeldWork())
 	if s.ctx.Err() != nil {
-		// The service closed during the last run or after it: the cursor stays, and the next start passes
-		// this page again.
+		// The service closed during the last run, the goal-held read or after them: the cursor stays and no
+		// pass is scheduled, so the next start passes this page again.
 		unit.Set("cancelled_at", "after_runs")
 		cancelled = true
 		return
 	}
-	s.goalHeld.Store(s.cfg.Store.HasGoalHeldWork())
 	switch {
 	case paced:
 		unit.Set("next", "admission_pacing")

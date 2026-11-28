@@ -57,9 +57,18 @@ func TestControlKeepsDeliveryAndFenceApart(t *testing.T) {
 	line = settleOne(t, seam.DAGMutation{}, saveErr, true, stopDelivery{path: stopPathActFirst})
 	requireFields(t, line, "outcome=failed", "child_delivery=already_in_flight", "fence=not_saved")
 
-	for _, disposition := range []string{"already_terminal", "already_stopping", "already_cancelling"} {
+	// A typed refusal of the fence after this call asked children to stop is partial, not refused/none.
+	conflict := seam.TypedError{Code: seam.CodeDAGConflict, Message: "synthetic fence conflict"}
+	line = settleOne(t, seam.DAGMutation{}, conflict, true, stopDelivery{path: stopPathActFirst, started: 1})
+	requireFields(t, line, "outcome=partial", "effect_state=unknown", "child_delivery=requested", "fence=not_saved",
+		"refused_by=store", "remedy=", "cause.code="+string(seam.CodeDAGConflict))
+	// The same refusal before any child was asked stays refused with no effect.
+	line = settleOne(t, seam.DAGMutation{}, conflict, true, stopDelivery{path: stopPathNoChildTarget})
+	requireFields(t, line, "outcome=refused", "effect_state=none", "child_delivery=none", "fence=not_saved")
+
+	for disposition, fence := range map[string]string{"already_terminal": "not_written", "already_stopping": "already_recorded", "already_cancelling": "already_recorded"} {
 		line = settleOne(t, seam.DAGMutation{Disposition: disposition}, nil, true, stopDelivery{path: stopPathNoChildTarget})
-		requireFields(t, line, "outcome=noop", "effect_state=none", "fence=already_recorded", "disposition="+disposition)
+		requireFields(t, line, "outcome=noop", "effect_state=none", "fence="+fence, "disposition="+disposition)
 	}
 	line = settleOne(t, seam.DAGMutation{Disposition: "already_stopping"}, nil, true, stopDelivery{path: stopPathActFirst, started: 1})
 	requireFields(t, line, "outcome=completed", "effect_state=observed", "child_delivery=requested", "fence=already_recorded")

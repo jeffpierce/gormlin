@@ -57,7 +57,7 @@ func settleControl(unit *diag.Unit, out seam.DAGMutation, err error, stopping bo
 		return
 	}
 	if stopping {
-		unit.Set("fence", "already_recorded")
+		unit.Set("fence", repeatFence(out.Disposition))
 	}
 	if d.started > 0 {
 		// Nothing new was saved, but this call did ask children to stop; their responses are recorded by the
@@ -69,24 +69,43 @@ func settleControl(unit *diag.Unit, out seam.DAGMutation, err error, stopping bo
 	unit.SetEffect(seam.EffectNone)
 }
 
+// repeatFence names the fence of a stop the store answered as a repeat. An
+// already_terminal run or superseded attempt is answered without saving any
+// fence (dag/run_stop.go, dag/control.go); an already_stopping or
+// already_cancelling one was fenced by the earlier control.
+func repeatFence(disposition string) string {
+	if disposition == "already_terminal" {
+		return "not_written"
+	}
+	return "already_recorded"
+}
+
 func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDelivery) {
-	if !stopping || refusal(err) {
+	if !stopping {
 		settleFailed(unit, err, seam.EffectUnknown)
-		if stopping {
-			unit.Set("fence", "not_saved")
-		}
 		return
 	}
 	unit.Set("fence", "not_saved")
-	unit.Set("remedy", "repeat the control to retry saving the fence")
 	if d.started > 0 {
-		// The children were asked to stop, but the fence that records it was not saved.
+		// This call asked children to stop before the store answered, so their stops may already have taken
+		// effect even when the store refused the fence: partial, never refused with no effect.
 		unit.SetOutcome(seam.UnitOutcomePartial)
 		unit.SetEffect(seam.EffectUnknown)
 		unit.SetCause(causeOf(err))
+		if refusal(err) {
+			unit.Set("refused_by", "store")
+			unit.Set("remedy", "children were asked to stop but the store refused the fence; query the run before repeating the control")
+			return
+		}
+		unit.Set("remedy", "repeat the control to retry saving the fence")
+		return
+	}
+	if refusal(err) {
+		settleFailed(unit, err, seam.EffectUnknown) // refused before this call asked any child: no effect
 		return
 	}
 	// No child was asked by this call: the save failed and nothing else happened here.
+	unit.Set("remedy", "repeat the control to retry saving the fence")
 	settleFailed(unit, err, seam.EffectUnknown)
 }
 
