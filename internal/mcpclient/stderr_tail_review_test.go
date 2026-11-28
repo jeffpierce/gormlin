@@ -81,6 +81,20 @@ func TestStderrTailDropsAnUnbrokenRun(t *testing.T) {
 	noFragment(t, "key inside the run", got, stderrSecret)
 }
 
+// The GitHub review of 2539e27 reproduced a leak with a label, 6000 spaces,
+// the value, then 3000 spaces: the window trim dropped "api_key=" and kept the
+// value. Fed whole and in chunks of 1, 7, 512 and 4096 bytes.
+func TestStderrTailKeyAcrossALongSpaceRun(t *testing.T) {
+	line := "api_key=" + strings.Repeat(" ", 6000) + stderrSecret + strings.Repeat(" ", 3000) + "\n"
+	for _, chunk := range []int{1, 7, 512, 4096, len(line)} {
+		var tail stderrTail
+		for i := 0; i < len(line); i += chunk {
+			_, _ = tail.Write([]byte(line[i:min(i+chunk, len(line))]))
+		}
+		noFragment(t, "long space run", tail.String(), stderrSecret)
+	}
+}
+
 // The buffers stay bounded however much is written, with or without breaks.
 func TestStderrTailStaysBounded(t *testing.T) {
 	for _, chunk := range []string{strings.Repeat("x", 1000), strings.Repeat("word ", 200), strings.Repeat("line\n", 200)} {
