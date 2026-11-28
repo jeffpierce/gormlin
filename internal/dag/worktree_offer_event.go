@@ -19,6 +19,9 @@ type offerEnd struct {
 	outcome seam.UnitOutcome
 	effect  seam.EffectState
 	cause   seam.Cause
+	// offerCause is the offer's own failure when the DAG save failed too and
+	// so took the event's cause: neither stage's cause is dropped.
+	offerCause seam.Cause
 }
 
 // causeOfferAuthority is offerOne's refusal before any review or git call:
@@ -71,8 +74,12 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 			e.effect = seam.EffectCommitted // only the DAG's record of the failure
 		}
 	}
-	if e.cause.IsZero() && offerCause != nil {
-		e.cause = diagnosticUnitCause(seam.PhaseReconciliation, offerCause)
+	if offerCause != nil {
+		if c := diagnosticUnitCause(seam.PhaseReconciliation, offerCause); e.cause.IsZero() {
+			e.cause = c
+		} else {
+			e.offerCause = c
+		}
 	}
 	return e
 }
@@ -91,7 +98,17 @@ func (e offerEnd) apply(u *diag.Unit) {
 		u.SetOutcome(e.outcome)
 	}
 	u.SetEffect(e.effect)
-	if !e.cause.IsZero() {
-		u.SetCause(e.cause)
+	cause := e.cause
+	if c := e.offerCause; !c.IsZero() {
+		// The offer's closed identity goes on fields; its text joins the
+		// event cause's chain, which diag bounds and redacts like the rest.
+		u.Set("offer_cause_type", c.Type)
+		if c.Code != "" {
+			u.Set("offer_cause_code", string(c.Code))
+		}
+		cause.Chain = append(append([]string(nil), cause.Chain...), "offer: "+c.Detail)
+	}
+	if !cause.IsZero() {
+		u.SetCause(cause)
 	}
 }

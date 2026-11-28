@@ -12,9 +12,28 @@ import (
 // creating another child. It shares admission ownership with live creation.
 // Run it before cancellation so a crash between attempt and origin writes
 // cannot strand Stop behind a missing child assignment.
-func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) error {
-	_, err := s.recoverAdmissionsCounted(ctx, runID)
-	return err
+//
+// It is one unit (dag.admission.recover) for callers that run it on its own,
+// as the DAG controller does before Reconcile: what it saved or why it failed
+// is on that event, since the Reconcile that follows (or never runs, after a
+// failure) cannot see it. Reconcile's own recovery stage counts on its pass.
+func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) (err error) {
+	ctx, unit := startDAGUnit(ctx, s.log, unitAdmissionRecover)
+	unit.Set("run_id", string(runID))
+	defer unit.End(&err)
+	saved, err := s.recoverAdmissionsCounted(ctx, runID)
+	unit.Count("admissions_recovered", int64(saved))
+	if err != nil {
+		settlePass(unit, seam.PhaseReconciliation, saved > 0, err)
+		return err
+	}
+	if saved > 0 {
+		unit.SetEffect(seam.EffectCommitted)
+	} else {
+		unit.SetOutcome(seam.UnitOutcomeNoop)
+		unit.SetEffect(seam.EffectNone)
+	}
+	return nil
 }
 
 // recoverAdmissionsCounted is RecoverAdmissions reporting how many run writes

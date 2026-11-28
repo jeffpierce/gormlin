@@ -158,9 +158,5 @@ func (s *Store) worktreeTip(ctx context.Context, run *runDoc, a *attemptDoc) (ba
 	if run.WorktreeBase == nil {
 		return "", ""
 	}
-	tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Branch)
-	if err != nil {
-		tip = "unreadable: " + err.Error()
-	}
-	return run.WorktreeBase.Commit, tip
+	return run.WorktreeBase.Commit, tipText(gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Branch))
 }

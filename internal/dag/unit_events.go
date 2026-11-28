@@ -13,12 +13,13 @@ import (
 // canonical event (diag.UnitEventMessage), written by its owner after the
 // work's effect is persisted or known not to be.
 const (
-	unitReconcile      = "dag.reconcile"          // one Reconcile pass over one run
-	unitTransition     = "dag.attempt.transition" // one attempt or task change Reconcile saved
-	unitWorktreeOffer  = "dag.worktree.offer"     // one finished attempt's worktree offered for review
-	unitReviewAdvance  = "dag.review.advance"     // one pass admitting what review rejections ordered
-	unitReviewStep     = "dag.review.step"        // one ordered escalation or reviewer rerun admitted
-	unitReviewHoldSave = "dag.review.hold"        // one hold of a task whose escalation can never be admitted
+	unitReconcile        = "dag.reconcile"          // one Reconcile pass over one run
+	unitAdmissionRecover = "dag.admission.recover"  // one RecoverAdmissions call run on its own
+	unitTransition       = "dag.attempt.transition" // one attempt or task change Reconcile saved
+	unitWorktreeOffer    = "dag.worktree.offer"     // one finished attempt's worktree offered for review
+	unitReviewAdvance    = "dag.review.advance"     // one pass admitting what review rejections ordered
+	unitReviewStep       = "dag.review.step"        // one ordered escalation or reviewer rerun admitted
+	unitReviewHoldSave   = "dag.review.hold"        // one hold of a task whose escalation can never be admitted
 )
 
 func startDAGUnit(ctx context.Context, log *slog.Logger, kind string) (context.Context, *diag.Unit) {

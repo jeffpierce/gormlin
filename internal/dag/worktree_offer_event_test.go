@@ -213,3 +213,32 @@ func TestNoAuthorityUnconfirmedSaveIsUnknown(t *testing.T) {
 		t.Logf("level=%v outcome=%v effect=%v review_offer=%v dag_save=%v", l["level"], l["outcome"], l["effect_state"], f["review_offer"], f["dag_save"])
 	}
 }
+
+// When the offer and its DAG save both fail, the save's cause leads and the
+// offer's cause is kept beside it: its type on a field, its text in the
+// event cause's chain. Real logger.
+func TestOfferAndSaveFailuresKeepBothCauses(t *testing.T) {
+	log, _, read := realDiagLogger(t, slog.LevelInfo)
+	func() {
+		_, u := startDAGUnit(context.Background(), log, unitWorktreeOffer)
+		err := error(&runWriteDispositionError{RunID: "run", Cause: errors.New("synthetic envelope unreadable")})
+		defer u.End(&err)
+		offerErr := invalid("review_offer_refused", "synthetic review refusal")
+		classifyOffer("offer_failed", "", offerErr, false, err).apply(u)
+	}()
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 {
+		t.Fatalf("lines=%d", len(lines))
+	}
+	l := lines[0]
+	f, _ := l["fields"].(map[string]any)
+	cause, _ := l["cause"].(map[string]any)
+	chain, _ := cause["chain"].([]any)
+	if cause["detail"] != "synthetic envelope unreadable" || f["offer_cause_type"] != "review_offer_refused" || f["offer_cause_code"] != string(seam.CodeDAGInvalid) ||
+		len(chain) == 0 || chain[len(chain)-1] != "offer: synthetic review refusal" {
+		t.Fatalf("line: %v", l)
+	}
+	if testing.Verbose() {
+		t.Logf("level=%v outcome=%v effect=%v cause.detail=%v chain=%v offer_cause_type=%v", l["level"], l["outcome"], l["effect_state"], cause["detail"], chain, f["offer_cause_type"])
+	}
+}
