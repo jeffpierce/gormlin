@@ -48,27 +48,7 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	var snapshot atomic.Pointer[webmcp.Audit]
 	snapshot.Store(&webmcp.Audit{Delivery: seam.WebMCPDeliveryNotStarted, Outcome: seam.WebMCPOutcomeCancelled,
 		Code: seam.CodeWebMCPCancelled, Cause: seam.WebMCPCauseOperationCancelled})
-	tools.SetStopResult(ctx, func(cause error) tools.ToolResult {
-		if err := webmcp.CheckSelectedTab(ctx); err != nil {
-			result := tools.TextResult(err.Error())
-			result.IsError = true
-			return result
-		}
-		audit := *snapshot.Load()
-		audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, seam.WebMCPOutcomeCancelled
-		if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
-			audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPUnavailable, seam.WebMCPCauseHostInterrupted, seam.WebMCPOutcomeHostError
-			if audit.Delivery == seam.WebMCPDeliveryNotStarted {
-				audit.Outcome = seam.WebMCPOutcomeRefused
-			}
-			if audit.EffectUncertain {
-				audit.Outcome = seam.WebMCPOutcomeEffectUncertain
-			}
-		}
-		res, _ := frameCall(ctx, audit, hostFailure{Code: audit.Code, Cause: audit.Cause,
-			Delivery: audit.Delivery, EffectUncertain: audit.EffectUncertain}, true, false)
-		return res
-	})
+	tools.SetStopResult(ctx, func(cause error) tools.ToolResult { return stopResult(ctx, *snapshot.Load(), cause) })
 
 	prepared, err := f.Host.Prepare(ctx, webmcp.CallRequest{
 		Progress: func(audit webmcp.Audit) { snapshot.Store(&audit) },
@@ -149,4 +129,29 @@ func operationContext(ctx context.Context, done <-chan struct{}) (context.Contex
 		}()
 	}
 	return ctx, cancel
+}
+
+// stopResult is a Stopped or interrupted call's result, from the last audit
+// the host reported. If the tab went private meanwhile the model reads only
+// the refusal, but the call's unit event still carries what delivery got as
+// far as (auditFailure).
+func stopResult(ctx context.Context, audit webmcp.Audit, cause error) tools.ToolResult {
+	audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPCancelled, seam.WebMCPCauseOperationCancelled, seam.WebMCPOutcomeCancelled
+	if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
+		audit.Code, audit.Cause, audit.Outcome = seam.CodeWebMCPUnavailable, seam.WebMCPCauseHostInterrupted, seam.WebMCPOutcomeHostError
+		if audit.Delivery == seam.WebMCPDeliveryNotStarted {
+			audit.Outcome = seam.WebMCPOutcomeRefused
+		}
+		if audit.EffectUncertain {
+			audit.Outcome = seam.WebMCPOutcomeEffectUncertain
+		}
+	}
+	if err := webmcp.CheckSelectedTab(ctx); err != nil {
+		result := tools.TextResult(err.Error())
+		result.IsError, result.Failure = true, auditFailure(audit)
+		return result
+	}
+	res, _ := frameCall(ctx, audit, hostFailure{Code: audit.Code, Cause: audit.Cause,
+		Delivery: audit.Delivery, EffectUncertain: audit.EffectUncertain}, true, false)
+	return res
 }

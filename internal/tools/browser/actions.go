@@ -123,7 +123,7 @@ func hostInputError(action, message string, err error) *Error {
 		if errors.As(err, &caused) {
 			detail += " The host reported " + caused.InputRefusalCause() + "."
 		}
-		return newError(CodeInputDeliveryUnconfirmed, action, detail+" Check the page before acting again.", err)
+		return uncertainInput(newError(CodeInputDeliveryUnconfirmed, action, detail+" Check the page before acting again.", err))
 	}
 	var named interface{ RefusalCode() string }
 	if errors.As(err, &named) {
@@ -132,13 +132,12 @@ func hostInputError(action, message string, err error) *Error {
 			if errors.As(err, &caused) {
 				code += ", cause " + caused.InputRefusalCause()
 			}
-			detail := "Native input unit refused (" + code + ")."
 			if action == "type_into_selector" {
-				detail += " Earlier input in this action may have reached the page."
+				return uncertainInput(newError(CodeInputRefused, action, "Native input unit refused ("+code+"). Earlier input in this action may have reached the page.", err))
 			}
-			return newError(CodeInputRefused, action, detail, err)
+			return newError(CodeInputRefused, action, "Native input unit refused ("+code+").", err)
 		}
-		return newError(CodeUnknown, action, message+": some input in the unit may have reached the page", err)
+		return uncertainInput(newError(CodeUnknown, action, message+": some input in the unit may have reached the page", err))
 	}
 	return newError(CodeUnknown, action, message, err)
 }
@@ -203,7 +202,11 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	return frameToolResult(ctx, NewWebContentSecurity("browser.type_into_selector"), encoded)
+	framed, err := frameToolResult(ctx, NewWebContentSecurity("browser.type_into_selector"), encoded)
+	if err == nil {
+		framed.Failure = readbackFailure(result)
+	}
+	return framed, err
 }
 
 func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string, privateAccessCheck func() error) (tools.ToolResult, error) {

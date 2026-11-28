@@ -2,14 +2,12 @@ package message
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/toolprogress"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/tools/palace"
 )
@@ -53,80 +51,9 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 	return &seam.HostToolControl{
 		Definitions:     definitions,
 		WaitForOperator: acceptedOperatorWait,
-		Execute: func(adapterCtx context.Context, call seam.ToolCall) (result seam.ToolResult, err error) {
-			started := time.Now()
-			defer func() {
-				if recovered := recover(); recovered != nil {
-					result = hostToolError(call.ID, "host tool execution failed", elapsedPointer(started))
-					result.StampTiming(started, time.Since(started))
-					err = nil
-					log.Error("message: host tool handler panicked", "receipt", true, "cause", "handler_panic",
-						"effect", "the model receives a host tool error for this call",
-						"decision_point", "host_tool_completion",
-						"call_id", string(call.ID), "tool", call.Name,
-						"duration_ms", *result.DurationMS, "started_at", result.StartedAt, "is_error", true)
-					return
-				}
-				// Every return path ends here: the saved row gets this call's own
-				// start and finish, not the turn's accepted time.
-				result.StampTiming(started, time.Since(started))
-				log.Info("message: host tool completed", "receipt", true,
-					"decision_point", "host_tool_completion",
-					"call_id", string(call.ID), "tool", call.Name,
-					"duration_ms", *result.DurationMS, "started_at", result.StartedAt, "is_error", result.IsError)
-			}()
-
-			if adapterCtx == nil {
-				adapterCtx = context.Background()
-			}
-			callCtx, stop := hostToolContext(dispatchCtx, adapterCtx)
-			defer stop()
-			if err := dispatchCtx.Err(); err != nil {
-				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
-			}
-			if err := adapterCtx.Err(); err != nil {
-				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
-			}
-			if !allowedName(callCtx, call.Name) {
-				log.Warn("message: host tool rejected", "effect", "the model's call to a tool outside this turn's allowed set was answered with an error",
-					"decision_point", "host_tool_rejection",
-					"call_id", string(call.ID), "tool", call.Name)
-				return hostToolError(call.ID, "host tool call rejected", elapsedPointer(started)), nil
-			}
-
-			if err := dispatchCtx.Err(); err != nil {
-				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
-			}
-			if err := adapterCtx.Err(); err != nil {
-				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
-			}
-			if err := callCtx.Err(); err != nil {
-				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
-			}
-
-			// Model and route ride the dispatch context (usage.go set them from
-			// the admitted attempt); WithCallWriter completes the writer stamp.
-			callCtx = tools.WithCallWriter(toolprogress.Forward(callCtx, adapterCtx), tools.ExecutionContextFrom(dispatchCtx), usageAttemptID, string(call.ID), "", "")
-			toolCall := tools.ToolCall{
-				ID:        string(call.ID),
-				IDSource:  call.IDSource,
-				Name:      call.Name,
-				Arguments: append(json.RawMessage(nil), call.Arguments...),
-				Index:     call.Index,
-			}
-			// This is the linearization point shared with Authority.Cancel.
-			// Cancellation after admission cancels an already in-flight effect.
-			if admit == nil || !admit(callCtx) {
-				return hostToolError(call.ID, "host tool call cancelled before admission", elapsedPointer(started)), nil
-			}
-			log.Info("message: host tool admitted", "receipt", true, "call_id", string(call.ID), "tool", call.Name)
-			registeredResult, runErr := registry.Run(callCtx, toolCall)
-			if runErr != nil {
-				return hostToolError(call.ID, "host tool execution failed", elapsedPointer(started)), nil
-			}
-			canonicalResult := canonicalRegistryResult(registeredResult)
-			canonicalResult.ToolCallID, canonicalResult.DurationMS = call.ID, elapsedPointer(started)
-			return canonicalResult, nil
+		Execute: func(adapterCtx context.Context, call seam.ToolCall) (seam.ToolResult, error) {
+			return executeHostTool(dispatchCtx, adapterCtx, call, hostToolRun{registry: registry, log: log,
+				admit: admit, allowedName: allowedName, usageAttemptID: usageAttemptID})
 		},
 	}
 }

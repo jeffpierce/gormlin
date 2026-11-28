@@ -96,10 +96,19 @@ func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, it
 		// A sink failure cannot erase evidence that the tool ran: the effect the
 		// tool reported stands, and the result is not called retained.
 		unit.SetOutcome(seam.UnitOutcomePartial)
-		if _, effect, _ := tools.CallOutcome(call, result); effect == seam.EffectNone {
+		_, effect, handlerCause := tools.CallOutcome(call, result)
+		if effect == seam.EffectNone {
 			unit.SetOutcome(seam.UnitOutcomeFailed)
 		}
-		unit.SetCause(loopCause("tool_completed_retention", retentionErr))
+		// The handler's own cause is the first fault and stays the cause; the
+		// retention failure rides beside it.
+		retention := loopCause("tool_completed_retention", retentionErr)
+		if handlerCause.IsZero() {
+			unit.SetCause(retention)
+		} else {
+			unit.Set("retention_error_type", retention.Type)
+			unit.Set("retention_error", retention.Detail)
+		}
 		return result, callContinue, 0, fmt.Errorf("tool.completed retention: %w", retentionErr)
 	}
 

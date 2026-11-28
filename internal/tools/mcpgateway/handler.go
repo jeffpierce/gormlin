@@ -122,13 +122,18 @@ func Handler(deps Deps) tools.RichHandler {
 			}
 			result, callErr := deps.Gateway.Call(ctx, req.Server, req.Tool, append(json.RawMessage(nil), req.Arguments...))
 			if callErr != nil {
-				return tools.ToolResult{}, callErr
+				// The gateway cannot tell whether the server ran the tool (an
+				// uncorrelated or stopped reply), so the effect is unknown
+				// unless the client's error says it never sent the call.
+				return tools.ToolResult{}, tools.WithUncertainEffect(callErr)
 			}
 			mapped, mapErr := deps.MapResult(ctx, result)
-			if mapErr == nil {
-				appendHostNotes(&mapped, result.Notes)
+			if mapErr != nil {
+				// The server answered; what it did is known only to it.
+				return mapped, tools.WithUncertainEffect(mapErr)
 			}
-			return mapped, mapErr
+			appendHostNotes(&mapped, result.Notes)
+			return mapped, nil
 		case "read_result":
 			if deps.ReadResult == nil {
 				return tools.ToolResult{}, errors.New("MCP result artifact reader is unavailable")

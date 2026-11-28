@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
@@ -82,16 +84,14 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	}
 	complete, err := execution.EnterTool(ctx, call.ID, true)
 	if err != nil {
-		result := errorToolResultFromError(call.ID, err)
-		return &result
+		return permissionPromptFailed(ctx, call.ID, err)
 	}
 	decision, askErr := authority.Ask(ctx, req, verdict, "")
 	if doneErr := safeToolCompletion(complete, ctx); askErr == nil && doneErr != nil {
 		askErr = doneErr
 	}
 	if askErr != nil {
-		result := errorToolResultFromError(call.ID, askErr)
-		return &result
+		return permissionPromptFailed(ctx, call.ID, askErr)
 	}
 	if !decision.Allowed {
 		recordPermission(ctx, req, "ask_declined", verdict.RuleKey, verdict.Revision)
@@ -168,4 +168,22 @@ func scopePath(raw string, roots []string) string {
 		return abs
 	}
 	return ""
+}
+
+// permissionPromptFailed is a permission prompt that ended without an answer.
+// The handler never ran, so the effect is none: a Stop or deadline during the
+// prompt is a call stopped before its handler, and any other failure is the
+// host's (the prompt could not be raised or settled).
+func permissionPromptFailed(ctx context.Context, callID string, err error) *ToolResult {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		var notStarted *NotStartedError
+		if !errors.As(err, &notStarted) {
+			err = &NotStartedError{Message: "the permission prompt was stopped before the tool ran: " + err.Error(), Cause: err}
+		}
+		result := errorToolResultFromError(callID, err)
+		return &result
+	}
+	result := errorToolResultFromError(callID, err)
+	result.Failure.Kind, result.Failure.Effect = FailureHost, seam.EffectNone
+	return &result
 }

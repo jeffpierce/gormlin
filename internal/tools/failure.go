@@ -65,14 +65,52 @@ type NotStartedError struct {
 func (e *NotStartedError) Error() string { return e.Message }
 func (e *NotStartedError) Unwrap() error { return e.Cause }
 
+// EffectUncertain is an error that knows whether its call's outside effect is
+// uncertain: sent but never confirmed, or possibly applied before it failed.
+// failureFromError records an unknown effect for true; false leaves the effect
+// the failure's Kind implies.
+type EffectUncertain interface{ EffectUncertain() bool }
+
+type uncertainEffectError struct{ err error }
+
+func (e *uncertainEffectError) Error() string         { return e.err.Error() }
+func (e *uncertainEffectError) Unwrap() error         { return e.err }
+func (e *uncertainEffectError) EffectUncertain() bool { return true }
+
+// WithUncertainEffect marks err as leaving the call's outside effect unknown,
+// unless err already says either way (EffectUncertain). A nil err stays nil.
+func WithUncertainEffect(err error) error {
+	var known EffectUncertain
+	if err == nil || errors.As(err, &known) {
+		return err
+	}
+	return &uncertainEffectError{err: err}
+}
+
 var errCompletionFencePanicked = errors.New("tool completion fence panicked")
 
 // completionFailure is a failed or panicked completion fence: a host fault,
 // and whatever the handler did is unknown because its result was withheld.
 // A prior host fault (a handler panic) is the first fault and is kept.
+//
+// Only an operator wait's fence can fail, and a Stop (or deadline) during the
+// wait is not a host fault: the call was cancelled. The handler's own
+// cancellation is kept when it saw the Stop; otherwise the handler finished,
+// its result is withheld, and its effect is unknown.
 func completionFailure(err error, prior *Failure) *Failure {
 	if prior != nil && prior.Kind == FailureHost {
 		return prior
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if prior != nil && (prior.Kind == FailureCancelled || prior.Kind == FailureTimeout) {
+			return prior
+		}
+		f := failureFromError(err)
+		f.Effect = seam.EffectUnknown
+		if f.Cause.Source == "context" {
+			f.Cause.Source, f.Cause.Type = registrySource, "stopped_during_operator_wait"
+		}
+		return f
 	}
 	f := failureFromError(err)
 	f.Kind, f.Effect = FailureHost, seam.EffectUnknown
@@ -124,6 +162,11 @@ func failureFromError(err error) *Failure {
 		if f.Cause.Code == "" {
 			f.Cause.Code = seam.CodeCancelled
 		}
+		return f
+	}
+	var uncertain EffectUncertain
+	if errors.As(err, &uncertain) && uncertain.EffectUncertain() {
+		f.Effect = seam.EffectUnknown
 	}
 	return f
 }

@@ -14,8 +14,10 @@ import (
 //   - internal/message's tool loop owns a "tool.call" unit, because the call
 //     is not done until its tool.completed frame is retained. It marks ctx with
 //     WithCallUnit before Run, so Run records onto that unit and starts none.
-//   - every other caller (native host tools, tool faces) gets a "tool.run"
-//     unit that Run itself starts and ends.
+//   - native host tools own a "host_tool.call" unit the same way, so a call
+//     stopped or rejected before the registry ends in the same kind of event.
+//   - every other caller (tool faces) gets a "tool.run" unit that Run itself
+//     starts and ends.
 //
 // Either way admission decisions, refusals and handler panics are fields and
 // a typed cause on that one event, never lines of their own.
