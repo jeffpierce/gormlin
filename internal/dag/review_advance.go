@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -18,10 +19,9 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	defer flushNotifications()
 	ctx, unit := startDAGUnit(ctx, s.log, unitReviewAdvance)
 	unit.Set("run_id", string(runID))
-	admitted, held, reserved := 0, 0, 0 // reserved: steps that failed after saving
-	var holdErr error                   // a fallback hold's save error: recorded, not returned
+	tally := &advanceTally{unit: unit}
 	defer unit.End(&err)
-	defer func() { settleAdvance(unit, admitted > 0 || held > 0 || reserved > 0, holdErr, err) }()
+	defer func() { tally.settle(err) }()
 	release, err := s.tryRunAdmission(ctx, runID, true)
 	if err != nil {
 		return err
@@ -64,43 +64,15 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	unit.Count("steps", int64(len(steps)))
 	for _, st := range steps {
 		reached, stepErr := s.admitReviewStep(ctx, producer, runID, st.task, st.reviews)
-		if stepErr == nil {
-			admitted++
-			unit.Count("steps_admitted", 1)
-			continue
-		}
-		unit.Count("steps_refused", 1)
-		if reached > admissionNothing {
-			reserved++
-			unit.Count("steps_failed_after_reservation", 1)
-		}
-		if admissionNeedsReconciliation(stepErr) {
+		if tally.step(reached, stepErr) {
 			return stepErr // a later yield: what was admitted or held stays committed
 		}
 		var typedErr seam.TypedError
 		if !st.reviews && errors.As(stepErr, &typedErr) && typedErr.UnderlyingCause.Type == causeNoHigherMember {
-			ok, e := s.holdAfterRefusalContext(ctx, runID, st.task)
-			if ok {
-				held++
-				unit.Count("holds_saved", 1)
-			}
-			if e != nil {
-				unit.Count(unsavedCount("holds", e), 1)
-				if holdErr == nil {
-					holdErr = e
-				}
-			}
+			tally.hold(s.holdAfterRefusalContext(ctx, runID, st.task))
 		}
 	}
-	switch {
-	case len(steps) == 0:
-		unit.SetOutcome(seam.UnitOutcomeNoop)
-		unit.SetEffect(seam.EffectNone)
-	case admitted > 0 || held > 0 || reserved > 0:
-		unit.SetEffect(seam.EffectCommitted)
-	default:
-		unit.SetEffect(seam.EffectNone)
-	}
+	tally.finish(len(steps))
 	return nil
 }
 
@@ -131,20 +103,6 @@ func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.Work
 	return reached, err
 }
 
-// settleAdvance ends the advance pass. A fallback hold that did not save is a
-// failure an operator must see; a later yield is routine and repeats, so it
-// does not replace that cause (later_yield marks it).
-func settleAdvance(u *diag.Unit, committed bool, holdErr, err error) {
-	if err == nil || (holdErr != nil && admissionNeedsReconciliation(err)) {
-		if err != nil {
-			u.Set("later_yield", true)
-		}
-		settlePass(u, seam.PhaseCommit, committed, holdErr)
-		return
-	}
-	settlePass(u, seam.PhaseReconciliation, committed, err)
-}
-
 // settleStep ends a failed step: a routine refusal before anything was saved
 // stays refused with no effect; anything saved first is kept (settlePass).
 func settleStep(u *diag.Unit, reached admissionReached, err error) {
@@ -165,14 +123,12 @@ func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
 
 // holdAfterRefusalContext is one unit (dag.review.hold), written after the
 // run write: held when the hold was saved, noop when there was nothing to
-// hold, and a failure with its cause when the write did not take.
+// hold, and a failure with its cause when the write did not take. The unit
+// starts once the write returned, so it can carry the held attempt's
+// invocation operation; the write's time is its save stage.
 func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) (held bool, err error) {
-	ctx, unit := startDAGUnit(ctx, s.log, unitReviewHoldSave)
-	unit.Set("run_id", string(runID))
-	unit.Set("task_id", string(taskID))
-	defer endAfterRelease(ctx, unit, &err)
-	defer settleUnitOnError(unit, seam.PhaseCommit, &err)
 	rec := &transitions{}
+	started := time.Now()
 	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		rec.reset()
 		x := r.task(taskID)
@@ -189,6 +145,20 @@ func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.
 		r.touch()
 		return nil
 	})
+	saveTime := time.Since(started)
+	var row transition
+	if len(rec.rows) > 0 {
+		row = rec.rows[0]
+	}
+	ctx, unit := diag.StartUnit(ctx, s.log, diag.UnitSpec{Kind: unitReviewHoldSave, Module: seam.ModuleDAG, OperationID: seam.OpaqueID(row.operation)})
+	defer endAfterRelease(ctx, unit, &err)
+	defer settleUnitOnError(unit, seam.PhaseCommit, &err)
+	unit.AddStage("save", saveTime)
+	unit.Set("run_id", string(runID))
+	unit.Set("task_id", string(taskID))
+	if row.attempt != "" {
+		unit.Set("attempt_id", string(row.attempt))
+	}
 	if err != nil {
 		return false, err
 	}
@@ -197,8 +167,6 @@ func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.
 		unit.SetEffect(seam.EffectNone)
 		return false, nil
 	}
-	row := rec.rows[0]
-	unit.Set("attempt_id", string(row.attempt))
 	for _, f := range row.fields {
 		unit.Set(f.Key, f.Value.Any())
 	}

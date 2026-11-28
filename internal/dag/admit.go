@@ -182,7 +182,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	owner := conversation.ChildAdmissionOwner{
 		Workspace: taskWorkspace(run, wt), AgentFailureSelection: &action.selection,
 		Retain: func(child seam.ChildAdmission) error {
-			return s.retainAdmittedChild(ctx, runID, taskID, attemptID, child)
+			return s.retainNoted(ctx, runID, taskID, attemptID, child)
 		},
 		Activate: func(publish func() error) error {
 			if queued != nil {
@@ -212,7 +212,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		err = held("retry_enrollment_unconfirmed", "The child returned without confirming executable enrollment.")
 	}
 	action.returnedFromChild(err)
-	noteAdmittedChild(ctx, child.WorkOriginID)
+	noteAdmittedChild(ctx, child.WorkOriginID, err)
 	if err != nil {
 		if queued != nil && child.WorkOriginID == "" {
 			_, queued.knownNoChild = action.selection.Snapshot()

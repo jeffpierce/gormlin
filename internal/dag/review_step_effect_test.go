@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A review step that fails after its reservation was saved, or after a child
-// was enrolled, keeps that committed effect; a refusal before anything was
-// saved stays routine. Synthetic errors and stages, through the real logger.
+// A review step that fails after its reservation was saved keeps that
+// committed effect and says how far it got; a refusal before anything was
+// saved stays routine. Synthetic stages and errors, through the real logger.
 func TestReviewStepKeepsEffectAfterReservation(t *testing.T) {
 	broken := errors.New("synthetic final save failure")
 	refused := invalid("not_admissible", "The task is not admissible yet.")
@@ -25,7 +27,9 @@ func TestReviewStepKeepsEffectAfterReservation(t *testing.T) {
 	}{
 		{"refused before reservation", admissionNothing, refused, "refused", "none", "INFO", "nothing"},
 		{"failed after reservation", admissionReserved, broken, "partial", "committed", "ERROR", "reserved"},
-		{"failed after child enrolled", admissionChildEnrolled, broken, "partial", "committed", "ERROR", "child_enrolled"},
+		{"failed with an ID assigned", admissionChildAssigned, broken, "partial", "committed", "ERROR", "child_assigned"},
+		{"failed after owner retention", admissionChildRetained, broken, "partial", "committed", "ERROR", "child_retained"},
+		{"failed after enrollment", admissionChildEnrolled, broken, "partial", "committed", "ERROR", "child_enrolled"},
 	} {
 		log, _, read := realDiagLogger(t, slog.LevelInfo)
 		var reached admissionReached
@@ -53,28 +57,112 @@ func TestReviewStepKeepsEffectAfterReservation(t *testing.T) {
 			t.Logf("%s: level=%v outcome=%v effect=%v reached=%v", tc.name, l["level"], l["outcome"], l["effect_state"], f["admission_reached"])
 		}
 	}
-	noteAdmittedChild(context.Background(), "origin") // no tracker: no-op
 }
 
-// A later yield does not replace an earlier fallback hold's save error.
-func TestLaterYieldKeepsHoldSaveError(t *testing.T) {
+// An assigned child ID is not enrollment: only a nil return from the child
+// admission is.
+func TestAssignedChildIsNotEnrollment(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		origin seam.OpaqueID
+		err    error
+		want   admissionReached
+	}{
+		{"ID assigned, admission failed", "origin", errors.New("activation failed"), admissionChildAssigned},
+		{"no ID, admission failed", "", errors.New("prepare failed"), admissionReserved},
+		{"admission returned nil", "origin", nil, admissionChildEnrolled},
+	} {
+		ctx, p := withAdmissionProgress(context.Background())
+		noteAdmission(ctx, admissionReserved)
+		noteAdmittedChild(ctx, tc.origin, tc.err)
+		if *p != tc.want {
+			t.Errorf("%s: reached %s want %s", tc.name, *p, tc.want)
+		}
+	}
+	noteAdmittedChild(context.Background(), "origin", nil) // no tracker: no-op
+}
+
+// Owner retention is confirmed only by its own run write: a retention the
+// run refused leaves the step at child_assigned. Real run writes.
+func TestRetentionIsConfirmedByItsWrite(t *testing.T) {
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{homes: h, log: slog.Default()}
+	task := &taskDoc{ID: "task", Key: "task", Current: "attempt", State: "pending", Attempts: []*attemptDoc{{ID: "attempt", State: "pending", Reason: "admission_incomplete"}}}
+	if err = s.insert(&runDoc{RunID: "run", State: "running", CreatedAt: now(), Tasks: []*taskDoc{task}}); err != nil {
+		t.Fatal(err)
+	}
+	child := seam.ChildAdmission{WorkOriginID: "origin", ReceiptID: "receipt"}
+	for _, tc := range []struct {
+		attempt seam.OpaqueID
+		want    admissionReached
+		fails   bool
+	}{
+		{"attempt", admissionChildRetained, false},
+		{"other-attempt", admissionChildAssigned, true}, // the reserved attempt is not current
+	} {
+		ctx, p := withAdmissionProgress(context.Background())
+		noteAdmission(ctx, admissionReserved)
+		err := s.retainNoted(ctx, "run", "task", tc.attempt, child)
+		if (err != nil) != tc.fails || *p != tc.want {
+			t.Errorf("%s: err=%v reached=%s want %s", tc.attempt, err, *p, tc.want)
+		}
+	}
+}
+
+// A step that fails after its reservation saved, with no yield, is the pass's
+// cause even when later steps succeed; a later yield does not replace a
+// swallowed failure. The pass's own tally, through the real logger.
+func TestAdvancePassKeepsSwallowedFailures(t *testing.T) {
 	busy := fmt.Errorf("later step: %w", jobfiles.ErrStoreBusy)
+	stepErr := errors.New("synthetic final save failure")
 	holdErr := errors.New("synthetic hold save failure")
 	for _, tc := range []struct {
 		name                   string
-		holdErr                error
+		run                    func(*advanceTally) error
 		outcome, effect, level string
+		detail                 string
 		yield                  any
 	}{
-		{"yield after a failed hold save", holdErr, "partial", "committed", "ERROR", true},
-		{"yield alone", nil, "superseded", "committed", "INFO", nil},
+		{"failure after reservation, then an admit", func(t *advanceTally) error {
+			t.step(admissionReserved, stepErr)
+			t.step(admissionChildEnrolled, nil)
+			t.finish(2)
+			return nil
+		}, "partial", "committed", "ERROR", "synthetic final save failure", nil},
+		{"failure after reservation alone", func(t *advanceTally) error {
+			t.step(admissionChildAssigned, stepErr)
+			t.finish(1)
+			return nil
+		}, "partial", "committed", "ERROR", "synthetic final save failure", nil},
+		{"routine refusal only", func(t *advanceTally) error {
+			t.step(admissionNothing, invalid("not_admissible", "The task is not admissible yet."))
+			t.finish(1)
+			return nil
+		}, "completed", "none", "INFO", "", nil},
+		{"failed hold save, then a yield", func(t *advanceTally) error {
+			t.step(admissionNothing, invalid(causeNoHigherMember, "No higher member."))
+			t.hold(false, holdErr)
+			if !t.step(admissionNothing, busy) {
+				return errors.New("yield not reported")
+			}
+			return busy
+		}, "failed", "none", "ERROR", "synthetic hold save failure", true},
+		{"yield after an admit", func(t *advanceTally) error {
+			t.step(admissionChildEnrolled, nil)
+			t.step(admissionNothing, busy)
+			return busy
+		}, "superseded", "committed", "INFO", "", nil},
 	} {
 		log, _, read := realDiagLogger(t, slog.LevelInfo)
 		func() {
-			err := busy
 			_, u := startDAGUnit(context.Background(), log, unitReviewAdvance)
+			tally := &advanceTally{unit: u}
+			err := tc.run(tally)
 			defer u.End(&err)
-			settleAdvance(u, true, tc.holdErr, err)
+			tally.settle(err)
 		}()
 		lines := unitLines(read(), unitReviewAdvance)
 		if len(lines) != 1 {
@@ -83,15 +171,14 @@ func TestLaterYieldKeepsHoldSaveError(t *testing.T) {
 		l := lines[0]
 		f, _ := l["fields"].(map[string]any)
 		cause, _ := l["cause"].(map[string]any)
-		chain := fmt.Sprint(cause["chain"])
 		if l["outcome"] != tc.outcome || l["effect_state"] != tc.effect || l["level"] != tc.level || f["later_yield"] != tc.yield {
 			t.Errorf("%s: %v", tc.name, l)
 		}
-		if tc.holdErr != nil && cause["detail"] != "synthetic hold save failure" {
-			t.Errorf("%s: cause is not the hold's: %v", tc.name, cause)
+		if tc.detail != "" && cause["detail"] != tc.detail {
+			t.Errorf("%s: cause %v", tc.name, cause)
 		}
 		if testing.Verbose() {
-			t.Logf("%s: level=%v outcome=%v effect=%v later_yield=%v chain=%v", tc.name, l["level"], l["outcome"], l["effect_state"], f["later_yield"], chain)
+			t.Logf("%s: level=%v outcome=%v effect=%v later_yield=%v detail=%v counts=%v", tc.name, l["level"], l["outcome"], l["effect_state"], f["later_yield"], cause["detail"], l["counts"])
 		}
 	}
 }
