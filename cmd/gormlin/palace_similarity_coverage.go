@@ -36,7 +36,25 @@ type similarityCoverageReader struct {
 
 var _ seam.PalaceSimilarityService = (*similarityCoverageReader)(nil)
 
-// SimilarityNeighbors attaches counts only when independent observations agree
+// SimilarityNeighbors is the operator-facing read: the bridge route and the
+// palace_similarity tool both call this method on the one service
+// composePalaceSimilarity installs. It wraps the whole decorated body in the
+// exported palacestore.ObserveSimilarityNeighbors, so ONE operator read writes
+// ONE palace.similarity.neighbors event naming the FINAL decorated reply or
+// refusal, however many inner service reads the stamp join needed — each of
+// those increments service_reads on that same event
+// (internal/palace/similarity_service_unit.go). Without this wrapper the inner
+// service owned the unit, so a stamped->current retry wrote one event per
+// attempt and a coverage refusal wrote no event for the read the operator got.
+func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
+	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
+	return palacestore.ObserveSimilarityNeighbors(ctx, s.log, in,
+		func(ctx context.Context) (seam.PalaceSimilarityNeighborsReply, error) {
+			return s.neighborsWithCoverage(ctx, in)
+		})
+}
+
+// neighborsWithCoverage attaches counts only when independent observations agree
 // on database, generation, cohort and configuration revision. A stamped
 // mismatch retries both observations as current. Generation races retry while
 // observations advance; a repeated mismatch refuses rather than spinning.
@@ -48,7 +66,7 @@ var _ seam.PalaceSimilarityService = (*similarityCoverageReader)(nil)
 // is a plain int whose zero already means a real count. Serving zeros would assert
 // an unobserved state. The refusal carries the coverage projection's own typed code
 // and cause, so an operator sees which read failed.
-func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
+func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
 	var reply seam.PalaceSimilarityNeighborsReply
 	var coverage seam.PalaceIndexCoverageReply
