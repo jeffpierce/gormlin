@@ -18,7 +18,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 	defer unit.End(nil)
 	committed := false         // a record of this attempt reached the snapshot
 	var recordCause seam.Cause // the latest record failure, for a partial end
-	settle := func() { s.settleWorker(ctx, unit, committed, database, runID, handle.attempt) }
+	settle := func() error { return s.settleWorker(ctx, unit, committed, database, runID, handle.attempt) }
 	run, err := s.loadRun(database, runID)
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not be read by its owner.")
@@ -97,13 +97,8 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				retry, reconcileErr := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, false)
 				stop()
 				if reconcileErr != nil {
-					if ctx.Err() != nil || errors.Is(reconcileErr, context.Canceled) {
-						settle()
-					} else {
-						s.markRuntimeFailure(database, runID, "The index run could not update the entry for a changed record.")
-						unit.Set("memory_id", memoryID)
-						indexRunFailed(unit, "reconcile_failed", seam.PhaseReconciliation, errorCause(reconcileErr), reconcileErr)
-					}
+					s.checkpointFailed(ctx, unit, settle, indexCheckpoint{database, runID, memoryID, "reconcile_failed", seam.PhaseReconciliation,
+						errorCause(reconcileErr), "The index run could not update the entry for a changed record."}, reconcileErr)
 					return
 				}
 				committed = true
@@ -134,13 +129,8 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		retry, err := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, true)
 		stop()
 		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				settle()
-				return
-			}
-			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
-			unit.Set("memory_id", memoryID)
-			indexRunFailed(unit, "success_persist_failed", seam.PhaseCommit, "snapshot_save_failed", err)
+			s.checkpointFailed(ctx, unit, settle, indexCheckpoint{database, runID, memoryID, "success_persist_failed", seam.PhaseCommit,
+				"snapshot_save_failed", "The index run halted because progress could not be persisted."}, err)
 			return
 		}
 		committed = true
@@ -179,7 +169,9 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 }
 
 // settleWorker persists a stopped or interrupted end and records it on unit.
-func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, committed bool, database, runID string, attempt int) {
+// It returns the settlement's own failure, if any, so a caller that ends the
+// unit on an earlier failure can keep both.
+func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, committed bool, database, runID string, attempt int) error {
 	s.store.mu.Lock()
 	s.mu.Lock()
 	closed := s.closed
@@ -196,7 +188,7 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 		} else if run.Attempt != attempt || !stateIsLive(run.State) {
 			s.store.mu.Unlock()
 			indexRunSuperseded(unit, committed)
-			return
+			return nil
 		} else {
 			candidate := cloneSnapshot(engine)
 			run = candidate.IndexRuns[runID]
@@ -219,10 +211,11 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not persist its stopped state.")
 		indexRunFailed(unit, "settlement_persist_failed", seam.PhaseCommit, cause, err)
-	} else {
-		s.changed(database)
-		indexRunSettled(unit, settled)
+		return err
 	}
+	s.changed(database)
+	indexRunSettled(unit, settled)
+	return nil
 }
 
 func (s *IndexService) loadRun(database, runID string) (indexRun, error) {

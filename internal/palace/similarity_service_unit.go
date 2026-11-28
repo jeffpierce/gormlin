@@ -1,8 +1,9 @@
 package palace
 
 // similarity_service_unit.go — the one terminal event of each similarity
-// read. The service method owns the unit and ends it by defer after the reply
-// is built (or the refusal decided), so the event says what the caller got.
+// read. The outermost owner of the read (the service method, or a decorator
+// through ObserveSimilarityNeighbors) ends the unit by defer after the final
+// reply is built or the refusal decided, so the event says what the caller got.
 // A read changes nothing durable: a served read is effect observed, a refusal
 // effect none.
 
@@ -15,15 +16,37 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SimilarityNeighbors implements seam.PalaceSimilarityService.
-func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.PalaceSimilarityNeighborsRequest) (reply seam.PalaceSimilarityNeighborsReply, err error) {
-	ctx, unit := diag.StartUnit(ctx, s.unitLog(), diag.UnitSpec{Kind: "palace.similarity.neighbors", Module: seam.ModulePalaceSimilarity})
+// SimilarityNeighbors implements seam.PalaceSimilarityService. Called on its
+// own it owns the read's one unit. Called inside ObserveSimilarityNeighbors,
+// for a decorator that may read more than once and may still refuse what this
+// service served, it only records into the observer's unit, and the observer
+// ends that unit from the result the operator actually gets.
+func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
+	if unit, ok := ctx.Value(similarityNeighborsUnitKey{}).(*diag.Unit); ok {
+		unit.Count("service_reads", 1)
+		return s.neighbors(ctx, unit, in)
+	}
+	return ObserveSimilarityNeighbors(ctx, s.unitLog(), in, func(ctx context.Context) (seam.PalaceSimilarityNeighborsReply, error) {
+		return s.SimilarityNeighbors(ctx, in)
+	})
+}
+
+type similarityNeighborsUnitKey struct{}
+
+// ObserveSimilarityNeighbors runs read as one operator-facing neighbors read
+// and writes its one palace.similarity.neighbors event after read returns, so
+// the event names the final reply or refusal however many service reads read
+// made. in is the request as the operator sent it. A decorator around a
+// SimilarityService wraps its whole method body in this.
+func ObserveSimilarityNeighbors(ctx context.Context, log *slog.Logger, in seam.PalaceSimilarityNeighborsRequest,
+	read func(context.Context) (seam.PalaceSimilarityNeighborsReply, error)) (reply seam.PalaceSimilarityNeighborsReply, err error) {
+	ctx, unit := diag.StartUnit(ctx, log, diag.UnitSpec{Kind: "palace.similarity.neighbors", Module: seam.ModulePalaceSimilarity})
 	defer unit.End(&err)
 	unit.Set("database", in.Database)
 	unit.Set("memory_id", in.MemoryID)
 	unit.Set("freshness", string(similarityNormalizeFreshness(in.Freshness)))
 	unit.Set("limit", in.Limit)
-	reply, err = s.neighbors(ctx, unit, in)
+	reply, err = read(context.WithValue(ctx, similarityNeighborsUnitKey{}, unit))
 	if err == nil {
 		unit.Set("total", reply.Total)
 		unit.Set("returned", reply.Returned)
