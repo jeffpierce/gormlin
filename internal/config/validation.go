@@ -140,8 +140,11 @@ func (c Config) validateBase() error {
 	if strings.TrimSpace(c.MemoryEmbeddingModel) == "" {
 		return &FieldError{Field: "MemoryEmbeddingModel", Reason: "must not be empty"}
 	}
-	if c.MemoryEmbeddingTimeout <= 0 {
-		return &FieldError{Field: "MemoryEmbeddingTimeout", Reason: "must be positive seconds"}
+	if _, ok := seam.PalaceEmbeddingTimeout(c.MemoryEmbeddingTimeout); !ok {
+		// The same contract the embedder reads (internal/palace/embedding_config_validate.go):
+		// a whole-second timeout that a time.Duration can represent. Admin used to
+		// save values this side accepted and the embedder refused.
+		return &FieldError{Field: "MemoryEmbeddingTimeout", Reason: fmt.Sprintf("must be whole seconds from 1 to %d", seam.MaxPalaceEmbeddingTimeoutSeconds)}
 	}
 	if c.ContextCompaction != nil {
 		if err := c.ContextCompaction.Validate(); err != nil {

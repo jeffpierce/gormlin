@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -47,6 +48,12 @@ func (s *Store) embedMemory(ctx context.Context, in seam.PalaceEmbedRequest, wor
 	}
 }
 
+// embeddingCommitLockWaited runs after the pre-lock caller check and before the
+// commit takes the Store lock. It does nothing in the product; a test cancels
+// the caller in exactly that window (semantic_embed_cancel_test.go), which is
+// otherwise unschedulable, so the under-lock check is not exercised only by hope.
+var embeddingCommitLockWaited = func(context.Context) {}
+
 // embedAttempt embeds the record as stored now. moved reports that the record
 // was saved again before the vector could be stored; an operator embed then
 // tries again with the newest version, up to operatorEmbedAttempts.
@@ -85,6 +92,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceEmbedReceipt{}, false, err
 	}
+	// That check cannot see a cancellation that arrives while this attempt
+	// waits for the Store lock; the commit checks the caller again under it.
+	embeddingCommitLockWaited(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,6 +105,19 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	if indexRunCommitRefused(ctx, engine) {
 		s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", sourceUpdatedAt, "outcome", "skipped", "cause", "index_run_not_running")
 		return seam.PalaceEmbedReceipt{}, false, context.Canceled
+	}
+	if err := memoryContext(ctx); err != nil {
+		// The commit decision, under the lock it commits under: a direct operator
+		// embed whose caller cancelled during the lock wait does not write a
+		// vector nobody is waiting for (senior re-review of 3707bd181, medium).
+		// An index worker still leaves through its run state above; this catches
+		// the caller's own cancellation. Nothing below has written yet.
+		cause := "caller_cancelled"
+		if errors.Is(err, context.DeadlineExceeded) {
+			cause = "caller_deadline"
+		}
+		s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", sourceUpdatedAt, "outcome", "skipped", "cause", cause)
+		return seam.PalaceEmbedReceipt{}, false, err
 	}
 	current := engine.Memories[in.MemoryID]
 	currentUpdatedAt := ""
