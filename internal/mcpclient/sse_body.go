@@ -56,10 +56,7 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 
 func (b *eventStreamBody) emitWholeEvents() {
 	for {
-		end, width := bytes.Index(b.pending, []byte("\n\n")), 2
-		if crlf := bytes.Index(b.pending, []byte("\r\n\r\n")); crlf >= 0 && (end < 0 || crlf < end) {
-			end, width = crlf, 4
-		}
+		end := eventEnd(b.pending)
 		if end < 0 {
 			if len(b.pending) > maxObservedFrame {
 				// An event this large is passed on unobserved and unchanged.
@@ -67,27 +64,60 @@ func (b *eventStreamBody) emitWholeEvents() {
 			}
 			return
 		}
-		event := b.pending[:end+width]
+		event := b.pending[:end]
 		b.out = append(b.out, b.observeEvent(event)...)
-		b.pending = b.pending[end+width:]
+		b.pending = b.pending[end:]
+	}
+}
+
+// eventEnd is the length of the first whole event in buf, through the empty
+// line that ends it, or -1. Lines are read as the SDK reads them (go-sdk
+// v1.8.0 mcp/event.go scanEventsLimited): split at "\n", with trailing "\r"
+// and "\n" trimmed, so "\n\r\n" ends an event as "\n\n" does.
+func eventEnd(buf []byte) int {
+	for start := 0; ; {
+		nl := bytes.IndexByte(buf[start:], '\n')
+		if nl < 0 {
+			return -1
+		}
+		line := bytes.TrimRight(buf[start:start+nl], "\r")
+		start += nl + 1
+		if len(line) == 0 {
+			return start
+		}
 	}
 }
 
 // observeEvent observes one whole event and returns it, annotated when it
 // carries a request the server makes of Gormlin.
+//
+// Only an event the SDK reads is observed: one with data, named "message" or
+// not named at all (go-sdk v1.8.0 mcp/streamable.go processStream skips any
+// other). A frame in an event the SDK skips never reaches the call, so it can
+// be neither the call's result nor its answer.
 func (b *eventStreamBody) observeEvent(event []byte) []byte {
 	var data, other []string
-	for _, line := range strings.Split(strings.TrimRight(strings.ReplaceAll(string(event), "\r\n", "\n"), "\n"), "\n") {
-		if strings.HasPrefix(line, "data:") {
-			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
-		} else {
+	name := ""
+	for _, line := range strings.Split(string(event), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			continue
+		}
+		field, value, _ := strings.Cut(line, ":")
+		switch field {
+		case "data":
+			data = append(data, strings.TrimSpace(value))
+		case "event":
+			name = strings.TrimSpace(value)
+		}
+		if field != "data" {
 			other = append(other, line)
 		}
 	}
-	if len(data) == 0 {
+	frame := []byte(strings.Join(data, "\n"))
+	if len(frame) == 0 || (name != "" && name != "message") {
 		return event
 	}
-	frame := []byte(strings.Join(data, "\n"))
 	b.observer.inboundOn(frame, b.owner)
 	if b.sentID != "" && !b.replied {
 		b.replied = responseTo(frame, b.sentID)

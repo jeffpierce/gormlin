@@ -30,7 +30,7 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 	result, end, err = m.call(ctx, unit, name, tool, arguments)
 	end.record(unit)
 	if err != nil {
-		err = &CallFailure{err: err, cause: end.cause}
+		err = &CallFailure{err: err, cause: end.cause, effect: end.effect}
 	}
 	return result, err
 }
@@ -140,6 +140,7 @@ func (m *Manager) settleCall(callCtx context.Context, s *runtimeSession, tracked
 // roundsFailure is the end of a call Gormlin's own rounds ended: stopped,
 // a bound reached, an input request it could not answer.
 func roundsFailure(callCtx context.Context, outcome roundsOutcome, sessionID string) callEnd {
+	ids := outcome.wire.scrubIDs(sessionID)
 	// Only the call's own final result shows it took effect. An input_required
 	// reply is a question, not a commitment, and a cancel round's answer is
 	// discarded: either way the effect is unknown.
@@ -149,7 +150,7 @@ func roundsFailure(callCtx context.Context, outcome roundsOutcome, sessionID str
 	}
 	end := callEnd{outcome: seam.UnitOutcomeFailed, effect: effect, actionable: true,
 		cause: seam.Cause{Source: "mcp_client", Type: outcome.cause, Phase: seam.PhaseProvider, Retryability: seam.RetryNever,
-			Detail: scrubSessionID(outcome.err.Error(), sessionID)}}
+			Detail: scrubSessionIDs(outcome.err.Error(), ids)}}
 	switch {
 	case callCtx.Err() != nil && errors.Is(context.Cause(callCtx), context.DeadlineExceeded):
 		// The caller's deadline, not a person: the server took too long.
@@ -163,7 +164,7 @@ func roundsFailure(callCtx context.Context, outcome roundsOutcome, sessionID str
 	if outcome.typedErr != nil && end.outcome == seam.UnitOutcomeFailed {
 		end.cause.Chain = unwrapChain(outcome.typedErr)
 		for i, link := range end.cause.Chain {
-			end.cause.Chain[i] = scrubSessionID(link, sessionID)
+			end.cause.Chain[i] = scrubSessionIDs(link, ids)
 		}
 	}
 	return end

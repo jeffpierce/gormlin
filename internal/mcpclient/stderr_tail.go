@@ -60,6 +60,10 @@ type stderrTail struct {
 	// bytes, to tell whether it ended with a credential key.
 	skipping bool
 	runTail  []byte
+	// runValue: the run being dropped held a byte that can be a credential's
+	// value, not only ":" and "=". A run of separators alone keeps a pending
+	// redaction for the value after it.
+	runValue bool
 }
 
 const stderrWindow = 2 * maxStderrTail
@@ -88,10 +92,19 @@ func (t *stderrTail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// stderrBreak is a byte that ends a token: the whitespace RE2's \s matches
+// ([\t\n\f\r ]), the same set the credential patterns read as a break, so
+// the tail never splits where a pattern would read one token, or joins what
+// a pattern would read as two.
+func stderrBreak(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\f' || b == '\r'
+}
+
 func (t *stderrTail) writeByte(b byte) {
-	space := b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	space := stderrBreak(b)
 	if t.skipping {
 		if !space && b != ',' && b != ';' {
+			t.runValue = t.runValue || (b != ':' && b != '=')
 			t.runTail = append(t.runTail, b)
 			if len(t.runTail) > 64 {
 				t.runTail = append(t.runTail[:0], t.runTail[len(t.runTail)-32:]...)
@@ -99,7 +112,9 @@ func (t *stderrTail) writeByte(b byte) {
 			return
 		}
 		t.skipping = false
-		t.redactFirst = danglingKey.Match(t.runTail)
+		if !t.redactFirst || t.runValue {
+			t.redactFirst = danglingKey.Match(t.runTail)
+		}
 		t.runTail = t.runTail[:0]
 	}
 	t.raw = append(t.raw, b)
@@ -110,7 +125,7 @@ func (t *stderrTail) writeByte(b byte) {
 	if len(t.raw) < stderrWindow {
 		return
 	}
-	if cut := bytes.LastIndexAny(t.raw, " \t\r"); cut >= 0 {
+	if cut := bytes.LastIndexAny(t.raw, " \t\f\r"); cut >= 0 {
 		// The break goes with the segment, so even a break at the very start
 		// commits something and raw stays within the window.
 		t.commit(cut + 1)
@@ -118,6 +133,7 @@ func (t *stderrTail) writeByte(b byte) {
 	}
 	// A whole window with no break: drop it, and the rest of the run.
 	t.runTail = append(t.runTail[:0], t.raw[len(t.raw)-32:]...)
+	t.runValue = bytes.ContainsFunc(t.raw, func(r rune) bool { return r != ':' && r != '=' })
 	t.raw, t.skipping = t.raw[:0], true
 	t.appendOut([]byte(droppedRunMarker))
 }

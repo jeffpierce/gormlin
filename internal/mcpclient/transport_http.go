@@ -30,6 +30,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		wire.noteTransport(err)
 		return nil, err
 	}
+	wire.noteSessionIDs(request.Header.Get(sessionIDHeader))
 	copyRequest := request.Clone(request.Context())
 	copyRequest.Header = request.Header.Clone()
 	for name, values := range resolveHeaders(t.config) {
@@ -60,7 +61,8 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		wire.noteTransport(err)
 		return nil, err
 	}
-	wire.noteStatus(response.StatusCode)
+	wire.noteStatus(request.Method, response.StatusCode)
+	wire.noteSessionIDs(response.Header.Get(sessionIDHeader))
 	if sent != nil {
 		t.observer.delivered(sent)
 	}

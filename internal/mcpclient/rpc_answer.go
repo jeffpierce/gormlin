@@ -8,8 +8,9 @@ import "encoding/json"
 // can be the same numbers a server sends, so a code alone cannot say who
 // spoke.
 type rpcAnswer struct {
-	Code    int64  `json:"code"`
-	Message string `json:"message"`
+	Code    int64           `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
 
 // noteAnswer keeps the server's error answer to a call's request, matched by

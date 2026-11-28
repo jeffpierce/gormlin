@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,9 @@ type eventRig struct {
 	server  *httptest.Server
 	log     *lockedLog
 	release chan struct{}
+	// resume, when set, answers a GET that resumes an event stream (one with
+	// a Last-Event-ID) in place of the real server.
+	resume atomic.Pointer[http.HandlerFunc]
 }
 
 func newEventRig(t *testing.T, floor slog.Level, answer intercept) *eventRig {
@@ -49,6 +53,10 @@ func newEventRig(t *testing.T, floor slog.Level, answer intercept) *eventRig {
 	})
 	inner := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	rig.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if resume := rig.resume.Load(); resume != nil && r.Method == http.MethodGet && r.Header.Get("Last-Event-ID") != "" {
+			(*resume)(w, r)
+			return
+		}
 		if r.Method == http.MethodPost && answer != nil {
 			body, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(bytes.NewReader(body))

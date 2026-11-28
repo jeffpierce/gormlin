@@ -80,9 +80,17 @@ func (e callEnd) word() string {
 // error). Unwrap reaches the original error, so errors.Is still finds a
 // sentinel such as errHiddenTool.
 type CallFailure struct {
-	err   error
-	cause seam.Cause
+	err    error
+	cause  seam.Cause
+	effect seam.EffectState
 }
+
+// EffectUncertain says whether the call may have done something on the
+// server: false only when its event recorded that nothing ran (a call
+// Gormlin refused before sending, a dial that never connected, a request the
+// server refused unrun). internal/tools reads it to keep such a call out of
+// the unknown-effect WARN (tools.EffectUncertain, PR #12).
+func (f *CallFailure) EffectUncertain() bool { return f.effect != seam.EffectNone }
 
 func (f *CallFailure) Error() string { return f.err.Error() }
 func (f *CallFailure) Unwrap() error { return f.err }

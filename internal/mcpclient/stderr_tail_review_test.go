@@ -157,3 +157,24 @@ func TestServerStatusShowsTheRedactedTail(t *testing.T) {
 		noFragment(t, "server status", states[0].StderrTail, stderrSecret)
 	}
 }
+
+// Senior review of 3eec576, finding 3: a key's value pending across a long
+// run that holds no value. A form feed is whitespace to the credential
+// patterns (RE2 \s), so it must be a break to the tail too, and a dropped run
+// of separators alone must not clear the pending redaction.
+func TestStderrTailKeepsAPendingValueAcrossDroppedRuns(t *testing.T) {
+	for name, line := range map[string]string{
+		"form feed run":       "password:\n" + strings.Repeat("\f", 9000) + " " + stderrSecret + " rest\n",
+		"form feed separator": "x password:" + strings.Repeat("\f", 300) + stderrSecret + "\n",
+		"separator run":       "api_key:\n" + strings.Repeat("=", 9000) + " " + stderrSecret + "\n",
+		"key then long run":   strings.Repeat("A", 9000) + " token:\f" + stderrSecret + "\n",
+	} {
+		for _, chunk := range []int{1, 13, 4096, len(line)} {
+			var tail stderrTail
+			for i := 0; i < len(line); i += chunk {
+				_, _ = tail.Write([]byte(line[i:min(i+chunk, len(line))]))
+			}
+			noFragment(t, name, tail.String(), stderrSecret)
+		}
+	}
+}

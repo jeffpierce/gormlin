@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"slices"
 	"sync"
 	"unicode/utf8"
 
@@ -21,12 +23,25 @@ import (
 // request it builds for the call (http.NewRequestWithContext), the same path
 // authentication observation uses (authentication.go).
 type callWire struct {
-	mu           sync.Mutex
+	mu sync.Mutex
+	// status is the call's own POST answer; accepted is set once it was 2xx,
+	// so the server has the request. resumeStatus is the answer to a GET the
+	// SDK sent to resume the call's broken event stream: it never replaces
+	// the POST's, since a rejected resume does not undo a delivered call.
 	status       int
+	accepted     bool
+	resumeStatus int
 	transportErr error
 	bodyErr      error
 	mismatch     *answerMismatch
+	// sessionIDs are the Mcp-Session-Id values the round's requests and
+	// answers carried, kept to scrub them from what the call records: an
+	// answer may name a session id the SDK never stored.
+	sessionIDs []string
 }
+
+// maxWireSessionIDs bounds the session ids one round keeps.
+const maxWireSessionIDs = 4
 
 type callWireKey struct{}
 
@@ -43,13 +58,37 @@ func callWireFrom(ctx context.Context) *callWire {
 	return w
 }
 
-func (w *callWire) noteStatus(status int) {
+// noteStatus records an HTTP answer. A GET in a call's round is the SDK
+// resuming its event stream (go-sdk handleSSE reconnects with the call's own
+// context); its status is kept apart from the call's POST.
+func (w *callWire) noteStatus(method string, status int) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
+	defer w.mu.Unlock()
+	if method == http.MethodGet {
+		w.resumeStatus = status
+		return
+	}
 	w.status = status
-	w.mu.Unlock()
+	if status >= 200 && status < 300 {
+		w.accepted = true
+	}
+}
+
+// noteSessionIDs keeps each new non-empty session id, bounded.
+func (w *callWire) noteSessionIDs(ids ...string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, id := range ids {
+		if id != "" && !slices.Contains(w.sessionIDs, id) && len(w.sessionIDs) < maxWireSessionIDs {
+			w.sessionIDs = append(w.sessionIDs, id)
+		}
+	}
 }
 
 // noteTransport keeps the first round-trip error; a retry's later error does
@@ -90,9 +129,12 @@ func (w *callWire) noteMismatch(m *answerMismatch) {
 // wireSnapshot is a copy of callWire taken after the round returned.
 type wireSnapshot struct {
 	status       int
+	accepted     bool
+	resumeStatus int
 	transportErr error
 	bodyErr      error
 	mismatch     *answerMismatch
+	sessionIDs   []string
 	// answer is the server's own JSON-RPC error, read off the wire for this
 	// round (rawObserver); set by sendRound, not by the transport.
 	answer *rpcAnswer
@@ -104,7 +146,8 @@ func (w *callWire) snapshot() wireSnapshot {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return wireSnapshot{status: w.status, transportErr: w.transportErr, bodyErr: w.bodyErr, mismatch: w.mismatch}
+	return wireSnapshot{status: w.status, accepted: w.accepted, resumeStatus: w.resumeStatus, transportErr: w.transportErr,
+		bodyErr: w.bodyErr, mismatch: w.mismatch, sessionIDs: slices.Clone(w.sessionIDs)}
 }
 
 // answerMismatch is a JSON (not event-stream) HTTP answer to a request whose
