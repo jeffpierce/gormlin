@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -30,6 +32,21 @@ func embeddingContextError(err error) error {
 		return memoryError(seam.CodeCancelled, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "Palace embedding was cancelled.", "embedding_cancelled")
 	}
 	return embeddingFailure("Palace embedding timed out. The saved memory is unchanged.", "embedding_timeout")
+}
+
+// embeddingDialer opens the embedder's connection with no timer of its own.
+// The request context, bounded by memory_embedding_timeout and cancelled by
+// Stop, is the only bound on connecting, the TLS handshake and the reply alike;
+// http.DefaultTransport's 30s dial and 10s handshake limits would otherwise end
+// a slow connection before the operator's timeout did.
+var embeddingDialer = &net.Dialer{KeepAlive: 30 * time.Second}
+
+func newEmbeddingTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = embeddingDialer.DialContext
+	transport.TLSHandshakeTimeout = 0
+	return transport
 }
 
 func embeddingHTTP(ctx context.Context, client *http.Client, method, target string, body []byte, out any) error {

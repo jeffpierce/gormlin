@@ -31,6 +31,7 @@ type dimsFixture struct {
 	cfg          EmbeddingConfig
 	dims         atomic.Int32 // size of every reply
 	later        atomic.Int32 // when non-zero, the size from the second reply on
+	refuse       atomic.Int32 // this many first requests are refused as over-context
 	posts, other atomic.Int32
 	logs         bytes.Buffer
 }
@@ -45,8 +46,14 @@ func newDimsFixture(t *testing.T, dims int) *dimsFixture {
 			http.NotFound(w, r)
 			return
 		}
+		n := f.posts.Add(1)
+		if n <= f.refuse.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"the input length exceeds the context length"}`))
+			return
+		}
 		size := f.dims.Load()
-		if f.posts.Add(1) > 1 && f.later.Load() != 0 {
+		if n > 1 && f.later.Load() != 0 {
 			size = f.later.Load()
 		}
 		values := make([]string, size)

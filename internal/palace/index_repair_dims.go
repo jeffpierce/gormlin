@@ -48,21 +48,52 @@ func addRepairDimensionProbe(run *indexRun, engine *snapshotData, profile seam.P
 	if run.Mode != "repair" || len(run.Targets) != 0 || engine == nil {
 		return
 	}
+	if probe := repairProbeCandidate(*run, engine.Memories, profile); probe != nil {
+		run.Targets[probe.ID] = indexTarget{MemoryID: probe.ID, UpdatedAt: probe.UpdatedAt.UTC().Format(timeRFC3339Nano)}
+		recomputeIndexCounts(run)
+	}
+}
+
+// repairProbeCandidate is the lowest-ID in-scope vector of the configured model
+// that the run does not target yet, or nil when the model's vectors in scope
+// all share one size (the no-embedding ruling above) or none is left.
+func repairProbeCandidate(run indexRun, memories map[int64]*Memory, profile seam.PalaceEmbeddingProfile) *Memory {
 	sizes := map[int]bool{}
 	var probe *Memory
-	for _, memory := range engine.Memories {
+	for id, memory := range memories {
 		if memory == nil || !archiveIndexMatch(*memory, run.Archive) || !sameModelVector(*memory, profile) {
 			continue
 		}
 		sizes[len(memory.Vector)] = true
-		if probe == nil || memory.ID < probe.ID {
+		if _, targeted := run.Targets[id]; !targeted && (probe == nil || memory.ID < probe.ID) {
 			probe = memory
 		}
 	}
-	if len(sizes) > 1 && probe != nil {
-		run.Targets[probe.ID] = indexTarget{MemoryID: probe.ID, UpdatedAt: probe.UpdatedAt.UTC().Format(timeRFC3339Nano)}
-		recomputeIndexCounts(run)
+	if len(sizes) < 2 {
+		return nil
 	}
+	return probe
+}
+
+// addNextRepairProbe runs after a repair item fails while the run still does
+// not know the model's dimensions: the failed row keeps its failure, and the
+// next candidate becomes a target so a later row can teach the run its size.
+// Each failure adds at most one probe, so a scope of rows the embedder refuses
+// costs one attempt per row, never a loop. It returns the added ID, or 0.
+func (s *IndexService) addNextRepairProbe(database, runID string) (int64, error) {
+	var added int64
+	_, err := s.persistRunIn(database, runID, func(run *indexRun, memories map[int64]*Memory) {
+		if run.Mode != "repair" || run.Profile.Dimensions != 0 {
+			return
+		}
+		if probe := repairProbeCandidate(*run, memories, run.Profile); probe != nil {
+			added = probe.ID
+			run.Targets[probe.ID] = indexTarget{MemoryID: probe.ID, UpdatedAt: probe.UpdatedAt.UTC().Format(timeRFC3339Nano)}
+			run.UpdatedAt = indexNow()
+			recomputeIndexCounts(run)
+		}
+	})
+	return added, err
 }
 
 // learnRunProfile records the profile of the run's first real embedding and,

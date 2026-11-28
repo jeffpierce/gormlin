@@ -110,6 +110,17 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				return
 			}
 			s.indexRecordDiagnostic("error", run, target, "failed", code)
+			if run.Mode == "repair" && run.Profile.Dimensions == 0 {
+				probe, probeErr := s.addNextRepairProbe(database, runID)
+				if probeErr != nil {
+					s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
+					s.indexDiagnostic("error", runID, database, "probe_persist_failed", "snapshot_save_failed")
+					return
+				}
+				if probe != 0 {
+					queue = append(queue, probe)
+				}
+			}
 			continue
 		}
 		retry, err := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, true)

@@ -51,7 +51,9 @@ func withCapturedEmbedding(ctx context.Context, cfg EmbeddingConfig, profile *se
 func (s *Store) configuredEmbeddingProfile(ctx context.Context) (EmbeddingConfig, seam.PalaceEmbeddingProfile, error) {
 	cfg, _, err := s.embeddingRuntime(ctx)
 	if err != nil {
-		return cfg, seam.PalaceEmbeddingProfile{}, embeddingFailure("Palace embedding configuration is unavailable.", "config_unavailable")
+		// A Stop of a preparing Start cancels this read; the caller sees that stop
+		// (embedding_cancelled), not a configuration fault.
+		return cfg, seam.PalaceEmbeddingProfile{}, embeddingConfigReadFailure(ctx, err, "Palace embedding configuration is unavailable.")
 	}
 	return cfg, seam.PalaceEmbeddingProfile{ConfigRevision: cfg.Revision, Model: cfg.Model, InputScheme: embeddingInputScheme}, nil
 }

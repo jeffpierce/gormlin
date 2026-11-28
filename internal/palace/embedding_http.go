@@ -164,8 +164,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		return nil, profile, embeddingContextError(ctx.Err())
 	}
 	phases.gateWait = time.Since(phaseStarted)
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
+	transport := newEmbeddingTransport()
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := strings.TrimRight(base.String(), "/")
