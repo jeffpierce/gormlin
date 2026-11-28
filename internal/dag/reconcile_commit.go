@@ -57,7 +57,11 @@ func (s *Store) commitReconciledSaved(ctx context.Context, runID seam.OpaqueID, 
 		return false, err
 	}
 	if saved {
-		writeTransitions(noticeCtx, log, runID, rec.rows)
+		// Queued, not written through the admission logger: that wrapper
+		// re-checks the floor when it flushes and would drop a must-record
+		// event. The real logger keeps diag's floor rule (unit_events.go).
+		rows := rec.rows
+		queueAdmissionNotice(noticeCtx, func() { writeTransitions(noticeCtx, s.log, runID, rows) })
 	}
 	return saved, nil
 }

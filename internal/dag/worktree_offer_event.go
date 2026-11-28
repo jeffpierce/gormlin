@@ -1,0 +1,76 @@
+package dag
+
+import (
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// offerEnd is how one worktree offer ended, from its two outcomes: what the
+// review authority kept, and whether the DAG then saved that on the attempt.
+// The review side persists first, so a DAG save that is busy or fails leaves a
+// proposal (or a discarded worktree) in place; the event must say so rather
+// than report no effect, because the next pass re-offers this attempt and the
+// review authority hands back the proposal it already holds.
+type offerEnd struct {
+	review  string // proposal_saved, discarded, failed
+	dagSave string // saved, already_recorded, busy, unknown, failed
+	outcome seam.UnitOutcome
+	effect  seam.EffectState
+	cause   seam.Cause
+}
+
+func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved bool, saveErr error) offerEnd {
+	var e offerEnd
+	reviewEffect := seam.EffectUnknown // a failed offer or discard may have begun
+	switch {
+	case state == "offered" && proposal != "":
+		e.review, reviewEffect = "proposal_saved", seam.EffectCommitted
+	case state == "empty":
+		e.review, reviewEffect = "discarded", seam.EffectCommitted
+	default:
+		e.review = "failed"
+	}
+	e.effect = reviewEffect
+	switch {
+	case saveErr != nil:
+		var write *runWriteDispositionError
+		switch {
+		case errors.As(saveErr, &write) && write.AttemptedHere:
+			e.dagSave = "unknown" // checked first: contention also matches it
+		case admissionNeedsReconciliation(saveErr):
+			e.dagSave = "busy"
+		default:
+			e.dagSave = "failed"
+		}
+		e.outcome, _ = unitEnd(saveErr)
+		e.cause = diagnosticUnitCause(seam.PhaseCommit, saveErr)
+	case !saved:
+		// Another pass recorded this attempt's offer first.
+		e.dagSave, e.outcome = "already_recorded", seam.UnitOutcomeSuperseded
+	default:
+		e.dagSave = "saved"
+		if offerCause != nil {
+			e.outcome = seam.UnitOutcomeFailed
+		}
+	}
+	if e.cause.IsZero() && offerCause != nil {
+		e.cause = diagnosticUnitCause(seam.PhaseReconciliation, offerCause)
+	}
+	return e
+}
+
+// apply records e on u. An unset outcome is left to diag (completed when the
+// unit returned nil, failed when it returned the save error).
+func (e offerEnd) apply(u *diag.Unit) {
+	u.Set("review_offer", e.review)
+	u.Set("dag_save", e.dagSave)
+	if e.outcome != seam.UnitOutcomeUnset {
+		u.SetOutcome(e.outcome)
+	}
+	u.SetEffect(e.effect)
+	if !e.cause.IsZero() {
+		u.SetCause(e.cause)
+	}
+}

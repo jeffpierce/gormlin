@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,12 +25,13 @@ type observed struct {
 func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitReconcile)
 	unit.Set("run_id", string(runID))
-	saved, offered := false, 0
+	recovered, saved, offered := 0, false, 0
 	defer unit.End(&err)
-	defer func() { settleReconcile(unit, saved || offered > 0, &err) }()
+	defer func() { settlePass(unit, seam.PhaseReconciliation, recovered > 0 || saved || offered > 0, err) }()
 	stop := unit.Stage("recover_admissions")
-	err = s.RecoverAdmissions(ctx, runID)
+	recovered, err = s.recoverAdmissionsCounted(ctx, runID)
 	stop()
+	unit.Count("admissions_recovered", int64(recovered))
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	stop()
 	unit.Count("worktrees_offered", int64(offered))
 	if err == nil {
-		if saved || offered > 0 {
+		if recovered > 0 || saved || offered > 0 {
 			unit.SetEffect(seam.EffectCommitted)
 		} else {
 			unit.SetOutcome(seam.UnitOutcomeNoop)
@@ -63,21 +63,6 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 		}
 	}
 	return err
-}
-
-// settleReconcile: a pass that saved something before a later step failed is
-// partial, with its saved effect; any other failure is classified by unitEnd.
-func settleReconcile(unit *diag.Unit, savedSomething bool, errp *error) {
-	if *errp == nil {
-		return
-	}
-	if savedSomething {
-		unit.SetOutcome(seam.UnitOutcomePartial)
-		unit.SetEffect(seam.EffectCommitted)
-		unit.SetCause(diagnosticUnitCause(seam.PhaseReconciliation, *errp))
-		return
-	}
-	settleUnitOnError(unit, seam.PhaseReconciliation, errp)
 }
 
 // observeRun gathers what the conversation side says about each admitted

@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -110,4 +111,71 @@ func writeTransition(ctx context.Context, log *slog.Logger, runID seam.OpaqueID,
 // not an error.
 func holdCause(reason string) seam.Cause {
 	return seam.Cause{Source: "internal/dag", Type: reason, Phase: seam.PhaseReconciliation}
+}
+
+// endAfterRelease ends a unit that runs inside an admission or offering
+// batch. Defer it directly in place of unit.End. The unit logs through the
+// real logger, not admissionLogger: that wrapper re-checks the floor when it
+// flushes, which drops a must-record event (operator-actionable or unknown
+// effect at WARN) behind an ERROR floor. Ending is queued instead, so the
+// event still leaves only after the owner releases, and diag decides its
+// floor. elapsed_ms then includes the wait for the release; stage_ms do not.
+func endAfterRelease(ctx context.Context, u *diag.Unit, errp *error) {
+	p := recover()
+	var err error
+	if errp != nil {
+		err = *errp
+	}
+	queueAdmissionNotice(ctx, func() { endUnit(u, err, p) })
+	if p != nil {
+		panic(p)
+	}
+}
+
+// endUnit ends u with err, recording p as a panic when there was one. End
+// re-raises it; the work's own panic already went on in endAfterRelease.
+func endUnit(u *diag.Unit, err error, p any) {
+	if p == nil {
+		u.End(&err)
+		return
+	}
+	defer func() { _ = recover() }()
+	defer u.End(&err)
+	panic(p)
+}
+
+// settlePass states how a pass unit ended when err is not nil. committed says
+// the pass saved something before err (earlier steps, a recovery, a fallback
+// hold): its effect stays committed whatever err is. A later yield (another
+// owner holds the run) is still superseded, and an unconfirmed write still
+// unknown; any other error after a commit makes the pass partial. Without a
+// commit, err is classified as unitEnd does. The outcome is always set, so a
+// pass that records a swallowed save error and returns nil still ends failed
+// rather than completed.
+func settlePass(u *diag.Unit, phase seam.Phase, committed bool, err error) {
+	if u == nil || err == nil {
+		return
+	}
+	outcome, effect := unitEnd(err)
+	if outcome == seam.UnitOutcomeUnset {
+		switch {
+		case errors.Is(err, context.Canceled):
+			outcome = seam.UnitOutcomeCancelled
+		case errors.Is(err, context.DeadlineExceeded):
+			outcome = seam.UnitOutcomeTimeout
+		default:
+			outcome = seam.UnitOutcomeFailed
+		}
+	}
+	if committed {
+		effect = seam.EffectCommitted
+		switch outcome {
+		case seam.UnitOutcomeSuperseded, seam.UnitOutcomeUnknown, seam.UnitOutcomeCancelled, seam.UnitOutcomeTimeout:
+		default:
+			outcome = seam.UnitOutcomePartial
+		}
+	}
+	u.SetOutcome(outcome)
+	u.SetEffect(effect)
+	u.SetCause(diagnosticUnitCause(phase, err))
 }

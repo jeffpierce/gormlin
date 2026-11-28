@@ -62,14 +62,13 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 
 // offerAttemptWorktree offers one finished attempt's worktree and saves the
 // outcome on the attempt. It is one unit (dag.worktree.offer) whose event is
-// written after that save. A failed offer is saved too (worktree.state
+// written after that save and carries both outcomes (classifyOffer). A failed offer is saved too (worktree.state
 // offer_failed, worktree.error, the run log) and its event is a failure with
 // the cause: no child-result path exists for a task whose result was already
 // captured, so the event is where the operator learns there is no changeset.
 func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (saved bool, err error) {
-	ctx, unit := startDAGUnit(ctx, s.admissionLogger(ctx), unitWorktreeOffer)
-	defer unit.End(&err)
-	defer settleUnitOnError(unit, seam.PhaseCommit, &err)
+	ctx, unit := startDAGUnit(ctx, s.log, unitWorktreeOffer)
+	defer endAfterRelease(ctx, unit, &err)
 	unit.Set("run_id", string(run.RunID))
 	unit.Set("task_id", string(t.ID))
 	unit.Set("attempt_id", string(a.ID))
@@ -105,21 +104,9 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 		return nil
 	})
 	stop()
+	classifyOffer(state, proposal, cause, saved, err).apply(unit)
 	if err != nil {
 		return false, err
-	}
-	switch {
-	case !saved:
-		// Another pass recorded this attempt's offer first; what this pass's
-		// own offer left behind is not known.
-		unit.SetOutcome(seam.UnitOutcomeSuperseded)
-		unit.SetEffect(seam.EffectUnknown)
-	case cause != nil:
-		unit.SetOutcome(seam.UnitOutcomeFailed)
-		unit.SetCause(diagnosticUnitCause(seam.PhaseReconciliation, cause))
-		unit.SetEffect(seam.EffectUnknown) // the offer or discard may have begun
-	default:
-		unit.SetEffect(seam.EffectCommitted)
 	}
 	return saved, nil
 }

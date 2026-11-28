@@ -17,8 +17,16 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	defer flushNotifications()
 	ctx, unit := startDAGUnit(ctx, s.log, unitReviewAdvance)
 	unit.Set("run_id", string(runID))
+	admitted, held := 0, 0
+	var holdErr error // a fallback hold's save error: recorded, not returned
 	defer unit.End(&err)
-	defer settleUnitOnError(unit, seam.PhaseReconciliation, &err)
+	defer func() {
+		if err == nil {
+			settlePass(unit, seam.PhaseCommit, admitted > 0 || held > 0, holdErr)
+			return
+		}
+		settlePass(unit, seam.PhaseReconciliation, admitted > 0 || held > 0, err)
+	}()
 	release, err := s.tryRunAdmission(ctx, runID, true)
 	if err != nil {
 		return err
@@ -59,28 +67,37 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 		return err
 	}
 	unit.Count("steps", int64(len(steps)))
-	admitted := 0
 	for _, st := range steps {
 		stepErr := s.admitReviewStep(ctx, producer, runID, st.task, st.reviews)
 		if stepErr == nil {
 			admitted++
+			unit.Count("steps_admitted", 1)
 			continue
 		}
 		unit.Count("steps_refused", 1)
 		if admissionNeedsReconciliation(stepErr) {
-			return stepErr
+			return stepErr // a later yield: what was admitted or held stays committed
 		}
 		var typedErr seam.TypedError
 		if !st.reviews && errors.As(stepErr, &typedErr) && typedErr.UnderlyingCause.Type == causeNoHigherMember {
-			s.holdAfterRefusalContext(ctx, runID, st.task)
+			ok, e := s.holdAfterRefusalContext(ctx, runID, st.task)
+			if ok {
+				held++
+				unit.Count("holds_saved", 1)
+			}
+			if e != nil {
+				unit.Count("holds_unsaved", 1)
+				if holdErr == nil {
+					holdErr = e
+				}
+			}
 		}
 	}
-	unit.Count("steps_admitted", int64(admitted))
 	switch {
 	case len(steps) == 0:
 		unit.SetOutcome(seam.UnitOutcomeNoop)
 		unit.SetEffect(seam.EffectNone)
-	case admitted > 0:
+	case admitted > 0 || held > 0:
 		unit.SetEffect(seam.EffectCommitted)
 	default:
 		unit.SetEffect(seam.EffectNone)
@@ -92,11 +109,11 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 // task is not admissible yet, or can never be and is then held), so it ends
 // refused with its cause, unmarked: it follows the floor at INFO.
 func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, reviewerRerun bool) (err error) {
-	ctx, unit := startDAGUnit(ctx, s.admissionLogger(ctx), unitReviewStep)
+	ctx, unit := startDAGUnit(ctx, s.log, unitReviewStep)
 	unit.Set("run_id", string(runID))
 	unit.Set("task_id", string(taskID))
 	unit.Set("reviewer_rerun", reviewerRerun)
-	defer unit.End(&err)
+	defer endAfterRelease(ctx, unit, &err)
 	defer settleUnitOnError(unit, seam.PhaseReconciliation, &err)
 	snap, err := s.admitTaskLocked(ctx, producer, runID, taskID, true)
 	if err == nil {
@@ -108,18 +125,17 @@ func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.Work
 
 // holdAfterRefusal holds a task whose ordered escalation can never be admitted.
 func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
-	s.holdAfterRefusalContext(context.Background(), runID, taskID)
+	_, _ = s.holdAfterRefusalContext(context.Background(), runID, taskID)
 }
 
 // holdAfterRefusalContext is one unit (dag.review.hold), written after the
 // run write: held when the hold was saved, noop when there was nothing to
 // hold, and a failure with its cause when the write did not take.
-func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) {
-	ctx, unit := startDAGUnit(ctx, s.admissionLogger(ctx), unitReviewHoldSave)
+func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) (held bool, err error) {
+	ctx, unit := startDAGUnit(ctx, s.log, unitReviewHoldSave)
 	unit.Set("run_id", string(runID))
 	unit.Set("task_id", string(taskID))
-	var err error
-	defer unit.End(&err)
+	defer endAfterRelease(ctx, unit, &err)
 	defer settleUnitOnError(unit, seam.PhaseCommit, &err)
 	rec := &transitions{}
 	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
@@ -139,12 +155,12 @@ func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.
 		return nil
 	})
 	if err != nil {
-		return
+		return false, err
 	}
 	if len(rec.rows) == 0 {
 		unit.SetOutcome(seam.UnitOutcomeNoop)
 		unit.SetEffect(seam.EffectNone)
-		return
+		return false, nil
 	}
 	row := rec.rows[0]
 	unit.Set("attempt_id", string(row.attempt))
@@ -154,4 +170,5 @@ func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.
 	unit.SetOutcome(seam.UnitOutcomeHeld)
 	unit.SetCause(row.cause)
 	unit.SetEffect(seam.EffectCommitted)
+	return true, nil
 }

@@ -1,0 +1,119 @@
+package dag
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
+	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// The review authority persists first. Whatever the DAG save then does, an
+// offer that left a proposal (or a discard) reports a committed effect, and
+// the two outcomes are recorded apart.
+func TestClassifyOfferKeepsBothOutcomes(t *testing.T) {
+	busy := fmt.Errorf("save offer: %w", jobfiles.ErrStoreBusy)
+	refused := &runWriteDispositionError{RunID: "run", Cause: errors.New("envelope unreadable")}
+	unconfirmed := &runWriteDispositionError{RunID: "run", AttemptedHere: true, Cause: errors.New("read back failed")}
+	for _, tc := range []struct {
+		name         string
+		state        string
+		proposal     seam.OpaqueID
+		offerErr     error
+		saved        bool
+		saveErr      error
+		review, save string
+		outcome      seam.UnitOutcome
+		effect       seam.EffectState
+	}{
+		{"saved", "offered", "p", nil, true, nil, "proposal_saved", "saved", seam.UnitOutcomeUnset, seam.EffectCommitted},
+		{"busy after proposal", "offered", "p", nil, false, busy, "proposal_saved", "busy", seam.UnitOutcomeSuperseded, seam.EffectCommitted},
+		{"refused after proposal", "offered", "p", nil, false, refused, "proposal_saved", "failed", seam.UnitOutcomeUnset, seam.EffectCommitted},
+		{"unconfirmed after proposal", "offered", "p", nil, false, unconfirmed, "proposal_saved", "unknown", seam.UnitOutcomeUnknown, seam.EffectCommitted},
+		{"busy after discard", "empty", "", nil, false, busy, "discarded", "busy", seam.UnitOutcomeSuperseded, seam.EffectCommitted},
+		{"already recorded", "offered", "p", nil, false, nil, "proposal_saved", "already_recorded", seam.UnitOutcomeSuperseded, seam.EffectCommitted},
+		{"offer failed, saved", "offer_failed", "", errors.New("git"), true, nil, "failed", "saved", seam.UnitOutcomeFailed, seam.EffectUnknown},
+		{"offer failed, busy", "offer_failed", "", errors.New("git"), false, busy, "failed", "busy", seam.UnitOutcomeSuperseded, seam.EffectUnknown},
+	} {
+		e := classifyOffer(tc.state, tc.proposal, tc.offerErr, tc.saved, tc.saveErr)
+		if e.review != tc.review || e.dagSave != tc.save || e.outcome != tc.outcome || e.effect != tc.effect {
+			t.Errorf("%s: got %+v", tc.name, e)
+		}
+		if tc.saveErr != nil && e.cause.IsZero() {
+			t.Errorf("%s: the save error was dropped", tc.name)
+		}
+	}
+}
+
+// Through the real logger with a synthetic busy save after a proposal: the
+// event is superseded with a committed effect, not effect none, and names
+// both outcomes and the proposal.
+func TestBusyOfferSaveEventKeepsProposal(t *testing.T) {
+	log, _, read := realDiagLogger(t, slog.LevelInfo)
+	func() {
+		_, u := startDAGUnit(context.Background(), log, unitWorktreeOffer)
+		err := fmt.Errorf("save offer: %w", jobfiles.ErrStoreBusy)
+		defer u.End(&err)
+		u.Set("proposal_id", "proposal")
+		classifyOffer("offered", "proposal", nil, false, err).apply(u)
+	}()
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 {
+		t.Fatalf("offer lines=%d", len(lines))
+	}
+	l := lines[0]
+	f, _ := l["fields"].(map[string]any)
+	if l["outcome"] != "superseded" || l["effect_state"] != "committed" || l["level"] != "INFO" ||
+		f["review_offer"] != "proposal_saved" || f["dag_save"] != "busy" || f["proposal_id"] != "proposal" || l["cause"] == nil {
+		t.Fatalf("busy offer line: %v", l)
+	}
+}
+
+// End to end through offerFinishedWorktrees: the offerer persists a
+// proposal, then the run write is refused. The event says the proposal
+// exists (effect committed) and the DAG save failed, at ERROR.
+func TestRefusedOfferSaveAfterProposalIsCommitted(t *testing.T) {
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _, read := realDiagLogger(t, slog.LevelWarn)
+	s := &Store{homes: h, log: log}
+	task := &taskDoc{ID: "task", Key: "task", Current: "attempt", Attempts: []*attemptDoc{{ID: "attempt", State: "completed", Admission: &seam.ChildAdmission{}, Worktree: &worktreeDoc{State: "active", Branch: "branch", Path: t.TempDir()}}}}
+	run := &runDoc{RunID: "run", Principal: "principal", State: "running", CreatedAt: now(), WorktreeBase: &gitworktree.Base{Repo: t.TempDir(), Commit: "base"}, Tasks: []*taskDoc{task}}
+	if err = s.insert(run); err != nil {
+		t.Fatal(err)
+	}
+	s.offerer = reenterWorktreeOfferer{call: func(context.Context, seam.WorktreeOffer) {
+		name, err := h.Files.Path("jobs/dag/run.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Rename(name, filepath.Join(t.TempDir(), "saved-run.json")); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Mkdir(name, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	if err = s.offerFinishedWorktrees(context.Background(), "run"); err == nil {
+		t.Fatal("the refused run write was not reported")
+	}
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 {
+		t.Fatalf("offer lines=%d", len(lines))
+	}
+	l := lines[0]
+	f, _ := l["fields"].(map[string]any)
+	if l["effect_state"] != "committed" || l["outcome"] != "failed" || l["level"] != "ERROR" ||
+		f["review_offer"] != "proposal_saved" || f["dag_save"] != "failed" || f["proposal_id"] != "proposal" {
+		t.Fatalf("refused-save offer line: %v", l)
+	}
+}
