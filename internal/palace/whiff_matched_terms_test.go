@@ -67,7 +67,7 @@ func TestWhiffMatchedTermsFieldIsBounded(t *testing.T) {
 	if len(entries) != whiffMatchedTermsEntries || counts["matched_terms_omitted"] != 5 {
 		t.Fatalf("short entries = %d, omitted %d; want %d and 5", len(entries), counts["matched_terms_omitted"], whiffMatchedTermsEntries)
 	}
-	if entries[0] != "s0 main:1 lexical multi_term admitted=orchard+valves" || !strings.HasPrefix(entries[1], "s1 main:2 ") {
+	if entries[0] != "s0 main#1 lexical multi_term admitted=orchard+valves" || !strings.HasPrefix(entries[1], "s1 main#2 ") {
 		t.Fatalf("entries = %q, %q", entries[0], entries[1])
 	}
 
@@ -82,7 +82,7 @@ func TestWhiffMatchedTermsFieldIsBounded(t *testing.T) {
 		t.Fatalf("long: fields=%d entries=%d omitted=%d", len(fields), len(entries), counts["matched_terms_omitted"])
 	}
 	for i, entry := range entries {
-		if !strings.HasPrefix(entry, fmt.Sprintf("s%d main:%d lexical multi_term admitted=", i%3, i+1)) || !strings.HasSuffix(entry, "term6") {
+		if !strings.HasPrefix(entry, fmt.Sprintf("s%d main#%d lexical multi_term admitted=", i%3, i+1)) || !strings.HasSuffix(entry, "term6") {
 			t.Fatalf("entry %d is not whole: %q", i, entry)
 		}
 		shown := strings.Split(strings.SplitN(entry, "=", 2)[1], "+")

@@ -5,7 +5,12 @@ package palace
 // decision, so the 2026-11-22 "stronger lexer + logging" ruling still lets an
 // operator see why a lexical candidate was admitted or refused.
 //
-// One entry per decision: "s<segment> <db>:<id> <arm> <rule> <verdict>=<terms>".
+// One entry per decision: "s<segment> <db>#<id> <arm> <rule> <verdict>=<terms>".
+// The memory is written <db>#<id>, not the usual <db>:<id>: internal/diag
+// redacts every field, and "api_key:7" for a database named api_key (a valid
+// name, store.go validName) reads to it as a credential assignment, so the id
+// would be erased while the decision counted as recorded. An entry is
+// recorded only when diag's redaction leaves it byte-for-byte as written.
 // The segment index is the same one the segment's palace.recall unit carries,
 // so a memory hit again in a later segment joins to the recall that found it.
 // A term recall derived from a credential-shaped span of the segment's text is
@@ -70,7 +75,7 @@ func recordWhiffMatchedTerms(run *whiffRun, source whiffAdmissionSource, item se
 	if protected > 0 {
 		unit.Count("matched_terms_protected", int64(protected))
 	}
-	entry := fmt.Sprintf("s%d %s:%d %s %s %s=%s", source.segment, item.Database, item.Memory.ID, arm, rule, verdict,
+	entry := fmt.Sprintf("s%d %s#%d %s %s %s=%s", source.segment, item.Database, item.Memory.ID, arm, rule, verdict,
 		strings.Join(whiffBoundedTerms(shown), "+"))
 	if !run.matchedTerms.add(entry) {
 		unit.Count("matched_terms_omitted", 1)
@@ -95,9 +100,8 @@ type whiffMatchedTerms struct {
 
 // add places entry in the last field, or in a new one, and reports false when
 // the entry cap is reached, the entry alone is larger than a field (a long
-// multibyte entry can be), or no field has room. An entry is never cut. Room
-// is measured after diag's own redaction pass, which the unit applies to
-// every field and which can lengthen one.
+// multibyte entry can be), diag's redaction would change it, or no field has
+// room. An entry is never cut or altered.
 func (m *whiffMatchedTerms) add(entry string) bool {
 	if m.entries >= whiffMatchedTermsEntries || !whiffFieldFits(entry) {
 		return false
@@ -113,12 +117,15 @@ func (m *whiffMatchedTerms) add(entry string) bool {
 	return true
 }
 
+// whiffFieldFits reports whether field is within the field budget and is
+// left exactly as written by the redaction the unit applies to every field,
+// so what the event carries is what was recorded.
 func whiffFieldFits(field string) bool {
 	if len(field) > whiffMatchedTermsFieldBytes {
 		return false
 	}
 	safe, _ := diag.RedactText(field)
-	return len(safe) <= whiffMatchedTermsFieldBytes
+	return safe == field
 }
 
 // whiffBoundedTerms caps a decision's term list and each term's length. Each

@@ -68,10 +68,11 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	opts.GraphContext = false
 	opts.GraphExpand = false
 
-	// The segment's recall unit carries its index, and its credential-shaped
-	// spans are found now, on the text recall is about to tokenize
-	// (whiff_sensitive_terms.go).
-	source := whiffAdmissionSource{segment: segment.Index, sensitive: whiffSensitiveTerms(opts.Query)}
+	// The segment's recall unit carries its index. Its protected terms are the
+	// whole prompt's credential spans plus those of the text recall is about
+	// to tokenize: an anchor segment can hold a quoted value whose label was
+	// left behind in the prompt (whiff_sensitive_terms.go).
+	source := whiffAdmissionSource{segment: segment.Index, sensitive: whiffSegmentSensitive(run.sensitive, opts.Query)}
 	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts)
 	if err != nil {
 		if run.ctx.Err() != nil {

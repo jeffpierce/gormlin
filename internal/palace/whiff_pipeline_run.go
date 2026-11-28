@@ -81,6 +81,9 @@ type whiffRun struct {
 	// matchedTerms is the whiff unit's matched_terms fields so far, one entry
 	// per admission decision, bounded (whiff_matched_terms.go).
 	matchedTerms whiffMatchedTerms
+	// sensitive is the terms the whole prompt's credential-shaped spans
+	// produce (whiff_sensitive_terms.go); nil when it holds none.
+	sensitive map[string]struct{}
 }
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
@@ -92,6 +95,7 @@ func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservatio
 		redundancy:    NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),
 		habituation:   p.Habituation,
 		promptShape:   whiffPromptShape(prompt),
+		sensitive:     whiffSensitiveTerms(prompt),
 		observation:   observation,
 		report:        &whiffReport{},
 		claims:        make(map[string][]ClassedSemanticEdge, len(p.databases)),

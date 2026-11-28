@@ -11,6 +11,14 @@ package palace
 // splitting, with internal/diag's own credential patterns, and every token
 // those spans produce is marked. A matched term in that set is never written
 // to a log; matched_terms shows it as diag's redaction marker.
+//
+// A segment's text is not always the prompt's: anchor extraction
+// (whiff_segmentation_anchors.go) lifts a quoted span out on its own, so
+// `password="…"` becomes a segment holding only the value, with its label and
+// quotes gone and no credential shape left. So the run also finds the spans on
+// the whole prompt once (whiffRun.sensitive), and each segment's set is that
+// union its own (whiffSegmentSensitive). Retrieval is untouched: only what is
+// logged is protected.
 
 import (
 	"strings"
@@ -59,6 +67,27 @@ func whiffSensitiveTerms(query string) map[string]struct{} {
 		}
 	}
 	return sensitive
+}
+
+// whiffSegmentSensitive is the protected-term set for one segment: the terms
+// from the whole prompt's credential spans plus those of the segment's own
+// query text.
+func whiffSegmentSensitive(prompt map[string]struct{}, query string) map[string]struct{} {
+	own := whiffSensitiveTerms(query)
+	if len(prompt) == 0 {
+		return own
+	}
+	if len(own) == 0 {
+		return prompt
+	}
+	merged := make(map[string]struct{}, len(prompt)+len(own))
+	for term := range prompt {
+		merged[term] = struct{}{}
+	}
+	for term := range own {
+		merged[term] = struct{}{}
+	}
+	return merged
 }
 
 // protectWhiffTerms replaces each term in sensitive with the redaction
