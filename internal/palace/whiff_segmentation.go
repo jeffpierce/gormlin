@@ -81,6 +81,10 @@ type WhiffSegment struct {
 	// text a second time. An anchor has no vector because it is exact
 	// evidence, not semantic evidence.
 	Vector []float32
+
+	// source is where an anchor's Text sits in the prompt; prose has none
+	// (whiff_sensitive_source.go).
+	source whiffSourceRange
 }
 
 // WhiffSegmentation is one prompt's worth of segments plus why anything is
@@ -186,12 +190,13 @@ func (s *WhiffSegmenter) Segment(ctx context.Context, prompt string) WhiffSegmen
 		return out
 	}
 
-	anchors, prose := extractWhiffAnchors(prompt)
+	anchors, prose := extractWhiffAnchorSpans(prompt)
 	for _, a := range anchors {
 		out.Segments = append(out.Segments, WhiffSegment{
-			Index: len(out.Segments),
-			Kind:  WhiffSegmentAnchor,
-			Text:  a,
+			Index:  len(out.Segments),
+			Kind:   WhiffSegmentAnchor,
+			Text:   a.text,
+			source: whiffSourceRange{lo: a.tlo, hi: a.thi, ok: true},
 		})
 	}
 

@@ -82,8 +82,14 @@ type whiffRun struct {
 	// per admission decision, bounded (whiff_matched_terms.go).
 	matchedTerms whiffMatchedTerms
 	// sensitive is the terms the whole prompt's credential-shaped spans
-	// produce (whiff_sensitive_terms.go); nil when it holds none.
-	sensitive map[string]struct{}
+	// produce, and those of the spans the caller handed over
+	// (whiff_sensitive_source.go); nil when there are none. prompt and
+	// masked are the prompt and its credential masking, so an anchor reads
+	// its bytes' sensitivity off the prompt; uncertain means the caller
+	// could not settle the prompt's sensitivity.
+	sensitive      map[string]struct{}
+	prompt, masked string
+	uncertain      bool
 }
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {
@@ -95,12 +101,12 @@ func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservatio
 		redundancy:    NewWhiffRedundancyStage(modelContext, p.contextEmbedders()...),
 		habituation:   p.Habituation,
 		promptShape:   whiffPromptShape(prompt),
-		sensitive:     whiffSensitiveTerms(prompt),
 		observation:   observation,
 		report:        &whiffReport{},
 		claims:        make(map[string][]ClassedSemanticEdge, len(p.databases)),
 		claimFailures: make(map[string]bool, len(p.databases)),
 	}
+	run.notePromptSensitivity(prompt)
 	if run.habituation == nil {
 		run.habituation = NewWhiffHabituationStage(run.promptShape)
 	}

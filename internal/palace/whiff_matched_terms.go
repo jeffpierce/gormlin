@@ -49,11 +49,17 @@ const (
 
 // whiffAdmissionSource is what a decision's entry needs from the segment it
 // came from: the segment's index (the recall unit for the same segment carries
-// it too, so the two join) and the terms its text's credential-shaped spans
-// produced (whiff_sensitive_terms.go).
+// it too, so the two join) and which of its terms may not be logged
+// (whiff_sensitive_source.go).
 type whiffAdmissionSource struct {
 	segment   int
 	sensitive map[string]struct{}
+	// contained protects, as well, any term inside a sensitive token: set
+	// when the segment's text cannot be placed in the prompt, so a cut
+	// fragment of a credential is not recognisable by its exact token.
+	contained bool
+	// all protects every term: the prompt's sensitivity is uncertain.
+	all bool
 }
 
 // recordWhiffMatchedTerms adds one admission decision to the run's
@@ -71,7 +77,7 @@ func recordWhiffMatchedTerms(run *whiffRun, source whiffAdmissionSource, item se
 		verdict = "admitted"
 	}
 	// Protect first, on the whole list, then bound what is left.
-	shown, protected := protectWhiffTerms(terms, source.sensitive)
+	shown, protected := protectWhiffTerms(terms, source)
 	if protected > 0 {
 		unit.Count("matched_terms_protected", int64(protected))
 	}

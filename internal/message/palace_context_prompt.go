@@ -10,29 +10,30 @@ import (
 
 const palacePromptLimit = 8192
 
-// palacePromptLookahead is how far past palacePromptLimit the excerpt reads
-// to see whether the cut falls inside a credential-shaped span.
-const palacePromptLookahead = 4096
+// palacePromptScanLimit is how much of the operator input is scanned for
+// credential-shaped spans before the excerpt is cut. Past it the excerpt's
+// sensitivity is reported uncertain.
+const palacePromptScanLimit = 1 << 20
 
 func palaceHumanPrompt(cmd seam.SendCommand) string {
-	text, _ := palaceHumanPromptBounded(cmd)
+	text, _, _ := palaceHumanPromptBounded(cmd)
 	return text
 }
 
 // palaceHumanPromptBounded copies only complete UTF-8 runes into a bounded
 // excerpt; invalid input bytes become RuneError. It never mutates the input.
 //
-// The cut never falls inside a credential-shaped span (internal/diag's
-// patterns). Palace protects the terms of every such span it is handed from
-// its diagnostics (internal/palace/whiff_sensitive_terms.go), but it only sees
-// the excerpt: a key cut to "sk-ant-api03-Vx" or a quoted value cut before its
-// closing quote matches no pattern there, and its fragments would read as
-// ordinary words. So the excerpt is read palacePromptLookahead bytes past the
-// limit and, when the limit lands inside a span, the cut moves back to where
-// the span starts. Recall then sees each credential whole or not at all.
-func palaceHumanPromptBounded(cmd seam.SendCommand) (string, bool) {
+// Palace keeps the terms of credential-shaped text out of its diagnostics
+// (internal/palace/whiff_sensitive_terms.go), but it only sees the excerpt: a
+// key cut to "sk-ant-api03-Vx" or a quoted value cut before its closing quote
+// matches no pattern there. So the input is scanned with internal/diag's
+// patterns before it is cut (up to palacePromptScanLimit), the cut never falls
+// inside a span (it moves back to where the span starts), and the spans the
+// excerpt keeps are returned for the caller to hand Palace explicitly. When
+// the input is longer than the scan, the sensitivity is uncertain.
+func palaceHumanPromptBounded(cmd seam.SendCommand) (string, bool, seam.PalacePromptSensitivity) {
 	var text strings.Builder
-	const read = palacePromptLimit + palacePromptLookahead
+	const read = palacePromptScanLimit
 	full := true
 	appendContent := func(content seam.Content) bool {
 		for _, block := range content.Blocks {
@@ -64,21 +65,52 @@ func palaceHumanPromptBounded(cmd seam.SendCommand) (string, bool) {
 			}
 		}
 	}
-	excerpt := text.String()
-	truncated := !full || len(excerpt) > palacePromptLimit
-	if truncated {
-		excerpt = excerpt[:palacePromptCut(excerpt)]
+	scanned := text.String()
+	masked, _ := diag.RedactTextPreservingLength(scanned)
+	if len(masked) != len(scanned) {
+		masked = scanned // never: the masking preserves length
 	}
+	truncated := !full || len(scanned) > palacePromptLimit
+	excerpt := scanned
+	if truncated {
+		excerpt = scanned[:palacePromptCut(scanned, masked)]
+	}
+	sensitivity := seam.PalacePromptSensitivity{Spans: palacePromptSpans(excerpt, masked), Uncertain: !full}
 	if len(excerpt) > 0 && len(excerpt) < palacePromptLimit {
 		excerpt += "\n"
 	}
-	return excerpt, truncated
+	return excerpt, truncated, sensitivity
+}
+
+// palacePromptSpans is the credential-shaped substrings of excerpt, read off
+// masked (the scanned input's masking, of which excerpt is a prefix).
+func palacePromptSpans(excerpt, masked string) []string {
+	var spans []string
+	for start := 0; start < len(excerpt); {
+		if masked[start] == excerpt[start] {
+			start++
+			continue
+		}
+		end := start
+		for end < len(excerpt) && masked[end] != excerpt[end] {
+			end++
+		}
+		for start > 0 && !utf8.RuneStart(excerpt[start]) {
+			start--
+		}
+		for end < len(excerpt) && !utf8.RuneStart(excerpt[end]) {
+			end++
+		}
+		spans = append(spans, excerpt[start:end])
+		start = end
+	}
+	return spans
 }
 
 // palacePromptCut is the byte offset the excerpt is cut at: the last rune
 // boundary at or before palacePromptLimit, moved back to the start of any
 // credential-shaped span it falls inside.
-func palacePromptCut(text string) int {
+func palacePromptCut(text, masked string) int {
 	cut := palacePromptLimit
 	if cut > len(text) {
 		cut = len(text)
@@ -86,8 +118,7 @@ func palacePromptCut(text string) int {
 	for cut > 0 && cut < len(text) && !utf8.RuneStart(text[cut]) {
 		cut--
 	}
-	masked, _ := diag.RedactTextPreservingLength(text)
-	if len(masked) != len(text) || cut == 0 || cut == len(text) {
+	if cut == 0 || cut == len(text) {
 		return cut
 	}
 	if masked[cut-1] == text[cut-1] || masked[cut] == text[cut] {

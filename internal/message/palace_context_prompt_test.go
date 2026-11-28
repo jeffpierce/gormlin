@@ -21,17 +21,22 @@ func promptCommand(texts ...string) seam.SendCommand {
 	return cmd
 }
 
+func palaceHumanPromptBounded1(cmd seam.SendCommand) (string, bool) {
+	text, truncated, _ := palaceHumanPromptBounded(cmd)
+	return text, truncated
+}
+
 func TestPalacePromptExcerptKeepsItsBound(t *testing.T) {
-	if got, truncated := palaceHumanPromptBounded(promptCommand("short", "prompt")); got != "short\nprompt\n" || truncated {
+	if got, truncated := palaceHumanPromptBounded1(promptCommand("short", "prompt")); got != "short\nprompt\n" || truncated {
 		t.Fatalf("short prompt = %q (truncated %v)", got, truncated)
 	}
 	long := strings.Repeat("orchard ", 2000)
-	got, truncated := palaceHumanPromptBounded(promptCommand(long))
+	got, truncated := palaceHumanPromptBounded1(promptCommand(long))
 	if !truncated || got != long[:palacePromptLimit] {
 		t.Fatalf("long prompt: %d bytes, truncated %v; want the first %d", len(got), truncated, palacePromptLimit)
 	}
 	wide := strings.Repeat("あ", 5000) // 3 bytes each: the cut is on a rune boundary, then the newline
-	if got, _ := palaceHumanPromptBounded(promptCommand(wide)); len(got) != palacePromptLimit-palacePromptLimit%3+1 {
+	if got, _ := palaceHumanPromptBounded1(promptCommand(wide)); len(got) != palacePromptLimit-palacePromptLimit%3+1 {
 		t.Fatalf("multibyte prompt cut at %d bytes", len(got))
 	}
 }
@@ -48,7 +53,7 @@ func TestPalacePromptCutNeverSplitsACredential(t *testing.T) {
 		for back := 1; back < len(c.secret); back++ {
 			at := palacePromptLimit - back
 			input := strings.Repeat("o", at-1) + " " + c.secret + " and the pump"
-			got, truncated := palaceHumanPromptBounded(promptCommand(input))
+			got, truncated := palaceHumanPromptBounded1(promptCommand(input))
 			got = strings.TrimSuffix(got, "\n")
 			if !truncated || len(got) > palacePromptLimit || !strings.HasPrefix(input, got) {
 				t.Fatalf("cut %d into %.12q: %d bytes, truncated %v", back, c.secret, len(got), truncated)
@@ -65,7 +70,7 @@ func TestPalacePromptCutNeverSplitsACredential(t *testing.T) {
 	}
 	// A credential wholly inside the bound stays, so recall still matches it.
 	input := "rotate " + "sk-ant-api03-Vx7Kq9Lm2Np4Rs6Tu8Wy0Za1Bc3De5Fg7Hj9KlQuokka " + strings.Repeat("o", palacePromptLimit)
-	if got, _ := palaceHumanPromptBounded(promptCommand(input)); !strings.Contains(got, "Quokka") || len(got) != palacePromptLimit {
+	if got, _ := palaceHumanPromptBounded1(promptCommand(input)); !strings.Contains(got, "Quokka") || len(got) != palacePromptLimit {
 		t.Fatalf("a credential inside the bound was dropped or the cut moved: %d bytes", len(got))
 	}
 }

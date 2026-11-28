@@ -38,7 +38,7 @@ func TestWhiffSensitiveTermsComeFromSpansBeforeSplitting(t *testing.T) {
 	if whiffSensitiveTerms("why did we raise the compositor frame budget") != nil {
 		t.Error("a query with no credential produced protected terms")
 	}
-	shown, protected := protectWhiffTerms([]string{"orchard", "geheimnis", "tapir", "pump"}, sensitive)
+	shown, protected := protectWhiffTerms([]string{"orchard", "geheimnis", "tapir", "pump"}, whiffAdmissionSource{sensitive: sensitive})
 	if protected != 2 || strings.Join(shown, "+") != "orchard+<redacted>+<redacted>+pump" {
 		t.Fatalf("protect = %v (%d)", shown, protected)
 	}

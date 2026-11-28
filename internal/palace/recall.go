@@ -176,7 +176,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		recallDone(unit, in.Database, 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
-	vector, profile := s.embedQuery(ctx, normalized)
+	vector, profile := s.embedQuery(ctx, normalized, "op", op, "db", in.Database)
 	if err := ctx.Err(); err != nil {
 		return s.recallPageFailure(unit, in.Database, err)
 	}
@@ -214,7 +214,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		recallDone(unit, "", 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
-	vector, profile := s.embedQuery(ctx, normalized)
+	vector, profile := s.embedQuery(ctx, normalized, "op", op, "db", "", "databases", databases)
 	if err := ctx.Err(); err != nil {
 		return s.recallPageFailure(unit, "", err)
 	}
@@ -230,9 +230,13 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 
 // embedQuery is stage 0's embedding capture. An embedding failure is not an
 // error path: the dense arm simply cannot run, and the page carries the
-// degraded marker recall_page.go attaches.
-func (s *RecallService) embedQuery(ctx context.Context, normalized recallNormalized) ([]float32, seam.PalaceEmbeddingProfile) {
+// degraded marker recall_page.go attaches. correlation names the call (its
+// op and database) on the transition records, with the recall unit's trace
+// and unit ids: at the default floor the degradation warning can be the only
+// record of the call that is written, so it has to say which call it was.
+func (s *RecallService) embedQuery(ctx context.Context, normalized recallNormalized, correlation ...any) ([]float32, seam.PalaceEmbeddingProfile) {
 	unit := diag.UnitFrom(ctx)
+	correlation = append(correlation, "trace_id", unit.TraceID(), "unit_id", unit.UnitID())
 	if s.embed == nil {
 		recordQueryEmbedding(unit, "not_configured", seam.PalaceEmbeddingProfile{}, nil)
 		return nil, seam.PalaceEmbeddingProfile{}
@@ -242,15 +246,15 @@ func (s *RecallService) embedQuery(ctx context.Context, normalized recallNormali
 	if err != nil {
 		recordQueryEmbedding(unit, cause, profile, err)
 		// Warn once on the transition to failing; repeats are per-request detail.
-		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append([]any{"module", string(seam.ModulePalaceRecall),
-			"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append(append([]any{"module", string(seam.ModulePalaceRecall)},
+			correlation...), append([]any{"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
 			"effect", "recall is keyword-only until embeddings return", "cause", cause,
-			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)
+			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)...)
 		return nil, profile
 	}
 	recordQueryEmbedding(unit, "embedded", profile, nil)
-	s.embedFailing.Recover(s.log, "embed", "recall_recovered", "module", string(seam.ModulePalaceRecall),
-		"mode", "hybrid", "cause", "embedding_available")
+	s.embedFailing.Recover(s.log, "embed", "recall_recovered", append(append([]any{"module", string(seam.ModulePalaceRecall)},
+		correlation...), "mode", "hybrid", "cause", "embedding_available")...)
 	return vector, profile
 }
 

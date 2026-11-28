@@ -49,7 +49,19 @@ func whiffSensitiveTermsOfPrefix(text string, n int) map[string]struct{} {
 	if count == 0 || len(masked) != len(text) {
 		return nil
 	}
-	query, maskedQuery := text[:n], masked[:n]
+	return whiffSensitiveTermsOfMasked(text[:n], masked[:n])
+}
+
+// whiffSensitiveTermsOfMasked is the tokens recall derives from query's
+// credential-shaped bytes, where maskedQuery is query with those bytes masked
+// (diag.RedactTextPreservingLength of a text query is a slice of). The
+// masking is the source's, not query's own: a slice of the prompt keeps
+// what the whole prompt showed about it.
+func whiffSensitiveTermsOfMasked(query, maskedQuery string) map[string]struct{} {
+	n := len(query)
+	if len(maskedQuery) != n || query == maskedQuery {
+		return nil
+	}
 	sensitive := map[string]struct{}{}
 	// Every token of every masked span within the query, tokenized on its own.
 	for start := 0; start < n; {
@@ -84,37 +96,24 @@ func whiffSensitiveTermsOfPrefix(text string, n int) map[string]struct{} {
 	return sensitive
 }
 
-// whiffSegmentSensitive is the protected-term set for one segment: the terms
-// from the whole prompt's credential spans plus those of the query recall
-// tokenizes for the segment, a prefix of the segment's text (whiffRecallQuery).
+// whiffSegmentSensitive is the protected-term set for one segment from its
+// own text alone: the prompt's terms plus those of the query recall tokenizes
+// for it, a prefix of the segment's text (whiffRecallQuery). The pipeline
+// uses whiffRun.admissionSource, which also reads the prompt's masking.
 func whiffSegmentSensitive(prompt map[string]struct{}, segmentText, query string) map[string]struct{} {
-	own := whiffSensitiveTermsOfPrefix(segmentText, len(query))
-	if len(prompt) == 0 {
-		return own
-	}
-	if len(own) == 0 {
-		return prompt
-	}
-	merged := make(map[string]struct{}, len(prompt)+len(own))
-	for term := range prompt {
-		merged[term] = struct{}{}
-	}
-	for term := range own {
-		merged[term] = struct{}{}
-	}
-	return merged
+	return mergeWhiffTerms(prompt, whiffSensitiveTermsOfPrefix(segmentText, len(query)))
 }
 
-// protectWhiffTerms replaces each term in sensitive with the redaction
-// marker, and reports how many it replaced.
-func protectWhiffTerms(terms []string, sensitive map[string]struct{}) ([]string, int) {
-	if len(sensitive) == 0 {
+// protectWhiffTerms replaces each term the source protects with the
+// redaction marker, and reports how many it replaced.
+func protectWhiffTerms(terms []string, source whiffAdmissionSource) ([]string, int) {
+	if len(source.sensitive) == 0 && !source.all {
 		return terms, 0
 	}
 	out := make([]string, len(terms))
 	protected := 0
 	for i, term := range terms {
-		if _, hit := sensitive[strings.ToLower(term)]; hit {
+		if source.protects(strings.ToLower(term)) {
 			out[i] = whiffRedactedTerm
 			protected++
 			continue
