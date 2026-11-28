@@ -84,21 +84,36 @@ func errorChain(err error) []string {
 	return chain
 }
 
-// siblingChain is errorChain without the typed errors: the messages of the
-// failures that came back beside a TypedError, depth first. A join's own
-// message is skipped, since it only repeats its branches.
+// siblingChain is errorChain without the typed error the cause came from:
+// the messages of the failures that came back beside it, depth first. Another
+// typed error in the tree is a failure of its own and is kept by its Error
+// text (code and the operator-safe Message, never its underlying cause). A
+// join's own message is skipped, since it only repeats its branches, and so
+// is a wrapper whose one child is the cause's typed error.
 func siblingChain(err error) []string {
+	chosen := chosenTyped(err)
 	var chain []string
+	n := 0
+	if isTypedError(err) {
+		n++
+	}
 	var walk func(error)
 	walk = func(e error) {
 		for _, next := range wrappedBy(e) {
 			if len(chain) >= maxChainLinks {
 				return
 			}
-			if next == nil || isTypedError(next) {
+			if next == nil {
 				continue
 			}
-			if _, join := next.(interface{ Unwrap() []error }); !join && !wrapsOnlyTyped(next) {
+			if isTypedError(next) {
+				if n != chosen && !isNilTyped(next) {
+					chain = append(chain, next.Error())
+				}
+				n++
+				continue
+			}
+			if _, join := next.(interface{ Unwrap() []error }); !join && !wrapsChosen(next, n == chosen) {
 				chain = append(chain, next.Error())
 			}
 			walk(next)
@@ -108,19 +123,65 @@ func siblingChain(err error) []string {
 	return chain
 }
 
+// chosenTyped is the position, among the typed errors of err's tree in the
+// order errors.As visits them (a node, then what it wraps, depth first), of
+// the one typedErrorIn returns: the first value, else the first non-nil
+// pointer. It is -1 when there is none. The walk is bounded by maxTypedWalk
+// nodes.
+func chosenTyped(err error) int {
+	value, pointer, n, seen := -1, -1, 0, 0
+	var walk func(error)
+	walk = func(e error) {
+		if e == nil || seen >= maxTypedWalk {
+			return
+		}
+		seen++
+		if isTypedError(e) {
+			switch {
+			case !isNilTyped(e) && value < 0 && !isPointerTyped(e):
+				value = n
+			case !isNilTyped(e) && pointer < 0 && isPointerTyped(e):
+				pointer = n
+			}
+			n++
+			return
+		}
+		for _, next := range wrappedBy(e) {
+			walk(next)
+		}
+	}
+	walk(err)
+	if value >= 0 {
+		return value
+	}
+	return pointer
+}
+
+const maxTypedWalk = 256
+
+func isPointerTyped(e error) bool {
+	_, isPointer := e.(*seam.TypedError)
+	return isPointer
+}
+
+func isNilTyped(e error) bool {
+	p, isPointer := e.(*seam.TypedError)
+	return isPointer && p == nil
+}
+
+// wrapsChosen reports a plain wrapper whose one child is the cause's typed
+// error (childIsChosen): its message is that error's text again.
+func wrapsChosen(e error, childIsChosen bool) bool {
+	inner := wrappedBy(e)
+	return childIsChosen && len(inner) == 1 && inner[0] != nil && isTypedError(inner[0])
+}
+
 func isTypedError(e error) bool {
 	switch e.(type) {
 	case seam.TypedError, *seam.TypedError:
 		return true
 	}
 	return false
-}
-
-// wrapsOnlyTyped reports a plain wrapper whose one child is a TypedError: its
-// message is the typed error's text again.
-func wrapsOnlyTyped(e error) bool {
-	inner := wrappedBy(e)
-	return len(inner) == 1 && inner[0] != nil && isTypedError(inner[0])
 }
 
 func wrappedBy(e error) []error {

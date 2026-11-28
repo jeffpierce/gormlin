@@ -81,7 +81,8 @@ type UnitSpec struct {
 	OperationID seam.OpaqueID
 	// TraceID is used at a root when it is W3C-shaped (32 lowercase hex, not all
 	// zero); otherwise a fresh one is minted. Under a parent the parent's wins and
-	// a different supplied value is kept as trace_id_conflict.
+	// a different supplied value is reported as trace_id_conflict: the value
+	// when it is W3C-shaped, "<invalid>" otherwise.
 	TraceID seam.OpaqueID
 }
 
@@ -105,14 +106,14 @@ func StartUnit(ctx context.Context, log *slog.Logger, spec UnitSpec) (context.Co
 			u.opID = parent.opID
 		}
 		if supplied != "" && supplied != u.traceID {
-			u.conflict = boundText(supplied, maxIDBytes)
+			u.conflict = conflictText(supplied)
 		}
 	} else if ValidTraceID(supplied) {
 		u.traceID = supplied
 	} else {
 		u.traceID = mintHexID(16)
 		if supplied != "" {
-			u.conflict = boundText(supplied, maxIDBytes)
+			u.conflict = invalidTraceMarker
 		}
 	}
 	return context.WithValue(ctx, unitKey{}, u), u
@@ -177,4 +178,18 @@ func mintHexID(n int) string {
 			}
 		}
 	}
+}
+
+// invalidTraceMarker stands in trace_id_conflict for a supplied trace ID that
+// is not W3C-shaped: the conflict is reported, the caller's text is not kept.
+const invalidTraceMarker = "<invalid>"
+
+// conflictText is what trace_id_conflict keeps of a supplied ID that lost to
+// the parent's: the ID itself when it is W3C-shaped, so the two traces can be
+// joined, and the marker otherwise.
+func conflictText(supplied string) string {
+	if ValidTraceID(supplied) {
+		return supplied
+	}
+	return invalidTraceMarker
 }

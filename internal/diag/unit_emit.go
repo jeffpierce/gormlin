@@ -115,7 +115,7 @@ const (
 	routeDrop    unitRoute = iota // not written: below the floor, nothing will release it
 	routeHandle                   // the handler's own Handle: floor, debug selection and boot hold
 	routeForward                  // diag's own sinks directly: a must-record event skips the floor
-	routeHold                     // the boot hold, for a module-less event the floor refuses for now
+	routeHold                     // the boot hold: the floor refuses the event for now, the release may not
 )
 
 // unitRouteFor decides, before the event's fields are built, whether and how
@@ -127,8 +127,9 @@ const (
 // armed it is held like any other record, to be judged again once the
 // configured level is known. The Handler forwards a module-less record
 // whatever its level (handler.go Handle), which would turn every routine
-// event into a write, so a held module-less event goes to the hold directly;
-// the missing-module warning still fires once. Any other handler decides with
+// event into a write, so a held event goes to the hold directly (holdUnit),
+// which judges it again if the hold released while it was being built; the
+// missing-module warning still fires once. Any other handler decides with
 // its own Enabled.
 func unitRouteFor(log *slog.Logger, ev UnitEvent) unitRoute {
 	ctx := context.Background()
@@ -142,10 +143,7 @@ func unitRouteFor(log *slog.Logger, ev UnitEvent) unitRoute {
 	case ev.MustRecord:
 		return routeForward
 	}
-	state := filterState{module: dh.module, hasModule: dh.hasModule}
-	if ev.Module != "" {
-		state = filterState{module: string(ev.Module), hasModule: true}
-	}
+	state := unitFilterState(dh, ev)
 	held := dh.hold != nil && dh.hold.armed.Load() && ev.Level >= slog.LevelDebug
 	if !state.hasModule {
 		dh.warnMissingModule(ctx, UnitEventMessage)
@@ -157,8 +155,11 @@ func unitRouteFor(log *slog.Logger, ev UnitEvent) unitRoute {
 		}
 		return routeDrop
 	}
-	if dh.admit(state, ev.Level) || held {
+	switch {
+	case dh.admit(state, ev.Level):
 		return routeHandle
+	case held:
+		return routeHold
 	}
 	return routeDrop
 }
@@ -203,7 +204,7 @@ func emitUnit(log *slog.Logger, ev UnitEvent, route unitRoute) (ok bool) {
 	case routeForward:
 		err = view.forward(ctx, r)
 	case routeHold:
-		err = dh.hold.keep(ctx, view, r, filterState{module: view.module, hasModule: view.hasModule})
+		err = holdUnit(ctx, view, r, unitFilterState(view, ev))
 	default:
 		err = view.Handle(ctx, r)
 	}

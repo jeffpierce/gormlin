@@ -93,7 +93,7 @@ func parsePreviousText(data []byte) []Entry {
 		}
 		attrs := make(map[string]string)
 		for key, value := range fields {
-			if key == "time" || key == "level" || key == "msg" || sensitiveKey(key) || bodyKey(key) {
+			if !importedKey(key) {
 				continue
 			}
 			if len(attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
@@ -203,7 +203,7 @@ func parsePrevious(data []byte) []Entry {
 		_ = json.Unmarshal(raw["time"], &when)
 		entry := Entry{Time: when, Level: level, Message: bound(message, MaxDiagnosticValue), Attrs: map[string]string{}, PreviousSession: true}
 		for key, value := range raw {
-			if key == "time" || key == "level" || key == "msg" || sensitiveKey(key) || bodyKey(key) {
+			if !importedKey(key) {
 				continue
 			}
 			var text string

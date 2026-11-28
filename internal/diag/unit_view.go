@@ -1,6 +1,9 @@
 package diag
 
-import "log/slog"
+import (
+	"log/slog"
+	"strings"
+)
 
 // handlerOp is one WithAttrs (attrs) or WithGroup (group) call on a Handler.
 type handlerOp struct {
@@ -17,7 +20,10 @@ func withOp(ops []handlerOp, op handlerOp) []handlerOp {
 // with the event's value, and stay at the top level. A derived logger's
 // context before its first group is kept, less any key in canonical; context
 // from that group on comes back as extra, a group attribute the caller adds
-// to the record, so it stays nested as the logger had it.
+// to the record, so it stays nested as the logger had it. A logger key or
+// group that would read as a canonical one (the same name, or a dotted name
+// under one, which the text sink prints alike) gets a "_" after its first
+// segment, so "cause" becomes "cause_" and "cause.code" "cause_.code".
 func (h *Handler) unitView(canonical map[string]bool) (view *Handler, extra []slog.Attr) {
 	if len(h.ops) == 0 {
 		return h, nil
@@ -29,6 +35,7 @@ func (h *Handler) unitView(canonical map[string]bool) (view *Handler, extra []sl
 		kept := make([]slog.Attr, 0, len(h.ops[i].attrs))
 		for _, a := range h.ops[i].attrs {
 			if !canonical[a.Key] {
+				a.Key = clearOf(canonical, a.Key)
 				kept = append(kept, a)
 			}
 		}
@@ -41,7 +48,24 @@ func (h *Handler) unitView(canonical map[string]bool) (view *Handler, extra []sl
 			}
 		}
 	}
-	return &v, nestedOps(h.ops[i:])
+	extra = nestedOps(h.ops[i:])
+	for j := range extra {
+		extra[j].Key = clearOf(canonical, extra[j].Key)
+	}
+	return &v, extra
+}
+
+// clearOf returns key, or key with "_" after its first dotted segment while
+// that segment names a canonical key.
+func clearOf(canonical map[string]bool, key string) string {
+	head, rest, dotted := strings.Cut(key, ".")
+	for canonical[head] {
+		head += "_"
+	}
+	if dotted {
+		return head + "." + rest
+	}
+	return head
 }
 
 // nestedOps turns the calls from a WithGroup on into the group attribute
