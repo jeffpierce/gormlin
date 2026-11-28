@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -41,10 +40,14 @@ func typedErrorIn(err error) (seam.TypedError, bool) {
 
 // causeFromError derives a cause from the returned error: the wire contract's
 // TypedError when one is anywhere in the error tree (errors.As follows joins),
-// otherwise the Go error's type and text. The chain is errorChain's.
+// otherwise the Go error's type and text. The chain is errorChain's. With a
+// TypedError, the typed cause's own chain comes first and every other failure
+// joined beside it follows, so a sibling is never lost to the typed one.
 func causeFromError(err error) seam.Cause {
 	if typed, ok := typedErrorIn(err); ok {
-		return seam.CauseFromTypedError(typed)
+		c := seam.CauseFromTypedError(typed)
+		c.Chain = append(c.Chain, siblingChain(err)...)
+		return c
 	}
 	c := seam.Cause{Source: "go", Type: fmt.Sprintf("%T", err), Detail: err.Error()}
 	switch {
@@ -79,6 +82,45 @@ func errorChain(err error) []string {
 	}
 	walk(err)
 	return chain
+}
+
+// siblingChain is errorChain without the typed errors: the messages of the
+// failures that came back beside a TypedError, depth first. A join's own
+// message is skipped, since it only repeats its branches.
+func siblingChain(err error) []string {
+	var chain []string
+	var walk func(error)
+	walk = func(e error) {
+		for _, next := range wrappedBy(e) {
+			if len(chain) >= maxChainLinks {
+				return
+			}
+			if next == nil || isTypedError(next) {
+				continue
+			}
+			if _, join := next.(interface{ Unwrap() []error }); !join && !wrapsOnlyTyped(next) {
+				chain = append(chain, next.Error())
+			}
+			walk(next)
+		}
+	}
+	walk(err)
+	return chain
+}
+
+func isTypedError(e error) bool {
+	switch e.(type) {
+	case seam.TypedError, *seam.TypedError:
+		return true
+	}
+	return false
+}
+
+// wrapsOnlyTyped reports a plain wrapper whose one child is a TypedError: its
+// message is the typed error's text again.
+func wrapsOnlyTyped(e error) bool {
+	inner := wrappedBy(e)
+	return len(inner) == 1 && inner[0] != nil && isTypedError(inner[0])
 }
 
 func wrappedBy(e error) []error {
@@ -117,38 +159,6 @@ func boundCause(c seam.Cause) seam.Cause {
 	}
 	c.Chain = chain
 	return c
-}
-
-// scalarAttr reduces one field to a scalar the sinks cannot fail on. A field
-// whose key names a credential keeps its key and loses its value, whatever
-// the value's kind. Strings are redacted and bounded; anything that is not a plain scalar is rendered
-// with %v first. ok is false when the value could not be rendered at all; the
-// field is then kept with a fixed marker so its absence is visible.
-func scalarAttr(a slog.Attr) (out slog.Attr, ok bool) {
-	defer func() {
-		if recover() != nil {
-			out, ok = slog.String(a.Key, "<unrenderable>"), false
-		}
-	}()
-	v := a.Value.Resolve() // slog recovers a panicking LogValue into an error value
-	if sensitiveFieldName(a.Key) {
-		return slog.String(a.Key, redactedValue), true
-	}
-	switch v.Kind() {
-	case slog.KindString:
-		return slog.String(a.Key, safeText(v.String(), maxValueBytes)), true
-	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
-		return slog.Attr{Key: a.Key, Value: v}, true
-	case slog.KindTime:
-		return slog.Time(a.Key, v.Time()), true
-	}
-	raw := v.Any()
-	if err, isErr := raw.(error); isErr {
-		return slog.String(a.Key, safeText(err.Error(), maxValueBytes)), true
-	}
-	// %+v keeps struct field names, so a Password field is still named when
-	// the redactor reads the rendered text.
-	return slog.String(a.Key, safeText(fmt.Sprintf("%+v", raw), maxValueBytes)), true
 }
 
 func msOf(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

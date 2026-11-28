@@ -93,33 +93,34 @@ func (u *Unit) finish(err error, p any) {
 		return
 	}
 	ended := time.Now()
-	ev, write, ok := u.buildGuarded(err, p, ended)
+	ev, route, ok := u.buildGuarded(err, p, ended)
 	if !ok {
 		unitEmitFailures.Add(1)
-		ev, write = u.minimalEvent(p, ended), true
+		ev = u.minimalEvent(p, ended)
+		route = unitRouteFor(u.log, ev) // must-record: never dropped
 	}
-	if !emitUnit(u.log, ev, write) {
+	if !emitUnit(u.log, ev, route) {
 		unitEmitFailures.Add(1)
 	}
 }
 
 // buildGuarded builds the event and reports false if building panicked.
-func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, write, ok bool) {
+func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, route unitRoute, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	ev, write = u.build(err, p, ended)
-	return ev, write, true
+	ev, route = u.build(err, p, ended)
+	return ev, route, true
 }
 
 // build resolves the event. Severity depends only on the outcome, the effect,
 // a panic and the operator mark, so it is decided first; the cause and the
 // fields, which run producer code (Error, LogValue, String), are built only
-// when someone will see them: the record will be written (unitWrites) or a
+// when someone will see them: the record will be written (unitRouteFor) or a
 // listener is installed. A routine event the floor drops costs no LazyValue.
-func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
+func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	u.mu.Lock()
 	setOutcome, setEffect, setCause := u.outcome, u.effect, u.cause
 	stages := make([]UnitStage, len(u.stages))
@@ -150,9 +151,9 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
 	if durable && !ev.MustRecord {
 		ev.MustRecord = true // at its own level: a durable mark never raises one
 	}
-	write := unitWrites(u.log, ev)
-	if !write && unitListener.Load() == nil {
-		return ev, false
+	route := unitRouteFor(u.log, ev)
+	if route == routeDrop && unitListener.Load() == nil {
+		return ev, routeDrop
 	}
 
 	ev.Fields = make([]slog.Attr, 0, len(raw))
@@ -172,7 +173,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
 		ev.Cause = causeFromError(err)
 	}
 	ev.Cause = boundCause(ev.Cause)
-	return ev, write
+	return ev, route
 }
 
 // baseEvent fills every field that cannot fail to build.

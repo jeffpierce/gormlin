@@ -97,7 +97,7 @@ func parsePreviousText(data []byte) []Entry {
 				continue
 			}
 			if len(attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
-				attrs[key] = bound(value, MaxDiagnosticValue)
+				attrs[key] = importedValue(key, value)
 			}
 		}
 		if len(attrs) > MaxDiagnosticAttrs {
@@ -214,7 +214,7 @@ func parsePrevious(data []byte) []Entry {
 				continue
 			}
 			if len(entry.Attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
-				entry.Attrs[key] = bound(text, MaxDiagnosticValue)
+				entry.Attrs[key] = importedValue(key, text)
 			}
 		}
 		if len(entry.Attrs) > MaxDiagnosticAttrs {

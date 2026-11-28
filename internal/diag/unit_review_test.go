@@ -58,7 +58,7 @@ func TestUnitNamedCredentialFieldKeepsItsNameAndLosesItsValue(t *testing.T) {
 	})
 	mustNotLeak(t, line, "SYNTH-", "1234567")
 	for _, want := range []string{`"password":"<redacted>"`, `"api_key":"<redacted>"`,
-		`"Authorization":"<redacted>"`, `"client_secret":"<redacted>"`, `"input_tokens":42`, `User:someone`} {
+		`"Authorization":"<redacted>"`, `"client_secret":"<redacted>"`, `"input_tokens":42`, `\"User\":\"someone\"`} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("event lacks %s: %s", want, line)
 		}

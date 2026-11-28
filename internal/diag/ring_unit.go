@@ -80,7 +80,18 @@ func nestedCauseAttrs(dst map[string]string, raw json.RawMessage) bool {
 		if sensitiveKey(key) || json.Unmarshal(v, &text) != nil {
 			continue
 		}
-		dst[key] = bound(text, MaxDiagnosticValue)
+		dst[key] = importedValue(key, text)
 	}
 	return true
+}
+
+// importedValue is an attribute read back from a log file, bounded for the
+// ring. A cause ("cause", "cause.*", "error") is scrubbed with the
+// operator-summary rules first, on a pre-cut that leaves no partial token, so
+// the clip can never leave a fragment the scrub would have caught whole.
+func importedValue(key, text string) string {
+	if key == "cause" || key == "error" || strings.HasPrefix(key, "cause.") {
+		text, _ = RedactOperatorSummary(closeOpenEncodedString(preCut(text, 8*MaxDiagnosticValue)))
+	}
+	return bound(text, MaxDiagnosticValue)
 }

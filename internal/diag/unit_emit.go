@@ -107,44 +107,74 @@ func causeGroup(c seam.Cause) slog.Attr {
 	return slog.Group("cause", parts...)
 }
 
-// unitWrites decides, before the event's fields are built, whether its record
-// is written. A must-record event always is. Any other follows the floor:
-// through diag's own Handler that is the same admit rule (floor, or a module
-// named by --debug) a plain record gets, and a record the boot hold may still
-// release counts as written. A unit with no module, from its spec or from the
-// logger, also follows the floor. The Handler forwards a module-less record
+// unitRoute is how a finished unit's record is written, decided before its
+// fields are built.
+type unitRoute int
+
+const (
+	routeDrop    unitRoute = iota // not written: below the floor, nothing will release it
+	routeHandle                   // the handler's own Handle: floor, debug selection and boot hold
+	routeForward                  // diag's own sinks directly: a must-record event skips the floor
+	routeHold                     // the boot hold, for a module-less event the floor refuses for now
+)
+
+// unitRouteFor decides, before the event's fields are built, whether and how
+// its record is written. A must-record event always is. Any other follows the
+// floor: through diag's own Handler that is the same admit rule (floor, or a
+// module named by --debug) a plain record gets, and a record the boot hold
+// may still release counts as written. A unit with no module, from its spec
+// or from the logger, also follows the floor, and while the boot hold is
+// armed it is held like any other record, to be judged again once the
+// configured level is known. The Handler forwards a module-less record
 // whatever its level (handler.go Handle), which would turn every routine
-// event into a write; the missing-module warning still fires once. Any other
-// handler decides with its own Enabled.
-func unitWrites(log *slog.Logger, ev UnitEvent) bool {
+// event into a write, so a held module-less event goes to the hold directly;
+// the missing-module warning still fires once. Any other handler decides with
+// its own Enabled.
+func unitRouteFor(log *slog.Logger, ev UnitEvent) unitRoute {
 	ctx := context.Background()
 	h := log.Handler()
 	dh, own := h.(*Handler)
-	if !own {
-		return ev.MustRecord || h.Enabled(ctx, ev.Level)
+	switch {
+	case !own && (ev.MustRecord || h.Enabled(ctx, ev.Level)):
+		return routeHandle
+	case !own:
+		return routeDrop
+	case ev.MustRecord:
+		return routeForward
 	}
 	state := filterState{module: dh.module, hasModule: dh.hasModule}
 	if ev.Module != "" {
 		state = filterState{module: string(ev.Module), hasModule: true}
 	}
+	held := dh.hold != nil && dh.hold.armed.Load() && ev.Level >= slog.LevelDebug
 	if !state.hasModule {
 		dh.warnMissingModule(ctx, UnitEventMessage)
-		return ev.MustRecord || ev.Level >= slog.Level(dh.level.Load())
+		switch {
+		case ev.Level >= slog.Level(dh.level.Load()):
+			return routeHandle
+		case held:
+			return routeHold
+		}
+		return routeDrop
 	}
-	held := dh.hold != nil && dh.hold.armed.Load() && ev.Level >= slog.LevelDebug
-	return ev.MustRecord || dh.admit(state, ev.Level) || held
+	if dh.admit(state, ev.Level) || held {
+		return routeHandle
+	}
+	return routeDrop
 }
 
 // emitUnit hands a copy of ev to the listener, which sees every finished unit
-// whatever the floor, and writes the record when write is true. It reports
-// false when either failed; it never panics and never returns an error to the
-// work, whose result is already decided.
+// whatever the floor, and writes the record by route. It reports false when
+// either failed; it never panics and never returns an error to the work,
+// whose result is already decided.
 //
-// A must-record event skips the floor. When the logger's handler is diag's
-// own, that means forwarding straight to its sinks, the same path crash
-// evidence takes past the floor and the boot hold (handler.go Handle). Any
-// other handler gets the record without its Enabled check.
-func emitUnit(log *slog.Logger, ev UnitEvent, write bool) (ok bool) {
+// Through diag's own Handler the record is written by a view of it (unitView)
+// in which a derived logger's copy of a canonical key is left out, so each
+// key appears once with the event's value. A must-record event is forwarded
+// straight to the sinks, the same path crash evidence takes past the floor
+// and the boot hold (handler.go Handle). Any other handler gets the record
+// without its Enabled check, with whatever its own WithAttrs carries.
+func emitUnit(log *slog.Logger, ev UnitEvent, route unitRoute) (ok bool) {
 	ok = true
 	defer func() {
 		if recover() != nil {
@@ -154,18 +184,28 @@ func emitUnit(log *slog.Logger, ev UnitEvent, write bool) (ok bool) {
 	if fn := unitListener.Load(); fn != nil {
 		ok = callListener(*fn, cloneUnitEvent(ev))
 	}
-	if !write {
+	if route == routeDrop {
 		return ok
 	}
 	ctx := context.Background()
+	attrs := unitAttrs(ev)
 	r := slog.NewRecord(ev.EndedAt, ev.Level, UnitEventMessage, 0)
-	r.AddAttrs(unitAttrs(ev)...)
+	r.AddAttrs(attrs...)
 	h := log.Handler()
+	dh, own := h.(*Handler)
+	if !own {
+		return ok && h.Handle(ctx, r) == nil
+	}
+	view, extra := dh.unitView(attrKeys(attrs))
+	r.AddAttrs(extra...)
 	var err error
-	if dh, own := h.(*Handler); own && ev.MustRecord {
-		err = dh.forward(ctx, r)
-	} else {
-		err = h.Handle(ctx, r)
+	switch route {
+	case routeForward:
+		err = view.forward(ctx, r)
+	case routeHold:
+		err = dh.hold.keep(ctx, view, r, filterState{module: view.module, hasModule: view.hasModule})
+	default:
+		err = view.Handle(ctx, r)
 	}
 	return ok && err == nil
 }

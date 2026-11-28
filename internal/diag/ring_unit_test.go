@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -110,5 +111,31 @@ func TestRingUnitRowFromAnOlderFileIsScrubbed(t *testing.T) {
 	want := "fetch https://synthuser:<redacted>@example.test failed; Cookie: <redacted>"
 	if rows[0].Cause != want || rows[0].Message != "git.fetch failed" || rows[0].Attrs["cause.detail"] != want {
 		t.Fatalf("row = %+v, want cause %q", rows[0], want)
+	}
+}
+
+// An imported cause is scrubbed before it is clipped: a secret that the clip
+// would cut away from what the redactor recognises (the user-info's "@", a
+// key's tail) never survives as a fragment, in either log format.
+func TestRingImportedCauseIsScrubbedBeforeTheClip(t *testing.T) {
+	pad := strings.Repeat("x", MaxDiagnosticValue-30) // the clip falls just before the "@"
+	detail := pad + " https://synthuser:SYNTH-PW-41@example.test"
+	jsonLine := `{"time":"2026-11-27T00:00:00Z","level":"ERROR","msg":"unit.end","module":"message",` +
+		`"unit_kind":"git.fetch","outcome":"failed","operation_id":"op-synth-5",` +
+		`"cause":{"type":"exit_status","detail":"` + detail + `"}}` + "\n"
+	flatLine := `{"time":"2026-11-27T00:00:00Z","level":"WARN","msg":"legacy.fetch","module":"message",` +
+		`"operation_id":"op-synth-6","cause":"` + detail + `"}` + "\n"
+	textLine := `time=2026-11-27T00:00:00Z level=ERROR msg=unit.end module=message unit_kind=git.fetch outcome=failed ` +
+		`operation_id=op-synth-7 cause.type=exit_status cause.detail="` + detail + `"` + "\n"
+	rows := append(parsePrevious([]byte(jsonLine+flatLine)), parsePreviousText([]byte(textLine))...)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	for _, e := range rows {
+		for _, text := range []string{e.Cause, e.Attrs["cause"], e.Attrs["cause.detail"]} {
+			if strings.Contains(text, "SYNTH-") {
+				t.Fatalf("row %s keeps a fragment: %q", e.OperationID, text)
+			}
+		}
 	}
 }
