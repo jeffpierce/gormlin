@@ -132,6 +132,7 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
 	candidate.EmbeddingReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
+	learnFirstProfileInCommit(ctx, candidate, in, profile)
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
 		delete(s.engines, in.Database)

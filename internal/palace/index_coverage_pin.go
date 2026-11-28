@@ -86,10 +86,12 @@ func sameVectorCohort(stored, cohort VectorCohort) bool {
 }
 
 // cohortFromProfile converts a recorded embedding profile to the cohort a vector
-// scan is confined to. The fields map one to one, and ConfigRevision is not part
-// of a cohort (it travels in BuiltUnder beside it).
+// scan is confined to. The model is its canonical spelling, as storedVectorCohort
+// gives it, so a pin read from a run recorded as "m" and one recorded as
+// "m:latest" are one cohort and an alias-only edit retires no similarity state.
+// ConfigRevision is not part of a cohort (it travels in BuiltUnder beside it).
 func cohortFromProfile(profile seam.PalaceEmbeddingProfile) VectorCohort {
-	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme, Dimensions: profile.Dimensions}
+	return VectorCohort{Model: canonicalEmbeddingModel(profile.Model), InputScheme: profile.InputScheme, Dimensions: profile.Dimensions}
 }
 
 // pinnedCohortCandidate is one persisted profile under consideration, with the
@@ -138,7 +140,7 @@ func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 	if model == "" {
 		return VectorCohort{}, PinnedCohortSourceUnset
 	}
-	fallback := VectorCohort{Model: model}
+	fallback := VectorCohort{Model: canonicalEmbeddingModel(model)}
 	if store == nil {
 		return fallback, PinnedCohortSourceConfigModel
 	}

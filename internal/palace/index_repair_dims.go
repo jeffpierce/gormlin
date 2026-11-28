@@ -16,6 +16,7 @@ package palace
 //     (embeddingCompatible), so repair is the only thing that brings them back.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -75,20 +76,34 @@ func repairProbeCandidate(run indexRun, memories map[int64]*Memory, profile seam
 	return probe
 }
 
-// addNextRepairProbe runs after a repair item fails while the run still does
-// not know the model's dimensions: the failed row keeps its failure, and the
-// next candidate becomes a target so a later row can teach the run its size.
-// Each failure adds at most one probe, so a scope of rows the embedder refuses
-// costs one attempt per row, never a loop. It returns the added ID, or 0.
+// addNextRepairProbe runs when a repair run's queue is empty and the run still
+// does not know the model's dimensions: whatever happened to the rows it tried
+// (refused, deleted, changed), the next candidate becomes a target so a later row
+// can teach the run its size. Probing only on an empty queue means a probe never
+// waits behind a row that might teach the size first. Each call adds at most one
+// probe and a candidate is never added twice, so this ends. It returns the
+// added ID, or 0 without saving anything.
 func (s *IndexService) addNextRepairProbe(database, runID string) (int64, error) {
+	s.store.mu.Lock()
+	engine, err := s.store.readExistingEngineLocked(database)
+	var probe *Memory
+	if err == nil {
+		if run, ok := engine.IndexRuns[runID]; ok && run.Mode == "repair" && run.Profile.Dimensions == 0 {
+			probe = repairProbeCandidate(run, engine.Memories, run.Profile)
+		}
+	}
+	s.store.mu.Unlock()
+	if err != nil || probe == nil {
+		return 0, err
+	}
 	var added int64
-	_, err := s.persistRunIn(database, runID, func(run *indexRun, memories map[int64]*Memory) {
+	_, err = s.persistRunIn(database, runID, func(run *indexRun, memories map[int64]*Memory) {
 		if run.Mode != "repair" || run.Profile.Dimensions != 0 {
 			return
 		}
-		if probe := repairProbeCandidate(*run, memories, run.Profile); probe != nil {
-			added = probe.ID
-			run.Targets[probe.ID] = indexTarget{MemoryID: probe.ID, UpdatedAt: probe.UpdatedAt.UTC().Format(timeRFC3339Nano)}
+		if next := repairProbeCandidate(*run, memories, run.Profile); next != nil {
+			added = next.ID
+			run.Targets[next.ID] = indexTarget{MemoryID: next.ID, UpdatedAt: next.UpdatedAt.UTC().Format(timeRFC3339Nano)}
 			run.UpdatedAt = indexNow()
 			recomputeIndexCounts(run)
 		}
@@ -96,33 +111,104 @@ func (s *IndexService) addNextRepairProbe(database, runID string) (int64, error)
 	return added, err
 }
 
+// skipUnneededRepairTarget reports that a repair target no longer needs an
+// embedding: once the run knows the model's size, a row whose stored vector is
+// the configured model's, usable and of that size is not a repair target (it was
+// a probe, or something else embedded it meanwhile). A pending one leaves the
+// run; a failed one keeps its failure and is not tried again.
+func (s *IndexService) skipUnneededRepairTarget(ctx context.Context, run indexRun, target indexTarget) (bool, error) {
+	if run.Mode != "repair" || run.Profile.Dimensions < 1 || target.State == "succeeded" {
+		return false, nil
+	}
+	memory, err := s.store.Get(ctx, run.Database, target.MemoryID)
+	if err != nil || !sameModelVector(memory, run.Profile) || len(memory.Vector) != run.Profile.Dimensions {
+		return false, nil
+	}
+	if target.State != "" {
+		return true, nil
+	}
+	_, err = s.persistRun(run.Database, run.RunID, func(current *indexRun) {
+		if pending, ok := current.Targets[target.MemoryID]; ok && pending.State == "" {
+			delete(current.Targets, target.MemoryID)
+			delete(current.Issues, target.MemoryID)
+			current.UpdatedAt = indexNow()
+			recomputeIndexCounts(current)
+		}
+	})
+	return err == nil, err
+}
+
 // learnRunProfile records the profile of the run's first real embedding and,
 // for a repair run, adds every in-scope vector from the configured model whose
 // size differs from it, in the same save: a run interrupted after learning
-// never loses the targets that learning implied. It returns the added IDs in
-// ascending order for the worker's queue.
+// never loses the targets that learning implied. It returns, ascending, every
+// such target still pending, including any the embedding's own commit already
+// added (learnFirstProfileInCommit), for the worker's queue.
 func (s *IndexService) learnRunProfile(database, runID string, profile seam.PalaceEmbeddingProfile) (indexRun, []int64, error) {
-	var added []int64
+	var pending []int64
 	run, err := s.persistRunIn(database, runID, func(run *indexRun, memories map[int64]*Memory) {
 		run.Profile, run.UpdatedAt = profile, indexNow()
-		if run.Mode != "repair" || profile.Dimensions < 1 {
-			return
-		}
-		for id, memory := range memories {
-			if _, targeted := run.Targets[id]; targeted || memory == nil || !archiveIndexMatch(*memory, run.Archive) ||
-				!sameModelVector(*memory, profile) || len(memory.Vector) == profile.Dimensions {
-				continue
-			}
-			run.Targets[id] = indexTarget{MemoryID: id, UpdatedAt: memory.UpdatedAt.UTC().Format(timeRFC3339Nano)}
-			added = append(added, id)
-		}
+		pending = addRepairSizeTargets(run, memories)
 		recomputeIndexCounts(run)
 	})
 	if err != nil {
 		return run, nil, err
 	}
-	sort.Slice(added, func(i, j int) bool { return added[i] < added[j] })
-	return run, added, nil
+	return run, pending, nil
+}
+
+// addRepairSizeTargets adds, to a repair run that knows its size, every in-scope
+// vector of the configured model whose size differs, and returns the IDs of all
+// such targets that are still pending, ascending.
+func addRepairSizeTargets(run *indexRun, memories map[int64]*Memory) []int64 {
+	if run.Mode != "repair" || run.Profile.Dimensions < 1 {
+		return nil
+	}
+	var pending []int64
+	for id, memory := range memories {
+		if memory == nil || !archiveIndexMatch(*memory, run.Archive) || !sameModelVector(*memory, run.Profile) ||
+			len(memory.Vector) == run.Profile.Dimensions {
+			continue
+		}
+		target, targeted := run.Targets[id]
+		if !targeted {
+			target = indexTarget{MemoryID: id, UpdatedAt: memory.UpdatedAt.UTC().Format(timeRFC3339Nano)}
+			run.Targets[id] = target
+		}
+		if target.State == "" {
+			pending = append(pending, id)
+		}
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i] < pending[j] })
+	return pending
+}
+
+// learnFirstProfileInCommit puts what a run's first embedding teaches it into the
+// same snapshot save as the vector: the run's profile, the target's success and,
+// for a repair run, the targets that size implies. With two saves, a restart
+// between them resumed a run that had a committed vector but no dimensions, and
+// it re-embedded that row, overwriting the vector it should have learned from.
+// Only the index worker's own command for that exact pending target qualifies.
+func learnFirstProfileInCommit(ctx context.Context, candidate *snapshotData, in seam.PalaceEmbedRequest, profile seam.PalaceEmbeddingProfile) {
+	runID, _ := ctx.Value(indexRunTraceKey{}).(string)
+	run, ok := candidate.IndexRuns[runID]
+	if runID == "" || !ok || run.Profile.Dimensions != 0 || !stateIsLive(run.State) || profile.Dimensions < 1 {
+		return
+	}
+	target, ok := run.Targets[in.MemoryID]
+	if !ok || target.State != "" || targetCommandID(runID, in.MemoryID, target.UpdatedAt) != in.CommandID {
+		return
+	}
+	run = cloneIndexRun(run)
+	run.Profile = profile
+	target.State, target.Code, target.Message = "succeeded", "", ""
+	run.Targets[in.MemoryID] = target
+	delete(run.Issues, in.MemoryID)
+	addRepairSizeTargets(&run, candidate.Memories)
+	recomputeIndexCounts(&run)
+	run.Revision++
+	run.UpdatedAt = indexNow()
+	candidate.IndexRuns[runID] = run
 }
 
 // persistRunIn is persistRun with the candidate snapshot's memories in view, so

@@ -32,6 +32,7 @@ type dimsFixture struct {
 	dims         atomic.Int32 // size of every reply
 	later        atomic.Int32 // when non-zero, the size from the second reply on
 	refuse       atomic.Int32 // this many first requests are refused as over-context
+	hold         atomic.Value // func(request number), called before each reply
 	posts, other atomic.Int32
 	logs         bytes.Buffer
 }
@@ -47,6 +48,9 @@ func newDimsFixture(t *testing.T, dims int) *dimsFixture {
 			return
 		}
 		n := f.posts.Add(1)
+		if hold, ok := f.hold.Load().(func(int32)); ok {
+			hold(n)
+		}
 		if n <= f.refuse.Load() {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error":"the input length exceeds the context length"}`))

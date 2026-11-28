@@ -37,7 +37,22 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 	}
 
 	queue := indexIDs(run)
-	for len(queue) != 0 {
+	for {
+		if len(queue) == 0 && run.Mode == "repair" {
+			// A repair run that still has no size probes again (index_repair_dims.go).
+			probe, probeErr := s.addNextRepairProbe(database, runID)
+			if probeErr != nil {
+				s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
+				s.indexDiagnostic("error", runID, database, "probe_persist_failed", "snapshot_save_failed")
+				return
+			}
+			if probe != 0 {
+				queue = append(queue, probe)
+			}
+		}
+		if len(queue) == 0 {
+			break
+		}
 		memoryID := queue[0]
 		queue = queue[1:]
 		if ctx.Err() != nil {
@@ -52,6 +67,13 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		}
 		target, ok := run.Targets[memoryID]
 		if !ok || target.State == "succeeded" || target.State == "deleted" {
+			continue
+		}
+		if skip, skipErr := s.skipUnneededRepairTarget(ctx, run, target); skipErr != nil {
+			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
+			s.indexRecordDiagnostic("error", run, target, "skip_persist_failed", "snapshot_save_failed")
+			return
+		} else if skip {
 			continue
 		}
 		if _, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() }); err != nil {
@@ -110,17 +132,6 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				return
 			}
 			s.indexRecordDiagnostic("error", run, target, "failed", code)
-			if run.Mode == "repair" && run.Profile.Dimensions == 0 {
-				probe, probeErr := s.addNextRepairProbe(database, runID)
-				if probeErr != nil {
-					s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
-					s.indexDiagnostic("error", runID, database, "probe_persist_failed", "snapshot_save_failed")
-					return
-				}
-				if probe != 0 {
-					queue = append(queue, probe)
-				}
-			}
 			continue
 		}
 		retry, err := s.reconcileIndexTarget(ctx, database, runID, memoryID, target.UpdatedAt, true)
