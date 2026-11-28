@@ -35,7 +35,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}()
 	}()
 	if !a.beginSend() {
-		failure := runtimeAdmissionFailure("message_authority_closed")
+		failure := authorityClosedFailure()
 		noteSendDecision(turn, seam.Accepted{Envelope: seam.Envelope{OperationID: operationID}, State: seam.AcceptanceRejected, Error: &failure}, "")
 		return seam.Accepted{}, failure
 	}

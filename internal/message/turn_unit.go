@@ -150,15 +150,18 @@ func settleUnqueuedTurn(turn *diag.Unit, err error) {
 }
 
 // unitOutcomeFor maps the wire outcome onto the unit vocabulary. Interrupted
-// means nobody could confirm what the provider or the local commit did.
+// means nobody could confirm what the provider or the local commit did. A
+// Stop (or a shutdown cut-off) is cancelled even when the work done before it
+// was saved: the stop was asked for, so it is no failure; the saved part stays
+// visible as partial_committed and a committed effect beside it.
 func unitOutcomeFor(outcome seam.Outcome, partial bool) seam.UnitOutcome {
 	switch {
+	case outcome == seam.OutcomeCancelled:
+		return seam.UnitOutcomeCancelled
 	case partial:
 		return seam.UnitOutcomePartial
 	case outcome == seam.OutcomeCompleted:
 		return seam.UnitOutcomeCompleted
-	case outcome == seam.OutcomeCancelled:
-		return seam.UnitOutcomeCancelled
 	case outcome == seam.OutcomeHeld:
 		return seam.UnitOutcomeHeld
 	case outcome == seam.OutcomeInterrupted:
