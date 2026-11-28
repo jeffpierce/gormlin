@@ -1,10 +1,12 @@
 package palace
 
-// whiff_quoted_credential_test.go — two ways a matched_terms entry went wrong
-// on 34c71e3: an anchor segment that holds only a quoted credential value,
-// its label left in the prompt, logged the value's terms; and a database
-// named like a credential key had its memory id erased by diag's redaction
-// while the decision still counted as recorded. Every credential is synthetic.
+// whiff_quoted_credential_test.go — ways a matched_terms entry went wrong on
+// 34c71e3: an anchor segment that holds only a quoted credential value, its
+// label left in the prompt, logged the value's terms; a database named like a
+// credential key had its memory id erased by diag's redaction while the
+// decision still counted as recorded; and a credential cut by recall's
+// query-size bound left stub tokens no pattern recognises. Every credential is
+// synthetic.
 
 import (
 	"context"
@@ -82,5 +84,30 @@ func TestWhiffMatchedTermsOmitAnEntryRedactionWouldChange(t *testing.T) {
 	}
 	if !m.add("s0 main#1 lexical multi_term admitted=orchard+valves") {
 		t.Fatal("a clean entry was refused")
+	}
+}
+
+// A credential that whiffRecallQuery's 4096-byte cut runs through still marks
+// every token the cut query yields from it, at every cut position. A JSON
+// key's name is a label that diag keeps too, so it is not asked for.
+func TestWhiffSensitiveTermsSurviveTheQueryCut(t *testing.T) {
+	for _, secret := range []string{syntheticAnthropicKey, syntheticPassword, syntheticBearer, `{"api_key":"Ünïcode-Tapir-77"}`} {
+		for back := 1; back < len(secret); back++ {
+			text := strings.Repeat("orchard ", 600)[:seam.PalaceRecallMaxQueryBytes-back-1] + " " + secret + " pump"
+			query := whiffRecallQuery(text)
+			if len(query) >= len(text) {
+				t.Fatalf("query was not cut (%d of %d bytes)", len(query), len(text))
+			}
+			sensitive := whiffSegmentSensitive(nil, text, query)
+			tail := query[strings.LastIndex(query, " ")+1:]
+			for _, token := range TokenizeFieldStats(tail) {
+				if strings.Contains(`"api_key":`, token) && strings.HasPrefix(secret, "{") {
+					continue
+				}
+				if _, ok := sensitive[token]; !ok {
+					t.Errorf("cut %d bytes into %.12q: token %q is not protected", back, secret, token)
+				}
+			}
+		}
 	}
 }

@@ -17,7 +17,8 @@ package palace
 // `password="…"` becomes a segment holding only the value, with its label and
 // quotes gone and no credential shape left. So the run also finds the spans on
 // the whole prompt once (whiffRun.sensitive), and each segment's set is that
-// union its own (whiffSegmentSensitive). Retrieval is untouched: only what is
+// union its own (whiffSegmentSensitive), found on the segment's whole text even
+// when recall's query is cut at seam.PalaceRecallMaxQueryBytes. Retrieval is untouched: only what is
 // logged is protected.
 
 import (
@@ -34,19 +35,30 @@ const whiffRedactedTerm = "<redacted>"
 // credential-shaped spans of query, as recall would spell them. nil means the
 // query holds none.
 func whiffSensitiveTerms(query string) map[string]struct{} {
-	masked, count := diag.RedactTextPreservingLength(query)
-	if count == 0 || len(masked) != len(query) {
+	return whiffSensitiveTermsOfPrefix(query, len(query))
+}
+
+// whiffSensitiveTermsOfPrefix is whiffSensitiveTerms for the first n bytes of
+// text, the query recall actually tokenizes when whiffRecallQuery cut the
+// segment at seam.PalaceRecallMaxQueryBytes. The spans are found on the whole
+// text, so a credential the cut leaves too short to match a pattern (an
+// "sk-ant-api03-Vx" stub, a bare label) still marks every token the cut query
+// yields from it. n must be on a rune boundary.
+func whiffSensitiveTermsOfPrefix(text string, n int) map[string]struct{} {
+	masked, count := diag.RedactTextPreservingLength(text)
+	if count == 0 || len(masked) != len(text) {
 		return nil
 	}
+	query, maskedQuery := text[:n], masked[:n]
 	sensitive := map[string]struct{}{}
-	// Every token of every masked span, tokenized on its own.
-	for start := 0; start < len(query); {
-		if masked[start] == query[start] {
+	// Every token of every masked span within the query, tokenized on its own.
+	for start := 0; start < n; {
+		if maskedQuery[start] == query[start] {
 			start++
 			continue
 		}
 		end := start
-		for end < len(query) && masked[end] != query[end] {
+		for end < n && maskedQuery[end] != query[end] {
 			end++
 		}
 		start, end = runeFloor(query, start), runeCeil(query, end)
@@ -55,10 +67,10 @@ func whiffSensitiveTerms(query string) map[string]struct{} {
 		}
 		start = end
 	}
-	// And every token the full text yields that the masked text does not: a
+	// And every token the query yields that the masked query does not: a
 	// token recall forms across a span's edge is the span's too.
 	clean := map[string]struct{}{}
-	for _, token := range TokenizeFieldStats(masked) {
+	for _, token := range TokenizeFieldStats(maskedQuery) {
 		clean[token] = struct{}{}
 	}
 	for _, token := range TokenizeFieldStats(query) {
@@ -66,14 +78,17 @@ func whiffSensitiveTerms(query string) map[string]struct{} {
 			sensitive[token] = struct{}{}
 		}
 	}
+	if len(sensitive) == 0 {
+		return nil
+	}
 	return sensitive
 }
 
 // whiffSegmentSensitive is the protected-term set for one segment: the terms
-// from the whole prompt's credential spans plus those of the segment's own
-// query text.
-func whiffSegmentSensitive(prompt map[string]struct{}, query string) map[string]struct{} {
-	own := whiffSensitiveTerms(query)
+// from the whole prompt's credential spans plus those of the query recall
+// tokenizes for the segment, a prefix of the segment's text (whiffRecallQuery).
+func whiffSegmentSensitive(prompt map[string]struct{}, segmentText, query string) map[string]struct{} {
+	own := whiffSensitiveTermsOfPrefix(segmentText, len(query))
 	if len(prompt) == 0 {
 		return own
 	}
