@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -15,12 +16,22 @@ import (
 // (tools.NotStartedError), and carrying the stop's own cause. An operation
 // whose cancel was requested before its context ended carries
 // context.Canceled.
-func notStarted(ctx context.Context, message string) error {
+//
+// The message names what stopped it: subject, then "timed out" for a passed
+// deadline or "cancelled" otherwise, then where it was (stage).
+func notStarted(ctx context.Context, subject, stage string) error {
 	cause := context.Cause(ctx)
 	if cause == nil {
 		cause = context.Canceled
 	}
-	return &tools.NotStartedError{Message: message, Cause: cause}
+	verb := "cancelled"
+	if errors.Is(cause, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		verb = "timed out"
+		if !errors.Is(cause, context.DeadlineExceeded) {
+			cause = fmt.Errorf("%w: %w", context.DeadlineExceeded, cause)
+		}
+	}
+	return &tools.NotStartedError{Message: subject + " " + verb + " " + stage, Cause: cause}
 }
 
 // hostToolAdmission is the pre-registry native admission fence. The actual
@@ -54,7 +65,7 @@ func (a *Authority) enterNormalTool(ctx context.Context, op *opState, callID str
 		a.mu.Lock()
 		if ctx.Err() != nil || op.cancelRequested {
 			a.mu.Unlock()
-			return nil, notStarted(ctx, "tool call cancelled before admission")
+			return nil, notStarted(ctx, "tool call", "before admission")
 		}
 		if !op.operatorWaitActive {
 			op.hostCalls++
@@ -69,7 +80,7 @@ func (a *Authority) enterNormalTool(ctx context.Context, op *opState, callID str
 		a.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, notStarted(ctx, "tool call cancelled while operator wait is active")
+			return nil, notStarted(ctx, "tool call", "while operator wait is active")
 		case <-wake:
 		}
 	}
@@ -96,7 +107,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 				a.removeOperatorWaitLocked(op, queued)
 			}
 			unlock()
-			return nil, notStarted(ctx, "operator wait cancelled before admission")
+			return nil, notStarted(ctx, "operator wait", "before admission")
 		}
 		if op.operatorWaitActive && op.operatorWaitCallID != callID {
 			queued = &operatorWaitRequest{callID: callID, ready: make(chan struct{})}
@@ -114,7 +125,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 					a.removeOperatorWaitLocked(op, queued)
 				}
 				unlock()
-				return nil, notStarted(ctx, "operator wait cancelled while queued: "+ctx.Err().Error())
+				return nil, notStarted(ctx, "operator wait", "while queued")
 			case <-queued.ready:
 				continue
 			}
@@ -132,7 +143,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 			select {
 			case <-ctx.Done():
 				a.cancelOperatorWait(op)
-				return nil, notStarted(ctx, "operator wait cancelled while draining host calls")
+				return nil, notStarted(ctx, "operator wait", "while draining host calls")
 			case <-wake:
 			}
 			a.mu.Lock()
@@ -143,7 +154,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 		if ctx.Err() != nil || op.cancelRequested {
 			changed = a.clearOperatorWaitLocked(op, !op.cancelRequested) || changed
 			unlock()
-			return nil, notStarted(ctx, context.Canceled.Error())
+			return nil, notStarted(ctx, "operator wait", "before it parked")
 		}
 		if !op.executionActive {
 			changed = a.clearOperatorWaitLocked(op, true) || changed

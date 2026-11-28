@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -67,5 +68,34 @@ func TestLoopCauseScrubsCredentialForms(t *testing.T) {
 	typed := loopCause("x", seam.TypedError{Code: "ERR-STORE", Message: "write postgres://svc:SYNTH-DB-12@db.test failed"})
 	if strings.Contains(typed.Detail, "SYNTH-DB-12") {
 		t.Errorf("typed cause keeps the password: %+v", typed)
+	}
+}
+
+// Independent re-review (P3): a deadline that passes before admission is a
+// timeout with no effect, and its cause says deadline, not cancellation.
+func TestAdmissionDeadlineIsNotACancellation(t *testing.T) {
+	op := &opState{dispatchStarted: true}
+	a := &Authority{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	execution := tools.ExecutionContextFrom(fullTierCtx())
+	execution.EnterTool = a.enterTool(op)
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	defer slog.SetDefault(previous)
+	ctx, cancel := context.WithDeadline(tools.WithExecutionContext(context.Background(), execution), time.Now().Add(-time.Second))
+	defer cancel()
+	ran := false
+	registry := tools.NewRegistry()
+	registry.Register(tools.ToolDefinition{Name: "probe"}, func(context.Context, tools.ToolCall) (string, error) {
+		ran = true
+		return "", nil
+	})
+	if _, err := registry.Run(ctx, tools.ToolCall{ID: "call-late", Name: "probe"}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if ran || strings.Contains(output.String(), "cancel") || strings.Contains(output.String(), string(seam.CodeCancelled)) ||
+		!strings.Contains(output.String(), `"outcome":"timeout"`) || !strings.Contains(output.String(), `"effect_state":"none"`) ||
+		!strings.Contains(output.String(), `"type":"deadline_before_handler"`) || !strings.Contains(output.String(), "tool call timed out before admission") {
+		t.Fatalf("ran=%t log=%s", ran, output.String())
 	}
 }

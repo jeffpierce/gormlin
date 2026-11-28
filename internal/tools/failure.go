@@ -158,8 +158,15 @@ func failureFromError(err error) *Failure {
 		}
 		if f.Cause.Source == registrySource || f.Cause.Source == "context" {
 			f.Cause.Source, f.Cause.Type = registrySource, "cancelled_before_handler"
+			if f.Kind == FailureTimeout {
+				// A deadline, not a Stop: no cancellation code or wording.
+				f.Cause.Type = "deadline_before_handler"
+				if f.Cause.Code == seam.CodeCancelled {
+					f.Cause.Code = ""
+				}
+			}
 		}
-		if f.Cause.Code == "" {
+		if f.Cause.Code == "" && f.Kind != FailureTimeout {
 			f.Cause.Code = seam.CodeCancelled
 		}
 		return f
