@@ -180,6 +180,7 @@ func previousEntry(when time.Time, level, message string, attrs map[string]strin
 	entry.TraceID = attrs["trace_id"]
 	entry.ErrorType = firstAttr(attrs, "error_type", "cause_type")
 	entry.Cause = firstAttr(attrs, "cause", "error", "reason")
+	projectUnitRow(&entry)
 	return entry
 }
 
@@ -207,6 +208,9 @@ func parsePrevious(data []byte) []Entry {
 			}
 			var text string
 			if json.Unmarshal(value, &text) != nil {
+				if key == "cause" {
+					nestedCauseAttrs(entry.Attrs, value)
+				}
 				continue
 			}
 			if len(entry.Attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
@@ -228,6 +232,7 @@ func parsePrevious(data []byte) []Entry {
 		entry.TraceID = entry.Attrs["trace_id"]
 		entry.ErrorType = firstAttr(entry.Attrs, "error_type", "cause_type")
 		entry.Cause = firstAttr(entry.Attrs, "cause", "error", "reason")
+		projectUnitRow(&entry)
 		rows = append(rows, entry)
 	}
 	_ = scanner.Err()
