@@ -185,8 +185,9 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 		childAttachment = &a
 	}
 	created := time.Now().UTC()
+	traceID, parentUnitID := spawnTraceParent(ctx)
 	out = seam.ChildAdmission{SchemaVersion: seam.ChildAdmissionSchema, WorkOriginID: origin,
-		CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(),
+		CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: traceID, ParentUnitID: parentUnitID, ReceiptID: seam.NewOpaqueID(),
 		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID,
 		Source: parent, Destination: parent, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,

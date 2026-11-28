@@ -31,6 +31,9 @@ func (a *Authority) sendEntry(ctx context.Context, cmd seam.SendCommand, sink Si
 	}); ok {
 		reservedCtx, reservation, err := owner.ReserveMessageCommand(ctx, cmd)
 		if err != nil {
+			// Refused before send: the fence holds (no operation, route, sink
+			// record or durable write), but the refusal is still the turn's.
+			a.endReservationRefusal(ctx, cmd, err)
 			return seam.Accepted{}, err
 		}
 		if reservation != nil {

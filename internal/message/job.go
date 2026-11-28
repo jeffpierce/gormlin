@@ -74,7 +74,11 @@ type dispatchJob struct {
 	dispatchStartedAt                        *time.Time
 	acceptedAt                               time.Time
 	queuedAt                                 time.Time
-	receiptID                                seam.OpaqueID
+	// pickedAt is when this process's scheduler handed the job to its worker.
+	// Unlike dispatchStartedAt, which a restored policy park keeps from the
+	// process that first dispatched it, it is always this process's own.
+	pickedAt  time.Time
+	receiptID seam.OpaqueID
 	// preparedEstimate is the estimated input of the last prepared provider
 	// request; contextOverflow is set only during one overflow recovery;
 	// rejectedSummary is set when a context-summary request was rejected as

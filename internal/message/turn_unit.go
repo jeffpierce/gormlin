@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -23,7 +24,19 @@ const turnUnitKind = "message.turn"
 // is the operation's trace id on every record it writes (envelope, receipt,
 // result, log lines), so the wire and the event agree.
 func (a *Authority) startTurn(ctx context.Context, operationID seam.OpaqueID, cmd seam.SendCommand) (context.Context, *diag.Unit) {
-	ctx, turn := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: turnUnitKind, Module: seam.ModuleMessage, OperationID: operationID})
+	spec := diag.UnitSpec{Kind: turnUnitKind, Module: seam.ModuleMessage, OperationID: operationID}
+	durable, fromWork := ctx.Value(workTraceParentKey{}).(workTraceParent)
+	fromWork = fromWork && diag.UnitFrom(ctx) == nil // a live parent wins
+	if fromWork {
+		spec.TraceID = durable.traceID
+	}
+	ctx, turn := diag.StartUnit(ctx, a.log, spec)
+	if fromWork && durable.parentUnitID != "" {
+		// The admitting unit ended long ago, maybe in an earlier process, so
+		// it is not in ctx; the foundation takes a parent only from ctx, so
+		// its id travels as a field until UnitSpec can name a durable parent.
+		turn.Set("spawn_parent_unit_id", durable.parentUnitID)
+	}
 	turn.Set("conversation_id", string(cmd.ConversationID))
 	turn.Set("command_id", string(cmd.CommandID))
 	turn.Set("standing_agent_id", string(cmd.StandingAgentID))
@@ -50,7 +63,36 @@ func (a *Authority) startRestoredTurn(ctx context.Context, job *dispatchJob, par
 	turn.Set("command_id", string(op.commandID))
 	turn.Set("restored", true)
 	turn.Set("park_id", string(parkID))
+	if start := job.dispatchStartedAt; start != nil && !start.IsZero() {
+		turn.Set("original_dispatch_started_at", start.UTC().Format(time.RFC3339Nano))
+	}
 	op.turn = turn
+}
+
+// workTraceParent is the durable diagnostic parent of executor-sent work:
+// the trace and unit that admitted it (a child spawned by a tool call).
+type workTraceParent struct {
+	traceID      seam.OpaqueID
+	parentUnitID string
+}
+
+type workTraceParentKey struct{}
+
+// withWorkTraceParent puts the admission's durable trace parent in ctx, when
+// the admission keeps one, for startTurn. The work executor sends on its own
+// context, so without this a spawned child's turns would start new traces.
+func withWorkTraceParent(ctx context.Context, admission any) context.Context {
+	source, ok := admission.(interface {
+		WorkTraceParent(context.Context) (seam.OpaqueID, string, bool)
+	})
+	if !ok {
+		return ctx
+	}
+	traceID, parentUnitID, found := source.WorkTraceParent(ctx)
+	if !found || !diag.ValidTraceID(string(traceID)) {
+		return ctx
+	}
+	return context.WithValue(ctx, workTraceParentKey{}, workTraceParent{traceID: traceID, parentUnitID: parentUnitID})
 }
 
 // noteSendDecision records send's admission decision on the turn: accepted
@@ -138,11 +180,27 @@ func settleTurn(job *dispatchJob, outcome seam.Outcome, failure *seam.TypedError
 		setTurnCause(turn, *failure)
 	}
 	turn.Count("usage_attempts", int64(len(job.usageAttemptIDs)))
-	if start := job.dispatchStartedAt; start != nil && !start.IsZero() {
-		if !job.queuedAt.IsZero() && start.After(job.queuedAt) {
-			turn.AddStage("queue", start.Sub(job.queuedAt))
+	addTurnRunStages(turn, job.queuedAt, job.pickedAt, now)
+}
+
+// addTurnRunStages closes the queue and dispatch stages on this process's own
+// clock readings: queued, then picked by the scheduler, then terminal. A turn
+// cancelled before it was picked spent all its time queued. A restored
+// policy park is queued again on restore, so host downtime is in neither
+// stage; its original dispatch start stays on the receipt and as a field.
+func addTurnRunStages(turn *diag.Unit, queuedAt, pickedAt, now time.Time) {
+	if queuedAt.IsZero() {
+		return
+	}
+	if pickedAt.IsZero() || pickedAt.Before(queuedAt) {
+		if now.After(queuedAt) {
+			turn.AddStage("queue", now.Sub(queuedAt))
 		}
-		turn.AddStage("dispatch", now.Sub(*start))
+		return
+	}
+	turn.AddStage("queue", pickedAt.Sub(queuedAt))
+	if now.After(pickedAt) {
+		turn.AddStage("dispatch", now.Sub(pickedAt))
 	}
 }
 
@@ -189,6 +247,24 @@ func unsettledCause(e *seam.WorkAdmissionUnsettledError) seam.Cause {
 		c.Chain = []string{typedCauseType(e.Cause)}
 	}
 	return c
+}
+
+// endReservationRefusal writes the canonical turn event of a GUI command the
+// store refused to reserve (a duplicate of an admitted command, or no live
+// attachment) before send began. The command never got an operation, so the
+// event has none; it changes nothing outside itself. A typed refusal is
+// refused; any other error is the turn's failure.
+func (a *Authority) endReservationRefusal(ctx context.Context, cmd seam.SendCommand, err error) {
+	_, turn := a.startTurn(ctx, "", cmd)
+	turn.Set("refusal_stage", "command_reservation")
+	turn.SetEffect(seam.EffectNone)
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		noteSendDecision(turn, seam.Accepted{State: seam.AcceptanceRejected, Error: &typed}, "")
+		turn.End(nil)
+		return
+	}
+	turn.End(&err)
 }
 
 // endReleasedTurn ends the turn of retained work released at shutdown: the

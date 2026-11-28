@@ -24,11 +24,16 @@ type ChildCreateCommand struct {
 // ChildAdmission is the immutable durable intent receipt. It is not evidence
 // of provider acceptance, child execution, or current attachment liveness.
 type ChildAdmission struct {
-	SchemaVersion      string                  `json:"schema_version"`
-	WorkOriginID       OpaqueID                `json:"work_origin_id"`
-	CommandID          OpaqueID                `json:"command_id"`
-	OperationID        OpaqueID                `json:"operation_id"`
-	TraceID            OpaqueID                `json:"trace_id"`
+	SchemaVersion string   `json:"schema_version"`
+	WorkOriginID  OpaqueID `json:"work_origin_id"`
+	CommandID     OpaqueID `json:"command_id"`
+	OperationID   OpaqueID `json:"operation_id"`
+	TraceID       OpaqueID `json:"trace_id"`
+	// ParentUnitID is the diagnostic unit that admitted the child (the
+	// spawning tool call or turn), so the child's later turns, sent by the
+	// work executor on its own context, still name it. Empty on admissions
+	// written before it existed or admitted outside any unit.
+	ParentUnitID       string                  `json:"parent_unit_id,omitempty"`
 	ReceiptID          OpaqueID                `json:"receipt_id"`
 	Producer           WorkProducerIdentity    `json:"producer"`
 	ProducerRevision   int64                   `json:"producer_revision"`

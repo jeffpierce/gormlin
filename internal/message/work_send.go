@@ -17,6 +17,7 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 		return seam.WorkSendResult{}, workRefusal("work_capability_invalid", "the work dispatch capability is not owned by this authority")
 	}
 	cmd, replay, err := admission.Prepare(ctx)
+	ctx = withWorkTraceParent(ctx, admission)
 	if err != nil {
 		var pending *seam.WorkAdmissionUnsettledError
 		if errors.As(err, &pending) {

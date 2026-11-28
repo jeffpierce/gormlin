@@ -36,6 +36,9 @@ export async function startXvfb() {
 // and the WSL wall clock steps backwards by seconds during runs (dmesg: 'Time jumped backwards').
 export const mono = () => performance.now();
 
+// A turn's one end-of-turn record (internal/message/turn_unit.go), finished and saved.
+export const committedTurn = (r) => r.msg === 'unit.end' && r.unit_kind === 'message.turn' && r.outcome === 'completed' && r.effect_state === 'committed';
+
 const parse = (text) => {
   const out = [];
   for (const line of text.split('\n')) {
