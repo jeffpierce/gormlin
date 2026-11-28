@@ -35,7 +35,7 @@ Where the Palace lives and how it finds things by meaning. See [Memory](memory.m
 | Embedding ollama URL | The Ollama address used to turn text into embeddings. Used by the next embedding or semantic search, no restart. It must be an absolute `http` or `https` URL. The same address is what [Auto routing](auto-routing.md) uses to reach its decision model. |
 | Embedding model | The embedding model name. Must not be empty. |
 | Embedding keep-alive | Ollama's keep-alive value, taken by the next embedding or search. |
-| Embedding timeout (s) | Whole seconds before an embedding or search gives up. Capped at 600. |
+| Embedding timeout (s) | Whole seconds an embedding or search may take, connection setup included. Any whole number from 1 up; Gormlin does not cap it, and nothing else shortens it. Stop or cancel still ends the work sooner. |
 
 ### Browser
 
