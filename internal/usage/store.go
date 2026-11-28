@@ -86,16 +86,22 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 	if a.Metadata.VendorID == "" || a.Metadata.BillingLaneID == "" || a.Metadata.IntendedClass == "" {
 		return errors.New("usage requires exact accepted vendor and billing intent")
 	}
+	// Only the last pass's policy fields reach the event (unit_admit_eval.go).
+	// This defer runs before unit.End.
+	var pass *admitEval
+	defer func() { pass.apply(unit) }()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		moneyObservation, err := s.preflightMoneyAdmission(ctx, a, preparation)
+		passCtx, eval := withAdmitEval(ctx)
+		pass = eval
+		moneyObservation, err := s.preflightMoneyAdmission(passCtx, a, preparation)
 		if err != nil {
 			return err
 		}
 		s.opMu.Lock()
-		err = s.admitCapturedAttempt(ctx, a, preparation, moneyObservation)
+		err = s.admitCapturedAttempt(passCtx, a, preparation, moneyObservation)
 		s.opMu.Unlock()
 		if !errors.Is(err, errMoneyAdmissionChanged) {
 			return err
@@ -148,11 +154,12 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 			admissionReason = reasonModelPriceUnavailable
 		}
 	}
-	recordRequestAdmission(unit, a, decision, countReason, admissionReason, requestHeld, held, continuing,
+	rec := admitRecorderFrom(ctx)
+	recordRequestAdmission(rec, a, decision, countReason, admissionReason, requestHeld, held, continuing,
 		admissionCeilingRule(continuing, requestHeld, timeHeld, moneyHeld, countReason, timeReason(timeDecision), moneyReason(moneyDecision)), policyErr)
-	recordMoneySummary(unit, moneyDecision)
+	recordMoneySummary(rec, moneyDecision)
 	if timeDecision == nil {
-		unit.Set("time_policy_outcome", "not_evaluated")
+		rec.Set("time_policy_outcome", "not_evaluated")
 	}
 	v := seam.UsageAttemptView{Attribution: a, Outcome: "admitted", Coverage: "pending", Reason: "no_provider_usage_observed", UsageEvidenceClass: "pending", ProviderSession: a.ProviderSession, PolicyDecision: &decision, TimePolicyDecision: timeDecision}
 	v.PolicyAuthorization = authorization
@@ -179,7 +186,7 @@ func (s *Store) admitCapturedAttempt(ctx context.Context, a seam.UsageAttributio
 	}
 	s.attempts.put(st)
 	if held && preparation != nil {
-		unit.Set("park_checkpoint_phase", preparation.Checkpoint.Phase)
+		rec.Set("park_checkpoint_phase", preparation.Checkpoint.Phase)
 	}
 	if !held {
 		s.warnPolicyUnavailableContinued(a, decision, countReason, policyErr, timeDecision, moneyDecision)

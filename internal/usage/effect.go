@@ -126,6 +126,7 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 	}
 	v := st.view
 	unit := diag.UnitFrom(ctx)
+	recordRetained(unit, st)
 	if v.FinishedAt != nil {
 		if v.Outcome != result.Outcome || v.NoEffectQualified != result.NoEffectQualified {
 			return errors.New("usage terminal result conflicts with retained outcome")

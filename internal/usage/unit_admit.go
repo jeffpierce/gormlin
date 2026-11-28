@@ -37,14 +37,24 @@ func (s *Store) startAdmitUnit(ctx context.Context, a seam.UsageAttribution) (co
 	unit.Set("dispatch_ordinal", a.DispatchOrdinal)
 	unit.Set("vendor_id", a.Metadata.VendorID)
 	unit.Set("intended_class", a.Metadata.IntendedClass)
+	// The scope is known from the attribution alone, so an admission that
+	// ends early (incomplete identity, the recovery fence, a duplicate, a
+	// policy error) still names its account, route, model and billing lane.
+	scope := policyScope(a)
+	unit.Set("account_id", scope.AccountID)
+	unit.Set("route_instance_id", scope.RouteInstanceID)
+	unit.Set("vendor_model_id", scope.VendorModelID)
+	unit.Set("execution_mode", scope.ExecutionMode)
+	unit.Set("model_binding_id", scope.ModelBindingID)
+	unit.Set("billing_lane_id", scope.BillingLaneID)
 	return ctx, unit
 }
 
-// recordRequestAdmission puts on the admit event what the request-policy
-// admission line (store.go "usage: request policy admission") carried.
-func recordRequestAdmission(unit *diag.Unit, a seam.UsageAttribution, decision seam.RequestPolicyDecision,
+// recordRequestAdmission puts on the admission pass (unit_admit_eval.go) what
+// the request-policy admission line (store.go "usage: request policy
+// admission") carried, apart from the scope ids startAdmitUnit already set.
+func recordRequestAdmission(unit admitRecorder, a seam.UsageAttribution, decision seam.RequestPolicyDecision,
 	countReason, admissionReason string, requestHeld, held, continuing bool, inFlightRule string, policyErr error) {
-	scope := policyScope(a)
 	unit.Set("request_policy_id", decision.PolicyID)
 	unit.Set("request_policy_outcome", decision.Outcome)
 	unit.Set("request_decision_reason", countReason)
@@ -60,19 +70,13 @@ func recordRequestAdmission(unit *diag.Unit, a seam.UsageAttribution, decision s
 		unit.Set("request_period", decision.Rule.Period)
 		unit.Set("request_period_start", decision.Rule.PeriodQuery(a.AdmittedAt).WindowStart)
 	}
-	unit.Set("account_id", scope.AccountID)
-	unit.Set("route_instance_id", scope.RouteInstanceID)
-	unit.Set("vendor_model_id", scope.VendorModelID)
-	unit.Set("execution_mode", scope.ExecutionMode)
-	unit.Set("model_binding_id", scope.ModelBindingID)
-	unit.Set("billing_lane_id", scope.BillingLaneID)
 }
 
 // recordMoneySummary puts the returned money decision's identity on the admit
 // event. The per-rule detail stays on the money admission line
 // (money_policy_admission.go logMoneyPolicyDecision): a test outside this
 // package pins that line's text (cmd/gormlin/pricing_settled_compat_test.go).
-func recordMoneySummary(unit *diag.Unit, d *seam.MoneyPolicyDecision) {
+func recordMoneySummary(unit admitRecorder, d *seam.MoneyPolicyDecision) {
 	if d == nil {
 		unit.Set("money_policy_outcome", "not_evaluated")
 		return
@@ -82,14 +86,14 @@ func recordMoneySummary(unit *diag.Unit, d *seam.MoneyPolicyDecision) {
 	unit.Set("money_policy_reason", d.Reason)
 }
 
-// recordTimePolicyDecision puts on the admit event what the time-policy
+// recordTimePolicyDecision puts on the admission pass what the time-policy
 // admission line carried. The rule's scope equals the request's except for
 // its saved class, which is kept.
 func recordTimePolicyDecision(ctx context.Context, d *seam.TimePolicyDecision, cause error) {
-	unit := diag.UnitFrom(ctx)
-	if unit == nil || d == nil {
+	if d == nil {
 		return
 	}
+	unit := admitRecorderFrom(ctx)
 	unit.Set("time_policy_id", d.PolicyID)
 	unit.Set("time_policy_outcome", d.Outcome)
 	unit.Set("time_policy_reason", d.Reason)
@@ -110,14 +114,11 @@ func recordTimePolicyDecision(ctx context.Context, d *seam.TimePolicyDecision, c
 	}
 }
 
-// recordMoneyPreflightCause puts on the admit event what the money preflight
+// recordMoneyPreflightCause puts on the admission pass what the money preflight
 // line carried: a ceiling's money could not be captured or valued, and the
 // request goes on to ordinary dispatch.
 func recordMoneyPreflightCause(ctx context.Context, reason string, summary *seam.MoneyPolicySummary, err error) {
-	unit := diag.UnitFrom(ctx)
-	if unit == nil {
-		return
-	}
+	unit := admitRecorderFrom(ctx)
 	unit.Count("money_preflight_unavailable", 1)
 	unit.Set("money_preflight_reason", reason)
 	unit.Set("money_preflight_cause_type", policyCauseType(err))

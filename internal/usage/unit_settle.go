@@ -21,20 +21,42 @@ func (s *Store) startSettleUnit(ctx context.Context, id seam.OpaqueID) (context.
 	return ctx, unit
 }
 
+// recordRetained puts on the settle event what the book already knows about
+// the attempt, before finish can return early: its scope, its effect and
+// dispatch timeline, its destination and its evidence. A settlement the
+// recovery fence refuses, or one that conflicts with the retained result,
+// still says what had happened to the attempt. The settle unit's own effect
+// is the usage-log line, which such an end does not write, so the event's
+// effect_state stays none; effect_marked says whether the provider request
+// itself was reserved.
+func recordRetained(unit *diag.Unit, st attemptState) {
+	if unit == nil {
+		return
+	}
+	recordAttempt(unit, st)
+	recordEffectTimeline(unit, st.view)
+}
+
 // recordSettlement puts on the settle event what the per-attempt lines of
 // MarkEffect, MarkDispatched, BindNativeTurn, Observe, applyHostEstimate and
-// finish carried: one wide event in place of one line per step.
+// finish carried: one wide event in place of one line per step. The fields
+// recordRetained set are overwritten with their settled values.
 func recordSettlement(unit *diag.Unit, st attemptState, providerFinal bool) {
 	if unit == nil {
 		return
 	}
+	recordAttempt(unit, st)
+	recordFinishStage(unit, st.view)
+	unit.Set("provider_final_counts", providerFinal)
+}
+
+// recordAttempt sets fields only, so it can run before and after settling.
+func recordAttempt(unit *diag.Unit, st attemptState) {
 	v, a := st.view, st.view.Attribution
-	recordTimeline(unit, v)
 	unit.Set("attempt_outcome", v.Outcome)
 	unit.Set("stop_reason", v.StopReason)
 	unit.Set("coverage", v.Coverage)
 	unit.Set("coverage_reason", v.Reason)
-	unit.Set("provider_final_counts", providerFinal)
 	unit.Set("no_effect_qualified", v.NoEffectQualified)
 	unit.Set("conversation_id", a.ConversationID)
 	unit.Set("config_revision", a.ConfigRevision)
@@ -45,6 +67,8 @@ func recordSettlement(unit *diag.Unit, st attemptState, providerFinal bool) {
 	unit.Set("billing_lane_id", a.Metadata.BillingLaneID)
 	unit.Set("observed_destination", v.ObservedDestination)
 	unit.Set("native_baseline_known", st.baseline != nil)
+	unit.Set("effect_marked", v.EffectAt != nil)
+	unit.Set("dispatch_marked", v.DispatchedAt != nil)
 	if v.ProviderSession != nil {
 		unit.Set("provider_session_id", v.ProviderSession.ProviderSessionID)
 		unit.Set("provider_turn_id", v.ProviderSession.ProviderTurnID)
@@ -78,26 +102,30 @@ func recordSettlement(unit *diag.Unit, st attemptState, providerFinal bool) {
 	unit.Set("money_policy_outcome", money)
 }
 
-// recordTimeline turns the attempt's own timestamps into stages: how long it
-// waited from admission to its effect, from effect to dispatch, and from
-// dispatch (or the effect, when dispatch was never marked) to its end. A
-// missing or backwards pair records no stage.
-func recordTimeline(unit *diag.Unit, v seam.UsageAttemptView) {
-	stage := func(name string, from, to *time.Time) {
-		if from == nil || to == nil || to.Before(*from) {
-			return
-		}
-		unit.AddStage(name, to.Sub(*from))
-	}
+// recordEffectTimeline turns the attempt's own timestamps into stages: how
+// long it waited from admission to its effect and from effect to dispatch.
+// recordFinishStage adds the time from dispatch (or the effect, when dispatch
+// was never marked) to its end. Stages accumulate, so each runs once per
+// event. A missing or backwards pair records no stage.
+func recordEffectTimeline(unit *diag.Unit, v seam.UsageAttemptView) {
 	admitted := v.Attribution.AdmittedAt
-	stage("admitted_to_effect", &admitted, v.EffectAt)
-	stage("effect_to_dispatch", v.EffectAt, v.DispatchedAt)
+	addSpan(unit, "admitted_to_effect", &admitted, v.EffectAt)
+	addSpan(unit, "effect_to_dispatch", v.EffectAt, v.DispatchedAt)
+}
+
+func recordFinishStage(unit *diag.Unit, v seam.UsageAttemptView) {
 	if v.DispatchedAt != nil {
-		stage("dispatch_to_finish", v.DispatchedAt, v.FinishedAt)
+		addSpan(unit, "dispatch_to_finish", v.DispatchedAt, v.FinishedAt)
 	} else {
-		stage("effect_to_finish", v.EffectAt, v.FinishedAt)
+		addSpan(unit, "effect_to_finish", v.EffectAt, v.FinishedAt)
 	}
-	unit.Set("dispatch_marked", v.DispatchedAt != nil)
+}
+
+func addSpan(unit *diag.Unit, name string, from, to *time.Time) {
+	if from == nil || to == nil || to.Before(*from) {
+		return
+	}
+	unit.AddStage(name, to.Sub(*from))
 }
 
 func recordCounters(unit *diag.Unit, c seam.UsageCounters) {
