@@ -231,7 +231,6 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	op := job.op
 	now := time.Now().UTC()
 	settleTurn(job, outcome, failure, job.partialCommitted, now)
-	defer op.turn.End(nil)
 	if err := a.finishInboxDispatch(context.Background(), job, false, string(errCode)); err != nil {
 		a.log.Error("message: inbox terminal retention failed", "module", "message", "operation_id", op.operationID, "cause", typedCauseType(err))
 	}
@@ -268,7 +267,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		}
 	}
 
-	op.turn.End(nil) // the turn event is written before anyone hears the operation ended; the defer covers a panic
+	op.turn.End(nil) // once, after the terminal bookkeeping and before anyone hears the operation ended
 	if a.onTerminal != nil {
 		a.onTerminal(op.operationID)
 	}

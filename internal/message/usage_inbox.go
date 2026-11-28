@@ -19,6 +19,7 @@ func (a *Authority) dispatchWithoutUsage(ctx context.Context, job *dispatchJob, 
 	job.currentAttemptEffect, job.possibleProviderEffect = true, true
 	job.currentAttemptEffectAt = time.Now().UTC()
 	result, err := a.dispatchObservedModel(ctx, job, adapter, req, sink)
+	job.segmentProviderEffect = job.segmentProviderEffect || result.Started == nil || *result.Started
 	if result.Started != nil && !*result.Started {
 		job.currentAttemptEffect, job.possibleProviderEffect = false, previousPossible
 		job.currentAttemptEffectAt = time.Time{}

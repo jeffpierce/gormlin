@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -248,24 +247,6 @@ func unsettledCause(e *seam.WorkAdmissionUnsettledError) seam.Cause {
 		c.Chain = []string{typedCauseType(e.Cause)}
 	}
 	return c
-}
-
-// endReservationRefusal writes the canonical turn event of a GUI command the
-// store refused to reserve (a duplicate of an admitted command, or no live
-// attachment) before send began. The command never got an operation, so the
-// event has none; it changes nothing outside itself. A typed refusal is
-// refused; any other error is the turn's failure.
-func (a *Authority) endReservationRefusal(ctx context.Context, cmd seam.SendCommand, err error) {
-	_, turn := a.startTurn(ctx, "", cmd)
-	turn.Set("refusal_stage", "command_reservation")
-	turn.SetEffect(seam.EffectNone)
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		noteSendDecision(turn, seam.Accepted{State: seam.AcceptanceRejected, Error: &typed}, "")
-		turn.End(nil)
-		return
-	}
-	turn.End(&err)
 }
 
 // endReleasedTurn ends the turn of retained work released at shutdown: the

@@ -1,7 +1,7 @@
 // phone-resume: a phone whose socket drops reconnects without reloading, resumes the open chat from its cursor
 // (no second transcript read) and the host keeps streaming that chat's frames to it.
 import fs from 'node:fs';
-import { sleep, mono, logClockMs, committedTurn } from './lib.mjs';
+import { sleep, mono, logClockMs, sentTo, committedTurnIn } from './lib.mjs';
 import { sendPrompt } from './scenarios.mjs';
 
 export async function phoneResume(ctx) {
@@ -33,8 +33,9 @@ export async function phoneResume(ctx) {
   await sendPrompt({ page: phone }, 'witness phoneresume WITNESS_SLOW 8');
   await sleep(6000);
   // The slow reply must be saved before the next scenario starts a turn of its own (a chat runs one turn at a time).
-  const slowTurn = await untilLine(log, atSend, committedTurn, 30000);
-  if (!slowTurn) throw new Error('phone-resume: no completed, committed message.turn unit.end within 30 s of the slow prompt');
+  const slowChat = sentTo(log.after(atSend).filter(mine)) || watch?.conversation_id || '';
+  const slowTurn = await untilLine(log, atSend, committedTurnIn(slowChat), 30000);
+  if (!slowTurn) throw new Error(`phone-resume: no completed, committed message.turn in ${slowChat || 'an unknown chat'} within 30 s of the slow prompt`);
   const posted = log.after(atSend).filter((r) => r.msg === 'viewer frames posted' && mine(r) && r.attachment_id === watch?.attachment_id);
   const hydrates = log.after(atDrop).filter((r) => r.msg === 'conversation attach served' && r.attachment_id === watch?.attachment_id);
   await ctx.shot('phone-resume-after').catch(() => {});

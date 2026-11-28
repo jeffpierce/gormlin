@@ -1,7 +1,7 @@
 // Scenario goal-move-background for tools/witness/ui-controls.mjs (gormlin_bugs:271): a goal's command is moved to
 // the background, the goal is moved to a new chat, then the job ends. The goal must continue in the new chat, and no
 // child wake may be held ("successor chain unavailable" was the cause wakes decided before a move were held with).
-import { sleep, openGoals, committedTurn } from './lib.mjs';
+import { sleep, openGoals, sentTo, committedTurnIn } from './lib.mjs';
 import { sendPrompt, alive, reap, untilTrue, rowBackground, recordLine, untilLine, report } from './scenarios.mjs';
 
 export async function goalMoveBackground(ctx) {
@@ -33,8 +33,11 @@ export async function goalMoveBackground(ctx) {
   const tNew = ctx.log.mark();
   await sendPrompt(ctx, 'witness movebg hello');
   // The hello turn's end-of-turn record, committed; without it the move below would race the turn.
-  const helloTurn = await untilLine(ctx, tNew, committedTurn, 20000);
-  if (!helloTurn) throw new Error('goal-move-background: no completed, committed message.turn unit.end within 20 s of the hello prompt');
+  await untilLine(ctx, tNew, (r) => r.msg === 'conversation send attachment selected', 10000);
+  const helloChat = sentTo(ctx.log.after(tNew));
+  if (!helloChat) throw new Error('goal-move-background: the host logged no send for the hello prompt, so its chat is unknown');
+  const helloTurn = await untilLine(ctx, tNew, committedTurnIn(helloChat), 20000);
+  if (!helloTurn) throw new Error(`goal-move-background: no completed, committed message.turn in ${helloChat} within 20 s of the hello prompt`);
   await page.getByRole('button', { name: /^Goals/ }).first().click();
   await page.getByRole('button', { name: /Goals in other chats/ }).click();
   await page.getByRole('button', { name: 'Move to this chat' }).first().click();

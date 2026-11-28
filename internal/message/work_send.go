@@ -12,31 +12,52 @@ import (
 // lifecycle. Prepare therefore remains the replay fence: a replay never
 // selects a provider, acquires a lease, reserves local work, or emits a sink
 // record.
-func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdmission, sink Sink) (seam.WorkSendResult, error) {
-	if a == nil || isNilWorkValue(admission) || !admission.MatchesStores(a.store, a.journal) {
+//
+// Every return writes one message.turn event: the turn send opens, the
+// original operation's turn when a retry hands the retained work on, or
+// endWorkEntry for a refusal or a replay that stops here.
+func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdmission, sink Sink) (res seam.WorkSendResult, err error) {
+	if a == nil {
 		return seam.WorkSendResult{}, workRefusal("work_capability_invalid", "the work dispatch capability is not owned by this authority")
 	}
+	var cmd seam.SendCommand
+	stage, owned := "work_capability", false
+	defer func() {
+		if !owned {
+			a.endWorkEntry(ctx, cmd, stage, res, err)
+		}
+	}()
+	if isNilWorkValue(admission) || !admission.MatchesStores(a.store, a.journal) {
+		return seam.WorkSendResult{}, workRefusal("work_capability_invalid", "the work dispatch capability is not owned by this authority")
+	}
+	stage = "work_prepare"
 	cmd, replay, err := admission.Prepare(ctx)
 	ctx = withWorkTraceParent(ctx, admission)
 	if err != nil {
 		var pending *seam.WorkAdmissionUnsettledError
 		if errors.As(err, &pending) {
+			owned = true // the retained operation's own turn carries it
 			return a.retryPendingWork(ctx, admission, pending)
 		}
 		return seam.WorkSendResult{}, err
 	}
 	if replay != nil {
-		return a.replayPreparedWork(ctx, admission, replay)
+		res, owned, err = a.replayPreparedWork(ctx, admission, replay)
+		return res, err
 	}
+	stage = "work_dependencies"
 	if isNilWorkValue(a.runtime) || isNilWorkValue(a.journal) || isNilWorkValue(a.usageStore) {
 		return seam.WorkSendResult{}, workRefusal("work_dependencies_missing", "fresh work dispatch requires runtime, journal, and usage authority")
 	}
+	stage = "work_provenance"
 	if cmd.Origin == nil || cmd.Origin.Work == nil || cmd.Origin.Work.WorkOriginID == "" {
 		return seam.WorkSendResult{}, workRefusal("work_provenance_missing", "the prepared work command has no accepted work provenance")
 	}
+	stage = "work_sink"
 	if sink == nil || isNilWorkValue(sink) {
 		return seam.WorkSendResult{}, workRefusal("work_sink_missing", "fresh work dispatch requires a sink")
 	}
+	stage = "work_reservation"
 	var reservation seam.MessageCommandReservation
 	if owner, ok := admission.(interface {
 		ReserveWorkCommand(context.Context) (context.Context, seam.MessageCommandReservation, error)
@@ -50,12 +71,14 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 				if replayErr != nil {
 					var pending *seam.WorkAdmissionUnsettledError
 					if errors.As(replayErr, &pending) {
+						owned = true
 						return a.retryPendingWork(ctx, admission, pending)
 					}
 					return seam.WorkSendResult{}, replayErr
 				}
 				if again != nil {
-					return a.replayPreparedWork(ctx, admission, again)
+					res, owned, err = a.replayPreparedWork(ctx, admission, again)
+					return res, err
 				}
 				return seam.WorkSendResult{}, workRefusal("work_replay_unavailable", "The original work command could not be verified for replay.")
 			}
@@ -67,6 +90,7 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 		ctx = withMessageReservation(ctx, &messageReservationState{reservation: reservation})
 		defer finishMessageReservation(reservation, &completed)
 	}
+	owned = true // send opens the turn from here
 	retainedCall := &retainedWorkCall{}
 	ctx = context.WithValue(ctx, retainedWorkCallKey{}, retainedCall)
 	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
@@ -89,7 +113,9 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	return seam.WorkSendResult{Accepted: accepted}, err
 }
 
-func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkDispatchAdmission, replay *seam.Accepted) (seam.WorkSendResult, error) {
+// replayPreparedWork reports handedOff when a retry carried the retained
+// work on; otherwise the caller writes the replay's own turn event.
+func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkDispatchAdmission, replay *seam.Accepted) (res seam.WorkSendResult, handedOff bool, err error) {
 	// A durable replay can become visible before the original message owner
 	// has finished its retained local handoff.
 	a.mu.Lock()
@@ -97,9 +123,10 @@ func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkD
 	held := op != nil && op.pendingWork != nil
 	a.mu.Unlock()
 	if held {
-		return a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
+		res, err = a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
+		return res, true, err
 	}
-	return seam.WorkSendResult{Accepted: *replay}, nil
+	return seam.WorkSendResult{Accepted: *replay}, false, nil
 }
 
 func isNilWorkValue(value any) bool {

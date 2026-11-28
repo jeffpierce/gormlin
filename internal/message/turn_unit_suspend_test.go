@@ -19,7 +19,7 @@ func TestSuspendedParkEndsThisProcesssSegment(t *testing.T) {
 	_, turn := diag.StartUnit(context.Background(), a.log, diag.UnitSpec{Kind: turnUnitKind, Module: seam.ModuleMessage, OperationID: "op-parked"})
 	now := time.Now()
 	job := &dispatchJob{op: &opState{operationID: "op-parked", policyParkID: "park-1", turn: turn},
-		usageAttemptIDs: []seam.OpaqueID{"before-restart", "this-process"}, segmentAttemptBase: 1,
+		usageAttemptIDs: []seam.OpaqueID{"before-restart", "this-process"}, segmentAttemptBase: 1, segmentProviderEffect: true,
 		queuedAt: now.Add(-5 * time.Second), pickedAt: now.Add(-4 * time.Second)}
 	a.mu.Lock()
 	a.closing = true
@@ -49,6 +49,21 @@ func TestSuspendedParkEndsThisProcesssSegment(t *testing.T) {
 		t.Fatalf("dispatch stage %v, want 4s", d)
 	}
 	w.none(t)
+}
+
+// An admission hold records its usage attempt and parks before anything is
+// sent: the segment counts the attempt and claims no provider effect.
+func TestSuspendedAdmissionHoldClaimsNoProviderEffect(t *testing.T) {
+	w := watchTurns(t)
+	a, _ := turnRig(t, w, completes)
+	_, turn := diag.StartUnit(context.Background(), a.log, diag.UnitSpec{Kind: turnUnitKind, Module: seam.ModuleMessage, OperationID: "op-held"})
+	job := &dispatchJob{op: &opState{operationID: "op-held", policyParkID: "park-3", turn: turn},
+		usageAttemptIDs: []seam.OpaqueID{"held-at-admission"}, policySuspended: true, policySuspendCause: "host_shutdown"}
+	endSuspendedTurn(job, time.Now())
+	ev := w.next(t)
+	if ev.Outcome != seam.UnitOutcomeHeld || ev.Effect != seam.EffectNone {
+		t.Fatalf("outcome %s effect %s, want held with no effect", ev.Outcome, ev.Effect)
+	}
 }
 
 // A restored segment that ran no provider round of its own claims no effect,

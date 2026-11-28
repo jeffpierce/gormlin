@@ -27,17 +27,19 @@ func endSuspendedTurn(job *dispatchJob, now time.Time) {
 	turn.Set("inbox_settled", false)
 	segment := len(job.usageAttemptIDs) - job.segmentAttemptBase
 	turn.Count("usage_attempts", int64(len(job.usageAttemptIDs))) // the operation's, across restarts
-	turn.Count("segment_usage_attempts", int64(segment))
+	turn.Count("segment_usage_attempts", int64(segment))          // recorded, not necessarily sent
 	addTurnRunStages(turn, job.queuedAt, job.pickedAt, now)
 	outcome := seam.UnitOutcomeHeld // resumable: a restore carries it on
 	if cause == "owner_changed" {
 		outcome = seam.UnitOutcomeSuperseded // another owner already moved this lifetime on
 	}
 	turn.SetOutcome(outcome)
-	// A provider round this segment ran is an outside effect even though
+	// A provider request this process sent is an outside effect even though
 	// nothing reached the transcript; say it was seen rather than claim none.
+	// A usage attempt alone is not one: an admission hold records its attempt
+	// and parks before anything is sent.
 	effect := seam.EffectNone
-	if segment > 0 {
+	if job.segmentProviderEffect {
 		effect = seam.EffectObserved
 	}
 	turn.SetEffect(effect)
