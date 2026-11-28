@@ -86,6 +86,17 @@ func indexRunCause(phase seam.Phase, cause string, err error) seam.Cause {
 	return c
 }
 
+// indexRecordCause is the cause a partial end carries for a failed record.
+// It keeps the failure's code, source, type, phase and retryability and no
+// free text: a provider's message or chain can echo the record's own content,
+// and a partial event is retained in Recent problems. The run's Issues keep
+// the record's bounded message.
+func indexRecordCause(err error) seam.Cause {
+	c := indexRunCause(seam.PhaseProvider, "record_failed", err)
+	c.Detail, c.Chain = "", nil
+	return c
+}
+
 // indexRunCompleted ends the unit from the run's persisted completion. A
 // partial end carries the latest record failure's cause (recordCause; empty
 // when only stale records made the run partial).

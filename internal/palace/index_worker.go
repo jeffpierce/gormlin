@@ -98,7 +98,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 				stop()
 				if reconcileErr != nil {
 					s.checkpointFailed(ctx, unit, settle, indexCheckpoint{database, runID, memoryID, "reconcile_failed", seam.PhaseReconciliation,
-						errorCause(reconcileErr), "The index run could not update the entry for a changed record."}, reconcileErr)
+						"reconcile_failed", "The index run could not update the entry for a changed record."}, reconcileErr)
 					return
 				}
 				committed = true
@@ -122,7 +122,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			committed = true
 			unit.Count("records_failed", 1)
 			unit.Set("last_record_failure_memory_id", memoryID)
-			recordCause = indexRunCause(seam.PhaseProvider, "record_failed", err)
+			recordCause = indexRecordCause(err)
 			continue
 		}
 		stop = unit.Stage("reconcile")

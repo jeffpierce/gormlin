@@ -7,8 +7,11 @@ package palace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -139,6 +142,52 @@ func TestCheckpointFailureRacedByStopKeepsTheSaveCause(t *testing.T) {
 			}
 			if got := owner.runtimeFailure(cp.database, cp.runID) != ""; got != tc.wantRuntime && tc.settleErr == nil {
 				t.Fatalf("runtime failure marked = %v, want %v", got, tc.wantRuntime)
+			}
+		})
+	}
+}
+
+// Second review of #16 at 4517600: a failed checkpoint's cause type is a
+// stable token, not the error's text, and a partial end retained in Recent
+// problems carries no provider-echoed record text.
+func TestRunEventCauseTypeIsStableAndPartialCarriesNoRecordText(t *testing.T) {
+	const echoed = "synthetic echoed record body: dinner with Sam at 7"
+	t.Run("reconcile failure type", func(t *testing.T) {
+		store, logs := openUnitStore(t)
+		owner := NewIndexService(context.Background(), store)
+		t.Cleanup(func() { _ = owner.Close() })
+		_, unit := owner.startIndexRunUnit(context.Background(), "main", "run-reconcile", 1)
+		cp := indexCheckpoint{"main", "run-reconcile", 3, "reconcile_failed", seam.PhaseReconciliation, "reconcile_failed", "synthetic runtime failure"}
+		owner.checkpointFailed(context.Background(), unit, func() error { return nil }, cp, errors.New("synthetic: index target unavailable"))
+		unit.End(nil)
+		cause := unitGroup(onlyRunEvent(t, logs, "run-reconcile"), "cause")
+		if cause["type"] != "reconcile_failed" || cause["detail"] != "synthetic: index target unavailable" {
+			t.Fatalf("cause = %v, want stable type reconcile_failed with the error's text in detail", cause)
+		}
+	})
+	for name, recordErr := range map[string]error{
+		"typed provider error": seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Message: echoed,
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: "embedding_http_400", Message: echoed, CauseChain: []string{echoed}}},
+		"untyped provider error": fmt.Errorf("provider said %q: %w", echoed, errors.New(echoed)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, logs := openUnitStore(t)
+			owner := NewIndexService(context.Background(), store)
+			t.Cleanup(func() { _ = owner.Close() })
+			_, unit := owner.startIndexRunUnit(context.Background(), "main", "run-partial", 1)
+			indexRunCompleted(unit, indexRun{RunID: "run-partial", State: indexStateCompletedErrors, Failed: 1}, indexRecordCause(recordErr))
+			unit.End(nil)
+			ev := onlyRunEvent(t, logs, "run-partial")
+			if ev[seam.KeyOutcome] != string(seam.UnitOutcomePartial) || ev["level"] != "ERROR" {
+				t.Fatalf("run ended %v at %v, want partial at ERROR", ev[seam.KeyOutcome], ev["level"])
+			}
+			if cause := unitGroup(ev, "cause"); cause["type"] == nil || cause["type"] == "" || cause["phase"] == nil {
+				t.Fatalf("cause = %v, want its type and phase kept", cause)
+			}
+			for _, rec := range logs.records(t) {
+				if line, _ := json.Marshal(rec); strings.Contains(string(line), "dinner with Sam") {
+					t.Fatalf("a retained record carries the provider-echoed record text: %s", line)
+				}
 			}
 		})
 	}
