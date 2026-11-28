@@ -70,6 +70,22 @@ func (c *transitions) add(t transition) {
 	}
 }
 
+// savedAt stamps the run revision that holds these changes on every row that
+// cites one: rows are prepared before the mutation's touch, so the revision
+// they saw is the one before the save.
+func (c *transitions) savedAt(revision int64) {
+	if c == nil {
+		return
+	}
+	for i := range c.rows {
+		for j, f := range c.rows[i].fields {
+			if f.Key == "run_revision" {
+				c.rows[i].fields[j] = slog.Int64("run_revision", revision)
+			}
+		}
+	}
+}
+
 // reset forgets what an earlier run of the same mutation function prepared.
 func (c *transitions) reset() {
 	if c != nil {
@@ -146,9 +162,11 @@ func endUnit(u *diag.Unit, err error, p any) {
 
 // settlePass states how a pass unit ended when err is not nil. committed says
 // the pass saved something before err (earlier steps, a recovery, a fallback
-// hold): its effect stays committed whatever err is. A later yield (another
-// owner holds the run) is still superseded, and an unconfirmed write still
-// unknown; any other error after a commit makes the pass partial. Without a
+// hold): its effect is committed unless err is an unconfirmed write, which
+// stays unknown/unknown so a retry decision sees the uncertainty (the pass's
+// counts still say what it saved). A later yield (another owner holds the
+// run) is still superseded; any other error after a commit makes the pass
+// partial. Without a
 // commit, err is classified as unitEnd does. The outcome is always set, so a
 // pass that records a swallowed save error and returns nil still ends failed
 // rather than completed.
@@ -167,7 +185,7 @@ func settlePass(u *diag.Unit, phase seam.Phase, committed bool, err error) {
 			outcome = seam.UnitOutcomeFailed
 		}
 	}
-	if committed {
+	if committed && effect != seam.EffectUnknown {
 		effect = seam.EffectCommitted
 		switch outcome {
 		case seam.UnitOutcomeSuperseded, seam.UnitOutcomeUnknown, seam.UnitOutcomeCancelled, seam.UnitOutcomeTimeout:

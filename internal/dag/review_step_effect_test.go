@@ -119,6 +119,9 @@ func TestAdvancePassKeepsSwallowedFailures(t *testing.T) {
 	busy := fmt.Errorf("later step: %w", jobfiles.ErrStoreBusy)
 	stepErr := errors.New("synthetic final save failure")
 	holdErr := errors.New("synthetic hold save failure")
+	writeFailed := &runWriteDispositionError{RunID: "run", Cause: errors.New("synthetic disk full")}
+	wrappedRefusal := &runWriteDispositionError{RunID: "run", Cause: invalid("not_admissible", "The task is not admissible yet.")}
+	unconfirmed := &runWriteDispositionError{RunID: "run", AttemptedHere: true, Cause: errors.New("synthetic read back failure")}
 	for _, tc := range []struct {
 		name                   string
 		run                    func(*advanceTally) error
@@ -150,6 +153,30 @@ func TestAdvancePassKeepsSwallowedFailures(t *testing.T) {
 			}
 			return busy
 		}, "failed", "none", "ERROR", "synthetic hold save failure", true},
+		{"definite reservation write failure", func(t *advanceTally) error {
+			t.step(admissionNothing, writeFailed)
+			t.step(admissionNothing, wrappedRefusal)
+			t.finish(2)
+			return nil
+		}, "failed", "none", "ERROR", "synthetic disk full", nil},
+		{"unconfirmed reservation write", func(t *advanceTally) error {
+			if !t.step(admissionNothing, unconfirmed) {
+				return errors.New("unconfirmed write did not stop the pass")
+			}
+			return unconfirmed
+		}, "unknown", "unknown", "ERROR", "", nil},
+		{"failure, then an unconfirmed write", func(t *advanceTally) error {
+			t.step(admissionReserved, stepErr)
+			t.step(admissionNothing, unconfirmed)
+			return unconfirmed
+		}, "partial", "unknown", "ERROR", "synthetic final save failure", nil},
+		{"unconfirmed hold save, then an admit", func(t *advanceTally) error {
+			t.step(admissionNothing, invalid(causeNoHigherMember, "No higher member."))
+			t.hold(false, unconfirmed)
+			t.step(admissionChildEnrolled, nil)
+			t.finish(2)
+			return nil
+		}, "unknown", "unknown", "ERROR", "", nil},
 		{"yield after an admit", func(t *advanceTally) error {
 			t.step(admissionChildEnrolled, nil)
 			t.step(admissionNothing, busy)

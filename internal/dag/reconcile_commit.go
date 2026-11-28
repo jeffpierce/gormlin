@@ -49,6 +49,7 @@ func (s *Store) commitReconciledSaved(ctx context.Context, runID seam.OpaqueID, 
 			return errNoChange
 		}
 		r.touch()
+		rec.savedAt(r.Revision)
 		saved = true
 		return nil
 	})

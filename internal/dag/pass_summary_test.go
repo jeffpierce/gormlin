@@ -12,8 +12,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// A pass that committed something keeps that effect whatever ends it; the
-// error is kept as the cause. Synthetic errors, through the real logger.
+// A pass that committed something keeps that effect unless an unconfirmed
+// write ends it (then unknown); the error is kept as the cause. Synthetic errors, through the real logger.
 func TestSettlePassKeepsEarlierCommits(t *testing.T) {
 	busy := fmt.Errorf("later step: %w", jobfiles.ErrStoreBusy)
 	broken := errors.New("synthetic save failure")
@@ -30,7 +30,7 @@ func TestSettlePassKeepsEarlierCommits(t *testing.T) {
 	}{
 		{"later yield after commit", true, busy, true, "superseded", "committed", "INFO"},
 		{"later failure after commit", true, broken, true, "partial", "committed", "ERROR"},
-		{"unconfirmed write after commit", true, unconfirmed, true, "unknown", "committed", "ERROR"},
+		{"unconfirmed write after commit", true, unconfirmed, true, "unknown", "unknown", "ERROR"}, // the uncertainty wins the canonical field
 		{"cancel after commit", true, cancelled, true, "cancelled", "committed", "INFO"},
 		{"yield, nothing committed", false, busy, true, "superseded", "none", "INFO"},
 		{"swallowed hold save error", false, broken, false, "failed", "none", "ERROR"},

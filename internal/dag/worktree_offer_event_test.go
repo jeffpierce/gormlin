@@ -44,6 +44,7 @@ func TestClassifyOfferKeepsBothOutcomes(t *testing.T) {
 		{"offer failed, busy", "offer_failed", "", errors.New("git"), false, busy, "failed", "busy", seam.UnitOutcomeSuperseded, seam.EffectUnknown},
 		{"no authority, saved", "offer_failed", "", noAuthority, true, nil, "not_attempted", "saved", seam.UnitOutcomeFailed, seam.EffectCommitted},
 		{"no authority, refused", "offer_failed", "", noAuthority, false, refused, "not_attempted", "failed", seam.UnitOutcomeUnset, seam.EffectNone},
+		{"no authority, unconfirmed", "offer_failed", "", noAuthority, false, unconfirmed, "not_attempted", "unknown", seam.UnitOutcomeUnknown, seam.EffectUnknown},
 	} {
 		e := classifyOffer(tc.state, tc.proposal, tc.offerErr, tc.saved, tc.saveErr)
 		if e.review != tc.review || e.dagSave != tc.save || e.outcome != tc.outcome || e.effect != tc.effect {
@@ -182,6 +183,31 @@ func TestOfferWithoutAuthorityIsNotUnknown(t *testing.T) {
 	f, _ := l["fields"].(map[string]any)
 	if f["review_offer"] != "not_attempted" || f["dag_save"] != "saved" || l["effect_state"] != "committed" || l["outcome"] != "failed" || l["level"] != "ERROR" {
 		t.Fatalf("no-authority offer line: %v", l)
+	}
+	if testing.Verbose() {
+		t.Logf("level=%v outcome=%v effect=%v review_offer=%v dag_save=%v", l["level"], l["outcome"], l["effect_state"], f["review_offer"], f["dag_save"])
+	}
+}
+
+// A no-authority offer whose DAG save could not be confirmed may have left
+// offer_failed on the attempt: the canonical effect is unknown. Real logger.
+func TestNoAuthorityUnconfirmedSaveIsUnknown(t *testing.T) {
+	log, _, read := realDiagLogger(t, slog.LevelInfo)
+	func() {
+		_, u := startDAGUnit(context.Background(), log, unitWorktreeOffer)
+		err := error(&runWriteDispositionError{RunID: "run", AttemptedHere: true, Cause: errors.New("read back failed")})
+		defer u.End(&err)
+		noAuthority := invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
+		classifyOffer("offer_failed", "", noAuthority, false, err).apply(u)
+	}()
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 {
+		t.Fatalf("lines=%d", len(lines))
+	}
+	l := lines[0]
+	f, _ := l["fields"].(map[string]any)
+	if l["outcome"] != "unknown" || l["effect_state"] != "unknown" || l["level"] != "ERROR" || f["review_offer"] != "not_attempted" || f["dag_save"] != "unknown" || l["cause"] == nil {
+		t.Fatalf("line: %v", l)
 	}
 	if testing.Verbose() {
 		t.Logf("level=%v outcome=%v effect=%v review_offer=%v dag_save=%v", l["level"], l["outcome"], l["effect_state"], f["review_offer"], f["dag_save"])

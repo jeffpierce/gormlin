@@ -49,6 +49,9 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 		switch {
 		case writeUnconfirmed(saveErr):
 			e.dagSave = "unknown" // checked first: contention also matches it
+			if e.effect == seam.EffectNone {
+				e.effect = seam.EffectUnknown // the DAG's record of the failure may have landed
+			}
 		case admissionNeedsReconciliation(saveErr):
 			e.dagSave = "busy"
 		default:
