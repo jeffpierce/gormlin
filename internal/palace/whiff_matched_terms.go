@@ -5,15 +5,24 @@ package palace
 // decision, so the 2026-11-22 "stronger lexer + logging" ruling still lets an
 // operator see why a lexical candidate was admitted or refused.
 //
-// The field is bounded the way the old whiff_admission lines were: at most
+// One entry per decision: "s<segment> <db>:<id> <arm> <rule> <verdict>=<terms>".
+// The segment index is the same one the segment's palace.recall unit carries,
+// so a memory hit again in a later segment joins to the recall that found it.
+// A term recall derived from a credential-shaped span of the segment's text is
+// written as "<redacted>" (whiff_sensitive_terms.go), counted in
+// matched_terms_protected.
+//
+// The fields are bounded the way the old whiff_admission lines were: at most
 // whiffMatchedTermsEntries decisions per run, at most whiffMatchedTermsPerEntry
-// terms per decision, each term redacted and then cut to whiffMatchedTermRunes
-// runes. A unit field holds at most 512 bytes (internal/diag), so the entries
-// are packed whole into matched_terms, matched_terms_2 … up to
-// whiffMatchedTermsFields fields of whiffMatchedTermsFieldBytes each; a
-// decision that fits nowhere is counted in matched_terms_omitted, never cut.
-// Terms are the operator's own short query tokens after stopwords are
-// dropped, never a memory body.
+// terms per decision, each term cut to whiffMatchedTermRunes runes. A unit
+// field holds at most 512 bytes (internal/diag), so the entries are packed
+// whole into matched_terms, matched_terms_2 … up to whiffMatchedTermsFields
+// fields of whiffMatchedTermsFieldBytes each. An entry is never cut: a decision
+// that fits nowhere, including one whose multibyte entry is larger than a whole
+// field, is counted in matched_terms_omitted, and matched_terms_recorded plus
+// matched_terms_omitted is every decision that matched a term. Terms are the
+// operator's own short query tokens after stopwords are dropped, never a
+// memory body.
 
 import (
 	"fmt"
@@ -33,11 +42,21 @@ const (
 	whiffMatchedTermsFieldBytes = 500
 )
 
+// whiffAdmissionSource is what a decision's entry needs from the segment it
+// came from: the segment's index (the recall unit for the same segment carries
+// it too, so the two join) and the terms its text's credential-shaped spans
+// produced (whiff_sensitive_terms.go).
+type whiffAdmissionSource struct {
+	segment   int
+	sensitive map[string]struct{}
+}
+
 // recordWhiffMatchedTerms adds one admission decision to the run's
-// matched_terms field. Decisions whose lexical evidence matched no meaningful
-// term add nothing: there is no term to show.
-func recordWhiffMatchedTerms(run *whiffRun, item seam.PalaceRecallItem, arm WhiffArm, rule string,
-	admitted bool, terms []string) {
+// matched_terms fields. Decisions whose lexical evidence matched no meaningful
+// term add nothing: there is no term to show. Every decision that has terms is
+// either recorded whole or counted in matched_terms_omitted.
+func recordWhiffMatchedTerms(run *whiffRun, source whiffAdmissionSource, item seam.PalaceRecallItem, arm WhiffArm,
+	rule string, admitted bool, terms []string) {
 	if run == nil || len(terms) == 0 {
 		return
 	}
@@ -46,12 +65,18 @@ func recordWhiffMatchedTerms(run *whiffRun, item seam.PalaceRecallItem, arm Whif
 	if admitted {
 		verdict = "admitted"
 	}
-	entry := boundRunes(fmt.Sprintf("%s:%d %s %s %s=%s", item.Database, item.Memory.ID, arm, rule, verdict,
-		strings.Join(whiffBoundedTerms(terms), "+")), whiffMatchedTermsFieldBytes)
+	// Protect first, on the whole list, then bound what is left.
+	shown, protected := protectWhiffTerms(terms, source.sensitive)
+	if protected > 0 {
+		unit.Count("matched_terms_protected", int64(protected))
+	}
+	entry := fmt.Sprintf("s%d %s:%d %s %s %s=%s", source.segment, item.Database, item.Memory.ID, arm, rule, verdict,
+		strings.Join(whiffBoundedTerms(shown), "+"))
 	if !run.matchedTerms.add(entry) {
 		unit.Count("matched_terms_omitted", 1)
 		return
 	}
+	unit.Count("matched_terms_recorded", 1)
 	for i, field := range run.matchedTerms.fields {
 		key := "matched_terms"
 		if i > 0 {
@@ -69,12 +94,15 @@ type whiffMatchedTerms struct {
 }
 
 // add places entry in the last field, or in a new one, and reports false when
-// the entry cap is reached or no field has room.
+// the entry cap is reached, the entry alone is larger than a field (a long
+// multibyte entry can be), or no field has room. An entry is never cut. Room
+// is measured after diag's own redaction pass, which the unit applies to
+// every field and which can lengthen one.
 func (m *whiffMatchedTerms) add(entry string) bool {
-	if m.entries >= whiffMatchedTermsEntries {
+	if m.entries >= whiffMatchedTermsEntries || !whiffFieldFits(entry) {
 		return false
 	}
-	if n := len(m.fields); n > 0 && len(m.fields[n-1])+len("; ")+len(entry) <= whiffMatchedTermsFieldBytes {
+	if n := len(m.fields); n > 0 && whiffFieldFits(m.fields[n-1]+"; "+entry) {
 		m.fields[n-1] += "; " + entry
 	} else if n < whiffMatchedTermsFields {
 		m.fields = append(m.fields, entry)
@@ -85,9 +113,18 @@ func (m *whiffMatchedTerms) add(entry string) bool {
 	return true
 }
 
-// whiffBoundedTerms caps a decision's term list and each term's length,
-// redacting each term before it is cut so a truncation never leaves a
-// fragment of a credential someone typed into a prompt.
+func whiffFieldFits(field string) bool {
+	if len(field) > whiffMatchedTermsFieldBytes {
+		return false
+	}
+	safe, _ := diag.RedactText(field)
+	return len(safe) <= whiffMatchedTermsFieldBytes
+}
+
+// whiffBoundedTerms caps a decision's term list and each term's length. Each
+// term is also redacted on its own before it is cut, a second guard behind
+// the span check: a term that still reads as a credential never reaches the
+// field even when its span was not recognised.
 func whiffBoundedTerms(terms []string) []string {
 	if len(terms) > whiffMatchedTermsPerEntry {
 		terms = terms[:whiffMatchedTermsPerEntry]

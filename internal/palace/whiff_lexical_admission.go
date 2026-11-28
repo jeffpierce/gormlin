@@ -78,15 +78,15 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 // admitWhiffCandidate applies whiffLexicalAdmission to one page item, counts
 // the decision on the run's unit and adds its matched terms to the unit's
 // bounded matched_terms field (whiff_matched_terms.go).
-func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, item seam.PalaceRecallItem, arm WhiffArm,
-	denseDown bool) bool {
+func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, source whiffAdmissionSource, item seam.PalaceRecallItem,
+	arm WhiffArm, denseDown bool) bool {
 	evidence := item.Evidence
 	if evidence == nil {
 		evidence = &seam.PalaceRecallEvidence{}
 	}
 	admitted, rule := whiffLexicalAdmission(arm, evidence, denseDown)
 	terms, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
-	recordWhiffMatchedTerms(run, item, arm, rule, admitted, terms)
+	recordWhiffMatchedTerms(run, source, item, arm, rule, admitted, terms)
 	unit := diag.UnitFrom(run.ctx)
 	if admitted {
 		unit.Count("admission.admitted", 1)

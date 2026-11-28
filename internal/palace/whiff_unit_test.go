@@ -60,7 +60,12 @@ func TestWhiffRecallsAreChildrenOfTheWhiffUnit(t *testing.T) {
 	if len(recalls) == 0 || len(recalls) != observation.PromptSegments {
 		t.Fatalf("recall unit events = %d, want one per segment (%d)", len(recalls), observation.PromptSegments)
 	}
+	segments := map[string]bool{}
 	for _, recall := range recalls {
+		if segments[recall.attrs["segment"]] || recall.attrs["segment_kind"] == "" {
+			t.Fatalf("recall unit does not name its own segment: %s", recall)
+		}
+		segments[recall.attrs["segment"]] = true
 		if recall.attrs["parent_unit_id"] != whiff.attrs["unit_id"] || recall.attrs["trace_id"] != caller.TraceID() {
 			t.Fatalf("recall unit is not the whiff's child: %s", recall)
 		}

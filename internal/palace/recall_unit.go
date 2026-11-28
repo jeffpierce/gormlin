@@ -35,10 +35,38 @@ const (
 // carries. call names the entry point: single, many or views (the whiff's
 // recall over Views it already holds).
 func (s *RecallService) startRecallUnit(ctx context.Context, op, call string) (context.Context, *diag.Unit) {
+	segment, hasSegment := recallSegmentFrom(ctx)
 	ctx, unit := diag.StartUnit(ctx, s.log, diag.UnitSpec{Kind: recallUnitKind, Module: seam.ModulePalaceRecall})
 	unit.Set("call", call)
 	unit.Set("recall_op", op)
+	if hasSegment {
+		// The whiff's matched_terms entries name the same index ("s<n>"), so a
+		// memory hit in two segments joins to the recall each came from.
+		unit.Set("segment", segment.index)
+		unit.Set("segment_kind", segment.kind)
+		ctx = context.WithValue(ctx, recallSegmentKey{}, nil)
+	}
 	return ctx, unit
+}
+
+// recallSegment names the whiff segment a recall serves.
+type recallSegment struct {
+	index int
+	kind  string
+}
+
+type recallSegmentKey struct{}
+
+// withRecallSegment marks ctx as one whiff segment's recall. Only the recall
+// unit started directly under it reads the mark: the unit's own ctx drops it,
+// so nothing the recall calls in turn claims the segment.
+func withRecallSegment(ctx context.Context, segment WhiffSegment) context.Context {
+	return context.WithValue(ctx, recallSegmentKey{}, recallSegment{index: segment.Index, kind: string(segment.Kind)})
+}
+
+func recallSegmentFrom(ctx context.Context) (recallSegment, bool) {
+	segment, ok := ctx.Value(recallSegmentKey{}).(recallSegment)
+	return segment, ok
 }
 
 // recordRecallAdmission records what stage 0 admitted. Query text never
