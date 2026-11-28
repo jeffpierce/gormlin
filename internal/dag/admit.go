@@ -171,6 +171,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	noteAdmission(ctx, admissionReserved)
 	if queued != nil {
 		queued.log(ctx, s, "reserved", "")
 		if err := s.enterQueuedChild(ctx, queued); err != nil {
@@ -211,6 +212,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		err = held("retry_enrollment_unconfirmed", "The child returned without confirming executable enrollment.")
 	}
 	action.returnedFromChild(err)
+	noteAdmittedChild(ctx, child.WorkOriginID)
 	if err != nil {
 		if queued != nil && child.WorkOriginID == "" {
 			_, queued.knownNoChild = action.selection.Snapshot()

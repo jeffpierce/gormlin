@@ -19,45 +19,53 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 	return err
 }
 
+// offerCounts is what one offer pass did: offer outcomes the DAG saved, and
+// offers whose proposal or discard the review authority kept. The second can
+// exceed the first when a DAG save fails or is busy after review persisted.
+type offerCounts struct{ saved, kept int }
+
 // offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
-// reports how many offer outcomes it saved.
-func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.OpaqueID) (saved int, err error) {
+// reports what it saved and what the review authority kept.
+func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.OpaqueID) (n offerCounts, err error) {
 	if err := tryWorktreeOffer(ctx, &s.offering); err != nil {
-		return 0, err
+		return n, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
 	var use *deletionGuardUse
 	defer s.releaseOffering(notices, &use)
 	use, err = s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
 	if err != nil {
-		return 0, err
+		return n, err
 	}
 	jobs, err := s.jobs()
 	if err != nil {
-		return 0, err
+		return n, err
 	}
 	if err = use.retainForOffer(ctx, jobs); err != nil {
-		return 0, err
+		return n, err
 	}
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
-		return 0, err
+		return n, err
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
 			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
-			ok, err := s.offerAttemptWorktree(ctx, run, t, a)
+			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
 			if ok {
-				saved++
+				n.saved++
+			}
+			if end.effect == seam.EffectCommitted {
+				n.kept++
 			}
 			if err != nil {
-				return saved, err
+				return n, err
 			}
 		}
 	}
-	return saved, nil
+	return n, nil
 }
 
 // offerAttemptWorktree offers one finished attempt's worktree and saves the
@@ -66,7 +74,7 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 // offer_failed, worktree.error, the run log) and its event is a failure with
 // the cause: no child-result path exists for a task whose result was already
 // captured, so the event is where the operator learns there is no changeset.
-func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (saved bool, err error) {
+func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (end offerEnd, saved bool, err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitWorktreeOffer)
 	defer endAfterRelease(ctx, unit, &err)
 	unit.Set("run_id", string(run.RunID))
@@ -104,11 +112,12 @@ func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDo
 		return nil
 	})
 	stop()
-	classifyOffer(state, proposal, cause, saved, err).apply(unit)
+	end = classifyOffer(state, proposal, cause, saved, err)
+	end.apply(unit)
 	if err != nil {
-		return false, err
+		return end, false, err
 	}
-	return saved, nil
+	return end, saved, nil
 }
 
 func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {

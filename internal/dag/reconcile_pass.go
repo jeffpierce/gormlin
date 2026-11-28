@@ -25,9 +25,11 @@ type observed struct {
 func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitReconcile)
 	unit.Set("run_id", string(runID))
-	recovered, saved, offered := 0, false, 0
+	recovered, saved := 0, false
+	var offers offerCounts
+	committed := func() bool { return passCommitted(recovered, saved, offers) }
 	defer unit.End(&err)
-	defer func() { settlePass(unit, seam.PhaseReconciliation, recovered > 0 || saved || offered > 0, err) }()
+	defer func() { settlePass(unit, seam.PhaseReconciliation, committed(), err) }()
 	stop := unit.Stage("recover_admissions")
 	recovered, err = s.recoverAdmissionsCounted(ctx, runID)
 	stop()
@@ -51,11 +53,12 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	s.armUnstartedAttempts(run, seen)
 	s.armTransientRetries(runID)
 	stop = unit.Stage("offer_worktrees")
-	offered, err = s.offerFinishedWorktreesCounted(ctx, runID)
+	offers, err = s.offerFinishedWorktreesCounted(ctx, runID)
 	stop()
-	unit.Count("worktrees_offered", int64(offered))
+	unit.Count("worktrees_offered", int64(offers.saved))
+	unit.Count("offers_kept_by_review", int64(offers.kept))
 	if err == nil {
-		if recovered > 0 || saved || offered > 0 {
+		if committed() {
 			unit.SetEffect(seam.EffectCommitted)
 		} else {
 			unit.SetOutcome(seam.UnitOutcomeNoop)
@@ -63,6 +66,13 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 		}
 	}
 	return err
+}
+
+// passCommitted reports whether a Reconcile pass saved anything. A proposal or
+// discard the review authority kept is a committed effect of the pass even
+// when the DAG save after it failed or was busy.
+func passCommitted(recovered int, saved bool, offers offerCounts) bool {
+	return recovered > 0 || saved || offers.saved > 0 || offers.kept > 0
 }
 
 // observeRun gathers what the conversation side says about each admitted

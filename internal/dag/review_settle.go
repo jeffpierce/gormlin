@@ -34,7 +34,7 @@ func (s *Store) settleVerdicts(rec *transitions, r *runDoc) bool {
 				t.State, t.Reason = "held", "review_no_verdict"
 				r.appendLog("review_no_verdict", string(t.ID), string(a.ID), "the reviewer finished without logging a verdict; it holds for the operator", "")
 				// No hold wake follows this one, so the event is how an operator finds it.
-				rec.add(transition{name: "reviewer_hold", held: true, actionable: true, task: t.ID, attempt: a.ID, cause: holdCause("review_no_verdict"),
+				rec.add(transition{name: "reviewer_hold", held: true, actionable: true, task: t.ID, attempt: a.ID, operation: a.OperationID, cause: holdCause("review_no_verdict"),
 					fields: []slog.Attr{slog.String("task_state", t.State)}})
 				changed = true
 			}
@@ -82,7 +82,7 @@ func (s *Store) orderEscalation(rec *transitions, r *runDoc, t *taskDoc, a *atte
 	t.State, t.Reason = "pending", reasonEscalating
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictEscalating, fmt.Sprintf("level %d to at least %d", level, level+1)
 	r.appendLog("review_rejected", string(x.ID), string(xa.ID), fmt.Sprintf("reviewer %s rejected attempt %d at level %d; ordering level %d or above: %s", t.Key, xa.Ordinal, level, level+1, summarize80(v.Reasons)), "")
-	rec.add(transition{name: "review_escalation", task: x.ID, attempt: xa.ID, fields: []slog.Attr{
+	rec.add(transition{name: "review_escalation", task: x.ID, attempt: xa.ID, operation: xa.OperationID, fields: []slog.Attr{
 		slog.String("reviewer_task_id", string(t.ID)), slog.String("reviewer_attempt_id", string(a.ID)),
 		slog.Int("from_level", level), slog.Int("min_level", level+1), slog.String("task_state", x.State)}})
 }
@@ -98,14 +98,16 @@ func (s *Store) holdReviewed(rec *transitions, r *runDoc, t *taskDoc, a *attempt
 	t.State, t.Reason = "held", cause
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictHeld, cause
 	r.appendLog("review_held", string(x.ID), string(x.Current), cause+": "+summarize80(v.Reasons), "")
+	operation := ""
 	if reviewed := r.currentAttempt(x); reviewed != nil {
+		operation = reviewed.OperationID
 		r.HoldWakes = append(r.HoldWakes, holdWake{
 			Meta:     seam.InboxDAGHold{RunID: r.RunID, TaskID: x.ID, HoldID: a.ID, Generation: int64(reviewed.Ordinal), OwnerID: r.Parent.StandingAgentID},
 			Question: "How should this reviewer rejection be resolved? (" + cause + ")",
 			Evidence: cutText(v.Reasons, 8192), Review: true,
 		})
 	}
-	rec.add(transition{name: "review_hold", held: true, task: x.ID, attempt: x.Current, cause: holdCause(cause), fields: []slog.Attr{
+	rec.add(transition{name: "review_hold", held: true, task: x.ID, attempt: x.Current, operation: operation, cause: holdCause(cause), fields: []slog.Attr{
 		slog.String("reviewer_task_id", string(t.ID)), slog.String("reviewer_attempt_id", string(a.ID)), slog.String("task_state", x.State)}})
 }
 

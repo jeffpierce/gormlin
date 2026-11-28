@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,16 +18,10 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	defer flushNotifications()
 	ctx, unit := startDAGUnit(ctx, s.log, unitReviewAdvance)
 	unit.Set("run_id", string(runID))
-	admitted, held := 0, 0
-	var holdErr error // a fallback hold's save error: recorded, not returned
+	admitted, held, reserved := 0, 0, 0 // reserved: steps that failed after saving
+	var holdErr error                   // a fallback hold's save error: recorded, not returned
 	defer unit.End(&err)
-	defer func() {
-		if err == nil {
-			settlePass(unit, seam.PhaseCommit, admitted > 0 || held > 0, holdErr)
-			return
-		}
-		settlePass(unit, seam.PhaseReconciliation, admitted > 0 || held > 0, err)
-	}()
+	defer func() { settleAdvance(unit, admitted > 0 || held > 0 || reserved > 0, holdErr, err) }()
 	release, err := s.tryRunAdmission(ctx, runID, true)
 	if err != nil {
 		return err
@@ -68,13 +63,17 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	}
 	unit.Count("steps", int64(len(steps)))
 	for _, st := range steps {
-		stepErr := s.admitReviewStep(ctx, producer, runID, st.task, st.reviews)
+		reached, stepErr := s.admitReviewStep(ctx, producer, runID, st.task, st.reviews)
 		if stepErr == nil {
 			admitted++
 			unit.Count("steps_admitted", 1)
 			continue
 		}
 		unit.Count("steps_refused", 1)
+		if reached > admissionNothing {
+			reserved++
+			unit.Count("steps_failed_after_reservation", 1)
+		}
 		if admissionNeedsReconciliation(stepErr) {
 			return stepErr // a later yield: what was admitted or held stays committed
 		}
@@ -97,7 +96,7 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	case len(steps) == 0:
 		unit.SetOutcome(seam.UnitOutcomeNoop)
 		unit.SetEffect(seam.EffectNone)
-	case admitted > 0 || held > 0:
+	case admitted > 0 || held > 0 || reserved > 0:
 		unit.SetEffect(seam.EffectCommitted)
 	default:
 		unit.SetEffect(seam.EffectNone)
@@ -105,22 +104,58 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	return nil
 }
 
-// admitReviewStep admits one ordered step. A DAG refusal here is routine (the
-// task is not admissible yet, or can never be and is then held), so it ends
-// refused with its cause, unmarked: it follows the floor at INFO.
-func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, reviewerRerun bool) (err error) {
+// admitReviewStep admits one ordered step and reports how far it got. A DAG
+// refusal here is routine (the task is not admissible yet, or can never be and
+// is then held), so it ends refused with its cause, unmarked: it follows the
+// floor at INFO. A failure after the reservation was saved, or after a child
+// was enrolled, keeps that committed effect (admission_reached).
+func (s *Store) admitReviewStep(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, reviewerRerun bool) (reached admissionReached, err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitReviewStep)
 	unit.Set("run_id", string(runID))
 	unit.Set("task_id", string(taskID))
 	unit.Set("reviewer_rerun", reviewerRerun)
 	defer endAfterRelease(ctx, unit, &err)
-	defer settleUnitOnError(unit, seam.PhaseReconciliation, &err)
+	ctx, progress := withAdmissionProgress(ctx)
+	defer func() {
+		reached = *progress
+		if err != nil {
+			unit.Set("admission_reached", reached.String())
+		}
+		settleStep(unit, reached, err)
+	}()
 	snap, err := s.admitTaskLocked(ctx, producer, runID, taskID, true)
 	if err == nil {
 		unit.Set("attempt_id", string(snap.AttemptID))
 		unit.SetEffect(seam.EffectCommitted)
 	}
-	return err
+	return reached, err
+}
+
+// settleAdvance ends the advance pass. A fallback hold that did not save is a
+// failure an operator must see; a later yield is routine and repeats, so it
+// does not replace that cause (later_yield marks it).
+func settleAdvance(u *diag.Unit, committed bool, holdErr, err error) {
+	if err == nil || (holdErr != nil && admissionNeedsReconciliation(err)) {
+		if err != nil {
+			u.Set("later_yield", true)
+		}
+		settlePass(u, seam.PhaseCommit, committed, holdErr)
+		return
+	}
+	settlePass(u, seam.PhaseReconciliation, committed, err)
+}
+
+// settleStep ends a failed step: a routine refusal before anything was saved
+// stays refused with no effect; anything saved first is kept (settlePass).
+func settleStep(u *diag.Unit, reached admissionReached, err error) {
+	if err == nil {
+		return
+	}
+	if reached == admissionNothing {
+		settleUnitOnError(u, seam.PhaseReconciliation, &err)
+		return
+	}
+	settlePass(u, seam.PhaseReconciliation, true, err)
 }
 
 // holdAfterRefusal holds a task whose ordered escalation can never be admitted.

@@ -64,7 +64,21 @@ func TestBusyOfferSaveEventKeepsProposal(t *testing.T) {
 		u.Set("proposal_id", "proposal")
 		classifyOffer("offered", "proposal", nil, false, err).apply(u)
 	}()
-	lines := unitLines(read(), unitWorktreeOffer)
+	// The parent pass that got this busy save back keeps the proposal as a
+	// committed effect and stays routine (a yield, not a failure).
+	func() {
+		err := fmt.Errorf("save offer: %w", jobfiles.ErrStoreBusy)
+		_, u := startDAGUnit(context.Background(), log, unitReconcile)
+		defer u.End(&err)
+		settlePass(u, seam.PhaseReconciliation, passCommitted(0, false, offerCounts{kept: 1}), err)
+	}()
+	all := read()
+	if pass := unitLines(all, unitReconcile); len(pass) != 1 || pass[0]["effect_state"] != "committed" || pass[0]["outcome"] != "superseded" || pass[0]["level"] != "INFO" {
+		t.Fatalf("parent pass after a busy save: %v", pass)
+	} else if testing.Verbose() {
+		t.Logf("busy pass: level=%v outcome=%v effect=%v", pass[0]["level"], pass[0]["outcome"], pass[0]["effect_state"])
+	}
+	lines := unitLines(all, unitWorktreeOffer)
 	if len(lines) != 1 {
 		t.Fatalf("offer lines=%d", len(lines))
 	}
@@ -103,10 +117,29 @@ func TestRefusedOfferSaveAfterProposalIsCommitted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	if err = s.offerFinishedWorktrees(context.Background(), "run"); err == nil {
+	offers, err := s.offerFinishedWorktreesCounted(context.Background(), "run")
+	if err == nil {
 		t.Fatal("the refused run write was not reported")
 	}
-	lines := unitLines(read(), unitWorktreeOffer)
+	if offers.saved != 0 || offers.kept != 1 {
+		t.Fatalf("offer counts: %+v", offers)
+	}
+	// The parent pass gets the kept proposal as its committed effect, as
+	// Reconcile settles it (reconcile_pass.go).
+	func() {
+		passErr := err
+		_, u := startDAGUnit(context.Background(), log, unitReconcile)
+		defer u.End(&passErr)
+		u.Count("offers_kept_by_review", int64(offers.kept))
+		settlePass(u, seam.PhaseReconciliation, passCommitted(0, false, offers), passErr)
+	}()
+	all := read()
+	if pass := unitLines(all, unitReconcile); len(pass) != 1 || pass[0]["effect_state"] != "committed" || pass[0]["outcome"] != "partial" {
+		t.Fatalf("parent pass after a kept proposal: %v", pass)
+	} else if testing.Verbose() {
+		t.Logf("pass: level=%v outcome=%v effect=%v counts=%v", pass[0]["level"], pass[0]["outcome"], pass[0]["effect_state"], pass[0]["counts"])
+	}
+	lines := unitLines(all, unitWorktreeOffer)
 	if len(lines) != 1 {
 		t.Fatalf("offer lines=%d", len(lines))
 	}
