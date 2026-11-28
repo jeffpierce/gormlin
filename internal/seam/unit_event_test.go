@@ -44,3 +44,25 @@ func TestCauseFromTypedErrorCopiesTheChain(t *testing.T) {
 		t.Fatal("IsZero is wrong")
 	}
 }
+
+// The underlying message is provider or tool text: it is never copied, only
+// its size; the closed facts follow the contract's chain.
+func TestCauseFromTypedErrorOmitsTheUnderlyingMessage(t *testing.T) {
+	retry := int64(1500)
+	c := CauseFromTypedError(TypedError{Code: CodeRateLimited, Message: "rate limited",
+		UnderlyingCause: UnderlyingCause{Reason: "rate_limit", ProviderStatus: "429", ProviderRequestID: "req_synth_2",
+			RetryAfterMS: &retry, Message: "SYNTH-PROVIDER-BODY", CauseChain: []string{"a"}}})
+	want := []string{"a", "reason=rate_limit", "provider_status=429", "provider_request_id=req_synth_2",
+		"retry_after_ms=1500", "underlying message omitted (19 bytes)"}
+	if c.Detail != "rate limited" || len(c.Chain) != len(want) {
+		t.Fatalf("cause = %+v", c)
+	}
+	for i := range want {
+		if c.Chain[i] != want[i] {
+			t.Fatalf("chain[%d] = %q, want %q", i, c.Chain[i], want[i])
+		}
+	}
+	if (CauseFromTypedError(TypedError{Code: CodeRateLimited}).Chain) != nil {
+		t.Fatal("an empty chain must stay nil")
+	}
+}

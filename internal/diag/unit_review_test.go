@@ -124,7 +124,7 @@ func TestUnitTypedErrorInEitherFormKeepsCauseAndSeverity(t *testing.T) {
 			wantField(t, ev, "outcome", "cancelled")
 			wantField(t, ev, "cause.code", string(seam.CodeCancelled))
 			wantField(t, ev, "cause.type", "stop")
-			wantField(t, ev, "cause.detail", "operator stop")
+			wantField(t, ev, "cause.detail", "stopped") // the operator-safe Message, never the underlying text
 			// A cancellation with no recorded effect is a WARN (effect unknown),
 			// the same as the value form, not a failure's ERROR.
 			wantField(t, ev, "effect_state", "unknown")

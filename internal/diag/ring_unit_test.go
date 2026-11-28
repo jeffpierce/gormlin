@@ -32,7 +32,8 @@ func writeRingRecords(t *testing.T, file slog.Handler) *Ring {
 		_, u := StartUnit(context.Background(), log, UnitSpec{Kind: "tool.call", OperationID: "op-synth-2"})
 		defer u.End(&err)
 		return fmt.Errorf("synthetic dispatch failed: %w", seam.TypedError{Code: "ERR-SYNTH-FAILED",
-			UnderlyingCause: seam.UnderlyingCause{Source: "test", Type: "dispatch_failed", Message: "synthetic upstream 502"}})
+			Message:         "synthetic upstream 502",
+			UnderlyingCause: seam.UnderlyingCause{Source: "test", Type: "dispatch_failed", Message: "SYNTH-UPSTREAM-BODY"}})
 	}()
 	log.Warn("legacy.flat.failure", "operation_id", "op-synth-3", "error_type", "synthetic_type",
 		"cause", "ERR-SYNTH-LEGACY: synthetic flat cause")

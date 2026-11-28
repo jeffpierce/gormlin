@@ -40,8 +40,8 @@ func typedErrorIn(err error) (seam.TypedError, bool) {
 }
 
 // causeFromError derives a cause from the returned error: the wire contract's
-// TypedError when one is in the chain, otherwise the Go error's type and text.
-// The chain is the unwrap chain's messages, innermost last.
+// TypedError when one is anywhere in the error tree (errors.As follows joins),
+// otherwise the Go error's type and text. The chain is errorChain's.
 func causeFromError(err error) seam.Cause {
 	if typed, ok := typedErrorIn(err); ok {
 		return seam.CauseFromTypedError(typed)
@@ -53,10 +53,42 @@ func causeFromError(err error) seam.Cause {
 	case errors.Is(err, context.Canceled):
 		c.Source, c.Type, c.Code = "context", "canceled", seam.CodeCancelled
 	}
-	for next := errors.Unwrap(err); next != nil && len(c.Chain) < maxChainLinks; next = errors.Unwrap(next) {
-		c.Chain = append(c.Chain, next.Error())
-	}
+	c.Chain = errorChain(err)
 	return c
+}
+
+// errorChain lists the messages of everything err wraps, depth first: a
+// wrapped error's message comes before its own wrapped ones, and each branch
+// of a join (errors.Join, several %w) is followed in order. errors.Unwrap
+// stops at a join, which would drop every branch. The walk stops at
+// maxChainLinks; a nil branch is skipped.
+func errorChain(err error) []string {
+	var chain []string
+	var walk func(error)
+	walk = func(e error) {
+		for _, next := range wrappedBy(e) {
+			if len(chain) >= maxChainLinks {
+				return
+			}
+			if next == nil {
+				continue
+			}
+			chain = append(chain, next.Error())
+			walk(next)
+		}
+	}
+	walk(err)
+	return chain
+}
+
+func wrappedBy(e error) []error {
+	switch w := e.(type) {
+	case interface{ Unwrap() []error }:
+		return w.Unwrap()
+	case interface{ Unwrap() error }:
+		return []error{w.Unwrap()}
+	}
+	return nil
 }
 
 func causeFromPanic(p any) seam.Cause {
