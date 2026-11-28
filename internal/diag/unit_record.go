@@ -178,12 +178,11 @@ func boundText(s string, n int) string {
 }
 
 // safeText redacts credentials, then bounds the result. A huge input is first
-// cut far past n so redaction cost stays bounded; a credential split by that
-// first cut lies beyond n and is cut away by the second.
+// cut far past n so redaction cost stays bounded; that cut never leaves a
+// partial token (preCut), and a JSON-encoded string it leaves open is
+// redacted whole (closeOpenEncodedString), as is one that arrived open.
 func safeText(s string, n int) string {
-	if len(s) > 8*n {
-		s = boundText(s, 8*n)
-	}
+	s = closeOpenEncodedString(preCut(s, 8*n))
 	redacted, _ := RedactText(s)
 	return boundText(redacted, n)
 }

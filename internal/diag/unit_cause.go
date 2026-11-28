@@ -12,24 +12,38 @@ import (
 
 // outcomeFromError classifies an error that came back with no stated outcome.
 func outcomeFromError(err error) seam.UnitOutcome {
-	var typed seam.TypedError
+	typed, isTyped := typedErrorIn(err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return seam.UnitOutcomeTimeout
 	case errors.Is(err, context.Canceled):
 		return seam.UnitOutcomeCancelled
-	case errors.As(err, &typed) && typed.Code == seam.CodeCancelled:
+	case isTyped && typed.Code == seam.CodeCancelled:
 		return seam.UnitOutcomeCancelled
 	}
 	return seam.UnitOutcomeFailed
+}
+
+// typedErrorIn finds the wire contract's TypedError in err's chain in either
+// form producers return it: the value, or a non-nil pointer (as
+// message/journal_admission.go typedErrorFromJournal also accepts).
+func typedErrorIn(err error) (seam.TypedError, bool) {
+	var value seam.TypedError
+	if errors.As(err, &value) {
+		return value, true
+	}
+	var pointer *seam.TypedError
+	if errors.As(err, &pointer) && pointer != nil {
+		return *pointer, true
+	}
+	return seam.TypedError{}, false
 }
 
 // causeFromError derives a cause from the returned error: the wire contract's
 // TypedError when one is in the chain, otherwise the Go error's type and text.
 // The chain is the unwrap chain's messages, innermost last.
 func causeFromError(err error) seam.Cause {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
+	if typed, ok := typedErrorIn(err); ok {
 		return seam.CauseFromTypedError(typed)
 	}
 	c := seam.Cause{Source: "go", Type: fmt.Sprintf("%T", err), Detail: err.Error()}
@@ -69,8 +83,9 @@ func boundCause(c seam.Cause) seam.Cause {
 	return c
 }
 
-// scalarAttr reduces one field to a scalar the sinks cannot fail on. Strings
-// are redacted and bounded; anything that is not a plain scalar is rendered
+// scalarAttr reduces one field to a scalar the sinks cannot fail on. A field
+// whose key names a credential keeps its key and loses its value, whatever
+// the value's kind. Strings are redacted and bounded; anything that is not a plain scalar is rendered
 // with %v first. ok is false when the value could not be rendered at all; the
 // field is then kept with a fixed marker so its absence is visible.
 func scalarAttr(a slog.Attr) (out slog.Attr, ok bool) {
@@ -80,6 +95,9 @@ func scalarAttr(a slog.Attr) (out slog.Attr, ok bool) {
 		}
 	}()
 	v := a.Value.Resolve() // slog recovers a panicking LogValue into an error value
+	if sensitiveFieldName(a.Key) {
+		return slog.String(a.Key, redactedValue), true
+	}
 	switch v.Kind() {
 	case slog.KindString:
 		return slog.String(a.Key, safeText(v.String(), maxValueBytes)), true
@@ -92,7 +110,9 @@ func scalarAttr(a slog.Attr) (out slog.Attr, ok bool) {
 	if err, isErr := raw.(error); isErr {
 		return slog.String(a.Key, safeText(err.Error(), maxValueBytes)), true
 	}
-	return slog.String(a.Key, safeText(fmt.Sprintf("%v", raw), maxValueBytes)), true
+	// %+v keeps struct field names, so a Password field is still named when
+	// the redactor reads the rendered text.
+	return slog.String(a.Key, safeText(fmt.Sprintf("%+v", raw), maxValueBytes)), true
 }
 
 func msOf(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

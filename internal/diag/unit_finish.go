@@ -200,10 +200,15 @@ func resolveOutcome(set seam.UnitOutcome, err error, panicked bool) seam.UnitOut
 }
 
 // resolveEffect: an unrecorded effect is none only where the outcome means no
-// effect was attempted; anywhere else it is unknown, because nobody said.
+// effect was attempted; anywhere else it is unknown, because nobody said. A
+// recorded effect that is not a named state is unknown whatever the outcome:
+// the producer said something, and nobody can read what.
 func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectState {
-	if set.Valid() {
+	switch {
+	case set.Valid():
 		return set
+	case set != seam.EffectUnset:
+		return seam.EffectUnknown
 	}
 	switch outcome {
 	case seam.UnitOutcomeNoop, seam.UnitOutcomeRefused, seam.UnitOutcomeHeld:

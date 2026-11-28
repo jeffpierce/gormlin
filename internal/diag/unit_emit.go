@@ -104,7 +104,7 @@ func causeGroup(c seam.Cause) slog.Attr {
 	return slog.Group("cause", parts...)
 }
 
-// emitUnit writes ev through log and hands it to the listener. It reports
+// emitUnit writes ev through log and hands a copy to the listener. It reports
 // false when either failed; it never panics and never returns an error to the
 // work, whose result is already decided.
 //
@@ -120,7 +120,7 @@ func emitUnit(log *slog.Logger, ev UnitEvent) (ok bool) {
 		}
 	}()
 	if fn := unitListener.Load(); fn != nil {
-		ok = callListener(*fn, ev)
+		ok = callListener(*fn, cloneUnitEvent(ev))
 	}
 	ctx := context.Background()
 	r := slog.NewRecord(ev.EndedAt, ev.Level, UnitEventMessage, 0)
@@ -136,6 +136,16 @@ func emitUnit(log *slog.Logger, ev UnitEvent) (ok bool) {
 		err = h.Handle(ctx, r)
 	}
 	return ok && err == nil
+}
+
+// cloneUnitEvent copies every slice ev shares, so a listener that edits or
+// keeps its event can never reach the record the sinks write.
+func cloneUnitEvent(ev UnitEvent) UnitEvent {
+	ev.Stages = append([]UnitStage(nil), ev.Stages...)
+	ev.Counts = append([]UnitCount(nil), ev.Counts...)
+	ev.Fields = append([]slog.Attr(nil), ev.Fields...)
+	ev.Cause.Chain = append([]string(nil), ev.Cause.Chain...)
+	return ev
 }
 
 func callListener(fn func(UnitEvent), ev UnitEvent) (ok bool) {
