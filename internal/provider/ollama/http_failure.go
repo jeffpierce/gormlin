@@ -10,9 +10,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// httpFailure records Ollama's non-2xx answer to /api/chat. Ollama's
-// sanitized reason stays on the typed cause and the WARN line; the classified
-// code picks the operator sentence (internal/outcome/presentation_ollama.go).
+// httpFailure records Ollama's non-2xx answer to /api/chat. The event keeps
+// the classified code and the length of Ollama's reason, never its text: a
+// reason can echo the prompt. The classified code picks the operator sentence
+// (internal/outcome/presentation_ollama.go).
 func (a *Adapter) httpFailure(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink,
 	resp *http.Response, out seam.DispatchOutcome, plan *requestPlan) (seam.DispatchOutcome, error) {
 	requestID := out.Evidence[0].ProviderRequestID
@@ -20,8 +21,7 @@ func (a *Adapter) httpFailure(ctx context.Context, req seam.DispatchRequest, sin
 	providerErr.ProviderErrorCode = imageRejectionCode(providerErr.ProviderErrorCode, req)
 	unit := diag.UnitFrom(ctx)
 	unit.Set("error_code", providerErr.ProviderErrorCode)
-	unit.Set("provider_message", providerErr.ProviderMessage)
-	setCause(unit, providerErr, seam.PhaseProvider)
+	unit.Set("provider_message_bytes", len(providerErr.ProviderMessage))
 	if resp.StatusCode == http.StatusRequestEntityTooLarge || providerErr.ProviderErrorCode == contextLengthExceeded {
 		// Oversized input, shown to the operator in chat: Ollama refused it.
 		unit.SetOutcome(seam.UnitOutcomeRefused)
@@ -44,6 +44,9 @@ func (a *Adapter) httpFailure(ctx context.Context, req seam.DispatchRequest, sin
 		observation.Reason = "http_error"
 		observeErr = recordUsage(ctx, req.UsageObserver, observation)
 	}
+	// The cause is Ollama's rejection; a failed sink write or usage write stays
+	// in its chain (both are Gormlin's own text).
+	setCause(unit, errors.Join(providerErr, emitErr, observeErr), seam.PhaseProvider)
 	if providerErr.ProviderErrorCode == contextLengthExceeded {
 		return a.overflowOutcome(ctx, req, out, errors.Join(providerErr, emitErr, observeErr), plan.window)
 	}

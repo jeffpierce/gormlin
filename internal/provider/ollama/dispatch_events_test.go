@@ -3,9 +3,12 @@ package ollama
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -15,6 +18,12 @@ import (
 // fakeLocalOllama answers a local dispatch: inventory, show, the load probe,
 // /api/ps and then the chat request with chat.
 func fakeLocalOllama(t *testing.T, chat http.HandlerFunc) (*Adapter, seam.DispatchRequest) {
+	t.Helper()
+	return fakeLocalOllamaLogged(t, chat, nil)
+}
+
+// fakeLocalOllamaLogged is fakeLocalOllama writing through log.
+func fakeLocalOllamaLogged(t *testing.T, chat http.HandlerFunc, log *slog.Logger) (*Adapter, seam.DispatchRequest) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -43,7 +52,7 @@ func fakeLocalOllama(t *testing.T, chat http.HandlerFunc) (*Adapter, seam.Dispat
 	t.Cleanup(server.Close)
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: localRoute,
 		RouteGeneration: 1, VendorModelID: "model:latest", ExecutionMode: seam.ExecutionModeOrdinary}
-	adapter, err := NewAdapter(binding, server.URL, server.Client(), nil, nil)
+	adapter, err := NewAdapter(binding, server.URL, server.Client(), nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +101,8 @@ func TestCompletedDispatchWritesOneAttemptWithPreparedChildren(t *testing.T) {
 	}
 }
 
-// An HTTP rejection keeps its typed cause and Ollama's reason.
+// An HTTP rejection keeps its typed cause and the length of Ollama's reason,
+// never its text: a reason can echo the prompt.
 func TestRejectedDispatchKeepsProviderCause(t *testing.T) {
 	events := unitEvents(t, UnitKindAttempt)
 	adapter, req := fakeLocalOllama(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -111,8 +121,11 @@ func TestRejectedDispatchKeepsProviderCause(t *testing.T) {
 		ev.Cause.Source != "provider.ollama" || ev.Cause.Phase != seam.PhaseProvider {
 		t.Fatalf("attempt = %s/%s must=%v cause %+v", ev.Outcome, ev.Effect, ev.MustRecord, ev.Cause)
 	}
-	if fields := eventFields(ev); fields["provider_message"] == "" {
+	if fields := eventFields(ev); fields["provider_message_bytes"] != "35" || fields["provider_message"] != "" {
 		t.Fatalf("attempt fields = %v", fields)
+	}
+	if strings.Contains(fmt.Sprint(ev.Cause), "runner process") {
+		t.Fatalf("cause kept Ollama's text: %+v", ev.Cause)
 	}
 }
 

@@ -74,10 +74,12 @@ func dispatchCauseEvidenceOf(err error, failure *seam.TypedError) (dispatchCause
 		if failure == nil {
 			return dispatchCauseEvidence{}, false
 		}
+		// The typed failure's own sentence is Gormlin's; the underlying message
+		// can be provider response text, which can echo the prompt.
 		underlying := failure.UnderlyingCause
-		message := underlying.Message
+		message := failure.Message
 		if message == "" {
-			message = failure.Message
+			message = underlying.Message
 		}
 		return dispatchCauseEvidence{message: message, source: underlying.Source, kind: underlying.Type,
 			reason: underlying.Reason, code: string(failure.Code)}, true

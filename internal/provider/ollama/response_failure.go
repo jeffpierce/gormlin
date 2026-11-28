@@ -50,8 +50,8 @@ func (e *ResponseError) namesDoneReason() bool {
 
 func (e *ResponseError) Error() string { return "ollama: " + e.Reason }
 
-// DispatchCause names the response failure itself. Ollama's own reason is kept
-// on the cause (Cause detail) and in the "ollama response failed" log line.
+// DispatchCause names the response failure itself for the message authority.
+// durableDetail is the event's wording, which never quotes Ollama's text.
 func (e *ResponseError) DispatchCause() seam.UnderlyingCause {
 	message := "Ollama answered, but Gormlin could not accept its response (" + e.Reason + ")."
 	if e.Reason == "unsupported_done_reason" {
@@ -65,6 +65,15 @@ func (e *ResponseError) DispatchCause() seam.UnderlyingCause {
 		message = "Ollama reported an error during its answer: " + e.ProviderMessage
 	}
 	return seam.UnderlyingCause{Source: "provider.ollama", Type: e.Reason, Reason: e.Reason, Message: message}
+}
+
+// durableDetail is the event's wording of the failure: Ollama's own text is
+// replaced by its classified reason.
+func (e *ResponseError) durableDetail() string {
+	if e.ProviderMessage != "" {
+		return "Ollama reported an error during its answer (" + e.Reason + ")."
+	}
+	return e.DispatchCause().Message
 }
 
 // doneReasonMessage names the value Ollama ended the answer with. A value
@@ -102,9 +111,9 @@ func (d *decoder) finishResponseFailure(err error) error {
 	return err
 }
 
-// noteResponseFailure records why a 200 answer was not accepted. Ollama's
-// sanitized reason stays on the event so a runner crash is diagnosable
-// without the Ollama server log.
+// noteResponseFailure records why a 200 answer was not accepted: the
+// classified reason and the length of Ollama's own text, never the text,
+// which can echo the prompt.
 func noteResponseFailure(u *diag.Unit, err error) {
 	var response *ResponseError
 	if !errors.As(err, &response) {
@@ -118,6 +127,6 @@ func noteResponseFailure(u *diag.Unit, err error) {
 			"done_reason_value_omitted", omitted, "done_reason_bytes", length)
 	}
 	if response.ProviderMessage != "" {
-		u.Set("provider_message", response.ProviderMessage)
+		u.Set("provider_message_bytes", len(response.ProviderMessage))
 	}
 }

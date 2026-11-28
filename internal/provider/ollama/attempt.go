@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -47,11 +48,14 @@ func note(u *diag.Unit, prefix string, kv ...any) {
 
 // adapterCause names err by its own cause: the wire TypedError when there is
 // one, otherwise the adapter's DispatchCause (Error, HTTPError, ResponseError).
-// The full joined error text stays in the chain, so no part of it is dropped.
+// Ollama's own reason text never reaches the event (it can echo the prompt):
+// the typed error contributes its Gormlin sentence and bounded facts, and an
+// adapter error its durableDetail. The joined error text stays in the chain;
+// every adapter error's Error() is Gormlin-authored.
 func adapterCause(err error, phase seam.Phase) (seam.Cause, bool) {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
-		c := seam.CauseFromTypedError(typed)
+		c := provider.DurableCause(typed)
 		if c.Phase == "" {
 			c.Phase = phase
 		}
@@ -63,6 +67,10 @@ func adapterCause(err error, phase seam.Phase) (seam.Cause, bool) {
 	}
 	dc := named.DispatchCause()
 	c := seam.Cause{Source: dc.Source, Type: dc.Type, Phase: phase, Detail: dc.Message}
+	var durable interface{ durableDetail() string }
+	if errors.As(err, &durable) {
+		c.Detail = durable.durableDetail()
+	}
 	if dc.Reason != "" && dc.Reason != dc.Type {
 		c.Type = dc.Type + ":" + dc.Reason
 	}

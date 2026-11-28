@@ -81,10 +81,13 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
 	defer unit.End(&err)
+	defer func() { provider.HandOffRetryable(ctx, unit, req.Binding, out, err) }()
 	unit.Set("account_id", string(a.binding.AccountID))
 	unit.Set("route_instance_id", string(a.binding.RouteInstanceID))
 	unit.Set("route_generation", a.binding.RouteGeneration)
+	unit.Set("route_type_id", string(a.binding.RouteTypeID))
 	unit.Set("model", a.binding.VendorModelID)
+	provider.NoteHTTPAttempt(ctx, unit)
 	out, err = a.dispatch(ctx, unit, req, sink)
 	if out.Started != nil && !*out.Started {
 		unit.SetEffect(seam.EffectNone) // nothing reached the host
@@ -141,6 +144,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	}
 	started = true
 	if err = sink.Emit(openai.NewStreamEvent(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
+		presendSinkFailed(unit, err)
 		return out, err
 	}
 	began := time.Now()
@@ -158,6 +162,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return out, err
 	}
 	defer resp.Body.Close()
+	unit.SetEffect(seam.EffectObserved) // the host read the request and answered
 	requestID := openai.BoundedRequestID(resp.Header.Get("x-request-id"))
 	unit.Set("status", resp.StatusCode)
 	unit.Set("request_id", requestID)
@@ -179,8 +184,20 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	accepted := dispatchErr == nil && result.TerminalEventType == seam.StreamMessageCompleted
 	usageErr := openai.ObserveUsage(ctx, req.UsageObserver, result.Usage, requestID, accepted || r.usageFinal, "", source)
 	finalErr := errors.Join(dispatchErr, usageErr)
-	r.completed(result, finalErr)
+	r.completed(result, finalErr, usageErr)
 	return result, finalErr
+}
+
+// presendSinkFailed names a stream sink that refused message.started before
+// the request was written: nothing reached the host, which an HTTP rejection
+// (the host read the request and answered) never is.
+func presendSinkFailed(unit *diag.Unit, err error) {
+	unit.SetOutcome(seam.UnitOutcomeFailed)
+	unit.SetEffect(seam.EffectNone)
+	unit.Set("request_sent", false)
+	unit.SetCause(seam.Cause{Source: "provider.openaicompat", Type: "stream_sink_failed", Phase: seam.PhaseStream,
+		Detail: "The stream sink refused message.started before the request was sent; nothing reached the host.",
+		Chain:  []string{err.Error()}})
 }
 
 var _ seam.ProviderAdapter = (*Adapter)(nil)

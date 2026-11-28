@@ -100,14 +100,18 @@ func httpFailed(ctx context.Context, unit *diag.Unit, req seam.DispatchRequest, 
 	} else {
 		unit.SetOutcome(seam.UnitOutcomeFailed)
 	}
+	var cause seam.Cause
 	if out.Failure != nil {
+		cause = typedCause(*out.Failure, perr, seam.PhaseProvider)
 		setTypedCause(unit, *out.Failure, perr, seam.PhaseProvider)
 	} else {
-		unit.SetCause(seam.Cause{Source: "anthropic.messages", Type: "provider_rejected_request:" + errorType, Phase: seam.PhaseProvider,
-			Detail: fmt.Sprintf("HTTP %d", status), Chain: errorChain(perr)})
+		cause = seam.Cause{Source: "anthropic.messages", Type: "provider_rejected_request:" + errorType, Phase: seam.PhaseProvider,
+			Detail: fmt.Sprintf("HTTP %d", status), Chain: errorChain(perr)}
+		unit.SetCause(cause)
 	}
 	if req.UsageObserver != nil {
 		obsErr := req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(nil, nil, ev.ProviderRequestID, "http_error", time.Now()))
+		noteUsageFailure(unit, cause, obsErr)
 		perr = errors.Join(perr, obsErr)
 	}
 	return out, perr
@@ -122,7 +126,8 @@ func errorChain(err error) []string {
 
 // decodeFailed names a reply that ended early or on an error event. A reply
 // stopped by Anthropic (refusal, max_tokens, context window) carries its named
-// cause; a broken stream keeps its own.
+// cause; a mid-stream provider error event carries its typed failure (code,
+// phase, retryability), not the raw SSE error; a broken stream keeps its own.
 func decodeFailed(unit *diag.Unit, decodeCtx context.Context, out *seam.DispatchOutcome, err, observeErr error, wire []byte, requestID, purpose string) error {
 	joined := errors.Join(fmt.Errorf("anthropic: decode stream: %w", err), observeErr)
 	if failure := streamFailure(err, wireInt(wire, "max_tokens"), purpose); failure != nil {
@@ -145,6 +150,6 @@ func decodeFailed(unit *diag.Unit, decodeCtx context.Context, out *seam.Dispatch
 			return joined
 		}
 	}
-	noteStreamDecodeFailure(unit, decodeCtx, err, observeErr)
+	noteStreamDecodeFailure(unit, decodeCtx, err, observeErr, out.Failure)
 	return joined
 }

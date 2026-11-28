@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -60,9 +61,17 @@ func (r *run) attempt(ctx context.Context, n int) (out seam.DispatchOutcome, err
 	ctx, unit := diag.StartUnit(ctx, r.a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: r.req.Command.OperationID, TraceID: r.trace})
 	defer unit.End(&err)
+	defer func() {
+		if !replay {
+			provider.HandOffRetryable(ctx, unit, r.req.Binding, out, err)
+		}
+	}()
 	unit.Set("attempt", n)
+	// Every attempt names its binding and revision: a documented replay is a
+	// separate POST and its event must stand alone.
+	noteBinding(unit, r.req)
+	provider.NoteHTTPAttempt(ctx, unit)
 	if n == 1 {
-		noteBinding(unit, r.req)
 		if out, err, ok := r.preflight(unit); !ok {
 			return out, err, false
 		}

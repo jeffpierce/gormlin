@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/outcome"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -114,11 +115,17 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 		Presentation:    seam.PresentationUserAction,
 		Message:         outcome.ProviderStopMessage(r.a.name(), reason, rep.text.Len() > 0, rep.tools.count()),
 		UnderlyingCause: cause}
-	// The attempt itself completed: the host answered and ended the reply on
-	// purpose. The turn's failure is the typed error; the cause stays on the event.
-	r.u.SetOutcome(seam.UnitOutcomeCompleted)
+	// The host answered and ended the reply on purpose. A safety stop
+	// (refusal, content filter) is the host refusing this reply, as Anthropic's
+	// stop_reason "refusal" is; any other named stop completed the attempt and
+	// the turn's failure is the typed error. The cause stays on the event.
+	if safetyStop(reason) {
+		r.u.SetOutcome(seam.UnitOutcomeRefused)
+	} else {
+		r.u.SetOutcome(seam.UnitOutcomeCompleted)
+	}
 	r.u.SetEffect(seam.EffectCommitted)
-	r.u.SetCause(seam.CauseFromTypedError(typed))
+	r.setCause(provider.DurableCause(typed))
 	r.u.Set("host_stop_reason", reason)
 	r.u.Set("visible_text_bytes", rep.text.Len())
 	r.u.Set("tool_calls_not_run", rep.tools.count())
@@ -132,8 +139,24 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 	return out, typed
 }
 
-// completed records the settled reply on the attempt's event.
-func (r *run) completed(out seam.DispatchOutcome, err error) {
+// safetyStop reports a finish reason that is the host's safety system
+// refusing the reply.
+func safetyStop(reason string) bool { return reason == "refusal" || reason == "content_filter" }
+
+// completed records the settled reply on the attempt's event. usageErr is the
+// usage write's own failure: it is kept on the event even when the provider
+// already named the attempt's outcome and cause, because it is a separate
+// durable write that failed.
+func (r *run) completed(out seam.DispatchOutcome, err, usageErr error) {
+	if usageErr != nil {
+		r.u.Set("usage_observation_error", usageErr.Error())
+		r.u.MarkOperatorActionable() // a usage record was lost; nothing retries it
+		if !r.cause.IsZero() {
+			c := r.cause
+			c.Chain = append(append([]string(nil), c.Chain...), "usage_observation_error: "+usageErr.Error())
+			r.u.SetCause(c)
+		}
+	}
 	noteServedModel(r.u, r.a.binding.VendorModelID, r.served)
 	r.u.Set("finish_reason", r.finish)
 	r.u.Set("usage_source", firstText(r.usageSource, "none"))

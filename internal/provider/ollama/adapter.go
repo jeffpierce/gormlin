@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -80,7 +81,10 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
 	defer unit.End(&err)
+	defer func() { provider.HandOffRetryable(ctx, unit, req.Binding, out, err) }()
+	defer func() { noteUsageWriteFailure(unit, err) }()
 	a.noteBinding(unit, req)
+	provider.NoteHTTPAttempt(ctx, unit)
 	out, err = a.dispatch(ctx, unit, req, sink)
 	if out.Started == nil || !*out.Started {
 		unit.SetEffect(seam.EffectNone) // nothing reached /api/chat
@@ -182,5 +186,8 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 func recordUsage(ctx context.Context, observer seam.UsageObserver, observation seam.UsageObservation) error {
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return observer.Observe(capture, observation)
+	if err := observer.Observe(capture, observation); err != nil {
+		return &usageWriteError{err: err}
+	}
+	return nil
 }

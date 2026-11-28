@@ -21,9 +21,11 @@ func (e *preflightError) Error() string   { return e.named.Error() }
 func (e *preflightError) Unwrap() []error { return []error{e.named, e.err} }
 
 // typedCause names a typed failure by its own cause, keeping the full error
-// text in the chain so no part of it is dropped.
+// text in the chain so no part of it is dropped. Every error this package
+// returns words itself without the response body (providerError.Error,
+// SSEProviderError carries only a bounded type token).
 func typedCause(typed seam.TypedError, err error, phase seam.Phase) seam.Cause {
-	c := seam.CauseFromTypedError(typed)
+	c := provider.DurableCause(typed)
 	if c.Phase == "" {
 		c.Phase = phase
 	}
@@ -48,5 +50,22 @@ func setErrorCause(u *diag.Unit, err error, phase seam.Phase) {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		setTypedCause(u, typed, err, phase)
+	}
+}
+
+// noteUsageFailure keeps a failed usage write on the attempt's event beside
+// whatever cause the provider's answer set: it is a separate durable write, a
+// lost usage record that nothing retries, so the end is one an operator acts on.
+// c is the cause already set on u (zero when u derives its own); the failure is
+// added to its chain.
+func noteUsageFailure(u *diag.Unit, c seam.Cause, observeErr error) {
+	if observeErr == nil {
+		return
+	}
+	u.Set("usage_observation_error", observeErr.Error())
+	u.MarkOperatorActionable()
+	if !c.IsZero() {
+		c.Chain = append(append([]string(nil), c.Chain...), "usage_observation_error: "+observeErr.Error())
+		u.SetCause(c)
 	}
 }

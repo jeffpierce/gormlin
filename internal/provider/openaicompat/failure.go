@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,6 +30,14 @@ type run struct {
 	usageFinal                  bool
 	reasoningBytes              int
 	n                           int64
+	cause                       seam.Cause // the explicit cause set on u, if any
+}
+
+// setCause records c as the attempt's cause and remembers it, so a later
+// independent failure (the usage write) can be added to its chain.
+func (r *run) setCause(c seam.Cause) {
+	r.cause = c
+	r.u.SetCause(c)
 }
 
 // errInfo is a host error object. Hosts disagree on whether code is a number
@@ -147,7 +156,7 @@ func (r *run) fail(ctx context.Context, status int, info errInfo, out seam.Dispa
 	r.u.Set("host_error.code", info.Code)
 	r.u.Set("host_error.type", info.Type)
 	r.u.Set("host_error.parameter", info.Param)
-	r.u.SetCause(seam.CauseFromTypedError(typed))
+	r.setCause(provider.DurableCause(typed))
 	if status == http.StatusRequestEntityTooLarge {
 		r.u.SetOutcome(seam.UnitOutcomeRefused) // oversized input; the person sees it in chat
 	}
@@ -174,11 +183,14 @@ func (r *run) httpFailure(ctx context.Context, resp *http.Response, out seam.Dis
 		r.noteRateLimit(resp.Header, retryAfter)
 	}
 	out, err := r.fail(ctx, resp.StatusCode, info, out, retryAfter)
-	r.u.SetEffect(seam.EffectNone) // the host answered with an error; no reply was produced
+	// The host read the request and answered it with an error: the effect was
+	// observed and no reply was produced (reply_produced false). A sink failure
+	// before sending is the only end with effect none (adapter.go).
+	r.u.Set("reply_produced", false)
 	httpErr := &openai.HTTPError{Code: resp.StatusCode, ProviderCode: info.Code, Param: info.Param, Message: info.Message}
 	usageErr := openai.ObserveUsage(ctx, r.req.UsageObserver, nil, r.requestID, false, "http_error", source)
 	err = errors.Join(err, httpErr, usageErr)
-	r.completed(out, err)
+	r.completed(out, err, usageErr)
 	return out, err
 }
 

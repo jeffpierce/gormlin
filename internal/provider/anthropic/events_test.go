@@ -54,7 +54,7 @@ func streamFailureEvent(t *testing.T, ctx context.Context, decodeErr, observeErr
 		err := errors.Join(decodeErr, observeErr)
 		_, u := diag.StartUnit(context.Background(), nil, diag.UnitSpec{Kind: "test.anthropic", Module: "provider.anthropic"})
 		defer u.End(&err)
-		noteStreamDecodeFailure(u, ctx, decodeErr, observeErr)
+		noteStreamDecodeFailure(u, ctx, decodeErr, observeErr, nil)
 	}()
 	got := events()
 	if len(got) != 1 {

@@ -40,6 +40,15 @@ func (e *HTTPError) DispatchCause() seam.UnderlyingCause {
 	return seam.UnderlyingCause{Source: "provider.ollama", Type: typ, Message: message, ProviderStatus: strconv.Itoa(e.Code)}
 }
 
+// durableDetail is the event's wording of the rejection: Ollama's own text is
+// replaced by its classified code.
+func (e *HTTPError) durableDetail() string {
+	if e.ProviderErrorCode != "" && e.ProviderErrorCode != "model_not_found" {
+		return fmt.Sprintf("Ollama rejected the request (HTTP %d, %s).", e.Code, e.ProviderErrorCode)
+	}
+	return e.DispatchCause().Message
+}
+
 func chatHTTPError(status int, body io.Reader, selectedModel string) *HTTPError {
 	e := &HTTPError{Code: status}
 	raw, err := io.ReadAll(io.LimitReader(body, providerErrorLimit+1))

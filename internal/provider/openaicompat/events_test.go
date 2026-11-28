@@ -51,7 +51,9 @@ func TestCompletedAttemptWritesOneRecord(t *testing.T) {
 	}
 }
 
-func TestRejectedAttemptKeepsTypedCauseAndNoEffect(t *testing.T) {
+// The host read the request and answered 401: the effect is observed, not
+// none (a sink failure before send is the only none; see review_findings_test).
+func TestRejectedAttemptKeepsTypedCauseAndObservedEffect(t *testing.T) {
 	events := attemptEvents(t)
 	h := newHost(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -66,7 +68,7 @@ func TestRejectedAttemptKeepsTypedCauseAndNoEffect(t *testing.T) {
 		t.Fatalf("events = %d", len(got))
 	}
 	ev := got[0]
-	if ev.Outcome != seam.UnitOutcomeFailed || ev.Effect != seam.EffectNone || !ev.MustRecord ||
+	if ev.Outcome != seam.UnitOutcomeFailed || ev.Effect != seam.EffectObserved || !ev.MustRecord ||
 		ev.Cause.Code != seam.CodeAuthRejected || ev.Cause.Type != "auth_rejected" || ev.Cause.Phase != seam.PhaseProvider {
 		t.Fatalf("event = %s/%s must=%v cause=%+v", ev.Outcome, ev.Effect, ev.MustRecord, ev.Cause)
 	}
@@ -79,7 +81,7 @@ func TestOversizedInputIsARefusal(t *testing.T) {
 	})
 	a, _ := newAdapter(t, h, compatdialect.KindCustom, "Custom", "m", compatdialect.Dialect{}, false)
 	_, _, _ = dispatch(a, true, 0)
-	if got := events(); len(got) != 1 || got[0].Outcome != seam.UnitOutcomeRefused || got[0].Effect != seam.EffectNone {
+	if got := events(); len(got) != 1 || got[0].Outcome != seam.UnitOutcomeRefused || got[0].Effect != seam.EffectObserved {
 		t.Fatalf("events = %+v", got)
 	}
 }

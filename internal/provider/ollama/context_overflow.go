@@ -80,7 +80,12 @@ func (a *Adapter) overflowOutcome(ctx context.Context, req seam.DispatchRequest,
 	// Ollama refused input longer than its window; the turn compacts and
 	// retries as a new attempt.
 	unit.SetOutcome(seam.UnitOutcomeRefused)
-	unit.SetCause(seam.CauseFromTypedError(typed))
+	cause := provider.DurableCause(typed)
+	if rejectErr != nil {
+		// What Ollama answered, and any sink or usage write that failed with it.
+		cause.Chain = append(cause.Chain, rejectErr.Error())
+	}
+	unit.SetCause(cause)
 	note(unit, "overflow", "limit_tokens", limit, "limit_source", overflow.LimitSource,
 		"pre_dispatch_observed_window", preDispatchTokens, "pre_dispatch_observed_at", preDispatchAt,
 		"retained_observed_window", window.observedTokens, "retained_observed_at", window.observedAt,
