@@ -148,9 +148,17 @@ func (u *Unit) SetCause(c seam.Cause) {
 // on: a refusal because a credential is missing or a policy blocks the route,
 // as opposed to a refusal of a malformed request that the caller will fix.
 // The event is then written at WARN whatever the log floor and carries
-// operator_actionable=true. Without the mark a refused, held, cancelled or
-// superseded unit follows the floor at INFO. Failures need no mark: they are
-// always written at ERROR. The mark cannot be taken back.
+// operator_actionable=true. The mark cannot be taken back.
+//
+// Without the mark, an end that is not a failure follows the floor at INFO
+// only while its effect is known (none, observed or committed). An unknown
+// effect is a WARN at every floor, mark or not. An unrecorded effect is none
+// for noop, refused and held, so those follow the floor; it is unknown for
+// completed, cancelled and superseded, so those are WARN at every floor
+// unless the producer records the effect, SetEffect(seam.EffectNone) for a
+// cancellation known to have done nothing. An effect set to an unnamed state
+// is unknown too. Failed, timeout, partial and unknown outcomes and panics
+// are ERROR at every floor and need no mark.
 func (u *Unit) MarkOperatorActionable() {
 	if u == nil {
 		return

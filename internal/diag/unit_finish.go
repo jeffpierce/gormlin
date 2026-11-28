@@ -89,27 +89,33 @@ func (u *Unit) finish(err error, p any) {
 		return
 	}
 	ended := time.Now()
-	ev, ok := u.buildGuarded(err, p, ended)
+	ev, write, ok := u.buildGuarded(err, p, ended)
 	if !ok {
 		unitEmitFailures.Add(1)
-		ev = u.minimalEvent(p, ended)
+		ev, write = u.minimalEvent(p, ended), true
 	}
-	if !emitUnit(u.log, ev) {
+	if !emitUnit(u.log, ev, write) {
 		unitEmitFailures.Add(1)
 	}
 }
 
 // buildGuarded builds the event and reports false if building panicked.
-func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, ok bool) {
+func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, write, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	return u.build(err, p, ended), true
+	ev, write = u.build(err, p, ended)
+	return ev, write, true
 }
 
-func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
+// build resolves the event. Severity depends only on the outcome, the effect,
+// a panic and the operator mark, so it is decided first; the cause and the
+// fields, which run producer code (Error, LogValue, String), are built only
+// when someone will see them: the record will be written (unitWrites) or a
+// listener is installed. A routine event the floor drops costs no LazyValue.
+func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
 	u.mu.Lock()
 	setOutcome, setEffect, setCause := u.outcome, u.effect, u.cause
 	stages := make([]UnitStage, len(u.stages))
@@ -126,15 +132,6 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 
 	ev := u.baseEvent(ended)
 	ev.Stages, ev.Counts, ev.Dropped = stages, counts, dropped
-	ev.Fields = make([]slog.Attr, 0, len(raw))
-	for _, a := range raw {
-		f, good := scalarAttr(a)
-		if !good {
-			ev.Dropped++
-		}
-		ev.Fields = append(ev.Fields, f)
-	}
-
 	ev.Panicked = p != nil
 	ev.Outcome = resolveOutcome(setOutcome, err, ev.Panicked)
 	if setOutcome != seam.UnitOutcomeUnset && !setOutcome.Valid() {
@@ -143,6 +140,21 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 	ev.Effect = resolveEffect(setEffect, ev.Outcome)
 	if setEffect != seam.EffectUnset && !setEffect.Valid() {
 		ev.EffectInvalid = boundText(string(setEffect), maxKeyBytes)
+	}
+	ev.OperatorActionable = actionable
+	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
+	write := unitWrites(u.log, ev)
+	if !write && unitListener.Load() == nil {
+		return ev, false
+	}
+
+	ev.Fields = make([]slog.Attr, 0, len(raw))
+	for _, a := range raw {
+		f, good := scalarAttr(a)
+		if !good {
+			ev.Dropped++
+		}
+		ev.Fields = append(ev.Fields, f)
 	}
 	switch {
 	case ev.Panicked:
@@ -153,9 +165,7 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 		ev.Cause = causeFromError(err)
 	}
 	ev.Cause = boundCause(ev.Cause)
-	ev.OperatorActionable = actionable
-	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
-	return ev
+	return ev, write
 }
 
 // baseEvent fills every field that cannot fail to build.

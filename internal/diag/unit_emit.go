@@ -104,7 +104,36 @@ func causeGroup(c seam.Cause) slog.Attr {
 	return slog.Group("cause", parts...)
 }
 
-// emitUnit writes ev through log and hands a copy to the listener. It reports
+// unitWrites decides, before the event's fields are built, whether its record
+// is written. A must-record event always is. Any other follows the floor:
+// through diag's own Handler that is the same admit rule (floor, or a module
+// named by --debug) a plain record gets, and a record the boot hold may still
+// release counts as written. A unit with no module, from its spec or from the
+// logger, also follows the floor. The Handler forwards a module-less record
+// whatever its level (handler.go Handle), which would turn every routine
+// event into a write; the missing-module warning still fires once. Any other
+// handler decides with its own Enabled.
+func unitWrites(log *slog.Logger, ev UnitEvent) bool {
+	ctx := context.Background()
+	h := log.Handler()
+	dh, own := h.(*Handler)
+	if !own {
+		return ev.MustRecord || h.Enabled(ctx, ev.Level)
+	}
+	state := filterState{module: dh.module, hasModule: dh.hasModule}
+	if ev.Module != "" {
+		state = filterState{module: string(ev.Module), hasModule: true}
+	}
+	if !state.hasModule {
+		dh.warnMissingModule(ctx, UnitEventMessage)
+		return ev.MustRecord || ev.Level >= slog.Level(dh.level.Load())
+	}
+	held := dh.hold != nil && dh.hold.armed.Load() && ev.Level >= slog.LevelDebug
+	return ev.MustRecord || dh.admit(state, ev.Level) || held
+}
+
+// emitUnit hands a copy of ev to the listener, which sees every finished unit
+// whatever the floor, and writes the record when write is true. It reports
 // false when either failed; it never panics and never returns an error to the
 // work, whose result is already decided.
 //
@@ -112,7 +141,7 @@ func causeGroup(c seam.Cause) slog.Attr {
 // own, that means forwarding straight to its sinks, the same path crash
 // evidence takes past the floor and the boot hold (handler.go Handle). Any
 // other handler gets the record without its Enabled check.
-func emitUnit(log *slog.Logger, ev UnitEvent) (ok bool) {
+func emitUnit(log *slog.Logger, ev UnitEvent, write bool) (ok bool) {
 	ok = true
 	defer func() {
 		if recover() != nil {
@@ -122,17 +151,17 @@ func emitUnit(log *slog.Logger, ev UnitEvent) (ok bool) {
 	if fn := unitListener.Load(); fn != nil {
 		ok = callListener(*fn, cloneUnitEvent(ev))
 	}
+	if !write {
+		return ok
+	}
 	ctx := context.Background()
 	r := slog.NewRecord(ev.EndedAt, ev.Level, UnitEventMessage, 0)
 	r.AddAttrs(unitAttrs(ev)...)
 	h := log.Handler()
 	var err error
-	switch dh, own := h.(*Handler); {
-	case ev.MustRecord && own:
+	if dh, own := h.(*Handler); own && ev.MustRecord {
 		err = dh.forward(ctx, r)
-	case ev.MustRecord:
-		err = h.Handle(ctx, r)
-	case h.Enabled(ctx, r.Level):
+	} else {
 		err = h.Handle(ctx, r)
 	}
 	return ok && err == nil
