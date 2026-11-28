@@ -112,12 +112,14 @@ func indexTargetEligible(memory Memory, mode string, profile seam.PalaceEmbeddin
 		return len(memory.Vector) == 0
 	default:
 		// Repair re-embeds what no current vector records: a missing vector, one
+		// no search can use (zero norm, NaN or infinite values, over-long), one
 		// made by another model or input scheme, or, once the model's dimensions
 		// are known, one of another size. At start they are not known (nothing is
 		// asked of the embedder), so the run's first embedding learns them and
 		// adds the wrong-size vectors then (index_repair_dims.go). A digest is
 		// never part of the test (jeff 2026-11-27 14:58).
-		return len(memory.Vector) == 0 || !sameEmbeddingModel(memory.EmbedModel, profile.Model) ||
+		return len(memory.Vector) == 0 || !validEmbeddingVector(memory.Vector) ||
+			!sameEmbeddingModel(memory.EmbedModel, profile.Model) ||
 			memory.EmbedModelVersion != profile.InputScheme ||
 			(profile.Dimensions > 0 && len(memory.Vector) != profile.Dimensions)
 	}

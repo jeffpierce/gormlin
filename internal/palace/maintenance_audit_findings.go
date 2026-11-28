@@ -88,7 +88,7 @@ func (m *MaintenanceService) auditCoverage(ctx context.Context, view View, audit
 	if reply.Database != view.Database() || reply.Generation.Sequence != gen.Sequence || reply.Generation.Digest != gen.Digest ||
 		reply.Generation.GraphRevision != gen.GraphRevision || reply.State != string(ProjectionReady) ||
 		reply.Scope != "eligible" || reply.Archive != seam.PalaceArchiveAll || reply.ConfigRevision != revision ||
-		reply.Cohort.Model != cohort.Model || reply.Cohort.InputScheme != cohort.InputScheme ||
+		!sameEmbeddingModel(reply.Cohort.Model, cohort.Model) || reply.Cohort.InputScheme != cohort.InputScheme ||
 		reply.Cohort.Dimensions != cohort.Dimensions ||
 		!reply.CohortQualified || reply.Embedded == nil || reply.EmbeddedArchived == nil {
 		audit.CoverageUnavailable = "coverage_unqualified"

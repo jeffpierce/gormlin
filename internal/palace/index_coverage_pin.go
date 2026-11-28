@@ -174,7 +174,7 @@ func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 // still win only when nothing better was recorded.
 func consider(best *pinnedCohortCandidate, profile seam.PalaceEmbeddingProfile,
 	model, key string, stamps ...string) {
-	if profile.Model != model {
+	if !sameEmbeddingModel(profile.Model, model) {
 		return
 	}
 	cohort := cohortFromProfile(profile)

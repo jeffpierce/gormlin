@@ -18,8 +18,12 @@ import (
 // identity. Nothing reads a manifest digest: there is no /api/tags request on
 // the embedding path (jeff 2026-11-27 14:58).
 func sameEmbeddingModel(a, b string) bool {
-	return strings.TrimSuffix(a, ":latest") == strings.TrimSuffix(b, ":latest")
+	return canonicalEmbeddingModel(a) == canonicalEmbeddingModel(b)
 }
+
+// canonicalEmbeddingModel is the one spelling of a model name that every
+// comparison and grouping uses: Ollama's implicit ":latest" tag is dropped.
+func canonicalEmbeddingModel(model string) string { return strings.TrimSuffix(model, ":latest") }
 
 func embeddingContextError(err error) error {
 	if errors.Is(err, context.Canceled) {

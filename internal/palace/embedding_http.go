@@ -122,7 +122,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	cfg, gate, err := s.embeddingRuntime(ctx)
 	phases.configRead = time.Since(phaseStarted)
 	if err != nil {
-		return nil, profile, embeddingFailure("Palace embedding configuration is unavailable.", "config_unavailable")
+		return nil, profile, embeddingConfigReadFailure(ctx, err, "Palace embedding configuration is unavailable.")
 	}
 	pinnedConfig, pinnedProfile, pinned := pinWhiffEmbeddingProfile(ctx)
 	capturedProfile, captured := capturedProfileFrom(ctx)
@@ -171,7 +171,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	endpoint := strings.TrimRight(base.String(), "/")
 	// The configured model name is what is sent. Nothing asks the embedder to
 	// resolve a tag, read a manifest digest or declare a context length.
-	request := embeddingRequest{Model: profile.Model, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive}
+	request := embeddingRequest{Model: profile.Model, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive, Truncate: false}
 	body, _ := json.Marshal(request)
 	var reply embeddingReply
 	stage = "embed_post"

@@ -84,8 +84,12 @@ func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func
 // input scheme (kept in EmbedModelVersion) and its returned dimensions. A digest an old vector still carries
 // is left out, so two vectors that differ only by digest are one cohort in every
 // count, projection and comparison (jeff 2026-11-27 14:58).
+//
+// The model is canonical (canonicalEmbeddingModel): Ollama serves "m" and
+// "m:latest" as one model, search treats them as one (sameEmbeddingModel), so
+// every grouping that keys on this cohort does too.
 func storedVectorCohort(memory Memory) VectorCohort {
-	return VectorCohort{Model: memory.EmbedModel, InputScheme: memory.EmbedModelVersion, Dimensions: len(memory.Vector)}
+	return VectorCohort{Model: canonicalEmbeddingModel(memory.EmbedModel), InputScheme: memory.EmbedModelVersion, Dimensions: len(memory.Vector)}
 }
 
 func vectorCohortLess(a, b VectorCohort) bool {

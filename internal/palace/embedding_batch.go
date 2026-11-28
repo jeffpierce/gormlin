@@ -16,10 +16,17 @@ const (
 	embeddingBatchResponseLimit = 64 << 20
 )
 
+// embeddingRequest always sends truncate:false. Ollama's own default is to cut an
+// input to the model's context and embed the prefix; a vector of a prefix would
+// then be stored under a receipt hashing the whole input (semantic_embed.go) and
+// counted as indexed. With truncate:false an over-long input is refused instead
+// (embeddingInputTooLongCause) and nothing is saved. No omitempty: false is the
+// point.
 type embeddingRequest struct {
 	Model     string `json:"model"`
 	Input     any    `json:"input"`
 	KeepAlive string `json:"keep_alive"`
+	Truncate  bool   `json:"truncate"`
 }
 
 type embeddingReply struct {

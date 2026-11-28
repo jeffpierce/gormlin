@@ -92,7 +92,14 @@ func whiffQueryVectors(ctx context.Context, pinned whiffPinnedRecall, queries []
 		profile = got
 	}
 	for query, vector := range embedded {
-		out[query] = vector
+		// A fallback vector is paired with the run's profile only if it fits
+		// it: the fallback request reports its own profile (got), and a vector
+		// of another size or model would be scored against the wrong cohort.
+		// A query left without a vector still runs its lexical and exact-anchor
+		// arms (recallOnViews with no vector).
+		if len(vector) == profile.Dimensions && validEmbeddingVector(vector) && sameEmbeddingModel(got.Model, profile.Model) {
+			out[query] = vector
+		}
 	}
 	return out, profile
 }
