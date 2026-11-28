@@ -64,20 +64,24 @@ func causeFromPanic(p any) seam.Cause {
 }
 
 // boundCause redacts and bounds every free-text part of c. Code, Phase and
-// Retryability are closed vocabularies and are only bounded.
+// Retryability are closed vocabularies and are only bounded. Detail and Chain
+// carry error text from anywhere in the process, not only tool calls, so they
+// get the stricter operator-summary scrub (cookie headers, credential flags,
+// URL user-info, data URLs); Source and Type are short names and keep the
+// credential-focused one.
 func boundCause(c seam.Cause) seam.Cause {
 	c.Code = seam.Code(boundText(string(c.Code), maxKeyBytes))
 	c.Phase = seam.Phase(boundText(string(c.Phase), maxKeyBytes))
 	c.Retryability = seam.Retryability(boundText(string(c.Retryability), maxKeyBytes))
 	c.Source = safeText(c.Source, maxKeyBytes)
 	c.Type = safeText(c.Type, maxKeyBytes*2)
-	c.Detail = safeText(c.Detail, maxDetailBytes)
+	c.Detail = safeSummaryText(c.Detail, maxDetailBytes)
 	if len(c.Chain) > maxChainLinks {
 		c.Chain = c.Chain[:maxChainLinks]
 	}
 	chain := make([]string, len(c.Chain))
 	for i, link := range c.Chain {
-		chain[i] = safeText(link, maxChainBytes)
+		chain[i] = safeSummaryText(link, maxChainBytes)
 	}
 	c.Chain = chain
 	return c

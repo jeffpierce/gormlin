@@ -215,3 +215,11 @@ func safeText(s string, n int) string {
 	redacted, _ := RedactText(s)
 	return boundText(redacted, n)
 }
+
+// safeSummaryText is safeText with RedactOperatorSummary in place of
+// RedactText, under the same bounds and the same pre-cut guarantees.
+func safeSummaryText(s string, n int) string {
+	s = closeOpenEncodedString(preCut(s, 8*n))
+	redacted, _ := RedactOperatorSummary(s)
+	return boundText(redacted, n)
+}

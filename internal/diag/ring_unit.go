@@ -39,6 +39,9 @@ func projectUnitRow(e *Entry) {
 	if kind == "" && outcome == "" {
 		return
 	}
+	if detail, ok := a["cause.detail"]; ok {
+		a["cause.detail"], _ = RedactOperatorSummary(detail)
+	}
 	msg := strings.TrimSpace(kind + " " + outcome)
 	if a[seam.KeyEffectState] == string(seam.EffectUnknown) {
 		msg += "; effect unknown"
@@ -54,9 +57,10 @@ func projectUnitRow(e *Entry) {
 		} else if code != "" {
 			cause = code
 		}
-		// The event redacted its cause when it was written; a row read back from
-		// a file is redacted again, since the file is not this process's word.
-		cause, _ = RedactText(cause)
+		// The event scrubbed its cause when it was written; a row read back from
+		// a file is scrubbed again, with the same operator-summary rules, since
+		// the file is not this process's word and may predate them.
+		cause, _ = RedactOperatorSummary(cause)
 		e.Cause = bound(cause, MaxDiagnosticValue)
 	}
 }

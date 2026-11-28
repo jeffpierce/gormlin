@@ -95,3 +95,19 @@ func TestRingUnitRowKeepsWhatTheRecordGave(t *testing.T) {
 		t.Fatalf("bare row changed: %+v", bare)
 	}
 }
+
+// A unit row read back from a file written before cause text got the
+// operator-summary scrub is scrubbed on the way in.
+func TestRingUnitRowFromAnOlderFileIsScrubbed(t *testing.T) {
+	line := `{"time":"2026-11-27T00:00:00Z","level":"ERROR","msg":"unit.end","module":"message",` +
+		`"unit_kind":"git.fetch","outcome":"failed","operation_id":"op-synth-4",` +
+		`"cause":{"type":"exit_status","detail":"fetch https://synthuser:SYNTH-PW-11@example.test failed; Cookie: sid=SYNTH-COOKIE-12"}}` + "\n"
+	rows := parsePrevious([]byte(line))
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	want := "fetch https://synthuser:<redacted>@example.test failed; Cookie: <redacted>"
+	if rows[0].Cause != want || rows[0].Message != "git.fetch failed" || rows[0].Attrs["cause.detail"] != want {
+		t.Fatalf("row = %+v, want cause %q", rows[0], want)
+	}
+}
