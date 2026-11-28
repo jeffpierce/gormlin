@@ -68,4 +68,7 @@ func TestBM25FEvidenceDistinctTermsAcrossFields(t *testing.T) {
 	if len(got) != 2 || got[0] != "gpt" || got[1] != "luna" {
 		t.Fatalf("DistinctTerms = %v, want [gpt luna]", got)
 	}
+	if long := whiffBoundedTerms([]string{"abcdefghijklmnopqrstuvwxyz0123456789"}); len(long[0]) != whiffMatchedTermRunes {
+		t.Fatalf("bounded term = %q, want %d runes", long[0], whiffMatchedTermRunes)
+	}
 }

@@ -77,6 +77,10 @@ type whiffRun struct {
 	// are appended after the prompt-scoped ones so the receipt reads in the
 	// order the pipeline actually ran, matching whiff_shadow.go's ordering.
 	candidate []WhiffDecision
+
+	// matchedTerms is the whiff unit's matched_terms fields so far, one entry
+	// per admission decision, bounded (whiff_matched_terms.go).
+	matchedTerms whiffMatchedTerms
 }
 
 func (p *WhiffPipeline) newRun(ctx context.Context, observation *WhiffObservation, modelContext, prompt string) *whiffRun {

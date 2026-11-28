@@ -52,8 +52,8 @@ func TestWhiffRecallsAreChildrenOfTheWhiffUnit(t *testing.T) {
 	if whiff.level != slog.LevelInfo || whiff.attrs["outcome"] != "completed" || whiff.attrs["effect_state"] != "observed" {
 		t.Fatalf("healthy whiff = %s", whiff)
 	}
-	if whiff.attrs["counts.admission.admitted"] == "" || whiff.attrs["stage_ms.retrieve"] == "" {
-		t.Fatalf("whiff carries no admission counts or stage timings: %s", whiff)
+	if whiff.attrs["counts.admission.admitted"] == "" || whiff.attrs["stage_ms.retrieve"] == "" || whiff.attrs["matched_terms"] == "" {
+		t.Fatalf("whiff carries no admission counts, matched terms or stage timings: %s", whiff)
 	}
 
 	recalls := unitEvents(f, recallUnitKind)

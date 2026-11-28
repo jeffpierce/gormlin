@@ -15,7 +15,9 @@
 //
 // Only meaningful words count toward the 2: stopwords and 1-2 char tokens are\n// dropped first (whiff_stopwords.go; gormlin_bugs:54 live, "it,you,the" passed).\n// An all-stopword match is rejected as stopword_terms_only.\n//\n// Every decision is counted on the whiff's one unit event (whiff_unit.go):
 // admitted or refused, and by the rule that decided it, so a message's
-// admissions read as one histogram instead of one line per candidate.
+// admissions read as one histogram instead of one line per candidate. The
+// terms each decision matched stay visible as the event's bounded
+// matched_terms field (whiff_matched_terms.go).
 package palace
 
 import (
@@ -73,8 +75,9 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 	return false, whiffRuleSingleTermNeedsDense
 }
 
-// admitWhiffCandidate applies whiffLexicalAdmission to one page item and
-// counts the decision on the run's unit.
+// admitWhiffCandidate applies whiffLexicalAdmission to one page item, counts
+// the decision on the run's unit and adds its matched terms to the unit's
+// bounded matched_terms field (whiff_matched_terms.go).
 func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, item seam.PalaceRecallItem, arm WhiffArm,
 	denseDown bool) bool {
 	evidence := item.Evidence
@@ -82,7 +85,8 @@ func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, item seam.PalaceRecal
 		evidence = &seam.PalaceRecallEvidence{}
 	}
 	admitted, rule := whiffLexicalAdmission(arm, evidence, denseDown)
-	_, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
+	terms, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
+	recordWhiffMatchedTerms(run, item, arm, rule, admitted, terms)
 	unit := diag.UnitFrom(run.ctx)
 	if admitted {
 		unit.Count("admission.admitted", 1)
