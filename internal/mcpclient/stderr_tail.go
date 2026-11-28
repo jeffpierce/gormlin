@@ -33,58 +33,134 @@ var credentialPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\b[A-Za-z0-9_./+=-]{48,}\b`),
 }
 
-// stderrTail is a thread-safe byte tail, exposed redacted. Redaction runs
-// BEFORE the tail is cut to size: cutting first can cut a credential's prefix
-// off ("api_key=" losing "api_") and leave the value where no pattern matches
-// it. So the raw window kept is twice the exposed size, trimmed at a line
-// break, and the exposed text is cut only after redaction. When the window
-// could not be trimmed at a line break, its first token, which may be the
-// tail of a credential whose prefix was dropped, is dropped too.
+// stderrTail is a thread-safe tail of a server's stderr, kept redacted.
+//
+// Raw bytes are never cut before they are redacted: cutting can drop a
+// credential's key ("api_key=" losing "api_") and leave its value where no
+// pattern matches it. So stderr is redacted as it arrives, a segment at a
+// time, and only redacted text is ever cut to size. A segment ends at a line
+// break, or, for a line longer than stderrWindow, at its last space, so a
+// token is never split. A key whose value is in the next segment
+// ("password:" then "hunter2", across a line break or a split) makes the next
+// segment's first token redacted too. A run longer than stderrWindow with no
+// space at all is dropped whole, with a marker, rather than cut.
+//
+// Memory is bounded: raw bytes not yet redacted stay under stderrWindow, the
+// redacted tail under 2*maxStderrTail, and the run tail under 64 bytes.
 type stderrTail struct {
 	mu sync.Mutex
-	b  []byte
-	// partial: the window starts mid-line, after bytes that were dropped.
-	partial bool
+	// raw is the segment not yet redacted.
+	raw []byte
+	// out is the redacted tail.
+	out []byte
+	// redactFirst: the last segment ended with a credential key, so the next
+	// token is its value.
+	redactFirst bool
+	// skipping: a run with no space is being dropped; runTail is its last
+	// bytes, to tell whether it ended with a credential key.
+	skipping bool
+	runTail  []byte
 }
 
 const stderrWindow = 2 * maxStderrTail
 
+const droppedRunMarker = "[stderr run without a break dropped]"
+
+// danglingKey is a segment ending with a credential key whose value has not
+// come yet.
+var danglingKey = regexp.MustCompile(`(?i)(?:authorization|bearer|access[_-]?token|api[_-]?key|client[_-]?secret|password|token|secret)\s*[:=]?\s*$`)
+
+// leadingValue is a segment's first token, with the separator before it.
+var leadingValue = regexp.MustCompile(`(?i)^(\s*)(?:[:=]\s*)?(?:bearer\s+)?[^\s,;]+`)
+
 func (t *stderrTail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.b = append(t.b, p...)
-	if len(t.b) > stderrWindow {
-		cut := len(t.b) - stderrWindow
-		if nl := bytes.IndexByte(t.b[cut:], '\n'); nl >= 0 && nl < maxStderrTail {
-			cut, t.partial = cut+nl+1, false
-		} else {
-			t.partial = true
-		}
-		t.b = append(t.b[:0], t.b[cut:]...)
+	for _, b := range p {
+		t.writeByte(b)
 	}
 	return len(p), nil
 }
 
+func (t *stderrTail) writeByte(b byte) {
+	space := b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	if t.skipping {
+		if !space && b != ',' && b != ';' {
+			t.runTail = append(t.runTail, b)
+			if len(t.runTail) > 64 {
+				t.runTail = append(t.runTail[:0], t.runTail[len(t.runTail)-32:]...)
+			}
+			return
+		}
+		t.skipping = false
+		t.redactFirst = danglingKey.Match(t.runTail)
+		t.runTail = t.runTail[:0]
+	}
+	t.raw = append(t.raw, b)
+	if b == '\n' {
+		t.commit(len(t.raw))
+		return
+	}
+	if len(t.raw) < stderrWindow {
+		return
+	}
+	if cut := bytes.LastIndexAny(t.raw, " \t\r"); cut >= 0 {
+		t.commit(cut)
+		return
+	}
+	// A whole window with no break: drop it, and the rest of the run.
+	t.runTail = append(t.runTail[:0], t.raw[len(t.raw)-32:]...)
+	t.raw, t.skipping = t.raw[:0], true
+	t.appendOut([]byte(droppedRunMarker))
+}
+
+// commit redacts raw[:n] and moves it to the redacted tail.
+func (t *stderrTail) commit(n int) {
+	segment := t.raw[:n]
+	t.appendOut([]byte(t.redact(segment)))
+	if len(bytes.TrimSpace(segment)) > 0 {
+		t.redactFirst = danglingKey.Match(segment)
+	}
+	t.raw = append(t.raw[:0], t.raw[n:]...)
+}
+
+func (t *stderrTail) redact(segment []byte) string {
+	value := strings.ToValidUTF8(string(segment), "[invalid-utf8]")
+	if t.redactFirst {
+		value = leadingValue.ReplaceAllString(value, "${1}[REDACTED]")
+	}
+	return redactStderr(value)
+}
+
+// appendOut keeps the redacted tail bounded; it cuts only redacted text.
+func (t *stderrTail) appendOut(redacted []byte) {
+	t.out = append(t.out, redacted...)
+	if len(t.out) > 2*maxStderrTail {
+		t.out = append(t.out[:0], cutFront(t.out, maxStderrTail)...)
+	}
+}
+
+// cutFront keeps the last max bytes of redacted text, from a line start when
+// one is near, otherwise from a rune start.
+func cutFront(text []byte, max int) []byte {
+	if len(text) <= max {
+		return text
+	}
+	cut := len(text) - max
+	if nl := bytes.IndexByte(text[cut:], '\n'); nl >= 0 && nl < max/4 {
+		return text[cut+nl+1:]
+	}
+	for cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut++
+	}
+	return text[cut:]
+}
+
 func (t *stderrTail) String() string {
 	t.mu.Lock()
-	raw, partial := string(t.b), t.partial
-	t.mu.Unlock()
-	if partial {
-		if i := strings.IndexAny(raw, " \t\r\n"); i >= 0 {
-			raw = raw[i:]
-		} else {
-			raw = ""
-		}
-	}
-	value := redactStderr(strings.ToValidUTF8(raw, "[invalid-utf8]"))
-	if len(value) > maxStderrTail {
-		cut := len(value) - maxStderrTail
-		for cut < len(value) && !utf8.RuneStart(value[cut]) {
-			cut++
-		}
-		value = value[cut:]
-	}
-	return strings.TrimSpace(value)
+	defer t.mu.Unlock()
+	whole := append(append([]byte(nil), t.out...), t.redact(t.raw)...)
+	return strings.TrimSpace(string(cutFront(whole, maxStderrTail)))
 }
 
 func redactStderr(value string) string {

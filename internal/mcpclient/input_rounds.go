@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -26,6 +26,9 @@ const (
 type roundsOutcome struct {
 	raw      json.RawMessage
 	captured bool
+	// final: what was captured is the call's own result, not an intermediate
+	// input_required reply. Only a final result shows the call took effect.
+	final bool
 	// typedErr is the SDK's error for the last round sent, auth-classified.
 	typedErr error
 	// err ends the call on Gormlin's side; cause is its log word.
@@ -60,6 +63,7 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 			}
 		}
 		if !out.captured || isAuthenticationError(out.typedErr) {
+			out.final = out.captured && !inputRequired(out.raw)
 			return out
 		}
 		var pending struct {
@@ -72,6 +76,7 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 			return out
 		}
 		if pending.ResultType != "input_required" {
+			out.final = true
 			return out
 		}
 		if len(pending.InputRequests) == 0 {
@@ -112,8 +117,10 @@ func (s *runtimeSession) sendRound(ctx context.Context, call *trackedCall, tool 
 	roundCtx, wire := observeCallWire(roundCtx)
 	_, typedErr := s.client.CallTool(roundCtx, params)
 	typedErr = authenticationError(roundCtx, auth, typedErr)
+	snapshot := wire.snapshot()
+	snapshot.answer = s.observer.takeAnswer(token)
 	raw, ok := s.observer.take(token)
-	return roundsOutcome{raw: raw, captured: ok, typedErr: typedErr, wire: wire.snapshot()}
+	return roundsOutcome{raw: raw, captured: ok, typedErr: typedErr, wire: snapshot}
 }
 
 // deliverCancel sends the answers of a stopped round, the open questions
@@ -123,7 +130,8 @@ func (s *runtimeSession) deliverCancel(ctx context.Context, call *trackedCall, t
 	defer stop()
 	out := s.sendRound(cancelCtx, call, tool, arguments, responses, state)
 	// Recorded on the call's own event (call.go): the result of the cancel
-	// round is discarded either way.
+	// round is discarded either way, and it is never read as the call's
+	// effect: the call's event keeps effect unknown (roundsFailure).
 	unit := diag.UnitFrom(call.ctx)
 	if out.captured {
 		unit.Set("cancel_round", "delivered")
@@ -200,4 +208,13 @@ func inputKinds(requests mcp.InputRequestMap) map[string]int {
 		}
 	}
 	return kinds
+}
+
+// inputRequired reports whether a captured result asks for input, which
+// makes it an intermediate reply, not the call's result.
+func inputRequired(raw json.RawMessage) bool {
+	var result struct {
+		ResultType string `json:"resultType"`
+	}
+	return json.Unmarshal(raw, &result) == nil && result.ResultType == "input_required"
 }

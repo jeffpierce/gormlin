@@ -93,6 +93,9 @@ type wireSnapshot struct {
 	transportErr error
 	bodyErr      error
 	mismatch     *answerMismatch
+	// answer is the server's own JSON-RPC error, read off the wire for this
+	// round (rawObserver); set by sendRound, not by the transport.
+	answer *rpcAnswer
 }
 
 func (w *callWire) snapshot() wireSnapshot {

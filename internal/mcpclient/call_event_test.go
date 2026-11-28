@@ -24,7 +24,7 @@ func TestCallEventTypesEachFailureWhereItHappens(t *testing.T) {
 			answer: onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
 				answerJSON(w, `{"jsonrpc":"2.0","id":`+string(id)+`,"error":{"code":-32602,"message":"unknown argument colour"}}`)
 			})},
-		{name: "server JSON-RPC internal error", wantType: "jsonrpc_error", wantOutcome: "failed", wantEffect: "none", wantErr: "MCP call failed: jsonrpc_error", rpcCode: -32603,
+		{name: "server JSON-RPC internal error", wantType: "jsonrpc_error", wantOutcome: "failed", wantEffect: "unknown", wantErr: "MCP call failed: jsonrpc_error", rpcCode: -32603,
 			answer: onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
 				answerJSON(w, `{"jsonrpc":"2.0","id":`+string(id)+`,"error":{"code":-32603,"message":"database down"}}`)
 			})},
@@ -67,15 +67,25 @@ func TestCallEventTypesEachFailureWhereItHappens(t *testing.T) {
 	}
 }
 
+// The server is gone. The first call may still reach for the connection the
+// client kept alive and find it closed (broken pipe or reset), which was
+// typed "unclassified" before; the next one finds nothing listening. Both
+// are typed, and neither claims an effect it did not see.
 func TestCallEventDialRefused(t *testing.T) {
 	rig := newEventRig(t, slog.LevelDebug, nil)
 	rig.server.CloseClientConnections()
 	_ = rig.server.Listener.Close()
+	first := rig.call(context.Background(), "echo")
+	if cause, _ := CallCause(first); cause.Type != "transport_closed" && cause.Type != "dial_refused" {
+		t.Fatalf("first call after the server went = %v, cause %+v", first, cause)
+	}
 	err := rig.call(context.Background(), "echo")
 	if err == nil || err.Error() != "MCP call failed: dial_refused" {
-		t.Fatalf("error = %v", err)
+		cause, _ := CallCause(err)
+		t.Fatalf("error = %v, cause = %+v", err, cause)
 	}
-	event := rig.onlyEvent()
+	events := rig.callEvents()
+	event := events[len(events)-1]
 	if group(event, "cause")["type"] != "dial_refused" || event["effect_state"] != "none" || event["operator_actionable"] != true {
 		t.Fatalf("event = %v", event)
 	}

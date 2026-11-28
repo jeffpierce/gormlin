@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"syscall"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -61,18 +60,22 @@ func classifyWire(ctx context.Context, w wireSnapshot, err error) callEnd {
 		end.cause.Detail, end.cause.Chain = w.transportErr.Error(), unwrapChain(w.transportErr)
 		return end
 	}
+	if a := w.answer; a != nil {
+		// The server's own answer, whatever its code: a server may send a code
+		// the SDK also uses, and it is still the server's.
+		return serverAnswered(*a, w.status)
+	}
 	if w.status != 0 && (w.status < 200 || w.status >= 300) {
-		end := callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectNone, actionable: true, httpStatus: w.status,
-			cause: seam.Cause{Source: "mcp_server", Type: "http_status", Phase: seam.PhaseProvider, Retryability: seam.RetryNever,
-				Detail: fmt.Sprintf("HTTP %d", w.status)}}
-		if w.status >= 500 || w.status == 429 {
-			end.effect, end.cause.Retryability = seam.EffectUnknown, seam.RetrySafeAfterBackoff
-		}
-		return end
+		return httpStatusEnd(w.status)
 	}
 	var rpc *jsonrpc.Error
 	if errors.As(err, &rpc) && rpc.Code != jsonrpcRejectedCode {
-		return serverAnswered(rpc, w.status)
+		// A JSON-RPC error with no answer from the server on the wire: the SDK
+		// made it, or the answer was too large to observe. Who spoke is not
+		// known, so the cause says so and the effect stays unknown.
+		return callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectUnknown, actionable: true, httpStatus: w.status, rpcCode: rpc.Code,
+			cause: seam.Cause{Source: "unattributed", Type: "jsonrpc_error_unattributed", Phase: seam.PhaseProvider,
+				Retryability: seam.RetryCauseDependent, Detail: fmt.Sprintf("JSON-RPC error %d: %s", rpc.Code, rpc.Message)}}
 	}
 	if w.bodyErr != nil && !errors.Is(w.bodyErr, io.EOF) {
 		end := classifyTransport(w.bodyErr)
@@ -83,16 +86,34 @@ func classifyWire(ctx context.Context, w wireSnapshot, err error) callEnd {
 	return classifyTransport(err)
 }
 
-// serverAnswered is a JSON-RPC error the server sent for this call. MCP puts
-// a tool's own failure in the result (isError), so a JSON-RPC error means the
-// server did not run the call: invalid request, unknown method or bad params
-// are a refusal; an internal or server-range error is the server failing.
-func serverAnswered(rpc *jsonrpc.Error, status int) callEnd {
-	end := callEnd{outcome: seam.UnitOutcomeRefused, effect: seam.EffectNone, httpStatus: status, rpcCode: rpc.Code,
+// serverAnswered is a JSON-RPC error the server sent for this call. Only the
+// codes JSON-RPC defines for a request the server did not run (parse error,
+// invalid request, unknown method, invalid params) are a refusal with no
+// effect. Any other code, an internal error, a server-range code or one the
+// application chose, may come after the tool began: the effect is unknown
+// and a retry may repeat it.
+func serverAnswered(a rpcAnswer, status int) callEnd {
+	end := callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectUnknown, actionable: true, httpStatus: status, rpcCode: a.Code,
 		cause: seam.Cause{Code: seam.CodeProviderRejected, Source: "mcp_server", Type: "jsonrpc_error", Phase: seam.PhaseProvider,
-			Retryability: seam.RetryNever, Detail: fmt.Sprintf("JSON-RPC error %d: %s", rpc.Code, rpc.Message)}}
-	if rpc.Code == jsonrpc.CodeInternalError || (rpc.Code <= -32000 && rpc.Code >= -32099) {
-		end.outcome, end.actionable, end.cause.Retryability = seam.UnitOutcomeFailed, true, seam.RetryCauseDependent
+			Retryability: seam.RetryCauseDependent, Detail: fmt.Sprintf("JSON-RPC error %d: %s", a.Code, a.Message)}}
+	switch a.Code {
+	case jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound, jsonrpc.CodeInvalidParams:
+		end.outcome, end.effect, end.actionable, end.cause.Retryability = seam.UnitOutcomeRefused, seam.EffectNone, false, seam.RetryNever
+	}
+	return end
+}
+
+// httpStatusEnd is a non-2xx answer other than 401 or 403. A 4xx says the
+// request was not accepted, so nothing ran (the server's claim, by HTTP's
+// meaning of the class). A 5xx or 429 may come after the tool began (a proxy
+// timing out, a server failing mid-call), so its effect is unknown and a
+// retry is not claimed safe.
+func httpStatusEnd(status int) callEnd {
+	end := callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectNone, actionable: true, httpStatus: status,
+		cause: seam.Cause{Source: "mcp_server", Type: "http_status", Phase: seam.PhaseProvider, Retryability: seam.RetryNever,
+			Detail: fmt.Sprintf("HTTP %d", status)}}
+	if status >= 500 || status == 429 {
+		end.effect, end.cause.Retryability = seam.EffectUnknown, seam.RetryCauseDependent
 	}
 	return end
 }
@@ -123,7 +144,7 @@ func classifyTransport(err error) callEnd {
 		}
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		end.cause.Type = "transport_eof"
-	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, net.ErrClosed), errors.Is(err, mcp.ErrConnectionClosed):
+	case connectionClosedErrno(err), errors.Is(err, net.ErrClosed), errors.Is(err, mcp.ErrConnectionClosed):
 		end.cause.Type = "transport_closed"
 	case errors.As(err, &op) && op.Op == "dial":
 		end.effect, end.cause.Type = seam.EffectNone, "dial_failed"

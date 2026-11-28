@@ -18,9 +18,12 @@ type rawObserver struct {
 	log           *slog.Logger
 	requestTokens map[string]string
 	results       map[string]json.RawMessage
-	invalidated   bool
-	authStatus    int
-	authObserved  time.Time
+	// answers: a JSON-RPC error the server sent for a call, by progress token
+	// (call_cause.go reads it as the server's own answer).
+	answers      map[string]rpcAnswer
+	invalidated  bool
+	authStatus   int
+	authObserved time.Time
 	// orders keeps the written field order of question frames (elicit_order.go).
 	orders    map[string][]string
 	orderKeys []string
@@ -35,13 +38,14 @@ type rawObserver struct {
 }
 
 func newRawObserver() *rawObserver {
-	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}}
+	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}, answers: map[string]rpcAnswer{}}
 }
 func (o *rawObserver) take(token string) (json.RawMessage, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	raw, ok := o.results[token]
 	delete(o.results, token)
+	delete(o.answers, token) // an error answer not read by takeAnswer is not kept
 	for id, pending := range o.requestTokens {
 		if pending == token {
 			delete(o.requestTokens, id)
@@ -84,6 +88,7 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 		Result json.RawMessage `json:"result"`
+		Error  *rpcAnswer      `json:"error"`
 	}
 	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 {
 		return
@@ -96,6 +101,9 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 		return
 	}
 	if len(message.Result) == 0 {
+		if message.Error != nil {
+			o.noteAnswer(idKey(message.ID), *message.Error)
+		}
 		return
 	}
 	key := idKey(message.ID)

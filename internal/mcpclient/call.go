@@ -133,9 +133,12 @@ func (m *Manager) settleCall(callCtx context.Context, s *runtimeSession, tracked
 // roundsFailure is the end of a call Gormlin's own rounds ended: stopped,
 // a bound reached, an input request it could not answer.
 func roundsFailure(callCtx context.Context, outcome roundsOutcome, sessionID string) callEnd {
+	// Only the call's own final result shows it took effect. An input_required
+	// reply is a question, not a commitment, and a cancel round's answer is
+	// discarded: either way the effect is unknown.
 	effect := seam.EffectUnknown
-	if outcome.captured {
-		effect = seam.EffectCommitted // the server answered; Gormlin set the answer aside
+	if outcome.final {
+		effect = seam.EffectCommitted // the server finished; Gormlin set the answer aside
 	}
 	end := callEnd{outcome: seam.UnitOutcomeFailed, effect: effect, actionable: true,
 		cause: seam.Cause{Source: "mcp_client", Type: outcome.cause, Phase: seam.PhaseProvider, Retryability: seam.RetryNever,
