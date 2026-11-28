@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -79,4 +80,46 @@ func TestControlKeepsDeliveryAndFenceApart(t *testing.T) {
 	if strings.Contains(line, "child_delivery") || strings.Contains(line, "fence=") {
 		t.Fatalf("a retry wrote stop fields: %s", line)
 	}
+}
+
+// A write the store attempted and could not read back is held under
+// run_write_unconfirmed, joined with its cause. It is never refused with no
+// effect: stop, other controls and create all end unknown with the write
+// marked unconfirmed. A plain hold is still a refusal.
+func TestUnconfirmedStoreWriteIsNeverRefused(t *testing.T) {
+	unconfirmed := fmt.Errorf("record stop: %w", errors.Join(
+		seam.TypedError{Code: seam.CodeDAGHeld, Message: "synthetic unconfirmed write", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "run_write_unconfirmed"}},
+		errors.New("synthetic read-back failure")))
+	for _, tc := range []struct {
+		name     string
+		stopping bool
+		d        stopDelivery
+	}{{"stop_no_child", true, stopDelivery{path: stopPathNoChildTarget}}, {"retry", false, stopDelivery{}}} {
+		line := settleOne(t, seam.DAGMutation{}, unconfirmed, tc.stopping, tc.d)
+		requireFields(t, line, "outcome=unknown", "effect_state=unknown", "store_write=unconfirmed", "cause.code="+string(seam.CodeDAGHeld))
+		if tc.stopping {
+			requireFields(t, line, "query the run before repeating")
+		}
+	}
+	line := settleOne(t, seam.DAGMutation{}, unconfirmed, true, stopDelivery{path: stopPathActFirst, started: 2})
+	requireFields(t, line, "outcome=partial", "effect_state=unknown", "store_write=unconfirmed", "child_delivery=requested", "remedy=")
+	if strings.Contains(line, "refused_by") {
+		t.Fatalf("an unconfirmed write was named a refusal: %s", line)
+	}
+
+	// CreateDAG reaches the same classifier through settleFailed.
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	func() {
+		err := error(unconfirmed)
+		_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitDAGCreate, Module: seam.ModuleDAG})
+		defer unit.End(&err)
+		settleFailed(unit, err, seam.EffectUnknown)
+	}()
+	t.Logf("emitted: %s", strings.TrimSpace(buf.String()))
+	requireFields(t, buf.String(), "unit_kind=dag.create", "outcome=unknown", "effect_state=unknown", "store_write=unconfirmed")
+
+	plainHeld := seam.TypedError{Code: seam.CodeDAGHeld, Message: "synthetic hold", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "run_busy"}}
+	line = settleOne(t, seam.DAGMutation{}, plainHeld, false, stopDelivery{})
+	requireFields(t, line, "outcome=refused", "effect_state=none")
 }

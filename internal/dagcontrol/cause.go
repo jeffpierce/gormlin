@@ -110,14 +110,54 @@ func safeCauseText(s string, n int) string {
 
 // refusal reports whether err is the authority declining the command as
 // asked (invalid, conflicting, held, stale), as opposed to failing to do it.
+// A held error that says the store's own write could not be confirmed is
+// not a refusal: the write may have landed (see unconfirmedWrite).
 func refusal(err error) bool {
 	var typed seam.TypedError
-	if !errors.As(err, &typed) {
+	if !errors.As(err, &typed) || unconfirmedWrite(err) {
 		return false
 	}
 	switch typed.Code {
 	case seam.CodeDAGInvalid, seam.CodeDAGConflict, seam.CodeDAGHeld, seam.CodeGenerationStale, seam.CodeConfigStale:
 		return true
+	}
+	return false
+}
+
+// unconfirmedWrites are the dag store's causes for a write that entered
+// persistence and could not be read back (dag/run_write_disposition.go,
+// dag/admit_reservation_failure.go).
+var unconfirmedWrites = map[string]bool{"run_write_unconfirmed": true, "run_catalog_unconfirmed": true, "run_write_capacity": true}
+
+// unconfirmedWrite reports whether any typed error anywhere in err's tree
+// says the store attempted a write it could not confirm. The whole tree is
+// walked: the store joins that hold with its cause, so the first typed error
+// errors.As finds need not be the one that says so.
+func unconfirmedWrite(err error) bool { return unconfirmedWriteAt(err, 0) }
+
+func unconfirmedWriteAt(err error, depth int) bool {
+	if err == nil || depth > 32 {
+		return false
+	}
+	switch typed := err.(type) {
+	case seam.TypedError:
+		if unconfirmedWrites[typed.UnderlyingCause.Type] {
+			return true
+		}
+	case *seam.TypedError:
+		if typed != nil && unconfirmedWrites[typed.UnderlyingCause.Type] {
+			return true
+		}
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, e := range wrapped.Unwrap() {
+			if unconfirmedWriteAt(e, depth+1) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return unconfirmedWriteAt(wrapped.Unwrap(), depth+1)
 	}
 	return false
 }

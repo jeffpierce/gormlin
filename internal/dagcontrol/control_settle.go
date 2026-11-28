@@ -92,6 +92,11 @@ func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDeliv
 		unit.SetOutcome(seam.UnitOutcomePartial)
 		unit.SetEffect(seam.EffectUnknown)
 		unit.SetCause(causeOf(err))
+		if unconfirmedWrite(err) {
+			unit.Set("store_write", "unconfirmed")
+			unit.Set("remedy", "the fence write could not be confirmed; query the run before repeating the control")
+			return
+		}
 		if refusal(err) {
 			unit.Set("refused_by", "store")
 			unit.Set("remedy", "children were asked to stop but the store refused the fence; query the run before repeating the control")
@@ -104,8 +109,13 @@ func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDeliv
 		settleFailed(unit, err, seam.EffectUnknown) // refused before this call asked any child: no effect
 		return
 	}
-	// No child was asked by this call: the save failed and nothing else happened here.
-	unit.Set("remedy", "repeat the control to retry saving the fence")
+	// No child was asked by this call: the save failed and nothing else happened here, unless the write
+	// itself may have landed.
+	if unconfirmedWrite(err) {
+		unit.Set("remedy", "the fence write could not be confirmed; query the run before repeating the control")
+	} else {
+		unit.Set("remedy", "repeat the control to retry saving the fence")
+	}
 	settleFailed(unit, err, seam.EffectUnknown)
 }
 
@@ -113,7 +123,18 @@ func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDeliv
 // when the authority declined it as asked; otherwise the outcome is derived
 // from the error (failed, timeout, cancelled) and effect is what the caller
 // can vouch for. The cause is the typed cause of err.
+//
+// A write the store attempted and could not confirm is neither: outcome and
+// effect are unknown, whatever effect the caller passed, because the write may
+// have landed.
 func settleFailed(unit *diag.Unit, err error, effect seam.EffectState) {
+	if unconfirmedWrite(err) {
+		unit.SetOutcome(seam.UnitOutcomeUnknown)
+		unit.SetEffect(seam.EffectUnknown)
+		unit.Set("store_write", "unconfirmed")
+		unit.SetCause(causeOf(err))
+		return
+	}
 	if refusal(err) {
 		unit.SetOutcome(seam.UnitOutcomeRefused)
 		effect = seam.EffectNone
