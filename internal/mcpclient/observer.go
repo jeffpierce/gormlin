@@ -169,10 +169,14 @@ func (c *observedConnection) Read(ctx context.Context) (jsonrpc.Message, error) 
 // message is a response, never a request of the server's.
 type observedBody struct {
 	io.ReadCloser
-	observer  *rawObserver
-	buf       []byte
-	oversized bool
-	once      sync.Once
+	observer *rawObserver
+	// answersRequest: a non-2xx answer, read only as the answer to onlyFor,
+	// the id of the request it answers ("" for none).
+	answersRequest bool
+	onlyFor        string
+	buf            []byte
+	oversized      bool
+	once           sync.Once
 }
 
 func (b *observedBody) Read(p []byte) (int, error) {
@@ -193,7 +197,11 @@ func (b *observedBody) Read(p []byte) (int, error) {
 func (b *observedBody) Close() error { b.finish(); return b.ReadCloser.Close() }
 func (b *observedBody) finish() {
 	b.once.Do(func() {
-		if !b.oversized && len(b.buf) > 0 {
+		switch {
+		case b.oversized || len(b.buf) == 0:
+		case b.answersRequest:
+			b.observer.statusAnswer(b.buf, b.onlyFor)
+		default:
 			b.observer.inbound(b.buf)
 		}
 	})

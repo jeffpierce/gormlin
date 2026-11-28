@@ -18,6 +18,11 @@ func credentialLines() map[string]string {
 		"bearer header":          "Authorization: Bearer " + stderrSecret,
 		"value on the next line": "client_secret=\n" + stderrSecret,
 		"key line then a blank":  "token:\n\n" + stderrSecret,
+		// Re-review of 73c25db: a segment holding only the separator ended the
+		// pending redaction, so the value on the next segment went out.
+		"separator on its own line":  "api_key\n=\n" + stderrSecret,
+		"bearer and colon on lines":  "Authorization:\n\nBearer\n:\n" + stderrSecret,
+		"separator after a key line": "password\n \n= \n" + stderrSecret,
 	}
 }
 
@@ -108,6 +113,19 @@ func TestStderrTailStaysBounded(t *testing.T) {
 		if raw > stderrWindow || out > 2*maxStderrTail || run > 64 || len(tail.String()) > maxStderrTail {
 			t.Fatalf("raw %d, out %d, run %d, shown %d", raw, out, run, len(tail.String()))
 		}
+	}
+}
+
+// Re-review of 73c25db: with the only break at offset 0 of a full window, the
+// tail committed nothing and raw kept growing for as long as the run lasted.
+func TestStderrTailBreakAtTheWindowStart(t *testing.T) {
+	var tail stderrTail
+	_, _ = tail.Write([]byte(" " + strings.Repeat("y", 3*stderrWindow)))
+	tail.mu.Lock()
+	raw := len(tail.raw)
+	tail.mu.Unlock()
+	if raw > stderrWindow {
+		t.Fatalf("raw grew to %d bytes past a %d-byte window", raw, stderrWindow)
 	}
 }
 

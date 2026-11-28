@@ -1,5 +1,7 @@
 package mcpclient
 
+import "encoding/json"
+
 // rpcAnswer is a JSON-RPC error object as the server wrote it on the wire,
 // for one of Gormlin's requests. Its presence is the provenance: the SDK also
 // makes JSON-RPC errors of its own (ErrRejected -32005 and others) whose codes
@@ -34,4 +36,32 @@ func (o *rawObserver) takeAnswer(token string) *rpcAnswer {
 	}
 	delete(o.answers, token)
 	return &answer
+}
+
+// statusAnswer reads the body of a non-2xx HTTP answer to the request with id
+// sentID. A JSON-RPC message in it counts only as that request's answer: one
+// naming the request (or no request, id null) is kept; one naming another id
+// is ignored, so it can neither stand in for another call's answer nor clear
+// that call's place.
+func (o *rawObserver) statusAnswer(body []byte, sentID string) {
+	if sentID == "" {
+		return
+	}
+	var message struct {
+		ID    json.RawMessage `json:"id"`
+		Error *rpcAnswer      `json:"error"`
+	}
+	if json.Unmarshal(body, &message) != nil {
+		return
+	}
+	answered := "null"
+	if len(message.ID) > 0 {
+		answered = idKey(message.ID)
+	}
+	switch {
+	case answered == sentID:
+		o.inbound(body)
+	case answered == "null" && message.Error != nil:
+		o.noteAnswer(sentID, *message.Error)
+	}
 }

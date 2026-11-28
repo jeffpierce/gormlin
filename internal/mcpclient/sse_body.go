@@ -2,6 +2,9 @@ package mcpclient
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -17,11 +20,16 @@ type eventStreamBody struct {
 	// owner is the progress token of the request this body answers.
 	owner string
 	// wire records a broken stream for the call that owns it (callWire).
-	wire    *callWire
-	pending []byte
-	out     []byte
-	readErr error
-	chunk   []byte
+	wire *callWire
+	// sentID is the id of the request this stream answers ("" for none);
+	// replied is set once its response arrives, and unobserved when an event
+	// too large to read passed through, which could have been that response.
+	sentID              string
+	replied, unobserved bool
+	pending             []byte
+	out                 []byte
+	readErr             error
+	chunk               []byte
 }
 
 func (b *eventStreamBody) Read(p []byte) (int, error) {
@@ -34,7 +42,7 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 		b.emitWholeEvents()
 		if err != nil {
 			b.readErr = err
-			b.wire.noteBody(err)
+			b.wire.noteBody(b.streamEnd(err))
 			b.out, b.pending = append(b.out, b.pending...), nil
 		}
 	}
@@ -55,7 +63,7 @@ func (b *eventStreamBody) emitWholeEvents() {
 		if end < 0 {
 			if len(b.pending) > maxObservedFrame {
 				// An event this large is passed on unobserved and unchanged.
-				b.out, b.pending = append(b.out, b.pending...), nil
+				b.out, b.pending, b.unobserved = append(b.out, b.pending...), nil, true
 			}
 			return
 		}
@@ -81,6 +89,9 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 	}
 	frame := []byte(strings.Join(data, "\n"))
 	b.observer.inboundOn(frame, b.owner)
+	if b.sentID != "" && !b.replied {
+		b.replied = responseTo(frame, b.sentID)
+	}
 	annotated, ok := annotateFrame(frame, b.observer)
 	if !ok {
 		return event
@@ -91,4 +102,32 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 	}
 	rebuilt.WriteString("data: " + string(annotated) + "\n\n")
 	return []byte(rebuilt.String())
+}
+
+// errStreamEndedEarly is a response stream that ended cleanly before the
+// response it was opened for: the reply is incomplete, whatever the SDK then
+// reports (it flattens the read error with %v).
+var errStreamEndedEarly = fmt.Errorf("MCP event stream ended before its response: %w", io.ErrUnexpectedEOF)
+
+// streamEnd is the body error to record when the stream stops: a clean end
+// before the response is an incomplete reply, typed as one.
+func (b *eventStreamBody) streamEnd(err error) error {
+	if errors.Is(err, io.EOF) && b.sentID != "" && !b.replied && !b.unobserved {
+		return errStreamEndedEarly
+	}
+	return err
+}
+
+// responseTo reports whether frame is the JSON-RPC response to request id.
+func responseTo(frame []byte, id string) bool {
+	var message struct {
+		ID     json.RawMessage  `json:"id"`
+		Method string           `json:"method"`
+		Result json.RawMessage  `json:"result"`
+		Error  *json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(frame, &message) != nil || message.Method != "" || len(message.ID) == 0 {
+		return false
+	}
+	return idKey(message.ID) == id && (len(message.Result) > 0 || message.Error != nil)
 }

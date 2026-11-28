@@ -9,6 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// sessionIDHeader carries the MCP session id on streamable HTTP.
+const sessionIDHeader = "Mcp-Session-Id"
+
 type observedRoundTripper struct {
 	base     http.RoundTripper
 	observer *rawObserver
@@ -64,11 +67,17 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	t.observer.observeHTTP(request.Context(), response.StatusCode)
 	if response.Body != nil {
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner, wire: wire}
-		} else if refused, err := refuseMismatchedAnswer(response, sent, wire); refused {
+			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner, wire: wire, sentID: requestIDOf(sent)}
+		} else if refused, err := refuseMismatchedAnswer(response, sent, wire, request.Header.Get(sessionIDHeader), response.Header.Get(sessionIDHeader)); refused {
 			return nil, err
 		} else {
-			response.Body = &observedBody{ReadCloser: response.Body, observer: t.observer}
+			body := &observedBody{ReadCloser: response.Body, observer: t.observer}
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				// A non-2xx answer is about the request it answers: its body is
+				// matched to that request, never to whatever id it names.
+				body.onlyFor, body.answersRequest = requestIDOf(sent), true
+			}
+			response.Body = body
 		}
 	}
 	if isListen {
@@ -89,7 +98,7 @@ func (b *replayedBody) Close() error { return b.original.Close() }
 // trip error ends the call at once instead of leaving it waiting for a
 // response that cannot come; the SDK reports it as rejected by transport and
 // keeps the connection. The body is restored when the answer is kept.
-func refuseMismatchedAnswer(response *http.Response, sent []byte, wire *callWire) (bool, error) {
+func refuseMismatchedAnswer(response *http.Response, sent []byte, wire *callWire, sessionIDs ...string) (bool, error) {
 	sentID := requestIDOf(sent)
 	if sentID == "" || response.StatusCode < 200 || response.StatusCode >= 300 {
 		return false, nil
@@ -102,7 +111,7 @@ func refuseMismatchedAnswer(response *http.Response, sent []byte, wire *callWire
 		return false, nil
 	}
 	_ = response.Body.Close()
-	if mismatch := mismatchedAnswer(sentID, response.StatusCode, body); mismatch != nil {
+	if mismatch := mismatchedAnswer(sentID, response.StatusCode, body, sessionIDs...); mismatch != nil {
 		wire.noteMismatch(mismatch)
 		return true, mismatch
 	}

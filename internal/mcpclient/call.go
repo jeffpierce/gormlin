@@ -78,7 +78,14 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	outcome := s.callWithInputRounds(callCtx, sendCtx, tracked, tool, arguments)
 	stopStage()
 	unit.Count("input_rounds", int64(outcome.rounds))
-	return m.settleCall(callCtx, s, tracked, name, tool, outcome)
+	result, end, err := m.settleCall(callCtx, s, tracked, name, tool, outcome)
+	if err != nil && outcome.answered > 0 {
+		// The server answered an earlier round of this call, so whatever ended
+		// a later one cannot show that nothing ran.
+		end = end.afterDelivery()
+		unit.Set("earlier_rounds_answered", int64(outcome.answered))
+	}
+	return result, end, err
 }
 
 // settleCall turns what the rounds returned into the call's result and end.

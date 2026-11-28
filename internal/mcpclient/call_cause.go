@@ -58,6 +58,12 @@ func classifyWire(ctx context.Context, w wireSnapshot, err error) callEnd {
 	if w.transportErr != nil {
 		end := classifyTransport(w.transportErr)
 		end.cause.Detail, end.cause.Chain = w.transportErr.Error(), unwrapChain(w.transportErr)
+		if w.status != 0 {
+			// The round also had an HTTP answer: the request reached the server
+			// before a resumed or retried exchange failed.
+			end = end.afterDelivery()
+			end.httpStatus = w.status
+		}
 		return end
 	}
 	if a := w.answer; a != nil {

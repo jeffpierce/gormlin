@@ -35,6 +35,9 @@ type roundsOutcome struct {
 	err    error
 	cause  string
 	rounds int
+	// answered is how many earlier rounds the server answered (an input
+	// round, a link required): the call reached the server before this one.
+	answered int
 	// wire is what the last round's HTTP exchange showed (callWire).
 	wire wireSnapshot
 }
@@ -51,7 +54,7 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 	state, shed, linkRetries := "", 0, 0
 	for round := 1; ; round++ {
 		out := s.sendRound(send, call, tool, arguments, responses, state)
-		out.rounds = round
+		out.rounds, out.answered = round, round-1
 		if !out.captured && linkRetries < maxLinkRetries {
 			if handled, failure, cause := s.answerLinkRequired(ctx, call, out.typedErr); handled {
 				if failure != nil {

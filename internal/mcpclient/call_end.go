@@ -49,6 +49,21 @@ func (e callEnd) record(unit *diag.Unit) {
 	}
 }
 
+// afterDelivery is the end of a call whose request is known to have reached
+// the server before the failure: an earlier round was answered, or this round
+// had an HTTP answer before its transport failed. A failure that alone would
+// mean nothing ran (a refused dial, a 4xx) cannot say so then, since the
+// server may already have acted, and a retry is no longer safe by itself.
+func (e callEnd) afterDelivery() callEnd {
+	if e.effect == seam.EffectNone {
+		e.effect = seam.EffectUnknown
+	}
+	if e.cause.Retryability == seam.RetrySafeAfterBackoff {
+		e.cause.Retryability = seam.RetryCauseDependent
+	}
+	return e
+}
+
 // word is the one-word cause the call's error text has always carried
 // ("MCP call failed: <word>"). It is now the typed cause's type.
 func (e callEnd) word() string {

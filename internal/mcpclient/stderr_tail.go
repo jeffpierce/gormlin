@@ -70,8 +70,14 @@ const droppedRunMarker = "[stderr run without a break dropped]"
 // come yet.
 var danglingKey = regexp.MustCompile(`(?i)(?:authorization|bearer|access[_-]?token|api[_-]?key|client[_-]?secret|password|token|secret)\s*[:=]?\s*$`)
 
-// leadingValue is a segment's first token, with the separator before it.
-var leadingValue = regexp.MustCompile(`(?i)^(\s*)(?:[:=]\s*)?(?:bearer\s+)?[^\s,;]+`)
+// leadingValue is a segment's first token, with the separators before it. A
+// separator is never taken as the value itself.
+var leadingValue = regexp.MustCompile(`(?i)^([\s:=]*)(?:bearer\s+)?[^\s,;:=][^\s,;]*`)
+
+// noValueYet is a segment holding only what comes between a credential key and
+// its value: whitespace, ":" or "=", and the word Bearer. A pending redaction
+// carries over it to the segment that holds the value.
+var noValueYet = regexp.MustCompile(`(?i)^[\s:=]*(?:bearer[\s:=]*)?$`)
 
 func (t *stderrTail) Write(p []byte) (int, error) {
 	t.mu.Lock()
@@ -105,7 +111,9 @@ func (t *stderrTail) writeByte(b byte) {
 		return
 	}
 	if cut := bytes.LastIndexAny(t.raw, " \t\r"); cut >= 0 {
-		t.commit(cut)
+		// The break goes with the segment, so even a break at the very start
+		// commits something and raw stays within the window.
+		t.commit(cut + 1)
 		return
 	}
 	// A whole window with no break: drop it, and the rest of the run.
@@ -118,7 +126,7 @@ func (t *stderrTail) writeByte(b byte) {
 func (t *stderrTail) commit(n int) {
 	segment := t.raw[:n]
 	t.appendOut([]byte(t.redact(segment)))
-	if len(bytes.TrimSpace(segment)) > 0 {
+	if !t.redactFirst || !noValueYet.Match(segment) {
 		t.redactFirst = danglingKey.Match(segment)
 	}
 	t.raw = append(t.raw[:0], t.raw[n:]...)

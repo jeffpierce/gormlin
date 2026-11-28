@@ -145,7 +145,11 @@ func requestIDOf(frame []byte) string {
 // answers. It returns nil when the body is that request's response, is not a
 // single JSON-RPC response, or cannot be read: only an answer that provably
 // belongs to no one is refused.
-func mismatchedAnswer(sentID string, status int, body []byte) *answerMismatch {
+//
+// sessionIDs are the session ids the exchange carried (the request's and the
+// answer's Mcp-Session-Id): both are scrubbed from the ids and the message
+// before anything is clipped, since a clipped id no longer matches its scrub.
+func mismatchedAnswer(sentID string, status int, body []byte, sessionIDs ...string) *answerMismatch {
 	if sentID == "" {
 		return nil
 	}
@@ -164,25 +168,25 @@ func mismatchedAnswer(sentID string, status int, body []byte) *answerMismatch {
 	if answered == sentID {
 		return nil
 	}
-	m := &answerMismatch{sentID: boundID(sentID), answeredID: boundID(answered), status: status}
+	m := &answerMismatch{sentID: boundID(sentID, sessionIDs), answeredID: boundID(answered, sessionIDs), status: status}
 	if message.Error != nil {
 		var rpc struct {
 			Code    int64  `json:"code"`
 			Message string `json:"message"`
 		}
 		if json.Unmarshal(*message.Error, &rpc) == nil {
-			m.rpcCode, m.rpcMessage = rpc.Code, rpc.Message
+			m.rpcCode, m.rpcMessage = rpc.Code, scrubSessionIDs(rpc.Message, sessionIDs)
 		}
 	}
 	return m
 }
 
-// boundID keeps a server-chosen id short enough for an event field. It is
-// redacted first: cutting first could leave a credential fragment no
-// pattern matches.
-func boundID(id string) string {
+// boundID keeps a server-chosen id short enough for an event field. Session
+// ids are scrubbed and credentials redacted first: cutting first could leave
+// a fragment no scrub or pattern matches.
+func boundID(id string, sessionIDs []string) string {
 	const maxID = 64
-	id, _ = diag.RedactText(id)
+	id, _ = diag.RedactText(scrubSessionIDs(id, sessionIDs))
 	if len(id) <= maxID {
 		return id
 	}
@@ -191,4 +195,14 @@ func boundID(id string) string {
 		cut--
 	}
 	return id[:cut] + "…"
+}
+
+// scrubSessionIDs scrubs each known session id from text; with none known it
+// still removes any value written after a session-id key.
+func scrubSessionIDs(text string, sessionIDs []string) string {
+	text = scrubSessionID(text, "")
+	for _, id := range sessionIDs {
+		text = scrubSessionID(text, id)
+	}
+	return text
 }
