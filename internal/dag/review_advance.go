@@ -86,7 +86,7 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 				unit.Count("holds_saved", 1)
 			}
 			if e != nil {
-				unit.Count("holds_unsaved", 1)
+				unit.Count(unsavedCount("holds", e), 1)
 				if holdErr == nil {
 					holdErr = e
 				}

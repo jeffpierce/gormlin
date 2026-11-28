@@ -1,8 +1,6 @@
 package dag
 
 import (
-	"errors"
-
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -35,9 +33,8 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 	e.effect = reviewEffect
 	switch {
 	case saveErr != nil:
-		var write *runWriteDispositionError
 		switch {
-		case errors.As(saveErr, &write) && write.AttemptedHere:
+		case writeUnconfirmed(saveErr):
 			e.dagSave = "unknown" // checked first: contention also matches it
 		case admissionNeedsReconciliation(saveErr):
 			e.dagSave = "busy"

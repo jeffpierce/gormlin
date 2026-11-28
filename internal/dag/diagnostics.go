@@ -79,8 +79,7 @@ func diagnosticUnitCause(phase seam.Phase, err error) seam.Cause {
 //   - ERR-DAG-HELD is held; ERR-DAG-INVALID and ERR-DAG-CONFLICT are refused;
 //   - anything else is left to diag (failed), effect none.
 func unitEnd(err error) (seam.UnitOutcome, seam.EffectState) {
-	var write *runWriteDispositionError
-	if errors.As(err, &write) && write.AttemptedHere {
+	if writeUnconfirmed(err) {
 		return seam.UnitOutcomeUnknown, seam.EffectUnknown
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -99,4 +98,20 @@ func unitEnd(err error) (seam.UnitOutcome, seam.EffectState) {
 		}
 	}
 	return seam.UnitOutcomeUnset, seam.EffectNone
+}
+
+// writeUnconfirmed reports a run write this process attempted but could not
+// confirm: it may have landed.
+func writeUnconfirmed(err error) bool {
+	var write *runWriteDispositionError
+	return errors.As(err, &write) && write.AttemptedHere
+}
+
+// unsavedCount names the count for changes a failed write held: _unconfirmed
+// when the write may have landed, _unsaved when it is known not to have.
+func unsavedCount(what string, err error) string {
+	if writeUnconfirmed(err) {
+		return what + "_unconfirmed"
+	}
+	return what + "_unsaved"
 }

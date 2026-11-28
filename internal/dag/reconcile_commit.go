@@ -53,7 +53,9 @@ func (s *Store) commitReconciledSaved(ctx context.Context, runID seam.OpaqueID, 
 		return nil
 	})
 	if err != nil {
-		diag.UnitFrom(ctx).Count("transitions_unsaved", int64(len(rec.rows)))
+		// An attempted write that could not be confirmed may have landed, so
+		// its changes are counted apart from ones the write refused.
+		diag.UnitFrom(ctx).Count(unsavedCount("transitions", err), int64(len(rec.rows)))
 		return false, err
 	}
 	if saved {
