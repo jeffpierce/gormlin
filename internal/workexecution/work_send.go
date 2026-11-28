@@ -59,14 +59,48 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 	stop()
 	if err != nil {
 		unit.Set("stage", how.sendStage)
-		unit.SetEffect(seam.EffectUnknown) // the authority may have admitted it before failing
+		settleSendFailure(unit, result.Accepted)
 		return at(how.sendStage, err)
 	}
-	accepted := result.Accepted
+	settleSendAnswer(unit, result.Accepted)
+	return nil
+}
+
+// recordAccepted writes what the authority returned: the envelope it
+// accepted or rejected, the message it minted and the hold it named.
+func recordAccepted(unit *diag.Unit, accepted seam.Accepted) {
 	unit.Set("accepted_operation_id", safeID(accepted.OperationID))
 	unit.Set("accepted_trace_id", safeID(accepted.TraceID))
 	unit.Set("accepted_state", string(accepted.State))
 	unit.Set("message_id", safeID(accepted.MessageID))
+	if accepted.Hold != nil {
+		unit.Set("hold_id", accepted.Hold.HoldID)
+	}
+}
+
+// settleSendFailure records a SendWork that returned an error. SendWork
+// returns its envelope beside the error (message/work_send.go), so when the
+// authority got as far as accepting or rejecting the send, its ids, its state
+// and its rejection stay on the event beside the error that ended the call:
+// a rejection whose recording failed is still a rejection with known ids.
+// The error stays the unit's cause, and the effect stays unknown, because the
+// authority may have saved part of its answer before it failed.
+func settleSendFailure(unit *diag.Unit, accepted seam.Accepted) {
+	unit.SetEffect(seam.EffectUnknown)
+	if accepted.OperationID == "" && accepted.State == "" {
+		return // the authority returned no envelope
+	}
+	recordAccepted(unit, accepted)
+	if accepted.Error != nil {
+		unit.Set("rejection_code", string(accepted.Error.Code))
+		unit.Set("rejection_phase", string(accepted.Error.Phase))
+		unit.Set("rejection_retryability", string(accepted.Error.Retryability))
+	}
+}
+
+// settleSendAnswer records a SendWork that returned without error.
+func settleSendAnswer(unit *diag.Unit, accepted seam.Accepted) {
+	recordAccepted(unit, accepted)
 	switch accepted.State {
 	case seam.AcceptanceAccepted:
 		unit.SetEffect(seam.EffectCommitted) // the authority returned the accepted admission
@@ -80,12 +114,8 @@ func (e *Executor) sendWork(ctx context.Context, producer *conversation.WorkProd
 		unit.SetOutcome(seam.UnitOutcomeHeld)
 		unit.SetEffect(seam.EffectNone)
 		unit.MarkOperatorActionable() // a named operator hold: the work waits until an operator clears it
-		if accepted.Hold != nil {
-			unit.Set("hold_id", accepted.Hold.HoldID)
-		}
 	default:
 		unit.SetOutcome(seam.UnitOutcomeUnknown)
 		unit.SetEffect(seam.EffectUnknown)
 	}
-	return nil
 }

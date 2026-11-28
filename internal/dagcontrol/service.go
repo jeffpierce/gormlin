@@ -127,9 +127,13 @@ func (s *Service) notify() { s.signal("control", true) }
 func (s *Service) QueryDAG(ctx context.Context, q seam.DAGQuery) (seam.DAGSnapshot, error) {
 	return s.cfg.Store.QueryDAG(ctx, q)
 }
-func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) {
+
+// hold backs a run off after a failed stage and reports the hold once per reason.
+// It reports whether the hold was recorded: a stage cut short by the
+// service closing is not a hold, and the run is passed again on restart.
+func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) bool {
 	if errors.Is(err, context.Canceled) {
-		return
+		return false
 	}
 	reason := stage + ":" + causeKey(err)
 	prior := s.holds[run]
@@ -157,6 +161,7 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		clear(s.holds)
 	}
 	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay, parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
+	return true
 }
 
 var _ seam.DAGControl = (*Service)(nil)

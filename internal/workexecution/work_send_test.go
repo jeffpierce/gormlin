@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -36,5 +37,41 @@ func TestFailedWorkSendWritesOneUnitEventAboveTheFloor(t *testing.T) {
 		if !strings.Contains(lines[0], want) {
 			t.Fatalf("event lacks %q: %s", want, lines[0])
 		}
+	}
+}
+
+// A send whose refusal the authority could not record returns the rejected
+// envelope beside the error: the event keeps the envelope's ids, its state and
+// its rejection, and the error that ended the call stays the cause.
+func TestFailedSendKeepsTheReturnedEnvelope(t *testing.T) {
+	send := func(accepted seam.Accepted) string {
+		var out bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		err := func() (err error) {
+			_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+			defer unit.End(&err)
+			unit.Set("stage", "send_work")
+			settleSendFailure(unit, accepted)
+			return errors.New("record work refusal: synthetic store failure")
+		}()
+		if err == nil {
+			t.Fatal("the error was dropped")
+		}
+		t.Logf("emitted: %s", strings.TrimSpace(out.String()))
+		return out.String()
+	}
+	rejected := seam.Accepted{Envelope: seam.Envelope{OperationID: "op-synthetic-1", TraceID: "trace-synthetic-1"}, State: seam.AcceptanceRejected, MessageID: "msg-synthetic-1",
+		Error: &seam.TypedError{Code: seam.CodeGenerationStale, Phase: "admission", Retryability: "retry_after_refresh"}}
+	line := send(rejected)
+	for _, want := range []string{"outcome=failed", "effect_state=unknown", "accepted_operation_id=op-synthetic-1", "accepted_trace_id=trace-synthetic-1",
+		"accepted_state=rejected", "message_id=msg-synthetic-1", "rejection_code=" + string(seam.CodeGenerationStale), "rejection_phase=admission",
+		"rejection_retryability=retry_after_refresh", "synthetic store failure"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("event lacks %q: %s", want, line)
+		}
+	}
+	// With no envelope returned, nothing is invented.
+	if line = send(seam.Accepted{}); strings.Contains(line, "accepted_operation_id") || strings.Contains(line, "rejection_code") {
+		t.Fatalf("an empty envelope wrote envelope fields: %s", line)
 	}
 }

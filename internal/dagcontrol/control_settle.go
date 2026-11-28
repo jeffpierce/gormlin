@@ -1,0 +1,104 @@
+package dagcontrol
+
+import (
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// The paths actFirst takes before the stop fence is saved (cancel_deliver.go).
+const (
+	stopPathStartupFence  = "startup_fence"   // the message registry is not started: no child is asked
+	stopPathNoChildTarget = "no_child_target" // no live child to ask
+	stopPathActFirst      = "act_first"       // live children are asked to stop first
+)
+
+// stopDelivery is what actFirst did for one stop before the fence was saved.
+type stopDelivery struct {
+	path    string
+	started int // stops this call started; one already in flight is not counted
+}
+
+// childDelivery names what this call asked of the children: none, requested
+// (it started at least one stop), or already_in_flight (every live child was
+// already being stopped by an earlier call).
+func (d stopDelivery) childDelivery() string {
+	switch {
+	case d.started > 0:
+		return "requested"
+	case d.path == stopPathActFirst:
+		return "already_in_flight"
+	}
+	return "none"
+}
+
+// settleControl records how one control ended once the store answered. It
+// keeps apart the two things a stop does: asking the children to stop
+// (child_delivery) and saving the fence (fence). Only a store write that
+// recorded something new is committed: an already_* disposition is a repeat
+// that the store answered from what it already had.
+func settleControl(unit *diag.Unit, out seam.DAGMutation, err error, stopping bool, d stopDelivery) {
+	if stopping {
+		unit.Set("child_delivery", d.childDelivery())
+	}
+	if err != nil {
+		settleControlFailure(unit, err, stopping, d)
+		return
+	}
+	unit.Set("attempt_id", out.AttemptID)
+	unit.Set("receipt_id", out.ReceiptID)
+	unit.Set("disposition", out.Disposition)
+	if !strings.HasPrefix(out.Disposition, "already_") {
+		if stopping {
+			unit.Set("fence", "saved")
+		}
+		unit.SetEffect(seam.EffectCommitted) // the store returned the saved control
+		return
+	}
+	if stopping {
+		unit.Set("fence", "already_recorded")
+	}
+	if d.started > 0 {
+		// Nothing new was saved, but this call did ask children to stop; their responses are recorded by the
+		// background sweep, not by this unit.
+		unit.SetEffect(seam.EffectObserved)
+		return
+	}
+	unit.SetOutcome(seam.UnitOutcomeNoop)
+	unit.SetEffect(seam.EffectNone)
+}
+
+func settleControlFailure(unit *diag.Unit, err error, stopping bool, d stopDelivery) {
+	if !stopping || refusal(err) {
+		settleFailed(unit, err, seam.EffectUnknown)
+		if stopping {
+			unit.Set("fence", "not_saved")
+		}
+		return
+	}
+	unit.Set("fence", "not_saved")
+	unit.Set("remedy", "repeat the control to retry saving the fence")
+	if d.started > 0 {
+		// The children were asked to stop, but the fence that records it was not saved.
+		unit.SetOutcome(seam.UnitOutcomePartial)
+		unit.SetEffect(seam.EffectUnknown)
+		unit.SetCause(causeOf(err))
+		return
+	}
+	// No child was asked by this call: the save failed and nothing else happened here.
+	settleFailed(unit, err, seam.EffectUnknown)
+}
+
+// settleFailed names a failed control's outcome: refused, with no effect,
+// when the authority declined it as asked; otherwise the outcome is derived
+// from the error (failed, timeout, cancelled) and effect is what the caller
+// can vouch for. The cause is the typed cause of err.
+func settleFailed(unit *diag.Unit, err error, effect seam.EffectState) {
+	if refusal(err) {
+		unit.SetOutcome(seam.UnitOutcomeRefused)
+		effect = seam.EffectNone
+	}
+	unit.SetEffect(effect)
+	unit.SetCause(causeOf(err))
+}

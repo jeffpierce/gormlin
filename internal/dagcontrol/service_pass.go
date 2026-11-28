@@ -38,6 +38,13 @@ func (s *Service) tick(wokenBy string) {
 	stopScan := unit.Stage("scan")
 	runs, more, scanErr := s.cfg.Store.ScanRuns(pass, after, runsPerScan)
 	stopScan()
+	if scanErr != nil && s.ctx.Err() != nil {
+		// The service closed during the scan: not a discovery failure, and nothing was read or advanced.
+		unit.SetOutcome(seam.UnitOutcomeCancelled)
+		unit.SetEffect(seam.EffectNone)
+		unit.Set("cancelled_at", "scan")
+		return
+	}
 	if scanErr != nil {
 		s.scanFailing.Fail(s.cfg.Logger, slog.LevelWarn, "scan", causeKey(scanErr), "DAG discovery unavailable", causeAttr(scanErr), "effect", "no runs are advanced until the scan recovers; retried at backoff")
 		s.book.armScanRetry()
@@ -51,11 +58,12 @@ func (s *Service) tick(wokenBy string) {
 	s.book.disarmScanRetry()
 	s.scanFailing.Recover(s.cfg.Logger, "scan", "DAG discovery recovered")
 	unit.Count("runs_scanned", int64(len(runs)))
-	remaining, paced := admissionsPerScan, false
+	remaining, paced, interrupted, cancelled := admissionsPerScan, false, false, false
+	defer func() { settlePass(unit, remaining, interrupted, cancelled) }()
 	for _, run := range runs {
 		if s.ctx.Err() != nil {
-			unit.SetOutcome(seam.UnitOutcomeCancelled)
-			unit.SetEffect(seam.EffectUnknown)
+			unit.Set("cancelled_at", "before_run")
+			cancelled = true
 			return
 		}
 		if run.State == "running" {
@@ -65,7 +73,16 @@ func (s *Service) tick(wokenBy string) {
 			unit.Count("runs_settled_skipped", 1)
 			continue
 		}
-		remaining, paced = s.passRun(pass, run, remaining, paced)
+		var cut bool
+		remaining, paced, cut = s.passRun(pass, run, remaining, paced)
+		interrupted = interrupted || cut
+	}
+	if s.ctx.Err() != nil {
+		// The service closed during the last run or after it: the cursor stays, and the next start passes
+		// this page again.
+		unit.Set("cancelled_at", "after_runs")
+		cancelled = true
+		return
 	}
 	s.goalHeld.Store(s.cfg.Store.HasGoalHeldWork())
 	switch {
@@ -85,18 +102,31 @@ func (s *Service) tick(wokenBy string) {
 			s.signal("changed_during_sweep", false)
 		}
 	}
+}
+
+// settlePass names how a pass that read its page ended. The store's own writes are reported where they
+// are made (internal/dag); the pass vouches only that it read the page and, where it admitted or released
+// work, that the store confirmed those writes. A pass the service closed under ends cancelled, never
+// completed, and a run whose store call was cut short leaves the effect unknown.
+func settlePass(unit *diag.Unit, remaining int, interrupted, cancelled bool) {
 	unit.Count("admissions_left", int64(remaining))
-	// The store's own writes are reported where they are made (internal/dag); this pass vouches only that
-	// it read the page and, where it admitted or released work, that the store confirmed those writes.
-	unit.SetEffect(seam.EffectObserved)
-	if remaining < admissionsPerScan {
+	switch {
+	case interrupted:
+		unit.SetEffect(seam.EffectUnknown)
+	case remaining < admissionsPerScan:
 		unit.SetEffect(seam.EffectCommitted)
+	default:
+		unit.SetEffect(seam.EffectObserved)
+	}
+	if interrupted || cancelled {
+		unit.SetOutcome(seam.UnitOutcomeCancelled)
 	}
 }
 
 // passRun is one run's part of a pass. pass carries the pass unit, so work the store starts from it is a
-// child of the pass. Stage times accumulate on the pass unit; a failed stage holds the run.
-func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remaining int, paced bool) (int, bool) {
+// child of the pass. Stage times accumulate on the pass unit; a failed stage holds the run. It reports
+// whether the service closed under the run's store calls: such a run is neither passed nor held.
+func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remaining int, paced bool) (int, bool, bool) {
 	unit := diag.UnitFrom(pass)
 	// Stop delivery is not part of this pass: it runs on its own goroutines (cancel_deliver.go),
 	// so a slow run ahead of this one never delays it.
@@ -147,15 +177,19 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 		s.deliverMergeConflictWakes(wakeCtx, run.RunID)
 		finishWake()
 	}
+	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
+		unit.Count("runs_interrupted", 1)
+		unit.Count("runs_interrupted."+stage, 1)
+		return remaining, paced, true
+	}
 	unit.Count("runs_passed", 1)
 	if err != nil {
-		unit.Count("runs_held", 1)
+		unit.Count("runs_held", 1) // counted only once hold recorded it
 		unit.Count("runs_held."+stage, 1)
-		s.hold(run.RunID, string(run.State), stage, err, time.Since(started))
 	} else if s.noteSettled(run); !time.Now().Before(state.until) {
 		delete(s.holds, run.RunID)
 	}
-	return remaining, paced
+	return remaining, paced, false
 }
 
 // releaseHolds lets every held run be passed now instead of at its backoff time: the configuration it was

@@ -83,10 +83,10 @@ func captureCommandID(attempt seam.OpaqueID) seam.OpaqueID {
 // actFirst is the first step of stop_run and cancel: qualify the caller, then ask
 // every live attempt to stop, waiting at most actFirstWait. A refusal here is the
 // refusal ControlDAG would give, and nothing was stopped.
-func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time, onQualified func()) (dag.StopDecision, error) {
+func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived time.Time, onQualified func()) (dag.StopDecision, stopDelivery, error) {
 	decision, targets, err := s.cfg.Store.PrepareStop(ctx, c)
 	if err != nil {
-		return dag.StopDecision{}, err
+		return dag.StopDecision{}, stopDelivery{}, err
 	}
 	onQualified()
 	// These facts were four Info lines and one Warn; they are fields on the control's unit event now.
@@ -94,14 +94,15 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	unit.Set("child_targets", len(targets))
 	unit.Set("decided_ms", time.Since(arrived).Milliseconds())
 	if s.cfg.MessageRegistryReady != nil && !s.cfg.MessageRegistryReady() {
-		unit.Set("stop_path", "startup_fence") // the message registry is not started: save the fence directly
-		return decision, nil
+		unit.Set("stop_path", stopPathStartupFence) // the message registry is not started: save the fence directly
+		return decision, stopDelivery{path: stopPathStartupFence}, nil
 	}
 	if len(targets) == 0 {
-		unit.Set("stop_path", "no_child_target")
-		return decision, nil
+		unit.Set("stop_path", stopPathNoChildTarget)
+		return decision, stopDelivery{path: stopPathNoChildTarget}, nil
 	}
-	unit.Set("stop_path", "act_first") // live children are asked to stop before the fence is saved
+	unit.Set("stop_path", stopPathActFirst) // live children are asked to stop before the fence is saved
+	delivery := stopDelivery{path: stopPathActFirst}
 	var wg sync.WaitGroup
 	for _, w := range targets {
 		if !s.flight.begin(w.AttemptID) {
@@ -109,6 +110,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 			continue
 		}
 		unit.Count("stops_started", 1)
+		delivery.started++
 		wg.Add(1)
 		go func(w dag.CancelWork) {
 			defer wg.Done()
@@ -124,7 +126,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 		unit.Set("act_first_wait_exceeded_ms", actFirstWait.Milliseconds())
 	case <-ctx.Done():
 	}
-	return decision, nil
+	return decision, delivery, nil
 }
 
 // deliverStop asks one attempt's child to stop, and a running operation to cancel. It

@@ -71,6 +71,7 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 	arrived := time.Now()
 	stopping := c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel
 	var decision dag.StopDecision
+	var delivery stopDelivery
 	if stopping {
 		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
 		onQualified := func() {}
@@ -78,7 +79,7 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 			onQualified = func() { s.mergeWakeStops.mark(c.RunID, 1) }
 		}
 		stop := unit.Stage("act_first")
-		decision, err = s.actFirst(ctx, c, arrived, onQualified)
+		decision, delivery, err = s.actFirst(ctx, c, arrived, onQualified)
 		stop()
 		if err != nil {
 			settleFailed(unit, err, seam.EffectNone) // a refusal here stopped nothing
@@ -103,40 +104,14 @@ func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (out se
 		out, err = s.cfg.Store.ControlDAG(ctx, c)
 	}
 	stop()
-	switch {
-	case err == nil:
-		unit.Set("attempt_id", out.AttemptID)
-		unit.Set("receipt_id", out.ReceiptID)
-		unit.Set("disposition", out.Disposition)
-		unit.SetEffect(seam.EffectCommitted) // the store returned the saved control
-		if out.Disposition == "retry_queued" {
-			s.startQueuedRetry(dag.QueuedRetryKey{RunID: out.RunID, TaskID: out.TaskID, CommandID: out.CommandID})
-		}
+	settleControl(unit, out, err, stopping, delivery)
+	if err == nil && out.Disposition == "retry_queued" {
+		s.startQueuedRetry(dag.QueuedRetryKey{RunID: out.RunID, TaskID: out.TaskID, CommandID: out.CommandID})
+	}
+	if err == nil || stopping {
 		s.notify()
-	case stopping:
-		// The children were asked to stop, but the fence that records it was not saved.
-		unit.SetOutcome(seam.UnitOutcomePartial)
-		unit.SetEffect(seam.EffectUnknown)
-		unit.SetCause(causeOf(err))
-		unit.Set("remedy", "repeat the control to retry saving the fence")
-		s.notify()
-	default:
-		settleFailed(unit, err, seam.EffectUnknown)
 	}
 	return out, err
-}
-
-// settleFailed names a failed control's outcome: refused, with no effect,
-// when the authority declined it as asked; otherwise the outcome is derived
-// from the error (failed, timeout, cancelled) and effect is what the caller
-// can vouch for. The cause is the typed cause of err.
-func settleFailed(unit *diag.Unit, err error, effect seam.EffectState) {
-	if refusal(err) {
-		unit.SetOutcome(seam.UnitOutcomeRefused)
-		effect = seam.EffectNone
-	}
-	unit.SetEffect(effect)
-	unit.SetCause(causeOf(err))
 }
 
 // A later leaf that owns a unit of work follows the same shape:
