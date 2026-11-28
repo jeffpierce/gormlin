@@ -80,8 +80,8 @@ func (a *Adapter) BindingID() seam.OpaqueID { return a.binding.ModelBindingID }
 func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
 	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
-	defer unit.End(&err)
-	defer func() { provider.HandOffRetryable(ctx, unit, req.Binding, out, err) }()
+	// Ends the unit, or holds it for the retry owner's decision (EndAttempt).
+	defer provider.EndAttempt(ctx, unit, req.Binding, &out, &err, nil)
 	defer func() { noteUsageWriteFailure(unit, err) }()
 	a.noteBinding(unit, req)
 	provider.NoteHTTPAttempt(ctx, unit)

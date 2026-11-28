@@ -60,12 +60,9 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 func (r *run) attempt(ctx context.Context, n int) (out seam.DispatchOutcome, err error, replay bool) {
 	ctx, unit := diag.StartUnit(ctx, r.a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: r.req.Command.OperationID, TraceID: r.trace})
-	defer unit.End(&err)
-	defer func() {
-		if !replay {
-			provider.HandOffRetryable(ctx, unit, r.req.Binding, out, err)
-		}
-	}()
+	// Ends the unit, or holds it for the retry owner's decision; a replay this
+	// adapter makes itself is settled already and ends at once (EndAttempt).
+	defer provider.EndAttempt(ctx, unit, r.req.Binding, &out, &err, &replay)
 	unit.Set("attempt", n)
 	// Every attempt names its binding and revision: a documented replay is a
 	// separate POST and its event must stand alone.

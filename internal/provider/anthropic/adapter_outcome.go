@@ -139,7 +139,8 @@ func decodeFailed(unit *diag.Unit, decodeCtx context.Context, out *seam.Dispatch
 				out.StopReason = seam.StopReasonMaxTokens
 			}
 		}
-		if errors.As(err, &stop) && observeErr == nil {
+		var sinkRefused *sinkRefusedFailure
+		if errors.As(err, &stop) && observeErr == nil && !errors.As(err, &sinkRefused) {
 			// Anthropic ended the reply: the request was answered, its reply refused.
 			unit.SetOutcome(seam.UnitOutcomeRefused)
 			unit.Set("stop_reason", stop.Reason)

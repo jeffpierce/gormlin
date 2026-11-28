@@ -62,10 +62,7 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	unit.SetEffect(seam.EffectObserved)
 	unit.Set("status", resp.StatusCode)
 	if resp.StatusCode != http.StatusOK {
-		unit.SetOutcome(seam.UnitOutcomeRefused)
-		unit.SetCause(seam.Cause{Source: "credential.ollama_relay", Type: errRelayStatus.reason, Phase: seam.PhaseProvider,
-			Detail: "Ollama answered HTTP " + strconv.Itoa(resp.StatusCode) + " to " + method + " " + path + "."})
-		return errRelayStatus
+		return relayStatusRejected(unit, method, path, resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, ollamaRelayMetadataLimit+1))
 	unit.Set("body_bytes", len(raw))
@@ -91,4 +88,32 @@ func relayFailed(unit *diag.Unit, returned *relayObservationError, cause string,
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
 	return returned
+}
+
+// relayStatusError is a relay read answered with a status other than 200. It
+// is errRelayStatus to every caller (errors.As finds the observation reason)
+// and keeps the status, which the bare sentinel dropped.
+type relayStatusError struct{ status int }
+
+func (e *relayStatusError) Error() string {
+	return errRelayStatus.reason + " (HTTP " + strconv.Itoa(e.status) + ")"
+}
+func (e *relayStatusError) Unwrap() error { return errRelayStatus }
+
+// relayStatusRejected ends a read the daemon answered with a status other
+// than 200: a 4xx is the daemon refusing the read, any other status a failed
+// read. The status is kept on the event and on the returned error.
+func relayStatusRejected(unit *diag.Unit, method, path string, status int) error {
+	c := seam.Cause{Source: "credential.ollama_relay", Type: errRelayStatus.reason, Phase: seam.PhaseProvider,
+		Detail: "Ollama answered HTTP " + strconv.Itoa(status) + " to " + method + " " + path + ".",
+		Chain:  []string{"http_status=" + strconv.Itoa(status)}}
+	if status >= 400 && status < 500 {
+		unit.SetOutcome(seam.UnitOutcomeRefused)
+		c.Retryability = seam.RetryExplicitPolicyOnly
+	} else {
+		unit.SetOutcome(seam.UnitOutcomeFailed)
+		c.Retryability = seam.RetrySafeAfterBackoff
+	}
+	unit.SetCause(c)
+	return &relayStatusError{status: status}
 }

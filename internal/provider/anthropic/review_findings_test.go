@@ -31,6 +31,12 @@ func (failingUsage) Observe(context.Context, seam.UsageObservation) error {
 // unit.end records the adapter's logger wrote.
 func attemptRecords(t *testing.T, ctx context.Context, req seam.DispatchRequest, replies ...func(http.ResponseWriter)) ([]map[string]any, string) {
 	t.Helper()
+	return attemptRecordsSink(t, ctx, req, &thinkingSink{}, replies...)
+}
+
+// attemptRecordsSink is attemptRecords with the stream sink given.
+func attemptRecordsSink(t *testing.T, ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink, replies ...func(http.ResponseWriter)) ([]map[string]any, string) {
+	t.Helper()
 	n := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("request-id", fmt.Sprintf("req-synthetic-%d", n+1))
@@ -46,7 +52,7 @@ func attemptRecords(t *testing.T, ctx context.Context, req seam.DispatchRequest,
 	if req.Credential == nil {
 		req.Credential = betaCredential{}
 	}
-	_, _ = adapter.Dispatch(ctx, req, &thinkingSink{})
+	_, _ = adapter.Dispatch(ctx, req, sink)
 	var out []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var rec map[string]any

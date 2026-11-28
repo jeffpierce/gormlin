@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -33,6 +34,14 @@ func (a *Authority) sampleForTool(job *dispatchJob) func(context.Context, seam.M
 		side := &dispatchJob{provider: job.provider, binding: job.binding, routeModel: job.routeModel, cmd: job.cmd,
 			op: job.op, acceptedAt: job.acceptedAt, queuedAt: job.queuedAt, requestedBy: in.Server}
 		collector := &summarySink{}
+		// The request runs outside the turn's retry loop, so its attempt events
+		// name it themselves: a server's sampling request, which server asked,
+		// and the revision the turn runs under (provider.NoteHTTPAttempt).
+		identity := provider.DispatchIdentity{Purpose: "mcp_sampling", RequestedBy: in.Server}
+		if job.op != nil {
+			identity.ConfigRevision = job.op.configRevision.String()
+		}
+		ctx = provider.WithDispatchIdentity(ctx, identity)
 		result, err := a.dispatchWithUsage(ctx, side, side.provider.adapter, req, collector)
 		reply := seam.MCPSamplingReply{Model: req.Binding.VendorModelID, StopReason: result.StopReason, MaxTokens: req.MaxTokens,
 			BillingLaneID: side.provider.metadata.BillingLaneID, InputTokensEstimate: contextplan.Estimate(req)}

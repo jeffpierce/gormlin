@@ -77,8 +77,12 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	job, req, wrapped := st.job, st.req, st.wrapped
 	ctx, unit := diag.StartUnit(ctx, a.unitLog(), diag.UnitSpec{Kind: UnitKindProviderAttempt,
 		OperationID: job.op.operationID, TraceID: job.op.traceID})
-	end := providerAttemptEnd{unit: unit}
+	// The adapter attempts under this pass share record: an attempt the loop
+	// would retry is held open until the decision below settles it.
+	record := &provider.AttemptRecord{}
+	end := providerAttemptEnd{unit: unit, record: record}
 	defer unit.End(&end.err)
+	defer record.Settle(false, "owner_ended") // no held attempt outlives its owner
 	if st.previousAttemptUnit != "" {
 		unit.Set("retry_of_unit_id", st.previousAttemptUnit)
 	}
@@ -88,7 +92,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	}
 	attemptSink := &providerAttemptSink{down: offset, hiddenOutput: st.hiddenOutput, startedDelivered: &st.startedDelivered}
 	ctx = provider.WithHTTPAttempt(ctx, provider.HTTPAttempt{Owner: UnitKindProviderAttempt, Attempt: attempt,
-		ConfigRevision: job.op.configRevision.String(), OutputStarted: func() bool { return attemptSink.streamed }})
+		ConfigRevision: job.op.configRevision.String(), Record: record, OutputStarted: func() bool { return attemptSink.streamed }})
 	stopDispatch := unit.Stage("dispatch")
 	result, dispatchErr = a.dispatchWithUsage(ctx, job, st.adapter, req, attemptSink)
 	stopDispatch()
@@ -108,7 +112,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 		decision, cause = "retry_exhausted", "retry_count_exhausted"
 	}
 	noteHTTPAttempt(unit, job, req.Binding, result, failure, retryable, attempt, st.lastWait, st.totalWait, decision, cause, delay, dispatchErr)
-	end.result, end.failure, end.dispatchErr = result, failure, dispatchErr
+	end.result, end.failure, end.dispatchErr, end.decision = result, failure, dispatchErr, decision
 	if canRetry {
 		st.lastFailure = failure
 		st.previousAttemptUnit = unit.UnitID()
@@ -124,6 +128,8 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 		if err := st.card.progress(retryProgressText(failure, delay, attempt+1)); err != nil {
 			return result, end.terminal(errors.Join(dispatchErr, err)), false
 		}
+		// Decided and announced: the adapter attempt that failed is superseded.
+		record.Settle(true, decision)
 		stopWait := unit.Stage("retry_wait")
 		waitStarted := time.Now()
 		waitErr := waitForProviderRetry(ctx, delay)

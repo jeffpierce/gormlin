@@ -80,8 +80,8 @@ const UnitKindAttempt = "provider.openaicompat.attempt"
 func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
 	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
 		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
-	defer unit.End(&err)
-	defer func() { provider.HandOffRetryable(ctx, unit, req.Binding, out, err) }()
+	// Ends the unit, or holds it for the retry owner's decision (EndAttempt).
+	defer provider.EndAttempt(ctx, unit, req.Binding, &out, &err, nil)
 	unit.Set("account_id", string(a.binding.AccountID))
 	unit.Set("route_instance_id", string(a.binding.RouteInstanceID))
 	unit.Set("route_generation", a.binding.RouteGeneration)
@@ -184,7 +184,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	accepted := dispatchErr == nil && result.TerminalEventType == seam.StreamMessageCompleted
 	usageErr := openai.ObserveUsage(ctx, req.UsageObserver, result.Usage, requestID, accepted || r.usageFinal, "", source)
 	finalErr := errors.Join(dispatchErr, usageErr)
-	r.completed(result, finalErr, usageErr)
+	r.completed(result, dispatchErr, usageErr)
 	return result, finalErr
 }
 

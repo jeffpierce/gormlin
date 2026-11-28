@@ -112,7 +112,13 @@ func firstText(a, b string) string {
 // status, or the status inside a mid-stream error object).
 func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedError {
 	host := r.a.name()
-	cause := seam.UnderlyingCause{Source: "openaicompat.http", Type: info.Type, Message: info.Message,
+	// A host's error body can word its type, code and parameter freely, and
+	// each of these reaches the typed error's message and the attempt's event:
+	// only documented values travel (provider.KnownErrorToken and
+	// KnownRequestParameter). The body's message stays in UnderlyingCause.Message,
+	// which no durable record keeps (provider.DurableCause).
+	code, param := provider.KnownErrorToken(info.Code), provider.KnownRequestParameter(info.Param)
+	cause := seam.UnderlyingCause{Source: "openaicompat.http", Type: provider.KnownErrorToken(info.Type), Message: info.Message,
 		ProviderRequestID: r.requestID, RetryAfterMS: retryAfter}
 	if status != 0 {
 		cause.ProviderStatus = strconv.Itoa(status)
@@ -131,18 +137,21 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 		typed.Code, typed.Retryability, typed.Presentation = seam.CodeAuthRejected, seam.RetryExplicitPolicyOnly, seam.PresentationOperatorAttention
 		typed.Message = host + " rejected the credential (HTTP " + strconv.Itoa(status) + "). Check the API key for this account."
 		cause.Type = "auth_rejected"
-	case status == http.StatusBadRequest && info.Param != "":
+	case status == http.StatusBadRequest && param != "":
 		typed.Code, typed.Retryability, typed.Presentation = seam.CodeProviderRejected, seam.RetryNever, seam.PresentationUserAction
-		typed.Message = host + " rejected the request parameter " + info.Param + " (HTTP 400)."
-		cause.Reason = "rejected_parameter:" + info.Param
+		typed.Message = host + " rejected the request parameter " + param + " (HTTP 400)."
+		if param == provider.UnrecognizedValue {
+			typed.Message = host + " rejected a request parameter Gormlin does not recognize (HTTP 400)."
+		}
+		cause.Reason = "rejected_parameter:" + param
 	default:
 		typed.Code, typed.Retryability, typed.Presentation = seam.CodeProviderRejected, seam.RetryCauseDependent, seam.PresentationTransient
 		typed.Message = host + " ended the reply with an error."
 		if status != 0 {
 			typed.Message = host + " rejected the request (HTTP " + strconv.Itoa(status) + ")."
 		}
-		if info.Code != "" {
-			typed.Message = strings.TrimSuffix(typed.Message, ".") + " (" + info.Code + ")."
+		if code != "" && code != provider.UnrecognizedValue {
+			typed.Message = strings.TrimSuffix(typed.Message, ".") + " (" + code + ")."
 		}
 	}
 	typed.UnderlyingCause = cause
@@ -153,15 +162,15 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 func (r *run) fail(ctx context.Context, status int, info errInfo, out seam.DispatchOutcome, retryAfter *int64) (seam.DispatchOutcome, error) {
 	typed := r.typedFor(status, info, retryAfter)
 	r.u.Set("host_error.status", status)
-	r.u.Set("host_error.code", info.Code)
-	r.u.Set("host_error.type", info.Type)
-	r.u.Set("host_error.parameter", info.Param)
+	r.u.Set("host_error.code", provider.KnownErrorToken(info.Code))
+	r.u.Set("host_error.type", provider.KnownErrorToken(info.Type))
+	r.u.Set("host_error.parameter", provider.KnownRequestParameter(info.Param))
 	r.setCause(provider.DurableCause(typed))
 	if status == http.StatusRequestEntityTooLarge {
 		r.u.SetOutcome(seam.UnitOutcomeRefused) // oversized input; the person sees it in chat
 	}
-	if len(out.Evidence) > 0 && info.Code != "" {
-		out.Evidence[0].ProviderErrorCode = info.Code
+	if code := provider.KnownErrorToken(info.Code); len(out.Evidence) > 0 && code != "" {
+		out.Evidence[0].ProviderErrorCode = code
 	}
 	out.ToolCalls, out.AssistantContent = nil, nil
 	out.Failure = &typed
@@ -187,11 +196,12 @@ func (r *run) httpFailure(ctx context.Context, resp *http.Response, out seam.Dis
 	// observed and no reply was produced (reply_produced false). A sink failure
 	// before sending is the only end with effect none (adapter.go).
 	r.u.Set("reply_produced", false)
-	httpErr := &openai.HTTPError{Code: resp.StatusCode, ProviderCode: info.Code, Param: info.Param, Message: info.Message}
+	httpErr := &openai.HTTPError{Code: resp.StatusCode, ProviderCode: provider.KnownErrorToken(info.Code),
+		Param: provider.KnownRequestParameter(info.Param), Message: info.Message}
 	usageErr := openai.ObserveUsage(ctx, r.req.UsageObserver, nil, r.requestID, false, "http_error", source)
-	err = errors.Join(err, httpErr, usageErr)
+	err = errors.Join(err, httpErr)
 	r.completed(out, err, usageErr)
-	return out, err
+	return out, errors.Join(err, usageErr)
 }
 
 func (r *run) noteRateLimit(h http.Header, retryAfter *int64) {

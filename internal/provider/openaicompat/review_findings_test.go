@@ -64,7 +64,7 @@ func TestCompatRejectionKeepsUsageFailureWithoutHostText(t *testing.T) {
 	}
 	line := attemptLine(t, logs.String())
 	mustContain(t, line, "level=ERROR", "outcome=failed", "effect_state=observed",
-		`fields.usage_observation_error="usage store write failed (synthetic)"`, "usage_observation_error: usage store write failed (synthetic)")
+		`fields.usage_observation_error="usage store write failed (synthetic)"`, "usage_observation_error=usage store write failed (synthetic)")
 }
 
 // Finding 4: a safety stop is the host refusing the reply (refused, at INFO),
@@ -80,7 +80,7 @@ func TestCompatSafetyStopIsRefusedAndKeepsUsageFailure(t *testing.T) {
 	a, logs = newAdapter(t, newHost(t, reply), compatdialect.KindCustom, "Custom", "m", compatdialect.Dialect{}, false)
 	_ = dispatchWith(a, failingUsage{}, &recordingSink{})
 	mustContain(t, attemptLine(t, logs.String()), "level=WARN", "outcome=refused",
-		"usage_observation_error: usage store write failed (synthetic)")
+		"usage_observation_error=usage store write failed (synthetic)")
 }
 
 // Finding 5: a sink that refuses message.started before the request is sent

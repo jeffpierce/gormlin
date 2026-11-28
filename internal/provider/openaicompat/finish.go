@@ -143,19 +143,17 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 // refusing the reply.
 func safetyStop(reason string) bool { return reason == "refusal" || reason == "content_filter" }
 
-// completed records the settled reply on the attempt's event. usageErr is the
-// usage write's own failure: it is kept on the event even when the provider
-// already named the attempt's outcome and cause, because it is a separate
-// durable write that failed.
-func (r *run) completed(out seam.DispatchOutcome, err, usageErr error) {
+// completed records the settled reply on the attempt's event. dispatchErr is
+// the attempt's own error and usageErr the usage write's: the write failure is
+// kept on the event's cause whether or not the provider already named the
+// attempt's outcome and cause (provider.UsageWriteCause), because it is a
+// separate durable write that failed.
+func (r *run) completed(out seam.DispatchOutcome, dispatchErr, usageErr error) {
+	err := errors.Join(dispatchErr, usageErr)
 	if usageErr != nil {
-		r.u.Set("usage_observation_error", usageErr.Error())
+		r.u.Set("usage_observation_error", provider.UsageWriteFact(usageErr))
 		r.u.MarkOperatorActionable() // a usage record was lost; nothing retries it
-		if !r.cause.IsZero() {
-			c := r.cause
-			c.Chain = append(append([]string(nil), c.Chain...), "usage_observation_error: "+usageErr.Error())
-			r.u.SetCause(c)
-		}
+		r.setCause(provider.UsageWriteCause(r.cause, dispatchErr, usageErr))
 	}
 	noteServedModel(r.u, r.a.binding.VendorModelID, r.served)
 	r.u.Set("finish_reason", r.finish)

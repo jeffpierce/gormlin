@@ -44,8 +44,7 @@ func TestHTTPRetryCorrelatesSupersededAttemptAndRecovery(t *testing.T) {
 	adapter := &fakeAdapter{behavior: func(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
 		calls++
 		ctx, unit := diag.StartUnit(ctx, log, diag.UnitSpec{Kind: "provider.fake.attempt", Module: seam.ModuleMessage})
-		defer unit.End(&err)
-		defer func() { provider.HandOffRetryable(ctx, unit, req.Binding, out, err) }()
+		defer provider.EndAttempt(ctx, unit, req.Binding, &out, &err, nil)
 		provider.NoteHTTPAttempt(ctx, unit)
 		started := true
 		if calls == 1 {

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,6 +19,9 @@ type HTTPAttempt struct {
 	Attempt int
 	// ConfigRevision is the revision the turn was admitted under.
 	ConfigRevision string
+	// Record is shared with the adapter attempts that run under this owner
+	// attempt (EndAttempt); nil means the owner holds none.
+	Record *AttemptRecord
 	// OutputStarted reports whether this attempt streamed reply output; the
 	// owner never retries once it did. Nil means unknown, read as started.
 	OutputStarted func() bool
@@ -39,34 +43,145 @@ func HTTPAttemptFrom(ctx context.Context) (HTTPAttempt, bool) {
 // NoteHTTPAttempt records on an adapter's own attempt unit the owner's attempt
 // number and the configuration revision, so every attempt the adapter makes
 // (a documented replay included) names the revision it ran under.
+// A dispatch that runs outside the retry loop names itself through
+// WithDispatchIdentity, and its attempts record that the same way.
 func NoteHTTPAttempt(ctx context.Context, u *diag.Unit) {
-	a, ok := HTTPAttemptFrom(ctx)
-	if !ok {
-		return
+	revision := ""
+	if a, ok := HTTPAttemptFrom(ctx); ok {
+		u.Set("owner_attempt", a.Attempt)
+		revision = a.ConfigRevision
 	}
-	u.Set("owner_attempt", a.Attempt)
-	if a.ConfigRevision != "" {
-		u.Set("config_revision", a.ConfigRevision)
+	if id, ok := ctx.Value(dispatchIdentityKey{}).(DispatchIdentity); ok {
+		u.Set("dispatch_purpose", id.Purpose)
+		if id.RequestedBy != "" {
+			u.Set("requested_by", redacted(id.RequestedBy))
+		}
+		if revision == "" {
+			revision = id.ConfigRevision
+		}
+	}
+	if revision != "" {
+		u.Set("config_revision", revision)
 	}
 }
 
-// HandOffRetryable runs after the adapter has settled its attempt and before
-// its unit ends. When the retry authority owns the attempt and would classify
-// this failure as retryable, the adapter's unit ends superseded rather than
-// failed: the owner's unit (its parent) records the actual HTTP failure and
-// whether it was retried, and writes the one ERROR if retries stop. The cause
-// the adapter set stays on its own event.
-func HandOffRetryable(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinate, out seam.DispatchOutcome, err error) {
+// DispatchIdentity names a provider dispatch that runs outside the turn's
+// retry loop (an MCP server's sampling request): what it is for, who asked,
+// and the configuration revision the turn runs under, so its attempt events
+// stand alone.
+type DispatchIdentity struct {
+	Purpose        string // a Gormlin constant, such as "mcp_sampling"
+	RequestedBy    string // the configured server name; redacted when recorded
+	ConfigRevision string
+}
+
+type dispatchIdentityKey struct{}
+
+// WithDispatchIdentity marks ctx as running the dispatch id names. It also
+// detaches ctx from any retry owner above it: a sampling request runs inside a
+// tool call of a turn whose own attempt is still open, and its attempts are
+// not that owner's to count, hold or settle.
+func WithDispatchIdentity(ctx context.Context, id DispatchIdentity) context.Context {
+	ctx = context.WithValue(ctx, httpAttemptKey{}, nil)
+	return context.WithValue(ctx, dispatchIdentityKey{}, id)
+}
+
+// EndAttempt ends an adapter's attempt unit; defer it directly in place of
+// unit.End(&err), with out and err the adapter's named results. Outside a
+// retry owner, or for an attempt the owner would not retry, it ends the unit
+// at once. When the owner (internal/message, dispatch_http_retry.go) would
+// classify the failure as retryable, the unit is held, still open, on the
+// owner's AttemptRecord: the owner settles it once it has decided, superseded
+// if the failure was retried and with its own outcome if retries stopped, so
+// no event claims a supersession that did not happen. replayed, when it
+// reports true, is an attempt the adapter itself replays (an Anthropic
+// documented fix): that attempt is settled already and ends at once.
+func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinate, out *seam.DispatchOutcome, errp *error, replayed *bool) {
+	if p := recover(); p != nil {
+		func() {
+			defer u.End(errp) // records the panic as failed and re-raises it
+			panic(p)
+		}()
+		return
+	}
 	a, ok := HTTPAttemptFrom(ctx)
-	if !ok || err == nil {
+	if ok && a.Record != nil {
+		a.Record.ran()
+	}
+	if !ok || a.Record == nil || errp == nil || *errp == nil || (replayed != nil && *replayed) {
+		u.End(errp)
 		return
 	}
 	started := a.OutputStarted == nil || a.OutputStarted()
-	failure, retryable := ClassifyHTTPRetry(binding, out, err, started)
+	var outcome seam.DispatchOutcome
+	if out != nil {
+		outcome = *out
+	}
+	failure, retryable := ClassifyHTTPRetry(binding, outcome, *errp, started)
 	if !retryable {
+		u.End(errp)
 		return
 	}
-	u.SetOutcome(seam.UnitOutcomeSuperseded)
 	u.Set("retry_owner", a.Owner)
 	u.Set("retry_classification", failure.Cause)
+	a.Record.hold(u, *errp)
+}
+
+// AttemptRecord is what the retry owner and the adapter attempts under it
+// share for one owner attempt: whether an instrumented adapter ran at all, and
+// the attempt units held for the owner's decision.
+type AttemptRecord struct {
+	mu      sync.Mutex
+	started int
+	held    []heldAttempt
+}
+
+type heldAttempt struct {
+	u   *diag.Unit
+	err error
+}
+
+func (r *AttemptRecord) ran() {
+	r.mu.Lock()
+	r.started++
+	r.mu.Unlock()
+}
+
+func (r *AttemptRecord) hold(u *diag.Unit, err error) {
+	r.mu.Lock()
+	r.held = append(r.held, heldAttempt{u: u, err: err})
+	r.mu.Unlock()
+}
+
+// AdapterRan reports whether an adapter attempt unit ran under this owner
+// attempt, so its event exists and can be the outcome of record.
+func (r *AttemptRecord) AdapterRan() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.started > 0
+}
+
+// Settle ends every held attempt with the owner's decision: superseded when
+// retried is true, otherwise with the outcome its own error gives it (the
+// actual failure, written at its own severity). It is safe to call more than
+// once; later calls find nothing held.
+func (r *AttemptRecord) Settle(retried bool, decision string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	held := r.held
+	r.held = nil
+	r.mu.Unlock()
+	for _, h := range held {
+		h.u.Set("retry_decision", decision)
+		if retried {
+			h.u.SetOutcome(seam.UnitOutcomeSuperseded)
+		}
+		err := h.err
+		h.u.End(&err)
+	}
 }
