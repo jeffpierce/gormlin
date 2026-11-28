@@ -36,11 +36,17 @@ export async function startXvfb() {
 // and the WSL wall clock steps backwards by seconds during runs (dmesg: 'Time jumped backwards').
 export const mono = () => performance.now();
 
-// The chat a send from the page went to: the host's own record of that send (internal/bridge/conversation_send_origin.go).
-export const sentTo = (records) => records.find((r) => r.msg === 'conversation send attachment selected')?.conversation_id || '';
-// A turn's one end-of-turn record (internal/message/turn_unit.go), finished and saved, in that chat only.
-export const committedTurnIn = (conversationId) => (r) => Boolean(conversationId) && r.msg === 'unit.end' && r.unit_kind === 'message.turn' &&
-  r.outcome === 'completed' && r.effect_state === 'committed' && r.fields?.conversation_id === conversationId;
+// A send from the page, as the host recorded it (internal/bridge/conversation_send_origin.go): its chat and its
+// command id (request_id; an inbox item's id is its command id too). null when no send was logged.
+export const sentTo = (records) => {
+  const r = records.find((x) => x.msg === 'conversation send attachment selected');
+  return r && r.conversation_id && r.request_id ? { conversationId: r.conversation_id, commandId: r.request_id } : null;
+};
+// That send's own end-of-turn record (internal/message/turn_unit.go), finished and saved; another send's commit
+// in the same chat does not match.
+export const committedTurnOf = (send) => (r) => Boolean(send) && r.msg === 'unit.end' && r.unit_kind === 'message.turn' &&
+  r.outcome === 'completed' && r.effect_state === 'committed' &&
+  r.fields?.conversation_id === send.conversationId && r.fields?.command_id === send.commandId;
 
 const parse = (text) => {
   const out = [];

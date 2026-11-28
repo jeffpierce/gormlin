@@ -29,21 +29,37 @@ func (entryPermit) RecordWorkDecision(context.Context, seam.SendCommand, seam.Ac
 }
 
 // Each SendWork exit before send still writes one turn event: a replay of a
-// settled operation is a noop with no effect here, a typed refusal is a
-// routine refusal at its stage, and an untyped failure keeps its cause.
+// settled operation is a noop with no effect here, a retry with nothing to
+// hand off is held, a typed refusal is a routine refusal at its stage, and an
+// untyped failure keeps its cause.
 func TestSendWorkExitsBeforeSendWriteTheirTurn(t *testing.T) {
 	w := watchTurns(t)
 	a, cmd := turnRig(t, w, completes)
 	ctx := context.Background()
 
-	replay := &seam.Accepted{Envelope: seam.Envelope{OperationID: "op-settled"}, State: seam.AcceptanceAccepted}
-	if res, err := a.SendWork(ctx, entryPermit{matches: true, command: cmd, replay: replay}, nil); err != nil || res.Accepted.OperationID != "op-settled" {
+	// Prepare returns no command with a replay; the event takes its ids from
+	// the retained acceptance.
+	replay := &seam.Accepted{Envelope: seam.Envelope{OperationID: "op-settled"}, State: seam.AcceptanceAccepted,
+		ConversationID: cmd.ConversationID, CommandID: cmd.CommandID}
+	if res, err := a.SendWork(ctx, entryPermit{matches: true, replay: replay}, nil); err != nil || res.Accepted.OperationID != "op-settled" {
 		t.Fatalf("replay = %+v, %v", res, err)
 	}
 	ev := w.next(t)
 	if ev.Outcome != seam.UnitOutcomeNoop || ev.Effect != seam.EffectNone || ev.OperationID != "op-settled" ||
-		field(ev, "decision").String() != "replay" || field(ev, "entry_stage").String() != "work_prepare" {
+		field(ev, "decision").String() != "replay" || field(ev, "entry_stage").String() != "work_prepare" ||
+		field(ev, "conversation_id").String() != string(cmd.ConversationID) || field(ev, "command_id").String() != string(cmd.CommandID) {
 		t.Fatalf("replay event %+v", ev)
+	}
+
+	// A retry that finds no held work to hand off still writes its event.
+	pending := &seam.WorkAdmissionUnsettledError{OperationID: "op-gone", Cause: errors.New("handoff still settling")}
+	if _, err := a.SendWork(ctx, entryPermit{matches: true, err: pending}, nil); !errors.Is(err, pending) {
+		t.Fatalf("retry err = %v, want the pending error back", err)
+	}
+	ev = w.next(t)
+	if ev.Outcome != seam.UnitOutcomeHeld || ev.Effect != seam.EffectNone || ev.MustRecord ||
+		field(ev, "retained_operation_id").String() != "op-gone" || ev.Cause.Type != "work_admission_unsettled" || ev.Cause.Detail == "" {
+		t.Fatalf("unhanded retry event outcome %s effect %s fields %+v cause %+v", ev.Outcome, ev.Effect, ev.Fields, ev.Cause)
 	}
 
 	if _, err := a.SendWork(ctx, entryPermit{matches: false}, nil); err == nil {

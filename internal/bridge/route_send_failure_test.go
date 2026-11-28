@@ -34,6 +34,7 @@ func TestRouterSendGUIGuardErrorPresentation(t *testing.T) {
 		{"unsettled", &seam.WorkAdmissionUnsettledError{OperationID: "operation-1", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "unclear whether", seam.RefusalUnclassified},
 		{"unsettled unsafe identity", &seam.WorkAdmissionUnsettledError{OperationID: "sk-proj-abcdefghijklmnop", Cause: errors.New("private-value")}, seam.CodeUnsafeRetry, "unclear whether", seam.RefusalUnclassified},
 		{"untyped", errors.New("TOKEN=private-value"), seam.CodeRouteUnavailable, "unclear whether", seam.RefusalUnclassified},
+		{"shutdown", seam.TypedError{Code: seam.CodePolicyUnavailable, UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType}}, seam.CodePolicyUnavailable, "was not sent", seam.RefusalDependencyUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			channel := &fakePageChannel{}

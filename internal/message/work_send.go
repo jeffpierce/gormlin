@@ -15,7 +15,7 @@ import (
 //
 // Every return writes one message.turn event: the turn send opens, the
 // original operation's turn when a retry hands the retained work on, or
-// endWorkEntry for a refusal or a replay that stops here.
+// endWorkEntry for a refusal, a replay, or a retry that did not hand off.
 func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdmission, sink Sink) (res seam.WorkSendResult, err error) {
 	if a == nil {
 		return seam.WorkSendResult{}, workRefusal("work_capability_invalid", "the work dispatch capability is not owned by this authority")
@@ -36,8 +36,8 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	if err != nil {
 		var pending *seam.WorkAdmissionUnsettledError
 		if errors.As(err, &pending) {
-			owned = true // the retained operation's own turn carries it
-			return a.retryPendingWork(ctx, admission, pending)
+			res, owned, err = a.retryPendingWork(ctx, admission, pending) // a handed-off retry is the retained turn's
+			return res, err
 		}
 		return seam.WorkSendResult{}, err
 	}
@@ -71,8 +71,8 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 				if replayErr != nil {
 					var pending *seam.WorkAdmissionUnsettledError
 					if errors.As(replayErr, &pending) {
-						owned = true
-						return a.retryPendingWork(ctx, admission, pending)
+						res, owned, err = a.retryPendingWork(ctx, admission, pending)
+						return res, err
 					}
 					return seam.WorkSendResult{}, replayErr
 				}
@@ -123,8 +123,7 @@ func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkD
 	held := op != nil && op.pendingWork != nil
 	a.mu.Unlock()
 	if held {
-		res, err = a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
-		return res, true, err
+		return a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
 	}
 	return seam.WorkSendResult{Accepted: *replay}, false, nil
 }

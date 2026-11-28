@@ -48,7 +48,7 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 		a.mu.Unlock()
 		*providerTransferred = true
 		defer func() { a.mu.Lock(); pending.retrying = false; a.mu.Unlock() }()
-		result, err := a.finishRetainedWork(ctx, pending)
+		result, _, err := a.finishRetainedWork(ctx, pending) // the turn is this send's, held until handoff or release
 		return result.Accepted, err
 	}
 	*providerTransferred = true

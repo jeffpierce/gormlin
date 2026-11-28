@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, controlLines, openGoals, mono, logClockMs, sentTo, committedTurnIn } from './lib.mjs';
+import { sleep, controlLines, openGoals, mono, logClockMs, sentTo, committedTurnOf } from './lib.mjs';
 
 export const alive = (secs) => { // exact command line match: only the `sleep N` process itself
   try { return execFileSync('pgrep', ['-fx', `sleep ${secs}`]).toString().trim().split('\n').length; } catch { return 0; }
@@ -371,7 +371,7 @@ scenarios['phone-attach'] = async (ctx) => {
   await page.setViewportSize(before);
   // The slow reply streams for ~25 s and the upload is ready after a few. A goal created by the next scenario would
   // queue behind this still-running turn (a chat runs one turn at a time), so wait until the turn is saved.
-  await untilTrue(() => { const after = ctx.log.after(t0); return after.some(committedTurnIn(sentTo(after))); }, 60000, 'a completed, committed message.turn in the chat the slow prompt went to');
+  await untilTrue(() => { const after = ctx.log.after(t0); return after.some(committedTurnOf(sentTo(after))); }, 60000, 'the slow prompt\'s own completed, committed message.turn');
   report(ctx, 'phone-attach', t0, {
     upload: ready ? `${ready.msg} ${logClockMs(t0, ready)} ms after the send (log clock)` : 'no ready receipt within 90 s',
     remote_sessions_dropped: dropped.length ? dropped.map((r) => r.cause).join(' | ').slice(0, 300) : 0,

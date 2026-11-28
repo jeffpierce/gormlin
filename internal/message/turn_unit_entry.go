@@ -22,7 +22,7 @@ func (a *Authority) endWorkEntry(ctx context.Context, cmd seam.SendCommand, stag
 		a.endEntryRefusal(ctx, cmd, stage, err)
 		return
 	}
-	_, turn := a.startTurn(ctx, res.Accepted.OperationID, cmd)
+	_, turn := a.startTurn(ctx, res.Accepted.OperationID, commandOrAccepted(cmd, res.Accepted))
 	turn.Set("entry_stage", stage)
 	turn.Set("decision", "replay")
 	turn.Set("replay_of", "work_prepare_replay")
@@ -34,10 +34,22 @@ func (a *Authority) endWorkEntry(ctx context.Context, cmd seam.SendCommand, stag
 }
 
 // endEntryRefusal: a typed refusal is a routine refused turn unless its error
-// asks for an operator; any other error keeps its cause and fails the turn.
+// asks for an operator. A retry that could not hand off held work changed
+// nothing here; the work stays held and its own turn records how it ends. Any
+// other error keeps its cause and fails the turn.
 func (a *Authority) endEntryRefusal(ctx context.Context, cmd seam.SendCommand, stage string, err error) {
 	_, turn := a.startTurn(ctx, "", cmd)
 	turn.Set("refusal_stage", stage)
+	var unsettled *seam.WorkAdmissionUnsettledError
+	if errors.As(err, &unsettled) {
+		turn.Set("decision", "retry_not_handed_off")
+		turn.Set("retained_operation_id", string(unsettled.OperationID))
+		turn.SetOutcome(seam.UnitOutcomeHeld)
+		turn.SetEffect(seam.EffectNone)
+		turn.SetCause(unsettledCause(unsettled))
+		turn.End(nil)
+		return
+	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		turn.SetEffect(seam.EffectNone)
@@ -46,4 +58,16 @@ func (a *Authority) endEntryRefusal(ctx context.Context, cmd seam.SendCommand, s
 		return
 	}
 	turn.End(&err)
+}
+
+// commandOrAccepted fills a prepared replay's empty command from the retained
+// acceptance, so its event names the conversation and command it replays.
+func commandOrAccepted(cmd seam.SendCommand, accepted seam.Accepted) seam.SendCommand {
+	if cmd.ConversationID != "" || cmd.CommandID != "" {
+		return cmd
+	}
+	cmd.ConversationID, cmd.CommandID = accepted.ConversationID, accepted.CommandID
+	cmd.StandingAgentID, cmd.MessageID = accepted.StandingAgentID, accepted.MessageID
+	cmd.ConversationHeadID, cmd.ExpectedConversationGeneration = accepted.ConversationHeadID, accepted.ExpectedConversationGeneration
+	return cmd
 }
