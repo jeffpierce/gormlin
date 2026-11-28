@@ -167,7 +167,7 @@ func safeToolCompletion(done func(context.Context) error, ctx context.Context) (
 	}
 	defer func() {
 		if recover() != nil {
-			err = fmt.Errorf("tool completion fence panicked")
+			err = errCompletionFencePanicked
 		}
 	}()
 	return done(ctx)
@@ -249,7 +249,7 @@ func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, comp
 			err = nil
 		}
 		if completionErr := safeToolCompletion(complete, ctx); completionErr != nil {
-			result = interruptedToolResult(ctx, call.ID, result, completionErr)
+			result = completionFenceResult(ctx, call.ID, result, completionErr)
 			err = nil
 		}
 	}()

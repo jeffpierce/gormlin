@@ -15,13 +15,17 @@ import (
 // Failure: a rich handler that answered with IsError itself. It looks in the
 // places tools put a typed answer (host termination metadata, exec's job
 // fields, the {code, message, cause_type} refusal reply, an "ERR-X: " prefix)
-// and keeps the first line of the result text as the detail when none of
-// them names the cause. diag redacts and bounds it again when the event is
-// written.
+// for a code and a closed-vocabulary type.
+//
+// The result's text is never the cause's detail: it is the model's view and
+// can hold anything the far side sent (an MCP server's _meta, a page's text).
+// Only exec's host-authored job fields give a detail. A handler's own Go
+// error keeps its redacted text through failureFromError instead.
 func resultFailure(toolName string, result ToolResult) *Failure {
 	f := &Failure{Kind: FailureTool, Cause: seam.Cause{Source: "tool." + safeLabel(toolName), Type: "error_result"}}
 	c := &f.Cause
 	message := strings.TrimSpace(result.Content)
+	detail := ""
 	if result.Canonical != nil && len(result.Canonical.Metadata) > 0 {
 		var metadata toolTerminationMetadata
 		if json.Unmarshal(result.Canonical.Metadata, &metadata) == nil {
@@ -40,27 +44,26 @@ func resultFailure(toolName string, result ToolResult) *Failure {
 			}
 			switch {
 			case fields.Error != "":
-				message, c.Type = fields.Error, "exec_error"
-			case (fields.Outcome == "cancelled" || fields.Outcome == "interrupted") && fields.ReasonCode != "":
+				detail, c.Type = fields.Error, "exec_error"
+			case (fields.Outcome == "cancelled" || fields.Outcome == "interrupted") && labelPattern.MatchString(fields.ReasonCode):
 				// A stopped or deadline-killed job's exit status is the kill's, not the cause.
-				message, c.Type = "job "+fields.Outcome+": "+fields.ReasonCode, "job_"+fields.Outcome
+				detail, c.Type = "job "+fields.Outcome+": "+fields.ReasonCode, "job_"+fields.Outcome
 			case fields.ExitCode != nil && *fields.ExitCode != 0:
-				message, c.Type = fmt.Sprintf("command exited with status %d", *fields.ExitCode), "exit_nonzero"
+				detail, c.Type = fmt.Sprintf("command exited with status %d", *fields.ExitCode), "exit_nonzero"
 			}
 		}
 	}
 	if reply, ok := jsonErrorReply(result); ok && toolErrorCodePattern.MatchString(reply.Code) {
-		c.Code, message = seam.Code(reply.Code), reply.Message
-		if reply.CauseType != "" {
+		c.Code = seam.Code(reply.Code)
+		if labelPattern.MatchString(reply.CauseType) {
 			c.Type = reply.CauseType
 		}
-	}
-	if split := strings.Index(message, ": "); split > 0 {
+	} else if split := strings.Index(message, ": "); split > 0 {
 		if candidate := strings.TrimSpace(message[:split]); toolErrorCodePattern.MatchString(candidate) {
-			c.Code, message = seam.Code(candidate), message[split+2:]
+			c.Code = seam.Code(candidate)
 		}
 	}
-	c.Detail = firstLine(message)
+	c.Detail = firstLine(detail)
 	return f
 }
 
@@ -83,7 +86,6 @@ type execFailureFields struct {
 
 type jsonErrorFields struct {
 	Code      string `json:"code"`
-	Message   string `json:"message"`
 	CauseType string `json:"cause_type"`
 }
 
@@ -114,8 +116,8 @@ func execFailure(result ToolResult) (execFailureFields, bool) {
 	return execFailureFields{}, false
 }
 
-// firstLine is the operator-summary-redacted first line of an error text.
-// Only the first line: a multi-line error body is tool output, not a cause.
+// firstLine is the operator-summary-redacted first line of a host-authored
+// error text. Only the first line: a multi-line body is output, not a cause.
 func firstLine(value string) string {
 	value = strings.TrimSpace(strings.SplitN(value, "\n", 2)[0])
 	if utf8.RuneCountInString(value) > 512 {

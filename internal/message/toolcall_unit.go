@@ -86,7 +86,7 @@ func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, it
 		// The tool ran; the model gets a named tool error instead of its result.
 		unit.Set("result_oversize", true)
 		unit.SetOutcome(seam.UnitOutcomePartial)
-		unit.SetCause(seam.Cause{Source: "internal/message.RunToolLoop", Type: "result_oversize", Detail: result.Content})
+		unit.SetCause(tools.ScrubCause(seam.Cause{Source: "internal/message.RunToolLoop", Type: "result_oversize", Detail: result.Content}))
 	}
 	stopRetain := unit.Stage("retain")
 	retentionErr := p.Sink.emitPrepared(completedEvent)
@@ -120,15 +120,16 @@ func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, it
 }
 
 // loopCause keeps a loop-side error typed: the wire contract's TypedError
-// when one is in the chain, otherwise the Go error's type, text and chain.
+// when one is in the chain, otherwise the Go error's type, text and chain,
+// scrubbed of credential forms (tools.ScrubCause).
 func loopCause(typ string, err error) seam.Cause {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
-		return seam.CauseFromTypedError(typed)
+		return tools.ScrubCause(seam.CauseFromTypedError(typed))
 	}
 	c := seam.Cause{Source: "internal/message.RunToolLoop", Type: typ, Detail: err.Error()}
 	for next := errors.Unwrap(err); next != nil && len(c.Chain) < 8; next = errors.Unwrap(next) {
 		c.Chain = append(c.Chain, fmt.Sprintf("%T: %s", next, next.Error()))
 	}
-	return c
+	return tools.ScrubCause(c)
 }

@@ -8,13 +8,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Failure is the host-side record of why a result is an error. It rides on
-// ToolResult.Failure, which is never serialized: the model and the wire see
-// the result's text, the unit event sees the typed cause. A cause is kept
-// where the failure happens, so nothing downstream has to guess it from text.
+// Failure is the host-side record of why a call did not simply succeed. It
+// rides on ToolResult.Failure, which is never serialized: the model and the
+// wire see the result's text, the unit event sees the typed cause. A cause is
+// kept where the failure happens, so nothing downstream has to guess it from
+// text.
+//
+// A producer may set it on a result the model does not see as an error, when
+// it knows the call went wrong in a way the result body only describes: a
+// navigation whose native dispatch was interrupted after it started, a page
+// tool whose effect is uncertain. The unit event then follows the Failure.
 type Failure struct {
 	Kind  FailureKind
 	Cause seam.Cause
+	// Effect, when set, is what the producer knows of the outside effect and
+	// replaces the one Kind implies: none for a call stopped before its
+	// handler ran, unknown for one interrupted after its effect started.
+	Effect seam.EffectState
 	// OperatorActionable marks a refusal only the operator can clear (the
 	// host never froze a tier; an approval is needed and nobody can be asked).
 	// RecordCall then marks the unit, so the event is written at WARN whatever
@@ -44,6 +54,37 @@ const (
 
 const registrySource = "internal/tools.Registry"
 
+// NotStartedError says a call was stopped before its handler ran: admission
+// (an operator wait, a cancelled operation) ended it, so nothing was
+// attempted. Cause is the context's cause when it has one.
+type NotStartedError struct {
+	Message string
+	Cause   error
+}
+
+func (e *NotStartedError) Error() string { return e.Message }
+func (e *NotStartedError) Unwrap() error { return e.Cause }
+
+var errCompletionFencePanicked = errors.New("tool completion fence panicked")
+
+// completionFailure is a failed or panicked completion fence: a host fault,
+// and whatever the handler did is unknown because its result was withheld.
+// A prior host fault (a handler panic) is the first fault and is kept.
+func completionFailure(err error, prior *Failure) *Failure {
+	if prior != nil && prior.Kind == FailureHost {
+		return prior
+	}
+	f := failureFromError(err)
+	f.Kind, f.Effect = FailureHost, seam.EffectUnknown
+	if f.Cause.Source == registrySource || f.Cause.Source == "context" {
+		f.Cause.Source, f.Cause.Type = registrySource, "completion_fence_failed"
+		if errors.Is(err, errCompletionFencePanicked) {
+			f.Cause.Type = "completion_fence_panicked"
+		}
+	}
+	return f
+}
+
 // failureFromError keeps err's type where it is still known: the wire
 // contract's TypedError when one is in the chain, otherwise the Go error's
 // type, text and unwrap chain.
@@ -68,6 +109,20 @@ func failureFromError(err error) *Failure {
 		f.Kind = FailureCancelled
 		if f.Cause.Source == registrySource {
 			f.Cause.Source, f.Cause.Type, f.Cause.Code = "context", "canceled", seam.CodeCancelled
+		}
+	}
+	var notStarted *NotStartedError
+	if errors.As(err, &notStarted) {
+		// The handler never ran, whatever stopped it.
+		f.Effect = seam.EffectNone
+		if f.Kind == FailureTool {
+			f.Kind = FailureCancelled
+		}
+		if f.Cause.Source == registrySource || f.Cause.Source == "context" {
+			f.Cause.Source, f.Cause.Type = registrySource, "cancelled_before_handler"
+		}
+		if f.Cause.Code == "" {
+			f.Cause.Code = seam.CodeCancelled
 		}
 	}
 	return f

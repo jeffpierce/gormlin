@@ -89,41 +89,47 @@ func RecordCall(unit *diag.Unit, call ToolCall, result ToolResult) {
 	if result.Failure != nil && result.Failure.OperatorActionable {
 		unit.MarkOperatorActionable()
 	}
-	if result.IsError {
-		kind := FailureTool
-		if result.Failure != nil {
-			kind = result.Failure.Kind
-		}
-		unit.Set("failure_kind", string(kind))
+	if result.Failure != nil {
+		unit.Set("failure_kind", string(result.Failure.Kind))
+	} else if result.IsError {
+		unit.Set("failure_kind", string(FailureTool))
 	}
 }
 
 // CallOutcome maps a result onto the unit vocabulary. See RecordCall.
+//
+// A Failure the producer set wins over IsError, and its Effect over the one
+// its Kind implies (Failure). The cause comes back scrubbed of credential
+// forms (ScrubCause): it is bound for a unit event.
 func CallOutcome(call ToolCall, result ToolResult) (seam.UnitOutcome, seam.EffectState, seam.Cause) {
-	if !result.IsError {
+	failure := result.Failure
+	if failure == nil && !result.IsError {
 		family, action, _ := admissionPair(call)
 		if ActionClass(family, action) == ActionRead {
 			return seam.UnitOutcomeCompleted, seam.EffectObserved, seam.Cause{}
 		}
 		return seam.UnitOutcomeCompleted, seam.EffectCommitted, seam.Cause{}
 	}
-	failure := result.Failure
 	if failure == nil {
 		failure = resultFailure(call.Name, result)
 	}
-	switch failure.Kind {
-	case FailureRefused:
-		return seam.UnitOutcomeRefused, seam.EffectNone, failure.Cause
-	case FailureCancelled:
-		// Cancellation says nothing about rollback or the far side's state.
-		return seam.UnitOutcomeCancelled, seam.EffectUnknown, failure.Cause
-	case FailureTimeout:
-		return seam.UnitOutcomeTimeout, seam.EffectUnknown, failure.Cause
-	case FailureHost:
-		return seam.UnitOutcomeFailed, seam.EffectUnknown, failure.Cause
-	}
 	// The tool ran and answered the model with an error: the round trip
 	// completed and the answer was observed. What the tool changed before it
-	// failed is the tool's to say, in the cause.
-	return seam.UnitOutcomeCompleted, seam.EffectObserved, failure.Cause
+	// failed is the tool's to say, in Effect and the cause.
+	outcome, effect := seam.UnitOutcomeCompleted, seam.EffectObserved
+	switch failure.Kind {
+	case FailureRefused:
+		outcome, effect = seam.UnitOutcomeRefused, seam.EffectNone
+	case FailureCancelled:
+		// Cancellation says nothing about rollback or the far side's state.
+		outcome, effect = seam.UnitOutcomeCancelled, seam.EffectUnknown
+	case FailureTimeout:
+		outcome, effect = seam.UnitOutcomeTimeout, seam.EffectUnknown
+	case FailureHost:
+		outcome, effect = seam.UnitOutcomeFailed, seam.EffectUnknown
+	}
+	if failure.Effect != "" {
+		effect = failure.Effect
+	}
+	return outcome, effect, ScrubCause(failure.Cause)
 }

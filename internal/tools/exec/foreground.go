@@ -133,6 +133,7 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 		return tools.ToolResult{}, err
 	}
 	encoded.IsError = foregroundObservationIsError(observation)
+	encoded.Failure = foregroundFailure(observation)
 	return encoded, nil
 }
 

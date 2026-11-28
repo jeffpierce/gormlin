@@ -143,7 +143,7 @@ func TestExecCauseNamesStoppedJobNotKillStatus(t *testing.T) {
 	}
 	refusal := tools.ToolResult{IsError: true, Content: "ERR-FS-OUTSIDE-ROOT: path escapes the workspace\nsecond line"}
 	if _, _, cause := tools.CallOutcome(tools.ToolCall{Name: "fs"}, refusal); cause.Code != "ERR-FS-OUTSIDE-ROOT" ||
-		cause.Detail != "path escapes the workspace" || cause.Source != "tool.fs" {
+		cause.Detail != "" || cause.Source != "tool.fs" {
 		t.Errorf("prefixed error cause = %+v", cause)
 	}
 }

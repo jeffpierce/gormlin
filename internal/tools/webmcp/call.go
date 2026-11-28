@@ -131,6 +131,7 @@ func frameCall(ctx context.Context, audit webmcp.Audit, body any, isError, pageT
 	}
 	res.ToolCallID = tools.ExecutionContextFrom(ctx).ToolCallID
 	res.Canonical = &seam.ToolResult{ToolCallID: seam.OpaqueID(res.ToolCallID), Content: content, IsError: isError, Metadata: metadata}
+	res.Failure = auditFailure(audit)
 	return res, nil
 }
 

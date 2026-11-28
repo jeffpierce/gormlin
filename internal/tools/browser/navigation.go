@@ -2,8 +2,9 @@ package browser
 
 import (
 	"context"
-	"log/slog"
+	"regexp"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -14,7 +15,7 @@ type Navigation func(context.Context, string, string) seam.BrowserNavigationRece
 
 // navigationResult is what the agent sees of a navigation receipt: whether the
 // command went out and what the tab shows now. Operation ids, revisions and
-// association detail are in the log line written at the same point.
+// association detail are fields on the call's unit event (navigationUnit).
 type navigationResult struct {
 	Action       string `json:"action"`
 	Outcome      string `json:"outcome"`
@@ -41,18 +42,55 @@ func (f *Family) navigation(ctx context.Context, action, url string) (tools.Tool
 		return tools.ToolResult{}, newError(CodeUnknown, action, "navigation authority unavailable", nil)
 	}
 	receipt := f.Navigation(ctx, action, url)
-	slog.InfoContext(ctx, "browser navigation dispatch settled", "module", FamilyModule,
-		"receipt", true, "operation_id", receipt.OperationID, "action", action,
-		"outcome", receipt.Outcome, "completion", receipt.Completion, "error_code", receipt.ErrorCode,
-		"target_id", receipt.TargetID, "generation", receipt.Generation,
-		"expected_document_revision", receipt.ExpectedDocumentRevision, "effect_started", receipt.EffectStarted,
-		"association", receipt.Association, "observed_revision", receipt.ObservedState.Revision,
-		"observed_document_revision", receipt.ObservedState.DocumentRevision)
+	recordNavigation(diag.UnitFrom(ctx), receipt)
 	result, err := tools.JSONResult(viewNavigation(receipt))
 	if err != nil {
 		return result, err
 	}
 	result.IsError = receipt.Outcome == "rejected"
 	// The result carries the page title and URL, which the page controls.
-	return frameToolResult(ctx, NewWebContentSecurity("browser."+action), result)
+	framed, err := frameToolResult(ctx, NewWebContentSecurity("browser."+action), result)
+	if err == nil {
+		framed.Failure = navigationFailure(receipt)
+	}
+	return framed, err
 }
+
+// recordNavigation puts the host's navigation receipt on the call's unit event.
+func recordNavigation(unit *diag.Unit, r seam.BrowserNavigationReceipt) {
+	unit.Set("navigation_operation_id", string(r.OperationID))
+	unit.Set("navigation_action", r.Action)
+	unit.Set("navigation_outcome", r.Outcome)
+	unit.Set("navigation_completion", r.Completion)
+	unit.Set("navigation_error_code", r.ErrorCode)
+	unit.Set("navigation_target_id", r.TargetID)
+	unit.Set("navigation_generation", r.Generation)
+	unit.Set("navigation_expected_document_revision", r.ExpectedDocumentRevision)
+	unit.Set("navigation_effect_started", r.EffectStarted)
+	unit.Set("navigation_association", r.Association)
+	unit.Set("navigation_observed_revision", r.ObservedState.Revision)
+	unit.Set("navigation_observed_document_revision", r.ObservedState.DocumentRevision)
+}
+
+// navigationFailure keeps what the receipt knows of the effect. A dispatch
+// interrupted after the native command started may or may not have navigated
+// the tab: the result reads as issued-but-interrupted to the model, and the
+// unit event is a host failure with an unknown effect, never a committed
+// navigation. A rejected navigation never reached the browser.
+func navigationFailure(r seam.BrowserNavigationReceipt) *tools.Failure {
+	typ := r.Outcome
+	if navigationCodePattern.MatchString(r.ErrorCode) {
+		typ = r.ErrorCode
+	}
+	cause := seam.Cause{Source: "tool.browser", Type: typ}
+	switch {
+	case r.Outcome == "effect_interrupted" || r.EffectStarted && r.ErrorCode != "" && r.Outcome != "accepted":
+		cause.Detail = "navigation " + r.Action + " " + r.Outcome + " after the native command started"
+		return &tools.Failure{Kind: tools.FailureHost, Effect: seam.EffectUnknown, Cause: cause}
+	case r.Outcome == "rejected":
+		return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectNone, Cause: cause}
+	}
+	return nil
+}
+
+var navigationCodePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
