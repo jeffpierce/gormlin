@@ -61,6 +61,9 @@ func unitAttrs(ev UnitEvent) []slog.Attr {
 	if ev.OperatorActionable {
 		attrs = append(attrs, slog.Bool("operator_actionable", true))
 	}
+	if ev.Durable {
+		attrs = append(attrs, slog.Bool("durable", true))
+	}
 	if len(ev.Counts) > 0 {
 		counts := make([]any, 0, len(ev.Counts))
 		for _, c := range ev.Counts {

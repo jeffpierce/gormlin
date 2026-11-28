@@ -66,6 +66,8 @@ type Unit struct {
 	dropped int
 	// actionable: MarkOperatorActionable was called.
 	actionable bool
+	// durable: MarkDurable was called.
+	durable bool
 }
 
 // UnitSpec names a unit when it starts.

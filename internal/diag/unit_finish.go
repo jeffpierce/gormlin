@@ -39,8 +39,12 @@ type UnitEvent struct {
 	// OperatorActionable: the producer marked this end as one an operator
 	// must act on (MarkOperatorActionable).
 	OperatorActionable bool
+	// Durable: the producer marked this end for the durable log whatever the
+	// floor (MarkDurable).
+	Durable bool
 	// MustRecord: written whatever the log floor (failure, timeout, partial or
-	// unknown outcome, unknown effect, panic, or an operator-actionable end).
+	// unknown outcome, unknown effect, panic, or an operator-actionable or
+	// durable end).
 	// Otherwise the event follows the floor.
 	MustRecord bool
 	Level      slog.Level
@@ -127,7 +131,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
 		counts[i] = UnitCount{Name: c.name, N: c.n}
 	}
 	raw := append([]slog.Attr(nil), u.fields...)
-	dropped, actionable := u.dropped, u.actionable
+	dropped, actionable, durable := u.dropped, u.actionable, u.durable
 	u.mu.Unlock()
 
 	ev := u.baseEvent(ended)
@@ -141,8 +145,11 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, bool) {
 	if setEffect != seam.EffectUnset && !setEffect.Valid() {
 		ev.EffectInvalid = boundText(string(setEffect), maxKeyBytes)
 	}
-	ev.OperatorActionable = actionable
+	ev.OperatorActionable, ev.Durable = actionable, durable
 	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
+	if durable && !ev.MustRecord {
+		ev.MustRecord = true // at its own level: a durable mark never raises one
+	}
 	write := unitWrites(u.log, ev)
 	if !write && unitListener.Load() == nil {
 		return ev, false
