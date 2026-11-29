@@ -44,9 +44,23 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 		seen[target.ConversationID] = true
 		key := "transcript_target:" + string(run) + ":" + string(target.ConversationID)
 		if err := s.captureTranscript(ctx, info, target); err != nil {
-			issues = append(issues, seam.RunArtifactIssue{Source: "transcripts", Identity: target.ConversationID, Code: "source_read_failed"})
 			failures = append(failures, err)
-			s.warnOnTransition(key, "run transcript evidence unavailable", append([]any{"run_id", run, "conversation_id", target.ConversationID, "attempt_id", target.AttemptID}, errorAttrs(err)...)...)
+			attrs := append([]any{"run_id", run, "conversation_id", target.ConversationID, "attempt_id", target.AttemptID}, errorAttrs(err)...)
+			switch {
+			case transcriptTooLarge(err):
+				// A finished run's transcript over objects.MaxSize cannot be copied, now or at any later start: the run
+				// is recorded with this named issue and not exported again (RefreshRunEvidence). Before, it was retried
+				// at every start, decoding the whole transcript each time (Friday 2026-11-27's Main chat is 232.7 MB),
+				// and warned each time with no cause. The conversation itself is still where it was.
+				issues = append(issues, seam.RunArtifactIssue{Source: "transcripts", Identity: target.ConversationID, Code: "transcript_too_large"})
+				s.settleTooLarge(key, "run transcript evidence not copied: the transcript is over the object size bound", append(attrs, "max_bytes", objects.MaxSize)...)
+			case missingConversation(err):
+				// Settled once per episode by RefreshRunEvidence (settleOnGone): no later refresh can change it.
+				issues = append(issues, seam.RunArtifactIssue{Source: "transcripts", Identity: target.ConversationID, Code: "source_read_failed"})
+			default:
+				issues = append(issues, seam.RunArtifactIssue{Source: "transcripts", Identity: target.ConversationID, Code: "source_read_failed"})
+				s.warnOnTransition(key, "run transcript evidence unavailable", attrs...)
+			}
 		} else {
 			s.noted.Recover(s.log, key, "run transcript evidence recovered", "run_id", run, "conversation_id", target.ConversationID)
 		}

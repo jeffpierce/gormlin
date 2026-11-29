@@ -32,6 +32,21 @@ func (s *Store) settleOnGone(key, message string, attrs ...any) {
 	s.noted.Fail(s.log, slog.LevelInfo, key, fmt.Sprint(attrs...), message, attrs...)
 }
 
+// settleTooLarge records, once per episode, a finished run's transcript that cannot be copied because it is over the
+// object size bound. Like a deleted conversation it is a receipt, not a degradation: the run is recorded with the
+// transcript_too_large issue the Board shows, and no later refresh can change it.
+func (s *Store) settleTooLarge(key, message string, attrs ...any) {
+	attrs = append(attrs, "receipt", true, "effect", "the run's evidence names the transcript as too large to copy; the conversation itself is unchanged")
+	s.noted.Fail(s.log, slog.LevelInfo, key, fmt.Sprint(attrs...), message, attrs...)
+}
+
+// settleOutput records, once per episode, a finished command job's output that cannot be copied for a reason that
+// belongs to the ended job (outputUnsettled says none of its causes can change). A receipt, not a degradation.
+func (s *Store) settleOutput(key, message string, attrs ...any) {
+	attrs = append(attrs, "receipt", true, "effect", "the run's evidence lists this command's output as not copied; no later refresh changes that")
+	s.noted.Fail(s.log, slog.LevelInfo, key, fmt.Sprint(attrs...), message, attrs...)
+}
+
 func missingConversation(err error) bool {
 	var typed seam.TypedError
 	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing

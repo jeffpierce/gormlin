@@ -38,8 +38,12 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 			out.Unchanged = true
 			return out, nil
 		} else if recorded {
-			s.log.WarnContext(ctx, "run evidence exported again", "run_id", runID, "cause", "run_changed_after_export", "recorded_revision", revision,
-				"run_revision", info.Revision, "run_state", info.State, "effect", "its transcripts and command output are read again, copied only where they changed, and its record rewritten")
+			// Not a warning: a run's record moved after its evidence was recorded (a late result, a retry, a cancellation
+			// settling), so its evidence is refreshed, which is the design (evidence_record.go). It was a WARN until
+			// 2026-11-29 and filled Diagnostics with ~30 lines at a start that nobody could act on (Jeff, 13:16 PT:
+			// 'fix it or kill the log').
+			s.log.DebugContext(ctx, "run evidence export", "run_id", runID, "cause", "run_changed_after_export", "recorded_revision", revision,
+				"run_revision", info.Revision, "run_state", info.State)
 		} else {
 			s.log.DebugContext(ctx, "run evidence export", "run_id", runID, "cause", "no_record", "run_revision", info.Revision, "run_state", info.State)
 		}
@@ -49,12 +53,15 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
 		pending = "transcript_target_moved"
 		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
-	} else if err != nil && missingConversation(err) {
-		// One target is gone; independent targets may already have exported.
-		if !onlyMissingConversations(err) {
+	} else if err != nil && (missingConversation(err) || transcriptTooLarge(err)) {
+		// A target is gone or too large to copy: neither changes at a later start. Independent targets may already have
+		// exported; the run is recorded unless some other target failed for a reason that can change.
+		if !onlySettledTranscriptFailures(err) {
 			pending = "transcript_not_exported"
 		}
-		s.settleOnGone("transcript:"+string(runID), "run transcript evidence incomplete: a conversation no longer exists", append([]any{"run_id", runID}, errorAttrs(err)...)...)
+		if missingConversation(err) {
+			s.settleOnGone("transcript:"+string(runID), "run transcript evidence incomplete: a conversation no longer exists", append([]any{"run_id", runID}, errorAttrs(err)...)...)
+		}
 	} else if err != nil {
 		pending = "transcript_not_exported"
 		s.warnOnTransition("transcript:"+string(runID), "run transcript evidence refresh incomplete", append([]any{"run_id", runID}, errorAttrs(err)...)...)
@@ -68,7 +75,15 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	for _, job := range jobs {
 		_, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
 		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
-			s.warnOnTransition("output:"+string(runID)+":"+string(job.JobID), "run output evidence refresh incomplete", append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)...)
+			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
+			if outputUnsettled(job, err) == "" {
+				// A property of the ended job that no later refresh changes (its exit was never observed, its capture never
+				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
+				// cause_type=evidence_exit_unobserved) that nobody could act on.
+				s.settleOutput(key, "run output evidence not copied", attrs...)
+			} else {
+				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
+			}
 		}
 		if cause := outputUnsettled(job, err); cause != "" && pending == "" {
 			pending = cause
@@ -111,14 +126,15 @@ func outputUnsettled(job seam.JobRecord, err error) string {
 	return "command_output_not_exported"
 }
 
-// onlyMissingConversations reports whether every failure joined in err is a conversation that no longer exists.
-func onlyMissingConversations(err error) bool {
+// onlySettledTranscriptFailures reports whether every failure joined in err is one no later start can change: a
+// conversation that no longer exists, or a transcript over the object size bound.
+func onlySettledTranscriptFailures(err error) bool {
 	joined, ok := err.(interface{ Unwrap() []error })
 	if !ok {
-		return missingConversation(err)
+		return missingConversation(err) || transcriptTooLarge(err)
 	}
 	for _, e := range joined.Unwrap() {
-		if !onlyMissingConversations(e) {
+		if !onlySettledTranscriptFailures(e) {
 			return false
 		}
 	}

@@ -32,8 +32,9 @@ func startedStore(root string, sources RunSources, log *slog.Logger) (*Store, *c
 }
 
 // A finished run's evidence is exported once: the next start reads its record instead of the run (no transcript is
-// loaded or copied), and the Board still lists the same files. A change of the run's revision exports it again,
-// with a WARN, and copies nothing whose bytes did not change (gormlin_bugs:270).
+// loaded or copied), and the Board still lists the same files. A change of the run's revision exports it again
+// (a DEBUG decision with its cause, no WARN: it is the design, not a problem, and nobody can act on it) and copies
+// nothing whose bytes did not change (gormlin_bugs:270).
 func TestFinishedRunEvidenceIsRecordedAcrossStarts(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -49,7 +50,7 @@ func TestFinishedRunEvidenceIsRecordedAcrossStarts(t *testing.T) {
 	}
 
 	logs := &bytes.Buffer{}
-	second, reader := startedStore(root, sources, slog.New(slog.NewTextHandler(logs, nil)))
+	second, reader := startedStore(root, sources, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if out, err = second.RefreshRunEvidence(ctx, "r"); err != nil || !out.Unchanged || reader.loads != 0 {
 		t.Fatalf("restart refresh: %+v %v, transcripts loaded %d times", out, err, reader.loads)
 	}
@@ -67,8 +68,11 @@ func TestFinishedRunEvidenceIsRecordedAcrossStarts(t *testing.T) {
 	if out, err = second.RefreshRunEvidence(ctx, "r"); err != nil || out.Unchanged || !out.Recorded || out.Bytes != 0 {
 		t.Fatalf("changed run: %+v %v", out, err)
 	}
-	if !strings.Contains(logs.String(), "run evidence exported again") || !strings.Contains(logs.String(), "cause=run_changed_after_export") {
-		t.Fatalf("a re-export has no WARN with its cause:\n%s", logs.String())
+	if !strings.Contains(logs.String(), "level=DEBUG msg=\"run evidence export\"") || !strings.Contains(logs.String(), "cause=run_changed_after_export") {
+		t.Fatalf("a re-export has no DEBUG decision with its cause:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("a re-export of a changed run is not an operator problem, but it warned:\n%s", logs.String())
 	}
 	third, reader := startedStore(root, sources, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if out, err = third.RefreshRunEvidence(ctx, "r"); err != nil || !out.Unchanged || reader.loads != 0 {
