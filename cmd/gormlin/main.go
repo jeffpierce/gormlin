@@ -52,6 +52,8 @@ type cliFlags struct {
 	cpuProfileSeconds          int
 	heapProfileAt              string // --heap-profile-at-seconds as typed
 	heapProfileSeconds         []int  // parsed from heapProfileAt by run()
+	heapProfileThresholdMiB    uint64
+	cpuProfileThresholdCores   float64
 	// The Palace tool face's operational-mode flags (toolface.go). They seed
 	// the face selection `palace.tool_face` will own; every receipt records
 	// launch-flag as its source rather than claiming a stored value.
@@ -139,6 +141,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.IntVar(&flags.cpuProfileSeconds, "cpu-profile-seconds", 30, "diagnostics only: how long the CPU profile runs")
 	fs.StringVar(&flags.heapProfileAt, "heap-profile-at-seconds", "",
 		"diagnostics only: write a heap profile at each of these seconds after boot (comma-separated, e.g. 30,120,300) to <data-root>/logs/heap-<n>s-<unix>.pprof")
+	fs.Uint64Var(&flags.heapProfileThresholdMiB, "heap-profile-threshold-mib", runtimeWarnHeapInuse>>20,
+		"capture the host heap when sampled heap use reaches this many MiB (0 disables automatic capture)")
+	fs.Float64Var(&flags.cpuProfileThresholdCores, "cpu-profile-threshold-cores", 0.5,
+		"record a 60 s CPU profile to <data-root>/logs/cpu-high-<unix>.pprof when the host used this many cores on average over a 3-minute runtime receipt (at most one per 30 minutes; 0 disables)")
 	fs.Usage = func() { printUsage(fs) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

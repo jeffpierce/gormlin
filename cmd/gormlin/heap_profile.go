@@ -17,6 +17,34 @@ import (
 // the file is heap-<seconds after boot>s-<unix>.pprof.
 const heapProfileFilePrefix = "heap-"
 
+// Capture on the sampler goroutine. Use the runtime's sampled heap without
+// forcing a collection while the operator is already experiencing pressure.
+func captureHighHeap(log *slog.Logger, logsDir string, heapBytes, thresholdMiB uint64) bool {
+	// Every capture is kept under its own name: an earlier one is evidence too, and a profile is a few hundred KB.
+	path := filepath.Join(logsDir, fmt.Sprintf("heap-high-%d.pprof", time.Now().Unix()))
+	file, err := os.CreateTemp(logsDir, ".heap-high-*")
+	if err == nil {
+		defer os.Remove(file.Name())
+		err = pprof.Lookup("heap").WriteTo(file, 0)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			err = os.Rename(file.Name(), path)
+		}
+	}
+	attrs := []any{"module", "cli", "receipt", true, "path", path, "heap_inuse_bytes", heapBytes,
+		"threshold_mib", thresholdMiB, "pid", os.Getpid()}
+	if err != nil {
+		log.Error("high heap profile failed", append(attrs, "effect", "heap_profile_not_written", "error", err.Error())...)
+		return false
+	}
+	// INFO, not WARN: a written profile is a diagnosis artifact, not an operator
+	// problem (Jeff, 2026-11-29 13:03 PT). A failed write stays ERROR above.
+	log.Info("high heap profile captured", append(attrs, "effect", "heap_profile_written")...)
+	return true
+}
+
 // parseHeapProfileSeconds reads --heap-profile-at-seconds: a comma-separated
 // list of whole seconds after boot, each >= 0. Empty means none.
 func parseHeapProfileSeconds(raw string) ([]int, error) {

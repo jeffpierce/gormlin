@@ -39,6 +39,10 @@ func logSinkReceipts(log *slog.Logger, flags cliFlags, profile bootProfile, data
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
 	armCPUProfile(log, logsDir, flags.cpuProfileSet, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
 	armHeapProfiles(log, logsDir, flags.heapProfileSeconds)
-	armRuntimeReceipts(log)
+	threshold, cpuThreshold := flags.heapProfileThresholdMiB, flags.cpuProfileThresholdCores
+	if !instance.Primary() {
+		threshold, cpuThreshold = 0, 0
+	}
+	armRuntimeReceipts(log, logsDir, threshold, cpuThreshold)
 	return armCrashOutput(log, logsDir, sessionID, instance.Primary() && !flags.noWindow)
 }
