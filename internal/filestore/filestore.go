@@ -71,23 +71,47 @@ func (s *Store) WriteJSONWithReplacementProbe(rel string, v any) (bool, error) {
 }
 
 func (s *Store) writeJSON(rel string, v any, probe bool, afterProbe func()) (bool, error) {
-	path, err := s.Path(rel)
+	prepared, err := s.PrepareJSON(rel, v)
 	if err != nil {
 		return false, err
 	}
+	return prepared.replace(probe, afterProbe)
+}
+
+// PreparedJSON is a JSON file already written and synced beside its destination under a temporary name, and not
+// yet in place: no reader can see it until Replace renames it over the destination. An owner that serializes its
+// writes with a lock prepares the file before taking the lock, so only the rename runs under it; the write and
+// its sync are the slow part (tens to hundreds of milliseconds on Windows), the rename is not.
+type PreparedJSON struct {
+	s    *Store
+	tmp  string
+	path string
+	rel  string
+	size int
+	used bool
+}
+
+// PrepareJSON does everything WriteJSON does except the final rename: encode v, write it to a temp file in rel's
+// folder and sync it. Its errors are WriteJSON's, and after one nothing is left behind. The caller must end the
+// result with Replace or Discard.
+func (s *Store) PrepareJSON(rel string, v any) (*PreparedJSON, error) {
+	path, err := s.Path(rel)
+	if err != nil {
+		return nil, err
+	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return false, fmt.Errorf("encode %s: %w", rel, err)
+		return nil, fmt.Errorf("encode %s: %w", rel, err)
 	}
 	if len(data) > MaxFileBytes {
-		return false, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), MaxFileBytes)
+		return nil, fmt.Errorf("%s would be %d bytes, over the %d-byte file bound", rel, len(data), MaxFileBytes)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, fmt.Errorf("create folder for %s: %w", rel, err)
+		return nil, fmt.Errorf("create folder for %s: %w", rel, err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return false, fmt.Errorf("create temp file for %s: %w", rel, err)
+		return nil, fmt.Errorf("create temp file for %s: %w", rel, err)
 	}
 	_, err = tmp.Write(append(data, '\n'))
 	if err == nil {
@@ -96,19 +120,49 @@ func (s *Store) writeJSON(rel string, v any, probe bool, afterProbe func()) (boo
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil {
-		var blocked bool
-		if blocked, err = s.replaceRetry(tmp.Name(), path, rel, probe, afterProbe); blocked {
-			_ = os.Remove(tmp.Name())
-			return true, fmt.Errorf("replace %s was blocked before rename: %w", rel, err)
-		}
-	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
-		return false, fmt.Errorf("write %s: %w", rel, err)
+		return nil, fmt.Errorf("write %s: %w", rel, err)
 	}
-	syncDir(filepath.Dir(path))
+	return &PreparedJSON{s: s, tmp: tmp.Name(), path: path, rel: rel, size: len(data) + 1}, nil
+}
+
+// Rel is the data-root-relative file this prepared JSON replaces.
+func (p *PreparedJSON) Rel() string { return p.rel }
+
+// ReplaceWithProbe puts the prepared file in place exactly as WriteJSONWithReplacementProbe would, with the same
+// result and errors. It can be used once; on failure the temp file is removed.
+func (p *PreparedJSON) ReplaceWithProbe() (bool, error) { return p.replace(true, nil) }
+
+func (p *PreparedJSON) replace(probe bool, afterProbe func()) (bool, error) {
+	if p.used {
+		return false, fmt.Errorf("replace %s: its prepared file was already used", p.rel)
+	}
+	p.used = true
+	blocked, err := p.s.replaceRetry(p.tmp, p.path, p.rel, probe, afterProbe)
+	if blocked {
+		_ = os.Remove(p.tmp)
+		return true, fmt.Errorf("replace %s was blocked before rename: %w", p.rel, err)
+	}
+	if err != nil {
+		_ = os.Remove(p.tmp)
+		return false, fmt.Errorf("write %s: %w", p.rel, err)
+	}
+	syncDir(filepath.Dir(p.path))
 	return false, nil
+}
+
+// Discard removes a prepared file that will not be put in place. After Replace, or a second time, it does nothing.
+// A temp file that cannot be removed is logged with its path: it is a leftover nobody else will clean up.
+func (p *PreparedJSON) Discard() {
+	if p == nil || p.used {
+		return
+	}
+	p.used = true
+	if err := os.Remove(p.tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		p.s.log.Warn("filestore temp file not removed", "module", "filestore", "path", p.rel, "temp", filepath.Base(p.tmp),
+			"cause", err.Error(), "effect", fmt.Sprintf("a leftover file of %d bytes beside %s", p.size, p.rel))
+	}
 }
 
 // ReadJSON decodes rel into v. A missing file returns an error that satisfies

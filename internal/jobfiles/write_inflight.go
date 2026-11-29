@@ -55,6 +55,9 @@ type envelopeWrite struct {
 	originalPin *FinalizationPin
 	inFlight    bool   // root mutex released: the physical writer has not returned yet
 	stage       string // set by physicalWrite
+	// prepared, when set, is this very envelope already written and synced to a temp file beside entry.home's
+	// file before the root mutex was taken (prepareEnvelope); physicalWrite then only renames it into place.
+	prepared *filestore.PreparedJSON
 }
 
 // writeEnvelopeLocked records the write in flight, runs it, and on failure
@@ -66,10 +69,17 @@ func (s *Store) writeEnvelopeLocked(home string, job Job) (err error) {
 }
 
 func (s *Store) writeEnvelopeWithControlLocked(home string, job Job, reservation *ControlWriteReservation, originalPin *FinalizationPin) (err error) {
+	return s.writeEnvelopePreparedLocked(home, job, reservation, originalPin, nil)
+}
+
+// writeEnvelopePreparedLocked is writeEnvelopeWithControlLocked with the envelope's file already prepared, or nil
+// to write it whole here. prepared must hold exactly job and replace home's file of job.ID.
+func (s *Store) writeEnvelopePreparedLocked(home string, job Job, reservation *ControlWriteReservation, originalPin *FinalizationPin, prepared *filestore.PreparedJSON) (err error) {
 	entry, err := s.installEnvelopeAttemptLocked(home, job, reservation, originalPin)
 	if err != nil {
 		return err
 	}
+	entry.prepared = prepared
 	finished := false
 	defer func() {
 		if finished && err == nil {
@@ -137,6 +147,13 @@ func (s *Store) physicalWrite(entry *envelopeWrite) error {
 	if s.writeJSON != nil {
 		// Test or other injected writers have no trusted stage provenance.
 		return s.writeJSON(name, entry.job)
+	}
+	if entry.prepared != nil {
+		blockedBeforeRename, err := entry.prepared.ReplaceWithProbe()
+		if err != nil && blockedBeforeRename {
+			entry.stage = stageBeforeRename
+		}
+		return err
 	}
 	blockedBeforeRename, err := s.files.WriteJSONWithReplacementProbe(name, entry.job)
 	if err != nil && blockedBeforeRename {

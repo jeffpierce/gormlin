@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
 )
 
 // Write replaces the job's file with job, stamping UpdatedAt.
@@ -59,6 +61,30 @@ func (s *Store) write(job Job, onlyAbsent bool, notify *func()) (bool, error) {
 	return s.writeEnvelope(job, onlyAbsent, notify, nil)
 }
 
+// prepareEnvelope writes and syncs job's envelope to a temp file in its kind's active folder (the home of every
+// write but an archived job's) and returns it with that folder. It prepares nothing for an injected test writer,
+// or for a plain replace the index already holds unchanged: that write is skipped under the mutex, and preparing
+// it would only be disk I/O thrown away.
+func (s *Store) prepareEnvelope(job Job, onlyAbsent bool, reservation *ControlWriteReservation) (*filestore.PreparedJSON, string, error) {
+	if s.writeJSON != nil || checkKind(job.Kind) != nil { // a bad kind is refused, with its cause, under the mutex
+		return nil, "", nil
+	}
+	if reservation == nil && !onlyAbsent {
+		unlock := s.lockFor("envelope write precheck " + job.Kind)
+		unchanged := s.unchangedLocked(job)
+		unlock()
+		if unchanged {
+			return nil, "", nil
+		}
+	}
+	home := KindFolder(job.Kind)
+	prepared, err := s.files.PrepareJSON(home+"/"+job.ID+".json", job)
+	if err != nil {
+		return nil, "", err
+	}
+	return prepared, home, nil
+}
+
 func (s *Store) writeControl(job Job, notify *func(), reservation *ControlWriteReservation) (bool, error) {
 	return s.writeEnvelope(job, false, notify, reservation)
 }
@@ -100,8 +126,16 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if err != nil {
 		return false, err
 	}
+	// The slow part of the write (temp file, write, sync) happens here, before the jobs-home mutex: nobody can see
+	// the temp file, so only the rename that puts it in place needs the mutex. It is a failure before any effect:
+	// the job's file is untouched and the writer is not called (nil notify).
+	prepared, preparedHome, err := s.prepareEnvelope(job, onlyAbsent, reservation)
+	if err != nil {
+		return false, fmt.Errorf("job %s: %w", job.ID, err)
+	}
+	defer prepared.Discard() // a write that turns out not to be needed, or not in that folder
 	lockStarted := time.Now()
-	unlock := s.lockFor("envelope write " + job.Kind) // the hold includes the file write and its sync
+	unlock := s.lockFor("envelope write " + job.Kind) // the hold includes the rename (and, unprepared, the write and its sync)
 	lockWait := time.Since(lockStarted)
 	committed := false
 	defer unlock()
@@ -190,8 +224,12 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	if writeHome == "" {
 		writeHome = KindFolder(job.Kind)
 	}
+	if writeHome != preparedHome {
+		prepared.Discard() // an archived job's envelope: written whole below, as before
+		prepared = nil
+	}
 	writeStarted := time.Now()
-	if err := s.writeEnvelopeWithControlLocked(writeHome, job, reservation, nil); err != nil {
+	if err := s.writeEnvelopePreparedLocked(writeHome, job, reservation, nil, prepared); err != nil {
 		return false, err
 	}
 	indexStarted := time.Now()
