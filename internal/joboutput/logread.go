@@ -11,8 +11,9 @@ import (
 	"os"
 )
 
-// Accounting cannot use display's torn-line skipping: unknown retained bytes
-// must refuse admission, not silently restore quota. The scanner is bounded.
+// Accounting, and the read of a finished capture, cannot use display's
+// torn-line skipping: retained bytes that cannot be read are an error, not
+// output that was never kept. The scanner is bounded.
 func (s *Store) readRetainedLog(ctx context.Context, target seam.JobTarget, required bool, visit func([]byte) error) error {
 	finish, err := s.beginOutputOwner(ctx, target)
 	if err != nil {

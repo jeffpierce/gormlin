@@ -6,11 +6,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// reservedOutput is what a command job's record says it reserved of the output
-// quota. It is only read to say, in the log line of a deletion, how much the
-// deleted job held: the quota is a disk cap counted from the retained jobs, so
-// deleting a job is how it is freed, and nothing in a job's output accounting is
-// a reason to keep the job. A body that does not decode reports zero.
+// reservedOutput is what a command job's record says its retained output was
+// charged against that job's own guard (seam.JobOutputPerJobBytes). It is only
+// read to say, in the log line of a deletion, how much the deleted job held.
+// Nothing is counted across jobs, and nothing in a job's output accounting is a
+// reason to keep the job. A body that does not decode reports zero.
 func reservedOutput(job Job) (bytes, chunks int64) {
 	if job.Kind != "command" {
 		return 0, 0

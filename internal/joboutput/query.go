@@ -171,13 +171,20 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		return seam.JobOutputPage{}, err
 	}
 	row := rowFromCoverage(coverage)
-	// The page plus each returned stream's redaction context: never the whole output.
 	through := min(query.Cursor+int64(maxBytes), row.durableThrough)
 	// A capture that closed with nothing unobserved has a finished log: a torn
 	// last line is damage, and it fails this read rather than reading as
 	// output that was not retained.
 	finished := coverage.Closed && !coverage.UnobservedTail
-	projected, err := s.projectedSegments(ctx, query.JobTarget, query.Cursor, through, row.durableThrough, finished, row.retainedBytes > 0)
+	window := pageWindow{cursor: query.Cursor, through: through, durable: row.durableThrough,
+		context: redactionContextBytes, finished: finished, required: row.retainedBytes > 0}
+	// Small output is masked whole, once, and every page is cut from that;
+	// larger output reads the page plus each returned stream's context.
+	read := s.projectedSegments
+	if masksWhole(row) {
+		read = s.wholeProjection
+	}
+	projected, err := read(ctx, query.JobTarget, window)
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}

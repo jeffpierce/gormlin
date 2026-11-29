@@ -10,6 +10,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// windowedRedaction makes every output, however small, read through the
+// bounded window that output over exactRedactionBytes gets.
+func windowedRedaction(t *testing.T) {
+	t.Helper()
+	saved := exactRedactionBytes
+	exactRedactionBytes = -1
+	t.Cleanup(func() { exactRedactionBytes = saved })
+}
+
 // readAll pages a job's stdout from cursor 0 the way a caller does.
 func readAll(t *testing.T, s *Store, target seam.JobTarget) (data []byte, pages int, masked int64) {
 	t.Helper()
@@ -41,6 +50,7 @@ func readAll(t *testing.T, s *Store, target seam.JobTarget) (data []byte, pages 
 // pages return together is exactly the whole output masked in one piece: a
 // credential that straddles a page edge is masked on both sides of it.
 func TestPagesReadAWindowAndMaskAcrossPageEdges(t *testing.T) {
+	windowedRedaction(t)
 	const pageBytes = seam.JobOutputQueryBytes
 	secrets := []string{
 		"Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789ABCD",
@@ -82,7 +92,8 @@ func TestPagesReadAWindowAndMaskAcrossPageEdges(t *testing.T) {
 
 	// A page deep in the output holds only its window, not what came before.
 	deep := int64(5 * pageBytes)
-	projected, err := r.out.projectedSegments(context.Background(), target, deep, deep+pageBytes, cov.DurableThrough, true, true)
+	projected, err := r.out.projectedSegments(context.Background(), target, pageWindow{cursor: deep, through: deep + pageBytes,
+		durable: cov.DurableThrough, context: redactionContextBytes, finished: true, required: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -69,6 +69,7 @@ func pagedStreams(t *testing.T, s *Store, target seam.JobTarget) map[seam.JobOut
 // the whole stream is masked in one piece, in both directions: the value after
 // its label, and the rest of a key after its first bytes.
 func TestPagedStreamsMaskLikeTheWholeStreamAcrossTheOtherStream(t *testing.T) {
+	windowedRedaction(t)
 	noise := bytes.Repeat([]byte("e"), seam.JobOutputChunkBytes)
 	filler := bytes.Repeat([]byte("plain stdout text 0123456789\n"), 4000) // 116 KB, so pages end inside stdout too
 	pieces := []piece{{seam.JobStdout, []byte("Authorization: Bearer ")}}

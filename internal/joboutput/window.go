@@ -14,8 +14,21 @@ import (
 // recognised whole. It is counted per stream, in that stream's own bytes:
 // stdout and stderr share one offset space, and any amount of one can lie
 // between two pieces of the other. It is far longer than any pattern the
-// redactor knows (a PEM key block is a few KiB).
+// redactor knows (a PEM key block is a few KiB). Output small enough to mask
+// whole is not read through this window at all (whole_output.go).
 const redactionContextBytes = 256 << 10
+
+// pageWindow is what one page asks of the log.
+type pageWindow struct {
+	cursor, through int64 // the page
+	durable         int64 // where the covered output ends
+	context         int64 // how much of each returned stream is read on each side of the page
+	// finished is a closed capture with nothing unobserved: its log is
+	// complete, so a final line without its line end is damage and fails the
+	// read. required says the log must exist. A capture still running can be
+	// read in the middle of an append; its unfinished last line is passed over.
+	finished, required bool
+}
 
 // projection is the part of one job's log a page needs.
 type projection struct {
@@ -61,12 +74,8 @@ func (t *streamTail) push(line rawLine, limit int64) {
 // the log, the covered output or the retained run ends. Memory is the page
 // plus the context of two streams, whatever the job retained. Logs remain
 // original bytes; only the returned projection is masked.
-//
-// strict is for a closed capture: its log is finished, so a final line without
-// its line end is damage and fails the read, and required says the log must
-// exist. A capture still running can be read in the middle of an append; its
-// unfinished last line is passed over.
-func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cursor, through, durable int64, strict, required bool) (projection, error) {
+func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, w pageWindow) (projection, error) {
+	cursor, through, durable := w.cursor, w.through, w.durable
 	out := projection{segments: make([]segmentRow, 0), next: -1}
 	rel, err := s.rec.OutputLogPath(target)
 	if err != nil {
@@ -77,8 +86,8 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 	cutAll := false                           // output before the page was not retained: no stream is known from its first byte
 	var page []segmentRow
 	read := s.files.ReadJSONL
-	if strict {
-		read = func(rel string, visit func([]byte) error) error { return s.readLogAt(rel, required, visit) }
+	if w.finished {
+		read = func(rel string, visit func([]byte) error) error { return s.readLogAt(rel, w.required, visit) }
 	}
 	err = read(rel, func(raw []byte) error {
 		if err := ctx.Err(); err != nil {
@@ -118,7 +127,7 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 				tail = &streamTail{}
 				before[source] = tail
 			}
-			tail.push(rawLine{start: start, end: end, raw: append([]byte(nil), raw...)}, redactionContextBytes)
+			tail.push(rawLine{start: start, end: end, raw: append([]byte(nil), raw...)}, w.context)
 			return nil
 		}
 		if start >= through && ahead[source] <= 0 {
@@ -129,14 +138,14 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 				return err
 			}
 		}
-		segment, err := segmentOf(line, start, end, durable)
+		segment, err := segmentOf(line, start, end, source, durable)
 		if err != nil {
 			return err
 		}
 		segment.gapBefore = gap
 		page = append(page, segment)
 		if start < through {
-			ahead[source] = redactionContextBytes
+			ahead[source] = w.context
 		} else {
 			ahead[source] -= end - start
 		}
@@ -156,7 +165,7 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 			if err := decodeLine(kept.raw, &line); err != nil {
 				return out, fmt.Errorf("joboutput: read %s: %w", rel, err)
 			}
-			segment, err := segmentOf(line, kept.start, kept.end, durable)
+			segment, err := segmentOf(line, kept.start, kept.end, source, durable)
 			if err != nil {
 				return out, fmt.Errorf("joboutput: read %s: %w", rel, err)
 			}
@@ -178,10 +187,10 @@ func wantsMore(ahead map[seam.JobOutputSource]int64) bool {
 	return false
 }
 
-// segmentOf checks a decoded line against the offsets its head gave and clips
-// it at durable.
-func segmentOf(line logLine, start, end, durable int64) (segmentRow, error) {
-	if line.Start != start || line.End != end || int64(len(line.Data)) != end-start ||
+// segmentOf checks a decoded line against the offsets and stream its head gave
+// (the context was sorted by them) and clips it at durable.
+func segmentOf(line logLine, start, end int64, source seam.JobOutputSource, durable int64) (segmentRow, error) {
+	if line.Start != start || line.End != end || int64(len(line.Data)) != end-start || line.Source != source ||
 		(line.Source != seam.JobStdout && line.Source != seam.JobStderr) {
 		return segmentRow{}, outputErr(seam.CodeJobInvalid, "output segment coverage is corrupt")
 	}

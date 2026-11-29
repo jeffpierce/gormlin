@@ -38,18 +38,26 @@ func pageText(t *testing.T, s *Store, target seam.JobTarget, cursor int64, size 
 	return got.String()
 }
 
+// cutStrings are outputs whose credential lies more than a redaction context
+// past the start of the quoted string or line it follows.
+func cutStrings() map[string]string {
+	return map[string]string{
+		"plain":            `{"note":"` + strings.Repeat("a", 300<<10) + `", "cookie":"fixture"}` + "\n",
+		"escape at window": `{"note":"` + strings.Repeat(`\"`, 150<<10) + `", "cookie":"fixture"}` + "\n",
+		"minified":         `{"rows":[` + strings.Repeat(`{"id":1,"name":"row","tags":["a","b"]},`, 12000) + `{"access_token":"fixture"}]}` + "\n",
+	}
+}
+
 // Reproduced by the review of 1777380b2: a quoted string longer than the
 // redaction context ends just before a small JSON credential. The window of a
 // page inside the credential starts inside that string, so the string's
 // closing quote reads as an opening one, every later quote is paired wrongly,
 // and the key is not recognised. The page must still mask every byte the whole
-// stream masks.
-func TestPageMasksAJSONCredentialAfterAStringLongerThanTheContext(t *testing.T) {
-	for name, text := range map[string]string{
-		"plain":            `{"note":"` + strings.Repeat("a", 300<<10) + `", "cookie":"fixture"}` + "\n",
-		"escape at window": `{"note":"` + strings.Repeat(`\"`, 150<<10) + `", "cookie":"fixture"}` + "\n",
-		"minified":         `{"rows":[` + strings.Repeat(`{"id":1,"name":"row","tags":["a","b"]},`, 12000) + `{"access_token":"fixture"}]}` + "\n",
-	} {
+// stream masks. This is the bounded window, which output over
+// exactRedactionBytes gets.
+func TestWindowedPageMasksAJSONCredentialAfterAStringLongerThanTheContext(t *testing.T) {
+	windowedRedaction(t)
+	for name, text := range cutStrings() {
 		t.Run(name, func(t *testing.T) {
 			want, _ := diag.RedactTextPreservingLength(text)
 			at := strings.Index(text, "fixture")
@@ -68,6 +76,33 @@ func TestPageMasksAJSONCredentialAfterAStringLongerThanTheContext(t *testing.T) 
 					if want[cursor+i] != text[cursor+i] && got[i] == text[cursor+i] {
 						t.Fatalf("page at %d returned byte %d unmasked; the whole stream masks it", cursor, cursor+i)
 					}
+				}
+			}
+		})
+	}
+}
+
+// Output no larger than a job could keep before the 1 GiB guard is not read
+// through a window at all: each page is exactly those bytes of the whole stream
+// masked in one piece, whatever lies between a credential's start and the page.
+// The last case was reproduced by the second review of 0aa5382c8: a label
+// followed by a value longer than the window, read 400 KiB in, came back raw.
+func TestSmallOutputPagesAreExactlyTheWholeStreamMasked(t *testing.T) {
+	cases := cutStrings()
+	cases["value longer than the window"] = "PASSWORD=" + strings.Repeat("A", 700<<10) + "\nplain line\n"
+	cases["quoted value longer than the window"] = `{"privatekey":"` + strings.Repeat("k e y ", 60<<10) + `"}` + "\nplain line\n"
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			want, _ := diag.RedactTextPreservingLength(text)
+			if want == text {
+				t.Fatal("the redactor masked nothing in the whole stream; this test would prove nothing")
+			}
+			r := newCaptureRig(t)
+			target := r.writeClosed(chunked(seam.JobStdout, text))
+			for cursor := 0; cursor < len(text); cursor += 3 * seam.JobOutputChunkBytes / 2 { // on and off chunk edges
+				got := pageText(t, r.out, target, int64(cursor), seam.JobOutputQueryBytes)
+				if got != want[cursor:cursor+len(got)] {
+					t.Fatalf("page at %d is not those bytes of the whole stream masked in one piece", cursor)
 				}
 			}
 		})

@@ -18,12 +18,6 @@ type RetainedStamp struct {
 	Revision uint64
 }
 
-// ErrRetainedChanged is not returned by anything in this package any more: a scan,
-// list or create is never refused because another job changed. It stays only
-// because internal/joboutput/quota_read.go still tests for it; delete it with that
-// test.
-var ErrRetainedChanged = errors.New("retained jobs changed during discovery")
-
 type RetainedProblem string
 
 const (

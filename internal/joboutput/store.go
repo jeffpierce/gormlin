@@ -66,6 +66,9 @@ type Store struct {
 
 	verifiedMu sync.Mutex
 	verified   map[seam.JobTarget]verifiedLog // closed_coverage.go
+
+	wholeMu sync.Mutex
+	whole   []wholeOutput // whole_output.go; oldest first
 }
 
 var _ seam.JobOutputRepository = (*Store)(nil)
