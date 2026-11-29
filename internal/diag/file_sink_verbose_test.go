@@ -1,6 +1,8 @@
 package diag
 
 import (
+	"compress/gzip"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -9,18 +11,45 @@ import (
 	"time"
 )
 
-// segmentsAfterRotating writes enough records to roll the active file many
-// times and returns how many compressed segments remain once the sink closes,
-// plus the active log text (which carries the prune receipts).
-func segmentsAfterRotating(t *testing.T, verbose bool) (int, string) {
-	t.Helper()
+// Jeff, 2026-11-29 ~12:27 PT: 'so we log so much so fast they roll before they can be used to troubleshoot which
+// defeats the purpose of logging' (gormlin_bugs:411). At his INFO level the sink used to keep only a 6-hour,
+// 256 MiB window whatever Admin said. Retention is now the configured age and budget at every level: a busy INFO log
+// keeps every rolled segment that fits, and nothing is pruned for being 'verbose'.
+func TestRollingAtInfoKeepsEverySegmentTheRetentionPolicyAllows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "diag.jsonl")
+	// History from earlier sessions, as a restart finds it: one segment that ended 7 hours ago (past the old 6-hour
+	// verbose window, which pruned exactly these: live receipt 'diag.log.pruned' cause=verbose_window
+	// cap_window=21600000000000 at 13:40:05 PT that day) and one that ended 2 days ago.
+	now := time.Now()
+	var history []string
+	for _, age := range []time.Duration{7 * time.Hour, 48 * time.Hour} {
+		end := now.Add(-age)
+		segment := fmt.Sprintf("%s.segment-%d-%d.gz", path, end.Add(-5*time.Minute).UnixNano(), end.UnixNano())
+		file, err := os.Create(segment)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gz := gzip.NewWriter(file)
+		_, _ = gz.Write([]byte(`{"time":"` + end.Format(time.RFC3339Nano) + `","level":"INFO","msg":"history"}` + "\n"))
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		history = append(history, segment)
+	}
 	sink, err := NewFileSink(path, 128, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink.SetVerbose(verbose)
-	logger := slog.New(sink)
+	h := New(sink)
+	h.SetLevel(slog.LevelInfo)
+	h.SetModules([]string{"palace"})
+	if !h.Verbose() {
+		t.Fatal("INFO with a debug module on is verbose")
+	}
+	logger := slog.New(h)
 	for i := 0; i < 24; i++ {
 		logger.Info("rotation", "index", i, "payload", strings.Repeat("x", 220))
 	}
@@ -31,45 +60,27 @@ func segmentsAfterRotating(t *testing.T, verbose bool) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(info.Segments) < 20 {
+		t.Fatalf("verbose logging kept %d rolled segments of ~25; retention must follow the configured policy, not a verbose cap", len(info.Segments))
+	}
+	for _, segment := range history {
+		if _, err := os.Stat(segment); err != nil {
+			t.Fatalf("history inside the 30-day policy was removed at INFO: %s: %v", filepath.Base(segment), err)
+		}
+	}
 	active, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(info.Segments), string(active)
-}
-
-// While verbose, the byte cap keeps the newest rolled segment (and as many more
-// as fit), and the receipt names the cap; the default window keeps everything
-// recent; a tiny window ages every segment out; not verbose keeps all.
-func TestVerboseRetentionWindowAndByteCap(t *testing.T) {
-	if got, _ := segmentsAfterRotating(t, true); got < 3 {
-		t.Fatalf("verbose with default window: %d rolled segments kept, want the recent history (>= 3)", got)
-	}
-	oldBytes := VerboseCompressedBytes
-	VerboseCompressedBytes = 1
-	got, log := segmentsAfterRotating(t, true)
-	VerboseCompressedBytes = oldBytes
-	if got != 1 || !strings.Contains(log, "verbose_bytes") || !strings.Contains(log, "cap_compressed_bytes") {
-		t.Fatalf("byte cap: %d segments kept, receipt present=%v, want 1 and a verbose_bytes receipt", got, strings.Contains(log, "verbose_bytes"))
-	}
-	oldWindow := VerboseWindow
-	VerboseWindow = time.Nanosecond
-	got, log = segmentsAfterRotating(t, true)
-	VerboseWindow = oldWindow
-	if got != 0 || !strings.Contains(log, "verbose_window") || !strings.Contains(log, "cap_window") {
-		t.Fatalf("window cap: %d segments kept, want 0 and a verbose_window receipt", got)
-	}
-	if got, _ := segmentsAfterRotating(t, false); got < 3 {
-		t.Fatalf("not verbose: %d rolled segments kept, want all (>= 3)", got)
+	if strings.Contains(string(active), "verbose_window") || strings.Contains(string(active), "verbose_bytes") {
+		t.Fatal("a segment was pruned for being verbose")
 	}
 }
 
-// Verbose means a floor below WARN or any debug module on, and the observer
-// hears each flip (and the current state when registered).
+// Verbose still reports a floor below WARN or any debug module on (the boot receipt 'diagnostic level applied'
+// carries it), and a derived handler agrees with its root.
 func TestVerboseStateFollowsLevelAndModules(t *testing.T) {
 	h := New()
-	var seen []bool
-	h.OnVerboseChange(func(v bool) { seen = append(seen, v) })
 	steps := []struct {
 		name  string
 		apply func()
@@ -89,43 +100,8 @@ func TestVerboseStateFollowsLevelAndModules(t *testing.T) {
 			t.Fatalf("%s: Verbose = %v, want %v", step.name, h.Verbose(), step.want)
 		}
 	}
-	want := []bool{false, true, false, true, false, true}
-	if len(seen) != len(want) {
-		t.Fatalf("observer saw %v, want %v", seen, want)
-	}
-	for i := range want {
-		if seen[i] != want[i] {
-			t.Fatalf("observer saw %v, want %v", seen, want)
-		}
-	}
-	// A derived logger shares the same state.
 	derived := h.WithAttrs([]slog.Attr{slog.String(AttrModule, "x")}).(*Handler)
 	if derived.Verbose() != h.Verbose() {
 		t.Fatal("derived handler disagrees about verbosity")
-	}
-}
-
-// The slot hands its verbose state to a sink published by a later Swap.
-func TestSlotSwapCarriesVerboseState(t *testing.T) {
-	dir := t.TempDir()
-	first, err := NewFileSink(filepath.Join(dir, "a.jsonl"), 1<<20, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	slot := NewFileSinkSlot(first, "json", filepath.Join(dir, "a.jsonl"))
-	defer slot.Close()
-	slot.SetVerbose(true)
-	if !first.verbose.Load() {
-		t.Fatal("active sink did not receive the verbose state")
-	}
-	second, err := NewFileSink(filepath.Join(dir, "b.jsonl"), 1<<20, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := slot.Swap(second, "json", filepath.Join(dir, "b.jsonl")); err != nil {
-		t.Fatal(err)
-	}
-	if !second.verbose.Load() {
-		t.Fatal("swapped-in sink did not inherit the verbose state")
 	}
 }

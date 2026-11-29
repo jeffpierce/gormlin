@@ -183,9 +183,6 @@ func (s *FileSink) pruneSegments(now time.Time) error {
 	if ageCount > 0 {
 		s.emitPrunedReceipt(ageCount, ageBytes, "age")
 	}
-	if err := s.pruneVerbose(now, &info, removed); err != nil {
-		return err
-	}
 	if info.CompressedBytes <= info.BudgetBytes {
 		return nil
 	}

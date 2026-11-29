@@ -87,8 +87,7 @@ type FileSink struct {
 	reopenAfter     time.Time
 	reopened        bool
 	pendingRotation *rotationReceipt
-	nextAgeOut      time.Time   // set by pruneSegments; consumer goroutine only
-	verbose         atomic.Bool // logging is verbose; pruneVerbose caps rolled segments
+	nextAgeOut      time.Time // set by pruneSegments; consumer goroutine only
 }
 
 // fileSinkEvent is a record, or (ack non-nil) a flush marker the consumer

@@ -30,7 +30,6 @@ type Handler struct {
 	next      []slog.Handler
 	selection *atomic.Pointer[moduleSelection]
 	level     *atomic.Int32
-	verbose   *verbosity
 	hold      *bootHold // boot_hold.go; shared by every derived handler
 
 	module    string
@@ -51,7 +50,7 @@ func New(next ...slog.Handler) *Handler {
 	copy(sinks, next)
 	level := &atomic.Int32{}
 	level.Store(int32(slog.LevelWarn))
-	return &Handler{next: sinks, selection: selection, level: level, verbose: &verbosity{}, hold: &bootHold{}}
+	return &Handler{next: sinks, selection: selection, level: level, hold: &bootHold{}}
 }
 
 // SetLevel changes the minimum record level for every derived handler (default
@@ -59,7 +58,6 @@ func New(next ...slog.Handler) *Handler {
 // admitted below it; see admit.
 func (h *Handler) SetLevel(level slog.Level) {
 	h.level.Store(int32(level))
-	h.refreshVerbose()
 }
 
 // SetModules atomically replaces the enabled debug-module selection. The
@@ -75,7 +73,6 @@ func (h *Handler) SetModules(mods []string) {
 		selection.enabled[module] = struct{}{}
 	}
 	h.selection.Store(selection)
-	h.refreshVerbose()
 }
 
 // Enabled deliberately defers filtering until Handle, because slog calls
@@ -222,7 +219,6 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		next:      make([]slog.Handler, len(h.next)),
 		selection: h.selection,
 		level:     h.level,
-		verbose:   h.verbose,
 		hold:      h.hold,
 		module:    h.module,
 		hasModule: h.hasModule,
@@ -252,7 +248,6 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 		next:      make([]slog.Handler, len(h.next)),
 		selection: h.selection,
 		level:     h.level,
-		verbose:   h.verbose,
 		hold:      h.hold,
 		module:    h.module,
 		hasModule: h.hasModule,
