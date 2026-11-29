@@ -70,7 +70,8 @@ func truncateOutput(text string) string {
 			"--- Use more specific commands to reduce output (add | head, filter, limit scope) ---\n\n",
 		omittedLines, omittedBytes, totalLines, byteLen,
 	))
-	if tailStart < totalLines {
+	// A single line longer than the limit has no later lines, but it has a tail.
+	if tail != "" {
 		b.WriteString(tail)
 		b.WriteByte('\n')
 	}

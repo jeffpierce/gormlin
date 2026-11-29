@@ -26,6 +26,7 @@ type segmentRow struct {
 	source     seam.JobOutputSource
 	data       []byte
 	masked     []bool
+	gapBefore  bool // unretained output lies between this line and the one before it in the log
 }
 
 func rowFromCoverage(c seam.JobOutputCoverage) captureRow {
@@ -114,10 +115,10 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 		return row.coverage(), nil
 	}
 	if row.closed {
-		// A closed capture recorded its final totals in the job file when it
-		// finished. Its log is not read again to learn them: every page of a
-		// read comes through here, and the log can be as large as the job cap.
-		return row.coverage(), nil
+		// Every page of a read comes through here and the log can be as large
+		// as the job cap, so a closed capture's log is checked against its job
+		// file once per state of the file, not once per page.
+		return s.closedCoverage(ctx, target, row)
 	}
 	if _, err := s.fromLog(ctx, target, &row); err != nil {
 		return seam.JobOutputCoverage{}, err
@@ -170,10 +171,9 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		return seam.JobOutputPage{}, err
 	}
 	row := rowFromCoverage(coverage)
-	// The page plus redaction context on both sides: never the whole output.
-	from := max(query.Cursor-redactionContextBytes, 0)
-	through := min(query.Cursor+int64(maxBytes)+redactionContextBytes, row.durableThrough)
-	projected, err := s.projectedSegments(ctx, query.JobTarget, from, through, row.durableThrough)
+	// The page plus each returned stream's redaction context: never the whole output.
+	through := min(query.Cursor+int64(maxBytes), row.durableThrough)
+	projected, err := s.projectedSegments(ctx, query.JobTarget, query.Cursor, through, row.durableThrough)
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
@@ -189,6 +189,9 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 	for _, segment := range segments {
 		if segment.end <= position {
 			continue
+		}
+		if segment.start >= through {
+			break // context after the page: the next page returns it
 		}
 		if len(page.Parts) >= seam.JobOutputQueryParts {
 			stoppedBeforeEnd = true
