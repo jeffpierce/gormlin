@@ -1,7 +1,11 @@
-# Every change: confirm the committed wiregen views are current, build the
-# Windows product with its pinned CEF runtime, typecheck and test the frontend,
-# then vet and test every Go package on its own. Each gate is a separate step, so
-# a red run names the gate that broke and one red package cannot hide the others.
+# Every change, on all three target platforms (Windows x64, Linux x64, macOS
+# arm64): confirm the committed wiregen views are current, build the product
+# with its pinned CEF runtime through that platform's own build script, then vet
+# and test every Go package on its own. The frontend typecheck and tests are
+# platform-independent source and run on Windows; the Linux and macOS builds
+# still compile the frontend bundle themselves. Each gate is a separate step, so
+# a red run names the platform and the gate that broke, one red package cannot
+# hide the others, and one red platform does not cancel the other two.
 # The build, typecheck and test gates refuse to report green when they ran
 # nothing (wiregen's guard is only its place before Build). These catch an accidentally
 # empty gate (no files, no tests, everything skipped); they don't defend against
@@ -26,8 +30,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            runner: windows-latest
+            cef: windows-x64
+          - name: linux
+            runner: ubuntu-latest
+            cef: linux-x64
+          - name: macos
+            # macos-latest is Apple Silicon; tools/build-macos.sh builds darwin/arm64 only.
+            runner: macos-latest
+            cef: macos-arm64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +58,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      # tools/build-linux.sh refuses to start without these (pkg-config x11 xext glib-2.0).
+      - name: Linux build packages (X11, Xext, GLib headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev libxext-dev libglib2.0-dev pkg-config
 
       # Before Build: build.ps1's frontend prebuild regenerates these views, so a
       # check after it would compare the regenerated files with themselves and
@@ -53,6 +79,7 @@ jobs:
       # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
       # beside the exe, and links the product exe with cgo.
       - name: Build (tools/build.ps1)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $exe = "$PWD\dist\ci\gormlin.exe"
@@ -62,7 +89,37 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
 
+      # build-linux.sh builds from a disposable snapshot under ~/.cache, fetches the
+      # pinned CEF SDK into its ~/.cache root (the path pin.mjs sdk-cache-path names,
+      # which the vet and test steps use), and leaves a portable directory there.
+      - name: Build (tools/build-linux.sh)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/build-linux.sh 2>&1 | tee "$RUNNER_TEMP/build-linux.log"
+          # A build that exits 0 without leaving the product binary is not a green build.
+          dir=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' "$RUNNER_TEMP/build-linux.log" | tail -n 1)
+          if [ -z "$dir" ]; then echo "build-linux.sh did not name the directory it built; refusing to report an empty gate as green"; exit 1; fi
+          if [ ! -s "$dir/gormlin" ] || [ ! -x "$dir/gormlin" ]; then echo "build-linux.sh left no executable $dir/gormlin; refusing to report an empty gate as green"; exit 1; fi
+          ls -l "$dir/gormlin"
+
+      # build-macos.sh fetches the pinned CEF SDK into its ~/.cache root, builds the
+      # darwin/arm64 binary and its helper apps, ad-hoc signs (no identity in CI) and
+      # verifies the bundle, and leaves dist/Gormlin.app.
+      - name: Build (tools/build-macos.sh)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/build-macos.sh
+          exe=dist/Gormlin.app/Contents/MacOS/gormlin
+          if [ ! -s "$exe" ] || [ ! -x "$exe" ]; then echo "build-macos.sh left no executable $exe; refusing to report an empty gate as green"; exit 1; fi
+          ls -l "$exe"
+          file "$exe"
+
       - name: Frontend typecheck (npx tsc --noEmit)
+        if: runner.os == 'Windows'
         shell: pwsh
         working-directory: frontend
         run: |
@@ -124,6 +181,7 @@ jobs:
       # Node strip-only loader has to run still pass, so a stale assertion or an
       # unsupported syntax cannot rot here unnoticed.
       - name: Frontend tests (node --test)
+        if: runner.os == 'Windows'
         shell: pwsh
         working-directory: frontend
         run: |
@@ -154,9 +212,10 @@ jobs:
           # The CEF bindings need the pinned SDK's include root and its
           # archive-derived cache salt. The build step downloaded the SDK; the
           # pin only reports where it lives.
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path ${{ matrix.cef }}).Trim()
           if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
-          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+          if (-not (Test-Path -LiteralPath $sdk -PathType Container)) { throw "the build left no CEF SDK at $sdk" }
+          $salt = (node tools/cef/pin.mjs cache-salt ${{ matrix.cef }}).Trim()
           if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
           $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
           $packages = @(go list ./...)
@@ -182,9 +241,9 @@ jobs:
       - name: go test (per package, -count=1 -timeout 10m)
         shell: pwsh
         run: |
-          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path ${{ matrix.cef }}).Trim()
           if ($LASTEXITCODE -ne 0) { throw "pin.mjs sdk-cache-path failed: $LASTEXITCODE" }
-          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+          $salt = (node tools/cef/pin.mjs cache-salt ${{ matrix.cef }}).Trim()
           if ($LASTEXITCODE -ne 0) { throw "pin.mjs cache-salt failed: $LASTEXITCODE" }
           $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
           $packages = @(go list ./...)
