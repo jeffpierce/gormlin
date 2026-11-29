@@ -39,6 +39,7 @@ type rawLine struct {
 type streamTail struct {
 	lines []rawLine
 	bytes int64
+	cut   bool // an older line of this stream was let go
 }
 
 func (t *streamTail) push(line rawLine, limit int64) {
@@ -48,6 +49,7 @@ func (t *streamTail) push(line rawLine, limit int64) {
 		t.bytes -= t.lines[0].end - t.lines[0].start
 		t.lines[0] = rawLine{}
 		t.lines = t.lines[1:]
+		t.cut = true
 	}
 }
 
@@ -59,7 +61,12 @@ func (t *streamTail) push(line rawLine, limit int64) {
 // the log, the covered output or the retained run ends. Memory is the page
 // plus the context of two streams, whatever the job retained. Logs remain
 // original bytes; only the returned projection is masked.
-func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cursor, through, durable int64) (projection, error) {
+//
+// strict is for a closed capture: its log is finished, so a final line without
+// its line end is damage and fails the read, and required says the log must
+// exist. A capture still running can be read in the middle of an append; its
+// unfinished last line is passed over.
+func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cursor, through, durable int64, strict, required bool) (projection, error) {
 	out := projection{segments: make([]segmentRow, 0), next: -1}
 	rel, err := s.rec.OutputLogPath(target)
 	if err != nil {
@@ -67,8 +74,13 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 	}
 	before := map[seam.JobOutputSource]*streamTail{}
 	ahead := map[seam.JobOutputSource]int64{} // context still wanted after the page, per stream it returns
+	cutAll := false                           // output before the page was not retained: no stream is known from its first byte
 	var page []segmentRow
-	err = s.files.ReadJSONL(rel, func(raw []byte) error {
+	read := s.files.ReadJSONL
+	if strict {
+		read = func(rel string, visit func([]byte) error) error { return s.readLogAt(rel, required, visit) }
+	}
+	err = read(rel, func(raw []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -99,6 +111,7 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 		if end <= cursor {
 			if gap {
 				clear(before) // what came before unretained output is context for nothing after it
+				cutAll = true
 			}
 			tail := before[source]
 			if tail == nil {
@@ -132,10 +145,12 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 	if err != nil && !errors.Is(err, errPageFull) {
 		return out, fmt.Errorf("joboutput: read %s: %w", rel, err)
 	}
+	cut := map[seam.JobOutputSource]bool{seam.JobStdout: cutAll, seam.JobStderr: cutAll}
 	for source, tail := range before {
 		if _, returned := ahead[source]; !returned {
 			continue
 		}
+		cut[source] = cut[source] || tail.cut
 		for _, kept := range tail.lines {
 			var line logLine
 			if err := decodeLine(kept.raw, &line); err != nil {
@@ -150,7 +165,7 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, cu
 	}
 	sort.Slice(out.segments, func(i, j int) bool { return out.segments[i].start < out.segments[j].start })
 	out.segments = append(out.segments, page...)
-	redactSegments(out.segments)
+	redactSegments(out.segments, cut)
 	return out, nil
 }
 

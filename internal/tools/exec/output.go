@@ -33,6 +33,9 @@ func truncateOutput(text string) string {
 	}
 
 	lines := strings.Split(text, "\n")
+	if last := len(lines) - 1; last > 0 && lines[last] == "" {
+		lines = lines[:last] // a final line end closes the last line; it does not start another
+	}
 	totalLines := len(lines)
 	byteLen := len(text)
 

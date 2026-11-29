@@ -82,7 +82,7 @@ func TestPagesReadAWindowAndMaskAcrossPageEdges(t *testing.T) {
 
 	// A page deep in the output holds only its window, not what came before.
 	deep := int64(5 * pageBytes)
-	projected, err := r.out.projectedSegments(context.Background(), target, deep, deep+pageBytes, cov.DurableThrough)
+	projected, err := r.out.projectedSegments(context.Background(), target, deep, deep+pageBytes, cov.DurableThrough, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

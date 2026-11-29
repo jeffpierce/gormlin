@@ -52,9 +52,17 @@ func RedactText(text string) (safe string, count int) {
 // can keep their original byte offsets and page cursors. It uses the same
 // credential patterns as RedactText.
 func RedactTextPreservingLength(text string) (safe string, count int) {
-	redacted := []byte(text)
-	masked := make([]bool, len(redacted))
-	for _, span := range jsonRedactions(text, false) {
+	redacted, _, count := maskPreservingLength(text, jsonRedactions(text, false))
+	return string(redacted), count
+}
+
+// maskPreservingLength masks the given JSON spans and then every credential
+// pattern that does not overlap one. It returns the masked text, which bytes
+// were masked, and how many values that was.
+func maskPreservingLength(text string, spans []jsonRedaction) (redacted []byte, masked []bool, count int) {
+	redacted = []byte(text)
+	masked = make([]bool, len(redacted))
+	for _, span := range spans {
 		count++
 		for i := span.start; i < span.end; i++ {
 			redacted[i] = '*'
@@ -80,7 +88,7 @@ func RedactTextPreservingLength(text string) (safe string, count int) {
 			}
 		}
 	}
-	return string(redacted), count
+	return redacted, masked, count
 }
 
 // LazyValue defers construction of an expensive log value until a handler

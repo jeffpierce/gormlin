@@ -26,7 +26,14 @@ type verifiedLog struct {
 // way every read used to check it (a missing, torn, short or over-long log is
 // an error or raises the totals, never a silent pass), but once per state of
 // the log file and job file instead of once per page: a read of a large output
-// is many pages. A log that cannot be stat'ed is checked every time.
+// is many pages. A log that cannot be stat'ed, or whose last byte is not a line
+// end, is checked every time.
+//
+// What the remembered check does not see: a log rewritten in place to the same
+// size with its modification time put back. A torn end is caught here by its
+// last byte; damage elsewhere is caught by the read that reaches those lines
+// (every line a page returns is decoded and held against its offsets), not by
+// Inspect.
 func (s *Store) closedCoverage(ctx context.Context, target seam.JobTarget, row captureRow) (seam.JobOutputCoverage, error) {
 	recorded := row.coverage()
 	size, modified, stamped := s.logStamp(target)
@@ -62,9 +69,20 @@ func (s *Store) logStamp(target seam.JobTarget) (size int64, modified time.Time,
 	if err != nil {
 		return 0, time.Time{}, false
 	}
-	info, err := os.Stat(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return 0, time.Time{}, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, time.Time{}, false
+	}
+	if info.Size() > 0 {
+		var last [1]byte
+		if _, err := file.ReadAt(last[:], info.Size()-1); err != nil || last[0] != '\n' {
+			return 0, time.Time{}, false // torn, or unreadable: the full check says which
+		}
 	}
 	return info.Size(), info.ModTime(), true
 }
