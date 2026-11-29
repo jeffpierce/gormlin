@@ -3,7 +3,12 @@
 
 typedef struct {
   HWND browser, overlay;
+  int handle; /* the slot this state belongs to; set each time an agent takes input */
   int active, x, y;
+  /* Where the overlay was last placed in screen coordinates, so the follow timer
+   * re-places it only when the window under it moved, resized or minimized. */
+  RECT placed;
+  int placed_shown;
   wchar_t* label;
   size_t label_len;
   POINT arrow[7];
