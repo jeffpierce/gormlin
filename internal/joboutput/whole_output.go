@@ -10,11 +10,11 @@ import (
 
 // exactRedactionBytes is the most one job could keep before the per-job guard
 // was raised to 1 GiB (ruling gormlin:274). Output up to this size is masked
-// the way it always was: each stream whole, in one piece, so a page shows
-// exactly those bytes of the whole stream masked. Only output larger than
-// that, which was not kept at all before, is masked through a bounded window
-// (window.go), with the limits a window has. A test lowers it to reach the
-// window on small output.
+// the way it always was: each stream in one piece, so a page shows exactly
+// those bytes of the whole stream masked. Only output larger than that, which
+// was not kept at all before, is masked through a bounded window (window.go),
+// with the limits a window has. A test lowers it to reach the window on small
+// output.
 var exactRedactionBytes int64 = 8 << 20
 
 // exactRedactionLines bounds the lines of an output masked whole, for memory:
@@ -22,19 +22,35 @@ var exactRedactionBytes int64 = 8 << 20
 const exactRedactionLines = 64 << 10
 
 // maxWholeOutputs is how many masked whole outputs are remembered. Masking
-// 8 MiB takes seconds and a read is many pages; each can hold twice
-// exactRedactionBytes (the bytes and which of them are masked).
+// 8 MiB takes over a second and a read is many pages; each remembered output
+// can hold twice exactRedactionBytes (the bytes and which of them are masked).
 const maxWholeOutputs = 2
 
-// wholeOutput is one job's output masked whole, and the state of the capture
-// and its log it was read at.
-type wholeOutput struct {
-	target   seam.JobTarget
-	durable  int64
+// wholeState is the state of a capture and its log that a masked whole output
+// was read at. The remembered output is used only while every part still holds.
+type wholeState struct {
+	durable int64
+	// finished: the capture closed with nothing unobserved, and check names
+	// the remembered check of its log (closedCoverage), which recognises the
+	// log by its bytes. Any change to the log is a new check.
 	finished bool
-	size     int64     // the log's, for a finished capture
-	modified time.Time // the log's, for a finished capture
-	lines    projection
+	check    uint64
+	// running: the capture is live in this process. Its log is only appended
+	// to, so the output up to durable is the same at every later look.
+	running bool
+	// Otherwise the capture ended without closing, and log is its log's bytes.
+	log logState
+}
+
+func (a wholeState) same(b wholeState) bool {
+	return a.durable == b.durable && a.finished == b.finished && a.check == b.check && a.running == b.running && a.log.same(b.log)
+}
+
+// wholeOutput is one job's output masked whole and the state it was read at.
+type wholeOutput struct {
+	target seam.JobTarget
+	state  wholeState
+	lines  projection
 }
 
 func masksWhole(row captureRow) bool {
@@ -43,28 +59,36 @@ func masksWhole(row captureRow) bool {
 
 // wholeProjection is the projection of a page of an output small enough to
 // mask whole: every line of the log up to durable, each stream masked in one
-// piece from its first byte. It is read and masked once per state of the
-// output, not once per page. A running capture's output up to durable does not
-// change (the log is only appended to), so durable names its state. A finished
-// capture's log is also held against its size, modification time and final
-// line end on every page, as closedCoverage holds it: a log that changed or
-// lost its end is read again, strictly, and its damage fails the read.
+// piece (a stream that follows unretained output is masked as a fragment, as
+// in a window). It is read and masked once per state of the output, not once
+// per page, and a page is cut from the remembered lines only while the log
+// they were decoded from is known to be the same bytes (wholeState). A log
+// that changed in any way is read again, and its damage fails the read as it
+// did when every page read the log. When the log's state cannot be named
+// (unreadable, torn, or too large to hash), nothing is remembered and every
+// page reads it.
 func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pageWindow) (projection, error) {
-	var size int64
-	var modified time.Time
-	stamped := false
-	if w.finished {
-		size, modified, stamped = s.logStamp(target)
+	state := wholeState{durable: w.durable, finished: w.finished}
+	known := true
+	switch {
+	case s.liveCapture(target) != nil: // also the moment between closing and leaving the live set
+		state.running = true
+	case w.finished:
+		state.check, known = s.verifiedBytes(target)
+	default:
+		state.log, known = s.logState(target, false)
+		known = known && state.log.hashed
 	}
-	s.wholeMu.Lock()
-	for _, kept := range s.whole {
-		if kept.target == target && kept.durable == w.durable && kept.finished == w.finished &&
-			(!w.finished || (stamped && kept.size == size && kept.modified.Equal(modified))) {
-			s.wholeMu.Unlock()
-			return kept.lines.pageOf(w.through), nil
+	if known {
+		s.wholeMu.Lock()
+		for _, kept := range s.whole {
+			if kept.target == target && kept.state.same(state) {
+				s.wholeMu.Unlock()
+				return kept.lines.pageOf(w.through), nil
+			}
 		}
+		s.wholeMu.Unlock()
 	}
-	s.wholeMu.Unlock()
 	began := time.Now()
 	all, err := s.projectedSegments(ctx, target, pageWindow{through: w.durable, durable: w.durable, context: w.durable + 1,
 		finished: w.finished, required: w.required})
@@ -72,8 +96,8 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 		return all, err
 	}
 	s.log.DebugContext(ctx, "job output masked whole", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "bytes", w.durable,
-		"lines", len(all.segments), "finished", w.finished, "remembered", !w.finished || stamped, "elapsed_ms", time.Since(began).Milliseconds())
-	if !w.finished || stamped {
+		"lines", len(all.segments), "finished", w.finished, "running", state.running, "remembered", known, "elapsed_ms", time.Since(began).Milliseconds())
+	if known {
 		s.wholeMu.Lock()
 		kept := s.whole[:0]
 		for _, other := range s.whole {
@@ -84,7 +108,7 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 		if len(kept) >= maxWholeOutputs {
 			kept = append(kept[:0], kept[len(kept)-maxWholeOutputs+1:]...) // the oldest go
 		}
-		s.whole = append(kept, wholeOutput{target: target, durable: w.durable, finished: w.finished, size: size, modified: modified, lines: all})
+		s.whole = append(kept, wholeOutput{target: target, state: state, lines: all})
 		s.wholeMu.Unlock()
 	}
 	return all.pageOf(w.through), nil
