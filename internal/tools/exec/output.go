@@ -5,12 +5,15 @@ import (
 	"strings"
 )
 
-// These limits are ported from the reference exec_output.go. The source uses
-// a 500-line/100,000-byte cap, retaining the first 50 and last 20 lines around
-// an OUTPUT_TRUNCATED marker.
+// What one stream of a command puts in the tool result. Past either limit the
+// result carries the first 50 and last 20 lines around an OUTPUT_TRUNCATED
+// marker, and the whole text is retained for paging (output_retention.go).
+// The byte limit was 100,000, ported from the reference exec_output.go; it is
+// 32 KiB by ruling gormlin:274, nearer what other harnesses hand a model
+// (Claude Code 30,000 characters, opencode 50 KiB, Codex 10 KiB).
 const (
 	maxOutputLines   = 500
-	maxOutputBytes   = 100_000
+	maxOutputBytes   = 32 << 10
 	previewHeadLines = 50
 	previewTailLines = 20
 )

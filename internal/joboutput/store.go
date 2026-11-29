@@ -1,9 +1,11 @@
 // Package joboutput captures a command job's output. The bytes are appended to
 // jobs/<job_id>.log (JSONL through internal/filestore, one line per retained
 // chunk with its observed-byte range and source); the capture's coverage is
-// recorded in the job file through the job repository. The quotas are declared
-// bounds: reaching one drops further output, logs it and records it in the
-// job file; it never blocks the process or its cancellation.
+// recorded in the job file through the job repository. One job's output is
+// bounded (seam.JobOutputPerJobBytes, a runaway guard): past that, further output
+// of that job is dropped, logged and recorded in its job file; it never blocks
+// the process or its cancellation. Nothing is bounded across jobs: a shared
+// total once dropped every new job's output when old jobs had filled it.
 package joboutput
 
 import (
@@ -58,7 +60,6 @@ type Store struct {
 	rec        outputRecorder
 	log        *slog.Logger
 	appendLine func(string, any) error
-	scan       scanRetainedFunc // reads retained command jobs for the quota
 
 	mu   sync.Mutex
 	live map[seam.JobTarget]*capture
@@ -82,19 +83,15 @@ func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slo
 	var files *filestore.Store
 	var placement *jobfiles.Store
 	var appendLine func(string, any) error
-	var scan scanRetainedFunc
 	if l != nil {
 		files = l.Files
 		placement = l.Jobs
-		if placement != nil {
-			scan = placement.ScanRetainedHot
-		}
 		if files != nil {
 			appendLine = files.AppendJSONL
 		}
 	}
 	rec, _ := jobs.(outputRecorder)
-	return &Store{files: files, placement: placement, jobs: jobs, rec: rec, appendLine: appendLine, scan: scan, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
+	return &Store{files: files, placement: placement, jobs: jobs, rec: rec, appendLine: appendLine, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}
 }
 
 func validTarget(target seam.JobTarget) bool {
@@ -151,24 +148,8 @@ func (s *Store) Open(ctx context.Context, target seam.JobTarget, owner seam.Host
 	if record.Output != nil {
 		return nil, outputErr(seam.CodeJobConflict, "output capture was already opened")
 	}
-	quota, releaseQuota, err := retainOutputQuota(s.placement.AuthorityID())
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if !transferred {
-			releaseQuota()
-		}
-	}()
-	// Opening never waits for the reading of retained jobs: this capture
-	// reserves against the total so far and the reading adds what it finds.
-	if quota.noteOpen(target.JobID) {
-		s.log.Info("job output capture opened before quota reading finished", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-			"effect", "captures reserve against the total so far; the background reading adds retained jobs' reservations when it lands")
-	}
 	c := newCapture(s, target)
-	c.quota = quota
-	c.ownerDone = func() { releaseQuota(); finishCapture(); finish() }
+	c.ownerDone = func() { finishCapture(); finish() }
 	if err = s.rec.RecordOutput(ctx, target, c.row.coverage()); err != nil {
 		return nil, err
 	}

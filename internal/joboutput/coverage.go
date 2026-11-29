@@ -11,7 +11,6 @@ import (
 const (
 	lossQueue          = "queue_overflow"
 	lossJobQuota       = "job_quota"
-	lossGlobalQuota    = "global_quota"
 	lossPublication    = "publication_failed"
 	lossUnconfirmed    = "publication_unconfirmed"
 	lossInvalid        = "invalid_source"
@@ -29,7 +28,6 @@ type outputChunk struct {
 // producer side (Offer) and merge into row when the capture finishes.
 type capture struct {
 	store  *Store
-	quota  *quotaOwner
 	target seam.JobTarget
 	queue  []outputChunk
 	wake   chan struct{}

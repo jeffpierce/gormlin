@@ -2,16 +2,25 @@ package seam
 
 import "context"
 
-// These output defaults bound both content and metadata. Publication quota is
-// charged durably before object creation, so orphaned objects cannot bypass it.
-// Reaching a cap suppresses further retention, never pipe draining or control.
+// These output defaults bound one job's content and metadata. Reaching the
+// per-job cap suppresses further retention for that job, never pipe draining
+// or control. There is no cap across jobs: a shared total (256 MiB / 65536
+// chunks) used to exist and, once old retained jobs had filled it, every new
+// command lost all of its output (gormlin_bugs:387). What bounds retained
+// output on disk is deleting or archiving jobs, not refusing new output.
+//
+// JobOutputPerJobBytes is a runaway guard, not a budget: a command that prints
+// without end stops being retained there. It was 8 MiB with a separate count
+// of 4096 chunks, and a build that printed a line every few milliseconds
+// reached the count in under a minute with a few hundred KiB kept (ruling
+// gormlin:274). There is no chunk count now. Each retained chunk is charged
+// JobOutputChunkOverheadBytes on top of its data instead, so a job that writes
+// one byte at a time still cannot grow its log without bound.
 const (
-	JobOutputChunkBytes   = 32 << 10
-	JobOutputQueueBytes   = 256 << 10
-	JobOutputPerJobBytes  = 8 << 20
-	JobOutputTotalBytes   = 256 << 20
-	JobOutputPerJobChunks = 4096
-	JobOutputTotalChunks  = 65536
+	JobOutputChunkBytes         = 32 << 10
+	JobOutputQueueBytes         = 256 << 10
+	JobOutputPerJobBytes        = 1 << 30
+	JobOutputChunkOverheadBytes = 64
 	JobOutputQueryBytes   = 64 << 10
 	JobOutputQueryParts   = 128
 )

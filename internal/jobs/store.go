@@ -229,7 +229,7 @@ func (s *Store) RecordOutput(ctx context.Context, target seam.JobTarget, coverag
 	}
 	if coverage.JobTarget != target || coverage.ReservedBytes < 0 || coverage.ReservedChunks < 0 ||
 		coverage.RetainedBytes < 0 || coverage.ReservedBytes > seam.JobOutputPerJobBytes ||
-		coverage.ReservedChunks > seam.JobOutputPerJobChunks || coverage.RetainedBytes > coverage.ReservedBytes {
+		coverage.RetainedBytes > coverage.ReservedBytes {
 		return jobErr(seam.CodeJobInvalid, "output coverage identity or accounting is invalid")
 	}
 	if prior := b.Record.Output; prior != nil && (coverage.ReservedBytes < prior.ReservedBytes ||

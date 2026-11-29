@@ -41,9 +41,6 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("command jobs: recovery: %w", err), closeCommandJobs(authority, log))
 	}
-	// After recovery has settled the previous run's captures, read the output
-	// quota once in the background; the first command waits for it.
-	authority.EstablishOutputQuota()
 	log.Info("command jobs ready", "module", "jobs", "receipt", true,
 		"owner_pid", owner.PID, "owner_creation_token", owner.CreationToken,
 		"recovery_inspected", recovery.Inspected, "recovery_interrupted", recovery.Interrupted,

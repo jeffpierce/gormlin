@@ -11,8 +11,8 @@ import (
 const (
 	// coverageRecordEvery bounds how often a running capture rewrites its job
 	// envelope. Nothing reads the envelope's coverage per chunk: a live capture
-	// answers from memory (inspect), and the quota reading and recovery of a
-	// capture whose process died read its log. The envelope is written when the
+	// answers from memory (inspect), and recovery of a capture whose process
+	// died reads its log. The envelope is written when the
 	// capture opens, at its first chunk (marking the tail unconfirmed, so a
 	// crash is recognised), at most this often after that, and at the end.
 	coverageRecordEvery = 2 * time.Second
@@ -21,8 +21,11 @@ const (
 )
 
 // publishChunk appends one chunk to the job's log, or records why it was not
-// retained. A quota is a declared bound: the chunk becomes a gap, the event is
-// logged and the new loss reason is recorded in the job file. An append whose
+// retained. The only bound is the job's own (seam.JobOutputPerJobBytes, with
+// each chunk charged its data plus seam.JobOutputChunkOverheadBytes): past it
+// the chunk becomes a gap, the event is logged and the new loss reason is
+// recorded in the job file. There is no bound shared between
+// jobs: what earlier jobs kept never costs a new job its output. An append whose
 // result is unknown never stops later chunks: the log cuts a torn tail before
 // every append, so output keeps flowing and the chunk is read back at the end.
 func (c *capture) publishChunk(chunk outputChunk) error {
@@ -36,15 +39,12 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 		}
 	}()
 	c.mu.Lock()
-	if c.row.reservedBytes+n > seam.JobOutputPerJobBytes || c.row.reservedChunks+1 > seam.JobOutputPerJobChunks {
+	charge := n + seam.JobOutputChunkOverheadBytes
+	if c.row.reservedBytes+charge > seam.JobOutputPerJobBytes {
 		c.gapAndUnlock(chunk, lossJobQuota)
 		return nil
 	}
-	if !c.quota.reserve(n) {
-		c.gapAndUnlock(chunk, lossGlobalQuota)
-		return nil
-	}
-	c.row.reservedBytes, c.row.reservedChunks = c.row.reservedBytes+n, c.row.reservedChunks+1
+	c.row.reservedBytes, c.row.reservedChunks = c.row.reservedBytes+charge, c.row.reservedChunks+1
 	c.uncertainBefore = c.row.unobservedTail
 	c.row.unobservedTail = true
 	c.row.addReason(lossUnconfirmed)
@@ -148,7 +148,8 @@ func (c *capture) gapAndUnlock(chunk outputChunk, reason string) {
 	if isNew {
 		c.store.log.Warn("job output loss", "job_id", c.target.JobID, "job_attempt_id", c.target.JobAttemptID,
 			"reason", reason, "retained_bytes", coverage.RetainedBytes, "reserved_bytes", coverage.ReservedBytes,
-			"reserved_chunks", coverage.ReservedChunks, "decision", "recorded_in_job_file", "effect", "job output has a gap")
+			"reserved_chunks", coverage.ReservedChunks, "limit_bytes", seam.JobOutputPerJobBytes, "chunk_overhead_bytes", seam.JobOutputChunkOverheadBytes,
+			"decision", "recorded_in_job_file", "effect", "job output has a gap")
 		if err := c.store.rec.RecordOutput(context.Background(), c.target, coverage); err != nil {
 			c.store.log.Error("job output loss not recorded", "job_id", c.target.JobID, "reason", reason, "error", err.Error(), "effect", "output gap missing from the job file")
 		}

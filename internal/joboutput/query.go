@@ -113,6 +113,12 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 		row.unobservedTail = true
 		return row.coverage(), nil
 	}
+	if row.closed {
+		// A closed capture recorded its final totals in the job file when it
+		// finished. Its log is not read again to learn them: every page of a
+		// read comes through here, and the log can be as large as the job cap.
+		return row.coverage(), nil
+	}
 	if _, err := s.fromLog(ctx, target, &row); err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
@@ -164,22 +170,19 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		return seam.JobOutputPage{}, err
 	}
 	row := rowFromCoverage(coverage)
-	segments, err := s.projectedSegments(ctx, query.JobTarget, row.durableThrough)
+	// The page plus redaction context on both sides: never the whole output.
+	from := max(query.Cursor-redactionContextBytes, 0)
+	through := min(query.Cursor+int64(maxBytes)+redactionContextBytes, row.durableThrough)
+	projected, err := s.projectedSegments(ctx, query.JobTarget, from, through, row.durableThrough)
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
+	segments := projected.segments
 
 	page := seam.JobOutputPage{Coverage: coverage, Parts: make([]seam.JobOutputPart, 0), RequestedCursor: query.Cursor, NextCursor: query.Cursor}
-	page.RedactionContextIncomplete = coverage.UnobservedTail || !coverage.Closed || coverage.DroppedBytes > 0
-	var retainedThrough int64
-	for _, segment := range segments {
-		if segment.start != retainedThrough {
-			page.RedactionContextIncomplete = true
-		}
-		retainedThrough = segment.end
-	}
-	if retainedThrough < row.durableThrough {
-		page.RedactionContextIncomplete = true
+	page.RedactionContextIncomplete = coverage.UnobservedTail || !coverage.Closed || coverage.DroppedBytes > 0 || projected.gapSeen
+	if projected.next < 0 && projected.lastEnd < row.durableThrough {
+		page.RedactionContextIncomplete = true // the log ends before the covered output does
 	}
 	position, dataBytes := query.Cursor, 0
 	stoppedBeforeEnd := false
@@ -235,8 +238,17 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		}
 	}
 	if !stoppedBeforeEnd && position < row.durableThrough && len(page.Parts) < seam.JobOutputQueryParts {
-		page.Parts = append(page.Parts, seam.JobOutputPart{Start: position, End: row.durableThrough, Gap: true, GapReason: gapReason(row)})
-		position = row.durableThrough
+		// Every line of the window is used up. What follows is unretained up to
+		// the next line of the log, or to the end of the covered output when the
+		// log has no more lines. A next line that starts here is simply the next page.
+		end := row.durableThrough
+		if projected.next >= 0 {
+			end = projected.next
+		}
+		if end > position {
+			page.Parts = append(page.Parts, seam.JobOutputPart{Start: position, End: end, Gap: true, GapReason: gapReason(row)})
+			position = end
+		}
 	}
 	page.NextCursor = position
 	// UnobservedTail is a coverage gap, not a promise of another readable

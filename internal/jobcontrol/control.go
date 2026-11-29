@@ -141,9 +141,6 @@ func (a *Authority) shutdown() {
 	for _, e := range a.live {
 		entries = append(entries, e)
 	}
-	if a.quotaCancel != nil {
-		a.quotaCancel()
-	}
 	a.mu.Unlock()
 	a.admitMu.Unlock()
 	var cleanupDone = make(chan struct{}, len(entries))
