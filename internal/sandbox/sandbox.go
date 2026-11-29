@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -146,7 +147,11 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 			return Confined{}, launchSpec{}, wrapped{}, err
 		}
 	}
-	temp, err := os.MkdirTemp("", "gormlin-sbx-")
+	scratch, err := procspawn.WorkerTempRoot()
+	if err != nil {
+		return Confined{}, launchSpec{}, wrapped{}, err
+	}
+	temp, err := os.MkdirTemp(scratch, "gormlin-sbx-")
 	if err != nil {
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: create temp folder: %w", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/provider/codex/managedhome"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -83,6 +84,11 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 		}
 	}()
 	env, rustLog := withRetryTracing(codexChildEnvironment(l.env, filepath.Dir(l.binary), home.Path()))
+	scratch, err := procspawn.WorkerTempRoot()
+	if err != nil {
+		return nil, err
+	}
+	env = procspawn.WorkerTempEnv(env, scratch)
 	startedIdentity := appserver.ProcessIdentity{}
 	conn, err := appserver.Dial(openCtx, appserver.Options{Binary: l.binary, CommandBinary: l.launchBinary, CommandPrefix: append([]string(nil), l.launchPrefix...), Dir: home.Path(), Env: env, RequireProcessTree: true, ProcessTreeName: lease.JobName(), OnProcessStarted: func(id appserver.ProcessIdentity) error {
 		l.log.Info("codex_retry_tracing_configured", "module", "provider.codex.managed", "receipt", true,

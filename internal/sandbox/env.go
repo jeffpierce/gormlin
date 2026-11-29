@@ -44,7 +44,7 @@ func MinimalEnv(host []string, workspace, temp string, extra []string) []string 
 			set(name, value)
 		}
 	}
-	for _, name := range []string{"TEMP", "TMP", "TMPDIR"} {
+	for _, name := range []string{"TEMP", "TMP", "TMPDIR", "GOTMPDIR"} {
 		set(name, temp)
 	}
 	set("GORMLIN_WORKSPACE", workspace)

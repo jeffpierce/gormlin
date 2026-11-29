@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -98,7 +99,11 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
 	var release func()
 	if full {
-		spec.Env, release = os.Environ(), func() {}
+		scratch, err := procspawn.WorkerTempRoot()
+		if err != nil {
+			return Prepared{}, err
+		}
+		spec.Env, release = procspawn.WorkerTempEnv(os.Environ(), scratch), func() {}
 		logFullTierLaunch(ctx, string(execution.StandingAgentID), executable, cwd)
 	} else if t.confiner == nil {
 		spec.Env, _ = filterEnvironment(os.Environ())

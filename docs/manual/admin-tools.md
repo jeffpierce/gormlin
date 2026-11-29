@@ -82,6 +82,8 @@ Which shell programs agents' commands run under. Four named runtimes are listed:
 
 Under each box Gormlin shows what it holds and what it sees: **Saved desired value**, **Observed state**, **Observed executable**, **Discovery source**, and an **Unresolved cause** if the runtime could not be found. **Refresh runtime state** rereads; **Save runtime settings** saves and reads the result back (`Saved and read back configuration revision N.`).
 
+To choose a scratch directory for local builds, set `GORMLIN_WORKER_TEMP` to an absolute directory in Gormlin's launch environment and restart Gormlin. Host commands, background command jobs, and managed Codex processes use that directory for `GOTMPDIR`, `TEMP`, `TMP`, and `TMPDIR`. OS-confined commands use private subdirectories which Gormlin removes when the command finishes.
+
 ## Review commit attribution
 
 When Gormlin lands a reviewed change as a git commit, you can have it add co-author trailer lines. Enter complete trailer lines, one per line, in the full form `Co-Authored-By: Name <email@example.com>`. Leave the list empty to add no co-author trailer to review commits. You own the identity that appears in every landed commit. **Save attribution** applies it (`Review attribution saved at configuration revision N.`); **Discard** reverts. See [Work](work.md#reviewing-a-runs-changes).
