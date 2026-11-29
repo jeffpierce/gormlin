@@ -89,6 +89,7 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 			select {
 			case <-h.Retired():
 			case <-ctx.Done():
+				b.logCloseWaiting(a, observation, preparation, join, ctx.Err())
 				return ctx.Err()
 			}
 			return b.finishClose(ctx)
@@ -110,8 +111,9 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 					b.postCloseBlocked(a, err)
 					return err
 				}
-				if _, err = a.PermitShell(ctx); err != nil {
-					return err
+				if permitted, permitErr := a.PermitShell(ctx); permitErr != nil {
+					b.logCloseWaiting(a, permitted, preparation, join, permitErr)
+					return permitErr
 				}
 				continue
 			}
@@ -120,6 +122,7 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 		_, changed := a.Observe()
 		select {
 		case <-ctx.Done():
+			b.logCloseWaiting(a, observation, preparation, join, ctx.Err())
 			return ctx.Err()
 		case <-changed:
 		case <-time.After(50 * time.Millisecond):

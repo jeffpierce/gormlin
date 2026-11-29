@@ -155,12 +155,20 @@ func (w *windowStartup) runWindowLifetime(requests context.Context, host *cef.Ho
 			lost = nil
 		}
 		w.announceShutdown(true)
-		for {
+		quitStarted := time.Now()
+		for try := 1; ; try++ {
 			ctx, cancel := context.WithTimeout(context.Background(), windowCloseTimeout)
 			err := w.closeNative(ctx)
 			cancel()
 			if err == nil {
+				w.log.Info("app.quit.native_closed", "module", "cli", "receipt", true, "reason", reason, "tries", try, "elapsed_ms", time.Since(quitStarted).Milliseconds())
 				return reason, w.shutdownOwners()
+			}
+			if !errors.Is(err, cef.ErrCloseDeclined) {
+				// The owner that held the close logs its own line (browser close still
+				// waiting); this one counts the tries whichever step returned.
+				w.log.Warn("app.quit.still_closing", "module", "cli", "receipt", true, "reason", reason, "try", try,
+					"elapsed_ms", time.Since(quitStarted).Milliseconds(), "cause", err.Error(), "effect", "application still open; the close is tried again")
 			}
 			if errors.Is(err, cef.ErrCloseDeclined) {
 				if reason == "restart-requested" {
