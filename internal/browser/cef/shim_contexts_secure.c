@@ -52,7 +52,11 @@ int shim_context_shares_other(cef_request_context_t* actual, int kind) {
     if (kinds[i] == kind) continue;
     same = shares = 0;
     cef_request_context_t* other = shim_context_for_kind(kinds[i]);
-    if (!other && kinds[i] == SHIM_CONTEXT_PRIVATE) continue;
+    /* A context that does not exist cannot share storage. The secure one is
+     * NULL after a secure tab closes until the next secure tab starts a new
+     * profile (gormlin_bugs:402); counting that gap as sharing refused every
+     * new tab and fetch browser. Content and shell stay fail-closed. */
+    if (!other && (kinds[i] == SHIM_CONTEXT_PRIVATE || kinds[i] == SHIM_CONTEXT_SECURE)) continue;
     if (!compare(actual, other, &same, &shares)) return 1;
     if (same || shares) return 1;
   }
