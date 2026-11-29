@@ -45,12 +45,11 @@ func (s *Store) CaptureSummary(ctx context.Context, q seam.UsageSummaryRequest) 
 		return captured, errors.New("usage cursor key is outside its window; refresh first page")
 	}
 	// One detached read feeds every counter, bucket, detail row and valuation.
+	// The window and detail page are bounded separately. Totals and pricing
+	// must include every matching attempt, even on a high-volume day.
 	states := s.windowAttempts(q.Filter, w.start, w.end)
 	if err := ctx.Err(); err != nil {
 		return captured, err
-	}
-	if len(states) > summaryWindowAttemptLimit {
-		return captured, errors.New("usage window exceeds 10000 attempts; narrow filters/window")
 	}
 	captured.Attempts = views(states)
 	groups := map[string]int{}
