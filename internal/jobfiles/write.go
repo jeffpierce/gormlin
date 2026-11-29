@@ -241,6 +241,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	}
 	indexUpdate = time.Since(indexStarted)
 	s.completeEnvelopeWriteLocked(job.ID)
+	s.noteKindHint(job)
 	committed = true
 	return true, nil
 }

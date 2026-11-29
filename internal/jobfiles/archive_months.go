@@ -249,6 +249,19 @@ func (s *Store) archivedHome(kind, id string) string {
 	return KindArchiveMonthFolder(kind, month)
 }
 
+// readArchiveMonthsAtOpen reads, for every kind, which archive month folder holds each archived job, once when the
+// jobs home is opened and before anything can be waiting on it. Read lazily instead, the first lookup per kind listed
+// every month folder while holding the months mutex inside a caller that held the jobs-home mutex: the boot-time
+// 'jobs home lock held long' lines of 2026-11-29 (settleChildAtStart 58-110 ms, a .review placement 60 ms).
+func (s *Store) readArchiveMonthsAtOpen(kinds []string) {
+	m := &s.months
+	for _, kind := range kinds {
+		m.mu.Lock()
+		s.monthsOfLocked(kind)
+		m.mu.Unlock()
+	}
+}
+
 // idHomes is every folder that can hold id's files: the active folder, the flat archive folder and its month folder.
 func (s *Store) idHomes(kind, id string) []string {
 	homes := []string{KindFolder(kind), KindArchiveFolder(kind)}

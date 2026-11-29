@@ -29,6 +29,7 @@ type rootAuthority struct {
 	layoutErr  error
 	kinds      kindSet       // the kinds with a folder (layout.go)
 	months     archiveMonths // which month folder holds each archived id (archive_months.go)
+	kindHints  sync.Map      // id -> kind, lock-free, so an exact read looks in that kind's folders first (read_offlock.go)
 
 	mu                  sync.Mutex
 	active              map[string]Job         // active envelopes of the kinds in indexedKinds

@@ -23,7 +23,6 @@ import (
 // while this handle is open, and the writer retries it for a bounded time and logs that it waited
 // (filestore replaceRetry): the handle is open only for the read of the bytes, not their decode.
 func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
-	site := "sidecar read " + ext
 	started := time.Now()
 	var wait, held, read, decode time.Duration
 	attempts, size := 0, 0
@@ -34,22 +33,19 @@ func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
 	var data []byte
 	for {
 		attempts++
-		asked := time.Now()
-		s.mu.Lock()
-		got := time.Now()
+		// No jobs-home mutex: the placement is stats and the kind/month maps (read_offlock.go). wait and held stay 0.
 		var placeErr error
-		rel, placeErr = s.sidecarPathLocked(id, ext)
-		hold := time.Since(got)
-		s.mu.Unlock()
-		s.lockReceipt(site, got.Sub(asked), hold)
-		wait, held = wait+got.Sub(asked), held+hold
+		rel, placeErr = s.sidecarPath(id, ext)
+		if errors.Is(placeErr, errConflictingCopies) && attempts < readLooks {
+			continue // two stats straddled one move: look again
+		}
 		if placeErr != nil {
 			return placeErr
 		}
 		readFrom := time.Now()
 		data, err = s.readSidecarFile(rel)
 		read += time.Since(readFrom)
-		if errors.Is(err, os.ErrNotExist) && attempts == 1 {
+		if errors.Is(err, os.ErrNotExist) && attempts < readLooks {
 			continue // moved between the placement and the open, or absent: look once more
 		}
 		if err != nil {

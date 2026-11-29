@@ -35,27 +35,39 @@ func (s *Store) readRetainedLocked(id, hint string) (Job, string, error) {
 	return job, folder, err
 }
 
-// ReadRetained resolves one envelope across both homes without hiding corruption. It reads the file under the
-// jobs-home mutex. A replace of the envelope no longer needs that (filestore replaceRetry waits out a reader's open
-// handle for up to 200 ms), but a move still does: archive, unarchive and delete rename or remove the envelope with
-// the mutex held and do not retry (filestore Move is one os.Rename), and ReadJSON opens the file with os.Open, which
-// on Windows does not share delete, so a read outside the mutex could fail a concurrent move of this job. An
-// envelope is small; the hold is logged (lockFor).
+// ReadRetained resolves one envelope across both homes without hiding corruption, without the jobs-home mutex: the
+// placement is a few stats and the file is read through a handle that shares delete (read_offlock.go says why a
+// concurrent write, move or delete is safe against it).
 func (s *Store) ReadRetained(id string) (Job, bool, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return Job{}, false, err
 	}
 	defer finish()
-	defer s.lockFor("retained read")()
-	job, folder, err := s.readRetainedLocked(id, s.kindHintLocked(id))
+	if _, err := path(id); err != nil {
+		return Job{}, false, err
+	}
+	// No jobs-home mutex: jobFolderLocked only stats and reads the kind and month maps (read_offlock.go).
+	job, folder, err := s.readPlacedEnvelope(id, func() (string, error) {
+		return s.jobFolderLocked(id, s.kindHint(id))
+	})
 	return job, homeArchived(folder), err
 }
 
 // sidecarPathLocked is where id's sidecar of ext is: beside the envelope, or in the kind's other folder when a
 // move left it there.
 func (s *Store) sidecarPathLocked(id, ext string) (string, error) {
-	home, err := s.jobFolderLocked(id, s.kindHintLocked(id))
+	return s.sidecarPathHinted(id, ext, s.kindHintLocked(id))
+}
+
+// sidecarPath is sidecarPathLocked for a reader that holds no jobs-home mutex (read_offlock.go): the hint comes
+// from the lock-free kind map, and the lookup itself only stats and reads the kind and month maps.
+func (s *Store) sidecarPath(id, ext string) (string, error) {
+	return s.sidecarPathHinted(id, ext, s.kindHint(id))
+}
+
+func (s *Store) sidecarPathHinted(id, ext, hint string) (string, error) {
+	home, err := s.jobFolderLocked(id, hint)
 	if err != nil {
 		return "", err
 	}

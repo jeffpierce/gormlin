@@ -14,18 +14,20 @@ type ArchivePlacement struct {
 	ArchivedAt time.Time
 }
 
-// ReadArchived reads an archived envelope and its placement under the same lock.
+// ReadArchived reads an archived envelope and its placement, without the jobs-home mutex (read_offlock.go): the
+// envelope and its stamp are each read whole through handles that share delete. A restore or re-archive between the
+// two reads is seen as the placement the envelope was read from, as a reader that let go of the mutex before using
+// its answer always saw.
 func (s *Store) ReadArchived(ctx context.Context, id string) (Job, ArchivePlacement, error) {
 	finish, err := s.beginUse()
 	if err != nil {
 		return Job{}, ArchivePlacement{}, err
 	}
 	defer finish()
-	defer s.lockFor("archived job read")()
 	if err := ctx.Err(); err != nil {
 		return Job{}, ArchivePlacement{}, err
 	}
-	job, folder, err := s.readRetainedLocked(id, s.kindHintLocked(id))
+	job, folder, err := s.readPlacedEnvelope(id, func() (string, error) { return s.jobFolderLocked(id, s.kindHint(id)) })
 	if err != nil {
 		return Job{}, ArchivePlacement{}, err
 	}

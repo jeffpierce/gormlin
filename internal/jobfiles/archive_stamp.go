@@ -62,7 +62,9 @@ func (s *Store) removeArchiveStampLocked(home, id string) error {
 // archivedAtLocked reads when id, archived in home, was archived. ErrArchiveAgeUnknown says no readable stamp exists.
 func (s *Store) archivedAtLocked(home, id string) (time.Time, error) {
 	var stamp archiveStamp
-	switch err := s.files.ReadJSON(archiveStampRel(home, id), &stamp); {
+	// Read through a handle that shares delete, as every envelope read does: it also runs without the jobs-home
+	// mutex (ReadArchived, ArchivedAt), and a move or delete of the stamp must not fail against it (read_offlock.go).
+	switch err := s.readJSONShared(archiveStampRel(home, id), &stamp); {
 	case errors.Is(err, os.ErrNotExist):
 		return time.Time{}, ErrArchiveAgeUnknown
 	case err != nil:
@@ -84,11 +86,11 @@ func (s *Store) ArchivedAt(ctx context.Context, id string) (time.Time, error) {
 	if _, err := path(id); err != nil {
 		return time.Time{}, err
 	}
-	defer s.lockFor("archive age read")()
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}
-	_, folder, err := s.readRetainedLocked(id, s.kindHintLocked(id))
+	// No jobs-home mutex: an observation for a report (read_offlock.go).
+	_, folder, err := s.readPlacedEnvelope(id, func() (string, error) { return s.jobFolderLocked(id, s.kindHint(id)) })
 	if err != nil {
 		return time.Time{}, err
 	} else if !homeArchived(folder) {

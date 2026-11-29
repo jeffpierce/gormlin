@@ -145,7 +145,7 @@ func (s *Store) uniqueInKind(id, ext, kind string) (string, error) {
 		}
 		if ok {
 			if found != "" {
-				return "", fmt.Errorf("job %s has conflicting %s copies in both homes; both preserved", id, ext)
+				return "", fmt.Errorf("job %s has conflicting %s copies in both homes; both preserved: %w", id, ext, errConflictingCopies)
 			}
 			found = home
 		}

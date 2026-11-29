@@ -97,7 +97,10 @@ func Open(files *filestore.Store, log *slog.Logger) (*Store, error) {
 	// The first Open of a root moves what is still in the old flat layout before anything reads it (layout_migrate.go).
 	root.layoutOnce.Do(func() {
 		if root.layoutErr = migrateFlatLayout(store); root.layoutErr == nil {
-			_, root.layoutErr = store.knownKinds(true)
+			var kinds []string
+			if kinds, root.layoutErr = store.knownKinds(true); root.layoutErr == nil {
+				store.readArchiveMonthsAtOpen(kinds)
+			}
 		}
 	})
 	if root.layoutErr != nil {
@@ -126,16 +129,17 @@ func (s *Store) Read(id string) (Job, error) {
 	if _, err := path(id); err != nil {
 		return Job{}, err
 	}
-	defer s.lockFor("read")() // read under the mutex: see ReadRetained for why
-	home, err := s.uniqueLocked(id, ".json", s.kindHintLocked(id))
-	if err != nil {
-		return Job{}, err
-	}
-	if home == "" || homeArchived(home) {
-		return Job{}, fmt.Errorf("job %s is not active: %w", id, os.ErrNotExist)
-	}
-	var job Job
-	err = s.files.ReadJSON(home+"/"+id+".json", &job)
+	// No jobs-home mutex (read_offlock.go).
+	job, _, err := s.readPlacedEnvelope(id, func() (string, error) {
+		home, err := s.uniqueLocked(id, ".json", s.kindHint(id))
+		if err != nil {
+			return "", err
+		}
+		if home == "" || homeArchived(home) {
+			return "", fmt.Errorf("job %s is not active: %w", id, os.ErrNotExist)
+		}
+		return home, nil
+	})
 	return job, err
 }
 
