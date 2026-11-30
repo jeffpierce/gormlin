@@ -27,19 +27,22 @@ type reply struct {
 }
 
 type commandReply struct {
-	CommandID        seam.OpaqueID          `json:"command_id"`
-	ReceiptID        seam.OpaqueID          `json:"receipt_id"`
-	Action           seam.LiveControlAction `json:"action"`
-	OperationID      seam.OpaqueID          `json:"operation_id"`
-	State            string                 `json:"state"`
-	Reason           string                 `json:"reason,omitempty"`
-	Disposition      string                 `json:"disposition,omitempty"`
-	Issued           bool                   `json:"issued"`
-	Acknowledged     bool                   `json:"acknowledged"`
-	TerminalObserved bool                   `json:"terminal_observed"`
-	NoEffect         bool                   `json:"no_effect"`
-	Failure          *compactFailure        `json:"failure,omitempty"`
-	SteerDelivery    *steerDeliverySummary  `json:"steer_delivery,omitempty"`
+	CommandID                  seam.OpaqueID          `json:"command_id"`
+	ReceiptID                  seam.OpaqueID          `json:"receipt_id"`
+	Action                     seam.LiveControlAction `json:"action"`
+	OperationID                seam.OpaqueID          `json:"operation_id"`
+	State                      string                 `json:"state"`
+	Reason                     string                 `json:"reason,omitempty"`
+	Disposition                string                 `json:"disposition,omitempty"`
+	Issued                     bool                   `json:"issued"`
+	LocalCancellationRequested bool                   `json:"local_cancellation_requested,omitempty"`
+	RequestHandedOff           bool                   `json:"request_handed_off,omitempty"`
+	Acknowledged               bool                   `json:"acknowledged"`
+	TerminalObserved           bool                   `json:"terminal_observed"`
+	NoEffect                   bool                   `json:"no_effect"`
+	Failure                    *compactFailure        `json:"failure,omitempty"`
+	SteerDelivery              *steerDeliverySummary  `json:"steer_delivery,omitempty"`
+	DetachObserved             bool                   `json:"detach_observed,omitempty"`
 }
 
 type compactFailure struct {
@@ -52,6 +55,13 @@ type steerDeliverySummary struct {
 	Mode      string `json:"mode"`
 	Boundary  string `json:"boundary,omitempty"`
 	HandedOff bool   `json:"handed_off"`
+}
+
+type queryFailure struct {
+	Code    seam.Code `json:"code"`
+	Message string    `json:"message"`
+	Source  string    `json:"source,omitempty"`
+	Cause   string    `json:"cause,omitempty"`
 }
 
 type queryTarget struct {
@@ -82,6 +92,14 @@ type queryInspection struct {
 	WorkOriginID         seam.OpaqueID `json:"work_origin_id,omitempty"`
 	OriginOperationID    seam.OpaqueID `json:"origin_operation_id,omitempty"`
 	AcceptedOperationID  seam.OpaqueID `json:"accepted_operation_id,omitempty"`
+	ConversationID       seam.OpaqueID `json:"conversation_id,omitempty"`
+	State                string        `json:"state"`
+	RetainedActive       bool          `json:"retained_active"`
+	ResultAvailable      bool          `json:"result_available"`
+	Outcome              seam.Outcome  `json:"outcome,omitempty"`
+	Live                 bool          `json:"live"`
+	Reason               string        `json:"reason"`
+	LiveFailure          *queryFailure `json:"live_failure,omitempty"`
 }
 type failure struct {
 	Code                  seam.Code `json:"code"`
@@ -116,17 +134,19 @@ func Handler(control Control) tools.RichHandler {
 				var inspection seam.WorkerControlInspection
 				inspection, err = inspector.InspectWorkerControl(ctx, actor, p.OperationID)
 				if err == nil {
-					out.Inspection = &queryInspection{RequestedOperationID: inspection.RequestedOperationID,
-						IdentityKind: inspection.IdentityKind, WorkOriginID: inspection.WorkOriginID,
-						OriginOperationID: inspection.OriginOperationID, AcceptedOperationID: inspection.AcceptedOperationID}
-					out.Target = projectQueryTarget(inspection, inspection.Target)
+					out.Inspection = projectInspection(inspection)
+					if inspection.Target != nil {
+						out.Target = projectQueryTarget(inspection, inspection.Target)
+					}
 				}
 				break
 			}
 			var target seam.LiveControlTarget
 			target, err = control.QueryLiveControl(ctx, actor, p.OperationID)
 			if err == nil {
-				out.Target = projectQueryTarget(seam.WorkerControlInspection{AcceptedOperationID: target.OperationID, Live: true}, &target)
+				inspection := seam.WorkerControlInspection{AcceptedOperationID: target.OperationID, Live: true}
+				out.Inspection = projectInspection(inspection)
+				out.Target = projectQueryTarget(inspection, &target)
 			}
 		case "read":
 			out.CommandID = p.CommandID
@@ -192,6 +212,7 @@ func projectCommand(command seam.LiveControlCommand) *commandReply {
 	if result := command.Result; result != nil {
 		out.State, out.Reason, out.Disposition = result.State, result.Reason, result.Disposition
 		out.Issued, out.Acknowledged, out.TerminalObserved, out.NoEffect = result.Issued, result.Acknowledged, result.TerminalObserved, result.NoEffect
+		out.LocalCancellationRequested, out.RequestHandedOff = result.LocalCancellationRequested, result.RequestHandedOff
 		if result.Failure != nil {
 			out.Failure = &compactFailure{Source: boundedText(result.Failure.Source, 80), Code: boundedText(result.Failure.Code, 80),
 				Message: boundedText(result.Failure.Message, 240)}
@@ -199,6 +220,7 @@ func projectCommand(command seam.LiveControlCommand) *commandReply {
 		if delivery := result.SteerDelivery; delivery != nil {
 			out.SteerDelivery = &steerDeliverySummary{Mode: delivery.Mode, Boundary: string(delivery.Boundary), HandedOff: !delivery.HandedAt.IsZero()}
 		}
+		out.DetachObserved = result.Detach != nil
 	}
 	return out
 }
@@ -214,6 +236,18 @@ func boundedText(value string, max int) string {
 	return value
 }
 
+func projectInspection(inspection seam.WorkerControlInspection) *queryInspection {
+	out := &queryInspection{RequestedOperationID: inspection.RequestedOperationID, IdentityKind: inspection.IdentityKind,
+		WorkOriginID: inspection.WorkOriginID, OriginOperationID: inspection.OriginOperationID,
+		AcceptedOperationID: inspection.AcceptedOperationID, ConversationID: inspection.Conversation.ConversationID,
+		State: inspection.State, RetainedActive: inspection.RetainedActive, ResultAvailable: inspection.ResultAvailable,
+		Outcome: inspection.Outcome, Live: inspection.Live, Reason: inspection.Reason}
+	if failure := inspection.LiveFailure; failure != nil {
+		out.LiveFailure = &queryFailure{Code: failure.Code, Message: boundedText(failure.Message, 240),
+			Source: boundedText(failure.Source, 80), Cause: boundedText(failure.Cause, 80)}
+	}
+	return out
+}
 func projectQueryTarget(inspection seam.WorkerControlInspection, target *seam.LiveControlTarget) *queryTarget {
 	out := &queryTarget{OperationID: inspection.AcceptedOperationID, ConversationID: inspection.Conversation.ConversationID,
 		State: inspection.State, Live: inspection.Live, Reason: inspection.Reason}

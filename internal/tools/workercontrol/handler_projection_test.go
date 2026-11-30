@@ -16,8 +16,11 @@ type projectionControl struct {
 	inspection seam.WorkerControlInspection
 }
 
-func (c projectionControl) ControlLive(context.Context, seam.LiveControlBegin) (seam.LiveControlCommand, error) {
-	return c.command, nil
+func (c projectionControl) ControlLive(_ context.Context, begin seam.LiveControlBegin) (seam.LiveControlCommand, error) {
+	command := c.command
+	command.CommandID, command.ReceiptID = begin.CommandID, seam.NewOpaqueID()
+	command.Target.OperationID = begin.Target.OperationID
+	return command, nil
 }
 func (c projectionControl) ReadLiveControl(context.Context, seam.LiveControlActor, seam.OpaqueID) (seam.LiveControlCommand, error) {
 	return c.command, nil
@@ -33,7 +36,7 @@ func (projectionControl) LiveControlHistory(context.Context, seam.LiveControlAct
 }
 
 func TestWorkerRepliesProjectControlAndQueryWithoutLosingReadDetail(t *testing.T) {
-	text := strings.Repeat("steer-secret-", 160)
+	text := strings.Repeat("s", 2000)
 	target := projectionTarget()
 	command := seam.LiveControlCommand{CommandID: "command-1", ReceiptID: "receipt-1", Action: seam.LiveControlSteer,
 		Text: text, Actor: seam.LiveControlActor{PrincipalID: "actor"}, OriginalActor: seam.LiveControlActor{PrincipalID: "actor"},
@@ -42,7 +45,7 @@ func TestWorkerRepliesProjectControlAndQueryWithoutLosingReadDetail(t *testing.T
 			SteerDelivery: &seam.QueuedSteerDelivery{Mode: "graceful", Boundary: "tool_round", QueueSequence: 3}, Target: target}}
 	inspection := seam.WorkerControlInspection{RequestedOperationID: target.OperationID, IdentityKind: "accepted_operation",
 		AcceptedOperationID: target.OperationID, Conversation: target.Conversation, State: "running", Live: true,
-		Reason: "exact_accepted_operation_is_live", Target: &target}
+		Reason: "exact_accepted_operation_is_live", RetainedActive: true, ResultAvailable: true, Outcome: seam.OutcomeCompleted, Target: &target}
 	control := projectionControl{command: command, inspection: inspection}
 
 	steer := invokeWorkerTool(t, control, `{"action":"steer","operation_id":"operation-1","text":`+quote(t, text)+`}`)
@@ -54,8 +57,8 @@ func TestWorkerRepliesProjectControlAndQueryWithoutLosingReadDetail(t *testing.T
 	oldSteer, _ := json.Marshal(map[string]any{"action": "steer", "command_id": command.CommandID, "command": command, "disposition": "acted"})
 	t.Logf("worker_steer bytes before=%d after=%d", len(oldSteer), len(steer.Content))
 	commandReply, _ := steerReply["command"].(map[string]any)
-	if len(steer.Content) >= 1000 || strings.Contains(steer.Content, text) || commandReply["command_id"] != string(command.CommandID) ||
-		commandReply["receipt_id"] != string(command.ReceiptID) || commandReply["state"] != seam.LiveControlAcknowledged || commandReply["reason"] != "steer_acknowledged" {
+	if len(text) != 2000 || len(steer.Content) >= 1000 || strings.Contains(steer.Content, text) || commandReply["command_id"] == "" ||
+		commandReply["receipt_id"] == "" || commandReply["state"] != seam.LiveControlAcknowledged || commandReply["reason"] != "steer_acknowledged" {
 		t.Fatalf("steer projection missing required facts or still large/echoing text: %s", steer.Content)
 	}
 	for _, omitted := range []string{`"text"`, `"actor"`, `"original_actor"`, `"target"`, `"observed_provider"`} {
@@ -72,7 +75,7 @@ func TestWorkerRepliesProjectControlAndQueryWithoutLosingReadDetail(t *testing.T
 	if err := json.Unmarshal([]byte(query.Content), &queryReply); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(query.Content, `"target"`) != 1 || strings.Contains(query.Content, "credential_reference_id") ||
+	if strings.Count(query.Content, `"target"`) != 1 || !strings.Contains(query.Content, `"outcome":"completed"`) || !strings.Contains(query.Content, `"result_available":true`) || strings.Contains(query.Content, "credential_reference_id") ||
 		strings.Contains(query.Content, "credential_source") || strings.Contains(query.Content, "native_home") || strings.Contains(query.Content, "registration_id") {
 		t.Fatalf("query did not return one redacted target projection: %s", query.Content)
 	}
@@ -128,4 +131,74 @@ func quote(t *testing.T, value string) string {
 		t.Fatal(fmt.Errorf("encode test input: %w", err))
 	}
 	return string(raw)
+}
+
+func TestWorkerQueryKeepsRetainedStatusWithoutUnqualifiedTarget(t *testing.T) {
+	inspection := seam.WorkerControlInspection{RequestedOperationID: "operation-retained", IdentityKind: "accepted_operation",
+		AcceptedOperationID: "operation-retained", State: "completed", ResultAvailable: true,
+		Outcome: seam.OutcomeFailed, Live: false, Reason: "retained_result_only",
+		LiveFailure: &seam.WorkerControlQueryFailure{Code: "ERR-LIVE-UNAVAILABLE", Message: strings.Repeat("failure detail ", 40), Source: "registry", Cause: "not_qualified"}}
+	result := invokeWorkerTool(t, projectionControl{inspection: inspection}, "{\"action\":\"query\",\"operation_id\":\"operation-retained\"}")
+	var reply map[string]any
+	if err := json.Unmarshal([]byte(result.Content), &reply); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := reply["inspection"].(map[string]any)
+	failure, _ := status["live_failure"].(map[string]any)
+	if reply["target"] != nil || status["state"] != "completed" || status["outcome"] != string(seam.OutcomeFailed) ||
+		status["result_available"] != true || status["live"] != false || status["reason"] != "retained_result_only" ||
+		failure["code"] != "ERR-LIVE-UNAVAILABLE" || len(failure["message"].(string)) > 240 {
+		t.Fatalf("unqualified query lost retained state or emitted target: %s", result.Content)
+	}
+}
+
+func TestWorkerStopAndDetachRepliesKeepControlFactsAndIdentifiers(t *testing.T) {
+	for _, test := range []struct {
+		action string
+		result seam.LiveControlResult
+	}{
+		{action: "stop", result: seam.LiveControlResult{State: "stopped", Reason: "terminal_observed", Issued: true, TerminalObserved: true}},
+		{action: "detach", result: seam.LiveControlResult{State: "detached", Reason: "waiter_transferred", Detach: &seam.JobDetachAdmission{}}},
+	} {
+		t.Run(test.action, func(t *testing.T) {
+			command := seam.LiveControlCommand{Action: seam.LiveControlAction(test.action), Target: projectionTarget(), Result: &test.result}
+			args := "{\"action\":\"" + test.action + "\",\"operation_id\":\"operation-1\"}"
+			if test.action == "detach" {
+				args = "{\"action\":\"detach\",\"operation_id\":\"operation-1\",\"waiter_id\":\"waiter-1\"}"
+			}
+			result := invokeWorkerTool(t, projectionControl{command: command}, args)
+			var reply map[string]any
+			if err := json.Unmarshal([]byte(result.Content), &reply); err != nil {
+				t.Fatal(err)
+			}
+			compact, _ := reply["command"].(map[string]any)
+			if compact["command_id"] == "" || compact["receipt_id"] == "" || compact["action"] != test.action ||
+				compact["operation_id"] != "operation-1" || compact["state"] != test.result.State || compact["reason"] != test.result.Reason {
+				t.Fatalf("control reply missing real identifiers or result facts: %s", result.Content)
+			}
+			if test.action == "stop" && compact["terminal_observed"] != true {
+				t.Fatalf("stop terminal state missing: %s", result.Content)
+			}
+			if test.action == "detach" && compact["detach_observed"] != true {
+				t.Fatalf("detach observation missing: %s", result.Content)
+			}
+		})
+	}
+}
+
+func TestWorkerControlFailureIsBoundedInCompactReply(t *testing.T) {
+	failureMessage := strings.Repeat("failure detail ", 40)
+	command := seam.LiveControlCommand{Action: seam.LiveControlStop, Target: projectionTarget(), Result: &seam.LiveControlResult{
+		State: "failed", Reason: "control_failed", Failure: &seam.LiveControlFailure{Source: "authority", Code: "ERR-STOP", Message: failureMessage}}}
+	result := invokeWorkerTool(t, projectionControl{command: command}, "{\"action\":\"stop\",\"operation_id\":\"operation-1\"}")
+	var reply map[string]any
+	if err := json.Unmarshal([]byte(result.Content), &reply); err != nil {
+		t.Fatal(err)
+	}
+	compact, _ := reply["command"].(map[string]any)
+	failure, _ := compact["failure"].(map[string]any)
+	message, _ := failure["message"].(string)
+	if len(message) != 240 || strings.Contains(result.Content, failureMessage) {
+		t.Fatalf("control failure was not bounded: %s", result.Content)
+	}
 }
