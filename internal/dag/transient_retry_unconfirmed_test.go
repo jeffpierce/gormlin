@@ -1,11 +1,17 @@
 package dag
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,5 +38,45 @@ func TestUnconfirmedTransientStartIsHandedBack(t *testing.T) {
 	cancel()
 	if err := transientStartUnsettled(closed, held("retry_refused", "synthetic refusal")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("closed context: %v", err)
+	}
+}
+
+// A refused automatic start whose next-wait save fails is handed back, with
+// the store's write disposition as its cause, for the caller to hold the run
+// once. Nothing is logged here: the run's hold is the one report.
+func TestRefusedStartWhoseSaveFailsIsHandedBack(t *testing.T) {
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	s := &Store{homes: h, log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	// One task waiting after its first transient wait, so the refusal's next
+	// wait is a change the store has to save.
+	run := &runDoc{RunID: "run", State: "running", CreatedAt: now(), Tasks: []*taskDoc{{ID: "task", State: "pending", Current: "attempt",
+		Attempts: []*attemptDoc{{ID: "attempt", Ordinal: 1, State: "failed"}},
+		Retry:    &transientRetryDoc{Waiting: true, AttemptID: "attempt", Cause: "synthetic transient", Waits: 1}}}}
+	if err = s.persist(run); err != nil {
+		t.Fatal(err)
+	}
+	s.reg = registry{loaded: true, runs: map[seam.OpaqueID]*runDoc{"run": run}}
+	name, err := h.Files.Path("jobs/dag/run.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(name, filepath.Join(t.TempDir(), "saved-run.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(name, 0700); err != nil { // the run's file can no longer be written
+		t.Fatal(err)
+	}
+	got := s.transientStartRefused(context.Background(), "run", dueWait{task: "task", attempt: "attempt", cause: "synthetic transient"}, held("retry_refused", "synthetic refusal"))
+	var disposition *runWriteDispositionError
+	if !errors.As(got, &disposition) || disposition.RunID != "run" {
+		t.Fatalf("the failed save was not handed back with its write disposition: %#v", got)
+	}
+	t.Logf("handed back: %v", got)
+	if strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("the failed save was also reported here:\n%s", logs.String())
 	}
 }

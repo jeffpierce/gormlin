@@ -174,7 +174,7 @@ func TestPreAdmissionStopThroughSendWorkHasNoEffect(t *testing.T) {
 	}
 }
 
-// A work refusal comes back only after the authority saved it as the
+// A fresh work refusal comes back only after the authority saved it as the
 // command's admission decision, which governs later replay: refused, with the
 // decision write committed and the refusal's cause kept.
 func TestSavedWorkRefusalIsCommitted(t *testing.T) {
@@ -186,7 +186,7 @@ func TestSavedWorkRefusalIsCommitted(t *testing.T) {
 		defer unit.End(&err)
 		refusal := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryNever, Message: "synthetic route refusal",
 			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "route_refused"}}
-		settleSendAnswer(unit, seam.Accepted{Envelope: seam.Envelope{OperationID: "op-synthetic"}, State: seam.AcceptanceRejected, Error: &refusal})
+		settleSendAnswer(unit, seam.WorkSendResult{Accepted: seam.Accepted{Envelope: seam.Envelope{OperationID: "op-synthetic"}, State: seam.AcceptanceRejected, Error: &refusal}})
 	}()
 	line := strings.TrimSpace(out.String())
 	t.Logf("emitted: %s", line)
@@ -194,5 +194,59 @@ func TestSavedWorkRefusalIsCommitted(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Fatalf("event lacks %q: %s", want, line)
 		}
+	}
+}
+
+// savedRefusalAdmission stands in for a conversation work dispatch whose
+// command already has a saved refusal: Prepare returns it, and no later
+// method may run.
+type savedRefusalAdmission struct {
+	t     *testing.T
+	saved seam.Accepted
+}
+
+func (savedRefusalAdmission) MatchesStores(seam.MessageStore, seam.DispatchJournal) bool { return true }
+func (a savedRefusalAdmission) Prepare(context.Context) (seam.SendCommand, *seam.Accepted, error) {
+	return seam.SendCommand{}, &a.saved, nil
+}
+func (a savedRefusalAdmission) BeginWorkDispatch(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error) {
+	a.t.Fatal("dispatch began on a replayed refusal")
+	return nil, nil
+}
+func (a savedRefusalAdmission) RecordWorkDecision(context.Context, seam.SendCommand, seam.Accepted, seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error) {
+	a.t.Fatal("a decision was recorded on a replayed refusal")
+	return nil, nil, nil
+}
+
+// A refusal the conversation store had already saved comes back through the
+// real message authority's SendWork as a replay: still refused with its cause,
+// but this send wrote nothing, so the effect is observed and no decision is
+// said to be recorded.
+func TestReplayedWorkRefusalWroteNothing(t *testing.T) {
+	msg := message.New(message.Config{})
+	t.Cleanup(msg.Close)
+	var out bytes.Buffer
+	e := &Executor{messages: msg, log: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	refusal := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryNever, Message: "synthetic route refusal",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "route_refused"}}
+	admission := savedRefusalAdmission{t: t, saved: seam.Accepted{Envelope: seam.Envelope{OperationID: "op-saved-earlier"}, State: seam.AcceptanceRejected, Error: &refusal}}
+	err := func() (err error) {
+		ctx, unit := diag.StartUnit(context.Background(), e.log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+		defer unit.End(&err)
+		return e.sendAdmission(ctx, unit, admission, plannedWorkSend)
+	}()
+	if err != nil {
+		t.Fatalf("sendAdmission: %v", err)
+	}
+	line := strings.TrimSpace(out.String())
+	t.Logf("emitted: %s", line)
+	for _, want := range []string{"outcome=refused", "effect_state=observed", "replayed=true", "accepted_operation_id=op-saved-earlier",
+		"cause.code=" + string(seam.CodeRouteUnavailable), "cause.type=route_refused"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("event lacks %q: %s", want, line)
+		}
+	}
+	if strings.Contains(line, "decision_recorded") || strings.Contains(line, "effect_state=committed") {
+		t.Fatalf("a replay claimed a write: %s", line)
 	}
 }

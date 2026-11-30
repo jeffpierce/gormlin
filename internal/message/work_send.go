@@ -68,7 +68,9 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	}
 	retainedCall := &retainedWorkCall{}
 	ctx = context.WithValue(ctx, retainedWorkCallKey{}, retainedCall)
-	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
+	replayed := false // the conversation store answered with a decision it had already saved
+	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (existing *seam.Accepted, err error) {
+		defer func() { replayed = replayed || existing != nil }()
 		if retained, ok := admission.(retainedWorkOwner); ok {
 			retainedCall.owner = retained
 			return a.beginRetainedWork(ctx, retained, cmd, accepted, func(stopCtx context.Context, cause seam.WorkStopCause) (seam.CancelOutcome, error) {
@@ -82,10 +84,12 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 		}
 		return admission.BeginWorkDispatch(ctx, cmd, accepted)
 	}, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, outcome seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error) {
-		return admission.RecordWorkDecision(ctx, cmd, accepted, outcome)
+		decision, existing, err := admission.RecordWorkDecision(ctx, cmd, accepted, outcome)
+		replayed = replayed || existing != nil || (decision != nil && decision.Observation.Envelope.OperationID != accepted.Envelope.OperationID)
+		return decision, existing, err
 	})
 	completed = accepted.State == seam.AcceptanceAccepted && accepted.ReceiptID != ""
-	return seam.WorkSendResult{Accepted: accepted}, err
+	return seam.WorkSendResult{Accepted: accepted, Replayed: replayed}, err
 }
 
 func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkDispatchAdmission, replay *seam.Accepted) (seam.WorkSendResult, error) {
@@ -98,7 +102,7 @@ func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkD
 	if held {
 		return a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
 	}
-	return seam.WorkSendResult{Accepted: *replay}, nil
+	return seam.WorkSendResult{Accepted: *replay, Replayed: true}, nil
 }
 
 func isNilWorkValue(value any) bool {

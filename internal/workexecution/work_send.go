@@ -69,7 +69,7 @@ func (e *Executor) sendAdmission(ctx context.Context, unit *diag.Unit, admission
 		settleSendFailure(unit, result.Accepted, err)
 		return at(how.sendStage, err)
 	}
-	settleSendAnswer(unit, result.Accepted)
+	settleSendAnswer(unit, result)
 	return nil
 }
 
@@ -138,19 +138,32 @@ func settleSendFailure(unit *diag.Unit, accepted seam.Accepted, err error) {
 	}
 }
 
-// settleSendAnswer records a SendWork that returned without error.
-func settleSendAnswer(unit *diag.Unit, accepted seam.Accepted) {
+// settleSendAnswer records a SendWork that returned without error. A replay
+// (result.Replayed: the conversation store answered with a decision it had
+// already saved) wrote nothing in this send, so its effect is observed, not
+// committed, and only a fresh refusal says its decision was recorded.
+func settleSendAnswer(unit *diag.Unit, result seam.WorkSendResult) {
+	accepted := result.Accepted
 	recordAccepted(unit, accepted)
+	if result.Replayed {
+		unit.Set("replayed", true)
+	}
+	saved := seam.EffectCommitted
+	if result.Replayed {
+		saved = seam.EffectObserved
+	}
 	switch accepted.State {
 	case seam.AcceptanceAccepted:
-		unit.SetEffect(seam.EffectCommitted) // the authority returned the accepted admission
+		unit.SetEffect(saved) // the authority returned the accepted admission
 	case seam.AcceptanceRejected:
-		// A work refusal is saved as the command's admission decision before it is returned
+		// A fresh work refusal is saved as the command's admission decision before it is returned
 		// (message/send_refusal.go recordWorkRefusal, conversation/work_decision_record.go), and that
 		// decision governs any later replay of the command: the refusal is committed, not effect-free.
 		unit.SetOutcome(seam.UnitOutcomeRefused)
-		unit.SetEffect(seam.EffectCommitted)
-		unit.Set("decision_recorded", true)
+		unit.SetEffect(saved)
+		if !result.Replayed {
+			unit.Set("decision_recorded", true)
+		}
 		if accepted.Error != nil {
 			unit.SetCause(seam.CauseFromTypedError(*accepted.Error))
 		}
