@@ -210,7 +210,7 @@ func (s *Store) appendJSONL(rel string, data []byte) (uncertain bool, err error)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, fmt.Errorf("create folder for %s: %w", rel, err)
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := s.openForAppend(rel, path) // retries a Windows sharing refusal (append_retry.go)
 	if err != nil {
 		return false, fmt.Errorf("open %s: %w", rel, err)
 	}

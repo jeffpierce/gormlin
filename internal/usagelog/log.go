@@ -13,11 +13,28 @@ import (
 // are kept). Older months stay on disk untouched; the replay says so.
 const ReplayMonths = 24
 
+// maxHeldLines bounds the lines kept in memory after their month file refused
+// them. At the bound the oldest is dropped with its own ERROR, so a file someone
+// holds open for good costs memory, never the process.
+const maxHeldLines = 64
+
 // Log appends lines to the month file of their time and replays them at boot.
 type Log struct {
 	files *filestore.Store
 	log   *slog.Logger
 	mu    sync.Mutex
+	// held are lines whose month file refused the append even after
+	// filestore's bounded sharing retry. Every later Append retries them, in
+	// arrival order, before writing its own line.
+	held []heldLine
+}
+
+// heldLine is a line the month file would not take, when it started waiting and
+// the cause that kept it.
+type heldLine struct {
+	line  Line
+	at    time.Time
+	cause string
 }
 
 func New(files *filestore.Store, log *slog.Logger) *Log {
@@ -31,17 +48,91 @@ func New(files *filestore.Store, log *slog.Logger) *Log {
 func Path(at time.Time) string { return "usage/" + at.UTC().Format("2006-01") + ".jsonl" }
 
 // Append writes one line. The caller names the line's time in line.At.
-func (l *Log) Append(line Line) error {
+//
+// It reports whether the line reached its month file now. A line that file
+// refuses after filestore's bounded retry is held in memory and retried before
+// every later Append, so a finished turn is never failed by the bookkeeping
+// (gormlin_bugs:434); written is false and err is nil then, and the held line is
+// recorded once here with its identity. An err means the line could not even be
+// held.
+func (l *Log) Append(line Line) (written bool, err error) {
 	if line.At.IsZero() {
-		return fmt.Errorf("usage line of kind %q has no time", line.Kind)
+		return false, fmt.Errorf("usage line of kind %q has no time", line.Kind)
 	}
-	path := Path(line.At)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if len(l.held) > 0 {
+		if err := l.flushHeld(); err != nil {
+			l.hold(line, err)
+			return false, nil
+		}
+	}
+	path := Path(line.At)
 	if err := l.files.AppendJSONL(path, line); err != nil {
-		l.log.Error("usage: append failed", "effect", "this usage line was not written to the log; it is lost from history", "module", "usage", "path", path, "kind", line.Kind, "decision", "not_written", "cause", err.Error())
-		return err
+		l.hold(line, err)
+		return false, nil
 	}
 	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
+	return true, nil
+}
+
+// hold keeps a refused line for the next Append and records the loss: which line,
+// whose it was, and that it is lost if the process exits before a later write
+// takes it.
+func (l *Log) hold(line Line, cause error) {
+	a := line.identity()
+	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", "not_written"}
+	fields = append(fields, a.fields()...)
+	fields = append(fields, "held_lines", len(l.held)+1, "retry", "before the next usage write",
+		"effect", "this usage line is not in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first",
+		"cause", cause.Error())
+	if len(l.held) >= maxHeldLines {
+		dropped := l.held[0]
+		l.held = l.held[1:]
+		droppedFields := []any{"module", "usage", "path", Path(dropped.line.At), "kind", dropped.line.Kind, "bound", maxHeldLines}
+		droppedFields = append(droppedFields, dropped.line.identity().fields()...)
+		droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "cause", dropped.cause)
+		l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+	}
+	l.held = append(l.held, heldLine{line: line, at: time.Now(), cause: cause.Error()})
+	l.log.Error("usage: append failed", fields...)
+}
+
+// flushHeld writes the held lines in the order they arrived. The first line that
+// cannot be written stops the flush and the rest stay held, so the month file
+// never receives a later line ahead of an earlier one.
+func (l *Log) flushHeld() error {
+	for len(l.held) > 0 {
+		held := l.held[0]
+		path := Path(held.line.At)
+		if err := l.files.AppendJSONL(path, held.line); err != nil {
+			return err
+		}
+		l.held = l.held[1:]
+		fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "written",
+			"outcome", "previously held line written", "held_ms", time.Since(held.at).Milliseconds(), "held_cause", held.cause}
+		l.log.Info("usage: held line appended", append(fields, held.line.identity().fields()...)...)
+	}
 	return nil
+}
+
+// lineIdentity names the record a log line is about, so an operator can tell
+// which request lost its line without reading the file.
+type lineIdentity struct {
+	attempt   string
+	operation string
+}
+
+func (i lineIdentity) fields() []any {
+	if i.attempt == "" && i.operation == "" {
+		return nil
+	}
+	return []any{"attempt_id", i.attempt, "operation_id", i.operation}
+}
+
+func (l Line) identity() lineIdentity {
+	if l.Request == nil {
+		return lineIdentity{}
+	}
+	return lineIdentity{attempt: string(l.Attempt), operation: string(l.Operation)}
 }

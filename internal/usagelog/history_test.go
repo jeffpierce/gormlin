@@ -18,7 +18,7 @@ func TestHistoryBucketsDaysAcrossMonths(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
 	add := func(at time.Time, in, out int64, cost *Cost) {
 		line := Line{Kind: KindRequest, At: at, Request: &Request{Conversation: "c", UsageCounters: seam.UsageCounters{InputTokens: n(in), OutputTokens: n(out)}, Cost: cost}}
-		if err := log.Append(line); err != nil {
+		if _, err := log.Append(line); err != nil {
 			t.Fatal(err)
 		}
 	}
