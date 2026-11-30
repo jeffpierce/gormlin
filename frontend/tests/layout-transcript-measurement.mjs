@@ -82,14 +82,37 @@ try {
   Transcript.type = (props) => { transcriptRenders += 1; return transcriptBody(props); };
   const { Layout } = await vite.ssrLoadModule('/src/shell/Layout.tsx');
   const { mergeControllerFrames, newController } = await vite.ssrLoadModule('/src/shell/conversationControllerState.ts');
+  const { useConversationJournal } = await vite.ssrLoadModule('/src/shell/useConversationJournal.ts');
   const { createRoot } = await import('react-dom/client');
   const { flushSync } = await import('react-dom');
   const root = createRoot(document.getElementById('root'));
   const h = React.createElement;
+  const journalRef = React.createRef();
+  const journalCoordinate = { conversation_id: 'journal-probe', standing_agent_id: 'probe:agent', head_id: 'head', generation: 0 };
+  const journalAttachment = { attachment_id: 'journal-attachment', attachment_revision: 1, endpoint_id: 'probe', conversation_id: 'journal-probe', acknowledged_sequence: 0, closed: false };
+  const durableFrame = { frame_id: 'journal-frame', conversation_id: 'journal-probe', conversation_sequence: 1, operation_id: 'operation',
+    schema_version: 'gormlin.message.accepted.v1', created_at: '2026-11-30T00:00:00Z',
+    payload: { state: 'accepted', command_id: 'send', input: { blocks: [{ type: 'text', text: 'journal transcript text' }] } } };
+  let frameRead = 0;
+  const journalClient = { subscribeEvents: () => () => undefined, subscribeHostReady: () => () => undefined, lastReady: () => null, uiEvent: async () => undefined,
+    conversationHydrate: async () => ({ attachment: journalAttachment, transcript: journalCoordinate, history: { items: [] }, snapshot_sequence: 0,
+      pending_frames: [], dispatches: [], legacy_transcript_coverage: false, model_choice: null }),
+    conversationAck: async () => undefined,
+    conversationFrames: async () => frameRead++ === 0 ? { attachment: journalAttachment, frames: [{ ...durableFrame }], through_sequence: 2, has_more: false }
+      : { attachment: journalAttachment, frames: [], through_sequence: 3, has_more: false } };
+  function JournalProbe() {
+    const journal = useConversationJournal(journalClient);
+    React.useImperativeHandle(journalRef, () => journal, [journal]);
+    React.useEffect(() => {
+      const current = journal.controllers['journal-probe'];
+      if (current) { host.messages = current.messages; host.active.messages = current.messages; globalThis.__layoutProbePublish(); }
+    }, [journal.controllers]);
+    return null;
+  }
   const rows = (turns) => Array.from({ length: turns * 2 }, (_, index) => ({ id: `message-${index}`, role: 'user',
     segments: [{ kind: 'text', id: `text-${index}`, text: `Message ${index}` }] }));
   let controller = newController(coordinate, null, 'Probe');
-  await act(async () => { flushSync(() => root.render(h(Layout))); await new Promise((resolve) => setTimeout(resolve, 100)); });
+  await act(async () => { flushSync(() => root.render(h(React.Fragment, null, h(Layout), h(JournalProbe)))); await new Promise((resolve) => setTimeout(resolve, 100)); });
   const results = [];
   const scenarios = [
     ['keystroke in composer draft', () => host.setDraft('typed locally')],
@@ -122,7 +145,24 @@ try {
     results.push({ turns, update: 'real transcript content change', revisionLookups, transcriptRenders, ms: (performance.now() - start).toFixed(3) });
     if (revisionLookups !== 1 || transcriptRenders !== 1) throw new Error(`real transcript content failed to update at ${turns} turns`);
   }
-  console.log('Production Layout -> ChatSurface -> Transcript mounted; host subscription seam triggers shaped parent updates.');
+  const journal = journalRef.current;
+  await act(async () => {
+    journal.write((items) => ({ ...items, 'journal-probe': newController(journalCoordinate, journalAttachment, 'Journal') }));
+    await journalRef.current.hydrate('journal-probe');
+    journalRef.current.ingest('journal-probe', [durableFrame]);
+  });
+  const renderedMessages = journalRef.current.current.current['journal-probe'].messages;
+  if (renderedMessages.length === 0) throw new Error('the real journal frame did not project into transcript messages');
+  for (const [label, expectedCursor] of [['durable replay of the live frame', 2], ['empty filtered durable page', 3]]) {
+    transcriptRenders = 0; globalThis.__layoutProbeRevisionCalls = 0;
+    await act(async () => { await journalRef.current.readFrames('journal-probe', () => true); });
+    const currentMessages = journalRef.current.current.current['journal-probe'].messages;
+    if (currentMessages !== renderedMessages) throw new Error(`${label} replaced the real journal transcript projection`);
+    if (journalRef.current.current.current['journal-probe'].scannedSequence !== expectedCursor) throw new Error(`${label} did not advance its durable scan cursor`);
+    if (globalThis.__layoutProbeRevisionCalls !== 0 || transcriptRenders !== 0) throw new Error(`${label} rerendered Layout transcript at the real readFrames path`);
+    results.push({ turns: 'real journal', update: label, revisionLookups: 0, transcriptRenders, ms: 'observed' });
+  }
+  console.log('Production Layout -> ChatSurface -> Transcript mounted; shaped updates plus real useConversationJournal.readFrames pages drove the Layout host seam.');
   console.table(results);
   await act(async () => { flushSync(() => root.unmount()); });
 } finally {

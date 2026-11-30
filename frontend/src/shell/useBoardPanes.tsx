@@ -83,7 +83,7 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
       host.send(text, interrupt, undefined, id);
     };
     return <BoardPaneConversation key={id} inbox={inbox} noHost={host.hostState === 'no-host'} starting={host.ready?.chat_only === true} renderToolCall={renderToolCall} onOpenLink={openLink}
-      view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: conversation?.draft ?? '', images: conversation?.images ?? [],
+      view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: host.draftStore(id).getSnapshot(), draftStore: host.draftStore(id), images: conversation?.images ?? [],
         modelLabel: modelLabel(route, modelOptions), selectedRouteModel: route, agentId: conversation?.coordinate.standing_agent_id ?? 'agent:prime:main',
         waitingReply: open ? waitingReplyFor(conversation, conversation.operations, modelOptions) : null,
         modelChoicePending: conversation !== undefined && !conversation.modelChoiceInitialized,

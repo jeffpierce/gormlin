@@ -283,6 +283,7 @@ export function ChatSurface({
         onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={onComposerOpenAdmin} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
         defaultValue={host.active?.draft ?? ''}
+        draftStore={host.draftStore?.(host.activeId ?? '')}
         onValueChange={host.setDraft}
         onFocusObservation={reportFocusObservation}
         imageImportAvailable={host.imageImportAvailable}

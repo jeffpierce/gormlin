@@ -6,6 +6,7 @@ import type { ConversationCatalogEntry, StandingRoute } from '../bridge/generate
 import type { StandingAgentDefinition } from '../bridge/configClient';
 import type { BrowserViewState } from '../browser/browserControl';
 import { useConversationJournal } from './useConversationJournal';
+import { useConversationDraftStore } from './useConversationDraftStore';
 import { useConversationMessaging } from './useConversationMessaging';
 import { typedErrorOf } from './transcriptModel';
 import { useComposerImages } from './useComposerImages';
@@ -52,7 +53,8 @@ export function useConversationControllers(options: UseConversationControllersOp
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', conversationId, 'effect: conversation list may be stale'));
   }, []);
   const journal = useConversationJournal(client, onCommittedHeadAdvanced, managedRecovery);
-  const { controllers, current, write, mutate, hydrate } = journal;
+  const { controllers, current, write, mutate: journalMutate, hydrate } = journal; const { mutate, setDraft: setDraftFor, storeFor: draftStore, notify: notifyDraft } = useConversationDraftStore(current, journalMutate);
+  const draftAwareJournal = useMemo(() => ({ ...journal, mutate }), [journal, mutate]);
   const globalCounts = useGlobalWorkObservation(client, ready, controllers, write);
   const refresh = useCallback(async (context?: RecoveryContext) => {
     context ??= recoveryContext.current;
@@ -106,7 +108,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversation list may be stale'));
   }, []);
-  const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
+  const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, draftAwareJournal, activeID, ready, options.announce, undefined, onAcceptedInput);
   const beginLeave = useCallback((id: string) => {
     // A second archive or delete of the same conversation goes to the host too; it applies after the first.
     // Archive keeps the conversation, so it is never refused for local unsent work; only delete asks (below).
@@ -218,9 +220,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     preferenceTail.current = run.catch(() => undefined);
     await run;
   }, [captureTabGuard, client, current, mutate, write]);
-  const setDraft = useCallback((draft: string) => { const id = activeID.current, item = id === null ? undefined : current.current[id]; if (id !== null && item && item.draft !== draft) current.current = { ...current.current, [id]: { ...item, draft } }; }, [activeID, current]);
-  // A conversation shown outside Chat (a Board pane) edits the same saved draft its tab shows.
-  const setDraftFor = useCallback((id: string, draft: string) => mutate(id, (item) => ({ ...item, draft })), [mutate]);
+  const setDraft = useCallback((draft: string) => { const id = activeID.current; if (id !== null) setDraftFor(id, draft); }, [activeID, setDraftFor]);
   const appendDraft = useCallback((text: string): boolean => {
     const id = activeID.current;
     if (id === null || !current.current[id]) return false;
@@ -278,8 +278,8 @@ export function useConversationControllers(options: UseConversationControllersOp
       messages: item.messages, hydrated: item.hydrated })),
     loadBrowserConversation,
     tabs: tabsFor(controllers, catalog, tabs.tabOrder, activeId, tabs.openingIds), tabOrder: tabs.tabOrder, tabsSettled: tabs.settled, conversations: controllers,
-    active, activeId, select, setDraft, setDraftFor, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
-    recoverableDrafts: Object.values(controllers).filter((item) => (item.id !== activeId || !item.attachment) && (item.draft || item.images.length > 0)),
+    active, activeId, select, setDraft, setDraftFor, draftStore, appendDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
+    recoverableDrafts: Object.values(current.current).filter((item) => (item.id !== activeId || !item.attachment) && (item.draft || item.images.length > 0)),
     reconcileBrowserAnswerPrime: operations.reconcileBrowserAnswerPrime, cancel: operations.cancel,
     create, createForAgent, resume, promote, detach: tabs.closeTab, closeTab: tabs.closeTab,
     duplicate, branch, dismissBranchNotice, rename, archive, unavailableTabs: tabs.unavailableTabs, windowStateError: tabs.stateError,

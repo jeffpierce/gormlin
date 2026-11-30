@@ -8,6 +8,8 @@ for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'naviga
   Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : key === 'document' ? dom.window.document : dom.window[key] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
 const React = await import('react');
 const { act } = React;
@@ -16,11 +18,17 @@ const { useActiveGoal } = await vite.ssrLoadModule('/src/shell/useActiveGoal.ts'
 const { useGlobalWorkObservation } = await vite.ssrLoadModule('/src/shell/useGlobalWorkObservation.ts');
 const { GoalPanel } = await vite.ssrLoadModule('/src/shell/GoalPanel.tsx');
 const { Composer } = await vite.ssrLoadModule('/src/shell/Composer.tsx');
+const { BoardPaneConversation } = await vite.ssrLoadModule('/src/shell/BoardPaneConversation.tsx');
+const { Transcript } = await vite.ssrLoadModule('/src/shell/Transcript.tsx');
+const { useConversationDraftStore } = await vite.ssrLoadModule('/src/shell/useConversationDraftStore.ts');
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
 let composerRenders = 0;
 const composerBody = Composer.type;
 Composer.type = (props) => { composerRenders += 1; return composerBody(props); };
+let transcriptRenders = 0;
+const transcriptBody = Transcript.type;
+Transcript.type = (props) => { transcriptRenders += 1; return transcriptBody(props); };
 const composerProps = { defaultValue: '', modelLabel: 'Model', effortLevel: null, effortOverride: '', effortSource: 'fallback',
   accessTier: null, noHost: false, onValueChange: () => undefined, onSend: () => true };
 
@@ -52,17 +60,18 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     readGoals: async () => ({ goals: [structuredClone(currentGoal)] }),
     globalWorkCounts: async () => structuredClone(currentWork),
   };
-  const shell = { usageModalOpen: false, setUsageModalOpen: () => undefined };
+  const shell = { usageModalOpen: false, setUsageModalOpen: (open) => { shell.usageModalOpen = open; } };
   const ref = React.createRef();
   const ready = { global_work_counts: { running: 0, holds: 0, unobserved: 0, operations: [] } };
   let controllers = {};
   const write = (update) => { const next = update(controllers); if (next !== controllers) controllers = next; };
   let commits = 0;
   function Probe() {
+    const [, bump] = React.useState(0);
     const usageState = useUsageDialog({ shell, client, policyClient: client, conversationId: 'chat' });
     const goalState = useActiveGoal(client, true, coordinate, 'stable-transcript', false);
     const workState = useGlobalWorkObservation(client, ready, controllers, write);
-    React.useImperativeHandle(ref, () => ({ usageState, goalState, workState }), [usageState, goalState, workState]);
+    React.useImperativeHandle(ref, () => ({ usageState, goalState, workState, rerender: () => bump((value) => value + 1) }), [usageState, goalState, workState]);
     return React.createElement(React.Fragment, null,
       React.createElement(GoalPanel, { active: goalState, onOpenRun: () => undefined }),
       React.createElement(Composer, composerProps));
@@ -111,6 +120,31 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     });
     assert.equal(commits, before, 'a timestamp-only global-work push while usage detail is closed commits no state');
     assert.equal(ref.current.usageState.modalProps.usageRefreshKey, 0);
+
+    await act(async () => { shell.usageModalOpen = true; ref.current.rerender(); await settle(); });
+    currentUsage = usage('10:04', 42);
+    before = commits;
+    await act(async () => { await ref.current.usageState.refreshAmbient(); });
+    assert.ok(commits > before, 'with the Usage dashboard open, the shown as_of timestamp updates');
+    assert.equal(ref.current.usageState.ambientTodayReply.as_of, '10:04');
+
+    const boardRef = React.createRef();
+    function BoardProbe() {
+      const current = React.useRef({ chat: { id: 'chat', draft: 'typed in chat' } });
+      const drafts = useConversationDraftStore(current, (id, update) => { const item = current.current[id]; if (item) current.current[id] = update(item); });
+      React.useImperativeHandle(boardRef, () => ({ drafts }), [drafts]);
+      const view = { id: 'chat', title: 'Chat', note: null, messages: [], draft: '', draftStore: drafts.storeFor('chat'), images: [],
+        modelLabel: 'Model', selectedRouteModel: null, modelChoicePending: true, agentId: 'agent:prime:main', waitingReply: null };
+      return React.createElement(BoardPaneConversation, { view, inbox: { chips: [], busy: false }, noHost: false, starting: false,
+        onSend: () => undefined, onStop: () => undefined, onDraft: (text) => drafts.setDraft('chat', text), onGiveBack: () => undefined, renderToolCall: () => null });
+    }
+    await act(async () => { flushSync(() => root.render(React.createElement(BoardProbe))); await settle(); });
+    const editor = document.querySelector('#root [contenteditable="true"]');
+    assert.equal(editor.textContent, 'typed in chat', 'the mounted Board composer seeds from the current shared draft, not its empty state snapshot');
+    const boardTranscriptRenders = transcriptRenders;
+    await act(async () => { boardRef.current.drafts.setDraft('chat', 'typed in board'); await settle(); });
+    assert.equal(editor.textContent, 'typed in board');
+    assert.equal(transcriptRenders, boardTranscriptRenders, 'a Board composer draft update rerenders only its subscribed composer');
   } finally {
     await act(async () => { flushSync(() => root.unmount()); });
     await vite.close();

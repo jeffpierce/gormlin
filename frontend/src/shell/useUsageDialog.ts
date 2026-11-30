@@ -151,7 +151,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
       const next = await current.client.usageSummary(current.query);
       if (generation.current !== requestGeneration) return;
       if (next.error) throw new Error(next.error.message);
-      if (!sameUsageSummaryProjection(ambientReplyRef.current, next)) setAmbientTodayReply(next);
+      if (!sameUsageSummaryProjection(ambientReplyRef.current, next, modalOpen)) setAmbientTodayReply(next);
       else reportActiveUIEvent({ level: 'debug', event: 'usage.today.reply_unchanged', surface: 'chat', conversation_id: current.query.context_conversation_id, cause: 'same_usage_projection' });
       updateAmbientStale(false); ambientFailure.ok();
     } catch (cause: unknown) {
@@ -167,7 +167,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
       if (generation.current === requestGeneration) updateAmbientLoading(false);
       if (rerun.current) { rerun.current = false; void refreshAmbient(); }
     }
-  }, [updateAmbientError, updateAmbientLoading, updateAmbientStale]);
+  }, [modalOpen, updateAmbientError, updateAmbientLoading, updateAmbientStale]);
 
   useEffect(() => {
     if (client === undefined || policyClient === undefined) return;

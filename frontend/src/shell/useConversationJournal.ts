@@ -6,6 +6,7 @@ import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { subscribeViewerFramePages } from './viewerFramePage';
 import { typedErrorOf } from './transcriptModel';
 import { journalContractFault } from './journalContractFault';
+import { mergeJournalPage } from './conversationJournalPage';
 import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, scopeOf, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { subscribeStateTopic } from '../bridge/stateTopic';
@@ -15,8 +16,7 @@ import { readDeferredStartupChoices } from './desktopHostReady';
 import { installHistoryItemReader } from './historyResultExpand';
 
 /** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
-type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
-const ALL: Parts = { frames: true, choice: true, notices: true };
+type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean }; const ALL: Parts = { frames: true, choice: true, notices: true };
 
 export function useConversationJournal(client: HostClient,
   onCommittedHeadAdvanced?: (conversationId: string, headId: string, generation: number) => void, managedRecovery = false) {
@@ -45,12 +45,12 @@ export function useConversationJournal(client: HostClient,
   // A tool result a history page shortened is read back whole through this client (ToolCallRow's Show full output).
   useEffect(() => installHistoryItemReader((ref) => client.conversationHistory({ conversation_id: ref.conversationId, older_cursor: '', expand_entry_id: ref.entryId })), [client]);
   const ingest = useCallback((id: string, frames: readonly ConversationFrame[], scannedThrough?: number) => {
-    const before = current.current[id];
-    if (before !== undefined && (scannedThrough === undefined || scannedThrough <= before.scannedSequence) && (frames.length === 0 || frames.every((frame) => before.frameLog.some((known) => known.frame_id === frame.frame_id)))) return;
+    if (current.current[id] === undefined) return;
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
     mutate(id, (item) => {
-      const base = scannedThrough === undefined || scannedThrough <= item.scannedSequence ? item : { ...item, scannedSequence: scannedThrough };
-      const next = mergeControllerFrames(base, frames, scannedThrough !== undefined && scannedThrough > item.scannedSequence);
+      const merged = mergeJournalPage(item, frames, scannedThrough);
+      const next = merged.controller;
+      if (merged.scanOnly) void client.uiEvent({ level: 'debug', event: 'conversation.journal.page_unchanged', surface: 'chat', conversation_id: id, cause: 'scan_cursor_only', fields: { scanned_through: scannedThrough ?? null } }).catch(() => undefined);
       if (next.coordinate.generation > item.coordinate.generation) advanced.coordinate = next.coordinate;
       return next;
     });
