@@ -18,15 +18,8 @@ func (e *Executor) reconcilePendingAdmission(ctx context.Context, producer *conv
 	if err != nil {
 		return false, at("read_pending_work_admission", err)
 	}
-	admission, err := e.store.NewWorkDispatch(producer, e.endpoint, command)
-	if err != nil {
-		return false, at("build_pending_work_dispatch", err)
+	if err := e.sendWork(ctx, producer, origin, command, pendingWorkSend); err != nil {
+		return false, err
 	}
-	result, err := e.messages.SendWork(ctx, admission, discardSink{})
-	if err != nil {
-		return false, at("reconcile_pending_work_dispatch", err)
-	}
-	e.log.Info("pending work admission reconciled", "receipt", true, "work_origin_id", safeID(origin),
-		"command_id", safeID(command.CommandID), "operation_id", safeID(result.Accepted.OperationID), "accepted_state", result.Accepted.State)
 	return true, nil
 }

@@ -38,7 +38,7 @@ func (s *Service) runSummariesFromAuthority(ctx context.Context, q seam.DAGRunSu
 	started := time.Now()
 	out = seam.DAGRunSummariesPage{State: seam.DAGRunSummariesIncomplete, Cause: "projection_incomplete"}
 	reason := "authority_unavailable"
-	var queryError string
+	var queryErr error
 	defer func() {
 		if recover() != nil {
 			// The legacy projection assumes non-null tasks and attempts.
@@ -50,7 +50,7 @@ func (s *Service) runSummariesFromAuthority(ctx context.Context, q seam.DAGRunSu
 		}
 		out.Cause = reason
 		log("dag summary authority fallback", "module", "dag", "before_sequence", q.BeforeSequence,
-			"cause", reason, "authority_error", queryError, "rows", len(out.Runs), "elapsed_ms", time.Since(started).Milliseconds())
+			"cause", reason, causeGroup("authority_error", queryErr), "rows", len(out.Runs), "elapsed_ms", time.Since(started).Milliseconds())
 	}()
 	if ctx.Err() != nil {
 		reason = "request_cancelled"
@@ -61,7 +61,7 @@ func (s *Service) runSummariesFromAuthority(ctx context.Context, q seam.DAGRunSu
 	})
 	if err != nil {
 		reason = "authority_query_failed"
-		queryError = cause(err)
+		queryErr = err
 		return out
 	}
 	if len(snapshot.Runs) == 0 {

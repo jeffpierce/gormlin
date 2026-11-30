@@ -70,6 +70,9 @@ func (w *WorkDispatch) reconcilePendingDecision(ctx context.Context) (*seam.Acce
 	signalWork(WorkChangeDecision)
 	claim.markCommitted()
 	completed = true
+	// This call, not the one that left it pending, put the decision in the
+	// transcript; its caller's event says so instead of "no effect".
+	seam.NoteWorkDecisionSaved(ctx, d)
 	return &d.Observation, nil
 }
 

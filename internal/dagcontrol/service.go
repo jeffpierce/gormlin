@@ -127,78 +127,15 @@ func (s *Service) notify() { s.signal("control", true) }
 func (s *Service) QueryDAG(ctx context.Context, q seam.DAGQuery) (seam.DAGSnapshot, error) {
 	return s.cfg.Store.QueryDAG(ctx, q)
 }
-func (s *Service) CreateDAG(ctx context.Context, c seam.DAGCreateCommand) (seam.DAGMutation, error) {
-	if s.ctx.Err() != nil {
-		return seam.DAGMutation{}, s.ctx.Err()
-	}
-	out, err := s.cfg.Store.CreateDAG(ctx, c)
-	if err == nil {
-		s.notify()
-	}
-	return out, err
-}
-func (s *Service) ControlDAG(ctx context.Context, c seam.DAGTaskCommand) (seam.DAGMutation, error) {
-	if s.ctx.Err() != nil {
-		return seam.DAGMutation{}, s.ctx.Err()
-	}
-	arrived := time.Now()
-	// Every record below carries receipt=true: the log handler drops an Info record of a module nobody
-	// selected unless it is a receipt, which is how these lines went missing for agent tool calls.
-	s.cfg.Logger.Info("DAG control arrived", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-		"from_agent", c.FromAgent, "expected_attempt_id", c.ExpectedAttemptID)
-	stopping := c.Action == seam.DAGActionStopRun || c.Action == seam.DAGActionCancel
-	var decision dag.StopDecision
-	var err error
-	if stopping {
-		// Act first: ask the live children to stop, then save the fence (cancel_deliver.go).
-		onQualified := func() {}
-		if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
-			onQualified = func() { s.mergeWakeStops.mark(c.RunID, 1) }
-		}
-		if decision, err = s.actFirst(ctx, c, arrived, onQualified); err != nil {
-			s.cfg.Logger.Info("DAG control refused before acting", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action,
-				"command_id", c.CommandID, "cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "nothing was stopped")
-			return seam.DAGMutation{}, err
-		}
-	}
-	if c.Action == seam.DAGActionStopRun && s.cfg.MergeConflictWake != nil {
-		defer func() {
-			s.mergeWakeStops.mark(c.RunID, -1)
-			if s.mergeWakeOwed.Load() {
-				s.signal("merge_wake_run_stop_settled", true)
-			}
-		}()
-	}
-	var out seam.DAGMutation
-	if stopping {
-		out, err = s.cfg.Store.RecordStop(ctx, decision)
-	} else if dag.PlainRetry(c) {
-		out, err = s.cfg.Store.QueuePlainRetry(ctx, c)
-	} else {
-		out, err = s.cfg.Store.ControlDAG(ctx, c)
-	}
-	if err == nil {
-		s.cfg.Logger.Info("DAG control recorded", "module", "dag", "receipt", true, "run_id", out.RunID, "task_id", out.TaskID, "attempt_id", out.AttemptID, "action", c.Action, "command_id", c.CommandID,
-			"disposition", out.Disposition, "elapsed_ms", time.Since(arrived).Milliseconds())
-		if out.Disposition == "retry_queued" {
-			s.startQueuedRetry(dag.QueuedRetryKey{RunID: out.RunID, TaskID: out.TaskID, CommandID: out.CommandID})
-		}
-		s.notify()
-	} else if stopping {
-		s.cfg.Logger.Warn("DAG stop fence was not saved", "module", "dag", "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds(), "effect", "repeat the control to retry saving the fence")
-		s.notify()
-	} else {
-		s.cfg.Logger.Info("DAG control not recorded", "module", "dag", "receipt", true, "run_id", c.RunID, "task_id", c.TaskID, "action", c.Action, "command_id", c.CommandID,
-			"cause", cause(err), "elapsed_ms", time.Since(arrived).Milliseconds())
-	}
-	return out, err
-}
-func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) {
+
+// hold backs a run off after a failed stage and reports the hold once per reason.
+// It reports whether the hold was recorded: a stage cut short by the
+// service closing is not a hold, and the run is passed again on restart.
+func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) bool {
 	if errors.Is(err, context.Canceled) {
-		return
+		return false
 	}
-	reason := stage + ":" + cause(err)
+	reason := stage + ":" + causeKey(err)
 	prior := s.holds[run]
 	delay := prior.delay * 2
 	if delay < time.Second {
@@ -215,33 +152,16 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		if terminalRunState(state) {
 			level = slog.LevelDebug
 		}
-		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "cause", reason,
+		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "hold_reason", reason, causeAttr(err),
 			"effect", "the run is not advanced or reconciled")
 	} else if prior.reason != reason {
-		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "stage", stage, "detail", causeDetail(err), "elapsed", elapsed, "retry_in", delay, "effect", "this run was not advanced at the "+stage+" step; it is tried again after retry_in, other runs continue")
+		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err), "elapsed", elapsed, "retry_in", delay, "effect", "this run was not advanced at the "+stage+" step; it is tried again after retry_in, other runs continue")
 	}
 	if len(s.holds) >= 4096 {
 		clear(s.holds)
 	}
 	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay, parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
-}
-
-// causeDetail is the redacted underlying cause a typed error carries. It
-// tells apart holds that share a code and type, such as a pass that ran out
-// of time and a history that changed while it was read.
-func causeDetail(err error) string {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		return typed.UnderlyingCause.Message
-	}
-	return ""
-}
-func cause(err error) string {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		return string(typed.Code) + ":" + typed.UnderlyingCause.Type
-	}
-	return fmt.Sprintf("%T", err)
+	return true
 }
 
 var _ seam.DAGControl = (*Service)(nil)

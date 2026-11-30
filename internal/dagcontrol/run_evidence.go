@@ -112,8 +112,8 @@ func (r *runEvidenceRefresh) sweep() bool {
 		runs, more, err := r.scan(ctx, cursor, runEvidencePerScan)
 		cancel()
 		if err != nil {
-			if reason := cause(err); r.ctx.Err() == nil && reason != r.scanFailure {
-				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", "cause", reason, "effect", "run evidence stale; retried at backoff")
+			if reason := causeKey(err); r.ctx.Err() == nil && reason != r.scanFailure {
+				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", causeAttr(err), "effect", "run evidence stale; retried at backoff")
 				r.scanFailure = reason
 			}
 			return false
@@ -192,9 +192,9 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 		}
 		return true
 	}
-	reason := cause(err)
+	reason := causeKey(err)
 	if reason != prior {
-		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", "cause", reason, "elapsed_ms", time.Since(began).Milliseconds(), "effect", "run evidence stale; retried at backoff")
+		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", causeAttr(err), "elapsed_ms", time.Since(began).Milliseconds(), "effect", "run evidence stale; retried at backoff")
 	}
 	if len(r.failures) >= 4096 {
 		clear(r.failures)

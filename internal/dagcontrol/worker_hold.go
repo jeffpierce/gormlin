@@ -51,7 +51,7 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 	for {
 		select {
 		case <-ctx.Done():
-			log.Info("DAG worker wait ended by context", "receipt", true, "wait_ms", time.Since(started).Milliseconds(), "cause", cause(ctx.Err()))
+			log.Info("DAG worker wait ended by context", "receipt", true, "wait_ms", time.Since(started).Milliseconds(), causeAttr(ctx.Err()))
 			s.notify()
 			return seam.DAGHoldWaitReply{}, ctx.Err()
 		case <-timer.C:
@@ -71,9 +71,9 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			currentCause := cause(err)
+			currentCause := causeKey(err)
 			if currentCause != lastCause || time.Since(lastWarning) >= time.Minute {
-				log.Warn("DAG ruling read unavailable; worker remains held", "cause", currentCause, "effect", "worker waits for a ruling; the read is retried in a second")
+				log.Warn("DAG ruling read unavailable; worker remains held", causeAttr(err), "effect", "worker waits for a ruling; the read is retried in a second")
 				lastCause, lastWarning = currentCause, time.Now()
 			}
 			timer.Reset(time.Second) // a failed read has no event; it is retried once at its time

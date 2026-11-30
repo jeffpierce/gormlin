@@ -34,7 +34,7 @@ func (l *eventLog) passes(cause string) int {
 	defer l.mu.Unlock()
 	n := 0
 	for _, line := range strings.Split(l.buf.String(), "\n") {
-		if strings.Contains(line, `msg="DAG executor pass"`) && strings.Contains(line, cause) {
+		if strings.Contains(line, `msg=unit.end`) && strings.Contains(line, `unit_kind=dag.pass`) && strings.Contains(line, cause) {
 			n++
 		}
 	}
