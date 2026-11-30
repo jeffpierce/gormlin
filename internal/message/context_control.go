@@ -58,8 +58,10 @@ func (a *Authority) finishControlledContext(op *opState) {
 	}
 	for _, result := range results {
 		if result.Successor == nil {
-			// Continued in place: the same chat drains what arrived meanwhile.
+			// Continued in place: the same chat drains what arrived meanwhile,
+			// and an agent-initiated compaction also gets the turn it asked for.
 			if result.Phase == "committed" {
+				a.continueAfterControlledCompaction(ctx, op, result)
 				a.scheduleInbox(result.Predecessor.ConversationID)
 			}
 			continue
