@@ -2,6 +2,8 @@
 
 #import <AppKit/AppKit.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "shim_mac_page_window.h"
 #include "shim_mac_key_route.h"
 #include "shim_mac_mirror.h"
@@ -24,6 +26,30 @@ void shim_mac_page_receipt_record(const char* action, shim_mac_content_t* r,
   if (!r) return;
   shim_mac_page_receipt(action, r->handle, r->browser_id, r->window_id, r->x,
                         r->y, r->width, r->height, detail);
+}
+
+/* Window sharing uses the live page by default. Opt in to the shell mirror
+ * with --mac-share-one-window=on (GORMLIN_MAC_SHARE_ONE_WINDOW=on).
+ * Focus routing is independent.
+ * Pages stay plain shareable child windows. Secure pages stay excluded. Read
+ * once; the first page window bind reports the mode. */
+static int shim_mac_share_one_window(void) {
+  static int mode = -1;
+  if (mode < 0) {
+    const char* v = getenv("GORMLIN_MAC_SHARE_ONE_WINDOW");
+    mode = (v && strcmp(v, "on") == 0) ? 1 : 0;
+  }
+  return mode;
+}
+
+static void report_share_mode_once(int handle) {
+  static int reported;
+  if (reported) return;
+  reported = 1;
+  shim_mac_page_receipt("share_one_window", handle, 0, 0, 0, 0, 0, 0,
+                        shim_mac_share_one_window()
+                            ? "mode=on mirror=on capture_exclusion=on shell_key_monitor=on"
+                            : "mode=off mirror=off capture_exclusion=off shell_key_monitor=on");
 }
 
 static NSView* shell_view(void) {
@@ -78,6 +104,7 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
   snprintf(detail, sizeof(detail), "class=%s style_mask=%lu was_style_mask=%lu opaque=%d level=%ld",
            [NSStringFromClass([nw class]) UTF8String],
            (unsigned long)[nw styleMask], mask_before, [nw isOpaque] ? 1 : 0, (long)[nw level]);
+  report_share_mode_once(pw->handle);
   shim_mac_shell_key_install();
   shim_mac_key_route_reinstall(4);
   shim_mac_page_receipt("window_bound", pw->handle, 0, pw->window_id, 0, 0,
@@ -149,9 +176,12 @@ void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   NSWindow* sw = sv ? [sv window] : nil;
   if (!r->window) return;
   NSWindow* nw = (NSWindow*)r->window;
-  /* A normal page is mirrored in the shell before it is ordered in, so its
-   * window is already excluded from capture (shim_mac_mirror_darwin.m). */
-  if (want) shim_mac_mirror_update(r);
+  /* The page shows live as a child window by default. Only with the shell
+   * mirror opted in (shim_mac_share_one_window) is it mirrored in the shell
+   * before it is ordered in and excluded from capture (shim_mac_mirror_darwin.m).
+   * The mirror only repainted when the shell window updated, so typing in a
+   * page showed up only after a click back to chat (gormlin_bugs:467). */
+  if (want && shim_mac_share_one_window()) shim_mac_mirror_update(r);
   if (want && sw && !r->attached) {
     [sw addChildWindow:nw ordered:NSWindowAbove];
     [nw orderFront:nil];
