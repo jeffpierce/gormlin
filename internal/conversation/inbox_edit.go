@@ -105,7 +105,7 @@ func inboxNotQueued() error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: "This message is no longer queued.",
-		CauseType: seam.RefusalTargetNotFound,
+		CauseType:       seam.RefusalTargetNotFound,
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "inbox_missing"}}
 }
 

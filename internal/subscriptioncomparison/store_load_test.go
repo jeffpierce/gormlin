@@ -2,6 +2,9 @@ package subscriptioncomparison
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -10,6 +13,47 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
+
+func TestSameCommandRetryAfterUncertainVerificationReturnsExistingCharge(t *testing.T) {
+	ctx := context.Background()
+	files, err := filestore.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &homes.Homes{Usage: usagelog.New(files, slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	scope := seam.SubscriptionPeriodScope{AccountID: "acct", VendorID: seam.ProviderVendorOpenAI,
+		PeriodStart: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	request := seam.SubscriptionChargeRecordRequest{SubscriptionPeriodScope: scope, CommandID: "same-command", Amount: "20", Currency: "USD", EvidenceSource: "receipt"}
+	reads := 0
+	files.SetReadJSONLHook(func(string) error {
+		reads++
+		if reads == 1 {
+			return errors.New("injected verification read failure")
+		}
+		return nil
+	})
+	files.SetAppendAfterWriteHook(func(string) error { return errors.New("injected post-write failure") })
+	store := NewStore(h, stubUsage{}, stubValuer{})
+	if _, err := store.RecordCharge(ctx, request); err == nil {
+		t.Fatal("uncertain write with failed verification was reported saved")
+	}
+	files.SetReadJSONLHook(nil)
+	files.SetAppendAfterWriteHook(nil)
+	retry, err := store.RecordCharge(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.CommandID != request.CommandID {
+		t.Fatalf("retry returned command %q", retry.CommandID)
+	}
+	count := 0
+	if err := files.ReadJSONL(usagelog.Path(retry.RecordedAt), func([]byte) error { count++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("disk contains %d charge rows, want one", count)
+	}
+}
 
 type stubUsage struct{ seam.UsageScopeSnapshotReader }
 type stubValuer struct{ CapturedValuator }

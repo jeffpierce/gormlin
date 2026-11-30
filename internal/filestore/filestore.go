@@ -7,7 +7,6 @@ package filestore
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,9 +26,23 @@ const (
 
 // Store resolves relative paths under one data root.
 type Store struct {
-	root string
-	log  *slog.Logger
+	root             string
+	log              *slog.Logger
+	appendAfterWrite func(string) error // failure injection for append uncertainty tests
+	readJSONLHook    func(string) error // failure injection for read-reconciliation tests
 }
+
+// AppendUncertainError means an append may have reached the named file even
+// though its final write or sync reported an error.
+type AppendUncertainError struct {
+	Path  string
+	Cause error
+}
+
+func (e *AppendUncertainError) Error() string {
+	return fmt.Sprintf("append %s may have landed: %v", e.Path, e.Cause)
+}
+func (e *AppendUncertainError) Unwrap() error { return e.Cause }
 
 // New binds a Store to an absolute data root.
 func New(root string, log *slog.Logger) (*Store, error) {
@@ -190,79 +203,14 @@ func (s *Store) ReadJSON(rel string, v any) error {
 	return nil
 }
 
-// AppendJSONL appends v to rel as one line and syncs it. A torn final line
-// left by a crash is cut off first and logged, so the new line never glues
-// onto half of an old one.
-func (s *Store) AppendJSONL(rel string, v any) error {
-	data, err := encodeJSONLLine(rel, v)
-	if err != nil {
-		return err
-	}
-	_, err = s.appendJSONL(rel, append(data, '\n'))
-	return err
-}
-
-func (s *Store) appendJSONL(rel string, data []byte) (uncertain bool, err error) {
-	path, err := s.Path(rel)
-	if err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, fmt.Errorf("create folder for %s: %w", rel, err)
-	}
-	file, err := s.openForAppend(rel, path) // retries a Windows sharing refusal (append_retry.go)
-	if err != nil {
-		return false, fmt.Errorf("open %s: %w", rel, err)
-	}
-	defer file.Close()
-	if err := s.cutTornTail(rel, file); err != nil {
-		return false, err
-	}
-	if _, err := file.Seek(0, io.SeekEnd); err != nil {
-		return false, fmt.Errorf("seek %s: %w", rel, err)
-	}
-	if n, err := file.Write(data); err != nil {
-		return n > 0, fmt.Errorf("append %s: %w", rel, err)
-	}
-	if err := file.Sync(); err != nil {
-		return true, fmt.Errorf("sync %s: %w", rel, err)
-	}
-	return false, nil
-}
-
-// cutTornTail truncates the file after its last newline when the final line
-// has none (a crash mid-append).
-func (s *Store) cutTornTail(rel string, file *os.File) error {
-	info, err := file.Stat()
-	if err != nil || info.Size() == 0 {
-		return err
-	}
-	last := make([]byte, 1)
-	if _, err := file.ReadAt(last, info.Size()-1); err != nil {
-		return fmt.Errorf("read end of %s: %w", rel, err)
-	}
-	if last[0] == '\n' {
-		return nil
-	}
-	start := info.Size() - MaxLineBytes - 1
-	if start < 0 {
-		start = 0
-	}
-	tail := make([]byte, info.Size()-start)
-	if _, err := file.ReadAt(tail, start); err != nil {
-		return fmt.Errorf("read torn tail of %s: %w", rel, err)
-	}
-	keep := start + int64(bytes.LastIndexByte(tail, '\n')+1)
-	if err := file.Truncate(keep); err != nil {
-		return fmt.Errorf("cut torn tail of %s: %w", rel, err)
-	}
-	s.log.Warn("filestore torn line cut", "module", "filestore", "path", rel, "dropped_bytes", info.Size()-keep, "cause", "interrupted write", "effect", "incomplete final line dropped")
-	return nil
-}
-
 // ReadJSONL calls fn with each complete line of rel in file order. A missing
 // file has no lines. A torn final line is skipped and logged.
 func (s *Store) ReadJSONL(rel string, fn func(line []byte) error) error {
+	if s.readJSONLHook != nil {
+		if err := s.readJSONLHook(rel); err != nil {
+			return fmt.Errorf("read %s: %w", rel, err)
+		}
+	}
 	path, err := s.Path(rel)
 	if err != nil {
 		return err

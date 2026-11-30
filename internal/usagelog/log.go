@@ -1,6 +1,8 @@
 package usagelog
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -32,10 +34,21 @@ type Log struct {
 // heldLine is a line the month file would not take, when it started waiting and
 // the cause that kept it.
 type heldLine struct {
-	line  Line
-	at    time.Time
-	cause string
+	line      Line
+	at        time.Time
+	cause     string
+	uncertain bool
 }
+
+// RequiredAppendError is a refused operator append with its durability state.
+type RequiredAppendError struct {
+	Path          string
+	Cause         error
+	MayHaveLanded bool
+}
+
+func (e *RequiredAppendError) Error() string { return fmt.Sprintf("usage log %s: %v", e.Path, e.Cause) }
+func (e *RequiredAppendError) Unwrap() error { return e.Cause }
 
 func New(files *filestore.Store, log *slog.Logger) *Log {
 	if log == nil {
@@ -63,38 +76,143 @@ func (l *Log) Append(line Line) (written bool, err error) {
 	defer l.mu.Unlock()
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
-			l.hold(line, err)
+			l.hold(line, err, false)
 			return false, nil
 		}
 	}
 	path := Path(line.At)
 	if err := l.files.AppendJSONL(path, line); err != nil {
-		l.hold(line, err)
+		var uncertain *filestore.AppendUncertainError
+		l.hold(line, err, errors.As(err, &uncertain))
 		return false, nil
 	}
 	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
 	return true, nil
 }
 
+// AppendRequired is for operator-entered evidence: it succeeds only when the
+// exact line is present and never puts a refused line in the held queue.
+func (l *Log) AppendRequired(line Line) error {
+	if line.At.IsZero() {
+		return fmt.Errorf("usage line of kind %q has no time", line.Kind)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	path := Path(line.At)
+	if len(l.held) > 0 {
+		if err := l.flushHeld(); err != nil {
+			return l.refuseRequired(line, path, err, false)
+		}
+	}
+	if err := l.files.AppendJSONL(path, line); err != nil {
+		var uncertain *filestore.AppendUncertainError
+		if errors.As(err, &uncertain) {
+			found, checkErr := l.files.ContainsJSONL(path, line)
+			if checkErr == nil && found {
+				l.log.Info("usage: uncertain required line found", "module", "usage", "path", path, "kind", line.Kind, "decision", "written", "cause", err.Error())
+				return nil
+			}
+			if checkErr != nil {
+				err = fmt.Errorf("%w; reconcile uncertain append: %v", err, checkErr)
+			}
+		}
+		return l.refuseRequired(line, path, err, errors.As(err, new(*filestore.AppendUncertainError)))
+	}
+	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
+	return nil
+}
+
+// FindChargeCommandID searches month files for the durable result of an
+// operator command. A read failure is returned so callers never append when
+// idempotency could not be established.
+func (l *Log) FindChargeCommandID(commandID string) (Line, bool, error) {
+	months, err := l.files.List("usage", ".jsonl")
+	if err != nil {
+		return Line{}, false, err
+	}
+	for _, month := range months {
+		var found Line
+		err := l.files.ReadJSONL("usage/"+month, func(raw []byte) error {
+			var line Line
+			if err := json.Unmarshal(raw, &line); err != nil {
+				return err
+			}
+			if line.Kind == KindCharge && line.Charge != nil && string(line.Charge.CommandID) == commandID {
+				found = line
+			}
+			return nil
+		})
+		if err != nil {
+			return Line{}, false, err
+		}
+		if found.Charge != nil {
+			return found, true, nil
+		}
+	}
+	return Line{}, false, nil
+}
+
+func (l *Log) refuseRequired(line Line, path string, cause error, uncertain bool) error {
+	fields := []any{"module", "usage", "path", path, "kind", line.Kind, "decision", "refused", "cause", cause.Error(), "receipt", true}
+	fields = append(fields, line.identity().fields()...)
+	l.log.Error("usage: required append failed", fields...)
+	return &RequiredAppendError{Path: path, Cause: cause, MayHaveLanded: uncertain}
+}
+
+// RefuseRequired records a required append that was refused before AppendRequired
+// could reach its write path, such as an idempotency lookup read failure.
+func (l *Log) RefuseRequired(line Line, cause error, uncertain bool) error {
+	if line.At.IsZero() {
+		return fmt.Errorf("usage line of kind %q has no time", line.Kind)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.refuseRequired(line, Path(line.At), cause, uncertain)
+}
+
 // hold keeps a refused line for the next Append and records the loss: which line,
 // whose it was, and that it is lost if the process exits before a later write
 // takes it.
-func (l *Log) hold(line Line, cause error) {
+func (l *Log) hold(line Line, cause error, uncertain bool) {
 	a := line.identity()
-	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", "not_written"}
+	// A definite refusal left nothing in the month file; an uncertain one may have
+	// landed, so it is neither reported as not written nor as lost on exit.
+	decision := "not_written"
+	effect := "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first"
+	if uncertain {
+		decision = "uncertain"
+		effect = "this usage line may or may not be in the month file; it is held in memory and checked against the file before the next usage write, and if Gormlin exits first it stays unconfirmed"
+	}
+	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", decision}
 	fields = append(fields, a.fields()...)
 	fields = append(fields, "held_lines", len(l.held)+1, "retry", "before the next usage write",
-		"effect", "this usage line is not in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first",
-		"cause", cause.Error())
+		"effect", effect, "cause", cause.Error())
 	if len(l.held) >= maxHeldLines {
 		dropped := l.held[0]
-		l.held = l.held[1:]
 		droppedFields := []any{"module", "usage", "path", Path(dropped.line.At), "kind", dropped.line.Kind, "bound", maxHeldLines}
 		droppedFields = append(droppedFields, dropped.line.identity().fields()...)
-		droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "cause", dropped.cause)
-		l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+		if dropped.uncertain {
+			present, checkErr := l.files.ContainsJSONL(Path(dropped.line.At), dropped.line)
+			if checkErr == nil && present {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line is already in history", "decision", "already_present", "cause", dropped.cause)
+				l.log.Info("usage: uncertain held line reached bound", droppedFields...)
+			} else if checkErr != nil {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line may or may not be in history", "decision", "uncertain", "cause", dropped.cause, "check_cause", checkErr.Error())
+				l.log.Error("usage: uncertain held line reached bound", droppedFields...)
+			} else {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "decision", "lost", "cause", dropped.cause)
+				l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+			}
+		} else {
+			l.held = l.held[1:]
+			droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "decision", "lost", "cause", dropped.cause)
+			l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+		}
 	}
-	l.held = append(l.held, heldLine{line: line, at: time.Now(), cause: cause.Error()})
+	l.held = append(l.held, heldLine{line: line, at: time.Now(), cause: cause.Error(), uncertain: uncertain})
 	l.log.Error("usage: append failed", fields...)
 }
 
@@ -105,7 +223,22 @@ func (l *Log) flushHeld() error {
 	for len(l.held) > 0 {
 		held := l.held[0]
 		path := Path(held.line.At)
+		if held.uncertain {
+			found, err := l.files.ContainsJSONL(path, held.line)
+			if err != nil {
+				return err
+			}
+			if found {
+				l.held = l.held[1:]
+				fields := []any{"module", "usage", "path", path, "kind", held.line.Kind, "decision", "already_present", "cause", held.cause}
+				l.log.Info("usage: uncertain held line already present", append(fields, held.line.identity().fields()...)...)
+				continue
+			}
+		}
 		if err := l.files.AppendJSONL(path, held.line); err != nil {
+			var uncertain *filestore.AppendUncertainError
+			held.uncertain = errors.As(err, &uncertain)
+			l.held[0] = held
 			return err
 		}
 		l.held = l.held[1:]
@@ -121,9 +254,13 @@ func (l *Log) flushHeld() error {
 type lineIdentity struct {
 	attempt   string
 	operation string
+	commandID string
 }
 
 func (i lineIdentity) fields() []any {
+	if i.commandID != "" {
+		return []any{"command_id", i.commandID}
+	}
 	if i.attempt == "" && i.operation == "" {
 		return nil
 	}
@@ -131,6 +268,9 @@ func (i lineIdentity) fields() []any {
 }
 
 func (l Line) identity() lineIdentity {
+	if l.Kind == KindCharge && l.Charge != nil {
+		return lineIdentity{commandID: string(l.Charge.CommandID)}
+	}
 	if l.Request == nil {
 		return lineIdentity{}
 	}
