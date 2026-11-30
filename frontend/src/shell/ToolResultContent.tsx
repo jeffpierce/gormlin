@@ -7,7 +7,7 @@ import { VerifiedImageView } from './VerifiedImageView';
 import { withoutUntrustedFrames } from './untrustedFrameText';
 import { GeneratedImageView } from './GeneratedImageView';
 import { prettyJSON, ToolResultStreams } from './ToolResultStreams';
-import { useTranscriptRowValue } from './TranscriptRowState';
+import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
 
 function safeObjectURI(uri: string | undefined): string | null {
   if (!uri) return null;
@@ -53,8 +53,8 @@ function BlockView({ block, index, rowStateKey }: { block: ToolResultBlock; inde
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
-    ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={`${rowStateKey}.block.${index}`} />
-    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={`${rowStateKey}.block.${index}`} /></div>;
+    ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} />
+    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} /></div>;
   if (block.kind === 'json') return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
   if (block.kind === 'audio') {
     const src = safeObjectURI(block.uri);
@@ -117,7 +117,9 @@ const inlineAuditLimit = 256 * 1024;
 const idleOriginalPreview = { status: 'idle' as const };
 
 function ExactOriginalPreview({ artifact, href, auditOpen, rowStateKey }: { artifact: ToolResultArtifactRef; href: string; auditOpen: boolean; rowStateKey: string }) {
-  const [state, setState] = useTranscriptRowValue<{ status: 'idle' | 'loading' | 'ready' | 'error'; text?: string; message?: string; started?: boolean }>(rowStateKey, 'tool.originalPreview', idleOriginalPreview);
+  // The verified text is a cache of THIS artifact: keyed by its identity, so a replaced result never shows the old bytes.
+  const identity = JSON.stringify([artifact.uri, artifact.sha256, artifact.size, artifact.media_type]);
+  const [state, setState] = useTranscriptRowValue<{ status: 'idle' | 'loading' | 'ready' | 'error'; text?: string; message?: string; started?: boolean }>(rowStateKey, 'tool.originalPreview', idleOriginalPreview, identity);
   const [previewOpen, setPreviewOpen] = useTranscriptRowValue(rowStateKey, 'tool.originalPreviewOpen', false);
   const load = async () => {
     if (state.started) return;
@@ -152,7 +154,7 @@ function ExactOriginalPreview({ artifact, href, auditOpen, rowStateKey }: { arti
       setState({ status: 'error', message: 'Could not verify the exact original result bytes. The download remains available.' });
     }
   };
-  useEffect(() => { if (auditOpen && state.status === 'idle') void load(); }, [auditOpen, state.status]);
+  useEffect(() => { if (auditOpen && state.status === 'idle') void load(); }, [auditOpen, state.status, identity]);
   return <details className="toolCallRow__sourceJSON toolCallRow__exactOriginal" open={previewOpen}>
     <summary onClick={(event) => { event.preventDefault(); setPreviewOpen((value) => !value); }}>View exact original JSON</summary>
     {state.status === 'idle' && <span>Open this preview to verify the owned object before displaying or copying it.</span>}

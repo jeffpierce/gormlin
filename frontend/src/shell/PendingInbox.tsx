@@ -9,7 +9,7 @@ import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, 
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './PendingInbox.css';
-import { useTranscriptRowValue } from './TranscriptRowState';
+import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
 
 export interface InboxComposerControl {
   readonly chips: readonly PendingInboxChip[];
@@ -47,7 +47,7 @@ export function PendingInboxStatuses({ chips, control, rowStateKey }: { chips: r
     if (passive.has(status)) return false;
     passive.add(status); return true;
   }).map((chip) => <PendingInboxStatus key={chip.item.item_id} chip={chip} control={control}
-    rowStateKey={rowStateKey === undefined ? undefined : `${rowStateKey}/${chip.item.item_id}`} />)}</>;
+    rowStateKey={rowStateKey === undefined ? undefined : rowStateChild(rowStateKey, chip.item.item_id)} />)}</>;
 }
 
 /** Message actions live with that message's state word. Opening these controls

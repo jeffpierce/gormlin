@@ -139,13 +139,16 @@ interface StoredVerifiedImageState extends Omit<VerifiedImageState, 'retry' | 'r
 }
 
 const STORED_IMAGE_LOADING: StoredVerifiedImageState = { status: 'loading', reloadKey: 0 };
+const IMAGE_VERIFICATION_FIELD = 'image.verification';
 
 /** Transcript images keep their verification request and object URL in the
  * per-conversation row store while a virtual row is unmounted. */
 export function useStoredVerifiedImage(input: VerifiedImageInput, rowStateKey: string): VerifiedImageState {
-  const stateField = `image.verification.${input.uri}`;
-  const [state, setState] = useTranscriptRowValue<StoredVerifiedImageState>(rowStateKey, stateField, STORED_IMAGE_LOADING);
-  const trackCleanup = useTranscriptRowCleanup(rowStateKey, stateField);
+  // The verification is a cache of what was fetched for this exact image: keyed by URI plus the declared
+  // media type and byte count. Any change reads as unverified, and the old entry's object URL is revoked.
+  const identity = JSON.stringify([input.uri, input.mediaType, input.size]);
+  const [state, setState] = useTranscriptRowValue<StoredVerifiedImageState>(rowStateKey, IMAGE_VERIFICATION_FIELD, STORED_IMAGE_LOADING, identity);
+  const trackCleanup = useTranscriptRowCleanup(rowStateKey, IMAGE_VERIFICATION_FIELD, identity);
   const objectReference = OBJECT_URI.test(input.uri);
   const legacyReference = input.uri.startsWith('gormlin-artifacts://');
 

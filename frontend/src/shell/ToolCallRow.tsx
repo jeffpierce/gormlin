@@ -73,9 +73,13 @@ export function ToolCallRow({
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useTranscriptRowValue(rowStateKey, 'tool.auditOpen', false);
   const [expanded, setExpanded] = useTranscriptRowValue(rowStateKey, 'tool.expanded', defaultExpanded);
-  const [full, setFull] = useTranscriptRowValue<FullToolResult | null>(rowStateKey, 'tool.fullResult', null);
-  const [loadingFull, setLoadingFull] = useTranscriptRowValue(rowStateKey, 'tool.fullLoading', false);
-  const [fullFailed, setFullFailed] = useTranscriptRowValue(rowStateKey, 'tool.fullFailed', false);
+  // The loaded full output and its load/failure status are CACHES of one saved result: keyed by (history item, tool call,
+  // result digest). A different result in this slot reads as not loaded and the old entry is released. expanded and
+  // auditOpen are the user's choices and stay keyed by the row.
+  const fullIdentity = historyRef === undefined ? '' : JSON.stringify([historyRef.conversationId, historyRef.entryId, toolCallId ?? '', originalResult?.sha256 ?? '']);
+  const [full, setFull] = useTranscriptRowValue<FullToolResult | null>(rowStateKey, 'tool.fullResult', null, fullIdentity);
+  const [loadingFull, setLoadingFull] = useTranscriptRowValue(rowStateKey, 'tool.fullLoading', false, fullIdentity);
+  const [fullFailed, setFullFailed] = useTranscriptRowValue(rowStateKey, 'tool.fullFailed', false, fullIdentity);
   const shortened = full === null && historyRef !== undefined && toolCallId !== undefined && isHistoryTruncated(resultMetadata);
   const showFull = () => {
     if (historyRef === undefined || toolCallId === undefined) return;

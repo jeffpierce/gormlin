@@ -24,7 +24,7 @@ import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSo
 import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
 import { MessageTime, TurnDuration, onlyTimedToolRows } from './TranscriptTimes';
 import { TranscriptWindow } from './TranscriptWindow';
-import { TranscriptRowStateProvider } from './TranscriptRowState';
+import { rowStateChild, rowStatePath, TranscriptRowStateProvider } from './TranscriptRowState';
 /* The caller supplies opaque tool-call markup; transcript layout owns its containing message row. */
 export type TranscriptRole = 'user' | 'assistant';
 export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
@@ -167,13 +167,16 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   thinkingDefaultOpen: boolean;
   thinkingStateVersion: number;
   failed?: boolean; plain?: boolean;
-  rowStateKey?: string;
+  /** Row-state path of the parent: the message, or the input item holding this segment. */
+  rowStateKey: string;
   parentConversationId?: string;
   parentMessageId?: string;
   toolCallContext?: TranscriptToolCallContext;
   onOpenChildResult?: (request: ChildResultOpenRequest) => void;
   onOpenLink?: (url: string) => void;
 }) {
+  // Every stored value of this segment is keyed under (parent path, segment id): two segments never share state.
+  const selfKey = rowStateChild(rowStateKey, segment.id);
   if (segment.kind === 'input-item') {
     const source = segment.agentSenderName ? `Message from ${segment.agentSenderName}`
       : segment.origin === 'dag_hold' ? 'DAG hold' : segment.origin === 'operator' ? inputLabel({ kind: 'human' })
@@ -183,12 +186,12 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
       <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
-      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} content={markdownText(segment.segments)} rowStateKey={`${rowStateKey}/${segment.itemID}`}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} content={markdownText(segment.segments)} rowStateKey={selfKey}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
         onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} failed={failed}
-        plain={segment.origin === 'operator' || segment.origin === 'dag_hold' || Boolean(segment.agentSenderName)} toolCallContext={toolCallContext} thinkingStateVersion={thinkingStateVersion} rowStateKey={`${rowStateKey}/${part.id}`} />)}
+        plain={segment.origin === 'operator' || segment.origin === 'dag_hold' || Boolean(segment.agentSenderName)} toolCallContext={toolCallContext} thinkingStateVersion={thinkingStateVersion} rowStateKey={selfKey} />)}
     </section>;
   }
 
@@ -197,12 +200,12 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   }
 
   if (segment.kind === 'thinking') {
-    return <ThinkingDisclosure text={segment.text} defaultOpen={thinkingDefaultOpen} rowStateKey={`${rowStateKey ?? segment.id}/default-${thinkingStateVersion}`} />;
+    return <ThinkingDisclosure text={segment.text} defaultOpen={thinkingDefaultOpen} rowStateKey={rowStateChild(selfKey, `default-${thinkingStateVersion}`)} />;
   }
 
   if (segment.kind === 'image') {
-    if (segment.generated) return <GeneratedImageView block={segment.block} info={segment.generated} rowStateKey={`${rowStateKey}/${segment.id}`} />;
-    return <div className="gormlinTranscript__image"><VerifiedImageView image={{ uri: segment.block.uri, mediaType: segment.block.mediaType, size: segment.block.size }} alt={segment.block.filename || 'Attached image'} rowStateKey={`${rowStateKey}/${segment.id}`} /></div>;
+    if (segment.generated) return <GeneratedImageView block={segment.block} info={segment.generated} rowStateKey={selfKey} />;
+    return <div className="gormlinTranscript__image"><VerifiedImageView image={{ uri: segment.block.uri, mediaType: segment.block.mediaType, size: segment.block.size }} alt={segment.block.filename || 'Attached image'} rowStateKey={selfKey} /></div>;
   }
 
   if (segment.kind === 'file') return <TranscriptFileChip block={segment.block} />;
@@ -215,17 +218,17 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
-      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} content={segment.text} rowStateKey={`${rowStateKey}/${segment.itemIDs[0] ?? segment.id}`}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} content={segment.text} rowStateKey={selfKey}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.origin === 'operator' ? <TranscriptOperatorText text={segment.text} onOpenLink={onOpenLink} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
-      {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} rowStateKey={`${rowStateKey}/${image.uri}`} />)}
+      {segment.images.map((image, index) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} rowStateKey={rowStateChild(selfKey, `image:${index}:${image.uri}`)} />)}
       {(segment.files ?? []).map((file) => <TranscriptFileChip key={file.uri ?? file.filename} block={file} />)}
     </aside>;
   }
 
   return (
     <div className="gormlinTranscript__toolCall">
-      {renderToolCall(segment, { ...toolCallContext, rowStateKey: `${rowStateKey}/${segment.id}` })}
+      {renderToolCall(segment, { ...toolCallContext, rowStateKey: selfKey })}
     </div>
   );
 }
@@ -266,12 +269,12 @@ function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentC
           <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />
         </span>}
         <TranscriptOutcomeLabel label={presentation.outcomeLabels.get(message.id)} />
-        {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} rowStateKey={message.id} />}
+        {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} rowStateKey={rowStatePath(message.id)} />}
         <TranscriptMessageActions message={message} onBranch={onBranch} />
       </div>
       <div className="gormlinTranscript__segments" data-context-menu-message-content="">
-        {message.role === 'user' && isRolloverHandoff(message.chronology?.provenance) ? <TranscriptHandoffCard text={markdownText(message.segments)} createdAt={message.chronology?.createdAt} onOpenLink={onOpenLink} rowStateKey={message.id} /> : message.segments.map((segment) => (
-          <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} thinkingStateVersion={thinkingDefaults.current.revision} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} rowStateKey={message.id} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
+        {message.role === 'user' && isRolloverHandoff(message.chronology?.provenance) ? <TranscriptHandoffCard text={markdownText(message.segments)} createdAt={message.chronology?.createdAt} onOpenLink={onOpenLink} rowStateKey={rowStatePath(message.id)} /> : message.segments.map((segment) => (
+          <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} thinkingStateVersion={thinkingDefaults.current.revision} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} rowStateKey={rowStatePath(message.id)} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
         ))}
       </div>
     </article>

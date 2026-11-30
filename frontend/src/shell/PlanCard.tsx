@@ -8,7 +8,7 @@ import { PlanStepsEditor, stepsProblem } from './PlanStepsEditor';
 import { useSurroundingPlan, type PlanSurface } from './planSurface';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import './PlanCard.css';
-import { useTranscriptRowValue } from './TranscriptRowState';
+import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
 
 type Mode = 'view' | 'edit' | 'reject';
 const messageOf = (cause: unknown): string => cause instanceof Error ? failureSentence(cause.message) : 'The host could not be reached.';
@@ -46,7 +46,7 @@ export function PlanCard({ toolCallId, planText, declared, rowStateKey }: { read
   const shownObjective = record?.edited_objective ?? record?.objective ?? declared?.objective ?? '';
   const shownSteps: readonly GoalStep[] = record?.edited_steps ?? (record?.steps?.length ? record.steps : declared?.steps) ?? [];
   const identity = `${surface?.conversationId ?? ''}/${toolCallId}`;
-  const stateKey = `${rowStateKey}/${identity}`;
+  const stateKey = rowStateChild(rowStateChild(rowStateKey, surface?.conversationId ?? ''), toolCallId);
   const [objectiveDraft, setObjectiveDraft] = useTranscriptRowValue(stateKey, 'plan.objectiveDraft', '');
   const [stepsDraft, setStepsDraft] = useTranscriptRowValue<readonly GoalStep[]>(stateKey, 'plan.stepsDraft', EMPTY_STEPS);
   const [mode, setMode] = useTranscriptRowValue<Mode>(stateKey, 'plan.mode', 'view');
