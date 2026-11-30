@@ -30,9 +30,11 @@ type turnSignals struct {
 	// quiet shows 'Waiting on OpenAI' when the turn makes no model progress
 	// (stream_quiet.go). awaitTurn ticks it; progressed and settle feed it.
 	quiet quietWatch
-	// safetyBuffering counts model/safetyBuffering/updated notifications
+	// safetyBuffering counts model/safetyBuffering/updated notifications and
+	// safetyBufferingState is the last logged reasons|showBufferingUi
 	// (stream_safety.go).
-	safetyBuffering int
+	safetyBuffering      int
+	safetyBufferingState string
 }
 
 func newTurnSignals() *turnSignals {
