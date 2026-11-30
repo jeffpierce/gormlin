@@ -25,6 +25,7 @@ const (
 	DAGActionAcceptAnyway DAGTaskAction = "accept_anyway"
 	DAGActionRetryAt      DAGTaskAction = "retry_at"
 	DAGActionCancelTask   DAGTaskAction = "cancel_task"
+	DAGActionTaskNote     DAGTaskAction = "task_note"
 )
 
 // DAGHoldAction is the closed set of rulings an operator gives a parked worker.

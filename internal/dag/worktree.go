@@ -85,6 +85,14 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	if err != nil {
 		return nil, err
 	}
+	previousTip, tipErr := s.reviewRetryPreviousTip(ctx, run, task)
+	if tipErr != nil {
+		s.admissionLogger(ctx).Warn("DAG previous attempt tip unavailable for receipt", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", diagnosticCause(tipErr))
+	}
+	choice := "computed_start"
+	if previousTip != "" && start == previousTip {
+		choice = "previous_tip"
+	}
 	base := *run.WorktreeBase
 	base.Commit = start
 	if len(actions) > 0 && actions[0] != nil {
@@ -104,8 +112,8 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 	parentCommits, outcomes := startSummary(parents)
 	s.admissionLogger(ctx).Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "task", task.Key, "attempt_ordinal", ordinal,
 		"branch", wt.Branch, "path", wt.Path, "path_length", gitworktree.PathLength(wt.Path), "worktrees_root", root, "base_commit", run.WorktreeBase.Commit,
-		"start_commit", start, "parent_commits", parentCommits, "merge_outcome", outcomes)
-	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active", StartCommit: start}, nil
+		"start_commit", start, "start_choice", choice, "previous_tip", previousTip, "parent_commits", parentCommits, "merge_outcome", outcomes)
+	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active", StartCommit: start, StartChoice: choice, PreviousTip: previousTip}, nil
 }
 
 // discardWorktree removes a worktree whose admission failed before any worker

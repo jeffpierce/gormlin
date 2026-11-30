@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,6 +24,7 @@ type taskAdmissionPlan struct {
 	PoolAccount      string
 	PoolModel        string
 	Escalation       *pendingEscalation // the reviewer order this attempt carries out
+	InputContext     []attemptInputContext
 }
 
 // copyRun returns a private copy of a run for work that must call the
@@ -95,6 +97,11 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if err != nil {
 		return plan, err
 	}
+	if tip, tipErr := s.reviewRetryPreviousTip(ctx, run, task); tipErr == nil && tip != "" && len(task.Spec.DependsOn) > 0 {
+		text := "Previous attempt's committed tip (for continuity): " + tip + ". The selected worktree start is recorded on this attempt."
+		plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "previous_attempt_tip", Bytes: len(text), Text: text})
+		// The note is appended below after dependency content has been assembled.
+	}
 	binding, routeModel := task.Binding.Binding, task.Binding.RouteModel
 	snapshot, err := s.configuration.Read(ctx)
 	if err != nil {
@@ -148,8 +155,41 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if err != nil {
 		return plan, err
 	}
+	for _, context := range plan.InputContext {
+		if context.Kind == "previous_attempt_tip" {
+			input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: context.Text})
+		}
+	}
 	if p := task.Pending; p != nil {
-		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: rejectionNote(p)})
+		text := rejectionNote(p)
+		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: text})
+		plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "reviewer_reasons", Bytes: len(text), Text: text})
+		if ruling := rulingInput(p); ruling != "" {
+			input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: ruling})
+			plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "orchestrator_ruling", Bytes: len(ruling), Text: ruling})
+		}
+	}
+	if queued != nil && !queued.queued.ReviewerRerun && queued.queued.By.Reason != "" {
+		text := fmt.Sprintf("Orchestrator ruling on this retry (ruled by %s at %s):\n%s",
+			rulerLabel(queued.queued.By.Actor), queued.queued.QueuedAt, queued.queued.By.Reason)
+		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: text})
+		plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "orchestrator_retry_ruling", Bytes: len(text), Text: text})
+	}
+	if note := task.PendingNote; note != nil {
+		text := "Orchestrator note (added by " + rulerLabel(note.Actor) + " at " + note.CreatedAt + "):\n" + note.Text
+		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: text})
+		plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "orchestrator_note", Bytes: len(text), Text: text})
+	}
+	if context := task.ReviewContext; context != nil {
+		text := "Prior verdict for this re-review: " + context.Decision + "\nReviewer reasons:\n" + context.Reasons
+		if context.Decision == "" {
+			text = "The previous reviewer attempt produced no verdict."
+		}
+		if context.Ruling != "" {
+			text += fmt.Sprintf("\n\nOrchestrator ruling on the previous review (ruled by %s at %s):\n%s", context.Actor, context.RuledAt, context.Ruling)
+		}
+		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: text})
+		plan.InputContext = append(plan.InputContext, attemptInputContext{Kind: "prior_verdict", Bytes: len(text), Text: text})
 	}
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,

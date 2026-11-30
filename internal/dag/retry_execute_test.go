@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func queueRetryForExecution(t *testing.T, f *retryFixture) (seam.DAGTaskCommand, queuedRetryDoc) {
+func queueRetryForExecution(t *testing.T, f *retryFixture, reason ...string) (seam.DAGTaskCommand, queuedRetryDoc) {
 	t.Helper()
 	source := &attemptDoc{ID: seam.NewOpaqueID(), Ordinal: 1, State: "failed", ConfigRevision: f.auth.Current().Revision, CreatedAt: now()}
 	if err := f.s.mutate(f.run, func(r *runDoc) error {
@@ -20,6 +20,9 @@ func queueRetryForExecution(t *testing.T, f *retryFixture) (seam.DAGTaskCommand,
 		t.Fatal(err)
 	}
 	cmd := seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(), Action: seam.DAGActionRetry, RunID: f.run, TaskID: "task"}
+	if len(reason) > 0 {
+		cmd.Reason = reason[0]
+	}
 	out, err := f.s.QueuePlainRetry(f.ctx, cmd)
 	if err != nil {
 		t.Fatal(err)

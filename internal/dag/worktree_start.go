@@ -29,7 +29,7 @@ func (s *Store) freshWorktreeStart(ctx context.Context, run *runDoc, task *taskD
 		return "", nil, err
 	}
 	if len(preds) == 0 {
-		return run.WorktreeBase.Commit, nil, nil
+		return s.selectReviewRetryStart(ctx, run, task, run.WorktreeBase.Commit, nil)
 	}
 	start, parents, err := gitworktree.ResolveStart(ctx, log, *run.WorktreeBase, preds)
 	var conflict *gitworktree.StartConflictError
@@ -47,7 +47,48 @@ func (s *Store) freshWorktreeStart(ctx context.Context, run *runDoc, task *taskD
 		log.Warn("DAG predecessor start unavailable", "module", "dag", "run_id", run.RunID, "task_id", task.ID,
 			"cause", err.Error(), "effect", "no dependent attempt or worktree created")
 	}
-	return start, parents, err
+	if err != nil {
+		return start, parents, err
+	}
+	return s.selectReviewRetryStart(ctx, run, task, start, parents)
+}
+
+func (s *Store) selectReviewRetryStart(ctx context.Context, run *runDoc, task *taskDoc, computed string, parents []gitworktree.PredecessorStart) (string, []gitworktree.PredecessorStart, error) {
+	previous, err := s.reviewRetryPreviousTip(ctx, run, task)
+	if err != nil {
+		s.admissionLogger(ctx).Warn("DAG review retry start tip unavailable", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", diagnosticCause(err), "effect", "computed start retained")
+	}
+	choice := "computed_start"
+	start := computed
+	if previous != "" {
+		ancestor, checkErr := gitworktree.IsAncestor(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, computed, previous)
+		if checkErr != nil {
+			s.admissionLogger(ctx).Warn("DAG review retry ancestry unavailable", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "previous_tip", previous, "computed_start", computed, "cause", diagnosticCause(checkErr), "effect", "computed start retained")
+		} else if ancestor {
+			start, choice = previous, "previous_tip"
+		}
+	}
+	s.admissionLogger(ctx).Info("DAG worktree start selected", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID,
+		"choice", choice, "computed_start", computed, "previous_tip", previous, "start_commit", start, "parent_count", len(parents))
+	return start, parents, nil
+}
+
+func (s *Store) reviewRetryPreviousTip(ctx context.Context, run *runDoc, task *taskDoc) (string, error) {
+	if task == nil || task.Pending == nil || len(task.Attempts) == 0 || run.WorktreeBase == nil {
+		return "", nil
+	}
+	prior := task.Attempts[len(task.Attempts)-1]
+	if prior.State != "completed" || prior.Worktree == nil || prior.Worktree.Branch == "" {
+		return "", nil
+	}
+	tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, prior.Worktree.Branch)
+	if err != nil {
+		return "", err
+	}
+	if tip == prior.Worktree.start(run) {
+		return "", nil
+	}
+	return tip, nil
 }
 
 func predecessorStartInputs(run *runDoc, task *taskDoc) ([]MergeConflictPredecessor, []gitworktree.Predecessor, error) {

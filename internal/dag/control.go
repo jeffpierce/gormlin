@@ -9,14 +9,18 @@ import (
 )
 
 func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
-	return s.controlDAGReplay(ctx, cmd)
+	out, err := s.controlDAGReplay(ctx, cmd)
+	if err != nil && cmd.Action == seam.DAGActionTaskNote {
+		s.logTaskNoteRefusal(ctx, cmd, err)
+	}
+	return out, err
 }
 
 // validateControlStatic checks the command's shape. A control names the run
 // and, for a task, the task: it acts on the task's current attempt, so an
 // expected attempt id is only an optional hint (controlTarget).
 func validateControlStatic(cmd seam.DAGTaskCommand) (err error) {
-	if cmd.Action != "cancel" && cmd.Action != "retry" && cmd.Action != "stop_run" && !isReviewHoldAction(cmd.Action) {
+	if cmd.Action != "cancel" && cmd.Action != "retry" && cmd.Action != "stop_run" && cmd.Action != seam.DAGActionTaskNote && !isReviewHoldAction(cmd.Action) {
 		return invalid("action", "DAG control action is unsupported")
 	}
 	ids := []seam.OpaqueID{cmd.CommandID, cmd.RunID}
@@ -51,7 +55,8 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 	if cmd.RetainedReviewRuling() && (cmd.Action != seam.DAGActionRetryAt || cmd.RetryChoice == "pinned" || cmd.RetryChoice == "rerun" || s.savedReviewPools != nil) {
 		ctx = context.WithValue(ctx, retainedReviewRulingKey{}, cmd.RunID)
 	}
-	if err = s.qualifyControlTarget(ctx, cmd); err != nil {
+	err = s.qualifyControlTarget(ctx, cmd)
+	if err != nil {
 		return out, err
 	}
 	defer func() {
@@ -59,6 +64,9 @@ func (s *Store) controlDAGCurrent(ctx context.Context, cmd seam.DAGTaskCommand) 
 			s.log.Info("DAG control refused", "module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action, "command_id", cmd.CommandID, "cause", diagnosticCause(err))
 		}
 	}()
+	if cmd.Action == seam.DAGActionTaskNote {
+		return s.attachTaskNote(ctx, cmd)
+	}
 
 	if isReviewHoldAction(cmd.Action) {
 		return s.reviewHoldControl(ctx, cmd)

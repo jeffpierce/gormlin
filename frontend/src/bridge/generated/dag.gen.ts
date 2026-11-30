@@ -366,7 +366,7 @@ export interface DAGSnapshot {
   readonly next_before_sequence?: number;
 }
 
-export type DAGTaskAction = 'cancel' | 'retry' | 'stop_run' | 'accept_anyway' | 'retry_at' | 'cancel_task';
+export type DAGTaskAction = 'cancel' | 'retry' | 'stop_run' | 'accept_anyway' | 'retry_at' | 'cancel_task' | 'task_note';
 
 export interface DAGTaskCommand {
   readonly command_id: string;

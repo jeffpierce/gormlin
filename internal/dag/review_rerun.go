@@ -39,8 +39,10 @@ func (s *Store) queueReviewerRerun(ctx context.Context, cmd seam.DAGTaskCommand,
 				return held("run_stop_requested", "The run was stopped again before the reviewer rerun was saved.")
 			}
 		}
+		ruledAt := now()
 		queued := &queuedRetryDoc{CommandID: cmd.CommandID, SourceAttemptID: source.ID, AttemptID: seam.NewOpaqueID(),
-			ChildCommandID: seam.NewOpaqueID(), By: by, ReviewerRerun: true, StopSequence: stop, QueuedAt: now()}
+			ChildCommandID: seam.NewOpaqueID(), By: by, ReviewerRerun: true, StopSequence: stop, QueuedAt: ruledAt}
+		task.ReviewContext = &reviewContextDoc{Ruling: by.Reason, Actor: rulerLabel(by.Actor), RuledAt: ruledAt}
 		run.StopSequence = stop
 		task.QueuedRetry = queued
 		refreshRunState(run)

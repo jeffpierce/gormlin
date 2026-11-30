@@ -8,6 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+const maxReviewContext = 4096
+
 // retryHeldTask orders one more attempt: a chosen pool member or the pinned
 // model for a rejected task (the reviewer then judges the new result), or the
 // reviewer again when it gave no verdict. The ladder bound does not apply.
@@ -87,8 +89,10 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		if a.Level != nil {
 			from = *a.Level
 		}
-		x.Pending = &pendingEscalation{FromLevel: from, MinLevel: minLevel, Reasons: va.Verdict.Reasons, ReviewerTaskID: rv.ID, ReviewerAttemptID: va.ID,
-			Actor: by.Actor, MemberIndex: member, Pinned: pinned}
+		ruledAt := now()
+		x.Pending = &pendingEscalation{FromLevel: from, MinLevel: minLevel, Reasons: va.Verdict.Reasons, Ruling: by.Reason, RuledAt: ruledAt,
+			ReviewerTaskID: rv.ID, ReviewerAttemptID: va.ID, Actor: by.Actor, MemberIndex: member, Pinned: pinned}
+		rv.ReviewContext = &reviewContextDoc{Decision: va.Verdict.Decision, Reasons: cutText(va.Verdict.Reasons, maxReviewContext-3), Ruling: by.Reason, Actor: rulerLabel(by.Actor), RuledAt: ruledAt}
 		x.State, x.Reason = "pending", reasonEscalating
 		rv.State, rv.Reason = "pending", reasonEscalating
 		va.Verdict.Outcome, va.Verdict.OutcomeReason = seam.DAGVerdictEscalating, "retry ordered by "+rulerLabel(by.Actor)

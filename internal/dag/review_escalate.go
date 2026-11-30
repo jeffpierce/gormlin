@@ -15,10 +15,18 @@ func rejectionNote(p *pendingEscalation) string {
 	return "A reviewer rejected the previous attempt of this task. Their reasons:\n" + p.Reasons + "\nAddress them in this attempt."
 }
 
+func rulingInput(p *pendingEscalation) string {
+	if p == nil || p.Ruling == "" {
+		return ""
+	}
+	return fmt.Sprintf("Orchestrator ruling on this review (ruled by %s at %s):\n%s", rulerLabel(p.Actor), p.RuledAt, p.Ruling)
+}
+
 // recordEscalation writes the receipt for an attempt a reviewer's rejection
 // caused, on the new attempt, in the run log and in the debug log, and clears
 // the task's pending order. It runs inside the admission's mutate.
 func recordEscalation(r *runDoc, t *taskDoc, a *attemptDoc, plan taskAdmissionPlan) {
+	t.PendingNote, t.ReviewContext = nil, nil
 	p := plan.Escalation
 	if p == nil {
 		return

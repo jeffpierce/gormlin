@@ -92,7 +92,7 @@ func validateDAGReplayRequest(r DAGReplayRequest) error {
 		return err
 	}
 	switch r.Operation {
-	case "create", "cancel", "retry", "stop_run", "accept_anyway", "retry_at", "cancel_task":
+	case "create", "cancel", "retry", "stop_run", "accept_anyway", "retry_at", "cancel_task", "task_note":
 	default:
 		return errors.New("DAG replay operation is invalid")
 	}

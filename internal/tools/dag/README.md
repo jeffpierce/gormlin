@@ -168,6 +168,7 @@ any run from the Board stuck-run card or the Jobs task details. The rulings are:
   For `rerun`, a `retry_queued` receipt means the reviewer rerun was saved.
   The executor starts it when ready. Cancel or Stop can end the queued rerun.
 - `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
+- `task_note` (run_id, task_id, text): attaches an orchestrator note to the task's next attempt before it starts. If the task is already running, use `jobs worker_steer` with its operation id.
 
 Each takes `run_id` and `task_id` from `status` and rules on the task's current hold. A ruling
 on a task with no review hold is a success with the disposition `no_review_hold`. Every ruling

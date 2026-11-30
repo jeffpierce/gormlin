@@ -16,3 +16,13 @@ func TestReviewRulingAcceptsReasonText(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskNoteRequiresTaskAndText(t *testing.T) {
+	p, err := decode([]byte(`{"action":"task_note","run_id":"r","task_id":"t","text":"fix this"}`))
+	if err != nil || p.Text != "fix this" {
+		t.Fatalf("task_note: %+v %v", p, err)
+	}
+	if _, err = decode([]byte(`{"action":"task_note","run_id":"r","task_id":"t"}`)); err == nil {
+		t.Fatal("empty task note accepted")
+	}
+}
