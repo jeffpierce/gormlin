@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { transportDropCause } from '../bridge/transportDropCause';
 import type { HostClient } from '../bridge/client';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -12,14 +14,10 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
   readonly parentConversationId?: string;
 }) {
   const [refusals, setRefusals] = useState<readonly ChildResultCaptureRefusal[]>([]);
-  // A failed read of this history is the host's own state: it is logged once per cause, never drawn, and read again on the next push.
-  const reported = useRef('');
-  const setError = useCallback((cause: string) => {
-    if (cause === reported.current) return;
-    reported.current = cause;
-    if (cause) reportActiveUIEvent({ level: 'warn', event: 'chat.state.child_failures_unread', surface: 'chat', cause,
-      ...(parentConversationId ? { conversation_id: parentConversationId } : {}) });
-  }, [parentConversationId]);
+  // A failed read of this history is the host's own state: it is one record once the same
+  // cause persists, never drawn, and read again on the next push.
+  const failure = useMemo(() => createPersistentFailureProbe({ event: 'chat.state.child_failures_unread', surface: 'chat',
+    report: reportActiveUIEvent, ...(parentConversationId ? { conversation_id: parentConversationId } : {}) }), [parentConversationId]);
   const session = useMemo(() => ({ active: false, generation: 0, dirty: false, inFlight: null as Promise<void> | null }), [client, parentConversationId]);
   const latest = useRef(session); latest.current = session;
   const refresh = useCallback((): Promise<void> => {
@@ -44,22 +42,25 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
             if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');
             after = page.through_sequence;
           }
-          if (live()) { setRefusals(found); setError(''); }
+          if (live()) { setRefusals(found); failure.ok(); }
         } catch (cause) {
-          if (live()) setError(cause instanceof Error ? cause.message : 'Child failure history could not be read.');
+          // A dropped socket is recorded once by the reconnect and this history is read again on the
+          // next push; a host refusal or a cursor defect is still this read's to report.
+          if (live() && transportDropCause(cause) === null) failure.fail(cause instanceof Error ? cause.message
+            : 'Child failure history could not be read.');
         }
       } while (live() && session.dirty);
       } finally { if (session.inFlight === task) session.inFlight = null; }
     });
     session.inFlight = task;
     return task;
-  }, [client, parentConversationId, session, setError]);
+  }, [client, parentConversationId, session, failure]);
   useEffect(() => {
     session.active = true; session.generation += 1;
-    setRefusals([]); setError('');
+    setRefusals([]); failure.ok();
     const stop = subscribePushedRead(client, 'child_capture_refusals', refresh, { scope: parentConversationId });
     return () => { session.active = false; session.generation += 1; session.dirty = false; session.inFlight = null; stop(); };
-  }, [client, parentConversationId, refresh, session, setError]);
+  }, [client, parentConversationId, refresh, session, failure]);
   return <>
     {refusals.map((refusal) => <CaptureRefusalRow key={refusal.refusal_id} refusal={refusal} />)}
   </>;

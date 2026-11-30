@@ -1,0 +1,18 @@
+/**
+ * The cause text of a rejected in-flight read whose socket dropped, or null for
+ * every other rejection.
+ *
+ * Every pending request is rejected with code 'disconnected' when the transport
+ * closes (pendingRequests.disconnect, client.ts ready-waiters). The reconnect
+ * controller records that drop once, as bridge.transport.closed, and the read
+ * repeats by itself on the new connection. A read must therefore not restate a
+ * drop as its own problem: nothing an operator can do would follow. A host
+ * refusal (ERR-*), a malformed reply, a missing host, a superseded read or a
+ * local defect is NOT a drop and stays reportable by its own route.
+ */
+export function transportDropCause(reason: unknown): string | null {
+  if (typeof reason !== 'object' || reason === null) return null;
+  const row = reason as { readonly code?: unknown; readonly message?: unknown };
+  if (row.code !== 'disconnected') return null;
+  return typeof row.message === 'string' && row.message !== '' ? row.message : 'The host connection dropped.';
+}

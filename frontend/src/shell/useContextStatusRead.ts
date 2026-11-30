@@ -3,6 +3,9 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply, ContextStatusRequest } from '../bridge/generated/contextStatus.gen';
 import { typedErrorOf } from './transcriptModel';
+import { transportDropCause } from '../bridge/transportDropCause';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 
 interface StatusRead {
   readonly key: string;
@@ -42,7 +45,13 @@ export function useContextStatusRead(client: HostClient, target: ContextStatusRe
     if (target === null) return;
     const request = { ...target };
     const requestKey = targetKey(request);
-    let disposed = false, running = false, again = false, failed = false;
+    // One record per attachment once the same host refusal has persisted; a drop is recorded
+    // by the reconnect instead (diagnostic/persistentFailure.ts).
+    const failure = createPersistentFailureProbe({ event: 'context_status.read_failed', surface: 'chat',
+      conversation_id: request.conversation_id, report: reportActiveUIEvent,
+      fields: { attachment_id: request.attachment_id, attachment_revision: request.attachment_revision,
+        effect: 'status_unavailable_or_stale' } });
+    let disposed = false, running = false, again = false;
     const run = async (): Promise<void> => {
       if (running) { again = true; return; }
       running = true;
@@ -55,8 +64,7 @@ export function useContextStatusRead(client: HostClient, target: ContextStatusRe
           if (disposed) break;
           setSnapshot((previous) => ({ key: requestKey, status, loaded: true, error: null, reading: false,
             retryOffered: previous?.key === requestKey && previous.retryOffered }));
-          if (failed) {
-            failed = false;
+          if (failure.ok()) {
             void client.uiEvent({ level: 'info', event: 'context_status.read_recovered', surface: 'chat',
               conversation_id: request.conversation_id, fields: { attachment_id: request.attachment_id,
                 attachment_revision: request.attachment_revision } }).catch(() => undefined);
@@ -66,13 +74,7 @@ export function useContextStatusRead(client: HostClient, target: ContextStatusRe
           const error = contextStatusCause(reason, 'The host did not provide a cause.');
           setSnapshot((previous) => ({ key: requestKey, status: previous?.key === requestKey ? previous.status : null,
             loaded: previous?.key === requestKey && previous.loaded, error, reading: false, retryOffered: true }));
-          if (!failed) {
-            failed = true;
-            void client.uiEvent({ level: 'warn', event: 'context_status.read_failed', surface: 'chat',
-              conversation_id: request.conversation_id, cause: causeCode(reason),
-              fields: { attachment_id: request.attachment_id, attachment_revision: request.attachment_revision,
-                effect: 'status_unavailable_or_stale' } }).catch(() => undefined);
-          }
+          if (transportDropCause(reason) === null) failure.fail(causeCode(reason));
         }
       } while (again && !disposed);
       running = false;
