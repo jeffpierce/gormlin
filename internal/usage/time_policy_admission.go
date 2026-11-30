@@ -29,7 +29,7 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 	}
 	markUnavailable := func(reason string, cause error) (*seam.TimePolicyDecision, bool, error) {
 		d.Outcome, d.Reason = timePolicyUnavailable, reason
-		s.logTimePolicyDecision(a, d, cause)
+		recordTimePolicyDecision(ctx, d, cause)
 		return d, false, nil
 	}
 	revision, err := revisionNumber(a.ConfigRevision)
@@ -139,7 +139,7 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 			d.Rule, d.PolicyID = cloneTimeLimitRule(selected), selected.PolicyID
 			d.ConfigRevision = authorizedRuleRevision(overrideRevisions, true, selected.PolicyID, a.ConfigRevision)
 		}
-		s.logTimePolicyDecision(a, d, nil)
+		recordTimePolicyDecision(ctx, d, nil)
 		return d, false, nil
 	}
 	d.PolicyID, d.Rule = selected.PolicyID, cloneTimeLimitRule(selected)
@@ -163,14 +163,14 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 	if summary.ElapsedMilliseconds >= selected.LimitMilliseconds {
 		if validSendOnce(auth, authorizationReason) {
 			d.Outcome, d.Reason = timePolicyAllowed, "operator_send_once"
-			s.logTimePolicyDecision(a, d, nil)
+			recordTimePolicyDecision(ctx, d, nil)
 			return d, false, nil
 		}
 		// The request's own class decides: the rule's saved class can be the
 		// other one of its lane (seam.SameLaneClass).
 		if seam.TimeLimitWarnsOnly(policyScope(a)) {
 			d.Outcome, d.Reason = timePolicyAllowed, "elapsed_limit_reached_warn_only"
-			s.logTimePolicyDecision(a, d, nil)
+			recordTimePolicyDecision(ctx, d, nil)
 			s.log.Warn("usage: elapsed-time ceiling reached; this lane only warns, so work goes on", "module", "usage",
 				"operation_id", a.OperationID, "attempt_id", a.AttemptID, "policy_id", d.PolicyID,
 				"limit_milliseconds", selected.LimitMilliseconds, "elapsed_milliseconds", summary.ElapsedMilliseconds,
@@ -181,25 +181,25 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 		}
 		if reachedCeilingAdmits(measureElapsed, continuing) && authorizationReason == "" {
 			d.Outcome, d.Reason = timePolicyAllowed, reasonInFlight
-			s.logTimePolicyDecision(a, d, nil)
+			recordTimePolicyDecision(ctx, d, nil)
 			return d, false, nil
 		}
 		d.Outcome, d.Reason = timePolicyHeld, "elapsed_lower_bound_reached"
-		s.logTimePolicyDecision(a, d, nil)
+		recordTimePolicyDecision(ctx, d, nil)
 		return d, true, typedPolicy(seam.CodeTimeLimit, "The elapsed-time limit is reached for this connection and period.", "elapsed_limit_reached")
 	}
 	if !summary.Complete || summary.HasMore {
 		d.Outcome, d.Reason = timePolicyUnavailable, "elapsed_measurement_incomplete"
-		s.logTimePolicyDecision(a, d, nil)
+		recordTimePolicyDecision(ctx, d, nil)
 		return d, false, nil
 	}
 	if authorizationReason != "" {
 		d.Outcome, d.Reason = timePolicyUnavailable, authorizationReason
-		s.logTimePolicyDecision(a, d, nil)
+		recordTimePolicyDecision(ctx, d, nil)
 		return d, false, nil
 	}
 	d.Outcome, d.Reason = timePolicyAllowed, "elapsed_time_below_limit"
-	s.logTimePolicyDecision(a, d, nil)
+	recordTimePolicyDecision(ctx, d, nil)
 	return d, false, nil
 }
 
@@ -209,40 +209,4 @@ func cloneTimeLimitRule(rule *seam.TimeLimitRule) *seam.TimeLimitRule {
 	}
 	copyRule := *rule
 	return &copyRule
-}
-
-func (s *Store) logTimePolicyDecision(a seam.UsageAttribution, d *seam.TimePolicyDecision, cause error) {
-	scope := policyScope(a)
-	if d.Rule != nil {
-		scope = d.Rule.Scope
-	}
-	var elapsed any
-	var complete, more any
-	var gaps, intervals any
-	var period, periodStart, periodEnd any
-	if d.Rule != nil {
-		period = d.Rule.Period
-	}
-	if d.Summary != nil {
-		elapsed, complete, more = d.Summary.ElapsedMilliseconds, d.Summary.Complete, d.Summary.HasMore
-		gaps, intervals = len(d.Summary.Gaps), d.Summary.QualifiedIntervals
-		periodStart, periodEnd = d.Summary.WindowStart, d.Summary.WindowEnd
-	}
-	s.log.Info("usage: time policy admission", "module", "usage", "operation_id", a.OperationID,
-		"attempt_id", a.AttemptID, "config_revision", a.ConfigRevision, "policy_id", d.PolicyID,
-		"outcome", d.Outcome, "reason", d.Reason, "limit_milliseconds", limitMilliseconds(d.Rule),
-		"elapsed_milliseconds", elapsed, "complete", complete, "has_more", more,
-		"period", period, "period_start", periodStart, "period_end", periodEnd,
-		"qualified_intervals", intervals, "gap_count", gaps, "cause_type", policyCauseType(cause),
-		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
-		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,
-		"model_binding_id", scope.ModelBindingID, "billing_lane_id", scope.BillingLaneID,
-		"intended_class", a.Metadata.IntendedClass, "rule_intended_class", scope.IntendedClass)
-}
-
-func limitMilliseconds(rule *seam.TimeLimitRule) any {
-	if rule == nil {
-		return nil
-	}
-	return rule.LimitMilliseconds
 }
