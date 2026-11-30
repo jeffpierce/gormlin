@@ -2,7 +2,6 @@ package jobcontrol
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sort"
 	"strings"
@@ -95,32 +94,37 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 		}
 
 		groupEnded := job.Exit != nil && job.Exit.RootExited && job.Exit.GroupEmpty
+		// The reason the settled record carries. A job whose owner is gone and
+		// whose process group has ended says which ending it was.
+		settleReason := "previous_owner_confirmed_dead"
 		if job.Process != nil && !groupEnded && a.KillOrphan != nil {
-			killed, orphanErr := a.KillOrphan(ctx, *job.Process)
-			if orphanErr != nil {
+			outcome, orphanErr := a.KillOrphan(ctx, *job.Process)
+			// A cause keeps the record held with the reason it could not be
+			// decided; an empty cause means the group ended and the record
+			// settles once instead of being held for the life of the host.
+			cause := orphanCause(outcome, orphanErr)
+			if cause != "" {
 				if ctx.Err() != nil {
 					retainUnresolved(&result, job, "context_canceled")
 					return result, ctx.Err()
-				}
-				cause := string(errorCode(orphanErr))
-				var reason interface{ OrphanRecoveryReason() string }
-				if errors.As(orphanErr, &reason) && reason.OrphanRecoveryReason() != "" {
-					cause = reason.OrphanRecoveryReason()
 				}
 				retainUnresolved(&result, job, cause)
 				a.logTempHeld(job, cause)
 				a.repeats.Fail(a.Logger, slog.LevelWarn, "orphan:"+string(job.JobAttemptID), cause, "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 					"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 					"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
-					"cause", cause, "kill_requested", killed, "effect", "the process may still be running; checked again in the background with growing waits")
+					"cause", cause, "kill_requested", outcome.Killed, "effect", "the process may still be running; checked again in the background with growing waits")
 				continue
 			}
+			settleReason = orphanSettleReason(outcome)
 			a.repeats.Clear("orphan:" + string(job.JobAttemptID))
 			a.Logger.Info("orphaned job process reconciled", "receipt", true, "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 				"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
-				"root_state", map[bool]string{true: "alive_group_killed", false: "not_alive_or_group_empty"}[killed],
-				"kill_requested", killed,
+				"owner_pid", job.Owner.PID, "owner_state", observation.State,
+				"decision", outcome.Cause, "group_ended", outcome.Ended,
+				"kill_requested", outcome.Killed,
+				"effect", "the process group ended; this job settles once and is not revisited",
 				"automatic_relaunch", false)
 		}
 		if job.Process != nil && !groupEnded && a.KillOrphan == nil {
@@ -146,7 +150,7 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 			return result, inspectErr
 		}
 		settled, settleErr := a.Store.Settle(ctx, job.JobTarget, job.Owner, seam.JobSettlement{
-			Outcome: seam.JobInterrupted, ReasonCode: "previous_owner_confirmed_dead", Exit: job.Exit,
+			Outcome: seam.JobInterrupted, ReasonCode: settleReason, Exit: job.Exit,
 			ExternalOutcomeUnconfirmed: unconfirmed,
 		})
 		if settleErr != nil {

@@ -17,7 +17,7 @@ func recoverableSetupProcess(resource setupResource) bool {
 		id.MachineID != "" && len(id.MachineID) <= 512 && id.PID != 0 && id.CreationToken != "" && len(id.CreationToken) <= 512
 }
 
-func callSetupProcessRecovery(ctx context.Context, recoverFn func(context.Context, seam.HostProcessIdentity) (bool, error), identity seam.HostProcessIdentity) (err error) {
+func callSetupProcessRecovery(ctx context.Context, recoverFn func(context.Context, seam.HostProcessIdentity) (seam.OrphanOutcome, error), identity seam.HostProcessIdentity) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = errors.New("setup process recovery outcome is unconfirmed")
