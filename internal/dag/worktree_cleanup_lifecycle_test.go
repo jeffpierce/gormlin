@@ -171,9 +171,10 @@ func TestActiveCommandJobWorkingInsideCheckoutProtectsIt(t *testing.T) {
 // takes while holding the fence. fences records every fence taken and whether it
 // is still held, so tests can assert what the removal ran under.
 type cleanupActivityReader struct {
-	jobs   []seam.CommandJobActivity
-	err    error
-	fences *cleanupFences
+	jobs    []seam.CommandJobActivity
+	err     error
+	fences  *cleanupFences
+	onFence func() // runs as the fence is taken, where a racing writer would land
 }
 
 type cleanupFences struct {
@@ -200,6 +201,9 @@ func (r cleanupActivityReader) FenceCommandWorkdir(_ context.Context, path strin
 		r.fences.mu.Lock()
 		r.fences.acquired, r.fences.held = append(r.fences.acquired, path), r.fences.held+1
 		r.fences.mu.Unlock()
+	}
+	if r.onFence != nil {
+		r.onFence()
 	}
 	return seam.CommandJobActivitySnapshot{Jobs: r.jobs, Available: true}, func() {
 		if r.fences != nil {

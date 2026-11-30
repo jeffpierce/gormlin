@@ -14,6 +14,10 @@ type WorktreeOrigin struct {
 	BaseCommit string `json:"base_commit"` // run base commit the branch started at
 	Path       string `json:"path"`        // worktree checkout
 	Branch     string `json:"branch"`      // task branch, e.g. gormlin/<run>/<task>
+	// CommonDir is the repository's shared git directory; branch reads use it
+	// because Repo may be a worker checkout that cleanup later removes. Empty on
+	// work recorded before it existed.
+	CommonDir string `json:"common_dir,omitempty"`
 	// AttemptTerminal is populated only by the DAG's retained-attempt reader;
 	// it lets run artifacts prefer committed branch content after task end.
 	AttemptTerminal bool `json:"-"`

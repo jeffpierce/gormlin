@@ -12,7 +12,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const cleanupDirtyCause = "worktree_uncommitted_changes"
+const (
+	cleanupDirtyCause   = "worktree_uncommitted_changes"
+	cleanupIgnoredCause = "worktree_ignored_files_not_build_output"
+)
 
 // SweepTerminalWorktrees runs after review load and is the only automatic
 // cleanup entry point.
@@ -95,6 +98,8 @@ type sweepState struct {
 	warned    map[string]bool
 	residuals map[string]bool
 	nested    map[string][]seam.OpaqueID
+	// nestedGeneration is the saved-run count when nested was read.
+	nestedGeneration uint64
 }
 
 func newSweepState() *sweepState {

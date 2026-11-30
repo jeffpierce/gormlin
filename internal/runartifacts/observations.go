@@ -43,7 +43,7 @@ func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, publishe
 					} else if origin != nil && sameRepository(v.Repository, origin.Path) {
 						// Only a publication from the attempt's own checkout may be read from
 						// the attempt branch; one that named another repository keeps its own.
-						identity.branchRepo, identity.branch, identity.branchPath = origin.Repo, origin.Branch, origin.Path
+						identity.branchRepo, identity.branch, identity.branchPath = branchGitDir(origin), origin.Branch, origin.Path
 						identity.branchPreferred = origin.AttemptTerminal && !unreleasedAttempts[item.Attempt]
 					}
 				}
@@ -147,7 +147,7 @@ func addProposalPaths(paths map[string]pathIdentity, raw string, released bool) 
 		if proposal.Snapshot.Repository != "" && f.Path != "" {
 			item := pathIdentity{repository: proposal.Snapshot.Repository, path: f.Path, branchPreferred: released}
 			if proposal.Worktree != nil && sameRepository(proposal.Snapshot.Repository, proposal.Worktree.Path) {
-				item.branchRepo, item.branch, item.branchPath = proposal.Worktree.Repo, proposal.Worktree.Branch, proposal.Worktree.Path
+				item.branchRepo, item.branch, item.branchPath = branchGitDir(proposal.Worktree), proposal.Worktree.Branch, proposal.Worktree.Path
 			}
 			putPath(paths, canonicalLocationID(proposal.Snapshot.Repository, "workspace", f.Path)+"\x00"+f.Path, item)
 		}

@@ -88,7 +88,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	}
 	id, err := s.offerer.OfferWorktree(ctx, seam.WorktreeOffer{Principal: seam.OpaqueID(run.Principal), RunID: run.RunID, TaskID: t.ID, AttemptID: a.ID,
 		StandingAgentID: a.Admission.Child.StandingAgentID, Intent: run.Title + ": " + title,
-		Worktree: seam.WorktreeOrigin{Repo: run.WorktreeBase.Repo, BaseRef: run.WorktreeBase.Ref, BaseCommit: run.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}})
+		Worktree: seam.WorktreeOrigin{Repo: run.WorktreeBase.Repo, CommonDir: run.WorktreeBase.CommonDir, BaseRef: run.WorktreeBase.Ref, BaseCommit: run.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}})
 	if err != nil {
 		return "offer_failed", "", err
 	}

@@ -29,10 +29,19 @@ func (g perRunGate) CanCleanupWorktree(_ context.Context, run, _, _, _ seam.Opaq
 // its workspace and recorded git base are that checkout.
 func writeNestedRun(t *testing.T, f *cleanupFixture, id seam.OpaqueID, state string) {
 	t.Helper()
-	base := gitworktree.Base{Repo: f.worktree.Path, Ref: "refs/heads/" + f.worktree.Branch, Commit: strings.TrimSpace(cleanupGit(t, f.worktree.Path, "rev-parse", "HEAD"))}
-	run := &runDoc{RunID: id, State: state, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Isolation: "worktree", WorktreeBase: &base,
-		Workspace: &seam.DAGRunWorkspace{Selection: seam.AcceptedWorkspace{Path: f.worktree.Path, Source: "operation", ConversationID: "conversation"}},
-		Tasks:     []*taskDoc{{ID: "ntask", Key: "ntask", State: state, Current: "nattempt", Attempts: []*attemptDoc{{ID: "nattempt", State: state}}}}}
+	// The base is discovered the way provisioning discovers it, so it records the
+	// repository's common git directory.
+	base, found, err := gitworktree.Inspect(context.Background(), slog.Default(), f.worktree.Path)
+	if err != nil || !found {
+		t.Fatalf("inspect nested base: found=%v err=%v", found, err)
+	}
+	writeNestedRunBase(t, f, id, state, base)
+}
+
+// writeNestedRunBase is writeNestedRun with an explicit recorded base.
+func writeNestedRunBase(t *testing.T, f *cleanupFixture, id seam.OpaqueID, state string, base gitworktree.Base) {
+	t.Helper()
+	run := nestedRunDoc(f, id, state, base)
 	body, err := json.Marshal(run)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +53,25 @@ func writeNestedRun(t *testing.T, f *cleanupFixture, id seam.OpaqueID, state str
 	if err = f.homes.Jobs.Write(jobfiles.Job{ID: string(id), Kind: kindDAG, State: jobState, CreatedAt: time.Now().UTC(), Body: body}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// insertNestedRun saves the nested run through the store, as run creation does,
+// for a run that appears while the host is already running.
+func insertNestedRun(t *testing.T, f *cleanupFixture, id seam.OpaqueID, state string) {
+	t.Helper()
+	base, found, err := gitworktree.Inspect(context.Background(), slog.Default(), f.worktree.Path)
+	if err != nil || !found {
+		t.Fatalf("inspect nested base: found=%v err=%v", found, err)
+	}
+	if err = f.store.insert(nestedRunDoc(f, id, state, base)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func nestedRunDoc(f *cleanupFixture, id seam.OpaqueID, state string, base gitworktree.Base) *runDoc {
+	return &runDoc{RunID: id, State: state, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Isolation: "worktree", WorktreeBase: &base,
+		Workspace: &seam.DAGRunWorkspace{Selection: seam.AcceptedWorkspace{Path: f.worktree.Path, Source: "operation", ConversationID: "conversation"}},
+		Tasks:     []*taskDoc{{ID: "ntask", Key: "ntask", State: state, Current: "nattempt", Attempts: []*attemptDoc{{ID: "nattempt", State: state}}}}}
 }
 
 // Blocker 1: a checkout that is the workspace and git base of a nested run is

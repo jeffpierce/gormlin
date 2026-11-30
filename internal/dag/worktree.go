@@ -139,7 +139,7 @@ func (s *Store) WorktreeOf(runID, taskID, attemptID seam.OpaqueID) (*seam.Worktr
 		if r.WorktreeBase == nil {
 			return invalid("worktree_base", "A worktree attempt has no recorded run base.")
 		}
-		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}
+		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, CommonDir: r.WorktreeBase.CommonDir, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}
 		return nil
 	})
 	return out, err
@@ -160,7 +160,7 @@ func (s *Store) WorktreeOfAttempt(ctx context.Context, runID, taskID, attemptID 
 		if r.WorktreeBase == nil {
 			return invalid("worktree_base", "A worktree attempt has no recorded run base.")
 		}
-		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch, AttemptTerminal: terminalAttempt(a.State)}
+		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, CommonDir: r.WorktreeBase.CommonDir, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch, AttemptTerminal: terminalAttempt(a.State)}
 		return nil
 	})
 	return out, err

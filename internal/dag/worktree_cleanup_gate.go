@@ -88,6 +88,14 @@ func (s *Store) removeUnderFence(ctx context.Context, runID, taskID, attemptID s
 	if !snapshot.Available {
 		return errors.New("command_job_activity_unavailable")
 	}
+	// Run creation is fenced the same way: from here no run can be created in this
+	// checkout, and the nested-run check below reads live state (see nestedRunsIn).
+	endRemoval, cause := s.beginCheckoutRemoval(attempt.Worktree.Path)
+	if endRemoval == nil {
+		s.log.InfoContext(ctx, "DAG startup kept worktree because a run is being created in it", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "path", attempt.Worktree.Path, "cause", cause)
+		return nil
+	}
+	defer endRemoval()
 	run, task, attempt, ok, err := s.cleanupGate(ctx, runID, taskID, attemptID, st)
 	if err != nil || !ok {
 		return err
@@ -143,15 +151,25 @@ func (s *Store) nestedRunHold(ctx context.Context, run *runDoc, wt *worktreeDoc,
 				}
 			}
 		}
+		// The nested run's artifacts are read from branch objects after this
+		// checkout is gone, which only works through the repository's shared git
+		// directory. A run recorded without it keeps the checkout.
+		if nested.WorktreeBase == nil || nested.WorktreeBase.CommonDir == "" {
+			return "nested_run_repository_not_durable", nil
+		}
 	}
 	return "", nil
 }
 
 // nestedRunsIn lists the runs whose workspace or recorded git base lies inside
-// the worker checkout at path. The index is built once per sweep from the
-// retained run documents: a checkout path is <worktrees root>/<run>/<attempt>.
+// the worker checkout at path, from the retained run documents: a checkout path
+// is <worktrees root>/<run>/<attempt>. The index is reused across a sweep only
+// while no run has been saved since it was read, so a decision taken under the
+// removal fence never rests on a run list older than the fence.
 func (s *Store) nestedRunsIn(path string, st *sweepState) ([]seam.OpaqueID, error) {
-	if st.nested == nil {
+	generation := s.checkouts.inserts.Load()
+	if st.nested == nil || st.nestedGeneration != generation {
+		st.nestedGeneration = generation
 		root, err := gitworktree.RootFor(s.homes.Files.Root())
 		if err != nil {
 			return nil, err

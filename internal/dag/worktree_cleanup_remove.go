@@ -64,12 +64,8 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 	}
 	// Only now is the folder known to be the recorded linked checkout, so only
 	// now is it read. Anything git counts as uncommitted keeps it, untouched.
-	count, err := gitworktree.UncommittedPathCount(ctx, s.log, wt.Path)
-	if err != nil {
+	if held, err := s.keepWorkHeld(ctx, run, task, attempt); err != nil || held {
 		return err
-	}
-	if count > 0 {
-		return s.retainDirtyCleanup(ctx, run, task, attempt, count)
 	}
 	remove := s.removeWorktree
 	if remove == nil {
@@ -81,8 +77,14 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		if err != nil || verdict != registrationExact {
 			return err
 		}
-		// git itself refuses a checkout with untracked or modified files, so a
-		// file that appeared since the status read still keeps the folder.
+		if try > 1 {
+			// Work written while an earlier attempt was failing still keeps the folder.
+			if held, err := s.keepWorkHeld(ctx, run, task, attempt); err != nil || held {
+				return err
+			}
+		}
+		// git itself refuses a checkout with untracked or modified files; ignored
+		// files it would delete are what keepWorkHeld has just ruled out.
 		removeErr = remove(ctx, s.log, run.WorktreeBase.Repo, wt.Path)
 		if removeErr == nil {
 			break
@@ -154,11 +156,36 @@ func (s *Store) warnRemoval(run *runDoc, task *taskDoc, attempt *attemptDoc, st 
 	return nil
 }
 
-func (s *Store) retainDirtyCleanup(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc, count int) error {
-	return s.retainCleanup(ctx, run, task, attempt, cleanupDirtyCause, count, "DAG terminal worktree retained with uncommitted changes")
+// keepWorkHeld retains the checkout, and reports held, when it contains anything
+// removal would destroy that is not known build output: modified, added or
+// untracked paths git status shows, or ignored paths outside the reproducible
+// set (git status hides those and `git worktree remove` deletes them).
+func (s *Store) keepWorkHeld(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc) (bool, error) {
+	path := attempt.Worktree.Path
+	count, err := gitworktree.UncommittedPathCount(ctx, s.log, path)
+	if err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, s.retainCleanup(ctx, run, task, attempt, cleanupDirtyCause, count, "DAG terminal worktree retained with uncommitted changes")
+	}
+	ignored, err := gitworktree.IgnoredPaths(ctx, s.log, path)
+	if err != nil {
+		return false, err
+	}
+	var own []string
+	for _, p := range ignored {
+		if !gitworktree.ReproducibleIgnored(p) {
+			own = append(own, p)
+		}
+	}
+	if len(own) == 0 {
+		return false, nil
+	}
+	return true, s.retainCleanup(ctx, run, task, attempt, cleanupIgnoredCause, len(own), "DAG terminal worktree retained with ignored files that are not build output", "first_ignored_path", own[0])
 }
 
-func (s *Store) retainCleanup(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc, cause string, count int, message string) error {
+func (s *Store) retainCleanup(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc, cause string, count int, message string, extra ...any) error {
 	record := &seam.DAGWorktreeCleanupRecord{RunID: run.RunID, TaskID: task.ID, AttemptID: attempt.ID, Path: attempt.Worktree.Path,
 		Cause: cause, UncommittedPaths: count, RecordedAt: now()}
 	if err := s.mutate(run.RunID, func(r *runDoc) error {
@@ -173,7 +200,7 @@ func (s *Store) retainCleanup(ctx context.Context, run *runDoc, task *taskDoc, a
 	}); err != nil && !errors.Is(err, errNoChange) {
 		return err
 	}
-	s.log.InfoContext(ctx, message, "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID,
-		"attempt_id", attempt.ID, "path", attempt.Worktree.Path, "cause_type", cause, "uncommitted_paths", count)
+	s.log.InfoContext(ctx, message, append([]any{"module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID,
+		"attempt_id", attempt.ID, "path", attempt.Worktree.Path, "cause_type", cause, "uncommitted_paths", count}, extra...)...)
 	return nil
 }
