@@ -205,10 +205,11 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
       return `Worker state: ${state || 'not reported'}${inspection.live === true ? ', currently live' : inspection.live === false ? ', not currently live' : ''}${reason ? ` · ${short(reason, 65)}` : ''}`;
     }
     if (command) {
-      const result = row(command.result); const issued = result?.issued === true; const terminal = result?.terminal_observed === true; const repeat = ({ already_stopping: 'Worker was already stopping', already_ended: 'Worker had already ended', already_background: 'Command was already in the background', not_found: 'No matching worker or waiting command was found' } as Record<string, string>)[text(result, 'disposition')]; if (repeat && action !== 'steer') return repeat;
+      const result = row(command.result) ?? command; const issued = result?.issued === true; const terminal = result?.terminal_observed === true; const repeat = ({ already_stopping: 'Worker was already stopping', already_ended: 'Worker had already ended', already_background: 'Command was already in the background', not_found: 'No matching worker or waiting command was found' } as Record<string, string>)[text(result, 'disposition')]; if (repeat && action !== 'steer') return repeat;
       if (action === 'stop') return terminal ? 'Worker stopped; terminal state observed' : issued || result?.local_cancellation_requested === true ? 'Stop requested; terminal state not yet observed' : 'Stop request recorded; issuance is not confirmed';
-      if (action === 'steer') return result?.request_handed_off === true ? 'Instruction handed to the worker' : result?.steer_delivery ? 'Instruction queued for a safe boundary; delivery not yet confirmed' : 'Instruction request recorded; delivery is not confirmed';
-      if (action === 'detach') return detachResultMessage(result?.detach, text(command, 'state'));
+      if (action === 'steer') return result?.request_handed_off === true || row(result?.steer_delivery)?.handed_off === true ? 'Instruction handed to the worker' : result?.steer_delivery ? 'Instruction queued for a safe boundary; delivery not yet confirmed' : 'Instruction request recorded; delivery is not confirmed';
+      if (action === 'detach') return detachResultMessage(result?.detach ?? (command.detach_observed === true
+        ? { detach_observation: command.detach_observation } : undefined), text(command, 'state'));
       return `${text(command, 'state') ? `Control request ${words(text(command, 'state'))}` : 'Control request recorded'}`;
     }
   }
