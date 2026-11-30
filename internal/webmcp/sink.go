@@ -76,7 +76,8 @@ func (s *Service) degradeLocked(handle int32, ctx seam.BrowserReadContext, cause
 	e.state, e.cause = seam.WebMCPRegistryDegraded, seam.WebMCPCauseDegraded
 }
 
-// Undeliverable ends the call a host-to-page body was addressed to.
+// Undeliverable ends the call a host-to-page body was addressed to. That end,
+// with its undeliverable cause, is reported once, by the call's own tool event.
 func (s *Service) Undeliverable(handle int32, target seam.BrowserReadContext, callID, cause string) {
 	s.mu.Lock()
 	if s.permanentQuiescentLocked() {
@@ -91,9 +92,7 @@ func (s *Service) Undeliverable(handle int32, target seam.BrowserReadContext, ca
 	s.mu.Unlock()
 	if !matching {
 		s.log.Debug("webmcp.call.late_result", "handle", handle, "call_id", callID, "cause", "undeliverable:"+cause)
-		return
 	}
-	s.log.Warn("webmcp.call.undeliverable", "effect", "target_failure_observed", "handle", handle, "call_id", callID, "context_id", target.ContextID, "cause", cause)
 }
 
 // internalReleased is the queue's own message type for ContextReleased, so a

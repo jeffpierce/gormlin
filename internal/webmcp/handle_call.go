@@ -24,12 +24,11 @@ func (s *Service) callForLocked(msg seam.WebMCPPageMessage, callID string) *call
 
 // deliverLocked hands an event to the call's goroutine. A full event channel
 // means the page is flooding the call; the call fails rather than losing an
-// event.
+// event, and the call's own tool event reports that end with its detail.
 func (s *Service) deliverLocked(c *call, ev callEvent) {
 	select {
 	case c.events <- ev:
 	default:
-		s.log.Warn("webmcp.call.events_full", "effect", "call_terminated", "call_id", c.id, "handle", c.handle)
 		s.terminateLocked(c, nil, fail(seam.CodeWebMCPUnavailable, seam.WebMCPCauseDegraded, "the page sent too many messages for one call"))
 	}
 }

@@ -2,7 +2,9 @@ package webmcp
 
 import (
 	"regexp"
+	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
@@ -34,9 +36,16 @@ func auditFailure(audit webmcp.Audit) *tools.Failure {
 		kind = tools.FailureHost
 	}
 	f := &tools.Failure{Kind: kind, Cause: seam.Cause{Code: audit.Code, Source: "tool.webmcp", Type: string(audit.Outcome)}}
-	if causePattern.MatchString(audit.Cause) {
-		f.Cause.Type = audit.Cause
+	// A host cause is a name, or a name and its qualifier ("undeliverable:stale",
+	// "post_failed:renderer_gone"): the name is the type, and the whole cause
+	// stays in the detail so the qualifier is never dropped.
+	name, qualifier, qualified := strings.Cut(audit.Cause, ":")
+	if causePattern.MatchString(name) && (!qualified || causePattern.MatchString(qualifier)) {
+		f.Cause.Type = name
 		f.Cause.Detail = string(audit.Outcome) + ": " + audit.Cause
+	} else if causePattern.MatchString(name) {
+		f.Cause.Type = name
+		f.Cause.Detail = string(audit.Outcome) + ": " + name + " (qualifier not a plain name, left out)"
 	}
 	switch {
 	case audit.EffectUncertain || audit.Delivery == seam.WebMCPDeliveryUncertain:
@@ -45,4 +54,21 @@ func auditFailure(audit webmcp.Audit) *tools.Failure {
 		f.Effect = seam.EffectNone
 	}
 	return f
+}
+
+// withHostDetail adds what the host said about a failure it authored (its
+// error detail) to the cause, so the call's one event carries it.
+func withHostDetail(f *tools.Failure, detail string) *tools.Failure {
+	if f != nil && detail != "" {
+		f.Cause.Chain = append(f.Cause.Chain, detail)
+	}
+	return f
+}
+
+// recordAudit puts the host audit's call id, delivery and outcome on the
+// call's unit event, so a WebMCP call is traced by its one event.
+func recordAudit(unit *diag.Unit, audit webmcp.Audit) {
+	unit.Set("webmcp_call_id", audit.CallID)
+	unit.Set("webmcp_delivery", string(audit.Delivery))
+	unit.Set("webmcp_outcome", string(audit.Outcome))
 }

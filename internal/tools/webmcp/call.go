@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync/atomic"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
@@ -112,6 +113,10 @@ func frameCall(ctx context.Context, audit webmcp.Audit, body any, isError, pageT
 	res.ToolCallID = tools.ExecutionContextFrom(ctx).ToolCallID
 	res.Canonical = &seam.ToolResult{ToolCallID: seam.OpaqueID(res.ToolCallID), Content: content, IsError: isError, Metadata: metadata}
 	res.Failure = auditFailure(audit)
+	if host, ok := body.(hostFailure); ok {
+		res.Failure = withHostDetail(res.Failure, host.Detail)
+	}
+	recordAudit(diag.UnitFrom(ctx), audit)
 	return res, nil
 }
 
@@ -149,6 +154,7 @@ func stopResult(ctx context.Context, audit webmcp.Audit, cause error) tools.Tool
 	if err := webmcp.CheckSelectedTab(ctx); err != nil {
 		result := tools.TextResult(err.Error())
 		result.IsError, result.Failure = true, auditFailure(audit)
+		recordAudit(diag.UnitFrom(ctx), audit)
 		return result
 	}
 	res, _ := frameCall(ctx, audit, hostFailure{Code: audit.Code, Cause: audit.Cause,

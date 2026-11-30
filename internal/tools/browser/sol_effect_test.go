@@ -51,15 +51,20 @@ func TestFinalPrivacyCheckKeepsTheBrowserEffect(t *testing.T) {
 	}
 	issued := seam.BrowserNavigationReceipt{OperationID: "nav-1", Action: "back", Outcome: "issued", EffectStarted: true,
 		Completion: "not_confirmed", Association: "not_correlated", ObservedState: seam.BrowserObservation{Title: "private page title"}}
+	interrupted := issued
+	interrupted.Outcome, interrupted.ErrorCode = "effect_interrupted", "native_dispatch_failed"
 	for _, tc := range []struct {
 		name, args, effect string
 		f                  *Family
 	}{
 		{"read", `{"action":"list_tabs"}`, "observed", &Family{BeginAction: private,
 			ListTabs: func() TabList { return TabList{ActiveTabID: "private page title"} }}},
-		{"issued navigation", `{"action":"back"}`, "unknown", &Family{BeginAction: private,
+		{"issued navigation", `{"action":"back"}`, "committed", &Family{BeginAction: private,
 			AdmitMutation: func(ctx context.Context, _ string) (context.Context, error) { return ctx, nil },
 			Navigation:    func(context.Context, string, string) seam.BrowserNavigationReceipt { return issued }}},
+		{"interrupted navigation", `{"action":"back"}`, "unknown", &Family{BeginAction: private,
+			AdmitMutation: func(ctx context.Context, _ string) (context.Context, error) { return ctx, nil },
+			Navigation:    func(context.Context, string, string) seam.BrowserNavigationReceipt { return interrupted }}},
 	} {
 		result, event, logs := dispatchEvent(t, tc.f, tc.args)
 		fields, _ := event["fields"].(map[string]any)

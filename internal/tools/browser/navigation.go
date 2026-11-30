@@ -70,6 +70,36 @@ func recordNavigation(unit *diag.Unit, r seam.BrowserNavigationReceipt) {
 	unit.Set("navigation_association", r.Association)
 	unit.Set("navigation_observed_revision", r.ObservedState.Revision)
 	unit.Set("navigation_observed_document_revision", r.ObservedState.DocumentRevision)
+	if r.ObservationWait != "" {
+		unit.Set("navigation_observation_wait", label(r.ObservationWait))
+	}
+	if scope := navigationEffectScope(r); scope != "" {
+		unit.Set("navigation_effect_scope", scope)
+	}
+}
+
+// The receipt's evidence contract. Outcome "issued" means the native layer
+// accepted the command: that dispatch is the call's effect, and it is
+// confirmed. Page completion is a separate claim, settled only when the host
+// correlates a load with this command (completion "confirmed", association
+// "correlated"); until then what the tab shows is an observation, recorded on
+// the event, never an unknown effect of the call. Outcome
+// "dispatch_unconfirmed" is for a native call that returns no acceptance:
+// nobody knows the command took, so that effect is unknown.
+const (
+	navigationIssued              = "issued"
+	navigationDispatchUnconfirmed = "dispatch_unconfirmed"
+)
+
+// navigationEffectScope names what the call's effect state is about.
+func navigationEffectScope(r seam.BrowserNavigationReceipt) string {
+	switch {
+	case r.Outcome == navigationIssued && r.Completion == "confirmed" && r.Association == "correlated":
+		return "page_completion"
+	case r.Outcome == navigationIssued:
+		return "native_dispatch"
+	}
+	return ""
 }
 
 // navigationFailure keeps what the receipt knows of the effect. A dispatch
@@ -77,7 +107,8 @@ func recordNavigation(unit *diag.Unit, r seam.BrowserNavigationReceipt) {
 // the tab: the result reads as issued-but-interrupted to the model, and the
 // unit event is a host failure with an unknown effect, never a committed
 // navigation. A rejected navigation never reached the browser. An issued one
-// whose completion nobody confirmed keeps an unknown effect too.
+// committed its native dispatch (navigationEffectScope); one whose dispatch
+// the native layer never acknowledged keeps an unknown effect.
 func navigationFailure(r seam.BrowserNavigationReceipt) *tools.Failure {
 	typ := r.Outcome
 	if navigationCodePattern.MatchString(r.ErrorCode) {
@@ -90,12 +121,9 @@ func navigationFailure(r seam.BrowserNavigationReceipt) *tools.Failure {
 		return &tools.Failure{Kind: tools.FailureHost, Effect: seam.EffectUnknown, Cause: cause}
 	case r.Outcome == "rejected":
 		return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectNone, Cause: cause}
-	case r.Outcome == "issued" && r.Completion != "confirmed":
-		// The command went out, but the receipt settles only the dispatch: no
-		// load callback says this command loaded the document it shows.
-		cause.Type = "navigation_not_confirmed"
-		cause.Detail = "navigation " + r.Action + " issued; completion " + label(r.Completion) +
-			", association " + label(r.Association)
+	case r.Outcome == navigationDispatchUnconfirmed:
+		cause.Type = "dispatch_not_acknowledged"
+		cause.Detail = "navigation " + r.Action + " sent; the native layer reported no acceptance"
 		return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectUnknown, Cause: cause}
 	}
 	return nil

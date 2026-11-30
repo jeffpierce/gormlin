@@ -28,9 +28,15 @@ func TestNavigationEventKeepsTheUncertainEffect(t *testing.T) {
 		{seam.BrowserNavigationReceipt{OperationID: "nav-op-2", Action: "back", Outcome: "rejected",
 			ErrorCode: "no_history", Completion: "not_started"},
 			"INFO", "completed", "none", "no_history"},
+		// Dot (bb944b1): an accepted dispatch is the call's committed effect; the
+		// uncorrelated page state is an observation on the event, not a page.
 		{seam.BrowserNavigationReceipt{OperationID: "nav-op-3", Action: "back", Outcome: "issued",
+			EffectStarted: true, Completion: "not_confirmed", Association: "not_correlated",
+			ObservationWait: "timed_out"},
+			"INFO", "completed", "committed", ""},
+		{seam.BrowserNavigationReceipt{OperationID: "nav-op-4", Action: "reload", Outcome: "dispatch_unconfirmed",
 			EffectStarted: true, Completion: "not_confirmed", Association: "not_correlated"},
-			"WARN", "completed", "unknown", "navigation_not_confirmed"},
+			"WARN", "completed", "unknown", "dispatch_not_acknowledged"},
 	} {
 		var logs bytes.Buffer
 		ctx, unit := diag.StartUnit(context.Background(), slog.New(slog.NewJSONHandler(&logs, nil)),
@@ -51,6 +57,10 @@ func TestNavigationEventKeepsTheUncertainEffect(t *testing.T) {
 		if event["level"] != tc.level || event["outcome"] != tc.outcome || event["effect_state"] != tc.effect ||
 			(tc.causeType != "" && cause["type"] != tc.causeType) || fields["navigation_operation_id"] != string(tc.receipt.OperationID) {
 			t.Errorf("%s: event = %s", tc.receipt.Outcome, logs.String())
+		}
+		if tc.receipt.Outcome == "issued" && (fields["navigation_effect_scope"] != "native_dispatch" ||
+			fields["navigation_completion"] != "not_confirmed" || fields["navigation_observation_wait"] != "timed_out" || event["cause"] != nil) {
+			t.Errorf("issued: the dispatch scope and the page observation belong on the event: %s", logs.String())
 		}
 		if strings.Contains(logs.String(), "receipt=true") || strings.Contains(logs.String(), "dispatch settled") {
 			t.Errorf("old receipt line still written: %s", logs.String())
