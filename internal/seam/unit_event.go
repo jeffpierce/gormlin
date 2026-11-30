@@ -6,6 +6,8 @@ package seam
 // call, a page dispatch. This file is data only; internal/diag owns emission,
 // redaction and bounding.
 
+import "strconv"
+
 // KeyOperationID is the one canonical record key for an operation identity.
 // It is the key the unit event writes and the key new code uses.
 //
@@ -123,19 +125,41 @@ func (c Cause) IsZero() bool {
 }
 
 // CauseFromTypedError projects the wire contract's typed error onto a unit
-// cause. The chain is copied, so a later change to e cannot reach the event.
+// cause. Detail is the TypedError's Message, which the contract keeps
+// operator-safe. UnderlyingCause.Message is never copied: it can hold a
+// provider's or a tool's own text (a response body, an echoed prompt) that
+// no redactor can recognise, so only its size is kept, and its absence is
+// visible. The chain is the contract's redacted CauseChain, copied so a later
+// change to e cannot reach the event, followed by the closed-vocabulary
+// facts: reason, provider status, provider request id and retry-after.
 func CauseFromTypedError(e TypedError) Cause {
-	detail := e.UnderlyingCause.Message
-	if detail == "" {
-		detail = e.Message
+	chain := append([]string(nil), e.UnderlyingCause.CauseChain...)
+	u := e.UnderlyingCause
+	if u.Reason != "" {
+		chain = append(chain, "reason="+u.Reason)
+	}
+	if u.ProviderStatus != "" {
+		chain = append(chain, "provider_status="+u.ProviderStatus)
+	}
+	if u.ProviderRequestID != "" {
+		chain = append(chain, "provider_request_id="+u.ProviderRequestID)
+	}
+	if u.RetryAfterMS != nil {
+		chain = append(chain, "retry_after_ms="+strconv.FormatInt(*u.RetryAfterMS, 10))
+	}
+	if u.Message != "" {
+		chain = append(chain, "underlying message omitted ("+strconv.Itoa(len(u.Message))+" bytes)")
+	}
+	if len(chain) == 0 {
+		chain = nil
 	}
 	return Cause{
 		Code:         e.Code,
-		Source:       e.UnderlyingCause.Source,
-		Type:         e.UnderlyingCause.Type,
+		Source:       u.Source,
+		Type:         u.Type,
 		Phase:        e.Phase,
 		Retryability: e.Retryability,
-		Detail:       detail,
-		Chain:        append([]string(nil), e.UnderlyingCause.CauseChain...),
+		Detail:       e.Message,
+		Chain:        chain,
 	}
 }

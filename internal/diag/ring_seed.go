@@ -93,11 +93,11 @@ func parsePreviousText(data []byte) []Entry {
 		}
 		attrs := make(map[string]string)
 		for key, value := range fields {
-			if key == "time" || key == "level" || key == "msg" || sensitiveKey(key) || bodyKey(key) {
+			if !importedKey(key) {
 				continue
 			}
 			if len(attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
-				attrs[key] = bound(value, MaxDiagnosticValue)
+				attrs[key] = importedValue(key, value)
 			}
 		}
 		if len(attrs) > MaxDiagnosticAttrs {
@@ -180,6 +180,7 @@ func previousEntry(when time.Time, level, message string, attrs map[string]strin
 	entry.TraceID = attrs["trace_id"]
 	entry.ErrorType = firstAttr(attrs, "error_type", "cause_type")
 	entry.Cause = firstAttr(attrs, "cause", "error", "reason")
+	projectUnitRow(&entry)
 	return entry
 }
 
@@ -202,15 +203,18 @@ func parsePrevious(data []byte) []Entry {
 		_ = json.Unmarshal(raw["time"], &when)
 		entry := Entry{Time: when, Level: level, Message: bound(message, MaxDiagnosticValue), Attrs: map[string]string{}, PreviousSession: true}
 		for key, value := range raw {
-			if key == "time" || key == "level" || key == "msg" || sensitiveKey(key) || bodyKey(key) {
+			if !importedKey(key) {
 				continue
 			}
 			var text string
 			if json.Unmarshal(value, &text) != nil {
+				if key == "cause" {
+					nestedCauseAttrs(entry.Attrs, value)
+				}
 				continue
 			}
 			if len(entry.Attrs) < MaxDiagnosticAttrs || priorityAttr(key) {
-				entry.Attrs[key] = bound(text, MaxDiagnosticValue)
+				entry.Attrs[key] = importedValue(key, text)
 			}
 		}
 		if len(entry.Attrs) > MaxDiagnosticAttrs {
@@ -228,6 +232,7 @@ func parsePrevious(data []byte) []Entry {
 		entry.TraceID = entry.Attrs["trace_id"]
 		entry.ErrorType = firstAttr(entry.Attrs, "error_type", "cause_type")
 		entry.Cause = firstAttr(entry.Attrs, "cause", "error", "reason")
+		projectUnitRow(&entry)
 		rows = append(rows, entry)
 	}
 	_ = scanner.Err()

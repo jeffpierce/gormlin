@@ -142,6 +142,7 @@ func (h *ringHandler) Handle(_ context.Context, record slog.Record) error {
 	e.TraceID = e.Attrs["trace_id"]
 	e.ErrorType = firstAttr(e.Attrs, "error_type", "cause_type")
 	e.Cause = firstAttr(e.Attrs, "cause", "error", "reason")
+	projectUnitRow(&e)
 	if len(e.Attrs) > MaxDiagnosticAttrs {
 		for key := range e.Attrs {
 			if !priorityAttr(key) {
@@ -211,7 +212,7 @@ func priorityAttr(key string) bool {
 	case "module", "operation_id", "op_id", "command_id", "trace_id", "error_type", "cause_type", "cause", "error", "reason":
 		return true
 	default:
-		return false
+		return unitRowKey(key)
 	}
 }
 
