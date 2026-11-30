@@ -1,74 +1,12 @@
 package runartifacts
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type outputTimeoutEpisode struct {
-	mu   sync.Mutex
-	runs map[seam.OpaqueID]*outputTimeoutState
-}
-
-type outputTimeoutState struct {
-	cause       string
-	started     time.Time
-	consecutive int
-	warned      bool
-}
-
-// noteOutputRefreshStopped records one run's output pass, not a failure for each job after its context expired.
-func (s *Store) noteOutputRefreshStopped(ctx context.Context, run seam.OpaqueID, jobsNotReached int) {
-	e := &s.outputTimeout
-	cause := "unknown"
-	if ctx.Err() != nil {
-		cause = ctx.Err().Error()
-	}
-	e.mu.Lock()
-	if e.runs == nil {
-		e.runs = make(map[seam.OpaqueID]*outputTimeoutState)
-	}
-	state := e.runs[run]
-	if state == nil || state.cause != cause {
-		state = &outputTimeoutState{cause: cause, started: time.Now()}
-		e.runs[run] = state
-	}
-	state.consecutive++
-	consecutive, elapsed, warned := state.consecutive, time.Since(state.started), state.warned
-	level := slog.LevelDebug
-	if !warned && consecutive == 1 {
-		level = slog.LevelInfo
-	} else if !warned && (consecutive >= 3 || elapsed >= 30*time.Second) {
-		level, state.warned = slog.LevelWarn, true
-	}
-	e.mu.Unlock()
-	deadline := "none"
-	if at, ok := ctx.Deadline(); ok {
-		deadline = at.UTC().Format(time.RFC3339Nano)
-	}
-	s.log.Log(context.Background(), level, "run output evidence refresh pass stopped", "run_id", run, "cause", cause,
-		"runs_not_reached", 0, "jobs_not_reached", jobsNotReached, "deadline", deadline,
-		"consecutive_passes", consecutive, "elapsed_ms", elapsed.Milliseconds(), "retry", "next evidence sweep")
-}
-
-// recoverOutputRefresh closes a timeout episode only after a complete output pass.
-func (s *Store) recoverOutputRefresh(run seam.OpaqueID) {
-	e := &s.outputTimeout
-	e.mu.Lock()
-	state := e.runs[run]
-	delete(e.runs, run)
-	e.mu.Unlock()
-	if state != nil {
-		s.log.Info("run output evidence refresh recovered", "receipt", true, "recovered", true, "prior_passes", state.consecutive,
-			"prior_cause", state.cause, "run_id", run)
-	}
-}
 
 // warnOnTransition logs a degraded-evidence condition that re-observes on every
 // refresh: WARN when the evidence under key first appears or changes, DEBUG

@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestOutputRefreshDeadlineStopsJobsAndEscalatesOnce(t *testing.T) {
+func TestOutputRefreshDeadlineStopsJobsWithoutPerJobWarnings(t *testing.T) {
 	var logs bytes.Buffer
 	s := &Store{mem: newMemory(), log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	jobs := make([]seam.JobRecord, 5)
@@ -34,26 +34,35 @@ func TestOutputRefreshDeadlineStopsJobsAndEscalatesOnce(t *testing.T) {
 			t.Fatalf("pass %d: calls=%d untouched=%d pending=%q err=%v", pass+1, calls, untouched, pending, err)
 		}
 	}
-	if got := strings.Count(logs.String(), `msg="run output evidence refresh pass stopped"`); got != 3 {
-		t.Fatalf("got %d pass records, want one for each of three passes:\n%s", got, logs.String())
-	}
-	if got := strings.Count(logs.String(), `level=INFO msg="run output evidence refresh pass stopped"`); got != 1 {
-		t.Fatalf("got %d initial INFO pass records, want one:\n%s", got, logs.String())
+	if logs.Len() != 0 {
+		t.Fatalf("the per-run helper logged timeout receipts instead of leaving them to the sweep:\n%s", logs.String())
 	}
 	if got := strings.Count(logs.String(), `level=WARN msg="run output evidence refresh incomplete"`); got != 0 {
 		t.Fatalf("context expiry emitted %d per-job WARNs:\n%s", got, logs.String())
 	}
-	if got := strings.Count(logs.String(), `level=WARN msg="run output evidence refresh pass stopped"`); got != 1 {
-		t.Fatalf("got %d pass WARNs after three consecutive expiries, want one:\n%s", got, logs.String())
-	}
-	if !strings.Contains(logs.String(), "jobs_not_reached=3") || !strings.Contains(logs.String(), "runs_not_reached=0") || !strings.Contains(logs.String(), "retry=\"next evidence sweep\"") {
-		t.Fatalf("pass receipt lacks remaining work, deadline context, or retry route:\n%s", logs.String())
-	}
 	if _, _, err := s.refreshOutputJobs(context.Background(), "run", jobs, func(context.Context, seam.RunArtifactEvidenceCapture) error { return nil }); err != nil {
 		t.Fatalf("completed pass: %v", err)
 	}
-	if got := strings.Count(logs.String(), `msg="run output evidence refresh recovered"`); got != 1 {
-		t.Fatalf("got %d recovery receipts, want one:\n%s", got, logs.String())
+	if logs.Len() != 0 {
+		t.Fatalf("the per-run helper logged recovery instead of leaving it to the sweep:\n%s", logs.String())
+	}
+}
+
+func TestOutputRefreshKeepsGenuineFailureWhenContextExpires(t *testing.T) {
+	var logs bytes.Buffer
+	s := &Store{mem: newMemory(), log: slog.New(slog.NewTextHandler(&logs, nil))}
+	job := seam.JobRecord{JobTarget: seam.JobTarget{JobID: "job", JobAttemptID: "attempt"}, State: seam.JobTerminal}
+	ctx, cancel := context.WithCancel(context.Background())
+	_, _, err := s.refreshOutputJobs(ctx, "run", []seam.JobRecord{job}, func(context.Context, seam.RunArtifactEvidenceCapture) error {
+		cancel()
+		return errors.New("output store unavailable")
+	})
+	cancel()
+	if err != nil {
+		t.Fatalf("genuine job error became a pass error: %v", err)
+	}
+	if got := strings.Count(logs.String(), `level=WARN msg="run output evidence refresh incomplete"`); got != 1 {
+		t.Fatalf("got %d genuine per-job WARNs, want one despite simultaneous cancellation:\n%s", got, logs.String())
 	}
 }
 

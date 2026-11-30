@@ -26,11 +26,17 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 	defer s.transcriptCapture.Unlock()
 	info, err := s.sources.ReadRun(ctx, run)
 	if err != nil {
+		if isContextFailure(err) {
+			return err
+		}
 		s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
 		return err
 	}
 	targets, err := s.transcriptTargets.ResolveRunTranscriptTargets(ctx, run)
 	if err != nil {
+		if isContextFailure(err) {
+			return err
+		}
 		s.setTranscriptIssues(run, []seam.RunArtifactIssue{{Source: "transcripts", Code: "source_read_failed"}})
 		return err
 	}
@@ -38,6 +44,10 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 	var failures []error
 	seen := map[seam.OpaqueID]bool{}
 	for _, target := range targets {
+		if err := ctx.Err(); err != nil {
+			failures = append(failures, err)
+			break
+		}
 		if target.RunID != run || target.ConversationID == "" || seen[target.ConversationID] {
 			continue
 		}
@@ -45,6 +55,9 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 		key := "transcript_target:" + string(run) + ":" + string(target.ConversationID)
 		if err := s.captureTranscript(ctx, info, target); err != nil {
 			failures = append(failures, err)
+			if isContextFailure(err) {
+				break
+			}
 			attrs := append([]any{"run_id", run, "conversation_id", target.ConversationID, "attempt_id", target.AttemptID}, errorAttrs(err)...)
 			switch {
 			case transcriptTooLarge(err):

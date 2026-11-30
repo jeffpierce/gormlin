@@ -13,10 +13,11 @@ import (
 // RefreshOutcome is what one RefreshRunEvidence did; the evidence sweep counts it in its receipt
 // (dagcontrol/run_evidence_wait.go).
 type RefreshOutcome struct {
-	Unchanged bool   // the run ended and its evidence record is at its current revision: nothing was read or copied
-	Bytes     int64  // bytes this refresh copied into the object store
-	Recorded  bool   // the run ended and its evidence record was written
-	Pending   string // why a run that ended was not recorded (it is exported again at the next start); "" otherwise
+	Unchanged      bool   // the run ended and its evidence record is at its current revision: nothing was read or copied
+	Bytes          int64  // bytes this refresh copied into the object store
+	Recorded       bool   // the run ended and its evidence record was written
+	Pending        string // why a run that ended was not recorded (it is exported again at the next start); "" otherwise
+	JobsNotReached int    // output jobs skipped because this run's refresh deadline expired
 }
 
 // outputCloseGrace is how long after a command job ends its output capture may still be closing. An ended job whose
@@ -32,15 +33,13 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 		return out, fmt.Errorf("run artifacts: invalid evidence refresh target")
 	}
 	info, infoErr := s.sources.ReadRun(ctx, runID)
-	if ctx.Err() != nil {
-		s.noteOutputRefreshStopped(ctx, runID, -1)
-		return out, ctx.Err()
+	if isContextFailure(infoErr) {
+		return out, infoErr
 	}
 	ended := infoErr == nil && info.Finished()
 	if ended {
 		if revision, recorded := s.recordedRevision(runID); recorded && revision == info.Revision {
 			out.Unchanged = true
-			s.recoverOutputRefresh(runID)
 			return out, nil
 		} else if recorded {
 			// Not a warning: a run's record moved after its evidence was recorded (a late result, a retry, a cancellation
@@ -55,9 +54,8 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	before := s.mem.copiedSources(runID)
 	pending := ""
-	if err := s.CaptureRunTranscripts(ctx, runID); ctx.Err() != nil {
-		s.noteOutputRefreshStopped(ctx, runID, -1)
-		return out, ctx.Err()
+	if err := s.CaptureRunTranscripts(ctx, runID); isContextFailure(err) {
+		return out, err
 	} else if dag.TranscriptTargetMoved(err) {
 		pending = "transcript_target_moved"
 		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
@@ -78,16 +76,17 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {
-		if ctx.Err() != nil {
-			s.noteOutputRefreshStopped(ctx, runID, -1)
-			return out, ctx.Err()
+		var incomplete interface{ JobsNotReached() int }
+		if errors.As(err, &incomplete) {
+			out.JobsNotReached = incomplete.JobsNotReached()
 		}
 		return out, err
 	}
-	outputPending, _, err := s.refreshOutputJobs(ctx, runID, jobs, func(ctx context.Context, request seam.RunArtifactEvidenceCapture) error {
+	outputPending, jobsNotReached, err := s.refreshOutputJobs(ctx, runID, jobs, func(ctx context.Context, request seam.RunArtifactEvidenceCapture) error {
 		_, err := s.CaptureRunArtifactEvidence(ctx, request)
 		return err
 	})
+	out.JobsNotReached = jobsNotReached
 	if err != nil {
 		return out, err
 	}
@@ -117,20 +116,16 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 // jobs after the current capture are retried on the next sweep and never become per-job failures.
 func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs []seam.JobRecord,
 	capture func(context.Context, seam.RunArtifactEvidenceCapture) error) (pending string, jobsNotReached int, err error) {
-	if ctx.Err() != nil {
-		s.noteOutputRefreshStopped(ctx, runID, len(jobs))
-		return pending, len(jobs), ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return pending, len(jobs), err
 	}
 	for i, job := range jobs {
-		if ctx.Err() != nil {
-			s.noteOutputRefreshStopped(ctx, runID, len(jobs)-i)
-			return pending, len(jobs) - i, ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return pending, len(jobs) - i, err
 		}
 		err = capture(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
-		if ctx.Err() != nil {
-			remaining := len(jobs) - i - 1
-			s.noteOutputRefreshStopped(ctx, runID, remaining)
-			return pending, remaining, ctx.Err()
+		if isContextFailure(err) {
+			return pending, len(jobs) - i - 1, err
 		}
 		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
 			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
@@ -147,12 +142,11 @@ func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs
 			pending = cause
 		}
 	}
-	if ctx.Err() != nil {
-		s.noteOutputRefreshStopped(ctx, runID, 0)
-		return pending, 0, ctx.Err()
-	}
-	s.recoverOutputRefresh(runID)
 	return pending, 0, nil
+}
+
+func isContextFailure(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // outputUnsettled says why a command job's output may still be exported later, or "" when it never will be (it was

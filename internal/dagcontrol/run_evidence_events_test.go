@@ -28,6 +28,57 @@ func TestRunEvidenceDeadlineIsNotWarnedAgainBySweep(t *testing.T) {
 	}
 }
 
+func TestSweepAggregatesDeadlineOutageAcrossRunsAndRecovers(t *testing.T) {
+	var logs bytes.Buffer
+	var expire atomic.Bool
+	expire.Store(true)
+	runs := []seam.DAGRunSummary{{RunID: "run-1", Sequence: 1, State: "running"}, {RunID: "run-2", Sequence: 2, State: "running"}}
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "catch_up",
+		scan: func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) { return runs, false, nil },
+		refresh: func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
+			if expire.Load() {
+				return RunEvidenceOutcome{JobsNotReached: 4}, context.DeadlineExceeded
+			}
+			return RunEvidenceOutcome{}, nil
+		}}
+	for pass := 0; pass < 3; pass++ {
+		if r.sweep() {
+			t.Fatalf("pass %d with expired run deadlines reported complete", pass+1)
+		}
+	}
+	text := logs.String()
+	if got := strings.Count(text, `msg="run evidence sweep incomplete"`); got != 3 {
+		t.Fatalf("got %d sweep receipts for 3 incomplete sweeps:\n%s", got, text)
+	}
+	if got := strings.Count(text, `level=WARN msg="run evidence sweep incomplete"`); got != 1 {
+		t.Fatalf("got %d outage WARNs, want one:\n%s", got, text)
+	}
+	if !strings.Contains(text, "runs_not_reached=2") || !strings.Contains(text, "jobs_not_reached=8") || !strings.Contains(text, "per_run_deadline_ms=10000") {
+		t.Fatalf("aggregate receipt lacks pass-wide counts or deadline:\n%s", text)
+	}
+	expire.Store(false)
+	if !r.sweep() {
+		t.Fatal("completed pass reported incomplete")
+	}
+	if got := strings.Count(logs.String(), `msg="run evidence sweep recovered"`); got != 1 {
+		t.Fatalf("got %d recovery INFOs, want one:\n%s", got, logs.String())
+	}
+}
+
+func TestShutdownCancellationHasNoTimeoutReceiptOrRetryClaim(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: ctx, log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "change",
+		scan: func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) { return nil, false, nil }}
+	if !r.sweep() {
+		t.Fatal("shutdown cancellation was treated as a retryable timeout")
+	}
+	if strings.Contains(logs.String(), "run evidence sweep incomplete") || strings.Contains(logs.String(), "next evidence sweep") {
+		t.Fatalf("shutdown cancellation promised a retry or emitted an outage receipt:\n%s", logs.String())
+	}
+}
+
 // The evidence refresh sweeps once when the host is ready and then only when woken: an idle application scans
 // no run. A change wakes a sweep promptly. A refresh that failed is retried at its backoff with no other event.
 func TestRunEvidenceRefreshIsIdleUntilARunMoves(t *testing.T) {

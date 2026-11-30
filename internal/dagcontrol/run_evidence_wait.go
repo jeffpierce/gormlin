@@ -2,6 +2,7 @@ package dagcontrol
 
 import (
 	"context"
+	"log/slog"
 	"time"
 )
 
@@ -39,10 +40,11 @@ func (r *runEvidenceRefresh) awaitSources() bool {
 
 // RunEvidenceOutcome is what one run's refresh did (runartifacts.RefreshOutcome, adapted by composition).
 type RunEvidenceOutcome struct {
-	Unchanged bool   // the run ended and its evidence, recorded on disk at an earlier start, is at its current revision
-	Bytes     int64  // bytes the refresh copied
-	Recorded  bool   // the run ended and its evidence record was written
-	Pending   string // why a run that ended was not recorded; it is exported again at the next start
+	Unchanged      bool   // the run ended and its evidence, recorded on disk at an earlier start, is at its current revision
+	Bytes          int64  // bytes the refresh copied
+	Recorded       bool   // the run ended and its evidence record was written
+	Pending        string // why a run that ended was not recorded; it is exported again at the next start
+	JobsNotReached int    // output jobs skipped after this run's evidence deadline
 }
 
 // sweepTally is what one sweep did. considered is every run the scan returned; skipped is a finished run this
@@ -52,6 +54,9 @@ type RunEvidenceOutcome struct {
 // left something pending (runartifacts: "run evidence not recorded" names the cause).
 type sweepTally struct {
 	considered, skipped, unchanged, exported, notRecorded, failed int
+	stoppedRuns, jobsNotReached                                   int
+	stopCause                                                     string
+	complete                                                      bool
 	bytes                                                         int64
 }
 
@@ -71,8 +76,31 @@ func (t *sweepTally) count(o RunEvidenceOutcome) {
 // read any run. A sweep that only skipped finished runs is the idle case and stays silent.
 func (r *runEvidenceRefresh) logSweep(began time.Time) {
 	t := r.tally
-	if r.ctx.Err() != nil || (r.woken != "catch_up" && t.unchanged+t.exported+t.failed == 0) {
+	if r.ctx.Err() != nil || (!t.complete && t.stoppedRuns == 0) ||
+		(r.woken != "catch_up" && t.unchanged+t.exported+t.failed == 0 && t.stoppedRuns == 0 && (r.stopSweeps == 0 || !t.complete)) {
 		return
+	}
+	if t.stoppedRuns > 0 {
+		if r.stopSweeps == 0 {
+			r.stopStarted = time.Now()
+		}
+		r.stopSweeps++
+		elapsed := time.Since(r.stopStarted)
+		level := slog.LevelInfo
+		if r.stopWarned {
+			level = slog.LevelDebug
+		} else if r.stopSweeps >= 3 || elapsed >= 30*time.Second {
+			level, r.stopWarned = slog.LevelWarn, true
+		}
+		r.log.Log(context.Background(), level, "run evidence sweep incomplete", "receipt", true, "source", "run_artifacts", "woken_by", r.woken,
+			"cause", t.stopCause, "runs_not_reached", t.stoppedRuns, "jobs_not_reached", t.jobsNotReached, "per_run_deadline_ms", runEvidenceBudget.Milliseconds(),
+			"consecutive_sweeps", r.stopSweeps, "elapsed_ms", elapsed.Milliseconds(), "retry", "next evidence sweep", "sweep_elapsed_ms", time.Since(began).Milliseconds())
+		return
+	}
+	if t.complete && r.stopSweeps > 0 {
+		r.log.Info("run evidence sweep recovered", "receipt", true, "source", "run_artifacts", "recovered", true, "prior_consecutive_sweeps", r.stopSweeps,
+			"effect", "all runs reached their evidence refresh")
+		r.stopStarted, r.stopSweeps, r.stopWarned = time.Time{}, 0, false
 	}
 	r.log.Info("Jobs run evidence sweep finished", "receipt", true, "source", "run_artifacts", "woken_by", r.woken, "runs_considered", t.considered,
 		"runs_skipped_unchanged", t.unchanged, "runs_skipped_finished", t.skipped, "runs_exported", t.exported, "runs_not_recorded", t.notRecorded,
