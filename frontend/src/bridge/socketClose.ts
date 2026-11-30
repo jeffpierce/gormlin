@@ -9,8 +9,9 @@
  * with the usual backoff. closePump overrides the code for exactly three
  * causes (page_channel_pumps.go:64-69): 1009 for an oversized page message,
  * 1002 for an invalid page message (both final), and 1013 "try again later"
- * for a full output queue (retryable). The host sends no other code; the rest
- * of the table covers the browser's own and proxies' codes. See the table below.
+ * for a full output queue (retryable). closePump chooses no other code
+ * (Gorilla's default handler may echo a peer's close code, e.g. 1000); the
+ * rest of the table covers the browser's own and proxies' codes. See below.
  *
  * This module has no imports so Node's strip-only mode can load it directly.
  */

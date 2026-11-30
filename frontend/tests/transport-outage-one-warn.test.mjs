@@ -204,7 +204,7 @@ test('stop and start from offline does not count the old close in the new outage
 
 // Elapsed outage time is monotonic. These run the controller's DEFAULT clock and move
 // the two real clocks independently, so a wall-clock step cannot reach the 30 s rule.
-test('a +31 s wall-clock step during a 500 ms outage then HostReady is not a WARN', async () => {
+test('a +31 s wall-clock step during a short outage then HostReady is not a WARN', async () => {
   const wallNow = Date.now;
   const h = harness({ injectClock: false });
   try {
