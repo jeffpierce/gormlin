@@ -86,6 +86,17 @@ func (s *Store) reviewRetryPreviousTip(ctx context.Context, run *runDoc, task *t
 		if err != nil {
 			return "", err
 		}
+		// An attempt that finished with no changes has its worktree and branch
+		// discarded at offer time (worktree_offer.go), so BranchTip reports ""
+		// for it. That is no continuity at all: keep looking at the earlier
+		// attempts, or a third attempt starts at the run base and loses the
+		// first attempt's committed work (Sol, round-2 review of gormlin_bugs:398,
+		// TestIndependent398DiscardedRetry).
+		if tip == "" {
+			s.admissionLogger(ctx).Info("DAG review retry skipped an attempt with no branch", "module", "dag", "run_id", run.RunID, "task_id", task.ID,
+				"attempt_id", prior.ID, "branch", prior.Worktree.Branch, "effect", "earlier attempts searched")
+			continue
+		}
 		// A retry with no new commit still carries the committed tip it started
 		// from. Only the run base is empty continuity.
 		if tip != run.WorktreeBase.Commit {
