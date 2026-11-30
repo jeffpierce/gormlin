@@ -62,15 +62,16 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 // and delete, so a Board refresh never re-reads files.
 type Store struct {
 	*rootAuthority
-	files        *filestore.Store
-	writeJSON    func(string, any) error
-	log          *slog.Logger
-	sink         *stateSinkRef
-	lifeMu       sync.Mutex
-	uses         int
-	releaseSlots map[*FinalizationRelease]struct{}
-	closed       bool
-	cleanup      runtime.Cleanup
+	files                 *filestore.Store
+	writeJSON             func(string, any) error
+	writeFailureTestHooks *writeFailureTestHooks
+	log                   *slog.Logger
+	sink                  *stateSinkRef
+	lifeMu                sync.Mutex
+	uses                  int
+	releaseSlots          map[*FinalizationRelease]struct{}
+	closed                bool
+	cleanup               runtime.Cleanup
 }
 
 // New is the compatibility constructor for callers which already have a valid

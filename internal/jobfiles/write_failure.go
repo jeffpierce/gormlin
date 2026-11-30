@@ -27,6 +27,13 @@ type writeFailure struct {
 	gen                   uint64 // 0: the file is known untouched, nothing to re-read
 }
 
+// writeFailureTestHooks exposes the asynchronous settlement boundary to tests.
+// Production stores leave this nil; callbacks never participate in admission.
+type writeFailureTestHooks struct {
+	beforeReread func()
+	settled      func()
+}
+
 // failEnvelopeWriteLocked ends the in-flight entry of a write that failed (or
 // panicked) and hands the logging and the one-file re-read to a goroutine, as
 // a log handler may list jobs and the caller still holds the store mutex.
@@ -59,6 +66,10 @@ func (s *Store) failEnvelopeWriteLocked(entry *envelopeWrite, cause error) {
 }
 
 func (s *Store) settleWriteFailure(f writeFailure) {
+	hooks := s.writeFailureTestHooks
+	if hooks != nil && hooks.settled != nil {
+		defer hooks.settled()
+	}
 	effect := "nothing is blocked; the next write of this job replaces the file"
 	if f.gen != 0 {
 		effect += "; this one file is being re-read to refresh the list"
@@ -74,6 +85,9 @@ func (s *Store) settleWriteFailure(f writeFailure) {
 		return // the next start reads the file
 	}
 	// Read without the store mutex, sharing delete (readEnvelopeFile), so a move of the file is not refused meanwhile.
+	if hooks != nil && hooks.beforeReread != nil {
+		hooks.beforeReread()
+	}
 	job, _, readErr := s.readEnvelopeFile(f.home + "/" + f.id + ".json")
 	s.mu.Lock()
 	settled := s.rereads[f.id] == f.gen

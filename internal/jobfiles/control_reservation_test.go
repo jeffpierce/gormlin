@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,6 +112,19 @@ func TestControlReservePanicReleasesCredit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rereadStarted := make(chan struct{})
+	resumeReread := make(chan struct{})
+	var releaseReread sync.Once
+	resume := func() { releaseReread.Do(func() { close(resumeReread) }) }
+	defer resume()
+	settled := make(chan struct{})
+	s.writeFailureTestHooks = &writeFailureTestHooks{
+		beforeReread: func() {
+			close(rereadStarted)
+			<-resumeReread
+		},
+		settled: func() { close(settled) },
+	}
 	if other, err := s.TryReserveControlWrite(ctx, before, after); !errors.Is(err, ErrFinalizationBusy) || other != nil {
 		token.Close()
 		t.Fatalf("duplicate reservation: %v", err)
@@ -135,11 +149,22 @@ func TestControlReservePanicReleasesCredit(t *testing.T) {
 		}()
 		_ = token.WriteDeferred(&notify)
 	}()
+	select {
+	case <-rereadStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("failed-write settlement did not reach its reread")
+	}
 	s.controlMu.Lock()
 	count := s.controlCount
 	s.controlMu.Unlock()
 	if count != 0 {
 		t.Fatalf("panicked control write kept its credit: %d", count)
+	}
+	resume()
+	select {
+	case <-settled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("failed-write settlement did not finish after reread release")
 	}
 	s.writeJSON = nil
 	if other, err := s.TryReserveControlWrite(ctx, before, after); err != nil {
