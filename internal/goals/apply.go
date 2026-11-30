@@ -212,6 +212,9 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 		// is kept whatever the command carried. Refusing a mismatch only ever
 		// refused the goal's own agent after its conversation moved on
 		// (gormlin_bugs:481).
+		if command.Action == seam.GoalRevise && caller.Actor == seam.GoalActorPrimaryAgent && g.body.StandingAgentID != caller.StandingAgentID {
+			return refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may revise it")
+		}
 		if command.Action == seam.GoalRevise {
 			command.Spec.Target = g.body.Spec.Target
 		}

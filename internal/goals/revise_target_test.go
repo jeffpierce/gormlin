@@ -20,7 +20,7 @@ func TestReviseFromLaterTurnKeepsTarget(t *testing.T) {
 	}
 	store := NewStore(h, nil, nil)
 	original := seam.ConversationCoordinate{ConversationID: "c1", StandingAgentID: "a1", HeadID: "h513", Generation: 513}
-	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", SourceConversationID: "c1", SourceHumanMessageID: "m1", DirectHumanRequest: true}
+	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", SourceConversationID: "c1", SourceHumanMessageID: "m1", DirectHumanRequest: true, StandingAgentID: "a1"}
 	spec := seam.GoalSpec{Objective: "ship", Constraints: []string{"old rule; invented clause"},
 		Steps: []seam.GoalStep{{Text: "one", Status: "pending"}}, Target: seam.GoalTarget{StandingAgentID: "a1", Original: original}}
 	created, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "c", Action: seam.GoalCreate, Spec: &spec}, agent)

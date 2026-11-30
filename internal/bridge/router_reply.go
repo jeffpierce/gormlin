@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/lanui"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/subscriptioncomparison"
 )
@@ -159,13 +160,27 @@ func (r *Router) replyRejection(env Envelope, rej *seam.Rejection, log *slog.Log
 	r.replyErrorCause(env, code, msg, cause, log)
 }
 
+// pageClosedCause names a post failure that is the page's own lifecycle, or "".
+func pageClosedCause(err error) string {
+	switch {
+	case errors.Is(err, io.ErrClosedPipe):
+		return "io.ErrClosedPipe"
+	case errors.Is(err, lanui.ErrPageChannelClosed):
+		return "lanui.ErrPageChannelClosed"
+	}
+	return ""
+}
+
 // post posts one outbound message and logs a post failure rather than
 // propagating it: page delivery is best-effort, not a data-safety operation.
 func (r *Router) post(kind string, payload any, corr string) {
 	if err := r.postTo(kind, payload, corr); err != nil {
-		if errors.Is(err, io.ErrClosedPipe) {
+		// A page that closed or reconnected (the LAN UI's page channel included) is the page's lifecycle, not a
+		// fault: it was an ERROR in Diagnostics ('Bridge: post failed / lanui: page channel closed', Mon
+		// 2026-11-30 15:07:40 PT) that nobody could act on.
+		if closed := pageClosedCause(err); closed != "" {
 			r.log.Info("bridge.page_closed", "module", string(seam.ModuleBridge),
-				"op_id", corr, "decision", "page_closed", "cause", "io.ErrClosedPipe",
+				"op_id", corr, "decision", "page_closed", "cause", closed,
 				"correlation_id", corr, "kind", kind)
 			return
 		}

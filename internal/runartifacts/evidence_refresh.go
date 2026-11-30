@@ -139,6 +139,11 @@ func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs
 				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
 				// cause_type=evidence_exit_unobserved) that nobody could act on.
 				s.settleOutput(key, "run output evidence not copied", attrs...)
+			} else if cause := outputUnsettled(job, err); cause == "command_job_not_ended" || cause == "command_output_closing" {
+				// The job is still running or its output is still closing: the next sweep exports it. This was a WARN
+				// in Diagnostics every few minutes ('Run output evidence refresh incomplete: The command output is not
+				// a terminal resource owned by this run', Mon 2026-11-30 15:02-15:07 PT) that nobody could act on.
+				s.deferOnMove(key, "run output evidence refresh incomplete", append(attrs, "pending", cause)...)
 			} else {
 				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
 			}

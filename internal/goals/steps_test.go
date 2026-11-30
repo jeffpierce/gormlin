@@ -21,7 +21,7 @@ func TestStepsProgressReviseAndPersist(t *testing.T) {
 	store := NewStore(h, nil, nil)
 	coord := seam.ConversationCoordinate{ConversationID: "c1", StandingAgentID: "a1", HeadID: "h1"}
 	operator := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p1", DirectHumanRequest: true}
-	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1"}
+	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", StandingAgentID: "a1"}
 	spec := seam.GoalSpec{Objective: "ship", Steps: []seam.GoalStep{{Text: "one", Status: "pending"}, {Text: "two", Status: "pending"}},
 		Target: seam.GoalTarget{StandingAgentID: "a1", Original: coord}}
 	created, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k1", Action: seam.GoalCreate, Spec: &spec}, operator)
@@ -72,7 +72,7 @@ func TestAgentCreateRefusedWhileGoalLive(t *testing.T) {
 	store := NewStore(h, nil, nil)
 	coord := seam.ConversationCoordinate{ConversationID: "c1", StandingAgentID: "a1", HeadID: "h1"}
 	operator := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p1", DirectHumanRequest: true}
-	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", DirectHumanRequest: true, SourceHumanMessageID: "m1"}
+	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", DirectHumanRequest: true, SourceHumanMessageID: "m1", StandingAgentID: "a1"}
 	spec := seam.GoalSpec{Objective: "first", Target: seam.GoalTarget{StandingAgentID: "a1", Original: coord}}
 	first, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k1", Action: seam.GoalCreate, Spec: &spec}, operator)
 	if err != nil {
