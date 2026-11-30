@@ -15,8 +15,11 @@ import (
 
 // restoreChildAssignment never replaces a retained envelope. An archived
 // assignment is projected only for exact recovery reads, not active roster or
-// automatic pending-result delivery.
-func (s *Store) restoreChildAssignment(ctx context.Context, expected childOriginRecord) (err error) {
+// automatic pending-result delivery. wrote says what it did to the job store,
+// even when a later step fails: committed once it created the assignment,
+// unknown when the create failed (the envelope may have landed), else none.
+func (s *Store) restoreChildAssignment(ctx context.Context, expected childOriginRecord) (wrote seam.EffectState, err error) {
+	wrote = seam.EffectNone
 	ctx, flush := stateNotificationScope(ctx)
 	defer flush()
 	started := time.Now()
@@ -41,17 +44,17 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	qualifyFreshWorkOriginRestore(ctx, expected.Admission.WorkOriginID)
 	root, err := s.childCapturePendingRoot()
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	if err = checkPendingChildCaptureOrigin(root, expected.Admission.WorkOriginID); err != nil {
-		return err
+		return wrote, err
 	}
 	step = "owner_operation"
 	mark := time.Now()
 	finish, err := s.homes.Jobs.BeginOwnerOperation(ctx, string(expected.Admission.WorkOriginID))
 	ownerOperation = time.Since(mark)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	defer finish()
 	step = "load_children"
@@ -59,12 +62,12 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	st, err := s.children()
 	loadChildren = time.Since(mark)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	step = "encode_assignment"
 	body, err := json.Marshal(expected)
 	if err != nil {
-		return fmt.Errorf("encode retained child assignment: %w", err)
+		return wrote, fmt.Errorf("encode retained child assignment: %w", err)
 	}
 	a := expected.Admission
 	newJob := jobfiles.Job{ID: string(a.WorkOriginID), Kind: childJobKind, Title: expected.Command.Title,
@@ -92,6 +95,12 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 			mark = time.Now()
 			created, err = s.homes.Jobs.WriteIfAbsentDeferred(newJob, &notify)
 			create = time.Since(mark)
+			switch {
+			case err != nil:
+				wrote = seam.EffectUnknown
+			case created:
+				wrote = seam.EffectCommitted
+			}
 		}
 		if err == nil && !created {
 			step = "retained_retry_read"
@@ -123,13 +132,13 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	childJobMu.Unlock()
 	locked = false
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	if err = ctx.Err(); err != nil {
-		return err
+		return wrote, err
 	}
 	if err = checkPendingChildCaptureOrigin(root, expected.Admission.WorkOriginID); err != nil {
-		return err
+		return wrote, err
 	}
 	step = "project_assignment"
 	mark = time.Now()
@@ -138,7 +147,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	if archived {
 		if _, active := st.origins[a.WorkOriginID]; active {
 			st.mu.Unlock()
-			return admissionConflict("retained_child_placement_changed", "The child is archived but also still active in this process. Retry recovery.")
+			return wrote, admissionConflict("retained_child_placement_changed", "The child is archived but also still active in this process. Retry recovery.")
 		}
 		if _, ok := st.recoveredOrigins[a.WorkOriginID]; !ok {
 			if err = validateRecoveredChildCollisions(st, retained); err == nil {
@@ -151,14 +160,14 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 			}
 		}
 		st.mu.Unlock()
-		return err
+		return wrote, err
 	}
 	if existing, ok := st.origins[a.WorkOriginID]; ok {
 		st.mu.Unlock()
 		if !reflect.DeepEqual(existing.Admission, expected.Admission) || !sameChildCommand(existing, expected) {
-			return admissionConflict("retained_child_changed", "The live child assignment differs from its retained admission.")
+			return wrote, admissionConflict("retained_child_changed", "The live child assignment differs from its retained admission.")
 		}
-		return nil
+		return wrote, nil
 	}
 	st.adoptChildRecords(&retained, false)
 	st.adoptQuietRecords(&retained)
@@ -166,7 +175,7 @@ func (s *Store) restoreChildAssignment(ctx context.Context, expected childOrigin
 	st.mu.Unlock()
 	registerChildWorkOrigin(retained)
 	recordChildWorkOrigin(a)
-	return nil
+	return wrote, nil
 }
 
 func validateRecoveredChildCollisions(st *childState, rec childOriginRecord) error {

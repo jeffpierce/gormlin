@@ -129,13 +129,15 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		}
 	}
 	started := time.Now()
-	prompt, truncated := palaceHumanPromptBounded(turn.cmd)
+	prompt, truncated, sensitivity := palaceHumanPromptBounded(turn.cmd)
 	if truncated {
 		log.Log(ctx, level, "message: automatic Palace prompt excerpt bounded", "decision_point", "palace_context",
 			"conversation_id", turn.cmd.ConversationID, "excerpt_bytes", len(prompt), "limit_bytes", 8192,
 			"effect", "recall uses a bounded excerpt; the input is unchanged", "estimate", estimate)
 	}
-	result, err := a.palaceTurnContext.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
+	// The excerpt's credential spans, found before the cut, go with it so
+	// Palace keeps their terms out of its diagnostics (seam.PalacePromptSensitivity).
+	result, err := a.palaceTurnContext.PreparePalaceTurnContext(seam.WithPalacePromptSensitivity(ctx, sensitivity), seam.PalaceTurnContextRequest{
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
 		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure,

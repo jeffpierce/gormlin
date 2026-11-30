@@ -81,7 +81,7 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 			case "resumed", "cancelled", "superseded", "settled":
 				// Another owner already changed this lifetime. Do not run the
 				// boundary again or manufacture a competing terminal outcome.
-				job.policySuspended = true
+				job.policySuspended, job.policySuspendCause = true, "owner_changed"
 				return nil, errPolicyParkSuspended
 			}
 		}
@@ -97,7 +97,7 @@ func (a *Authority) policyParkWaitCancellation(ctx context.Context, job *dispatc
 	a.mu.Lock()
 	suspend := a.closing && (!job.op.cancelRequested || job.op.shutdownCancellation)
 	if suspend {
-		job.policySuspended = true
+		job.policySuspended, job.policySuspendCause = true, "host_shutdown"
 	}
 	a.mu.Unlock()
 	if suspend {

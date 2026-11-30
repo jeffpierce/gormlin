@@ -29,11 +29,4 @@ func (s *Store) retainPolicyPark(ctx context.Context, view seam.UsageAttemptView
 	return s.policyParkWriter(ctx, view, preparation)
 }
 
-func (s *Store) logPolicyPark(view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) {
-	s.log.Info("usage: pending ceiling boundary parked", "module", "usage", "operation_id", view.Attribution.OperationID,
-		"attempt_id", view.Attribution.AttemptID, "park_id", view.Attribution.AttemptID,
-		"checkpoint_phase", preparation.Checkpoint.Phase, "config_revision", view.Attribution.ConfigRevision,
-		"reason", view.Reason, "provider_dispatch_attempted", false)
-}
-
 var _ seam.PolicyParkAdmissionWriter = (*Store)(nil)

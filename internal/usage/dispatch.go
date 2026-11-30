@@ -47,6 +47,5 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	}
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: provider dispatch marked", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "attempt_id", id, "dispatched_at", at)
 	return nil
 }

@@ -28,7 +28,7 @@ func (s *completionReceiptSink) Emit(event seam.StreamEvent) error {
 	return s.fakeSink.Emit(event)
 }
 
-func TestToolCompletionReceiptAtInfoSeparatesRetention(t *testing.T) {
+func TestToolCallEventSeparatesRetention(t *testing.T) {
 	for _, failRetention := range []bool{false, true} {
 		name := "retained"
 		if failRetention {
@@ -45,7 +45,7 @@ func TestToolCompletionReceiptAtInfoSeparatesRetention(t *testing.T) {
 			if output.Len() != 0 {
 				t.Fatal("fixture enabled ordinary module diagnostics")
 			}
-			// The receipt is INFO: receipts get no floor exemption, so read it at info.
+			// A completed call's event is INFO and follows the floor, so read at info.
 			handler.SetLevel(slog.LevelInfo)
 			path := filepath.Join(t.TempDir(), "effect.txt")
 			const privateBody = "private-tool-input-and-result-must-not-appear-in-logs"
@@ -60,6 +60,7 @@ func TestToolCompletionReceiptAtInfoSeparatesRetention(t *testing.T) {
 				seam.SendCommand{CommandID: op.commandID, MessageID: "message-tool"}, "stream-tool")
 			_, _, err := RunToolLoop(fullTierCtx(), ToolLoopParams{OperationID: op.operationID,
 				MessageID: "message-tool", Sink: wrapped, Registry: registry, Log: log,
+				UnitLog: slog.New(handler), TraceID: testTraceID,
 				Redispatch: func(context.Context, []seam.ContentBlock) (ToolLoopOutcome, error) {
 					if failRetention {
 						t.Fatal("redispatch occurred after failed result retention")
@@ -77,25 +78,36 @@ func TestToolCompletionReceiptAtInfoSeparatesRetention(t *testing.T) {
 			if strings.Contains(output.String(), privateBody) {
 				t.Fatal("tool arguments/result leaked into diagnostics")
 			}
-			for _, key := range []string{`"module":`, `"op_id":`} {
+			for _, key := range []string{`"module":`, `"operation_id":`, `"trace_id":`} {
 				if n := strings.Count(output.String(), key); n != 1 {
-					t.Errorf("receipt carries %s %d times, want once: %s", key, n, output.Bytes())
+					t.Errorf("event carries %s %d times, want once: %s", key, n, output.Bytes())
 				}
 			}
-			var receipt map[string]any
-			if err := json.Unmarshal(output.Bytes(), &receipt); err != nil {
-				t.Fatalf("expected one completion receipt at the info level: %s (%v)", output.Bytes(), err)
+			event := onlyCallEvent(t, &output)
+			wantOutcome, wantLevel := "completed", "INFO"
+			if failRetention {
+				// The write happened; only tool.completed was lost.
+				wantOutcome, wantLevel = "partial", "ERROR"
 			}
-			for key, want := range map[string]any{"receipt": true, "module": "message", "trace_id": "trace-tool",
-				seam.LogKeyOperationID: "operation-tool", "usage_attempt_id": "attempt-tool", "tool_call_id": "call-tool",
+			for key, want := range map[string]any{"level": wantLevel, "module": "message", "trace_id": testTraceID,
+				"operation_id": "operation-tool", "outcome": wantOutcome, "effect_state": "committed"} {
+				if event[key] != want {
+					t.Errorf("event %s=%v, want %v", key, event[key], want)
+				}
+			}
+			fields, _ := event["fields"].(map[string]any)
+			for key, want := range map[string]any{"usage_attempt_id": "attempt-tool", "tool_call_id": "call-tool",
 				"tool": "write_receipt_observation", "iteration": float64(1), "is_error": false,
-				"tool_execution_completed": true, "tool_completed_retained": !failRetention} {
-				if receipt[key] != want {
-					t.Errorf("receipt %s=%v, want %v", key, receipt[key], want)
+				"tool_completed_retained": !failRetention} {
+				if fields[key] != want {
+					t.Errorf("event fields.%s=%v, want %v", key, fields[key], want)
 				}
 			}
-			if duration, ok := receipt["duration_ms"].(float64); !ok || duration < 0 {
-				t.Fatalf("completion duration unavailable: %v", receipt["duration_ms"])
+			if elapsed, ok := event["elapsed_ms"].(float64); !ok || elapsed < 0 {
+				t.Fatalf("call duration unavailable: %v", event["elapsed_ms"])
+			}
+			if stages, _ := event["stage_ms"].(map[string]any); stages["run"] == nil || stages["retain"] == nil {
+				t.Errorf("stage timings missing: %v", event["stage_ms"])
 			}
 		})
 	}

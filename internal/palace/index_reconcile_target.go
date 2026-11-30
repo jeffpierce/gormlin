@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // reconcileIndexTarget atomically compares the current record and the captured
@@ -62,6 +64,7 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 		return false, err
 	}
 	s.changed(database)
-	s.indexRecordDiagnostic("info", run, target, outcome, target.Code)
+	// The worker attempt's unit event carries the per-record tally.
+	diag.UnitFrom(ctx).Count("records_"+outcome, 1)
 	return retry, nil
 }

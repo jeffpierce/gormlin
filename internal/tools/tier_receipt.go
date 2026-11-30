@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -86,16 +87,28 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 	return Resource{Kind: "target"}
 }
 
+// logToolTierDecision records one tier decision on the call's unit event
+// (tool_unit.go) as fields. Decide can also run outside a tool call (a tool
+// face's pre-check, a native approval probe); with no unit in ctx the
+// decision is written as an ordinary INFO line instead, so it is never lost.
 func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, resource Resource, decision Decision) {
 	resource = boundedResource(resource)
-	slog.InfoContext(ctx, "tool tier decision", "module", "tools", "receipt", true,
-		"operation_id", origin.OperationID, "tool_call_id", origin.ToolCallID,
-		"tier", tier.Tier, "tier_source", tier.Source, "config_revision", tier.ConfigRevision,
-		"conversation_id", origin.ConversationID, "origin_kind", origin.Kind, "origin_id", origin.ID,
-		"family", family, "action", action,
-		"class", class, "resource_kind", resource.Kind, "resource", resource.Primary,
-		"resource_secondary", resource.Secondary, "allow", decision.Allow,
-		"reason", decision.Reason, "error_code", decision.Code)
+	attrs := []any{"tier", string(tier.Tier), "tier_source", string(tier.Source), "tier_config_revision", tier.ConfigRevision.String(),
+		"conversation_id", origin.ConversationID, "origin_kind", string(origin.Kind), "origin_id", origin.ID,
+		"tier_family", family, "tier_action", action,
+		"class", string(class), "resource_kind", resource.Kind, "resource", resource.Primary,
+		"resource_secondary", resource.Secondary, "tier_allow", decision.Allow,
+		"tier_reason", decision.Reason, "tier_error_code", decision.Code}
+	if unit := diag.UnitFrom(ctx); unit != nil {
+		for i := 0; i+1 < len(attrs); i += 2 {
+			if value, isString := attrs[i+1].(string); !isString || value != "" {
+				unit.Set(attrs[i].(string), attrs[i+1])
+			}
+		}
+		return
+	}
+	slog.InfoContext(ctx, "tool tier decision", append([]any{"module", "tools",
+		"operation_id", origin.OperationID, "tool_call_id", origin.ToolCallID}, attrs...)...)
 }
 
 func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, reason string) string {

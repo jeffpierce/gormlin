@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,7 +24,17 @@ func (e ExecutionContext) roleToolRefusal(ctx context.Context, family, action st
 			denial += " " + seam.StandingAgentFullAuthorityHelp
 		}
 	}
-	slog.InfoContext(ctx, "standing agent role authority checked", "module", "tools", "receipt", true,
+	// Recorded on the call's unit event (tool_unit.go); a line only when no
+	// unit is in ctx.
+	if unit := diag.UnitFrom(ctx); unit != nil {
+		unit.Set("role", e.Admitted.Role)
+		unit.Set("standing_agent_id", string(e.StandingAgentID))
+		unit.Set("role_provenance", provenance)
+		unit.Set("role_provenance_cause", cause)
+		unit.Set("role_allowed", denial == "")
+		return denial
+	}
+	slog.InfoContext(ctx, "standing agent role authority checked", "module", "tools",
 		"decision_point", "role_admission", "role", e.Admitted.Role, "standing_agent_id", e.StandingAgentID,
 		"operation_id", e.OperationID, "tool_call_id", e.ToolCallID, "subject", family+"."+action,
 		"provenance", provenance, "provenance_cause", cause, "allowed", denial == "")

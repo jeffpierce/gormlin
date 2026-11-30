@@ -75,11 +75,7 @@ func dispatchCauseEvidenceOf(err error, failure *seam.TypedError) (dispatchCause
 			return dispatchCauseEvidence{}, false
 		}
 		underlying := failure.UnderlyingCause
-		message := underlying.Message
-		if message == "" {
-			message = failure.Message
-		}
-		return dispatchCauseEvidence{message: message, source: underlying.Source, kind: underlying.Type,
+		return dispatchCauseEvidence{message: failure.Message, source: underlying.Source, kind: underlying.Type,
 			reason: underlying.Reason, code: string(failure.Code)}, true
 	}
 	evidence := dispatchCauseEvidence{message: err.Error()}

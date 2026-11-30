@@ -78,16 +78,16 @@ func TestFreshChildCreationHoldsArchiveUntilRecovered(t *testing.T) {
 	}
 	changed := child
 	changed.ReceiptID = seam.NewOpaqueID()
-	if err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
+	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
 		t.Fatalf("changed child admission escaped the pending identity: %v", err)
 	}
 	changed = child
 	changed.Child.ConversationID = seam.NewOpaqueID()
-	if err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
+	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, changed); err == nil || !childCreationPending(s.homes, child.Child.ConversationID) {
 		t.Fatalf("changed child conversation escaped the pending origin: %v", err)
 	}
 	stillWaiting("after a changed recovery")
-	if err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, child); err != nil {
+	if _, err = s.RestoreRetainedChildOrigin(ctx, producer, cmd, child); err != nil {
 		t.Fatalf("recover original assignment: %v", err)
 	}
 	if childCreationPending(s.homes, child.Child.ConversationID) {

@@ -196,7 +196,6 @@ func (s *Service) loop() {
 			}
 		}
 		s.passes.Add(1)
-		s.cfg.Logger.Debug("DAG executor pass", "woken_by", reasons, "cursor", s.cursor)
-		s.tick()
+		s.tick(reasons) // the pass's unit event carries woken_by and cursor
 	}
 }

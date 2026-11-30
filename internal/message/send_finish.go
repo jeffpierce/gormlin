@@ -57,13 +57,8 @@ func (a *Authority) finishAcceptedSend(ctx context.Context, job *dispatchJob, ac
 	a.lastObserved = &seam.OperationSummary{OperationID: op.operationID, TraceID: op.traceID, CommandID: cmd.CommandID,
 		Binding: &binding, StartedAt: job.acceptedAt}
 	a.mu.Unlock()
-	log.Info("message: accepted", "model_binding_id", binding.ModelBindingID,
-		"account_id", binding.AccountID, "route_instance_id", binding.RouteInstanceID,
-		"vendor_model_id", binding.VendorModelID, "route_model_observation_id", routeModelObservationID(job.routeModel),
-		"decision_point", "route_selection", "queue_depth", depth+1, "bound", 0,
-		"config_revision", op.configRevision, "workspace_root", op.workspaceRoot,
-		"workspace_source", op.workspaceSource, "workspace_revision", op.workspaceRevision)
-	logSendAcceptance(log, cmd, accepted, "admitted_to_dispatch_queue")
+	noteAcceptedTurn(job, depth+1)
+	noteSendDecision(op.turn, accepted, "admitted_to_dispatch_queue")
 	markAcceptStage(ctx, "queued")
 	if err := job.sink.Accepted(accepted); err != nil {
 		return accepted, fmt.Errorf("message: emit accepted: %w", err)

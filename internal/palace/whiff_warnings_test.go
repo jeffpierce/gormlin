@@ -16,7 +16,8 @@ import (
 
 // TestWhiffDegradedWarnsOncePerCause: a whiff whose embedder is down and whose
 // recall then runs keyword-only on every segment lost context, so it warns,
-// but once per cause with a count, never once per segment or candidate.
+// but once for the whole run: its one unit event, with a count per cause,
+// never a line per cause, segment or candidate.
 func TestWhiffDegradedWarnsOncePerCause(t *testing.T) {
 	f := newWhiffFixture(t, []whiffFixtureMemory{{"gate review", "alpha_gate_one and beta_gate_two were reviewed"}}, 20)
 	authority := NewAuthorityProjection(f.store, f.log)
@@ -30,25 +31,20 @@ func TestWhiffDegradedWarnsOncePerCause(t *testing.T) {
 	if !observation.Degraded || observation.PromptSegments != 6 {
 		t.Fatalf("degraded=%v segments=%d; want a degraded run over six anchor segments", observation.Degraded, observation.PromptSegments)
 	}
-	warn, debug := slog.LevelWarn, slog.LevelDebug
 	var warnings []string
 	for _, record := range f.logs.matching(nil, "") {
 		if record.level >= slog.LevelWarn {
 			warnings = append(warnings, record.String())
 		}
 	}
-	causes := map[string]string{}
-	for _, record := range f.logs.matching(&warn, "whiff retrieval incomplete") {
-		causes[record.attrs["cause_type"]] = record.attrs["occurrences"]
-	}
-	if len(warnings) != 2 || causes["segmentation_degraded"] != "1" || causes["recall_degraded"] != "6" {
-		t.Fatalf("warnings for one degraded whiff = %d, want one per cause (segmentation_degraded x1, recall_degraded x6):\n%s",
+	done := whiffDoneLine(t, f)
+	if len(warnings) != 1 || done.level != slog.LevelWarn || done.attrs["operator_actionable"] != "true" ||
+		done.attrs["counts.lost.segmentation_degraded"] != "1" || done.attrs["counts.lost.recall_degraded"] != "6" ||
+		done.attrs["cause.type"] != "segmentation_degraded" {
+		t.Fatalf("warnings for one degraded whiff = %d, want only its unit event counting each cause (segmentation_degraded x1, recall_degraded x6):\n%s",
 			len(warnings), strings.Join(warnings, "\n"))
 	}
-	if repeats := len(f.logs.matching(&debug, "whiff retrieval incomplete")); repeats != 6 {
-		t.Fatalf("per-occurrence lines at DEBUG = %d, want 6", repeats)
-	}
-	t.Logf("one degraded whiff wrote:\n%s\n%s", strings.Join(warnings, "\n"), whiffDoneLine(t, f))
+	t.Logf("one degraded whiff wrote:\n%s", done)
 }
 
 // seamOnlyRecall hides the in-package recall's View-holding entry points, as a
@@ -101,9 +97,8 @@ func TestWhiffLeavesOutOnlyTheCandidateWhoseRevisionChanged(t *testing.T) {
 	if done.attrs["candidates_changed"] == "0" || done.attrs["views"] != "per_call" {
 		t.Fatalf("whiff done = %s", done)
 	}
-	warn := slog.LevelWarn
-	if lines := f.logs.matching(&warn, "whiff retrieval incomplete"); len(lines) != 0 {
-		t.Fatalf("a changed revision warned: %v", lines)
+	if done.level != slog.LevelInfo || done.attrs["lost_context"] != "" {
+		t.Fatalf("a changed revision warned: %s", done)
 	}
 }
 

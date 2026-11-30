@@ -18,9 +18,12 @@ type rawObserver struct {
 	log           *slog.Logger
 	requestTokens map[string]string
 	results       map[string]json.RawMessage
-	invalidated   bool
-	authStatus    int
-	authObserved  time.Time
+	// answers: a JSON-RPC error the server sent for a call, by progress token
+	// (call_cause.go reads it as the server's own answer).
+	answers      map[string]rpcAnswer
+	invalidated  bool
+	authStatus   int
+	authObserved time.Time
 	// orders keeps the written field order of question frames (elicit_order.go).
 	orders    map[string][]string
 	orderKeys []string
@@ -35,13 +38,14 @@ type rawObserver struct {
 }
 
 func newRawObserver() *rawObserver {
-	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}}
+	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}, answers: map[string]rpcAnswer{}}
 }
 func (o *rawObserver) take(token string) (json.RawMessage, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	raw, ok := o.results[token]
 	delete(o.results, token)
+	delete(o.answers, token) // an error answer not read by takeAnswer is not kept
 	for id, pending := range o.requestTokens {
 		if pending == token {
 			delete(o.requestTokens, id)
@@ -84,8 +88,14 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 		Result json.RawMessage `json:"result"`
+		Error  *rpcAnswer      `json:"error"`
 	}
 	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 {
+		return
+	}
+	if _, err := jsonrpc.DecodeMessage(frame); err != nil {
+		// The SDK rejects this frame (mcp/streamable.go DecodeMessage), so it
+		// never reaches a call: not a result, an answer or a request.
 		return
 	}
 	if serverRequestMethods[message.Method] {
@@ -93,6 +103,14 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 		if message.Method == "elicitation/create" {
 			o.noteElicitation(message.Params)
 		}
+		return
+	}
+	if message.Error != nil {
+		// The SDK returns the error, so a result beside it is never the
+		// call's: the reply is kept as a malformed answer (rpcAnswer).
+		answer := *message.Error
+		answer.malformed = resultAndError(frame)
+		o.noteAnswer(idKey(message.ID), answer)
 		return
 	}
 	if len(message.Result) == 0 {
@@ -161,10 +179,14 @@ func (c *observedConnection) Read(ctx context.Context) (jsonrpc.Message, error) 
 // message is a response, never a request of the server's.
 type observedBody struct {
 	io.ReadCloser
-	observer  *rawObserver
-	buf       []byte
-	oversized bool
-	once      sync.Once
+	observer *rawObserver
+	// answersRequest: a non-2xx answer, read only as the answer to onlyFor,
+	// the id of the request it answers ("" for none).
+	answersRequest bool
+	onlyFor        string
+	buf            []byte
+	oversized      bool
+	once           sync.Once
 }
 
 func (b *observedBody) Read(p []byte) (int, error) {
@@ -185,7 +207,11 @@ func (b *observedBody) Read(p []byte) (int, error) {
 func (b *observedBody) Close() error { b.finish(); return b.ReadCloser.Close() }
 func (b *observedBody) finish() {
 	b.once.Do(func() {
-		if !b.oversized && len(b.buf) > 0 {
+		switch {
+		case b.oversized || len(b.buf) == 0:
+		case b.answersRequest:
+			b.observer.statusAnswer(b.buf, b.onlyFor)
+		default:
 			b.observer.inbound(b.buf)
 		}
 	})

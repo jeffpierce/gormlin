@@ -43,7 +43,7 @@ func (p *admissionReentryProbe) Enabled(context.Context, slog.Level) bool {
 func (p *admissionReentryProbe) WithAttrs([]slog.Attr) slog.Handler { return p }
 func (p *admissionReentryProbe) WithGroup(string) slog.Handler      { return p }
 func (p *admissionReentryProbe) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == p.message {
+	if recordName(r) == p.message {
 		p.invoke()
 	}
 	return nil
@@ -146,7 +146,7 @@ func TestRetryAndReviewFailureNoticesReenterAdmission(t *testing.T) {
 			s := &Store{homes: h, lifetime: context.Background()}
 			probe := &admissionReentryProbe{store: s, seen: make(chan error, 1), message: "dag runs loaded"}
 			if path == "review" {
-				probe.message = "DAG review steps not read"
+				probe.message = unitReviewAdvance
 			}
 			s.log = slog.New(probe)
 			done := make(chan error, 1)

@@ -41,9 +41,7 @@ package palace
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -160,33 +158,36 @@ func (s *RecallService) Footprint(database string) ProjectionFootprint {
 }
 
 // RecallSingle is the single-database call, scope database_local_single_call.
-func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSingleRequest) (seam.PalaceRecallPage, error) {
+func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSingleRequest) (page seam.PalaceRecallPage, err error) {
 	op := string(seam.NewOpaqueID())
-	started := time.Now()
+	ctx, unit := s.startRecallUnit(ctx, op, "single")
+	defer unit.End(&err)
 	normalized, err := recallNormalize(in.RecallOptions)
 	if err != nil {
-		s.doneLog(op, in.Database, started, 0, "", "", "refused", "recall_admission_refused")
+		recallDone(unit, in.Database, 0, "", "", "refused", "recall_admission_refused")
 		return seam.PalaceRecallPage{}, err
 	}
+	recordRecallAdmission(unit, normalized, 1)
 	if !validName(in.Database) {
-		s.doneLog(op, in.Database, started, 0, "", "", "refused", "recall_database_invalid")
+		recallDone(unit, in.Database, 0, "", "", "refused", "recall_database_invalid")
 		return seam.PalaceRecallPage{}, projectionRefused("A recall request must name a valid database.", "recall_database_invalid")
 	}
 	if s.source == nil {
+		recallDone(unit, in.Database, 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
-	vector, profile := s.embedQuery(ctx, op, in.Database, normalized)
+	vector, profile := s.embedQuery(ctx, normalized, "op", op, "db", in.Database)
 	if err := ctx.Err(); err != nil {
-		return s.recallPageFailure(op, in.Database, started, err)
+		return s.recallPageFailure(unit, in.Database, err)
 	}
 
 	view, err := s.source.AcquireView(ctx, in.Database)
 	if err != nil {
-		s.doneLog(op, in.Database, started, 0, "", "", "failed", CauseProjectionUnavailable)
+		recallDone(unit, in.Database, 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, err
 	}
 	defer view.Release()
-	return s.singleOnView(ctx, op, started, view, normalized, vector, profile)
+	return s.singleOnView(ctx, op, unit, view, normalized, vector, profile)
 }
 
 // RecallMany is the multi-database call, scope database_global_multi_call. The
@@ -194,63 +195,66 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 // the whole call, so the page carries every Generation it was computed from.
 // Local winners are never elected: each database's arm candidates enter one
 // global fusion before the gate runs.
-func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallManyRequest) (seam.PalaceRecallPage, error) {
+func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallManyRequest) (page seam.PalaceRecallPage, err error) {
 	op := string(seam.NewOpaqueID())
-	started := time.Now()
+	ctx, unit := s.startRecallUnit(ctx, op, "many")
+	defer unit.End(&err)
 	normalized, err := recallNormalize(in.RecallOptions)
 	if err != nil {
-		s.doneLog(op, "", started, 0, "", "", "refused", "recall_admission_refused")
+		recallDone(unit, "", 0, "", "", "refused", "recall_admission_refused")
 		return seam.PalaceRecallPage{}, err
 	}
 	databases, err := recallNormalizeDatabases(in.Databases)
 	if err != nil {
-		s.doneLog(op, "", started, 0, "", "", "refused", "recall_databases_refused")
+		recallDone(unit, "", 0, "", "", "refused", "recall_databases_refused")
 		return seam.PalaceRecallPage{}, err
 	}
+	recordRecallAdmission(unit, normalized, len(databases))
 	if s.source == nil {
+		recallDone(unit, "", 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, projectionUnavailable("The Palace recall service has no projection source.", CauseProjectionUnavailable)
 	}
-	vector, profile := s.embedQuery(ctx, op, "", normalized)
+	vector, profile := s.embedQuery(ctx, normalized, "op", op, "db", "", "databases", databases)
 	if err := ctx.Err(); err != nil {
-		return s.recallPageFailure(op, "", started, err)
+		return s.recallPageFailure(unit, "", err)
 	}
 
 	views, err := s.source.AcquireViews(ctx, databases)
 	if err != nil {
-		s.doneLog(op, "", started, 0, "", "", "failed", CauseProjectionUnavailable)
+		recallDone(unit, "", 0, "", "", "failed", CauseProjectionUnavailable)
 		return seam.PalaceRecallPage{}, err
 	}
 	defer views.Release()
-	return s.manyOnViews(ctx, op, started, views, databases, normalized, vector, profile)
+	return s.manyOnViews(ctx, op, unit, views, databases, normalized, vector, profile)
 }
 
 // embedQuery is stage 0's embedding capture. An embedding failure is not an
 // error path: the dense arm simply cannot run, and the page carries the
-// degraded marker recall_page.go attaches.
-func (s *RecallService) embedQuery(ctx context.Context, op, database string, normalized recallNormalized) ([]float32, seam.PalaceEmbeddingProfile) {
-	s.log.Debug("recall_admit", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-		"limit", normalized.Limit, "archive", normalized.Filter.Archive, "intent", normalized.Intent, "text_bytes", len(normalized.Query))
-	if normalized.IntentWarning != "" {
-		s.log.Warn("recall intent defaulted", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-			"cause", "unrecognized_authority_intent", "effect", "current recall used")
-	}
+// degraded marker recall_page.go attaches. correlation names the call (its
+// op and database) on the transition records, with the recall unit's trace
+// and unit ids: at the default floor the degradation warning can be the only
+// record of the call that is written, so it has to say which call it was.
+func (s *RecallService) embedQuery(ctx context.Context, normalized recallNormalized, correlation ...any) ([]float32, seam.PalaceEmbeddingProfile) {
+	unit := diag.UnitFrom(ctx)
+	correlation = append(correlation, "trace_id", unit.TraceID(), "unit_id", unit.UnitID())
 	if s.embed == nil {
+		recordQueryEmbedding(unit, "not_configured", seam.PalaceEmbeddingProfile{}, nil)
 		return nil, seam.PalaceEmbeddingProfile{}
 	}
 	vector, profile, err := s.embed.EmbedRecallQuery(ctx, normalized.Query)
 	err, cause := validateRecallQueryEmbedding(vector, profile, err)
 	if err != nil {
+		recordQueryEmbedding(unit, cause, profile, err)
 		// Warn once on the transition to failing; repeats are per-request detail.
-		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-			"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
-			"effect", "recall is keyword-only until embeddings return", "cause", cause, "error_type", fmt.Sprintf("%T", err),
-			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model)
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append(append([]any{"module", string(seam.ModulePalaceRecall)},
+			correlation...), append([]any{"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
+			"effect", "recall is keyword-only until embeddings return", "cause", cause,
+			"profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)...)
 		return nil, profile
 	}
-	s.embedFailing.Recover(s.log, "embed", "recall_recovered", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-		"mode", "hybrid", "receipt", true, "cause", "embedding_available")
-	s.log.Debug("recall_admit", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-		"profile_revision", profile.ConfigRevision)
+	recordQueryEmbedding(unit, "embedded", profile, nil)
+	s.embedFailing.Recover(s.log, "embed", "recall_recovered", append(append([]any{"module", string(seam.ModulePalaceRecall)},
+		correlation...), "mode", "hybrid", "cause", "embedding_available")...)
 	return vector, profile
 }
 

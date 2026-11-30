@@ -127,11 +127,17 @@ func decodeBody(job jobfiles.Job, target seam.JobTarget) (body, error) {
 // saveMutation is used only while the exact job mutation admission and Store
 // lock are held; its notification is delivered by unlockMutation.
 func (s *Store) saveMutation(b body) error {
-	return s.writeBody(b, false, true)
+	return s.writeBody(b, false, true, nil)
+}
+
+// saveTerminal is saveMutation for a terminal transition: report receives the
+// write's facts for the terminal job event (terminal_event.go).
+func (s *Store) saveTerminal(b body, report *jobfiles.WriteReport) error {
+	return s.writeBody(b, false, true, report)
 }
 
 func (s *Store) saveNew(b body) error {
-	return s.writeBody(b, true, true)
+	return s.writeBody(b, true, true, nil)
 }
 
 func jobFromBody(b body) (jobfiles.Job, error) {
@@ -162,7 +168,10 @@ func jobFromBody(b body) (jobfiles.Job, error) {
 	return job, nil
 }
 
-func (s *Store) writeBody(b body, onlyAbsent, deferred bool) error {
+// writeBody writes b. A command job file write prints no per-write line: the
+// terminal job event carries the terminal write (report), and the job file
+// itself is the record of every earlier one (control_revision counts them).
+func (s *Store) writeBody(b body, onlyAbsent, deferred bool, report *jobfiles.WriteReport) error {
 	job, err := jobFromBody(b)
 	if err != nil {
 		return err
@@ -179,14 +188,17 @@ func (s *Store) writeBody(b body, onlyAbsent, deferred bool) error {
 			s.afterMutation(notify)
 		}
 	}()
+	if report == nil {
+		report = new(jobfiles.WriteReport)
+	}
 	if onlyAbsent {
 		var created bool
-		created, err = s.jobs.WriteIfAbsentDeferred(job, &notify)
+		created, err = s.jobs.WriteIfAbsentDeferredReport(job, &notify, report)
 		if err == nil && !created {
 			return jobErr(seam.CodeJobConflict, "job identity is already retained")
 		}
 	} else {
-		err = s.jobs.WriteDeferred(job, &notify)
+		err = s.jobs.WriteDeferredReport(job, &notify, report)
 	}
 	if err == nil {
 		s.runs.add(b.Record)
@@ -203,9 +215,14 @@ func (s *Store) all() ([]body, error) {
 	}
 	return s.decodeAll(files), nil
 }
+
+// logState records a non-terminal control step (cancel or shutdown admitted,
+// cleanup evidence kept, a foreground fence). Admission, launch, running and
+// every terminal transition are not logged here: the terminal job event
+// (terminal_event.go) carries them.
 func (s *Store) logState(record seam.JobRecord, event string) {
 	s.afterMutation(func() {
-		s.log.Info("job lifecycle", "event", event,
+		s.log.Info("job lifecycle", "event", event, seam.KeyOperationID, record.Producer.OperationID,
 			"job_id", record.JobID, "job_attempt_id", record.JobAttemptID,
 			"principal_id", record.Producer.PrincipalID, "host_id", record.Producer.HostID,
 			"state", record.State, "outcome", record.Outcome, "control_revision", record.ControlRevision)
@@ -245,15 +262,9 @@ func (s *Store) RecordOutput(ctx context.Context, target seam.JobTarget, coverag
 		return nil
 	}
 	b.Record.Output = &coverage
-	if err := s.saveMutation(b); err != nil {
-		return err
-	}
-	s.afterMutation(func() {
-		s.log.Info("job output coverage recorded", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-			"durable_through", coverage.DurableThrough, "retained_bytes", coverage.RetainedBytes,
-			"dropped_bytes", coverage.DroppedBytes, "closed", coverage.Closed, "loss_reasons", coverage.LossReasons)
-	})
-	return nil
+	// No line per report: the coverage is in the job file, and the terminal job
+	// event carries the final one (terminal_event.go).
+	return s.saveMutation(b)
 }
 
 func storeErr(op string, err error) error {

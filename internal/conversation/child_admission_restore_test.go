@@ -86,7 +86,10 @@ func TestArchivedChildRestorePreservesExactFacts(t *testing.T) {
 	}
 	childJobMu.Lock()
 	restoreDone := make(chan error, 1)
-	go func() { restoreDone <- reopened.RestoreRetainedChildOrigin(ctx, producer, cmd, admission) }()
+	go func() {
+		_, err := reopened.RestoreRetainedChildOrigin(ctx, producer, cmd, admission)
+		restoreDone <- err
+	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		verification, verifyErr := reopenedHomes.Jobs.BeginDeleteVerification(string(admission.WorkOriginID))
@@ -132,7 +135,7 @@ func TestArchivedChildRestorePreservesExactFacts(t *testing.T) {
 	}
 	changed := cmd
 	changed.Title = "different"
-	if err := reopened.RestoreRetainedChildOrigin(ctx, producer, changed, admission); err == nil {
+	if _, err := reopened.RestoreRetainedChildOrigin(ctx, producer, changed, admission); err == nil {
 		t.Fatal("different retained command accepted")
 	}
 	after, err = os.ReadFile(path)
@@ -177,7 +180,7 @@ func TestArchivedChildRestorePreservesExactFacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := cold.RestoreRetainedChildOrigin(ctx, coldProducer, cmd, admission); err == nil {
+			if _, err := cold.RestoreRetainedChildOrigin(ctx, coldProducer, cmd, admission); err == nil {
 				t.Fatal("duplicated refusal fact was adopted")
 			}
 			if _, err := cold.ReadChildResult(ctx, coldProducer, result.ResultID); err == nil {

@@ -11,7 +11,7 @@ import (
 
 func (a *Authority) nativeHostTools(ctx context.Context, job *dispatchJob, attemptID seam.OpaqueID) *seam.HostToolControl {
 	host := hostToolsControl(ctx, a.toolRegistry, a.logWith(job.op.operationID, job.op.traceID),
-		a.hostToolAdmission(job.op), a.operatorWaitClass(), job.hostDefinitions, attemptID)
+		a.hostToolAdmission(job.op), a.operatorWaitClass(), job.hostDefinitions, attemptID, job.op.traceID)
 	if host != nil && job.toolLoad != nil {
 		host.Deferral = job.toolLoad.Deferral()
 		a.logWith(job.op.operationID, job.op.traceID).Info("message: host tools advertised", "receipt", true,

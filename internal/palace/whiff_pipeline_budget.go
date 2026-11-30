@@ -15,17 +15,15 @@ package palace
 //
 // Waiting is not a fault: a stage that holds the message for longer than a few
 // seconds is reported once, at INFO, naming the stage and how long it held. A
-// cause that lost context does mark the run degraded, and is logged once per
-// run as one WARN with how often it occurred, however many candidates or
-// segments it touched; each occurrence is a DEBUG line.
+// cause that lost context marks the run degraded; its one unit event records
+// the first cause and counts every occurrence, however many segments it touched.
 
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // whiffSlowStageNotice is when a stage's hold on the message is worth one INFO
@@ -115,27 +113,11 @@ func (r *whiffRun) stopped() bool {
 // logWhiffDone writes the one INFO line that says how long a slow stage held
 // the message, one WARN per cause that lost context, then the run's one INFO
 // summary: elapsed time and what was returned.
-func (p *WhiffPipeline) logWhiffDone(observation *WhiffObservation, report *whiffReport) {
-	module := string(seam.ModulePalaceToolFace)
+func (p *WhiffPipeline) logWhiffDone(unit *diag.Unit, observation *WhiffObservation, report *whiffReport) {
 	if report.slowStageHeld >= whiffSlowStageNotice {
-		p.log.Info("whiff waited on a slow stage", "module", module, "stage", report.slowStage,
-			"stage_ms", report.slowStageHeld.Milliseconds(), "elapsed_ms", time.Since(report.started).Milliseconds(),
-			"notice_ms", whiffSlowStageNotice.Milliseconds(), "outcome", "waiting",
-			"effect", "the message waited for this stage to finish; no whiff deadline cut it")
+		unit.Set("slow_stage", report.slowStage)
+		unit.Set("slow_stage_ms", report.slowStageHeld.Milliseconds())
+		unit.Set("slow_stage_notice_ms", whiffSlowStageNotice.Milliseconds())
 	}
-	for _, cause := range report.order {
-		entry := report.causes[cause]
-		p.log.Warn("whiff retrieval incomplete", "module", module, "cause_type", cause,
-			"occurrences", entry.occurrences, "segments", len(entry.segments), "databases", strings.Join(entry.databases, ","),
-			"effect", "what this cause touched is missing from this message's context")
-	}
-	p.log.Info("whiff done", "module", module, "outcome", report.outcome,
-		"elapsed_ms", time.Since(report.started).Milliseconds(),
-		"segmented_at_ms", report.segmentedAt.Milliseconds(),
-		"prepared_at_ms", report.preparedAt.Milliseconds(), "segments", observation.PromptSegments,
-		"segments_retrieved", report.retrieved, "considered", observation.Considered,
-		"hits", len(observation.Payload.Hits), "truncated", observation.Payload.TruncatedCount,
-		"candidates_changed", report.changed, "query_vectors", report.queryVectors, "views", report.views,
-		"generations", strings.Join(report.generations, ","),
-		"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause)
+	recordWhiffReport(unit, observation, report)
 }

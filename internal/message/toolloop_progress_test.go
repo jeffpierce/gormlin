@@ -88,7 +88,7 @@ func TestNativeHostControlForwardsProgressToRegistry(t *testing.T) {
 		toolprogress.Report(ctx, "registry handler")
 		return "ok", nil
 	})
-	host := hostToolsControl(ctx, reg, nil, func(context.Context) bool { return true }, nil, []seam.ToolDefinition{{Name: "probe"}}, "")
+	host := hostToolsControl(ctx, reg, nil, func(context.Context) bool { return true }, nil, []seam.ToolDefinition{{Name: "probe"}}, "", "")
 	result, err := host.Execute(toolprogress.Bind(context.Background(), &mailbox), seam.ToolCall{ID: "native-call", Name: "probe"})
 	if err != nil || result.IsError || result.ToolCallID != "native-call" || mailbox.Take(ctx, time.Now()) != "registry handler" {
 		t.Fatalf("native registry did not receive the invocation mailbox: result=%v err=%v", result, err)

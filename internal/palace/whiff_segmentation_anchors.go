@@ -73,10 +73,11 @@ var whiffAnchorPatterns = []whiffAnchorPattern{
 }
 
 // anchorSpan is one accepted match: the range to mask out of the prose, and
-// the text that becomes the query.
+// the text that becomes the query, which is exactly prompt[tlo:thi].
 type anchorSpan struct {
-	lo, hi int
-	text   string
+	lo, hi   int
+	tlo, thi int
+	text     string
 }
 
 // extractWhiffAnchors lifts every exact identifier out of the prompt and
@@ -90,6 +91,18 @@ type anchorSpan struct {
 // keeps the surrounding sentence structure intact for the sentence
 // splitter.
 func extractWhiffAnchors(prompt string) (anchors []string, prose string) {
+	spans, prose := extractWhiffAnchorSpans(prompt)
+	for _, s := range spans {
+		anchors = append(anchors, s.text)
+	}
+	return anchors, prose
+}
+
+// extractWhiffAnchorSpans is extractWhiffAnchors with each anchor's place in
+// the prompt, so what is known about the prompt's bytes (which are part of a
+// credential, whiff_sensitive_source.go) carries over to the anchor even when
+// a pattern's length bound cut the anchor out of the middle of one.
+func extractWhiffAnchorSpans(prompt string) (anchors []anchorSpan, prose string) {
 	var spans []anchorSpan
 	for _, p := range whiffAnchorPatterns {
 		for _, m := range p.re.FindAllStringSubmatchIndex(prompt, -1) {
@@ -98,11 +111,13 @@ func extractWhiffAnchors(prompt string) (anchors []string, prose string) {
 			if g := 2 * p.group; p.group > 0 && g+1 < len(m) && m[g] >= 0 {
 				tlo, thi = m[g], m[g+1]
 			}
-			text := strings.TrimSpace(prompt[tlo:thi])
+			raw := prompt[tlo:thi]
+			text := strings.TrimSpace(raw)
 			if len([]rune(text)) < whiffMinAnchorRunes {
 				continue
 			}
-			spans = append(spans, anchorSpan{lo: lo, hi: hi, text: text})
+			tlo += strings.Index(raw, text)
+			spans = append(spans, anchorSpan{lo: lo, hi: hi, tlo: tlo, thi: tlo + len(text), text: text})
 		}
 	}
 	if len(spans) == 0 {
@@ -136,7 +151,7 @@ func extractWhiffAnchors(prompt string) (anchors []string, prose string) {
 			continue
 		}
 		seen[s.text] = true
-		anchors = append(anchors, s.text)
+		anchors = append(anchors, s)
 		masked = append(masked, s)
 	}
 

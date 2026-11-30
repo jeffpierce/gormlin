@@ -44,9 +44,13 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	}
 	decisionID, receiptID := pending.decision.DecisionID, pending.decision.ReceiptID
 	work.mu.Unlock()
-	_, replay, err := dispatch.Prepare(context.Background())
+	reconcileCtx, saves := seam.WithWorkDecisionSaves(context.Background())
+	_, replay, err := dispatch.Prepare(reconcileCtx)
 	if err != nil || replay == nil || replay.OperationID != accepted.OperationID {
 		t.Fatalf("exact decision reconciliation failed: %+v %v", replay, err)
+	}
+	if d, saved := saves.SavedFor(accepted.OperationID); !saved || d.DecisionID != decisionID {
+		t.Fatalf("the call that saved the pending decision did not say so: %+v %v", d, saved)
 	}
 	work.mu.Lock()
 	saved := work.decisions[workDecisionKey{dispatch.command.WorkOriginID, dispatch.command.CommandID}]
@@ -63,9 +67,13 @@ func TestWorkDecisionRetainsExactReceiptAcrossFailureAndColdReplay(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, replay, err = reopened.Prepare(context.Background())
+	coldCtx, coldSaves := seam.WithWorkDecisionSaves(context.Background())
+	_, replay, err = reopened.Prepare(coldCtx)
 	if err != nil || replay == nil || replay.OperationID != accepted.OperationID || replay.State != seam.AcceptanceRejected {
 		t.Fatalf("cold decision replay failed: %+v %v", replay, err)
+	}
+	if _, saved := coldSaves.SavedFor(accepted.OperationID); saved {
+		t.Fatal("a cold replay of a saved decision claimed it saved it")
 	}
 	source := seam.ChildResultSource{Kind: childSourceAdmission, OperationID: accepted.OperationID, ReceiptID: receiptID, DecisionCommandID: dispatch.command.CommandID}
 	observation, err := resolveChildOutcome(context.Background(), producer, dispatch.command.WorkOriginID, source)

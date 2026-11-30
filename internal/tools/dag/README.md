@@ -37,8 +37,9 @@ the `task_id` from status and act on the task's current attempt (an
 `expected_attempt_id` is accepted as a hint only; the host logs `DAG control
 resolved current attempt` when it differs). `stop_run` takes the selected `run_id`
 alone, with no revision. `cancel` and `stop_run` act at once: the live workers are
-asked to stop first (log `DAG stop acting first`, then `DAG stop delivered to
-attempt` per attempt) and the saved record follows; if another job's file write
+asked to stop first (the control's `dag.control` unit event records
+`stop_path=act_first` and the child counts; `DAG stop delivered to attempt` is
+logged per attempt) and the saved record follows; if another job's file write
 holds the jobs store at that moment (usually the stopped worker's own job), the
 save waits for it rather than failing (log `DAG control fence waited for another
 job write`). A repeat is a success with the

@@ -41,7 +41,7 @@ func (s *Store) finishOwnedChild(ctx context.Context, producer *WorkProducer, cm
 		return err
 	}
 	command := seam.WorkExecutionEnroll{WorkOriginID: child.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: binding, ParentRouteModel: route}
-	if err := s.restoreRetainedChildOrigin(ctx, producer, cmd, child, &command); err != nil {
+	if _, err := s.restoreRetainedChildOrigin(ctx, producer, cmd, child, &command); err != nil {
 		return err
 	}
 	if owner.Workspace != nil {
@@ -69,11 +69,13 @@ func (s *Store) finishOwnedChild(ctx context.Context, producer *WorkProducer, cm
 // RestoreRetainedChildOrigin repairs only the assignment part of an interrupted
 // join. It never enrolls or invokes work. The caller cancels this exact origin.
 // Existing results and delivery records must never be overwritten by recovery.
-func (s *Store) RestoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission) error {
+// The effect says whether it wrote the assignment, also when it then failed.
+func (s *Store) RestoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission) (seam.EffectState, error) {
 	return s.restoreRetainedChildOrigin(ctx, producer, input, child, nil)
 }
 
-func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission, delivery *seam.WorkExecutionEnroll) (err error) {
+func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, child seam.ChildAdmission, delivery *seam.WorkExecutionEnroll) (wrote seam.EffectState, err error) {
+	wrote = seam.EffectNone
 	started := time.Now()
 	var qualifiedAt time.Time
 	defer func() {
@@ -82,32 +84,32 @@ func (s *Store) restoreRetainedChildOrigin(ctx context.Context, producer *WorkPr
 		}
 	}()
 	if err := producer.validFor(s); err != nil {
-		return err
+		return wrote, err
 	}
 	if err := producer.validator(ctx, producer.identity, child.ProducerRevision); err != nil {
-		return err
+		return wrote, err
 	}
 	cmd, body, err := canonicalizeChildCommand(input)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	if child.Producer != producer.identity || child.CommandID != cmd.CommandID || child.ProducerRevision != cmd.ProducerRevision ||
 		child.WorkOriginID == "" || child.Child.ConversationID == "" || !reflect.DeepEqual(child.Upstream, cmd.Upstream) ||
 		cmd.Source != cmd.Destination || !childParentMatches(producer.identity, cmd.Source) ||
 		child.Source != child.Destination || !childParentMatches(producer.identity, child.Source) {
-		return admissionProtocol("retained_child_identity", "The retained child does not match its owning command.")
+		return wrote, admissionProtocol("retained_child_identity", "The retained child does not match its owning command.")
 	}
 	if err := qualifyChildCreationRecovery(s.homes, child); err != nil {
-		return err
+		return wrote, err
 	}
 	var accepted canonicalChildCommand
 	if err := json.Unmarshal(body, &accepted); err != nil {
-		return err
+		return wrote, err
 	}
 	qualifiedAt = time.Now()
-	if err := s.restoreChildAssignment(ctx, childOriginRecord{Admission: child, Command: accepted, Delivery: delivery}); err != nil {
-		return err
+	if wrote, err = s.restoreChildAssignment(ctx, childOriginRecord{Admission: child, Command: accepted, Delivery: delivery}); err != nil {
+		return wrote, err
 	}
 	s.confirmRecoveredChildCreation(ctx, child, qualifiedAt.Sub(started))
-	return nil
+	return wrote, nil
 }

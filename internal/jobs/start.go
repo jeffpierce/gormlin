@@ -48,7 +48,6 @@ func (s *Store) Admit(ctx context.Context, intent seam.JobStartIntent) (seam.Job
 	if err != nil {
 		return seam.JobAdmission{}, err
 	}
-	s.logState(record, "admitted")
 	return seam.JobAdmission{Job: record}, nil
 }
 
@@ -81,7 +80,6 @@ func (s *Store) BeginLaunch(ctx context.Context, target seam.JobTarget, owner se
 	if err = s.saveMutation(b); err != nil {
 		return seam.JobRecord{}, err
 	}
-	s.logState(b.Record, "launch-claimed")
 	return b.Record, nil
 }
 
@@ -118,6 +116,5 @@ func (s *Store) MarkRunning(ctx context.Context, target seam.JobTarget, owner, p
 	if err = s.saveMutation(b); err != nil {
 		return seam.JobRecord{}, err
 	}
-	s.logState(b.Record, "running")
 	return b.Record, nil
 }

@@ -37,9 +37,9 @@ func (s *Service) beginWorkerHold(ctx context.Context, actor seam.DAGWorkerIdent
 			}
 		}
 		failures++
-		if currentCause := cause(err); currentCause != lastCause {
+		if currentCause := causeKey(err); currentCause != lastCause {
 			s.cfg.Logger.Warn("DAG hold could not be recorded; worker stays parked", "operation_id", actor.OperationID,
-				"tool_call_id", actor.ToolCallID, "cause", currentCause, "detail", causeDetail(err), "effect", "the worker waits and the record is retried with backoff up to 30 s")
+				"tool_call_id", actor.ToolCallID, causeAttr(err), "effect", "the worker waits and the record is retried with backoff up to 30 s")
 			lastCause = currentCause
 		}
 		timer := time.NewTimer(delay)

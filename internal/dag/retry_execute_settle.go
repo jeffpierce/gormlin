@@ -111,11 +111,11 @@ func settleQueuedChild(r *runDoc, t *taskDoc, a *attemptDoc, cause string, known
 // The reservation precedes a durable checkpoint for entering child creation.
 // Recovery may settle an unentered child. An entered child without its
 // retained assignment stays held with the exact command and worktree.
-func (s *Store) recoverQueuedChild(ctx context.Context, runID, taskID, attemptID seam.OpaqueID) error {
+func (s *Store) recoverQueuedChild(ctx context.Context, runID, taskID, attemptID seam.OpaqueID) (saved bool, err error) {
 	var released *attemptDoc
 	var commandID, childCommandID seam.OpaqueID
 	var cause string
-	err := s.admissionMutate(ctx, runID, func(r *runDoc) error {
+	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		t, a := r.attempt(attemptID)
 		if t == nil || t.ID != taskID || t.Current != attemptID || a.AdmissionPending == nil ||
 			a.Admission != nil || a.QueuedRetryCommandID == "" || a.Reason == reasonRetryChildUnconfirmed {
@@ -136,5 +136,5 @@ func (s *Store) recoverQueuedChild(ctx context.Context, runID, taskID, attemptID
 		s.admissionLogger(ctx).Info("DAG queued retry child recovered", "module", "dag", "run_id", runID, "task_id", taskID,
 			"command_id", commandID, "attempt_id", attemptID, "child_command_id", childCommandID, "cause", cause)
 	}
-	return err
+	return err == nil && commandID != "", err
 }

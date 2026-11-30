@@ -28,3 +28,17 @@ func (a *Authority) hostShutdownCause(op *opState, outcome seam.Outcome, cause *
 	return &seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType,
 		Message: "Gormlin shut down while this operation was running"}
 }
+
+// authorityClosedFailure is the refusal of a send that arrives while the
+// authority is shutting down. Nothing is misconfigured and nothing was sent,
+// so it asks no operator to act: the send can be made again after restart.
+// The wire code stays the one this refusal always carried; ERR-CANCELLED would
+// read as the person's own Stop in the GUI, and no shutdown code exists yet.
+func authorityClosedFailure() seam.TypedError {
+	return seam.TypedError{Code: seam.CodePolicyUnavailable, Phase: seam.PhaseValidation,
+		Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
+		Message: "Gormlin is shutting down. Send again after it restarts.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType,
+			Message: "the message authority stopped admitting sends"}}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -65,8 +66,7 @@ func (s *Store) finalizePolicyAdmission(ctx context.Context, view seam.UsageAtte
 	// uncertain persistence errors remain terminal here, never replayed.
 	if typed, ok := err.(seam.TypedError); ok && typed.Code == seam.CodeProtocolUnqualified &&
 		typed.UnderlyingCause.Source == "conversation.journal" && typed.UnderlyingCause.Type == "policy_admission_authorization_changed" {
-		s.log.Info("usage: authorization changed before finalization", "module", "usage", "operation_id", view.Attribution.OperationID,
-			"attempt_id", view.Attribution.AttemptID, "grant_consumed", false, "provider_dispatch_attempted", false)
+		diag.UnitFrom(ctx).Count("authorization_recaptures", 1)
 		return errMoneyAdmissionChanged
 	}
 	return err

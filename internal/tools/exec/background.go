@@ -122,6 +122,7 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 			return tools.ToolResult{}, err
 		}
 		encoded.IsError = foregroundResultIsError(result)
+		encoded.Failure = runFailure(result)
 		return encoded, nil
 	}
 }

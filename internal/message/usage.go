@@ -260,6 +260,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	if !preparingContext {
 		job.possibleProviderEffect = job.possibleProviderEffect || observer.effectAttempted
 	}
+	job.segmentProviderEffect = job.segmentProviderEffect || observer.effectAttempted // summary requests are paid too
 	state, _ := classifyDispatchTerminal(result, err, ctx.Err(), observer.effectAttempted)
 	reason := ""
 	if observer.failure != nil {

@@ -31,7 +31,6 @@ func (s *Store) AdmitForeground(ctx context.Context, intent seam.JobStartIntent,
 	if err != nil {
 		return seam.JobForegroundAdmission{}, err
 	}
-	s.logState(record, "foreground-admitted")
 	return seam.JobForegroundAdmission{JobAdmission: seam.JobAdmission{Job: record}, Waiter: *waiter}, nil
 }
 

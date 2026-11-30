@@ -72,6 +72,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -97,12 +98,14 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, unit := diag.StartUnit(ctx, p.log, diag.UnitSpec{Kind: whiffUnitKind, Module: seam.ModulePalaceToolFace})
+	defer unit.End(nil)
 	// No deadline of the run's own: the automatic whiff waits for its embedding
 	// and its retrieval (whiff_pipeline_budget.go). Only the caller's own
 	// cancellation ends a run early, and the run's one INFO line is written
 	// whichever way Run returns.
 	report := &whiffReport{started: time.Now(), outcome: "completed", views: "none"}
-	defer p.logWhiffDone(&observation, report)
+	defer p.logWhiffDone(unit, &observation, report)
 	if whiffCancelled(ctx, &observation, report) {
 		return observation
 	}
@@ -112,8 +115,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	observation.Decisions = append(observation.Decisions, eligibility)
 	if !eligibility.Admit {
 		report.outcome = "ineligible"
-		p.log.Debug("whiff_admit", "module", string(seam.ModulePalaceToolFace),
-			"stage", eligibility.Stage, "admit", false, "reason", string(eligibility.Reason))
+		unit.Set("ineligible", string(eligibility.Reason))
 		return observation
 	}
 	// Segmenter and recall share only this eligible lookup's exact-input cache,

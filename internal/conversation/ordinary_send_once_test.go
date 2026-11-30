@@ -118,7 +118,7 @@ func TestOrdinarySendStartsItsTurnOnceAndWindowReadsDoNotWait(t *testing.T) {
 	coord := seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: target.ConversationID}
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}
 	sink := &sendWaitSink{watch: map[string]chan string{
-		"message.send.acceptance":          make(chan string, 4),
+		"unit.end":                         make(chan string, 4),
 		"message: acceptance slow":         make(chan string, 4),
 		"message: inbox next turn started": make(chan string, 4),
 	}}
@@ -162,14 +162,18 @@ func TestOrdinarySendStartsItsTurnOnceAndWindowReadsDoNotWait(t *testing.T) {
 	time.Sleep(time.Until(enteredAt.Add(1100 * time.Millisecond)))
 	close(goals.release)
 	released = true
-	accepted := awaitLine(t, sink.watch["message.send.acceptance"], "the send's acceptance")
 	slow := awaitLine(t, sink.watch["message: acceptance slow"], "the slow acceptance's stages")
 	awaitLine(t, sink.watch["message: inbox next turn started"], "the turn's start")
+	// The turn's one canonical event names it accepted.
+	accepted := awaitLine(t, sink.watch["unit.end"], "the turn's end event")
+	if !strings.Contains(accepted, "unit_kind=message.turn") || !strings.Contains(accepted, "decision=accepted") {
+		t.Fatalf("the first unit event is not the accepted turn: %s", accepted)
+	}
 	t.Logf("acceptance: %s\nstages: %s", accepted, slow)
 	if n := goals.entries.Load(); n != 1 {
 		t.Fatalf("acceptance ran %d times for one message", n)
 	}
-	if n := strings.Count(sink.text(), "message.send.acceptance"); n != 1 {
+	if n := strings.Count(sink.text(), "unit_kind=message.turn"); n != 1 {
 		t.Fatalf("the message was accepted %d times:\n%s", n, sink.text())
 	}
 	match := regexp.MustCompile(`goal_capture=(\d+)ms`).FindStringSubmatch(slow)

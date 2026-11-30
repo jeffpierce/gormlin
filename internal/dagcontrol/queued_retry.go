@@ -83,11 +83,11 @@ func (s *Service) runQueuedRetry(key dag.QueuedRetryKey) {
 		if readErr == nil && !slices.Contains(keys, key) {
 			return // the attempt reservation or its recorded outcome owns the work now
 		}
-		currentCause := cause(err)
+		currentCause := causeKey(err)
 		if currentCause != loggedCause {
 			loggedCause = currentCause
 			s.cfg.Logger.Info("DAG queued retry waiting", "module", "dag", "receipt", true, "run_id", key.RunID, "task_id", key.TaskID,
-				"command_id", key.CommandID, "cause", currentCause, "detail", causeDetail(err), "retry_in", delay)
+				"command_id", key.CommandID, causeAttr(err), "retry_in", delay)
 		}
 		timer := time.NewTimer(delay)
 		select {

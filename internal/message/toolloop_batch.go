@@ -86,6 +86,9 @@ func (p ToolLoopParams) scheduleBatch(ctx context.Context, calls []tools.ToolCal
 		}
 	}
 	if len(calls) < 2 {
+		if len(calls) == 1 {
+			return batchModeSerial, cause
+		}
 		return mode, cause
 	}
 	names := make([]string, len(calls))
@@ -108,26 +111,19 @@ func (p ToolLoopParams) scheduleBatch(ctx context.Context, calls []tools.ToolCal
 func (p ToolLoopParams) runToolBatchSerial(ctx context.Context, calls []tools.ToolCall, iteration int, failures *toolFailureRun, outcome *ToolLoopOutcome, log *slog.Logger) toolBatchOutcome {
 	var parts []seam.ContentBlock
 	for callIndex, call := range calls {
-		if err := p.emitToolStartedOrdered(call); err != nil {
-			return toolBatchOutcome{parts: parts, err: fmt.Errorf("tool.started retention: %w", err)}
+		result, stop, repeats, err := p.runToolCall(ctx, call, iteration, len(calls)-callIndex-1, *outcome, failures, log, false)
+		if err != nil {
+			return toolBatchOutcome{parts: parts, err: err}
 		}
-		exec := p.executeToolCall(ctx, *outcome, call, iteration, log)
-		if exec.retentionErr != nil {
-			return toolBatchOutcome{parts: parts, err: fmt.Errorf("tool.completed retention: %w", exec.retentionErr)}
-		}
-		parts = append(parts, toolCallBlock(call), toolResultBlock(exec.result))
-		if exec.result.EndTurn && !exec.result.IsError {
+		parts = append(parts, toolCallBlock(call), toolResultBlock(result))
+		if stop == callEndedTurn {
 			parts = appendNotRun(parts, calls[callIndex+1:], notRunTurnEnded)
-			log.InfoContext(ctx, "message: tool call ended the turn", "module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID),
-				"tool_call_id", call.ID, "tool", call.Name, "skipped_calls", len(calls)-callIndex-1)
 			outcome.LoopStopped = true
 			return toolBatchOutcome{parts: parts, stopped: true}
 		}
-		repeats, stopLoop := failures.observe(call, exec.result)
-		if stopLoop {
+		if stop == callRepeatedFailure {
 			parts = append(parts, seam.ContentBlock{Type: seam.ContentBlockText, Text: repeatedToolFailureNotice(call.Name, repeats)})
 			parts = appendNotRun(parts, calls[callIndex+1:], notRunRepeatedFailure)
-			logRepeatedFailureStop(ctx, p, call.Name, repeats, len(calls), log)
 			outcome.LoopStopped = true
 			return toolBatchOutcome{parts: parts, stopped: true}
 		}
@@ -141,6 +137,7 @@ func (p ToolLoopParams) runToolBatchSerial(ctx context.Context, calls []tools.To
 func (p ToolLoopParams) runToolBatchParallel(ctx context.Context, calls []tools.ToolCall, iteration int, failures *toolFailureRun, outcome *ToolLoopOutcome, log *slog.Logger) toolBatchOutcome {
 	for _, call := range calls {
 		if err := p.emitToolStartedOrdered(call); err != nil {
+			p.recordToolStartedRetentionFailure(ctx, call, iteration, *outcome, err)
 			return toolBatchOutcome{err: fmt.Errorf("tool.started retention: %w", err)}
 		}
 	}
@@ -150,7 +147,9 @@ func (p ToolLoopParams) runToolBatchParallel(ctx context.Context, calls []tools.
 		wg.Add(1)
 		go func(index int, call tools.ToolCall) {
 			defer wg.Done()
-			executions[index] = p.executeToolCall(ctx, *outcome, call, iteration, log)
+			var callFailures toolFailureRun
+			result, _, _, err := p.runToolCall(ctx, call, iteration, 0, *outcome, &callFailures, log, true)
+			executions[index] = toolCallExecution{call: call, result: result, retentionErr: err}
 		}(index, call)
 	}
 	wg.Wait()

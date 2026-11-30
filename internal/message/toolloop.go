@@ -89,8 +89,16 @@ type ToolLoopParams struct {
 	// BeforeRedispatch runs after every tool result was retained and before
 	// the next provider request. The common conversation inbox owns this boundary.
 	BeforeRedispatch func(context.Context, []seam.ContentBlock, seam.DispatchOutcome) error
-	Log              *slog.Logger  // carries module and op_id (Authority.logWith); receipts do not repeat them
-	Loader           *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
+	Log              *slog.Logger // carries module, op_id and trace_id (Authority.logWith)
+	// UnitLog is the logger each call's unit event is written through. It
+	// carries no module, operation or trace attributes: the event writes its
+	// own (Authority.logWith's would repeat them). Nil is slog.Default.
+	UnitLog *slog.Logger
+	// TraceID is the operation's trace. A call's unit inherits the trace of a
+	// unit already in ctx instead; with none, this one is used when it is
+	// W3C-shaped and a fresh one is minted otherwise (diag.StartUnit).
+	TraceID seam.OpaqueID
+	Loader  *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
 }
 
 // RunToolLoop drains one or more tool round-trips for a single operation
@@ -108,7 +116,8 @@ type ToolLoopParams struct {
 // The batch's calls run concurrently (toolloop_batch.go) unless the batch
 // carries a turn-ending call, in which case it keeps the strict serial order.
 // The parts, the started frames and the repeated-failure observation are in
-// the model's call order in both cases.
+// the model's call order in both cases. Each call's started frame, effect and
+// completed retention are also one "tool.call" unit (toolcall_unit.go).
 //
 // It then calls p.Redispatch with the accumulated parts so the SAME
 // operation's provider turn continues with every tool result seen so far,

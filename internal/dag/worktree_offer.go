@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -15,66 +16,125 @@ import (
 // (offerWithRetry). A
 // refused discard (the branch or worktree holds work) is such a failure.
 func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
+	_, err := s.offerFinishedWorktreesCounted(ctx, runID)
+	return err
+}
+
+// offerCounts is what one offer pass did: offers the DAG saved as offered or
+// empty, failed offers whose record the DAG saved (failure is the first one's
+// cause), and offers whose proposal or discard the review authority kept. kept
+// can exceed saved when a DAG save fails or is busy after review persisted.
+type offerCounts struct {
+	saved, failed, kept int
+	failure             seam.Cause
+	failureUnit         *diag.Unit // the first failure's unit, ended once its notice is released
+}
+
+// offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
+// reports what it saved and what the review authority kept.
+func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.OpaqueID) (n offerCounts, err error) {
 	if err := tryWorktreeOffer(ctx, &s.offering); err != nil {
-		return err
+		return n, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
 	var use *deletionGuardUse
 	defer s.releaseOffering(notices, &use)
-	use, err := s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
+	use, err = s.worktreeOfferUses.begin("worktree_offer_closing", "DAG worktree offers are closing; retry later.")
 	if err != nil {
-		return err
+		return n, err
 	}
 	jobs, err := s.jobs()
 	if err != nil {
-		return err
+		return n, err
 	}
 	if err = use.retainForOffer(ctx, jobs); err != nil {
-		return err
+		return n, err
 	}
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
-		return err
+		return n, err
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
 			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
-			// Read before the offer: an empty worktree's branch is gone after it.
-			base, tip := s.worktreeTip(ctx, run, a)
-			state, proposal, cause := s.offerWithRetry(ctx, run, t, a)
-			errText := ""
-			if cause != nil {
-				cause = s.nameMovedBranch(ctx, run, a, cause)
-				errText = cause.Error()
-				// The status entry (worktree.state=offer_failed, worktree.error) and the run log carry it;
-				// no child-result path exists for a task whose result was already captured.
-				s.admissionLogger(ctx).Warn("DAG worktree offer failed; no review changeset for this task", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-					"branch", a.Worktree.Branch, "state", state, "cause", errText)
-			}
-			if err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
-				_, ra := r.attempt(a.ID)
-				if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
-					return errNoChange
+			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
+			switch {
+			case ok && end.recordedFailure():
+				if n.failed++; n.failure.IsZero() {
+					n.failure, n.failureUnit = end.cause, end.unit
 				}
-				ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
-				r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
-				r.touch()
-				return nil
-			}); err != nil {
-				return err
+			case ok:
+				n.saved++
 			}
-			s.admissionLogger(ctx).Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-				"branch", a.Worktree.Branch, "base_commit", base, "start_commit", a.Worktree.start(run), "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
+			if end.reviewKept() {
+				n.kept++
+			}
+			if err != nil {
+				return n, err
+			}
 		}
 	}
-	return nil
+	return n, nil
+}
+
+// offerAttemptWorktree offers one finished attempt's worktree and saves the
+// outcome on the attempt. It is one unit (dag.worktree.offer) whose event is
+// written after that save and carries both outcomes (classifyOffer). A failed offer is saved too (worktree.state
+// offer_failed, worktree.error, the run log) and its event is a failure with
+// the cause: no child-result path exists for a task whose result was already
+// captured, so the event is where the operator learns there is no changeset.
+func (s *Store) offerAttemptWorktree(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (end offerEnd, saved bool, err error) {
+	ctx, unit := startDAGUnit(ctx, s.log, unitWorktreeOffer)
+	defer endAfterRelease(ctx, unit, &err)
+	unit.Set("run_id", string(run.RunID))
+	unit.Set("task_id", string(t.ID))
+	unit.Set("attempt_id", string(a.ID))
+	unit.Set("branch", a.Worktree.Branch)
+	unit.Set("start_commit", a.Worktree.start(run))
+	// Read before the offer: an empty worktree's branch is gone after it.
+	stop := unit.Stage("read_tip")
+	base, tip := s.worktreeTip(ctx, run, a)
+	stop()
+	unit.Set("base_commit", base)
+	unit.Set("branch_tip", tip)
+	stop = unit.Stage("offer")
+	state, proposal, cause := s.offerWithRetry(ctx, run, t, a)
+	stop()
+	errText := ""
+	if cause != nil {
+		cause = s.nameMovedBranch(ctx, run, a, cause)
+		errText = cause.Error()
+	}
+	unit.Set("state", state)
+	unit.Set("proposal_id", string(proposal))
+	stop = unit.Stage("save")
+	err = s.admissionMutate(ctx, run.RunID, func(r *runDoc) error {
+		saved = false
+		_, ra := r.attempt(a.ID)
+		if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
+			return errNoChange
+		}
+		ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
+		r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
+		r.touch()
+		saved = true
+		return nil
+	})
+	stop()
+	end = classifyOffer(state, proposal, cause, saved, err)
+	end.unit = unit
+	end.apply(unit)
+	if err != nil {
+		return end, false, err
+	}
+	return end, saved, nil
 }
 
 func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {
 	if s.offerer == nil || run.WorktreeBase == nil || a.Admission == nil {
-		return "offer_failed", "", invalid("worktree_offer_authority", "Review offer authority is unavailable for this worktree.")
+		return "offer_failed", "", invalid(causeOfferAuthority, "Review offer authority is unavailable for this worktree.")
 	}
 	if s.inheritedOnly(ctx, run, t, a) {
 		if err := gitworktree.Discard(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, a.Worktree.StartCommit); err != nil {
@@ -105,14 +165,10 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 }
 
 // worktreeTip names the run base commit and the attempt branch's tip for the
-// task-end receipt. An unreadable tip is logged as such, never guessed.
+// offer's event. An unreadable tip is logged as such, never guessed.
 func (s *Store) worktreeTip(ctx context.Context, run *runDoc, a *attemptDoc) (base, tip string) {
 	if run.WorktreeBase == nil {
 		return "", ""
 	}
-	tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Branch)
-	if err != nil {
-		tip = "unreadable: " + err.Error()
-	}
-	return run.WorktreeBase.Commit, tip
+	return run.WorktreeBase.Commit, tipText(gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, a.Worktree.Branch))
 }

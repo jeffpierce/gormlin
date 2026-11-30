@@ -26,6 +26,9 @@ type dispatchJob struct {
 	policySummary           *policySummaryCursor
 	summaryCard             *compactionCard // the live chat card of the compaction being prepared
 	policySuspended         bool
+	policySuspendCause      string // host_shutdown or owner_changed; set with policySuspended
+	segmentAttemptBase      int    // usage attempts a restored job carried in from before this process
+	segmentProviderEffect   bool   // a provider request in this process may have reached the provider
 	// policyRestoreCause is the last full cause the restore loop logged for a
 	// saved-summary rebuild failure, so a retry once a second logs it once.
 	policyRestoreCause     string
@@ -47,6 +50,7 @@ type dispatchJob struct {
 	nativeRefresh          *seam.NativeCatalogRefreshRef
 	provider               providerSnapshot
 	possibleProviderEffect bool
+	partialCommitted       bool // the terminal commit kept partial work; the turn ends partial
 	usageAttemptIDs        []seam.OpaqueID
 	nextUsageAttemptID     seam.OpaqueID
 	currentAttemptEffect   bool
@@ -73,7 +77,11 @@ type dispatchJob struct {
 	dispatchStartedAt                        *time.Time
 	acceptedAt                               time.Time
 	queuedAt                                 time.Time
-	receiptID                                seam.OpaqueID
+	// pickedAt is when this process's scheduler handed the job to its worker.
+	// Unlike dispatchStartedAt, which a restored policy park keeps from the
+	// process that first dispatched it, it is always this process's own.
+	pickedAt  time.Time
+	receiptID seam.OpaqueID
 	// preparedEstimate is the estimated input of the last prepared provider
 	// request; contextOverflow is set only during one overflow recovery;
 	// rejectedSummary is set when a context-summary request was rejected as

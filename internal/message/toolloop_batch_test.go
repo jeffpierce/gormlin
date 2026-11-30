@@ -10,12 +10,14 @@ package message
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -25,6 +27,18 @@ import (
 type batchProbeSink struct {
 	fakeSink
 	completed chan seam.StreamEvent
+}
+
+type rejectStartedSink struct {
+	fakeSink
+	rejectID string
+}
+
+func (s *rejectStartedSink) Emit(ev seam.StreamEvent) error {
+	if ev.EventType == seam.StreamToolStarted && ev.ToolEvent != nil && string(ev.ToolEvent.ToolCallID) == s.rejectID {
+		return errors.New("audit start frame refused")
+	}
+	return s.fakeSink.Emit(ev)
 }
 
 func (s *batchProbeSink) Emit(ev seam.StreamEvent) error {
@@ -79,6 +93,20 @@ func toolNameOf(block seam.ContentBlock) string {
 // while the slow one is still running, and still return its results in the
 // order the model asked for them.
 func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
+	var eventMu sync.Mutex
+	var callEvents []diag.UnitEvent
+	fastUnitEnded := make(chan struct{})
+	diag.SetUnitListener(func(ev diag.UnitEvent) {
+		if ev.Kind == UnitKindToolCall {
+			eventMu.Lock()
+			callEvents = append(callEvents, ev)
+			eventMu.Unlock()
+			if field(ev, "tool_call_id").String() == "call-fast" {
+				close(fastUnitEnded)
+			}
+		}
+	})
+	t.Cleanup(func() { diag.SetUnitListener(nil) })
 	probe, wrapped := newBatchProbeSink()
 	logs := &syncLogBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -121,6 +149,11 @@ func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the fast call never finished while the slow call was running: the batch ran its calls one at a time (gormlin_bugs:426)")
+	}
+	select {
+	case <-fastUnitEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the fast tool.call unit did not end while the slow handler was blocked")
 	}
 	close(releaseSlow)
 
@@ -165,14 +198,71 @@ func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
 		}
 	}
 
-	// The receipts are the witness a human reads: the fast call's line was
-	// written while the slow call was still blocked, so it precedes it.
-	printed := logs.String()
-	fastAt, slowAt := strings.Index(printed, `"tool_call_id":"call-fast"`), strings.Index(printed, `"tool_call_id":"call-slow"`)
-	if fastAt < 0 || slowAt < 0 || fastAt > slowAt {
-		t.Fatalf("receipt order wrong (fast at %d, slow at %d): the fast call must report before the slow one:\n%s", fastAt, slowAt, printed)
+	// Unit events are the canonical witness: the fast call ends while the slow
+	// call is still blocked, and its event precedes the slow call's event.
+	eventMu.Lock()
+	ended := append([]diag.UnitEvent(nil), callEvents...)
+	eventMu.Unlock()
+	if len(ended) != 2 || field(ended[0], "tool_call_id").String() != "call-fast" || field(ended[1], "tool_call_id").String() != "call-slow" {
+		t.Fatalf("tool.call unit end order = %v; want fast then slow", ended)
 	}
+	printed := logs.String()
 	if !strings.Contains(printed, `"message: tool batch scheduled"`) || !strings.Contains(printed, `"decision":"parallel"`) {
 		t.Fatalf("no parallel batch receipt:\n%s", printed)
+	}
+}
+
+func TestToolBatchRejectedStartedFrameRecordsFailedAttempt(t *testing.T) {
+	for _, rejectID := range []string{"call-first", "call-later"} {
+		t.Run(rejectID, func(t *testing.T) {
+			var output bytes.Buffer
+			log := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			op := &opState{operationID: "operation-start-failure", traceID: testTraceID, commandID: "command-start-failure"}
+			sink := &rejectStartedSink{rejectID: rejectID}
+			wrapped := newSequencedSink(sink, seam.ConfigRevisionInt(1), op,
+				seam.SendCommand{CommandID: op.commandID, MessageID: "message-start-failure"}, "stream-start-failure")
+			registry := tools.NewRegistry()
+			runs := make(chan string, 2)
+			for _, name := range []string{"first", "later"} {
+				name := name
+				registry.Register(tools.ToolDefinition{Name: name}, func(context.Context, tools.ToolCall) (string, error) {
+					runs <- name
+					return "unexpected", nil
+				})
+			}
+			calls := []tools.ToolCall{{ID: "call-first", Name: "first"}, {ID: "call-later", Name: "later"}}
+			_, _, err := RunToolLoop(fullTierCtx(), ToolLoopParams{
+				OperationID: op.operationID, TraceID: testTraceID, MessageID: "message-start-failure",
+				Sink: wrapped, Registry: registry, Log: log, UnitLog: log,
+				Redispatch: func(context.Context, []seam.ContentBlock) (ToolLoopOutcome, error) {
+					return ToolLoopOutcome{StopReason: StopReasonEndTurn}, nil
+				},
+			}, ToolLoopOutcome{StopReason: StopReasonToolUse, ToolCalls: calls})
+			if err == nil || !strings.Contains(err.Error(), "tool.started retention") || !strings.Contains(err.Error(), "audit start frame refused") {
+				t.Fatalf("RunToolLoop error = %v, want the rejected start-frame error", err)
+			}
+			if len(runs) != 0 {
+				t.Fatalf("handler calls = %d, want 0 after start-frame failure", len(runs))
+			}
+			events := callEvents(t, &output)
+			if len(events) != 1 {
+				t.Fatalf("tool.call events = %d, want 1 for the rejected start: %s", len(events), output.String())
+			}
+			event := events[0]
+			cause, _ := event["cause"].(map[string]any)
+			fields, _ := event["fields"].(map[string]any)
+			if event["outcome"] != string(seam.UnitOutcomeFailed) || event["effect_state"] != string(seam.EffectNone) ||
+				fields["tool_call_id"] != rejectID || cause["type"] != "tool_started_retention" {
+				t.Fatalf("rejected-start tool.call event = %v", event)
+			}
+			_, stream, _, _ := sink.snapshot()
+			wantStarted := 0
+			if rejectID == "call-later" {
+				wantStarted = 1 // the earlier start remains ordered, but its call never runs
+			}
+			if len(stream) != wantStarted {
+				t.Fatalf("retained stream events = %v, want %d earlier started frame(s) only", stream, wantStarted)
+			}
+		})
 	}
 }

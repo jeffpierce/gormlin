@@ -81,6 +81,10 @@ func (s *Store) endPlacementMove(id string) {
 // interleaving needs preemption inside the read and no test can produce it (read_offlock.go).
 var placementLookHook func()
 
+// sidecarPlacementLookHook is nil in production. Tests use it to move a job after
+// its sidecar path is placed and before that path is opened.
+var sidecarPlacementLookHook func()
+
 // placementKind names the kind in a read's "kept moving" log: the kind of the home its last look placed the job in,
 // else the lock-free hint, else "unknown" (a read that never placed the job has no folder to take the kind from).
 func (s *Store) placementKind(id, home string) string {
