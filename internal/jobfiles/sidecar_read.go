@@ -42,6 +42,9 @@ func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
 		// No jobs-home mutex: the placement is stats and the kind/month maps (read_offlock.go). wait and held stay 0.
 		rel, err = s.sidecarPath(id, ext)
 		if err == nil {
+			if hook := sidecarPlacementLookHook; hook != nil {
+				hook()
+			}
 			readFrom := time.Now()
 			data, err = s.readSidecarFile(rel)
 			read += time.Since(readFrom)
@@ -80,8 +83,21 @@ func (s *Store) readSidecarFile(rel string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
+	return readAndCloseSidecar(file, rel)
+}
+
+func readAndCloseSidecar(file io.ReadCloser, rel string) (data []byte, err error) {
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			closeErr = fmt.Errorf("close %s: %w", rel, closeErr)
+			if err == nil {
+				err = closeErr
+			} else {
+				err = errors.Join(err, closeErr)
+			}
+		}
+	}()
+	data, err = io.ReadAll(io.LimitReader(file, filestore.MaxFileBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", rel, err)
 	}

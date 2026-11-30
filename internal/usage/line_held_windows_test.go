@@ -88,8 +88,9 @@ func TestRefusedUsageLineKeepsTheTurnAndIsWrittenBeforeTheNext(t *testing.T) {
 		}
 	}
 	fields, _ := settled["fields"].(map[string]any)
-	if settled == nil || fields["line_written"] != false || settled[seam.KeyOutcome] != "completed" {
-		t.Fatalf("settled event = %v, want the completed turn with its line still held", settled)
+	if settled == nil || fields["line_written"] != false || settled[seam.KeyOutcome] != "completed" ||
+		settled[seam.KeyEffectState] != string(seam.EffectUnknown) {
+		t.Fatalf("settled event = %v, want completed, line_written=false, effect_state=unknown", settled)
 	}
 	if err := windows.CloseHandle(handle); err != nil {
 		t.Fatal(err)

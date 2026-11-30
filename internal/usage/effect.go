@@ -203,10 +203,15 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		}
 		stop()
 		s.budgetFinished(ctx, v)
-		effect = seam.EffectCommitted
+		if written {
+			effect = seam.EffectCommitted
+		} else {
+			// Append held the line but could not confirm that it reached disk.
+			effect = seam.EffectUnknown
+		}
 	}
 	s.attempts.put(st)
-	unit.Set("line_written", written || v.NoEffectQualified)
+	unit.Set("line_written", written)
 	unit.SetEffect(effect)
 	unit.SetOutcome(seam.UnitOutcomeCompleted)
 	return nil

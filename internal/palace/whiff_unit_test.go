@@ -85,6 +85,19 @@ func TestWhiffRecallsAreChildrenOfTheWhiffUnit(t *testing.T) {
 	}
 }
 
+func TestIneligibleWhiffUnitCarriesEligibilityReason(t *testing.T) {
+	f := newWhiffFixture(t, nil, 5)
+	f.logs.reset()
+	f.pipeline(f.store, f.recall).Run(context.Background(), "Hello there!", "")
+	whiff := whiffDoneLine(t, f)
+	if whiff.attrs["ineligible"] != string(WhiffReasonPromptIneligible) || whiff.attrs["whiff_outcome"] != "ineligible" {
+		t.Fatalf("ineligible whiff = %s", whiff)
+	}
+	for _, record := range f.logs.matching(nil, "whiff_admit") {
+		t.Fatalf("legacy eligibility debug duplicate remains: %v", record)
+	}
+}
+
 // TestRecallUnitOutcomes: a refusal is INFO with no effect, a completed call
 // is INFO with the page observed, and a failure keeps its typed cause at
 // ERROR.

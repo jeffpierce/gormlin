@@ -115,8 +115,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	observation.Decisions = append(observation.Decisions, eligibility)
 	if !eligibility.Admit {
 		report.outcome = "ineligible"
-		p.log.Debug("whiff_admit", "module", string(seam.ModulePalaceToolFace),
-			"stage", eligibility.Stage, "admit", false, "reason", string(eligibility.Reason))
+		unit.Set("ineligible", string(eligibility.Reason))
 		return observation
 	}
 	// Segmenter and recall share only this eligible lookup's exact-input cache,
