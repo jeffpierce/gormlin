@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 const ESTIMATED_ROW_PX = 120;
 const ROW_GAP_PX = 18;
@@ -151,5 +152,10 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
       {renderItem(item)}
     </div>);
   }
+  useEffect(() => {
+    reportActiveUIEvent({ level: 'debug', event: 'transcript.window.changed', surface: 'chat',
+      fields: { first_row_id: items[first]?.id ?? '', last_row_id: items[Math.max(first, last - 1)]?.id ?? '',
+        total_rows: items.length, mounted_rows: mounted.size } });
+  }, [first, last, items.length, items[first]?.id, items[Math.max(first, last - 1)]?.id, mounted.size]);
   return <div ref={rootRef} className="gormlinTranscript__window" style={{ height: total }}>{rendered}</div>;
 }
