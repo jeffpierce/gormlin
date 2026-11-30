@@ -31,6 +31,10 @@ type Failure struct {
 	// the floor. Ordinary refusals the model reads and works around follow the
 	// floor at INFO.
 	OperatorActionable bool
+	// Withheld is a final check that withheld the result's content from the
+	// model after the dispatch ran (WithholdOnFailedCheck). Kind, Effect and
+	// Cause still say what the dispatch reached.
+	Withheld *seam.Cause
 }
 
 // FailureKind says who answers for a failed call, which decides how loud its
@@ -135,7 +139,12 @@ func failureFromError(err error) *Failure {
 			f.Kind = FailureCancelled
 		}
 	} else {
-		f.Cause = seam.Cause{Source: registrySource, Type: fmt.Sprintf("%T", err), Detail: err.Error(), Chain: unwrapChain(err)}
+		// The uncertainty marker is not the cause: name the error it marks.
+		base := err
+		if marked, ok := err.(*uncertainEffectError); ok {
+			base = marked.err
+		}
+		f.Cause = seam.Cause{Source: registrySource, Type: fmt.Sprintf("%T", base), Detail: base.Error(), Chain: unwrapChain(base)}
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):

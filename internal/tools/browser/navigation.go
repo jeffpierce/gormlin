@@ -76,7 +76,8 @@ func recordNavigation(unit *diag.Unit, r seam.BrowserNavigationReceipt) {
 // interrupted after the native command started may or may not have navigated
 // the tab: the result reads as issued-but-interrupted to the model, and the
 // unit event is a host failure with an unknown effect, never a committed
-// navigation. A rejected navigation never reached the browser.
+// navigation. A rejected navigation never reached the browser. An issued one
+// whose completion nobody confirmed keeps an unknown effect too.
 func navigationFailure(r seam.BrowserNavigationReceipt) *tools.Failure {
 	typ := r.Outcome
 	if navigationCodePattern.MatchString(r.ErrorCode) {
@@ -89,8 +90,22 @@ func navigationFailure(r seam.BrowserNavigationReceipt) *tools.Failure {
 		return &tools.Failure{Kind: tools.FailureHost, Effect: seam.EffectUnknown, Cause: cause}
 	case r.Outcome == "rejected":
 		return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectNone, Cause: cause}
+	case r.Outcome == "issued" && r.Completion != "confirmed":
+		// The command went out, but the receipt settles only the dispatch: no
+		// load callback says this command loaded the document it shows.
+		cause.Type = "navigation_not_confirmed"
+		cause.Detail = "navigation " + r.Action + " issued; completion " + label(r.Completion) +
+			", association " + label(r.Association)
+		return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectUnknown, Cause: cause}
 	}
 	return nil
+}
+
+func label(s string) string {
+	if navigationCodePattern.MatchString(s) {
+		return s
+	}
+	return "unrecognized"
 }
 
 var navigationCodePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)

@@ -28,9 +28,9 @@ func TestNavigationEventKeepsTheUncertainEffect(t *testing.T) {
 		{seam.BrowserNavigationReceipt{OperationID: "nav-op-2", Action: "back", Outcome: "rejected",
 			ErrorCode: "no_history", Completion: "not_started"},
 			"INFO", "completed", "none", "no_history"},
-		{seam.BrowserNavigationReceipt{OperationID: "nav-op-3", Action: "back", Outcome: "accepted",
-			EffectStarted: true, Completion: "issued"},
-			"INFO", "completed", "committed", ""},
+		{seam.BrowserNavigationReceipt{OperationID: "nav-op-3", Action: "back", Outcome: "issued",
+			EffectStarted: true, Completion: "not_confirmed", Association: "not_correlated"},
+			"WARN", "completed", "unknown", "navigation_not_confirmed"},
 	} {
 		var logs bytes.Buffer
 		ctx, unit := diag.StartUnit(context.Background(), slog.New(slog.NewJSONHandler(&logs, nil)),

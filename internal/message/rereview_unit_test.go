@@ -57,7 +57,11 @@ func TestRetentionFailureKeepsTheHandlerCause(t *testing.T) {
 // Re-review (F): every native host tool call ends in one host_tool.call
 // event, a Stop or rejection before the registry included, and the old
 // admitted/completed/rejected receipt lines are gone.
+//
+// Sol (6) at af18f758: the event joins the accepted operation's trace; it
+// does not start a second one.
 func TestNativeHostToolCallIsOneEvent(t *testing.T) {
+	const operationTrace = "4bf92f3577b34da6a3ce929d0e0e4736"
 	registry := tools.NewRegistry()
 	registry.Register(tools.ToolDefinition{Name: "probe"}, func(context.Context, tools.ToolCall) (string, error) { return "ok", nil })
 	stopped, stop := context.WithCancel(context.Background())
@@ -78,7 +82,7 @@ func TestNativeHostToolCallIsOneEvent(t *testing.T) {
 		ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op-native",
 			PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull, Source: seam.PermissionTierSourceAdminDefault}})
 		admit := func(context.Context) bool { return tc.admit }
-		host := hostToolsControl(ctx, registry, log, admit, nil, []seam.ToolDefinition{{Name: "probe"}}, "")
+		host := hostToolsControl(ctx, registry, log, admit, nil, []seam.ToolDefinition{{Name: "probe"}}, "", operationTrace)
 		result, err := host.Execute(tc.adapterCtx, seam.ToolCall{ID: "native-call", Name: tc.tool})
 		if err != nil || result.ToolCallID != "native-call" || result.StartedAt == nil {
 			t.Fatalf("%s: result=%v err=%v", tc.name, result, err)
@@ -95,7 +99,8 @@ func TestNativeHostToolCallIsOneEvent(t *testing.T) {
 		}
 		cause, _ := events[0]["cause"].(map[string]any)
 		if events[0]["outcome"] != tc.outcome || events[0]["effect_state"] != tc.effect ||
-			(tc.reason != "" && cause["type"] != tc.reason) || events[0]["operation_id"] != "op-native" {
+			(tc.reason != "" && cause["type"] != tc.reason) || events[0]["operation_id"] != "op-native" ||
+			events[0]["trace_id"] != operationTrace {
 			t.Errorf("%s: event = %v", tc.name, events[0])
 		}
 		if strings.Contains(output.String(), "receipt") || strings.Contains(output.String(), "host tool rejected") {

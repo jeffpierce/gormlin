@@ -26,6 +26,8 @@ type hostToolRun struct {
 	admit          func(context.Context) bool
 	allowedName    func(context.Context, string) bool
 	usageAttemptID seam.OpaqueID
+	// traceID is the accepted operation's trace, so the call's event joins it.
+	traceID seam.OpaqueID
 }
 
 // executeHostTool runs one native host tool call and writes its one unit
@@ -37,7 +39,7 @@ func executeHostTool(dispatchCtx, adapterCtx context.Context, call seam.ToolCall
 	toolCall := tools.ToolCall{ID: string(call.ID), IDSource: call.IDSource, Name: call.Name,
 		Arguments: append(json.RawMessage(nil), call.Arguments...), Index: call.Index}
 	unitCtx, unit := diag.StartUnit(dispatchCtx, h.log, diag.UnitSpec{Kind: UnitKindHostToolCall,
-		Module: seam.ModuleTools, OperationID: tools.ExecutionContextFrom(dispatchCtx).OperationID})
+		Module: seam.ModuleTools, OperationID: tools.ExecutionContextFrom(dispatchCtx).OperationID, TraceID: h.traceID})
 	defer unit.End(nil)
 	stopped := func(typ, message string) (seam.ToolResult, error) {
 		tools.RecordCall(unit, toolCall, tools.ToolResult{ToolCallID: toolCall.ID, IsError: true,

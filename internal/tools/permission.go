@@ -95,7 +95,10 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	}
 	if !decision.Allowed {
 		recordPermission(ctx, req, "ask_declined", verdict.RuleKey, verdict.Revision)
-		return refusalOf(call.ID, "permission_ask_declined", decision.Reason)
+		// The operator's own reply is for the model, not the diagnostic record.
+		result := refusalOf(call.ID, "permission_ask_declined", decision.Reason)
+		result.Failure.Cause.Detail = "the operator did not allow the call; their answer goes only to the model"
+		return result
 	}
 	return nil
 }

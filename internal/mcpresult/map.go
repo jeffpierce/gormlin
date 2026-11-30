@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,7 +16,9 @@ import (
 
 const inlineBytes = 256 << 10
 
-var resultTypeLabel = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+// knownResultTypes are the unfinished MCP result types an error may name.
+// Any other resultType is the server's own text and is never repeated.
+var knownResultTypes = map[string]bool{"input_required": true}
 
 type Mapper struct{ Objects objects.Store }
 
@@ -45,9 +46,8 @@ func (m Mapper) Map(ctx context.Context, call seam.MCPCallResult) (tools.ToolRes
 		return tools.ToolResult{}, fmt.Errorf("MCP result fields are invalid; original retained at %s", original.URI)
 	}
 	if remote.ResultType != "" && remote.ResultType != "complete" {
-		// resultType is the server's text: only a label-shaped one is named.
 		kind := "unrecognized result type"
-		if resultTypeLabel.MatchString(remote.ResultType) {
+		if knownResultTypes[remote.ResultType] {
 			kind = remote.ResultType
 		}
 		return tools.ToolResult{}, fmt.Errorf("MCP returned an unfinished result (%s); it was retained at %s and was not retried", kind, original.URI)

@@ -16,7 +16,7 @@ import (
 // accepted dispatch and binds execution to that dispatch's context. The
 // adapter owns protocol admission and stream events; this callback owns only
 // the registry effect and its canonical result conversion.
-func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log *slog.Logger, admit func(context.Context) bool, waitForOperator func(string) bool, definitions []seam.ToolDefinition, usageAttemptID seam.OpaqueID) *seam.HostToolControl {
+func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log *slog.Logger, admit func(context.Context) bool, waitForOperator func(string) bool, definitions []seam.ToolDefinition, usageAttemptID, traceID seam.OpaqueID) *seam.HostToolControl {
 	if registry == nil {
 		return nil
 	}
@@ -53,7 +53,7 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 		WaitForOperator: acceptedOperatorWait,
 		Execute: func(adapterCtx context.Context, call seam.ToolCall) (seam.ToolResult, error) {
 			return executeHostTool(dispatchCtx, adapterCtx, call, hostToolRun{registry: registry, log: log,
-				admit: admit, allowedName: allowedName, usageAttemptID: usageAttemptID})
+				admit: admit, allowedName: allowedName, usageAttemptID: usageAttemptID, traceID: traceID})
 		},
 	}
 }

@@ -41,3 +41,11 @@ func readbackFailure(result actionResult) *tools.Failure {
 	return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectUnknown, Cause: seam.Cause{
 		Source: "internal/tools/browser", Type: "input_readback_failed", Detail: "readback error code " + code}}
 }
+
+// scrollReadbackFailure is a scroll whose wheel went out but whose readback
+// failed or was cancelled: whether the page moved is unknown, so the call's
+// effect is unknown rather than committed.
+func scrollReadbackFailure(cause, code string) *tools.Failure {
+	return &tools.Failure{Kind: tools.FailureTool, Effect: seam.EffectUnknown, Cause: seam.Cause{
+		Source: "internal/tools/browser", Type: label(cause), Detail: "scroll readback error code " + label(code)}}
+}

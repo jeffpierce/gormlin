@@ -80,15 +80,16 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	// From this point the execution, not the waiter or returning tool, owns it.
+	// From this point the execution, not the waiter or returning tool, owns it,
+	// so a failed wait leaves what the command did unknown.
 	admitted = true
 	_, actor, _, err := jobtools.Caller(ctx, call)
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, tools.WithUncertainEffect(err)
 	}
 	observation, err := policyService.WaitForeground(ctx, actor, admission.Waiter.JobWaiterIdentity)
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, tools.WithUncertainEffect(err)
 	}
 	result := compactForeground(admission.Job, observation)
 	if observation.Status.Output != nil && !observation.Status.OutputUnavailable {

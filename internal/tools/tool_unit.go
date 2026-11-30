@@ -93,6 +93,11 @@ func RecordCall(unit *diag.Unit, call ToolCall, result ToolResult) {
 	}
 	if result.Failure != nil {
 		unit.Set("failure_kind", string(result.Failure.Kind))
+		if w := result.Failure.Withheld; w != nil {
+			code, typ := withheldFields(*w)
+			unit.Set("response_withheld_code", code)
+			unit.Set("response_withheld_type", typ)
+		}
 	} else if result.IsError {
 		unit.Set("failure_kind", string(FailureTool))
 	}
