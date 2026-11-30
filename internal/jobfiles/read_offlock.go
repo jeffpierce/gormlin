@@ -25,13 +25,18 @@ import (
 //     changes the order folders are looked in (uniqueLocked falls back to every kind).
 //
 // A move is one rename, so a lookup that straddles it can find the file nowhere, or find it and then fail the open;
-// the read looks again (readLooks times). Before this, every exact read held the mutex through its stats, open, read
-// and decode: 'jobs home lock held long' sites 'retained read' and 'read' were 789 + 229 + 28 holds over 50 ms on
-// Jeff's machine on 2026-11-29 (up to 636 ms), and four still showed on his Diagnostics after the write fix.
+// the read looks again (readLooks times), and it may only answer "nowhere" or "two copies" from a still, unchanged
+// placement generation (placement_generation.go). Before this, every exact read held the mutex through its stats,
+// open, read and decode: 'jobs home lock held long' sites 'retained read' and 'read' were 789 + 229 + 28 holds over
+// 50 ms on Jeff's machine on 2026-11-29 (up to 636 ms), and four still showed on his Diagnostics after the write fix.
 
-// readLooks is how many times a read looks for a file a concurrent move may be renaming. Two looks straddle at most
-// one rename; the third covers a move immediately followed by another (archive, then restore).
-const readLooks = 3
+// readLooks is how many times a read looks for a file a concurrent move may be renaming. Each look takes the
+// placement generation before it starts and after it ends, and a look that saw a move in flight, or a started move,
+// is thrown away rather than answered from: a job moved over and over (archive, restore, archive...) can spoil more
+// than one look, and a look that found nothing costs only a few stats to repeat. Sixteen covers a job moved
+// back-to-back (the move test moves one 300 times while reading it) while keeping the worst case a bounded handful
+// of stats; a read that exhausts them returns ErrPlacementKeptMoving, never "no envelope".
+const readLooks = 16
 
 // errConflictingCopies marks a lookup that found a job's file in two homes. Under the jobs-home mutex that is real
 // (both preserved, repair needed). Without it, two stats can straddle one rename and see the same file twice; a
@@ -80,33 +85,49 @@ func (s *Store) readJSONShared(rel string, v any) error {
 
 // readPlacedEnvelope places id's envelope (place, which must not need the jobs-home mutex) and reads it, looking
 // again when a concurrent move made the placement stale. place returns "" with a nil error for "nowhere".
+//
+// "Nowhere" and "two copies" are answers only from a still placement (placement_generation.go): a look that saw a
+// move in flight, or a move that started under it, is repeated, and a read that never gets a still look returns
+// ErrPlacementKeptMoving instead of pretending the job is gone or duplicated.
+//
+// The certificate is the word loaded before the look compared with one loaded after the look is complete, the open
+// included. A move can begin once place has found the envelope and rename it away before the open, so the failure
+// the reader then sees is the open's, not the placement's: a load taken between place and open would call that
+// answer still and report a job that is sitting in the other home as missing (gormlin_bugs:350).
 func (s *Store) readPlacedEnvelope(id string, place func() (string, error)) (Job, string, error) {
-	var lastErr error
+	var last error
+	lastHome := ""
 	for look := 1; look <= readLooks; look++ {
+		before := s.placementWord(id)
 		home, err := place()
-		if errors.Is(err, errConflictingCopies) && look < readLooks {
-			lastErr = err
-			continue // two stats straddled one move: look again
+		lastHome = home
+		if err == nil && home == "" {
+			err = fmt.Errorf("job %s is in neither home: %w", id, os.ErrNotExist)
 		}
-		if err != nil {
-			return Job{}, home, err
+		var job Job
+		if err == nil {
+			if hook := placementLookHook; hook != nil {
+				// A test starts a move here: the last instant before the open, which is what the certificate must
+				// cover as well as the placement (placement_generation.go).
+				hook()
+			}
+			job, err = s.readActiveExactIn(home, id)
 		}
-		if home == "" {
-			lastErr = nil
-			continue // nowhere right now: a move may be between its unlink and link on some filesystems; look again
-		}
-		job, err := s.readActiveExactIn(home, id)
-		if errors.Is(err, os.ErrNotExist) {
-			lastErr = err
-			continue // moved or deleted between the placement and the open
-		}
+		// Loaded past both the placement and the open, never between them.
+		settled := placementStill(before) && before == s.placementWord(id)
 		if err == nil {
 			s.noteKindHint(job)
+			return job, home, nil
 		}
-		return job, home, err
+		last = err
+		if !placementUnsettled(err) {
+			return Job{}, home, err // an unreadable or invalid envelope: no second look changes it
+		}
+		if settled {
+			// A still placement's own answer, even "nowhere" and even "two copies".
+			return Job{}, home, err
+		}
+		// The read saw a move, not an answer: look again, from the placement.
 	}
-	if lastErr == nil {
-		lastErr = os.ErrNotExist
-	}
-	return Job{}, "", lastErr
+	return Job{}, "", s.placementKeptMoving(id, s.placementKind(id, lastHome), last)
 }

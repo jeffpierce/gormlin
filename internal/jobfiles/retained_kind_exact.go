@@ -3,7 +3,6 @@ package jobfiles
 import (
 	"errors"
 	"fmt"
-	"os"
 )
 
 // ErrRetainedEnvelopeMissing means the exact lookup checked every home.
@@ -15,9 +14,10 @@ var ErrRetainedEnvelopeMissing = errors.New("retained job envelope is missing")
 //
 // It takes no jobs-home mutex (read_offlock.go): the folder listing and the stats need none, and the envelope is
 // read through a handle that shares delete. A move is one rename, so a lookup that straddles one can find the
-// envelope nowhere or find it and then fail the open; it looks again, readLooks times. Under the mutex, at boot, the
-// DAG worker roster made ~140 of these in a row, each holding it 5-10 ms (up to 54 ms) while every other job read
-// and write waited.
+// envelope nowhere or find it and then fail the open; it looks again, readLooks times, and it answers "missing" or
+// "two copies" only from a still placement generation (placement_generation.go). Under the mutex, at boot, the DAG
+// worker roster made ~140 of these in a row, each holding it 5-10 ms (up to 54 ms) while every other job read and
+// write waited.
 func (s *Store) ReadRetainedKindExact(kind, id string) (Job, bool, error) {
 	finish, err := s.beginUse()
 	if err != nil {
@@ -29,16 +29,20 @@ func (s *Store) ReadRetainedKindExact(kind, id string) (Job, bool, error) {
 	}
 	var job Job
 	var archived bool
+	var last error
 	for look := 1; look <= readLooks; look++ {
-		job, archived, err = s.readRetainedKindExactOnce(kind, id)
-		if !errors.Is(err, ErrRetainedEnvelopeMissing) && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errConflictingCopies) {
-			break // found and read, or a failure no second look changes (an unreadable folder)
+		before := s.placementWord(id)
+		job, archived, last = s.readRetainedKindExactOnce(kind, id)
+		still := placementStill(before) && before == s.placementWord(id)
+		if last == nil {
+			s.noteKindHint(job)
+			return job, archived, nil
+		}
+		if !placementUnsettled(last) || still {
+			return job, archived, last // an unreadable folder, or a still placement's own answer
 		}
 	}
-	if err == nil {
-		s.noteKindHint(job)
-	}
-	return job, archived, err
+	return Job{}, false, s.placementKeptMoving(id, kind, last)
 }
 
 func (s *Store) readRetainedKindExactOnce(kind, id string) (Job, bool, error) {
