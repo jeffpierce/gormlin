@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
-	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
@@ -20,11 +19,10 @@ import (
 // reviewComposition retains the stores and registrations across a composition retry.
 // Construction reads no retained run: startReviewLoad (review_load.go) does, after the chat is published.
 type reviewComposition struct {
-	store         *review.Store
-	artifacts     *runartifacts.Store
-	feedback      *review.FeedbackAuthority
-	hookInstalled bool
-	registered    bool
+	store      *review.Store
+	artifacts  *runartifacts.Store
+	feedback   *review.FeedbackAuthority
+	registered bool
 }
 
 func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers *dag.Store, retained *reviewComposition) (*review.Host, *runartifacts.Store, error) {
@@ -41,19 +39,8 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		storeAuthority := retained.store
 		storeAuthority.SetConversationStore(w.store)
 		storeAuthority.SetWorktreeResolver(workers)
+		workers.SetWorktreeCleanupReview(storeAuthority)
 		workers.SetWorktreeOfferer(storeAuthority)
-		// A rejected worker changeset frees its worktree; the branch stays for the record.
-		if !retained.hookInstalled {
-			if err := storeAuthority.SetRejectedProposalHook(func(ctx context.Context, p review.Proposal) error {
-				if p.Worktree == nil {
-					return nil
-				}
-				return gitworktree.Remove(ctx, w.log, p.Worktree.Repo, p.Worktree.Path)
-			}); err != nil {
-				return nil, nil, err
-			}
-			retained.hookInstalled = true
-		}
 		storeAuthority.SetTaskTitleReader(workers)
 		storeAuthority.SetRunOwnerTier(runOwnerTier(workers, d.configAuthority))
 		store := storeAuthority.UseAgentNames(d.configAuthority)
@@ -76,6 +63,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		artifacts.SetAgentNameReader(d.configAuthority)
 		artifacts.SetTranscriptReader(w.store)
 		artifacts.SetTranscriptTargetResolver(workers)
+		artifacts.SetAttemptWorktreeReader(workers)
 		artifacts.SetCallerWriter(workers)
 		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: toolsrunartifacts.Definition(), Handler: toolsrunartifacts.Handler(artifacts)})
 		w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "review_", Def: toolsreview.Definition(), Handler: toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log})})

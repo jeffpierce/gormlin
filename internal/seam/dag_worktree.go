@@ -14,6 +14,13 @@ type WorktreeOrigin struct {
 	BaseCommit string `json:"base_commit"` // run base commit the branch started at
 	Path       string `json:"path"`        // worktree checkout
 	Branch     string `json:"branch"`      // task branch, e.g. gormlin/<run>/<task>
+	// CommonDir is the repository's shared git directory; branch reads use it
+	// because Repo may be a worker checkout that cleanup later removes. Empty on
+	// work recorded before it existed.
+	CommonDir string `json:"common_dir,omitempty"`
+	// AttemptTerminal is populated only by the DAG's retained-attempt reader;
+	// it lets run artifacts prefer committed branch content after task end.
+	AttemptTerminal bool `json:"-"`
 }
 
 // WorktreeOffer asks review to offer a finished attempt's worktree as that
@@ -43,11 +50,12 @@ type WorktreeResolver interface {
 
 // DAGWorktree is an attempt's isolation as reported in status.
 type DAGWorktree struct {
-	Branch     string           `json:"branch"`
-	Path       string           `json:"path"`
-	State      DAGWorktreeState `json:"state"`
-	ProposalID OpaqueID         `json:"proposal_id,omitempty"`
-	Error      string           `json:"error,omitempty"`
+	Branch     string                    `json:"branch"`
+	Path       string                    `json:"path"`
+	State      DAGWorktreeState          `json:"state"`
+	ProposalID OpaqueID                  `json:"proposal_id,omitempty"`
+	Error      string                    `json:"error,omitempty"`
+	Cleanup    *DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
 }
 
 // DAGWorkerReport is one entry a worker logged with dag log_completed or

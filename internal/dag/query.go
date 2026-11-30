@@ -232,7 +232,12 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	}
 	out.Dependencies = append(out.Dependencies, a.Deps...)
 	if w := a.Worktree; w != nil {
-		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error}
+		var cleanup *seam.DAGWorktreeCleanupRecord
+		if w.Cleanup != nil {
+			copy := *w.Cleanup
+			cleanup = &copy
+		}
+		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error, Cleanup: cleanup}
 	}
 	if a.Level != nil {
 		value := *a.Level

@@ -23,6 +23,7 @@ func (s *Store) readPublishedFiles(published []publishedVersion, readErr error, 
 		created, task, attempt := v.Created.UTC().Format(time.RFC3339Nano), string(item.Task), string(item.Attempt)
 		group, state := seam.RunArtifactOutside, "outside_by_design"
 		var commitFact commitScopeFact
+		branchCommit := false
 		if intent == "outside" {
 			group, state = seam.RunArtifactOutside, "outside_by_design"
 		} else if commit != "" {
@@ -40,15 +41,23 @@ func (s *Store) readPublishedFiles(published []publishedVersion, readErr error, 
 				out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "publications", Identity: seam.OpaqueID(version), Code: "current_state_unobserved"})
 				continue
 			}
-			if !observation.Changed {
+			if observation.BranchCommit != "" {
+				group, state, commit = seam.RunArtifactCommitted, "committed", observation.BranchCommit
+				branchCommit = true
+			} else if !observation.Changed {
 				continue
+			} else {
+				group, state = seam.RunArtifactUncommitted, "uncommitted"
 			}
-			group, state = seam.RunArtifactUncommitted, "uncommitted"
 		}
 		ref := sourceRef(seam.OpaqueID(version), "explicit_publication", seam.OpaqueID(pub), seam.OpaqueID(task), seam.OpaqueID(attempt), 1, created)
 		sources := []seam.RunArtifactSourceRef{ref}
 		if commit != "" {
-			sources = append(sources, sourceRef(seam.OpaqueID(version), "git_reflog_commit", seam.OpaqueID(pub), seam.OpaqueID(task), seam.OpaqueID(attempt), 0, commitFact.ReflogAt.Format(time.RFC3339Nano)))
+			if branchCommit {
+				sources = append(sources, sourceRef(seam.OpaqueID(version), "attempt_branch_commit", seam.OpaqueID(pub), seam.OpaqueID(task), seam.OpaqueID(attempt), 0, ""))
+			} else {
+				sources = append(sources, sourceRef(seam.OpaqueID(version), "git_reflog_commit", seam.OpaqueID(pub), seam.OpaqueID(task), seam.OpaqueID(attempt), 0, commitFact.ReflogAt.Format(time.RFC3339Nano)))
+			}
 		}
 		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: group, Kind: fileKind(path), LocationID: location, Repository: repo, Path: path, State: seam.RunArtifactState(state), ShortCommit: shortCommit(commit), VersionID: seam.OpaqueID(version), Sources: sources, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID}}
 		out.Files = mergeFile(out.Files, file)

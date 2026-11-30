@@ -82,6 +82,17 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	if err != nil {
 		return out, err
 	}
+	// A run whose workspace is a worker checkout keeps that checkout's git as its
+	// base. Hold the claim until the run is saved so the startup sweep cannot
+	// remove the checkout in between.
+	if runWorkspace != nil {
+		releaseCheckout, claimErr := s.claimCheckout(ctx, runWorkspace.Selection.Path)
+		if claimErr != nil {
+			stage = "workspace_checkout"
+			return out, claimErr
+		}
+		defer releaseCheckout()
+	}
 	stage = "binding_validation"
 	snap, err := config.ReadCurrent(ctx, cmd.ExpectedConfigRevision, "dag_create")
 	if err != nil {
@@ -165,7 +176,9 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	}
 	run.appendLog("run_created", "", "", "", "")
 	stage = "write_run"
-	if err = s.insert(run); err != nil {
+	err = s.insert(run)
+	s.checkouts.inserts.Add(1) // saved or unconfirmed: either way the sweep must re-read which runs live in which checkout
+	if err != nil {
 		return out, createInsertError(run.RunID, err)
 	}
 	if run.Workspace != nil {

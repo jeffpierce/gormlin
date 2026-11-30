@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -12,10 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Reject must end a proposed changeset exactly once, call the release hook
-// with that proposal, keep the rejection if the hook fails, and refuse stale
-// or already-decided targets.
-func TestRejectEndsProposalAndCallsReleaseHook(t *testing.T) {
+// Reject ends a proposed changeset exactly once; worktree cleanup is deferred
+// to the host-startup sweep.
+func TestRejectEndsProposalWithoutRunningCleanup(t *testing.T) {
 	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -29,24 +27,17 @@ func TestRejectEndsProposalAndCallsReleaseHook(t *testing.T) {
 		Proposal: Proposal{ID: "prop1", RunID: "run1", State: "proposed", Revision: 1, Snapshot: Snapshot{Digest: "d1"}}})
 	host := &Host{Store: store}
 	endpoint := seam.SurfaceEndpoint{PrincipalID: "p"}
-	var released []seam.OpaqueID
-	if err := store.SetRejectedProposalHook(func(_ context.Context, p Proposal) error {
-		released = append(released, p.ID)
-		return errors.New("worktree busy")
-	}); err != nil {
-		t.Fatal(err)
-	}
 	cmd := seam.ReviewCommand{CommandID: "c1", ProposalID: "prop1", Revision: 1, Digest: "d1", Action: "reject", Reason: "wrong approach"}
 	receipt, err := host.Command(context.Background(), endpoint, cmd)
-	if err != nil || receipt.State != "rejected" || receipt.Error != "worktree busy" {
+	if err != nil || receipt.State != "rejected" || receipt.Error != "" {
 		t.Fatalf("receipt %+v err %v", receipt, err)
 	}
 	got, _ := store.Read(context.Background(), endpoint, "prop1")
-	if got.State != "rejected" || got.Revision != 2 || len(released) != 1 {
-		t.Fatalf("state %q revision %d released %v", got.State, got.Revision, released)
+	if got.State != "rejected" || got.Revision != 2 {
+		t.Fatalf("state %q revision %d", got.State, got.Revision)
 	}
-	if again, err := host.Command(context.Background(), endpoint, cmd); err != nil || again.State != "rejected" || len(released) != 1 {
-		t.Fatalf("replay %+v err %v released %v", again, err, released)
+	if again, err := host.Command(context.Background(), endpoint, cmd); err != nil || again.State != "rejected" {
+		t.Fatalf("replay %+v err %v", again, err)
 	}
 	cmd.CommandID, cmd.Revision = "c2", 2
 	if _, err := host.Command(context.Background(), endpoint, cmd); err == nil {

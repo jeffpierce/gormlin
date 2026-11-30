@@ -40,6 +40,11 @@ func newRetryFixture(t *testing.T) *retryFixture {
 	if f.h, err = openDAGTestHomesAtRoot(t, f.root, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := f.h.Jobs.FlushActiveSet(2 * time.Second); err != nil {
+			t.Errorf("flush retry fixture active set before temp cleanup: %v", err)
+		}
+	})
 	desc, _ := providerconfig.DefaultRegistry().Lookup(providerconfig.RouteTypeAnthropicAPIMessages)
 	seed := config.Defaults().WithDataRoot(f.root)
 	seed.Providers = &config.ProviderState{RouteGenerations: map[string]int{"route": 4}, Desired: providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion,

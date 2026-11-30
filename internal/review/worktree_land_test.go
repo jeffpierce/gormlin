@@ -103,6 +103,57 @@ func (f *worktreeFixture) land(p Proposal) (LandingReceipt, string, string, stri
 	return receipt, state, proposalState, cause
 }
 
+func TestRemovedWorktreeEditorNoticeNamesRetainedBranchAndCommit(t *testing.T) {
+	f := newWorktreeFixture(t)
+	cleanupWrite := filepath.Join(f.worktree.Path, "change.txt")
+	f.write(f.worktree.Path, "change.txt", "branch content\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	commit := f.git(f.repo, "rev-parse", "refs/heads/"+f.worktree.Branch)
+	if err := gitworktree.Remove(f.ctx, nil, f.repo, f.worktree.Path); err != nil {
+		t.Fatal(err)
+	}
+	p := Proposal{Snapshot: Snapshot{Repository: f.worktree.Path, HeadCommit: commit}, Worktree: &seam.WorktreeOrigin{Repo: f.repo, Path: f.worktree.Path, Branch: f.worktree.Branch}}
+	message := removedCheckoutNotice(f.ctx, p)
+	if !strings.Contains(message, f.worktree.Branch) || !strings.Contains(message, commit) || strings.Contains(message, cleanupWrite) {
+		t.Fatalf("notice=%q", message)
+	}
+}
+
+func TestCleanupGateReadsRetainedProposalReleaseState(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "change.txt", "proposed\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	p := f.offer()
+	host, err := NewHostWithCoAuthors(f.ctx, f.store, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = host.Load(); err != nil {
+		t.Fatal(err)
+	}
+	origin := *p.Worktree
+	allowed, err := f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, p.ID, "p")
+	if err != nil || allowed {
+		t.Fatalf("proposed release allowed=%v err=%v", allowed, err)
+	}
+	if err = f.store.book.with(func() error {
+		row, e := f.store.book.proposal(string(p.ID), "p")
+		if e != nil {
+			return e
+		}
+		f.store.book.move(row, "rejected")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	allowed, err = f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, p.ID, "p")
+	if err != nil || !allowed {
+		t.Fatalf("rejected release allowed=%v err=%v origin=%+v", allowed, err, origin)
+	}
+}
+
 func TestWorktreeCreateEditReviewLand(t *testing.T) {
 	f := newWorktreeFixture(t)
 	f.write(f.worktree.Path, "shared.txt", "line one\nline two\nline three\n")
@@ -198,5 +249,44 @@ func TestWorktreeCommittedWorkReviewLand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.repo, "shared.txt")); !os.IsNotExist(err) {
 		t.Fatalf("the worker's committed deletion did not land: %v", err)
+	}
+}
+
+// The superseded original is still addressable by its exact ID, so a rejected
+// replacement alone must not release the checkout.
+func TestSupersededProposalStillBlocksUntilItIsReleased(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "change.txt", "attempt change\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	p := f.offer()
+	origin := *p.Worktree
+	err := f.store.book.with(func() error {
+		f.store.book.addProposal(&proposalRow{Principal: "p", OriginKind: "worker_proposal", Proposal: Proposal{
+			ID: "replacement", RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID, State: "rejected", Worktree: &origin, SupersedesProposalID: p.ID,
+		}})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, "", "p")
+	if err != nil || allowed {
+		t.Fatalf("rejected replacement released a checkout whose superseded original is still proposed: allowed=%v err=%v", allowed, err)
+	}
+	err = f.store.book.with(func() error {
+		for _, row := range f.store.book.proposals {
+			if row.Proposal.ID == p.ID {
+				row.Proposal.State = "rejected"
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err = f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, "", "p")
+	if err != nil || !allowed {
+		t.Fatalf("every proposal released but cleanup still blocked: allowed=%v err=%v", allowed, err)
 	}
 }

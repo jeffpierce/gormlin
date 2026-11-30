@@ -56,7 +56,7 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
-			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
+			if t.State == "held" || a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
 			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
@@ -148,7 +148,7 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	}
 	id, err := s.offerer.OfferWorktree(ctx, seam.WorktreeOffer{Principal: seam.OpaqueID(run.Principal), RunID: run.RunID, TaskID: t.ID, AttemptID: a.ID,
 		StandingAgentID: a.Admission.Child.StandingAgentID, Intent: run.Title + ": " + title,
-		Worktree: seam.WorktreeOrigin{Repo: run.WorktreeBase.Repo, BaseRef: run.WorktreeBase.Ref, BaseCommit: run.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}})
+		Worktree: seam.WorktreeOrigin{Repo: run.WorktreeBase.Repo, CommonDir: run.WorktreeBase.CommonDir, BaseRef: run.WorktreeBase.Ref, BaseCommit: run.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}})
 	if err != nil {
 		return "offer_failed", "", err
 	}

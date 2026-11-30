@@ -18,6 +18,7 @@ dist/cef/
 dags/
 # Build outputs are never repository content.
 dist/
+/out/
 # Session scratch and build residue (2026-09-22): never repository content.
 .fucked/
 .gopath/

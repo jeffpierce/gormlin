@@ -11,25 +11,6 @@ import (
 
 const maxRejectReasonBytes = 4096
 
-// RejectedProposalHook runs after a proposal has durably ended as rejected.
-// It is the one place a rejected changeset's leftovers are released. A DAG
-// worker's isolated worktree is removed here (git worktree remove, branch
-// kept); the hook is installed by the host composition.
-type RejectedProposalHook func(ctx context.Context, proposal Proposal) error
-
-// SetRejectedProposalHook installs the hook once at composition. A second
-// install is refused so two owners cannot both release the same leftovers.
-func (s *Store) SetRejectedProposalHook(hook RejectedProposalHook) error {
-	if s == nil || hook == nil {
-		return errors.New("review: rejected-proposal hook needs a store and a function")
-	}
-	if s.rejectedHook != nil {
-		return errors.New("review: rejected-proposal hook is already installed")
-	}
-	s.rejectedHook = hook
-	return nil
-}
-
 // reject ends a proposed changeset as "rejected" with an optional operator
 // reason. It is an operator command (the review bridge route); the worker
 // review tool only publishes. The decision is durable before the hook runs, so
@@ -77,21 +58,5 @@ func (h *Host) reject(ctx context.Context, endpoint seam.SurfaceEndpoint, comman
 	h.log.InfoContext(ctx, "review proposal rejected", "module", "review", "task_id", task, "command_id", command.CommandID, "proposal_id", rejected.ID,
 		"run_id", rejected.RunID, "attempt_id", rejected.AttemptID, "revision", rejected.Revision, "reason_bytes", len(command.Reason))
 	receipt := seam.ReviewActionReceipt{TaskID: task, CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action, State: "rejected"}
-	if h.rejectedHook == nil {
-		h.log.InfoContext(ctx, "review rejected proposal has no release hook installed", "module", "review", "proposal_id", rejected.ID)
-		return receipt, nil
-	}
-	if hookErr := h.rejectedHook(ctx, rejected); hookErr != nil {
-		receipt.Error = hookErr.Error()
-		h.log.WarnContext(ctx, "review rejected-proposal release failed", "module", "review", "proposal_id", rejected.ID, "cause", hookErr.Error(), "effect", "proposal rejected but its worktree/release step did not run")
-		_ = h.book.with(func() error {
-			if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
-				h.book.setAction(a, "rejected", "", hookErr.Error())
-			}
-			return nil
-		})
-		return receipt, nil
-	}
-	h.log.InfoContext(ctx, "review rejected-proposal release done", "module", "review", "proposal_id", rejected.ID)
 	return receipt, nil
 }
