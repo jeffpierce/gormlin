@@ -137,10 +137,6 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 			SegmentIndex: segment.Index,
 		})
 	}
-	p.log.Debug("whiff_retrieval", "module", string(seam.ModulePalaceToolFace),
-		"segment", segment.Index, "kind", string(segment.Kind), "databases", len(p.databases),
-		"candidates", len(candidates), "search_method", page.SearchMethod,
-		"gate_reason", page.GateReasonCode, "views", run.report.views)
 	return candidates, true
 }
 

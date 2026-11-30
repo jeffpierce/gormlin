@@ -8,6 +8,7 @@
 package homestest
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -34,7 +35,9 @@ func Open(t testing.TB, root string, log *slog.Logger) (*homes.Homes, error) {
 		if err := h.Jobs.FlushActiveSet(flushWait); err != nil {
 			t.Errorf("save the jobs active set before the temporary directory is removed: %v", err)
 		}
-		if err := h.Close(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), flushWait)
+		defer cancel()
+		if err := h.CloseWithin(ctx); err != nil {
 			t.Errorf("close the homes before the temporary directory is removed: %v", err)
 		}
 	})

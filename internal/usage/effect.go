@@ -202,16 +202,11 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 			return err
 		}
 		stop()
-		if written {
-			s.log.Info("usage: request written", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID,
-				"trace_id", v.Attribution.TraceID, "attempt_id", id, "conversation_id", v.Attribution.ConversationID,
-				"path", usagelog.Path(*v.FinishedAt), "decision", "written", "cost_known", cost != nil)
-		}
 		s.budgetFinished(ctx, v)
 		effect = seam.EffectCommitted
 	}
 	s.attempts.put(st)
-	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "stop_reason", v.StopReason, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount, "line_written", written || v.NoEffectQualified)
+	unit.Set("line_written", written || v.NoEffectQualified)
 	unit.SetEffect(effect)
 	unit.SetOutcome(seam.UnitOutcomeCompleted)
 	return nil

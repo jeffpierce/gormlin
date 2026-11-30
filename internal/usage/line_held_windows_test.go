@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
@@ -79,10 +80,16 @@ func TestRefusedUsageLineKeepsTheTurnAndIsWrittenBeforeTheNext(t *testing.T) {
 	if len(lost) != 1 || lost[0]["attempt_id"] != string(second) || lost[0]["path"] != rel || lost[0]["decision"] != "not_written" {
 		t.Fatalf("the loss was not recorded against the attempt and the file: %v", lost)
 	}
-	finalized := recordsFor(t, logged.String(), "usage: attempt finalized")
-	last := finalized[len(finalized)-1]
-	if last["attempt_id"] != string(second) || last["line_written"] != false || last["outcome"] != "completed" {
-		t.Fatalf("finalized record = %v, want the completed turn with its line still held", last)
+	var settled map[string]any
+	for _, record := range recordsFor(t, logged.String(), diag.UnitEventMessage) {
+		fields, _ := record["fields"].(map[string]any)
+		if record[seam.KeyUnitKind] == unitKindSettle && fields["attempt_id"] == string(second) {
+			settled = record
+		}
+	}
+	fields, _ := settled["fields"].(map[string]any)
+	if settled == nil || fields["line_written"] != false || settled[seam.KeyOutcome] != "completed" {
+		t.Fatalf("settled event = %v, want the completed turn with its line still held", settled)
 	}
 	if err := windows.CloseHandle(handle); err != nil {
 		t.Fatal(err)
