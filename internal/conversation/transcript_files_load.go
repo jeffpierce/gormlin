@@ -10,6 +10,12 @@ import (
 	"os"
 )
 
+// transcriptParseHook, when a test sets it, runs once per parse after the first
+// line has been read, with the file open and the caller's locks held. It is nil
+// in production; tests use it to hold a parse mid-way and check what else can
+// run meanwhile.
+var transcriptParseHook func(conversationID string)
+
 func loadTranscriptFile(path, conversationID, transcriptID string) (*transcriptFileState, error) {
 	return readTranscriptFile(path, conversationID, transcriptID, false)
 }
@@ -32,6 +38,9 @@ func readTranscriptFile(path, conversationID, transcriptID string, strict bool) 
 	}()
 	reader := bufio.NewReader(file)
 	for lineNumber := 1; ; lineNumber++ {
+		if lineNumber == 2 && transcriptParseHook != nil {
+			transcriptParseHook(conversationID)
+		}
 		raw, readErr := reader.ReadBytes('\n')
 		if len(raw) > 0 {
 			terminated := raw[len(raw)-1] == '\n'
