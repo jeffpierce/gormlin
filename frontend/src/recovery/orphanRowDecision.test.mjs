@@ -16,10 +16,11 @@ const { orphanCheckOutcome, rowBelongsToAttachment, notAnOrphanHoldCauses } = aw
 const held = (cause_detail) => ({ code: 'ERR-ORPHAN-HELD', cause_detail });
 
 test('a correct not-an-orphan hold cause drops the row without a problem report', () => {
-  for (const cause of ['dispatch_missing', 'dispatch_not_active_at_head', 'native_candidate_required']) {
+  for (const cause of ['dispatch_missing', 'dispatch_not_active_at_head']) {
     assert.equal(notAnOrphanHoldCauses.has(cause), true, cause);
     assert.deepEqual(orphanCheckOutcome(held(cause)), { decision: 'drop', cause }, cause);
   }
+  assert.equal(orphanCheckOutcome(held('native_candidate_required')).decision, 'warn');
 });
 
 test('a coordination fault keeps the warning and names its cause', () => {

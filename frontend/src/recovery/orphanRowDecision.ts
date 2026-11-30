@@ -5,9 +5,8 @@
  *
  * ERR-ORPHAN-HELD covers several host states. Three of them mean the row is NOT
  * an orphan at all: the host's in-process journal no longer has the dispatch
- * (dispatch_missing), it finished and the head moved past it
- * (dispatch_not_active_at_head), or it is not a qualified managed-native attempt
- * (native_candidate_required). There is nothing for the person to release and
+ * (dispatch_missing) or it finished and the head moved past it
+ * (dispatch_not_active_at_head). There is nothing for the person to release and
  * nothing to fix, so the row is dropped without a problem report.
  *
  * Everything else (attachment_target_mismatch, competing_dispatch, unreadable
@@ -18,7 +17,6 @@
 export const notAnOrphanHoldCauses: ReadonlySet<string> = new Set([
   'dispatch_missing',
   'dispatch_not_active_at_head',
-  'native_candidate_required',
 ]);
 
 export type OrphanCheckOutcome =
