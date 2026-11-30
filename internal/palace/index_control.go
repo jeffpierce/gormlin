@@ -122,7 +122,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		s.cancelRun(in.Database, run.RunID, run.Attempt)
 		return indexRunWire(run), nil
 	}
-	if !s.launch(in.Database, run.RunID, run.Attempt) {
+	if !s.launch(ctx, in.Database, run.RunID, run.Attempt) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetrySafeNow, "Resume was saved, but its worker could not start. Refresh or retry the same command.", "resume_owner_unavailable")
 	}
 	reserved = false
