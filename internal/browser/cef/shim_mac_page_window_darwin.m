@@ -38,6 +38,7 @@ static int shim_mac_share_one_window(void) {
   if (mode < 0) {
     const char* v = getenv("GORMLIN_MAC_SHARE_ONE_WINDOW");
     mode = (v && strcmp(v, "on") == 0) ? 1 : 0;
+    if (shim_mac_mirror_probe_mode() >= 0) mode = 1; /* diagnostic probe launch */
   }
   return mode;
 }

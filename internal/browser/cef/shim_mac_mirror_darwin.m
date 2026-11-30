@@ -58,8 +58,49 @@ static int shareable_windows(void) {
   return n;
 }
 
+int shim_mac_mirror_probe_mode(void) {
+  static int mode = -2;
+  if (mode == -2) {
+    mode = -1;
+    NSString* path = [NSHomeDirectory() stringByAppendingPathComponent:@".gormlin/mac-mirror-probe"];
+    NSString* text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    if (text) {
+      NSString* t = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      mode = [t isEqualToString:@"c1"] ? 1 : [t isEqualToString:@"c2"] ? 2 : 0;
+    }
+  }
+  return mode;
+}
+
 static void set_page_sharing(NSWindow* w, NSWindowSharingType type) {
+  /* Probe c1: normal page windows stay shareable even while mirrored. */
+  if (type == NSWindowSharingNone && shim_mac_mirror_probe_mode() == 1) type = NSWindowSharingReadOnly;
   if (w && [w sharingType] != type) [w setSharingType:type];
+}
+
+/* Probe receipt, about once a second while a probe launch has a page mirrored:
+ * what macOS says about the page and shell windows while the operator types. */
+static void probe_report(shim_mac_content_t* r) {
+  static CFAbsoluteTime last;
+  int mode = shim_mac_mirror_probe_mode();
+  if (mode < 0 || !r || !r->window) return;
+  CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+  if (now - last < 1.0) return;
+  last = now;
+  NSWindow* pw = (NSWindow*)r->window;
+  NSView* sv = shell_content();
+  NSWindow* sw = sv ? [sv window] : nil;
+  char d[400];
+  snprintf(d, sizeof(d), "probe=%s page_occluded_visible=%d page_visible=%d page_alpha=%.2f page_sharing=%lu"
+           " page_key=%d page_level=%ld page_parent=%d shell_occluded_visible=%d shell_key=%d app_active=%d"
+           " mirror_attached=%d context_id=%u",
+           mode == 1 ? "c1" : mode == 2 ? "c2" : "base",
+           ([pw occlusionState] & NSWindowOcclusionStateVisible) ? 1 : 0, [pw isVisible] ? 1 : 0,
+           [pw alphaValue], (unsigned long)[pw sharingType], [pw isKeyWindow] ? 1 : 0, (long)[pw level],
+           [pw parentWindow] == sw ? 1 : 0,
+           sw && ([sw occlusionState] & NSWindowOcclusionStateVisible) ? 1 : 0, [sw isKeyWindow] ? 1 : 0,
+           [NSApp isActive] ? 1 : 0, g_mirror.view != nil, g_mirror.context);
+  shim_mac_page_receipt_record("mirror_probe", r, d);
 }
 
 static void stop_recheck(void) {
@@ -144,8 +185,9 @@ static void start_recheck(void) {
   if (g_mirror.recheck) return;
   g_mirror.recheck = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
   if (!g_mirror.recheck) return;
-  dispatch_source_set_timer(g_mirror.recheck, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC),
-                            250 * NSEC_PER_MSEC, 25 * NSEC_PER_MSEC);
+  uint64_t ms = shim_mac_mirror_probe_mode() == 2 ? 16 : 250; /* probe c2: refresh every frame */
+  dispatch_source_set_timer(g_mirror.recheck, dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC),
+                            ms * NSEC_PER_MSEC, ms * NSEC_PER_MSEC / 10);
   dispatch_source_set_event_handler(g_mirror.recheck, ^{ recheck_tick(); });
   dispatch_resume(g_mirror.recheck);
 }
@@ -258,6 +300,11 @@ static void recheck_tick(void) {
     g_mirror.page_window = nil; /* may already be gone; never touch it */
     detach(NULL, "record_gone");
     return;
+  }
+  probe_report(r);
+  if (shim_mac_mirror_probe_mode() == 2 && g_mirror.view) {
+    [CATransaction flush];
+    [[g_mirror.view window] displayIfNeeded];
   }
   const char* cause = "none";
   uint32_t context = shim_mac_layer_host_page_context((NSWindow*)r->window, &cause);
