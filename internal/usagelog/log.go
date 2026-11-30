@@ -159,6 +159,17 @@ func (l *Log) refuseRequired(line Line, path string, cause error, uncertain bool
 	return &RequiredAppendError{Path: path, Cause: cause, MayHaveLanded: uncertain}
 }
 
+// RefuseRequired records a required append that was refused before AppendRequired
+// could reach its write path, such as an idempotency lookup read failure.
+func (l *Log) RefuseRequired(line Line, cause error, uncertain bool) error {
+	if line.At.IsZero() {
+		return fmt.Errorf("usage line of kind %q has no time", line.Kind)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.refuseRequired(line, Path(line.At), cause, uncertain)
+}
+
 // hold keeps a refused line for the next Append and records the loss: which line,
 // whose it was, and that it is lost if the process exits before a later write
 // takes it.
@@ -167,7 +178,7 @@ func (l *Log) hold(line Line, cause error, uncertain bool) {
 	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", "not_written"}
 	fields = append(fields, a.fields()...)
 	fields = append(fields, "held_lines", len(l.held)+1, "retry", "before the next usage write",
-		"effect", "this usage line is not in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first",
+		"effect", "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first",
 		"cause", cause.Error())
 	if len(l.held) >= maxHeldLines {
 		dropped := l.held[0]
@@ -236,9 +247,13 @@ func (l *Log) flushHeld() error {
 type lineIdentity struct {
 	attempt   string
 	operation string
+	commandID string
 }
 
 func (i lineIdentity) fields() []any {
+	if i.commandID != "" {
+		return []any{"command_id", i.commandID}
+	}
 	if i.attempt == "" && i.operation == "" {
 		return nil
 	}
@@ -246,6 +261,9 @@ func (i lineIdentity) fields() []any {
 }
 
 func (l Line) identity() lineIdentity {
+	if l.Kind == KindCharge && l.Charge != nil {
+		return lineIdentity{commandID: string(l.Charge.CommandID)}
+	}
 	if l.Request == nil {
 		return lineIdentity{}
 	}

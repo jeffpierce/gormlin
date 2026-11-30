@@ -4,8 +4,10 @@ package subscriptioncomparison
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,8 +23,9 @@ func TestLockedChargeIsRefusedThenRetryWritesOneLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	homes := &homes.Homes{Usage: usagelog.New(files, nil)}
-	store := NewStore(homes, stubUsage{}, stubValuer{})
+	usage := usagelog.New(files, nil)
+	homeSet := &homes.Homes{Usage: usage}
+	store := NewStore(homeSet, stubUsage{}, stubValuer{})
 	scope := seam.SubscriptionPeriodScope{AccountID: "acct", VendorID: seam.ProviderVendorOpenAI,
 		PeriodStart: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 	path, err := files.Path(usagelog.Path(time.Now()))
@@ -46,6 +49,11 @@ func TestLockedChargeIsRefusedThenRetryWritesOneLine(t *testing.T) {
 	request := seam.SubscriptionChargeRecordRequest{SubscriptionPeriodScope: scope, CommandID: "charge", Amount: "20", Currency: "USD", EvidenceSource: "receipt"}
 	if _, err := store.RecordCharge(context.Background(), request); err == nil {
 		t.Fatal("locked charge was reported saved")
+	} else {
+		var refusal *UsageLogRefusalError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.OperatorMessage(), "in use by another program") {
+			t.Fatalf("locked charge message=%v", err)
+		}
 	}
 	if len(store.evidence) != 0 {
 		t.Fatalf("refused charge entered memory: %d", len(store.evidence))

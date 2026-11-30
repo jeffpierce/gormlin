@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
@@ -23,10 +24,14 @@ type UsageLogRefusalError struct {
 func (e *UsageLogRefusalError) Error() string { return "usage log write refused: " + e.Cause.Error() }
 func (e *UsageLogRefusalError) Unwrap() error { return e.Cause }
 func (e *UsageLogRefusalError) OperatorMessage() string {
-	if e.MayHaveLanded {
-		return "Could not confirm saved: the usage log could not be checked (it may be in use by another program). Retrying is safe."
+	cause := filestore.AppendCauseSummary(e.Cause)
+	if cause == "in use by another program" {
+		cause = "the usage log is in use by another program"
 	}
-	return "Not saved: the usage log could not be written (it may be in use by another program). Retrying is safe."
+	if e.MayHaveLanded {
+		return "Could not confirm saved: " + cause + ". Retrying is safe."
+	}
+	return "Not saved: " + cause + ". Retrying is safe."
 }
 
 var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
@@ -45,31 +50,35 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
-	for _, evidence := range s.evidence {
-		if evidence.CommandID == request.CommandID {
-			return evidence, nil
-		}
-	}
-	line, found, findErr := s.log.FindChargeCommandID(string(request.CommandID))
-	if findErr != nil {
-		return seam.SubscriptionChargeEvidence{}, &UsageLogRefusalError{Cause: fmt.Errorf("check command idempotency: %w", findErr), MayHaveLanded: true}
-	}
-	if found {
-		s.evidence = append(s.evidence, *line.Charge)
-		return *line.Charge, nil
-	}
-	if request.SupersedesEvidenceID != "" && !s.supersedable(request) {
-		s.slog.Info("subscription comparison: charge refused", "module", "subscriptioncomparison", "receipt", true,
-			"account_id", request.AccountID, "supersedes", request.SupersedesEvidenceID, "decision", "invalid_revision")
-		return seam.SubscriptionChargeEvidence{}, ErrInvalidRevision
-	}
 	item := seam.SubscriptionChargeEvidence{
 		EvidenceID: seam.NewOpaqueID(), CommandID: request.CommandID,
 		SupersedesEvidenceID: request.SupersedesEvidenceID, AccountID: request.AccountID, VendorID: request.VendorID,
 		PeriodStart: request.PeriodStart.UTC(), PeriodEnd: request.PeriodEnd.UTC(), Amount: request.Amount,
 		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: time.Now().UTC(),
 	}
-	err := s.log.AppendRequired(usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item})
+	line := usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item}
+	for _, evidence := range s.evidence {
+		if evidence.CommandID == request.CommandID {
+			return evidence, nil
+		}
+	}
+	foundLine, found, findErr := s.log.FindChargeCommandID(string(request.CommandID))
+	if findErr != nil {
+		cause := fmt.Errorf("check command idempotency: %w", findErr)
+		refusal := s.log.RefuseRequired(line, cause, true)
+		return seam.SubscriptionChargeEvidence{}, &UsageLogRefusalError{Cause: refusal, MayHaveLanded: true}
+	}
+	if found {
+		s.evidence = append(s.evidence, *foundLine.Charge)
+		return *foundLine.Charge, nil
+	}
+	if request.SupersedesEvidenceID != "" && !s.supersedable(request) {
+		s.slog.Error("subscription comparison: charge refused", "module", "subscriptioncomparison", "path", usagelog.Path(item.RecordedAt),
+			"account_id", request.AccountID, "supersedes", request.SupersedesEvidenceID,
+			"decision", "refused", "cause", ErrInvalidRevision.Error(), "receipt", true)
+		return seam.SubscriptionChargeEvidence{}, ErrInvalidRevision
+	}
+	err := s.log.AppendRequired(line)
 	if err != nil {
 		var required *usagelog.RequiredAppendError
 		uncertain := errors.As(err, &required) && required.MayHaveLanded

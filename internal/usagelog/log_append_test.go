@@ -68,6 +68,20 @@ func TestHeldBoundReportsUncertainAndDefinitelyUnwrittenTruthfully(t *testing.T)
 	}
 }
 
+func TestUncertainHoldSaysLineMayOrMayNotHaveLanded(t *testing.T) {
+	files, err := filestore.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	l := New(files, slog.New(slog.NewTextHandler(&output, nil)))
+	l.hold(testRequestLine(), errors.New("injected sync failure"), true)
+	receipt := output.String()
+	if !strings.Contains(receipt, "may or may not be in the month file") || strings.Contains(receipt, "is not in the month file") {
+		t.Fatalf("uncertain hold receipt=%s", receipt)
+	}
+}
+
 func testRequestLine() Line {
 	return Line{Kind: KindRequest, At: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), Request: &Request{Attempt: "attempt-1", Operation: "operation-1"}}
 }

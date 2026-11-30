@@ -1,4 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
+import { chargeCommandID, finishChargeCommand } from './chargeCommandID';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { SubscriptionComparisonClient } from './subscriptionClient';
 import type { SubscriptionChargeEvidence, SubscriptionPeriodComparisonReply } from '../bridge/generated/usage.gen';
@@ -131,7 +132,6 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState('');
   const requestEpoch = useRef(0);
-  const commandIDs = useRef(new Map<string, string>());
   const pageInFlight = useRef<string | null>(null);
   const seenHistoryCursors = useRef(new Set<string>());
   const chargeWriteInFlight = useRef(false);
@@ -213,10 +213,9 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
     const submittedScopeKey = scopeKey;
     const input = { ...scope, amount, currency, evidence_source: evidenceSource.trim(),
       ...(correctionTarget ? { supersedes_evidence_id: correctionTarget } : {}) };
-    const key = JSON.stringify(input);
-    let id = commandIDs.current.get(key);
+    let command: { key: string; id: string };
     try {
-      if (!id) { id = commandID(); commandIDs.current.set(key, id); }
+      command = chargeCommandID(input, commandID);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Charge evidence command could not be identified.');
       return;
@@ -225,7 +224,8 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
     chargeWriteInFlight.current = true;
     setBusy('Recording fixed-charge evidence…'); setError(''); setNotice('');
     try {
-      await client.recordSubscriptionCharge({ ...input, command_id: id });
+      await client.recordSubscriptionCharge({ ...input, command_id: command.id });
+      finishChargeCommand(command.key, 'saved');
       chargeWriteInFlight.current = false;
       if (!mounted.current) return;
       setNotice('Fixed-charge evidence was saved.');
@@ -237,6 +237,7 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       await readScope();
     } catch (cause) {
       chargeWriteInFlight.current = false;
+      if (cause instanceof Error && cause.message.includes('Not saved:')) finishChargeCommand(command.key, 'not_written');
       if (mounted.current) {
         const detail = cause instanceof Error ? cause.message : 'Charge evidence could not be recorded.';
         setError(scopeKeyRef.current === submittedScopeKey ? detail : `The previous-scope charge-evidence write did not complete: ${detail}`);

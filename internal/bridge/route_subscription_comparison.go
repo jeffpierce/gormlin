@@ -89,7 +89,7 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 		result, err := run(ctx)
 		if err != nil {
 			if errors.Is(err, subscriptioncomparison.ErrInvalidRevision) {
-				r.replyError(env, seam.CodeProtocolUnqualified, "The selected correction target is not a current evidence revision for this exact period.", log)
+				r.replyError(env, seam.CodeProtocolUnqualified, "Not saved: the selected correction target is not current for this exact period.", log)
 				return
 			}
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, subscriptionChargeFailureMessage(err), log)

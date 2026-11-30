@@ -14,7 +14,7 @@ import (
 func TestSubscriptionChargeRefusalShowsSafeCauseWithoutPath(t *testing.T) {
 	page := &fakePageChannel{}
 	r := &Router{ch: page, log: slog.Default()}
-	err := &subscriptioncomparison.UsageLogRefusalError{Cause: errors.New("usage log usage/2026-11.jsonl: sharing violation"), MayHaveLanded: true}
+	err := &subscriptioncomparison.UsageLogRefusalError{Cause: errors.New("read usage/2026-11.jsonl: access denied"), MayHaveLanded: true}
 	env := Envelope{Kind: KindCommand, SchemaVersion: seam.SchemaSubscriptionChargeRecord, CorrelationID: "charge-1"}
 	r.replyTypedError(env, err, seam.CodeRouteUnavailable, subscriptionChargeFailureMessage(err), slog.Default())
 	posts := page.snapshot()
@@ -33,13 +33,13 @@ func TestSubscriptionChargeRefusalShowsSafeCauseWithoutPath(t *testing.T) {
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.Payload.Message, "in use by another program") || !strings.Contains(reply.Payload.Message, "Retrying is safe") {
+	if !strings.Contains(reply.Payload.Message, "access denied") || !strings.Contains(reply.Payload.Message, "Retrying is safe") {
 		t.Fatalf("operator message=%q", reply.Payload.Message)
 	}
 	if !strings.Contains(reply.Payload.Message, "Could not confirm saved") || strings.Contains(reply.Payload.Message, "Not saved") {
 		t.Fatalf("uncertain write was described as definite loss: %q", reply.Payload.Message)
 	}
-	if strings.Contains(reply.Payload.Message, "usage/2026-11.jsonl") || strings.Contains(reply.Payload.Message, "sharing violation") {
+	if strings.Contains(reply.Payload.Message, "usage/2026-11.jsonl") || strings.Contains(reply.Payload.Message, "in use by another program") {
 		t.Fatalf("raw filesystem detail reached operator message: %q", reply.Payload.Message)
 	}
 }
