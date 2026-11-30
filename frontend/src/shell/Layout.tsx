@@ -196,7 +196,7 @@ function LayoutContent() {
     ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id,
       hostsOtherMakers: routeServesOtherMakersModels(effectiveRouteChoice.route_type_id) } : undefined;
   const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '', announce);
-  const transcriptContentRevision = transcriptRevision(host.messages);
+  const transcriptContentRevision = useMemo(() => transcriptRevision(host.messages), [host.messages]);
   const chatSurface = <ChatSurface {...{
     compact, host, runConversationAction, repository, workflowError, linkError, pasteError, setPasteError, announce,
     modelPicker, usage, effortMutation, controlPanels, childNavigation,

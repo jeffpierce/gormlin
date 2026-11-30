@@ -8,7 +8,8 @@
     "prebuild": "npm run wiregen",
     "build": "vite build",
     "measure:chat-render": "node tests/chat-render-measurement.mjs",
-    "measure:chat-transcript-props": "node tests/chat-surface-transcript-measurement.mjs"
+    "measure:chat-transcript-props": "node tests/layout-transcript-measurement.mjs",
+    "measure:chat-surface-props": "node tests/chat-surface-transcript-measurement.mjs"
   },
   "dependencies": {
     "@tiptap/core": "3.35.0",

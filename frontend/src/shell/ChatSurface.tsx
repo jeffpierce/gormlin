@@ -212,9 +212,10 @@ export function ChatSurface({
     }
     setPasteError(host.addImageFiles(files, capture));
   });
+  const branchConversation = useRef(host.branch); branchConversation.current = host.branch;
   const onBranch = useCallback((request: TranscriptBranchRequest) => {
-    if (conversationId) runConversationAction(host.branch(conversationId, request));
-  }, [conversationId, runConversationAction, host.branch]);
+    if (conversationId) runConversationAction(branchConversation.current(conversationId, request));
+  }, [conversationId, runConversationAction]);
   const transcriptNotices = useMemo(() => <>
     {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
     {linkError && <TranscriptLocalNotice message={linkError} />}
