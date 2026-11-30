@@ -13,10 +13,11 @@ import (
 // RefreshOutcome is what one RefreshRunEvidence did; the evidence sweep counts it in its receipt
 // (dagcontrol/run_evidence_wait.go).
 type RefreshOutcome struct {
-	Unchanged bool   // the run ended and its evidence record is at its current revision: nothing was read or copied
-	Bytes     int64  // bytes this refresh copied into the object store
-	Recorded  bool   // the run ended and its evidence record was written
-	Pending   string // why a run that ended was not recorded (it is exported again at the next start); "" otherwise
+	Unchanged      bool   // the run ended and its evidence record is at its current revision: nothing was read or copied
+	Bytes          int64  // bytes this refresh copied into the object store
+	Recorded       bool   // the run ended and its evidence record was written
+	Pending        string // why a run that ended was not recorded (it is exported again at the next start); "" otherwise
+	JobsNotReached int    // output jobs not reached; -1 means enumeration was interrupted before a total was known
 }
 
 // outputCloseGrace is how long after a command job ends its output capture may still be closing. An ended job whose
@@ -32,6 +33,9 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 		return out, fmt.Errorf("run artifacts: invalid evidence refresh target")
 	}
 	info, infoErr := s.sources.ReadRun(ctx, runID)
+	if isContextFailure(infoErr) {
+		return out, infoErr
+	}
 	ended := infoErr == nil && info.Finished()
 	if ended {
 		if revision, recorded := s.recordedRevision(runID); recorded && revision == info.Revision {
@@ -50,7 +54,9 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	before := s.mem.copiedSources(runID)
 	pending := ""
-	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
+	if err := s.CaptureRunTranscripts(ctx, runID); isContextFailure(err) {
+		return out, err
+	} else if dag.TranscriptTargetMoved(err) {
 		pending = "transcript_target_moved"
 		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else if err != nil && (missingConversation(err) || transcriptTooLarge(err)) {
@@ -70,24 +76,22 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {
+		var incomplete interface{ JobsNotReached() int }
+		if errors.As(err, &incomplete) {
+			out.JobsNotReached = incomplete.JobsNotReached()
+		}
 		return out, err
 	}
-	for _, job := range jobs {
-		_, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
-		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
-			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
-			if outputUnsettled(job, err) == "" {
-				// A property of the ended job that no later refresh changes (its exit was never observed, its capture never
-				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
-				// cause_type=evidence_exit_unobserved) that nobody could act on.
-				s.settleOutput(key, "run output evidence not copied", attrs...)
-			} else {
-				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
-			}
-		}
-		if cause := outputUnsettled(job, err); cause != "" && pending == "" {
-			pending = cause
-		}
+	outputPending, jobsNotReached, err := s.refreshOutputJobs(ctx, runID, jobs, func(ctx context.Context, request seam.RunArtifactEvidenceCapture) error {
+		_, err := s.CaptureRunArtifactEvidence(ctx, request)
+		return err
+	})
+	out.JobsNotReached = jobsNotReached
+	if err != nil {
+		return out, err
+	}
+	if pending == "" {
+		pending = outputPending
 	}
 	out.Bytes = s.mem.copiedBytesSince(runID, before)
 	if !ended {
@@ -106,6 +110,43 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	out.Recorded = true
 	return out, nil
+}
+
+// refreshOutputJobs exports each command job in one run. A context expiry ends this run's pass immediately;
+// jobs after the current capture are retried on the next sweep and never become per-job failures.
+func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs []seam.JobRecord,
+	capture func(context.Context, seam.RunArtifactEvidenceCapture) error) (pending string, jobsNotReached int, err error) {
+	if err := ctx.Err(); err != nil {
+		return pending, len(jobs), err
+	}
+	for i, job := range jobs {
+		if err := ctx.Err(); err != nil {
+			return pending, len(jobs) - i, err
+		}
+		err = capture(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
+		if isContextFailure(err) {
+			return pending, len(jobs) - i - 1, err
+		}
+		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
+			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
+			if outputUnsettled(job, err) == "" {
+				// A property of the ended job that no later refresh changes (its exit was never observed, its capture never
+				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
+				// cause_type=evidence_exit_unobserved) that nobody could act on.
+				s.settleOutput(key, "run output evidence not copied", attrs...)
+			} else {
+				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
+			}
+		}
+		if cause := outputUnsettled(job, err); cause != "" && pending == "" {
+			pending = cause
+		}
+	}
+	return pending, 0, nil
+}
+
+func isContextFailure(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // outputUnsettled says why a command job's output may still be exported later, or "" when it never will be (it was

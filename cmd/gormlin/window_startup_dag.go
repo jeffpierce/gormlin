@@ -34,7 +34,7 @@ func (w *windowStartup) prepareStartupDAG() error {
 		Ready:                w.publishedCh, RunChanges: d.homes.Jobs.ObserveChanges, SubscribeConfig: d.configAuthority.Subscribe,
 		RefreshRunEvidence: func(ctx context.Context, runID seam.OpaqueID) (dagcontrol.RunEvidenceOutcome, error) {
 			out, err := w.composition.normal.runArtifacts.RefreshRunEvidence(ctx, runID)
-			return dagcontrol.RunEvidenceOutcome{Unchanged: out.Unchanged, Bytes: out.Bytes, Recorded: out.Recorded, Pending: out.Pending}, err
+			return dagcontrol.RunEvidenceOutcome{Unchanged: out.Unchanged, Bytes: out.Bytes, Recorded: out.Recorded, Pending: out.Pending, JobsNotReached: out.JobsNotReached}, err
 		},
 		AwaitEvidenceSources: func(ctx context.Context) (int, int, error) {
 			return w.composition.normal.runArtifacts.AwaitJobHistory(ctx)

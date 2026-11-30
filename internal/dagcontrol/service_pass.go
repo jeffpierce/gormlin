@@ -10,6 +10,7 @@ const (
 	runsPerScan        = 25
 	admissionsPerScan  = 2
 	runEvidencePerScan = 25
+	runEvidenceBudget  = 10 * time.Second
 )
 
 // tick is one pass over a page of runs: admissions are recovered, results are

@@ -29,6 +29,10 @@ type runEvidenceRefresh struct {
 	tally       sweepTally // this sweep's counts (run_evidence_wait.go)
 	woken       string     // why this sweep runs
 	retry       retry      // armed while a scan or a refresh failed: a failed read has no event of its own
+	stopStarted time.Time
+	stopSweeps  int
+	stopWarned  bool
+	stopCause   string // cause that owns the current consecutive-stop outage
 }
 
 // A sweep visits every retained run once, including cold-start history; a
@@ -127,7 +131,7 @@ func (r *runEvidenceRefresh) sweep() bool {
 				r.tally.skipped++
 				continue
 			}
-			ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(r.ctx, runEvidenceBudget)
 			refreshed := r.observe(ctx, run.RunID)
 			cancel()
 			if r.ctx.Err() != nil {
@@ -144,6 +148,7 @@ func (r *runEvidenceRefresh) sweep() bool {
 			ok = ok && refreshed
 		}
 		if !more || len(runs) == 0 {
+			r.tally.complete = true
 			return ok
 		}
 		cursor = runs[len(runs)-1].Sequence
@@ -157,7 +162,26 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	if err == nil {
 		r.tally.count(outcome)
 	}
-	if errors.Is(err, context.Canceled) && r.ctx.Err() != nil {
+	// Context failures are accumulated once by the sweep owner, so a large sweep cannot multiply one outage by run.
+	if isEvidenceContextFailure(err) {
+		cause := evidenceContextCause(err)
+		deadline := "none"
+		if at, ok := ctx.Deadline(); ok {
+			deadline = at.UTC().Format(time.RFC3339Nano)
+		}
+		stopping := r.ctx.Err() != nil
+		r.log.Debug("run evidence refresh stopped", "source", "run_artifacts", "run_id", run, "cause", cause,
+			"jobs_not_reached", outcome.JobsNotReached, "deadline", deadline, "service_stopping", stopping)
+		if stopping {
+			return false
+		}
+		r.tally.stoppedRuns++
+		if outcome.JobsNotReached < 0 {
+			r.tally.jobsNotReached, r.tally.jobsNotReachedUnknown = -1, true
+		} else if !r.tally.jobsNotReachedUnknown {
+			r.tally.jobsNotReached += outcome.JobsNotReached
+		}
+		r.tally.addStopCause(cause)
 		return false
 	}
 	prior := r.failures[run]
@@ -177,4 +201,15 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	}
 	r.failures[run] = reason
 	return false
+}
+
+func evidenceContextCause(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "context.deadline_exceeded"
+	}
+	return "context.canceled"
+}
+
+func isEvidenceContextFailure(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

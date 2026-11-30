@@ -1,16 +1,141 @@
 package dagcontrol
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func TestRunEvidenceDeadlineIsNotWarnedAgainBySweep(t *testing.T) {
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)),
+		refresh: func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
+			return RunEvidenceOutcome{}, context.DeadlineExceeded
+		}}
+	if r.observe(context.Background(), "run-1") {
+		t.Fatal("expired refresh was reported complete")
+	}
+	if strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("the sweep added a duplicate WARN for the pass deadline:\n%s", logs.String())
+	}
+}
+
+func TestSweepAggregatesDeadlineOutageAcrossRunsAndRecovers(t *testing.T) {
+	var logs bytes.Buffer
+	var expire atomic.Bool
+	expire.Store(true)
+	runs := []seam.DAGRunSummary{{RunID: "run-1", Sequence: 1, State: "running"}, {RunID: "run-2", Sequence: 2, State: "running"}}
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "catch_up",
+		scan: func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) { return runs, false, nil },
+		refresh: func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
+			if expire.Load() {
+				return RunEvidenceOutcome{JobsNotReached: 4}, context.DeadlineExceeded
+			}
+			return RunEvidenceOutcome{}, nil
+		}}
+	for pass := 0; pass < 3; pass++ {
+		if r.sweep() {
+			t.Fatalf("pass %d with expired run deadlines reported complete", pass+1)
+		}
+	}
+	text := logs.String()
+	if got := strings.Count(text, `msg="run evidence sweep incomplete"`); got != 3 {
+		t.Fatalf("got %d sweep receipts for 3 incomplete sweeps:\n%s", got, text)
+	}
+	if got := strings.Count(text, `level=WARN msg="run evidence sweep incomplete"`); got != 1 {
+		t.Fatalf("got %d outage WARNs, want one:\n%s", got, text)
+	}
+	if !strings.Contains(text, "runs_stopped=2") || !strings.Contains(text, "jobs_not_reached=8") || !strings.Contains(text, "per_run_deadline_ms=10000") || strings.Contains(text, "runs_not_reached=") {
+		t.Fatalf("aggregate receipt lacks pass-wide counts or deadline:\n%s", text)
+	}
+	expire.Store(false)
+	if !r.sweep() {
+		t.Fatal("completed pass reported incomplete")
+	}
+	if got := strings.Count(logs.String(), `msg="run evidence sweep recovered"`); got != 1 {
+		t.Fatalf("got %d recovery INFOs, want one:\n%s", got, logs.String())
+	}
+}
+
+func TestRunEvidenceDeadlineStreakResetsOnClearSweepAndCauseChange(t *testing.T) {
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "change"}
+	emitStop := func(cause string) {
+		r.tally = sweepTally{stoppedRuns: 1, stopCause: cause}
+		r.logSweep(time.Now())
+	}
+	emitClear := func(complete bool) {
+		r.tally = sweepTally{complete: complete}
+		r.logSweep(time.Now())
+	}
+	emitStop("context deadline exceeded")
+	emitStop("context deadline exceeded")
+	if r.stopSweeps != 2 {
+		t.Fatalf("same-cause consecutive stops = %d, want 2", r.stopSweeps)
+	}
+	emitStop("disk deadline exceeded")
+	if r.stopSweeps != 1 || r.stopWarned {
+		t.Fatalf("cause change did not start a fresh outage: streak=%d warned=%v", r.stopSweeps, r.stopWarned)
+	}
+	emitClear(false)
+	if r.stopSweeps != 0 || r.stopWarned {
+		t.Fatalf("a sweep with no deadline stops left escalation armed: streak=%d warned=%v", r.stopSweeps, r.stopWarned)
+	}
+	for i := 0; i < 2; i++ {
+		emitStop("disk deadline exceeded")
+	}
+	if r.stopWarned {
+		t.Fatal("deadline outage escalated before three consecutive stopped sweeps")
+	}
+	emitStop("disk deadline exceeded")
+	if !r.stopWarned || strings.Count(logs.String(), `level=WARN msg="run evidence sweep incomplete"`) != 1 {
+		t.Fatalf("three consecutive stops did not emit exactly one WARN:\n%s", logs.String())
+	}
+	emitClear(true)
+	if r.stopSweeps != 0 || r.stopWarned || strings.Count(logs.String(), `msg="run evidence sweep recovered"`) != 1 {
+		t.Fatalf("completed clear sweep did not recover/reset the outage:\n%s", logs.String())
+	}
+}
+
+func TestSweepReportsUnknownJobCountAsUnknown(t *testing.T) {
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "catch_up",
+		scan: func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) {
+			return []seam.DAGRunSummary{{RunID: "run-1", Sequence: 1}}, false, nil
+		},
+		refresh: func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
+			return RunEvidenceOutcome{JobsNotReached: -1}, context.DeadlineExceeded
+		}}
+	if r.sweep() {
+		t.Fatal("deadline-stopped run was reported complete")
+	}
+	text := logs.String()
+	if !strings.Contains(text, "jobs_not_reached=-1") || !strings.Contains(text, "jobs_not_reached_known=false") {
+		t.Fatalf("interrupted job enumeration was reported as a known count:\n%s", text)
+	}
+}
+
+func TestShutdownCancellationHasNoTimeoutReceiptOrRetryClaim(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: ctx, log: slog.New(slog.NewTextHandler(&logs, nil)), woken: "change",
+		scan: func(context.Context, int64, int) ([]seam.DAGRunSummary, bool, error) { return nil, false, nil }}
+	if !r.sweep() {
+		t.Fatal("shutdown cancellation was treated as a retryable timeout")
+	}
+	if strings.Contains(logs.String(), "run evidence sweep incomplete") || strings.Contains(logs.String(), "next evidence sweep") {
+		t.Fatalf("shutdown cancellation promised a retry or emitted an outage receipt:\n%s", logs.String())
+	}
+}
 
 // The evidence refresh sweeps once when the host is ready and then only when woken: an idle application scans
 // no run. A change wakes a sweep promptly. A refresh that failed is retried at its backoff with no other event.

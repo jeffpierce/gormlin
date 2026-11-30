@@ -88,8 +88,10 @@ func (s *Store) buildRunIndex(ctx context.Context) error {
 	}
 	archived, read, err := s.archivedRecords(ctx)
 	if err != nil {
-		s.log.Warn("command jobs by run could not be indexed", "module", "jobs", "stage", "archive", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds(),
-			"effect", "a run's command jobs are not listed now; the next request tries again")
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			s.log.Warn("command jobs by run could not be indexed", "module", "jobs", "stage", "archive", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds(),
+				"effect", "a run's command jobs are not listed now; the next request tries again")
+		}
 		return err
 	}
 	for _, b := range hot {
@@ -111,15 +113,32 @@ func (s *Store) buildRunIndex(ctx context.Context) error {
 // run's evidence and history list them. Each is read by id (hot or archived); one that is gone since it was indexed
 // is left out and forgotten.
 func (s *Store) JobsForRun(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, runJobsIncomplete{cause: err, notReached: -1}
+	}
 	if err := s.buildRunIndex(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, runJobsIncomplete{cause: err, notReached: -1}
+		}
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, runJobsIncomplete{cause: err, notReached: -1}
 	}
 	ids := s.runs.ids(run)
 	jobs := make([]seam.JobRecord, 0, len(ids))
 	s.mu.Lock()
 	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return nil, runJobsIncomplete{cause: err, notReached: -1}
+		}
 		b, err := s.loadRetained(seam.JobTarget{JobID: id})
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				s.mu.Unlock()
+				return nil, runJobsIncomplete{cause: err, notReached: -1}
+			}
 			var typed *Error
 			if errors.As(err, &typed) && typed.Code == seam.CodeJobMissing {
 				s.runs.drop(run, id)
@@ -140,3 +159,12 @@ func (s *Store) JobsForRun(ctx context.Context, run seam.OpaqueID) ([]seam.JobRe
 	})
 	return jobs, nil
 }
+
+type runJobsIncomplete struct {
+	cause      error
+	notReached int
+}
+
+func (e runJobsIncomplete) Error() string       { return e.cause.Error() }
+func (e runJobsIncomplete) Unwrap() error       { return e.cause }
+func (e runJobsIncomplete) JobsNotReached() int { return e.notReached }
