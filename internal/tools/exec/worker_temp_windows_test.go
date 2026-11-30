@@ -28,10 +28,34 @@ func TestWindowsWorkerGoBuildScratch(t *testing.T) {
 				work = path
 			}
 		}
-		rel, err := filepath.Rel(root, work)
+		// Compare long-form paths: a runner's TEMP can be an 8.3 short name
+		// (RUNNER~1) while go reports the long one (runneradmin), or the reverse.
+		rel, err := filepath.Rel(longPath(t, root), longPath(t, work))
 		if err != nil || !filepath.IsLocal(rel) || rel == "." {
 			t.Fatalf("%s build work folder %q outside %q", tier, work, root)
 		}
 		t.Logf("%s: WORK=%s", tier, work)
+	}
+}
+
+// longPath resolves path to its long, final form so 8.3 short names and long
+// names of the same folder compare equal. The project tier's sandbox folder is
+// gone once the command ends, so it resolves the deepest folder that still
+// exists and keeps the rest of the path as reported.
+func longPath(t *testing.T, path string) string {
+	t.Helper()
+	for dir := path; ; {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			rest, err := filepath.Rel(dir, path)
+			if err != nil {
+				t.Fatalf("relate %q to %q: %v", path, dir, err)
+			}
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("no existing folder above %q", path)
+		}
+		dir = parent
 	}
 }
