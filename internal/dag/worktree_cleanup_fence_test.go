@@ -42,9 +42,13 @@ func TestNestedRunSavedAfterIndexKeepsCheckout(t *testing.T) {
 func TestRunCreationInFlightKeepsCheckout(t *testing.T) {
 	f := newCleanupFixture(t, "parent-run", "failed", "active")
 	var release func()
+	sub := filepath.Join(f.worktree.Path, "sub")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	f.store.SetCommandJobActivityReader(cleanupActivityReader{onFence: func() {
 		var err error
-		if release, err = f.store.claimCheckout(context.Background(), filepath.Join(f.worktree.Path, "sub")); err != nil {
+		if release, err = f.store.claimCheckout(context.Background(), sub); err != nil {
 			t.Error(err)
 		}
 	}})
@@ -85,12 +89,14 @@ func TestRunCreationDuringRemovalIsRefused(t *testing.T) {
 	if !strings.Contains(f.logText.String(), "cause=worker_checkout_being_removed") {
 		t.Fatalf("refusal was not logged with its cause: %s", f.logText.String())
 	}
-	// Once removal is over a claim succeeds again.
-	release, err := f.store.claimCheckout(context.Background(), f.worktree.Path)
-	if err != nil {
+	// Once removal is over the checkout is gone, and a claim on it is refused as
+	// stale (not as "being removed") so no run is saved against a missing folder.
+	if release, err := f.store.claimCheckout(context.Background(), f.worktree.Path); err == nil || !strings.Contains(err.Error(), "no longer exists") {
+		if release != nil {
+			release()
+		}
 		t.Fatalf("claim after removal: %v", err)
 	}
-	release()
 }
 
 // A nested run recorded without the repository's common git directory cannot be

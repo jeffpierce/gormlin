@@ -15,6 +15,11 @@ import (
 const (
 	cleanupDirtyCause   = "worktree_uncommitted_changes"
 	cleanupIgnoredCause = "worktree_ignored_files_not_build_output"
+	// cleanupHiddenCause: a tracked file has git's assume-unchanged or skip-worktree
+	// bit, so git status cannot say whether it was edited.
+	cleanupHiddenCause = "worktree_hidden_tracked_edits_possible"
+	// cleanupNestedRepoCause: a repository or git directory lives inside ignored output.
+	cleanupNestedRepoCause = "worktree_nested_repository_in_ignored_output"
 )
 
 // SweepTerminalWorktrees runs after review load and is the only automatic
@@ -42,6 +47,7 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 			return fmt.Errorf("dag: startup worktree sweep could not read run %s: %w", job.ID, err)
 		}
 		if !terminalRunForCleanup(run) {
+			s.logLiveRunWorktrees(ctx, run)
 			continue
 		}
 		candidates = append(candidates, run)
@@ -87,6 +93,22 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 	return nil
 }
 
+// logLiveRunWorktrees says, once per run, that the checkouts of a run that is
+// not terminal are left alone: a sweep keeps them and is silent about nothing.
+func (s *Store) logLiveRunWorktrees(ctx context.Context, run *runDoc) {
+	kept := 0
+	for _, task := range run.Tasks {
+		for _, attempt := range task.Attempts {
+			if wt := attempt.Worktree; wt != nil && wt.State != "removed" && wt.State != "empty" {
+				kept++
+			}
+		}
+	}
+	if kept > 0 {
+		s.log.InfoContext(ctx, "DAG startup kept worktrees of a run that is not finished", "module", "dag", "run_id", run.RunID, "run_state", run.State, "worktrees", kept, "cause", "run_not_terminal")
+	}
+}
+
 func (s *Store) cleanupTerminalRun(ctx context.Context, runID seam.OpaqueID) error {
 	return s.cleanupTerminalRunWith(ctx, runID, newSweepState())
 }
@@ -117,6 +139,14 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 	var cleanupErrors []error
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
+			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" {
+				cause := ""
+				if wt.Cleanup != nil {
+					cause = wt.Cleanup.Cause
+				}
+				s.log.InfoContext(ctx, "DAG startup kept worktree already retained for its work", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", "already_retained", "retained_cause", cause)
+				continue
+			}
 			_, _, _, ok, err := s.cleanupGate(ctx, run.RunID, task.ID, attempt.ID, st)
 			if err != nil {
 				cleanupErrors = append(cleanupErrors, fmt.Errorf("task %s attempt %s: %w", task.ID, attempt.ID, err))

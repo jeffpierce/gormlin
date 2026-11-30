@@ -169,6 +169,15 @@ func (s *Store) keepWorkHeld(ctx context.Context, run *runDoc, task *taskDoc, at
 	if count > 0 {
 		return true, s.retainCleanup(ctx, run, task, attempt, cleanupDirtyCause, count, "DAG terminal worktree retained with uncommitted changes")
 	}
+	// An edit to a file with git's assume-unchanged or skip-worktree bit shows as
+	// a clean status; removal would still delete it.
+	hidden, err := gitworktree.HiddenTrackedPaths(ctx, s.log, path)
+	if err != nil {
+		return false, err
+	}
+	if len(hidden) > 0 {
+		return true, s.retainCleanup(ctx, run, task, attempt, cleanupHiddenCause, len(hidden), "DAG terminal worktree retained with tracked files git is told not to look at", "first_hidden_path", hidden[0])
+	}
 	ignored, err := gitworktree.IgnoredPaths(ctx, s.log, path)
 	if err != nil {
 		return false, err
@@ -177,6 +186,16 @@ func (s *Store) keepWorkHeld(ctx context.Context, run *runDoc, task *taskDoc, at
 	for _, p := range ignored {
 		if !gitworktree.ReproducibleIgnored(p) {
 			own = append(own, p)
+			continue
+		}
+		// Even "build output" is not removed if an independent repository or git
+		// directory lives in it: deleting it would take the repository with it.
+		nested, err := gitworktree.NestedRepository(ctx, path, p)
+		if err != nil {
+			return false, err
+		}
+		if nested != "" {
+			return true, s.retainCleanup(ctx, run, task, attempt, cleanupNestedRepoCause, 1, "DAG terminal worktree retained with a nested repository inside ignored build output", "nested_git_path", nested)
 		}
 	}
 	if len(own) == 0 {

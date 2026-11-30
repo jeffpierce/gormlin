@@ -154,8 +154,8 @@ func (s *Store) nestedRunHold(ctx context.Context, run *runDoc, wt *worktreeDoc,
 		// The nested run's artifacts are read from branch objects after this
 		// checkout is gone, which only works through the repository's shared git
 		// directory. A run recorded without it keeps the checkout.
-		if nested.WorktreeBase == nil || nested.WorktreeBase.CommonDir == "" {
-			return "nested_run_repository_not_durable", nil
+		if cause := nestedRepositoryHold(ctx, s.log, nested, wt); cause != "" {
+			return cause, nil
 		}
 	}
 	return "", nil
@@ -193,7 +193,7 @@ func (s *Store) nestedRunsIn(path string, st *sweepState) ([]seam.OpaqueID, erro
 				used = append(used, other.Workspace.Selection.Path)
 			}
 			if other.WorktreeBase != nil {
-				used = append(used, other.WorktreeBase.Repo)
+				used = append(used, other.WorktreeBase.Repo, other.WorktreeBase.CommonDir)
 			}
 			seen := map[string]bool{}
 			for _, p := range used {
