@@ -53,3 +53,20 @@ func TestTaskNoteToolFamilyDispatchesQualifiedControl(t *testing.T) {
 		t.Fatalf("task_note family command = %+v", got)
 	}
 }
+
+func TestReview398RetryTextToolFamilyDispatches(t *testing.T) {
+	endpoint := seam.SurfaceEndpoint{PrincipalID: "principal"}
+	origin := &seam.AcceptedOrigin{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: "parent"}, Kind: seam.WriterKindLocalGUI}
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "prime-operation", ToolCallID: "call-retry",
+		AcceptedOrigin: origin, StandingAgentID: "prime", ConfigRevision: seam.ConfigRevisionInt(1)})
+	control := &noteFamilyControl{}
+	handler := Handler(Config{Lifetime: context.Background(), Store: noteFamilyCaller{}, Control: control, Endpoint: endpoint,
+		ReadConfig: func(context.Context) (config.Snapshot, error) { return config.Snapshot{}, nil }})
+	call := tools.ToolCall{ID: "call-retry", Name: "dag", Arguments: json.RawMessage(`{"action":"retry","run_id":"run-1","task_id":"task-1","text":"continue from the boundary test"}`)}
+	if _, err := handler(ctx, call); err != nil {
+		t.Fatal(err)
+	}
+	if got := control.command; got.Action != seam.DAGActionRetry || got.RunID != "run-1" || got.TaskID != "task-1" || got.Reason != "continue from the boundary test" {
+		t.Fatalf("retry text tool command = %+v", got)
+	}
+}
