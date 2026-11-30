@@ -20,7 +20,7 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 			// for the same origin finishes.
 			op.turn.Set("decision", "deferred")
 			op.turn.SetOutcome(seam.UnitOutcomeHeld)
-			op.turn.SetCause(unsettledCause(unsettled))
+			setTurnCauseValue(op.turn, unsettledCause(unsettled))
 			return seam.Accepted{}, admissionErr
 		}
 		// A deliberate refusal is recorded as the work's decision. An ordinary
@@ -39,6 +39,7 @@ func (a *Authority) finishSendAdmission(ctx context.Context, job *dispatchJob, a
 	if existing != nil {
 		a.releaseUndispatched(op)
 		noteSendDecision(op.turn, *existing, "same_command_replay")
+		noteSavedPendingDecision(ctx, op.turn, *existing)
 		return *existing, nil
 	}
 	if call, _ := ctx.Value(retainedWorkCallKey{}).(*retainedWorkCall); call != nil && call.owner != nil {

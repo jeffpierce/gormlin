@@ -43,6 +43,6 @@ func endSuspendedTurn(job *dispatchJob, now time.Time) {
 		effect = seam.EffectObserved
 	}
 	turn.SetEffect(effect)
-	turn.SetCause(seam.Cause{Source: "internal/message", Type: "policy_park_suspended", Detail: cause})
-	turn.End(nil)
+	setTurnCauseValue(turn, seam.Cause{Source: "internal/message", Type: "policy_park_suspended", Detail: cause})
+	endTurn(turn)
 }

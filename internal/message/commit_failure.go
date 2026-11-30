@@ -33,7 +33,7 @@ func (a *Authority) finishCommitFailure(job *dispatchJob, result seam.Result, re
 	// hold it, or nobody can say whether it does.
 	turn := job.op.turn
 	turn.Set("commit_uncertain", uncertain)
-	turn.Set("commit_cause", cause.Error())
+	turn.Set("commit_cause", operatorText(cause.Error()))
 	turn.SetEffect(seam.EffectObserved)
 	if uncertain {
 		turn.SetEffect(seam.EffectUnknown)

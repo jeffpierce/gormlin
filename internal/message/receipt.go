@@ -120,7 +120,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			a.finishCommitFailure(job, result, receipt, err, log)
 			return
 		}
-		job.op.turn.Set("partial_commit_cause", err.Error()) // its kind joins the cause chain below
+		job.op.turn.Set("partial_commit_cause", operatorText(err.Error())) // its kind joins the cause chain below
 		job.op.turn.SetEffect(seam.EffectUnknown)
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
@@ -267,7 +267,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		}
 	}
 
-	op.turn.End(nil) // once, after the terminal bookkeeping and before anyone hears the operation ended
+	endTurn(op.turn) // once, after the terminal bookkeeping and before anyone hears the operation ended
 	if a.onTerminal != nil {
 		a.onTerminal(op.operationID)
 	}

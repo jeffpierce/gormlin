@@ -123,7 +123,7 @@ func noteSendDecision(turn *diag.Unit, accepted seam.Accepted, cause string) {
 				turn.MarkOperatorActionable()
 			}
 		} else if cause != "" {
-			turn.SetCause(seam.Cause{Code: seam.Code(cause), Source: "internal/message"})
+			setTurnCauseValue(turn, seam.Cause{Code: seam.Code(cause), Source: "internal/message"})
 		}
 	}
 }
@@ -131,9 +131,9 @@ func noteSendDecision(turn *diag.Unit, accepted seam.Accepted, cause string) {
 // setTurnCause records a typed error as the turn's cause. The closed reason
 // code has no place in seam.Cause, so it travels as a field.
 func setTurnCause(turn *diag.Unit, typed seam.TypedError) {
-	turn.SetCause(seam.CauseFromTypedError(typed))
+	setTurnCauseValue(turn, seam.CauseFromTypedError(typed))
 	if typed.UnderlyingCause.Reason != "" {
-		turn.Set("cause_reason", typed.UnderlyingCause.Reason)
+		turn.Set("cause_reason", operatorText(typed.UnderlyingCause.Reason))
 	}
 }
 
@@ -145,8 +145,9 @@ func settleUnqueuedTurn(turn *diag.Unit, err error) {
 	turn.SetEffect(seam.EffectNone)
 	if err != nil {
 		turn.Set("return_error_type", typedCauseType(err))
-		turn.Set("return_error", err.Error())
+		turn.Set("return_error", operatorText(err.Error()))
 	}
+	causeFromReturnedError(turn, err)
 }
 
 // unitOutcomeFor maps the wire outcome onto the unit vocabulary. Interrupted
@@ -259,6 +260,6 @@ func endReleasedTurn(turn *diag.Unit) {
 	turn.Set("admission_unresolved", true)
 	turn.SetOutcome(seam.UnitOutcomeCancelled)
 	turn.SetEffect(seam.EffectNone)
-	turn.SetCause(seam.Cause{Source: "internal/message", Type: "host_shutdown", Code: seam.CodeCancelled})
-	turn.End(nil)
+	setTurnCauseValue(turn, seam.Cause{Source: "internal/message", Type: "host_shutdown", Code: seam.CodeCancelled})
+	endTurn(turn)
 }

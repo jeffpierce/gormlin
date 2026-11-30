@@ -31,6 +31,7 @@ func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand,
 	}
 	if existing != nil {
 		noteSendDecision(diag.UnitFrom(ctx), *existing, "same_command_replay")
+		noteSavedPendingDecision(ctx, diag.UnitFrom(ctx), *existing)
 		return *existing, nil
 	}
 	if decision == nil {

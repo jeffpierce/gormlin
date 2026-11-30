@@ -22,6 +22,7 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	}
 	var cmd seam.SendCommand
 	stage, owned := "work_capability", false
+	ctx, _ = seam.WithWorkDecisionSaves(ctx) // a replay that saved a pending decision says so
 	defer func() {
 		if !owned {
 			a.endWorkEntry(ctx, cmd, stage, res, err)

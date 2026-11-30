@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,7 +31,24 @@ func (a *Authority) endWorkEntry(ctx context.Context, cmd seam.SendCommand, stag
 	turn.Set("replay_state", string(res.Accepted.State))
 	turn.SetOutcome(seam.UnitOutcomeNoop)
 	turn.SetEffect(seam.EffectNone)
-	turn.End(nil)
+	noteSavedPendingDecision(ctx, turn, res.Accepted)
+	endTurn(turn)
+}
+
+// noteSavedPendingDecision turns a replay's noop into what it did when the
+// call that produced it finished saving a decision an earlier call left
+// pending: the decision is now committed in the transcript.
+func noteSavedPendingDecision(ctx context.Context, turn *diag.Unit, replay seam.Accepted) {
+	d, saved := seam.WorkDecisionSavesFrom(ctx).SavedFor(replay.OperationID)
+	if !saved {
+		return
+	}
+	turn.Set("decision", "replay_saved_pending_decision")
+	turn.Set("work_decision_id", string(d.DecisionID))
+	turn.Set("work_decision_receipt_id", string(d.ReceiptID))
+	turn.Set("work_decision_outcome", string(d.Outcome))
+	turn.SetOutcome(seam.UnitOutcomeCompleted)
+	turn.SetEffect(seam.EffectCommitted)
 }
 
 // endEntryRefusal: a typed refusal is a routine refused turn unless its error
@@ -46,17 +64,18 @@ func (a *Authority) endEntryRefusal(ctx context.Context, cmd seam.SendCommand, s
 		turn.Set("retained_operation_id", string(unsettled.OperationID))
 		turn.SetOutcome(seam.UnitOutcomeHeld)
 		turn.SetEffect(seam.EffectNone)
-		turn.SetCause(unsettledCause(unsettled))
-		turn.End(nil)
+		setTurnCauseValue(turn, unsettledCause(unsettled))
+		endTurn(turn)
 		return
 	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		turn.SetEffect(seam.EffectNone)
 		noteSendDecision(turn, seam.Accepted{State: seam.AcceptanceRejected, Error: &typed}, "")
-		turn.End(nil)
+		endTurn(turn)
 		return
 	}
+	causeFromReturnedError(turn, err)
 	turn.End(&err)
 }
 
