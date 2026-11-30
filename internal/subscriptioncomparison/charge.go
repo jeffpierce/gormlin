@@ -34,6 +34,28 @@ func (e *UsageLogRefusalError) OperatorMessage() string {
 	return "Not saved: " + cause + ". Retrying is safe."
 }
 
+// Typed outcomes carried on the bridge error reply as cause_detail, so the page
+// decides whether a charge is definitely absent from the usage log or may be
+// present without reading the operator sentence.
+const (
+	OutcomeNotSaved  = "charge_not_saved"
+	OutcomeUncertain = "charge_uncertain"
+)
+
+// Outcome names the durability state of a refused charge: OutcomeUncertain when
+// the line may have landed, OutcomeNotSaved when it is definitely absent, and ""
+// for an error that says nothing about the usage log.
+func Outcome(err error) string {
+	var refusal *UsageLogRefusalError
+	switch {
+	case errors.As(err, &refusal) && refusal.MayHaveLanded:
+		return OutcomeUncertain
+	case errors.As(err, &refusal), errors.Is(err, ErrInvalidRevision):
+		return OutcomeNotSaved
+	}
+	return ""
+}
+
 var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
@@ -54,7 +76,7 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 		EvidenceID: seam.NewOpaqueID(), CommandID: request.CommandID,
 		SupersedesEvidenceID: request.SupersedesEvidenceID, AccountID: request.AccountID, VendorID: request.VendorID,
 		PeriodStart: request.PeriodStart.UTC(), PeriodEnd: request.PeriodEnd.UTC(), Amount: request.Amount,
-		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: time.Now().UTC(),
+		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: s.now().UTC(),
 	}
 	line := usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item}
 	for _, evidence := range s.evidence {

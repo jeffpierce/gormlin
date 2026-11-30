@@ -175,11 +175,18 @@ func (l *Log) RefuseRequired(line Line, cause error, uncertain bool) error {
 // takes it.
 func (l *Log) hold(line Line, cause error, uncertain bool) {
 	a := line.identity()
-	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", "not_written"}
+	// A definite refusal left nothing in the month file; an uncertain one may have
+	// landed, so it is neither reported as not written nor as lost on exit.
+	decision := "not_written"
+	effect := "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first"
+	if uncertain {
+		decision = "uncertain"
+		effect = "this usage line may or may not be in the month file; it is held in memory and checked against the file before the next usage write, and if Gormlin exits first it stays unconfirmed"
+	}
+	fields := []any{"module", "usage", "path", Path(line.At), "kind", line.Kind, "decision", decision}
 	fields = append(fields, a.fields()...)
 	fields = append(fields, "held_lines", len(l.held)+1, "retry", "before the next usage write",
-		"effect", "this usage line may or may not be in the month file; it is held in memory and retried before the next usage write, and lost if Gormlin exits first",
-		"cause", cause.Error())
+		"effect", effect, "cause", cause.Error())
 	if len(l.held) >= maxHeldLines {
 		dropped := l.held[0]
 		droppedFields := []any{"module", "usage", "path", Path(dropped.line.At), "kind", dropped.line.Kind, "bound", maxHeldLines}

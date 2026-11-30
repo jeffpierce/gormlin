@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,6 +24,7 @@ type Store struct {
 	slog     *slog.Logger
 	usage    seam.UsageScopeSnapshotReader
 	valuer   CapturedValuator
+	now      func() time.Time // the clock a charge is stamped with; tests inject one
 	mu       sync.Mutex
 	evidence []seam.SubscriptionChargeEvidence // append order
 	loaded   bool                              // evidence holds the usage log's charges (loadLocked)
@@ -31,7 +33,7 @@ type Store struct {
 func NewStore(l *homes.Homes, usage seam.UsageScopeSnapshotReader, valuator CapturedValuator) *Store {
 	logger := slog.Default()
 	log := l.Usage
-	return &Store{log: log, slog: logger, usage: usage, valuer: valuator}
+	return &Store{log: log, slog: logger, usage: usage, valuer: valuator, now: time.Now}
 }
 
 var _ seam.SubscriptionPeriodComparisonAuthority = (*Store)(nil)

@@ -3,7 +3,9 @@
 package usagelog
 
 import (
+	"encoding/json"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -54,16 +56,26 @@ func TestLockedMonthHoldsTurnLineThenWritesItOnce(t *testing.T) {
 	_ = windows.CloseHandle(h)
 	next := line
 	next.At = next.At.Add(time.Second)
-	next.Request.Attempt = "later"
+	request := *line.Request // a copy: the held line keeps its own attempt ID
+	request.Attempt = "later"
+	next.Request = &request
 	if written, err := l.Append(next); err != nil || !written {
 		t.Fatalf("after unlock append = %v, %v", written, err)
 	}
-	count := 0
-	if err := files.ReadJSONL(rel, func([]byte) error { count++; return nil }); err != nil {
+	var attempts []string
+	if err := files.ReadJSONL(rel, func(raw []byte) error {
+		var persisted Line
+		if err := json.Unmarshal(raw, &persisted); err != nil {
+			return err
+		}
+		attempts = append(attempts, string(persisted.Attempt))
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if count != 3 || len(l.held) != 0 {
-		t.Fatalf("file lines=%d held=%d, want 3 and 0", count, len(l.held))
+	want := []string{"seed", string(line.Request.Attempt), "later"}
+	if !reflect.DeepEqual(attempts, want) || len(l.held) != 0 {
+		t.Fatalf("persisted attempts=%v held=%d, want %v and 0", attempts, len(l.held), want)
 	}
 }
 

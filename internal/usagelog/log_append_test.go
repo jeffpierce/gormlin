@@ -82,6 +82,32 @@ func TestUncertainHoldSaysLineMayOrMayNotHaveLanded(t *testing.T) {
 	}
 }
 
+func TestHeldLineDecisionNamesWhatIsKnown(t *testing.T) {
+	for _, tc := range []struct {
+		uncertain bool
+		decision  string
+		forbidden string
+	}{
+		{true, "decision=uncertain", "decision=not_written"},
+		{false, "decision=not_written", "decision=uncertain"},
+	} {
+		files, err := filestore.New(t.TempDir(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		l := New(files, slog.New(slog.NewTextHandler(&output, nil)))
+		l.hold(testRequestLine(), errors.New("injected refusal"), tc.uncertain)
+		receipt := output.String()
+		if !strings.Contains(receipt, tc.decision) || strings.Contains(receipt, tc.forbidden) {
+			t.Fatalf("uncertain=%v receipt=%s", tc.uncertain, receipt)
+		}
+		if lost := strings.Contains(receipt, "lost if Gormlin exits first"); lost == tc.uncertain {
+			t.Fatalf("uncertain=%v shutdown wording wrong: %s", tc.uncertain, receipt)
+		}
+	}
+}
+
 func testRequestLine() Line {
 	return Line{Kind: KindRequest, At: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), Request: &Request{Attempt: "attempt-1", Operation: "operation-1"}}
 }

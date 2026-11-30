@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/subscriptioncomparison"
 )
 
 // replyError posts a typed gormlin.bridge.error.v1 for env's correlation id. The
@@ -97,13 +98,18 @@ func typedErrorValue(err error) (seam.TypedError, bool) {
 }
 
 // typedCauseDetail is the producer's typed cause for a refusal whose code covers
-// several states. ERR-ORPHAN-HELD is the owner-recovery family's single code, so
+// several states. A refused operator charge carries its durability outcome
+// (charge_not_saved or charge_uncertain) so the page never parses the sentence.
+// ERR-ORPHAN-HELD is the owner-recovery family's single code, so
 // its reply and receipt carry the conversation journal's exact hold cause
 // (dispatch_missing, dispatch_not_active_at_head, native_candidate_required,
 // attachment_target_mismatch, competing_dispatch, accepted_coordinate_invalid,
 // and the release-path causes). A value that is not [a-z][a-z0-9_]{0,63} is
 // omitted rather than put on the wire.
 func typedCauseDetail(err error) string {
+	if outcome := subscriptioncomparison.Outcome(err); outcome != "" {
+		return outcome
+	}
 	value, ok := typedErrorValue(err)
 	if !ok || value.Code != seam.CodeOrphanHeld {
 		return ""
