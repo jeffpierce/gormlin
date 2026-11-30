@@ -37,6 +37,13 @@ func invalid(message string) error {
 	return &Error{Code: seam.CodeProtocolUnqualified, Message: message}
 }
 
+func invalidCause(message, cause string) error {
+	typed := seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation, Retryability: seam.RetryNever,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: message,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/tools/palacememory", Type: cause, Message: message}}
+	return &Error{Code: seam.CodeProtocolUnqualified, Message: message, Cause: typed}
+}
+
 // validateContent: create needs content. An update may omit it (the stored
 // content is kept); an explicitly empty or blank content is refused on both,
 // since replacing a body with nothing is never what an omitted field means.

@@ -12,7 +12,7 @@ func validateEditRequest(p *request) error {
 		return err
 	}
 	if *p.MemoryID <= 0 {
-		return invalid("memory_id must be positive for edit")
+		return invalidCause("memory_id must be positive for edit", "edit_memory_id_required")
 	}
 	if len(p.Edits) == 0 {
 		return invalid("edits must contain at least one edit")
@@ -30,7 +30,14 @@ func validateCopyForwardRequest(p *request) error {
 		return err
 	}
 	if *p.MemoryID <= 0 {
-		return invalid("memory_id must be positive for copy_forward")
+		return invalidCause("memory_id must be positive for copy_forward", "copy_forward_memory_id_required")
 	}
 	return nil
+}
+
+func requestMemoryID(p request) int64 {
+	if p.MemoryID == nil {
+		return 0
+	}
+	return *p.MemoryID
 }

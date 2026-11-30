@@ -75,7 +75,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 				} else if len([]byte(updated)) > seam.PalaceMemoryMaxContentBytes {
 					result, err = Memory{}, memoryEditRefusal("edit result exceeds the 8 MiB content limit", "edit_size_limit")
 				} else {
-					in.Memory = seam.PalaceMemory{ID: current.ID, MemoryType: current.MemoryType, Subject: current.Subject, Content: updated, Keywords: append([]string(nil), current.Keywords...), Tags: append([]string(nil), current.Tags...), Foundational: current.Foundational}
+					in.Memory = seam.PalaceMemory{ID: current.ID, MemoryType: current.MemoryType, Subject: current.Subject, Content: updated, Keywords: append([]string(nil), current.Keywords...), Tags: append([]string(nil), current.Tags...), Foundational: current.Foundational, Archived: current.IsArchived}
 					contentMode = "edited"
 				}
 			}
@@ -107,7 +107,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 			if revision, revisionErr := nextGraphRevision(candidate); revisionErr != nil {
 				err = revisionErr
 			} else {
-				edge := &Edge{SourceID: copySourceID, TargetID: result.ID, RelationType: RelationSupersedes, Class: EdgeClassSemantic, Strength: 1, CreatedAt: now, CreatedBy: "palace.memory.copy_forward", AuthoredBy: stampPtr(writer)}
+				edge := &Edge{SourceID: result.ID, TargetID: copySourceID, RelationType: RelationSupersedes, Class: EdgeClassSemantic, Strength: 1, CreatedAt: now, CreatedBy: "palace.memory.copy_forward", AuthoredBy: stampPtr(writer)}
 				candidate.OutEdges[edge.SourceID] = append(candidate.OutEdges[edge.SourceID], edge)
 				candidate.InEdges[edge.TargetID] = append(candidate.InEdges[edge.TargetID], edge)
 				candidate.GraphRevision = revision
@@ -119,11 +119,15 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err == nil && (in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward") {
 		err = s.guardAgentsWrite(writer, in.Database, engine.Memories[result.ID], result)
 	}
-	if err == nil && in.Action == "save" {
+	if err == nil && (in.Action == "save" || in.Action == "copy_forward") {
 		err = s.guardAgentDefUnique(writer, in.Database, engine.Memories, engine.Memories[result.ID], result)
 	}
 	if err != nil {
-		err = stampMemoryNotFound(err, in.Database, in.Memory.ID)
+		notFoundID := in.Memory.ID
+		if in.Action == "copy_forward" {
+			notFoundID = copySourceID
+		}
+		err = stampMemoryNotFound(err, in.Database, notFoundID)
 		var stale seam.TypedError
 		if errors.As(err, &stale) {
 			cause := string(stale.Code)

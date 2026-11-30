@@ -3,6 +3,7 @@ package palacememory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -56,22 +57,30 @@ func Register(registry *tools.Registry, service seam.PalaceMemoryService) {
 func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if service == nil {
-			return tools.ToolResult{}, &Error{Code: seam.CodeRouteUnavailable, Message: "Palace memory authority is unavailable"}
+			err := &Error{Code: seam.CodeRouteUnavailable, Message: "Palace memory authority is unavailable"}
+			warnUnparsedActionRefusal(ctx, call.Arguments, err)
+			return tools.ToolResult{}, err
 		}
 		p, err := decode(call.Arguments)
 		if err != nil {
+			warnUnparsedActionRefusal(ctx, call.Arguments, err)
 			return tools.ToolResult{}, err
 		}
 		if p.Action != "databases" {
 			p.Database = tools.ResolvePalaceDatabase(ctx, p.Database)
 		}
 		if p.Action != "databases" && p.Database == "" {
-			return tools.ToolResult{}, invalid("database is required when neither a captured personal database nor a configured global default is available")
+			err := invalid("database is required when neither a captured personal database nor a configured global default is available")
+			warnActionRefusal(ctx, p.Action, p.Database, requestMemoryID(p), err)
+			return tools.ToolResult{}, err
 		}
 		if err := ctx.Err(); err != nil {
-			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled, Message: "Palace memory operation was cancelled", Cause: err}
+			refusal := &Error{Code: seam.CodeCancelled, Message: "Palace memory operation was cancelled", Cause: err}
+			warnActionRefusal(ctx, p.Action, p.Database, requestMemoryID(p), refusal)
+			return tools.ToolResult{}, refusal
 		}
 		if err := authorize(ctx, p); err != nil {
+			warnActionRefusal(ctx, p.Action, p.Database, requestMemoryID(p), err)
 			return tools.ToolResult{}, err
 		}
 		slog.DebugContext(ctx, "Palace memory tool dispatch", "module", "tools", "family", FamilyName, "action", p.Action, "database", p.Database)
@@ -102,7 +111,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			receipt, callErr := service.MutateMemory(ctx, p.Mutation())
 			if callErr != nil {
 				if p.Action == "edit" || p.Action == "copy_forward" {
-					slog.WarnContext(ctx, "Palace memory tool refusal", "receipt", true, "action", p.Action, "database", p.Database, "memory_id", *p.MemoryID, "cause", callErr.Error())
+					warnActionRefusal(ctx, p.Action, p.Database, *p.MemoryID, callErr)
 				}
 				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
@@ -124,6 +133,28 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
 	}
+}
+
+func warnUnparsedActionRefusal(ctx context.Context, raw []byte, err error) {
+	var request struct {
+		Action, Database string
+		MemoryID         int64 `json:"memory_id"`
+	}
+	if json.Unmarshal(raw, &request) == nil && (request.Action == "edit" || request.Action == "copy_forward") {
+		warnActionRefusal(ctx, request.Action, request.Database, request.MemoryID, err)
+	}
+}
+
+func warnActionRefusal(ctx context.Context, action, database string, id int64, err error) {
+	if action != "edit" && action != "copy_forward" {
+		return
+	}
+	cause := err.Error()
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
+		cause = typed.UnderlyingCause.Type + ": " + typed.Message
+	}
+	slog.WarnContext(ctx, "Palace memory tool refusal", "receipt", true, "action", action, "database", database, "memory_id", id, "cause", cause)
 }
 
 type queryResult struct {
