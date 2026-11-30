@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { transcriptRevision } from '../src/shell/transcriptRevision.ts';
 
 const built = await build({
   configFile: false, logLevel: 'silent',
@@ -39,6 +40,28 @@ test('wake advances delivery ordering without creating a provider operation on l
   assert.equal(withProvider.operations.length, 1);
   assert.equal(withProvider.operations[0].operationId, 'provider-operation');
   assert.equal(withProvider.stale, null);
+});
+
+test('empty and repeated frame replies keep controller and transcript identity; a real stream change bumps it', () => {
+  const base = newController(coordinate, attachment, 'Parent', 'binding');
+  const empty = mergeControllerFrames(base, []);
+  assert.strictEqual(empty, base);
+  const emptyRevision = transcriptRevision(empty.messages);
+  assert.equal(transcriptRevision(mergeControllerFrames(empty, []).messages), emptyRevision);
+
+  const acceptedState = mergeControllerFrames(base, [wake, accepted]);
+  const beforeDuplicate = transcriptRevision(acceptedState.messages);
+  const duplicate = mergeControllerFrames(acceptedState, [{ ...wake }, { ...accepted }]);
+  assert.strictEqual(duplicate, acceptedState);
+  assert.strictEqual(duplicate.messages, acceptedState.messages);
+  assert.equal(transcriptRevision(duplicate.messages), beforeDuplicate);
+
+  const delta = { frame_id: 'stream-frame', conversation_id: 'parent', conversation_sequence: 3,
+    operation_id: 'provider-operation', schema_version: 'gormlin.message.stream.v1',
+    payload: { event_type: 'content.delta', delta: { text: 'new reply text' } } };
+  const streamed = mergeControllerFrames(acceptedState, [delta]);
+  assert.notStrictEqual(streamed.messages, acceptedState.messages);
+  assert.notEqual(transcriptRevision(streamed.messages), beforeDuplicate);
 });
 
 test('reopened queue-only hydration retains the frame and does not invent a held turn', () => {

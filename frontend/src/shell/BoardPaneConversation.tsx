@@ -22,6 +22,7 @@ export interface BoardPaneConversationView {
   readonly note: string | null;
   readonly messages: readonly ShellMessage[];
   readonly draft: string;
+  readonly draftStore: NonNullable<import('./composerInterface').ComposerProps['draftStore']>;
   readonly images: readonly ComposerImage[];
   readonly modelLabel: string;
   readonly selectedRouteModel: RouteModelChoice | null;
@@ -78,7 +79,7 @@ export function BoardPaneConversation({ view, inbox, noHost, starting, onSend, o
     <Composer onSend={(text, interrupt) => onSend(text, interrupt === true)} onStop={onStop} inbox={inbox} modelLabel={view.modelLabel}
       besideSend={<RunInBackgroundButton conversationId={view.id} surface="board" />} fieldNote={<RunInBackgroundNote conversationId={view.id} />}
       effortLevel={null} effortOverride="" effortSource="admin" accessTier={null} noHost={noHost} starting={starting}
-      selectedRouteModel={view.selectedRouteModel} modelChoicePending={view.modelChoicePending} value={view.draft} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
+      selectedRouteModel={view.selectedRouteModel} modelChoicePending={view.modelChoicePending} draftStore={view.draftStore} onValueChange={onDraft} images={view.images} onRemoveImage={onRemoveImage}
       placeholder={`Message ${agentName}…`} renderUsageStrip={() => <p className="boardPaneConversation__model">{view.modelLabel}</p>} />
   </section>;
 }

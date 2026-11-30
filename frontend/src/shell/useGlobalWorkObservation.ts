@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
@@ -7,6 +7,7 @@ import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
+import { sameGlobalWorkCounts } from './globalWorkCountsProjection';
 
 /** Joins the host's qualified current-work snapshot to retained controllers.
  * A failed read keeps the last snapshot on screen and is reported once per
@@ -16,6 +17,12 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   controllers: Readonly<Record<string, ConversationController>>,
   write: (update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => void) {
   const [counts, setCounts] = useState<HostReady['global_work_counts']>();
+  const countsRef = useRef(counts); countsRef.current = counts;
+  const observeCounts = useCallback((value: HostReady['global_work_counts'] | undefined) => {
+    if (sameGlobalWorkCounts(countsRef.current, value)) return;
+    countsRef.current = value;
+    setCounts(value);
+  }, []);
   const apply = useCallback((value: HostReady['global_work_counts'] | undefined) => {
     const observations = (value?.operations ?? []) as readonly ActiveWorkItem[];
     write((items) => {
@@ -28,10 +35,10 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     });
   }, [write]);
   useEffect(() => {
-    if (ready === null) { setCounts(undefined); apply(undefined); return undefined; }
+    if (ready === null) { observeCounts(undefined); apply(undefined); return undefined; }
     // A reader the host could not consult leaves its work out of the count;
     // the work that was observed is still counted and shown.
-    setCounts(ready.global_work_counts); apply(ready.global_work_counts);
+    observeCounts(ready.global_work_counts); apply(ready.global_work_counts);
     // The last snapshot is kept on a failure; one record follows the same cause persisting.
     const failure = createPersistentFailureProbe({ event: 'global_work.read.failed', surface: 'shell',
       report: reportActiveUIEvent, fields: { effect: 'last snapshot kept', recovery: 'next global_work push' } });
@@ -50,7 +57,7 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
             if (disposed) return;
             if (value.scope !== 'host-active-work' || value.completeness !== 'active-only'
               || !Number.isFinite(Date.parse(value.as_of))) throw new Error('Unqualified global-work snapshot');
-            setCounts(value); apply(value);
+            observeCounts(value); apply(value);
             if (failure.ok()) reportActiveUIEvent({ level: 'info', event: 'global_work.read.recovered', surface: 'shell' });
           } catch (cause) {
             if (disposed) return;
@@ -65,7 +72,7 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     };
     const stop = subscribePushedRead(client, 'global_work', read, { minGapMs: 1000 });
     return () => { disposed = true; stop(); };
-  }, [apply, client, ready]);
+  }, [apply, client, observeCounts, ready]);
   useEffect(() => {
     if (ready !== null) apply(counts);
   }, [apply, controllers, counts, ready]);

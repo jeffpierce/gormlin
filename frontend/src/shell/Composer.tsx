@@ -1,5 +1,5 @@
 import { attachReceipt } from './composerAttachReceipts';
-import { useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -29,8 +29,12 @@ import { pasteImages } from './composer/composerPaste';
 import type { FieldStructure } from './composer/composerFieldTypes';
 import { interruptHintFor, structureHintFor } from './composer/composerHints';
 import { useTouchEnter } from './composer/useTouchEnter';
+import { dispatchComposerSend } from './composerSendAdmission';
 
-export function Composer({
+const emptyDraftSnapshot = () => '';
+const emptyDraftSubscribe = () => () => undefined;
+
+export const Composer = memo(function Composer({
   onSend,
   onStop,
   besideSend,
@@ -77,13 +81,18 @@ export function Composer({
   onSetUpAuto,
   pickerPrefs,
   imageOutputNotice,
+  draftStore,
   value: controlledValue,
+  defaultValue,
   onValueChange,
   onFocusObservation,
 }: ComposerProps) {
-  const [value, setValue] = useState('');
-  const draft = controlledValue ?? value;
-  const updateValue = (next: string) => { if (controlledValue === undefined) setValue(next); onValueChange?.(next); };
+  const sharedDraft = useSyncExternalStore(draftStore?.subscribe ?? emptyDraftSubscribe,
+    draftStore?.getSnapshot ?? emptyDraftSnapshot, draftStore?.getSnapshot ?? emptyDraftSnapshot);
+  const [value, setValue] = useState(defaultValue ?? '');
+  useEffect(() => { if (controlledValue === undefined) setValue(defaultValue ?? ''); }, [controlledValue, defaultValue]);
+  const draft = controlledValue ?? (draftStore ? sharedDraft : value);
+  const updateValue = (next: string) => { if (controlledValue === undefined && !draftStore) setValue(next); onValueChange?.(next); };
   const fieldRef = useRef<HTMLElement | null>(null);
   const [structure, setStructure] = useState<FieldStructure>(null);
   const inputProbe = useRef({ keySeen: false, changeSeen: false });
@@ -138,13 +147,13 @@ export function Composer({
   function commitSend(interrupt = false): void {
     const trimmed = draft.trim();
     if ((trimmed.length === 0 && !hasReadyImage) || noHost || sendDisabled) return;
-    onSend(draft, interrupt);
+    if (!dispatchComposerSend(onSend, draft, interrupt)) return;
     if (controlledValue === undefined) updateValue('');
   }
 
   const slash = useSlashMenu({ draft, disabled: noHost, setDraft: updateValue, run: (text) => {
     if (sendDisabled) return false;
-    onSend(text, false);
+    if (!dispatchComposerSend(onSend, text, false)) return false;
     if (controlledValue === undefined) updateValue('');
     return true;
   } });
@@ -271,6 +280,6 @@ export function Composer({
       ) : null}
     </div>
   );
-}
+});
 
 export default Composer;

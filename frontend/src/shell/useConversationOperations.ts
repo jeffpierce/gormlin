@@ -33,7 +33,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       const local = { ...item, notices: [...item.notices, { ...row, chronology: { groupId: `local-notice:${row.id}`, createdAt: new Date().toISOString(),
         operationId: item.operations.find((op) => ['pending', 'cancelling'].includes(op.state))?.operationId ?? undefined,
         generation: item.coordinate.generation, sequence: item.throughSequence + 0.5, source: 'retained' as const } }] };
-      return mergeControllerFrames({ ...local, notices: mergeNoticeHistory(local, []) }, []);
+      return mergeControllerFrames({ ...local, notices: mergeNoticeHistory(local, []) }, [], true);
     });
     announce?.('assertive', text);
   }, [announce, mutate]);
@@ -75,7 +75,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     ];
     mutate(id, (latest) => mergeControllerFrames({ ...latest,
       localOperations: [...latest.localOperations, { requestId: requestID, operationId: null,
-        label: routeChoice.vendor_model_id, state: 'requested' }] }, []));
+        label: routeChoice.vendor_model_id, state: 'requested' }] }, [], true));
     const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
     void client.send({ input: { blocks }, ...target, stream: true, target: item.coordinate, scope: admittedScope, model_choice_revision: observedChoiceRevision(item) }).then(({ accepted, handle }) => {
       const acceptedOK = accepted.state === 'accepted';
@@ -88,7 +88,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
         localOperations: latest.localOperations.map((op) => op.requestId !== requestID ? op : {
           ...op, operationId: accepted.operation_id, messageId: accepted.message_id,
           state: acceptedOK ? 'pending' : accepted.state === 'held' ? 'held' : 'failed',
-        }) }, []));
+        }) }, [], true));
       const frame = frameFromEnvelope(accepted.operation_id, accepted);
       if (frame !== null) ingest(id, [frame]);
       if (acceptedOK) {
@@ -101,7 +101,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       }
     }).catch((error) => {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
-        op.requestId === requestID ? { ...op, state: 'interrupted' } : op) }, []));
+        op.requestId === requestID ? { ...op, state: 'interrupted' } : op) }, [], true));
       const typed = typedErrorOf(error);
       notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The host did not answer, so this message may or may not have arrived. Look at the conversation before sending it again.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
@@ -130,7 +130,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       { requestID, conversationID: id, standingAgentID: item.coordinate.standing_agent_id }]);
     mutate(id, (latest) => mergeControllerFrames({ ...latest,
       localOperations: [...latest.localOperations, { requestId: requestID, operationId: null,
-        label: routeChoice.vendor_model_id, state: 'requested' }] }, []));
+        label: routeChoice.vendor_model_id, state: 'requested' }] }, [], true));
     try {
       const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
       const { accepted, handle } = await client.send({ input: { blocks: preparation.input.blocks },
@@ -144,7 +144,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
         localOperations: latest.localOperations.map((op) => op.requestId !== requestID || (op.operationId !== null && op.operationId !== accepted.operation_id) ? op : {
           ...op, operationId: accepted.operation_id, messageId: accepted.message_id,
           state: acceptedOK ? 'pending' : accepted.state === 'held' ? 'held' : 'failed',
-        }) }, []));
+        }) }, [], true));
       const frame = frameFromEnvelope(accepted.operation_id, accepted);
       if (frame !== null) ingest(id, [frame]);
       if (acceptedOK) {
@@ -161,7 +161,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       return accepted;
     } catch (error) {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
-        op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, []));
+        op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, [], true));
       const typed = typedErrorOf(error);
       notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'The forwarded answer may already be on its way.', causeTypeOf(error) ?? typed?.causeType);
       void poll(id);
@@ -203,7 +203,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     mutate(request.conversationID, (latest) => mergeControllerFrames({ ...latest,
       localOperations: latest.localOperations.map((operation) => operation.requestId !== request.requestID ? operation : {
         ...operation, operationId: operationID, state: operationState,
-      }) }, []));
+      }) }, [], true));
     if (terminal) browserForwardRequests.current.delete(state.answer_id);
     else browserForwardRequests.current.set(state.answer_id, [request]);
     void hydrate(request.conversationID);
@@ -235,7 +235,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       const localOperations = existing
         ? latest.localOperations.map((op) => op.operationId === operationID ? { ...op, state: 'cancelling' as const } : op)
         : [...latest.localOperations, { requestId: operationID, operationId: operationID, label: 'Retained operation', state: 'cancelling' as const }];
-      return mergeControllerFrames({ ...latest, localOperations }, []);
+      return mergeControllerFrames({ ...latest, localOperations }, [], true);
     });
     void client.cancel(operationID, targetScope).then(() => poll(id)).catch((error) => {
       notice(id, 'cancel-unconfirmed', typedErrorOf(error)?.message ?? 'The host did not answer the stop. If the reply is still running, press Stop again.');

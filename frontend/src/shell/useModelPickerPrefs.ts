@@ -60,9 +60,7 @@ export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPi
 
   const pins = useMemo(() => new Set(prefs.pins), [prefs.pins]);
   const recents = useMemo(() => new Map(Object.entries(prefs.recents)), [prefs.recents]);
-  return {
-    pins, recents, error,
-    pin: (accountId, modelId) => update((current) => togglePin(current, pinKey(accountId, modelId))),
-    use: (accountId, modelId) => update((current) => recordUse(current, pinKey(accountId, modelId), Date.now())),
-  };
+  const pin = useCallback((accountId: string, modelId: string) => update((current) => togglePin(current, pinKey(accountId, modelId))), [update]);
+  const use = useCallback((accountId: string, modelId: string) => update((current) => recordUse(current, pinKey(accountId, modelId), Date.now())), [update]);
+  return useMemo(() => ({ pins, recents, error, pin, use }), [pins, recents, error, pin, use]);
 }
