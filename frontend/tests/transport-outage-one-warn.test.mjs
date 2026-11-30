@@ -10,16 +10,17 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const transportError = (message = 'socket transport error') => new ReconnectFailure('transient', message);
 const closed = (epoch, failure = transportError()) => ({ epoch, phase: 'closed', failure });
 
-function harness() {
+function harness({ injectClock = true } = {}) {
   const attempts = [];
   const events = [];
   let clock = 0;
   let outageTimer;
+  let armedOutageTimer;
   let retryTimer;
   const controller = createReconnectController({
     client: {},
-    now: () => clock,
-    setOutageTimer: (callback, delay) => { outageTimer = { callback, delay }; return outageTimer; },
+    ...(injectClock ? { now: () => clock } : {}),
+    setOutageTimer: (callback, delay) => { outageTimer = { callback, delay }; armedOutageTimer = outageTimer; return outageTimer; },
     clearOutageTimer: (timer) => { if (outageTimer === timer) outageTimer = undefined; },
     setRetryTimer: (callback, delay) => { retryTimer = { callback, delay }; return retryTimer; },
     clearRetryTimer: (timer) => { if (retryTimer === timer) retryTimer = undefined; },
@@ -50,6 +51,7 @@ function harness() {
   });
   return { controller, attempts, events, advanceClock(ms) { clock += ms; },
     pendingTimers() { return { outage: outageTimer, retry: retryTimer }; },
+    fireStaleOutageTimer() { armedOutageTimer?.callback(); },
     fireOutageTimer() { const timer = outageTimer; outageTimer = undefined; timer?.callback(); },
     async retry() { const timer = retryTimer; retryTimer = undefined; timer?.callback(); await tick(); return attempts.at(-1); } };
 }
@@ -198,4 +200,53 @@ test('stop and start from offline does not count the old close in the new outage
   assert.equal(h.events[0].cause, 'new outage close 3');
   assert.equal(h.events[0].fields.closed_attempts, 3);
   h.controller.stop();
+});
+
+// Elapsed outage time is monotonic. These run the controller's DEFAULT clock and move
+// the two real clocks independently, so a wall-clock step cannot reach the 30 s rule.
+test('a +31 s wall-clock step during a 500 ms outage then HostReady is not a WARN', async () => {
+  const wallNow = Date.now;
+  const h = harness({ injectClock: false });
+  try {
+    h.controller.start(); await tick();
+    h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+    const reconnected = await h.retry();
+    Date.now = () => wallNow() + 31_000; // NTP correction / resume from sleep
+    reconnected.succeed(); await tick();
+    assert.equal(h.controller.snapshot().phase, 'ready');
+    assert.equal(h.events.length, 0);
+    assert.equal(h.pendingTimers().outage, undefined);
+  } finally { Date.now = wallNow; h.controller.stop(); }
+});
+
+test('a real 31 s monotonic outage warns exactly once, even if the wall clock stands still', async (t) => {
+  const wallNow = Date.now;
+  const frozenWall = wallNow();
+  const base = performance.now();
+  let mono = base;
+  t.mock.method(performance, 'now', () => mono);
+  const h = harness({ injectClock: false });
+  try {
+    Date.now = () => frozenWall;
+    h.controller.start(); await tick();
+    h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+    const reconnected = await h.retry();
+    mono += 31_000;
+    reconnected.succeed(); await tick();
+    assert.equal(h.events.length, 1);
+    assert.equal(h.events[0].fields.outage_seconds, 31);
+    assert.equal(h.events[0].fields.closed_attempts, 1);
+    assert.equal(h.pendingTimers().outage, undefined);
+  } finally { Date.now = wallNow; h.controller.stop(); }
+});
+test('stop with an armed outage timer clears it and a stale callback emits no WARN', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  assert.equal(h.pendingTimers().outage?.delay, 30_000, 'the first close armed the 30 s timer');
+  h.controller.stop();
+  assert.equal(h.pendingTimers().outage, undefined, 'stop cleared the armed timer');
+  h.advanceClock(31_000);
+  h.fireStaleOutageTimer(); // a callback already queued when stop ran
+  assert.equal(h.events.length, 0);
 });

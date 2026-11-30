@@ -59,7 +59,7 @@ export interface ReconnectOptions {
   refreshViews(epoch: number, context: RecoveryContext): Promise<void>;
   /** Called once when closed attempts persist for 3 closes or 30 seconds. */
   onTransportOutage?(cause: string, closedAttempts: number, outageSeconds: number): void;
-  /** Clock and outage timer are injectable so persistence behavior is deterministic in Node. */
+  /** Monotonic milliseconds (default performance.now()), never the wall clock: an NTP step or sleep resume must not fake an outage. Injectable for tests. */
   now?(): number;
   setOutageTimer?(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
   clearOutageTimer?(timer: ReturnType<typeof setTimeout>): void;
@@ -104,7 +104,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
   let latestCloseCause = '';
   let outageWarnTimer: ReturnType<typeof setTimeout> | undefined;
   let outageWarned = false;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? ((): number => performance.now());
   const setOutageTimer = options.setOutageTimer ?? setTimeout;
   const clearOutageTimer = options.clearOutageTimer ?? clearTimeout;
   const setRetryTimer = options.setRetryTimer ?? setTimeout;

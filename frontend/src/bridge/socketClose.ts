@@ -2,13 +2,15 @@
  * What a page socket's close code means, and whether the page may simply
  * reconnect.
  *
- * The LAN host closes every server-side page-channel teardown with 1001
- * "going away" (internal/lanui/page_channel_pumps.go:62): the viewer session
- * ended, the host is restarting, or the listener is going down. That is a
- * normal transient end of one connection, so the page reconnects with the
- * usual backoff. The host also uses final closes for invalid page messages
- * (1002) and oversized messages (1009); 1013 for a full output queue and
- * 1014/1015 for transient transport failures are retryable. See the table below.
+ * The LAN host closes a server-side page-channel teardown with 1001 "going
+ * away" by default (closePump, internal/lanui/page_channel_pumps.go:62): the
+ * viewer session ended, the host is restarting, or the listener is going down.
+ * That is a normal transient end of one connection, so the page reconnects
+ * with the usual backoff. closePump overrides the code for exactly three
+ * causes (page_channel_pumps.go:64-69): 1009 for an oversized page message,
+ * 1002 for an invalid page message (both final), and 1013 "try again later"
+ * for a full output queue (retryable). The host sends no other code; the rest
+ * of the table covers the browser's own and proxies' codes. See the table below.
  *
  * This module has no imports so Node's strip-only mode can load it directly.
  */
