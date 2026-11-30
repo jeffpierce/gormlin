@@ -34,6 +34,7 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	info, infoErr := s.sources.ReadRun(ctx, runID)
 	if isContextFailure(infoErr) {
+		out.JobsNotReached = -1 // jobs have not been enumerated, so their count is unknown
 		return out, infoErr
 	}
 	ended := infoErr == nil && info.Finished()
@@ -55,6 +56,7 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	before := s.mem.copiedSources(runID)
 	pending := ""
 	if err := s.CaptureRunTranscripts(ctx, runID); isContextFailure(err) {
+		out.JobsNotReached = -1 // the deadline expired before the job enumeration stage
 		return out, err
 	} else if dag.TranscriptTargetMoved(err) {
 		pending = "transcript_target_moved"
@@ -76,6 +78,9 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {
+		if isContextFailure(err) {
+			out.JobsNotReached = -1 // enumeration was interrupted before a total was known
+		}
 		var incomplete interface{ JobsNotReached() int }
 		if errors.As(err, &incomplete) {
 			out.JobsNotReached = incomplete.JobsNotReached()

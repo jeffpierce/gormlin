@@ -12,6 +12,25 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+type expiredEvidenceSources struct{ *stateSources }
+
+func (s expiredEvidenceSources) ReadRun(ctx context.Context, _ seam.OpaqueID) (RunInfo, error) {
+	return RunInfo{}, ctx.Err()
+}
+
+func TestEvidenceRefreshDeadlineBeforeEnumerationReportsUnknownJobs(t *testing.T) {
+	s, _ := startedStore(t.TempDir(), expiredEvidenceSources{stateSources: &stateSources{}}, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := s.RefreshRunEvidence(ctx, "run")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh error = %v, want context.Canceled", err)
+	}
+	if out.JobsNotReached != -1 {
+		t.Fatalf("jobs not reached = %d, want unknown (-1)", out.JobsNotReached)
+	}
+}
+
 func TestOutputRefreshDeadlineStopsJobsWithoutPerJobWarnings(t *testing.T) {
 	var logs bytes.Buffer
 	s := &Store{mem: newMemory(), log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
