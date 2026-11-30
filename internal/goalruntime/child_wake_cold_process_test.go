@@ -16,6 +16,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -60,7 +61,7 @@ func TestChildWakeRecoveryColdProcess(t *testing.T) {
 func childWakeColdPhase(t *testing.T, phase string) {
 	t.Helper()
 	ctx, root := context.Background(), os.Getenv("GORMLIN_CHILD_WAKE_ROOT")
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

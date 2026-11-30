@@ -15,6 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,7 +30,7 @@ func childWakeRetryFixture(t *testing.T) (*Runtime, *conversation.Store, *homes.
 func childWakeRetryFixtureLogged(t *testing.T, log *slog.Logger) (*Runtime, *conversation.Store, *homes.Homes, seam.GoalReceipt, seam.JobRecord, seam.ConversationCoordinate) {
 	t.Helper()
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, log)
+	h, err := homestest.Open(t, root, log)
 	if err != nil {
 		t.Fatal(err)
 	}

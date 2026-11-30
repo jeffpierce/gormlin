@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -58,7 +58,7 @@ func (h *lifecycleReentryHandler) Handle(_ context.Context, record slog.Record) 
 }
 
 func TestDAGLifecycleDiagnosticsReenterAfterPlacement(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

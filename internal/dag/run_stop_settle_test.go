@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -30,7 +31,7 @@ func stopSettleAttempt(id, state string, results ...string) *attemptDoc {
 // task never reached, plus optionally one live task.
 func stopSettleStore(t *testing.T, live bool) (*Store, *homes.Homes) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

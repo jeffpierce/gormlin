@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 )
 
 type readNoticeProbe struct {
@@ -28,7 +28,7 @@ func (p *readNoticeProbe) Handle(_ context.Context, r slog.Record) error {
 }
 
 func TestReadNoticesWaitForAdmissionOwner(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestReadNoticesWaitForAdmissionOwner(t *testing.T) {
 }
 
 func TestReadNoticesRetainedOnOwnerPanic(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

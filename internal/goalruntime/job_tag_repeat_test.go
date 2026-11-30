@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -36,7 +36,7 @@ func unconfirmedRunWrite(cause string) error {
 
 func goalTagFixture(t *testing.T) (*Runtime, seam.GoalJobTag, *bytes.Buffer) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 )
 
 // Replays child-wake recovery against a COPY of a real goal file pair (<id>.json and <id>.history). Set
@@ -33,7 +33,7 @@ func TestReplayCopiedGoalChildWakesSettle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

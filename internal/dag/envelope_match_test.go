@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
@@ -12,7 +12,7 @@ import (
 // restart disagreement: the Board lists the run holding while the host badge
 // counts 0. Loading the runs puts the envelope back to the run doc's state.
 func TestLoadMatchesEnvelopeToRunDoc(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

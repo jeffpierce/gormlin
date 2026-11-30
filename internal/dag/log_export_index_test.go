@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -42,7 +42,7 @@ func (s *exportStateSink) take() []seam.StateTopic {
 func TestTransitionLogExportIndexRetainsAndRecovers(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestTransitionLogExportIndexRetainsAndRecovers(t *testing.T) {
 
 func TestLegacyLogExportIndexReportsUnknownEarlierHistory(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
