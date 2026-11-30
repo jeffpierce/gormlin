@@ -98,8 +98,25 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 		in.Database == "" || !validName(in.Database) || !utf8.ValidString(in.Database) || len([]byte(in.Database)) > maxInstructionDatabase {
 		return errors.New("command or database is invalid")
 	}
-	if in.Action != "save" && in.Action != "delete" {
+	if in.Action != "save" && in.Action != "delete" && in.Action != "edit" && in.Action != "copy_forward" {
 		return errors.New("memory action is unsupported")
+	}
+	if in.Action == "edit" {
+		if in.Memory.ID < 1 || len(in.Edits) == 0 {
+			return errors.New("edit requires a memory identity and edits")
+		}
+		for _, edit := range in.Edits {
+			if edit.Search == "" || !utf8.ValidString(edit.Search) || (edit.Replace != nil && !utf8.ValidString(*edit.Replace)) {
+				return errors.New("edit search or replacement is invalid")
+			}
+		}
+		return nil
+	}
+	if in.Action == "copy_forward" {
+		if in.Memory.ID < 1 {
+			return errors.New("copy_forward requires a memory identity")
+		}
+		return nil
 	}
 	if in.Action == "save" {
 		if in.Memory.ID < 0 {

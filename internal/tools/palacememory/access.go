@@ -25,7 +25,7 @@ func describe(p request) (seam.PalaceAccessRequest, error) {
 	case "query", "get":
 		req.Class = seam.PalaceAccessClassRead
 		req.Databases = []string{p.Database}
-	case "save", "delete":
+	case "save", "delete", "edit", "copy_forward":
 		req.Class = seam.PalaceAccessClassWrite
 		req.Databases = []string{p.Mutation().Database}
 	default:

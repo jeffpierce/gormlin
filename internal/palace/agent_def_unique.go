@@ -26,13 +26,13 @@ func (s *Store) guardAgentDefUnique(writer seam.WriterStamp, database string, me
 		}
 		if s != nil && s.log != nil {
 			s.log.Info("palace agents write refused", "receipt", true, "module", "palace", "decision_point", "agent_def_unique",
-				"database", database, "memory_id", after.ID, "standing_agent_id", after.Subject, "existing_agent_def_entry", other.ID,
+				"database", database, "memory_id", after.ID, "existing_agent_def_entry", other.ID,
 				"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,
 				"cause", "agent_def_exists")
 		}
 		return lifecycleError(seam.CodeAgentProtected, "agent_def_exists", fmt.Sprintf(
-			"%s already has an agent definition (agents entry #%d). Edit that agent, or archive that entry first; a second one would make the agent unavailable.",
-			after.Subject, other.ID))
+			"an active agent definition already exists (agents entry #%d). Edit that agent, or archive that entry first; a second one would make the agent unavailable.",
+			other.ID))
 	}
 	return nil
 }
