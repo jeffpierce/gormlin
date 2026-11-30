@@ -14,8 +14,15 @@ const { act } = React;
 const { useUsageDialog } = await vite.ssrLoadModule('/src/shell/useUsageDialog.ts');
 const { useActiveGoal } = await vite.ssrLoadModule('/src/shell/useActiveGoal.ts');
 const { useGlobalWorkObservation } = await vite.ssrLoadModule('/src/shell/useGlobalWorkObservation.ts');
+const { GoalPanel } = await vite.ssrLoadModule('/src/shell/GoalPanel.tsx');
+const { Composer } = await vite.ssrLoadModule('/src/shell/Composer.tsx');
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
+let composerRenders = 0;
+const composerBody = Composer.type;
+Composer.type = (props) => { composerRenders += 1; return composerBody(props); };
+const composerProps = { defaultValue: '', modelLabel: 'Model', effortLevel: null, effortOverride: '', effortSource: 'fallback',
+  accessTier: null, noHost: false, onValueChange: () => undefined, onSend: () => true };
 
 const coordinate = { conversation_id: 'chat', standing_agent_id: 'agent', head_id: 'head', generation: 0 };
 const counters = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
@@ -56,7 +63,9 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     const goalState = useActiveGoal(client, true, coordinate, 'stable-transcript', false);
     const workState = useGlobalWorkObservation(client, ready, controllers, write);
     React.useImperativeHandle(ref, () => ({ usageState, goalState, workState }), [usageState, goalState, workState]);
-    return null;
+    return React.createElement(React.Fragment, null,
+      React.createElement(GoalPanel, { active: goalState, onOpenRun: () => undefined }),
+      React.createElement(Composer, composerProps));
   }
   const root = createRoot(document.getElementById('root'));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -69,6 +78,7 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     assert.ok(ref.current.usageState.ambientTodayReply);
     assert.ok(ref.current.goalState.goal);
     assert.equal(ref.current.workState.counts.as_of, '2026-11-30T10:00:00Z');
+    const composerRendersAtStart = composerRenders;
     let before = commits;
 
     currentUsage = usage('10:01'); // Both read clocks move; visible usage is unchanged.
@@ -89,6 +99,7 @@ test('production usage and goal hooks skip timestamp-only replies and commit vis
     await act(async () => { await ref.current.goalState.refresh(); });
     assert.ok(commits > before, 'visible goal state changes commit through the production hook');
     assert.equal(ref.current.goalState.goal.state, 'paused');
+    assert.equal(composerRenders, composerRendersAtStart, 'a visible goal update rerenders GoalPanel without rerendering Composer');
 
     await new Promise((resolve) => setTimeout(resolve, 1050)); // The production topic reader enforces a one-second push gap.
     before = commits;
