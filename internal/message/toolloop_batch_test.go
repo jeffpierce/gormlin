@@ -82,11 +82,15 @@ func toolNameOf(block seam.ContentBlock) string {
 func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
 	var eventMu sync.Mutex
 	var callEvents []diag.UnitEvent
+	fastUnitEnded := make(chan struct{})
 	diag.SetUnitListener(func(ev diag.UnitEvent) {
 		if ev.Kind == UnitKindToolCall {
 			eventMu.Lock()
 			callEvents = append(callEvents, ev)
 			eventMu.Unlock()
+			if field(ev, "tool_call_id").String() == "call-fast" {
+				close(fastUnitEnded)
+			}
 		}
 	})
 	t.Cleanup(func() { diag.SetUnitListener(nil) })
@@ -132,6 +136,11 @@ func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the fast call never finished while the slow call was running: the batch ran its calls one at a time (gormlin_bugs:426)")
+	}
+	select {
+	case <-fastUnitEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the fast tool.call unit did not end while the slow handler was blocked")
 	}
 	close(releaseSlow)
 
