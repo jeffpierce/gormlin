@@ -36,9 +36,10 @@ type Authority struct {
 	// A control (cancel, move, fence) never holds it across I/O: it only takes it for an
 	// instant to count itself into controls. Nothing but shutdown takes it exclusively.
 	admitMu   sync.RWMutex
-	starting  atomic.Int32 // starts between their durable admission and their publication in live
-	recoverMu sync.Mutex   // Serializes recovery; never acquired by launch/control.
-	mu        sync.Mutex   // Protects only in-memory map publication.
+	starting  atomic.Int32  // starts between their durable admission and their publication in live
+	recoverMu sync.Mutex    // Serializes recovery; never acquired by launch/control.
+	mu        sync.Mutex    // Protects only in-memory map publication.
+	fences    workdirFences // workdir_fence.go: folders being removed; checked inside admitMu
 	live      map[seam.JobTarget]*execution
 	wg        sync.WaitGroup
 	controls  sync.WaitGroup
@@ -118,6 +119,9 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	defer a.admitMu.RUnlock()
 	if a.closing.Load() {
 		return seam.JobAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down or requires recovery")
+	}
+	if err := a.admitUnderFence(spec.Workdir); err != nil {
+		return seam.JobAdmission{}, err
 	}
 	a.starting.Add(1)
 	defer a.starting.Add(-1)

@@ -88,6 +88,32 @@ func ChangedPaths(ctx context.Context, log *slog.Logger, path, base string) (pat
 	return paths, head, nil
 }
 
+// UncommittedPathCount reports paths Git considers modified, added, deleted or
+// untracked in the checkout. It reads porcelain output so callers can refuse
+// destructive cleanup without interpreting localized status text.
+func UncommittedPathCount(ctx context.Context, log *slog.Logger, path string) (int, error) {
+	out, err := runRaw(ctx, log, path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+	if err != nil {
+		return 0, fail("worktree_status", "Cannot read uncommitted paths in worktree %q: %v", path, err)
+	}
+	if out == "" {
+		return 0, nil
+	}
+	entries := strings.Split(out, "\x00")
+	count := 0
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if entry == "" {
+			continue
+		}
+		count++
+		if len(entry) >= 2 && (entry[0] == 'R' || entry[1] == 'R' || entry[0] == 'C' || entry[1] == 'C') {
+			i++ // porcelain -z emits the original path as a separate entry
+		}
+	}
+	return count, nil
+}
+
 // BranchTip is the commit branch names in repo, or "" when there is no such branch.
 func BranchTip(ctx context.Context, log *slog.Logger, repo, branch string) (string, error) {
 	tip, _, err := branchTip(ctx, log, repo, branch)

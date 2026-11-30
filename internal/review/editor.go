@@ -3,10 +3,13 @@ package review
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/fileopen"
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -41,6 +44,9 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	if err != nil {
 		return reply, err
 	}
+	if notice := removedCheckoutNotice(ctx, proposal); notice != "" {
+		return reply, errors.New(notice)
+	}
 	path, err := reviewEditorPath(proposal, command.LocationID, command.Path)
 	if err != nil {
 		return reply, err
@@ -72,4 +78,21 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	}
 	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "executable", filepath.Base(config.Executable), "pid", pid, "state", reply.State, "cause", reply.Error, "settled_at", time.Now().UTC())
 	return reply, err
+}
+
+func removedCheckoutNotice(ctx context.Context, proposal Proposal) string {
+	if proposal.Worktree == nil {
+		return ""
+	}
+	registered, found, registrationErr := gitworktree.RegistrationAt(ctx, nil, proposal.Worktree.Repo, proposal.Worktree.Path)
+	if registrationErr == nil && found && registered.Branch == proposal.Worktree.Branch {
+		if _, err := os.Stat(proposal.Worktree.Path); err == nil {
+			return ""
+		}
+	}
+	commit := proposal.Snapshot.HeadCommit
+	if tip, err := gitText(ctx, proposal.Worktree.Repo, "rev-parse", "--verify", "refs/heads/"+proposal.Worktree.Branch+"^{commit}"); err == nil {
+		commit = tip
+	}
+	return fmt.Sprintf("The task checkout was removed. Branch %s remains at commit %s.", proposal.Worktree.Branch, commit)
 }

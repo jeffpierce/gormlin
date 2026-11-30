@@ -139,7 +139,28 @@ func (s *Store) WorktreeOf(runID, taskID, attemptID seam.OpaqueID) (*seam.Worktr
 		if r.WorktreeBase == nil {
 			return invalid("worktree_base", "A worktree attempt has no recorded run base.")
 		}
-		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}
+		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, CommonDir: r.WorktreeBase.CommonDir, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}
+		return nil
+	})
+	return out, err
+}
+
+// WorktreeOfAttempt returns retained branch identity for run artifacts, even
+// after the attempt is no longer current or its checkout has been removed.
+func (s *Store) WorktreeOfAttempt(ctx context.Context, runID, taskID, attemptID seam.OpaqueID) (*seam.WorktreeOrigin, error) {
+	var out *seam.WorktreeOrigin
+	err := s.read(runID, func(r *runDoc) error {
+		t, a := r.attempt(attemptID)
+		if t == nil || t.ID != taskID || a == nil {
+			return invalid("worktree_attempt_missing", "The artifact attempt has no retained worktree identity.")
+		}
+		if a.Worktree == nil {
+			return nil
+		}
+		if r.WorktreeBase == nil {
+			return invalid("worktree_base", "A worktree attempt has no recorded run base.")
+		}
+		out = &seam.WorktreeOrigin{Repo: r.WorktreeBase.Repo, CommonDir: r.WorktreeBase.CommonDir, BaseRef: r.WorktreeBase.Ref, BaseCommit: r.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch, AttemptTerminal: terminalAttempt(a.State)}
 		return nil
 	})
 	return out, err

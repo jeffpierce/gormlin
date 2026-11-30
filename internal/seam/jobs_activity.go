@@ -9,13 +9,14 @@ import (
 // assertion that the command root alone represents its whole process group.
 type CommandJobActivity struct {
 	JobTarget
-	Owner           HostProcessIdentity
-	HostID          OpaqueID
-	OperationID     OpaqueID
-	StandingAgentID OpaqueID
-	ConversationID  OpaqueID
-	ProcessComplete bool
-	Shutdown        bool
+	Owner            HostProcessIdentity
+	HostID           OpaqueID
+	OperationID      OpaqueID
+	StandingAgentID  OpaqueID
+	ConversationID   OpaqueID
+	WorkingDirectory string
+	ProcessComplete  bool
+	Shutdown         bool
 }
 
 type CommandJobActivitySnapshot struct {
@@ -30,4 +31,13 @@ type CommandJobActivitySnapshot struct {
 // Reading must not launch, recover, cancel or settle any job.
 type CommandJobActivityReader interface {
 	ReadActiveCommandJobs(context.Context) (CommandJobActivitySnapshot, error)
+}
+
+// CommandJobWorkdirFence is the reader that also owns command admission. While
+// the release func is outstanding no new command may start inside path, and the
+// snapshot includes every start that was already in flight, so a caller that
+// deletes path after checking the snapshot cannot race an admission.
+type CommandJobWorkdirFence interface {
+	CommandJobActivityReader
+	FenceCommandWorkdir(ctx context.Context, path string) (CommandJobActivitySnapshot, func(), error)
 }

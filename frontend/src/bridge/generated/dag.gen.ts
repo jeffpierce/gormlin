@@ -430,6 +430,17 @@ export interface DAGWorktree {
   readonly state: DAGWorktreeState;
   readonly proposal_id?: string;
   readonly error?: string;
+  readonly cleanup_record?: DAGWorktreeCleanupRecord;
 }
 
-export type DAGWorktreeState = 'active' | 'offered' | 'empty' | 'offer_failed';
+export interface DAGWorktreeCleanupRecord {
+  readonly run_id: string;
+  readonly task_id: string;
+  readonly attempt_id: string;
+  readonly path: string;
+  readonly cause: string;
+  readonly uncommitted_paths: number;
+  readonly recorded_at: string;
+}
+
+export type DAGWorktreeState = 'active' | 'offered' | 'empty' | 'offer_failed' | 'cleanup_pending' | 'removed' | 'retained_dirty';

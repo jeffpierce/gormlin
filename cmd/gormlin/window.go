@@ -141,6 +141,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		defer stop()
 		return "", errors.Join(fmt.Errorf("window: prepare retained DAG control: %w", err), lanes.Close(closeCtx))
 	}
+	w.dagStore.SetCommandJobActivityReader(commandJobs)
 	chat := w.prepareChatReadiness()
 	if d.flags.remoteListen != "" {
 		w.remote = startEarlyRemoteView(w, d.flags.remoteListen)

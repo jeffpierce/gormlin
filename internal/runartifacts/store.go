@@ -38,6 +38,7 @@ type Store struct {
 	review             ReviewDiffReader
 	transcripts        TranscriptReader
 	transcriptTargets  TranscriptTargetResolver
+	worktreeAttempts   AttemptWorktreeReader
 	agentNames         AgentNameReader
 	editor             EditorReader
 	jobs               CommandJobs
@@ -83,6 +84,16 @@ type RunArtifactCallerRequalifier interface {
 type TranscriptTargetResolver interface {
 	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
 	ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error
+}
+
+type AttemptWorktreeReader interface {
+	WorktreeOfAttempt(context.Context, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID) (*seam.WorktreeOrigin, error)
+}
+
+func (s *Store) SetAttemptWorktreeReader(reader AttemptWorktreeReader) {
+	if s != nil {
+		s.worktreeAttempts = reader
+	}
 }
 
 type AgentNameReader interface {

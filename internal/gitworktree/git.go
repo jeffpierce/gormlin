@@ -89,6 +89,11 @@ type Base struct {
 	Repo   string `json:"repo"`   // top level of the checkout the run was started in
 	Ref    string `json:"ref"`    // checked-out branch, e.g. refs/heads/main
 	Commit string `json:"commit"` // HEAD of that branch when the run first needed a worktree
+	// CommonDir is the repository's shared git directory. Unlike Repo, which can
+	// be a worker checkout that cleanup later removes, it outlives every linked
+	// checkout, so branch reads can always go through it. Empty on runs recorded
+	// before it existed.
+	CommonDir string `json:"common_dir,omitempty"`
 }
 
 // Inspect reports the Base of the git checkout containing dir. found is false
@@ -121,5 +126,9 @@ func Inspect(ctx context.Context, log *slog.Logger, dir string) (base Base, foun
 	if err != nil {
 		return Base{}, false, discoveryFailure(top, "base_commit_discovery", err)
 	}
-	return Base{Repo: top, Ref: ref, Commit: commit}, true, nil
+	common, err := commonDir(ctx, log, top)
+	if err != nil {
+		return Base{}, false, discoveryFailure(top, "git_common_dir", err)
+	}
+	return Base{Repo: top, Ref: ref, Commit: commit, CommonDir: common}, true, nil
 }
