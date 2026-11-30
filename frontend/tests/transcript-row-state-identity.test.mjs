@@ -165,8 +165,6 @@ test('an unchanged image remounts with its live URL and is not fetched again', a
   } finally { x.restore(); await f.close(); }
 });
 
-
-
 test('an image fetch still in flight for the replaced URI is released when it lands, never shown', async () => {
   const x = imageFixture(); const f = fixture(100);
   try {
@@ -182,4 +180,32 @@ test('an image fetch still in flight for the replaced URI is released when it la
     assert.deepEqual(x.shown(), ['blob:test/1'], 'A landing late does not replace B');
     assert.deepEqual(x.revoked, ['blob:test/2'], "A's late blob is revoked, B's is live");
   } finally { x.restore(); await f.close(); }
+});
+
+test('a full-output read still pending for replaced result A cannot take the slot from B when both replies land together', async () => {
+  const pageFor = (text) => ({ items: [{ entries: [{ Response: { blocks: [
+    { type: 'tool_use', tool_call: { id: 'tc-2', name: 'shell', arguments: {} } },
+    { type: 'tool_result', tool_result: { tool_call_id: 'tc-2', content: { blocks: [{ type: 'text', text }] } } }] } }] }] });
+  const requested = []; const gates = new Map();
+  const uninstall = historyResultExpand.installHistoryItemReader((ref) => { requested.push(ref.entryId);
+    return new Promise((resolve) => gates.set(ref.entryId, () => resolve(pageFor(`FULL-OUTPUT-${ref.entryId}`)))); });
+  const f = fixture(100, renderToolCall);
+  const truncated = (entryId, detail) => ({ result: detail, resultMetadata: { history_truncated: true }, historyRef: { conversationId: 'c1', entryId } });
+  const loadButton = () => [...row('m2').querySelectorAll('button')].find((b) => b.textContent === 'Show full output');
+  try {
+    withTool(f, truncated('A', 'short A'));
+    flushSync(() => row('m2').querySelector('.toolCallRow__toggle').click());
+    flushSync(() => loadButton().click());
+    assert.deepEqual(requested, ['A'], "A's read is pending");
+    f.scrollAway();
+    withTool(f, truncated('B', 'short B')); // A replaced by B while the row was unmounted
+    f.scrollToStart();
+    flushSync(() => loadButton().click());
+    assert.deepEqual(requested, ['A', 'B'], "B's read is pending next to A's");
+    gates.get('A')(); gates.get('B')(); // both host replies settle in one turn
+    await settle();
+    assert.doesNotMatch(row('m2').textContent, /FULL-OUTPUT-A/, "A's output is never shown for B");
+    assert.match(row('m2').textContent, /FULL-OUTPUT-B/, "B's own reply is kept");
+    assert.equal(loadButton(), undefined, 'no load control is offered once B is loaded');
+  } finally { uninstall(); await f.close(); }
 });

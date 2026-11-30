@@ -1,8 +1,8 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { createIsolatedVite } from './fixtures/isolatedVite.mjs';
 
-const vite = await createServer({ configFile: './vite.config.ts', server: { middlewareMode: true }, appType: 'custom' });
+const vite = await createIsolatedVite();
 after(() => vite.close());
 const { createRowStateStore, MAX_CACHED_ROW_VALUES } = await vite.ssrLoadModule('/src/shell/transcriptRowStore.ts');
 
@@ -58,6 +58,17 @@ test('a late write from an older identity is dropped and its fresh resource rele
   assert.deepEqual(ran, ['late-A-resource'], 'a resource handed to a stale identity is released immediately');
   store.set('slot', 'B', 'b1');
   assert.equal(store.get('slot', 'B', null), 'b1');
+});
+
+test('an empty slot already belongs to the identity on screen: an older identity can neither write nor claim it', () => {
+  const store = createRowStateStore(); const ran = [];
+  store.observe('slot', 'B'); // B is mounted and has stored nothing yet
+  store.set('slot', 'A', 'late A'); // A's reply lands first
+  store.trackCleanup('slot', 'A', () => ran.push('late-A-resource'));
+  assert.equal(store.get('slot', 'A', 'initial'), 'initial', 'A wrote nothing');
+  assert.deepEqual(ran, ['late-A-resource'], "A's resource is released at once");
+  store.set('slot', 'B', 'b1');
+  assert.equal(store.get('slot', 'B', null), 'b1', "B's write is not discarded");
 });
 
 test('dispose releases every entry; a throwing cleanup does not stop the rest', () => {

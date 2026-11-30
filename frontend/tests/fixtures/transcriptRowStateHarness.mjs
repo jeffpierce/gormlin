@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import React from 'react';
-import { createServer } from 'vite';
+import { createIsolatedVite } from './isolatedVite.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true });
 for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver'])
@@ -48,7 +48,7 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'getBoundingClientRect',
   }
   return { x: 0, y: top, top, bottom: top + height, left: 0, right: 800, width: 800, height, toJSON() {} };
 } });
-export const vite = await createServer({ configFile: './vite.config.ts', server: { middlewareMode: true }, appType: 'custom' });
+export const vite = await createIsolatedVite();
 export async function shutdown() { await vite.close(); dom.window.close(); }
 export const { Transcript } = await vite.ssrLoadModule('/src/shell/Transcript.tsx');
 export const { TranscriptViewport } = await vite.ssrLoadModule('/src/shell/TranscriptViewport.tsx');
@@ -96,4 +96,3 @@ export function fixture(count = 100, renderToolCall = () => null, props = {}) {
 
 /** Lets pending promise continuations (fetch, digest) run to completion. */
 export async function settle(times = 12) { for (let i = 0; i < times; i++) await new Promise((resolve) => setTimeout(resolve, 0)); }
-

@@ -2,7 +2,7 @@
 import { JSDOM } from 'jsdom';
 import React from 'react';
 import { performance } from 'node:perf_hooks';
-import { createServer } from 'vite';
+import { createIsolatedVite } from './fixtures/isolatedVite.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true });
 for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver'])
@@ -12,7 +12,7 @@ globalThis.CSS = { escape: (value) => String(value).replace(/[^a-zA-Z0-9_-]/g, '
 Object.defineProperty(dom.window, 'CSS', { configurable: true, value: globalThis.CSS });
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
-const vite = await createServer({ configFile: './vite.config.ts', server: { middlewareMode: true }, appType: 'custom' });
+const vite = await createIsolatedVite();
 const { Transcript } = await vite.ssrLoadModule('/src/shell/Transcript.tsx');
 const { TranscriptViewport } = await vite.ssrLoadModule('/src/shell/TranscriptViewport.tsx');
 const { createRoot } = await import('react-dom/client');

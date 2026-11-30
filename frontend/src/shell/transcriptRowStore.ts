@@ -8,7 +8,7 @@ export type RowStateListener = () => void;
  *  digest, history item + tool call, image URI + declared metadata). */
 export interface RowStateStore {
   get<T>(slot: string, identity: string, initial: T): T;
-  /** A mounted consumer states which identity it now shows; writers of an older identity are then stale. */
+  /** A mounted consumer states which identity it now shows, even for a slot that holds nothing yet; writers of any other identity are then stale. */
   observe(slot: string, identity: string): void;
   set<T>(slot: string, identity: string, value: T): void;
   subscribe(slot: string, listener: RowStateListener): () => void;
@@ -62,7 +62,13 @@ export function createRowStateStore(maxEntries = MAX_CACHED_ROW_VALUES): RowStat
       const entry = entries.get(slot);
       return entry !== undefined && entry.identity === identity && entry.hasValue ? entry.value as T : initial;
     },
-    observe(slot, identity) { const entry = entries.get(slot); if (entry !== undefined) entry.latest = identity; },
+    observe(slot, identity) {
+      const entry = entries.get(slot);
+      if (entry !== undefined) { entry.latest = identity; return; }
+      // An empty slot still remembers what is on screen, so a reply for any other identity cannot claim it.
+      entries.set(slot, { identity, latest: identity, hasValue: false, value: undefined });
+      evict();
+    },
     set(slot, identity, value) {
       const entry = claim(slot, identity);
       if (entry === null) return;

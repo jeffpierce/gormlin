@@ -1,0 +1,21 @@
+// A Vite dev server no other test file can collide with. `node --test` runs files in parallel, so a shared
+// node_modules/.vite/deps (ENOTEMPTY on removal) or a shared HMR WebSocket port (24678) made suites exit 1.
+// Each server gets its own cache directory and no WebSocket; the directory is removed when it closes.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'vite';
+
+export async function createIsolatedVite(options = {}) {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'gormlin-vite-'));
+  const server = await createServer({
+    configFile: './vite.config.ts', appType: 'custom', logLevel: 'silent', ...options,
+    cacheDir, server: { middlewareMode: true, hmr: false, ws: false },
+  });
+  const close = server.close.bind(server);
+  server.close = async () => {
+    await close();
+    rmSync(cacheDir, { recursive: true, force: true });
+  };
+  return server;
+}

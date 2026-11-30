@@ -2,7 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import React from 'react';
-import { createServer } from 'vite';
+import { createIsolatedVite } from './fixtures/isolatedVite.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true });
 for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver'])
@@ -48,7 +48,7 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'getBoundingClientRect',
   return { x: 0, y: top, top, bottom: top + height, left: 0, right: 800, width: 800, height, toJSON() {} };
 } });
 
-const vite = await createServer({ configFile: './vite.config.ts', server: { middlewareMode: true }, appType: 'custom' });
+const vite = await createIsolatedVite();
 after(async () => { await vite.close(); dom.window.close(); });
 const { Transcript } = await vite.ssrLoadModule('/src/shell/Transcript.tsx');
 const { TranscriptViewport } = await vite.ssrLoadModule('/src/shell/TranscriptViewport.tsx');
