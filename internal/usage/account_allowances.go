@@ -3,38 +3,76 @@ package usage
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// allowanceAccount is one subscription account's reading folded out of the book.
+// label and vendor come from the account's newest-admitted attempt (a reading,
+// not a window of history); the allowance is the newest observation any of the
+// account's attempts carried, so an older admission may still update it without
+// restoring an old label.
+type allowanceAccount struct {
+	row           *seam.AccountAllowance
+	labelAt       time.Time
+	labelAttempt  seam.OpaqueID
+	allowanceAt   time.Time
+	allowanceAtBy time.Time
+	allowanceBy   seam.OpaqueID
+}
+
+// newestAdmission reports whether (at, id) is newer than the folded (at, id):
+// same order as the book's newest-admission-first listing.
+func newestAdmission(at time.Time, id seam.OpaqueID, thanAt time.Time, thanID seam.OpaqueID) bool {
+	if thanID == "" {
+		return true
+	}
+	if !at.Equal(thanAt) {
+		return at.After(thanAt)
+	}
+	return id > thanID
+}
+
 // accountAllowances is the newest subscription allowance each subscription
-// account's providers have reported, across all recorded attempts (a reading is
-// the account's current state, not a window of history). A subscription account
-// whose attempts carried no allowance headers is listed with none, so the
-// reader says "not reported" instead of leaving the account out.
+// account's providers have reported, across all recorded attempts. A
+// subscription account whose attempts carried no allowance headers is listed
+// with none, so the reader says "not reported" instead of leaving the account
+// out. This is a fold over the book's frozen states under its read lock, not a
+// list of them: deep-cloning every matching attempt is what made
+// this read cost the account's whole history (2026-11-29 cpu-high profile, 85%
+// of the capture).
 func (s *Store) accountAllowances() []seam.AccountAllowance {
-	byAccount := map[seam.OpaqueID]*seam.AccountAllowance{}
-	states := s.attempts.matching(func(st *attemptState) bool {
+	byAccount := map[seam.OpaqueID]*allowanceAccount{}
+	s.attempts.scan(func(st *attemptState) bool {
 		return strings.Contains(st.view.Attribution.Metadata.IntendedClass, "subscription")
-	})
-	for _, st := range states {
+	}, func(st *attemptState) {
 		a := st.view.Attribution
 		id := a.SelectedBinding.AccountID
-		row := byAccount[id]
-		if row == nil {
-			// Matching rows are newest admission first. Older observations may
-			// update the allowance below, but must not restore old account labels.
-			row = &seam.AccountAllowance{AccountID: id, AccountLabel: a.Metadata.AccountLabel, VendorID: a.Metadata.VendorID}
-			byAccount[id] = row
+		account := byAccount[id]
+		if account == nil {
+			account = &allowanceAccount{row: &seam.AccountAllowance{AccountID: id}}
+			byAccount[id] = account
 		}
-		if o := st.view.LastObservation; o != nil && o.Allowance != nil && (row.ObservedAt == nil || o.ObservedAt.After(*row.ObservedAt)) {
+		if newestAdmission(a.AdmittedAt, a.AttemptID, account.labelAt, account.labelAttempt) {
+			account.labelAt, account.labelAttempt = a.AdmittedAt, a.AttemptID
+			account.row.AccountLabel, account.row.VendorID = a.Metadata.AccountLabel, a.Metadata.VendorID
+		}
+		o := st.view.LastObservation
+		if o == nil || o.Allowance == nil {
+			return
+		}
+		if o.ObservedAt.After(account.allowanceAt) ||
+			(o.ObservedAt.Equal(account.allowanceAt) && newestAdmission(a.AdmittedAt, a.AttemptID, account.allowanceAtBy, account.allowanceBy)) {
 			observed := o.ObservedAt
-			row.ObservedAt, row.Allowance = &observed, o.Allowance
+			account.allowanceAt, account.allowanceAtBy, account.allowanceBy = observed, a.AdmittedAt, a.AttemptID
+			// The allowance leaves the store in the reply, so copy it.
+			account.row.ObservedAt, account.row.Allowance = &observed, cloneUsageData(o.Allowance)
 		}
-	}
+	})
 	out := make([]seam.AccountAllowance, 0, len(byAccount))
-	for _, row := range byAccount {
-		out = append(out, *row)
+	for _, account := range byAccount {
+		out = append(out, *account.row)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].AccountLabel != out[j].AccountLabel {

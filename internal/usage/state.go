@@ -50,12 +50,31 @@ func (b *book) put(st attemptState) {
 // newest admission first (ties by attempt id, descending). The predicate must
 // not retain pointers: only matching results leave this book read.
 func (b *book) matching(keep func(*attemptState) bool) []attemptState {
+	return b.collect(keep, cloneAttemptState)
+}
+
+// matchingShared selects the same states as matching without detaching them.
+// A summary read needs every attempt in its window and the account's whole
+// history, and deep-cloning all of that per read is what the 2026-11-29
+// cpu-high profile showed at 37% of idle CPU. Sharing is safe because a stored
+// state is frozen: put stores its own deep copy, and every writer mutates a
+// get/load copy and puts it back. The returned states, their views and
+// everything the views point at must be treated as read-only; a caller that
+// keeps or modifies them uses matching instead.
+func (b *book) matchingShared(keep func(*attemptState) bool) []attemptState {
+	return b.collect(keep, func(st attemptState) attemptState { return st })
+}
+
+func (b *book) collect(keep func(*attemptState) bool, detach func(attemptState) attemptState) []attemptState {
 	b.mu.RLock()
 	out := make([]attemptState, 0)
-	for _, st := range b.attempts {
-		st := st
+	// One copy outside the loop: the predicate takes its address, so a
+	// per-iteration copy would allocate a whole state per visited attempt.
+	var st attemptState
+	for _, stored := range b.attempts {
+		st = stored
 		if keep(&st) {
-			out = append(out, cloneAttemptState(st))
+			out = append(out, detach(st))
 		}
 	}
 	b.mu.RUnlock()
@@ -67,6 +86,24 @@ func (b *book) matching(keep func(*attemptState) bool) []attemptState {
 		return a.AttemptID > c.AttemptID
 	})
 	return out
+}
+
+// scan visits every stored state that passes the read-only predicate without
+// collecting or copying the matching states, for a read whose answer is a fold
+// over the history rather than a list of it. The visit runs under the book's
+// read lock and must be quick and self-contained: it must not call back into
+// the book (no get, put, matching or scan) and must not modify a state, its
+// view, or anything the view points at.
+func (b *book) scan(keep func(*attemptState) bool, visit func(*attemptState)) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var st attemptState
+	for _, stored := range b.attempts {
+		st = stored
+		if keep(&st) {
+			visit(&st)
+		}
+	}
 }
 
 func views(states []attemptState) []seam.UsageAttemptView {

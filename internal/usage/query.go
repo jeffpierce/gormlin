@@ -18,6 +18,7 @@ func (s *Store) CaptureSummary(ctx context.Context, q seam.UsageSummaryRequest) 
 	if err := ctx.Err(); err != nil {
 		return captured, err
 	}
+	readStarted := time.Now()
 	now := time.Now().UTC()
 	captured.Summary = seam.UsageSummaryReply{AsOf: now, Filter: q.Filter, Buckets: []seam.UsageBucket{}, Allowances: []seam.AccountAllowance{}, Attempts: []seam.UsageAttemptView{}, Providers: []seam.UsageGroup{}, Agents: []seam.UsageGroup{}, Sessions: []seam.UsageGroup{}, Live: seam.UsageLiveProjection{AsOf: now, Scope: "current_host", Reason: "live_producer_unavailable"}}
 	r := &captured.Summary
@@ -44,9 +45,12 @@ func (s *Store) CaptureSummary(ctx context.Context, q seam.UsageSummaryRequest) 
 	if after != nil && (after.AdmittedAt.Before(w.start) || !after.AdmittedAt.Before(w.end)) {
 		return captured, errors.New("usage cursor key is outside its window; refresh first page")
 	}
-	// One detached read feeds every counter, bucket, detail row and valuation.
-	// The window and detail page are bounded separately. Totals and pricing
-	// must include every matching attempt, even on a high-volume day.
+	// One frozen read under the book's read lock feeds every counter, bucket,
+	// detail row and valuation: the window and its totals must include every
+	// matching attempt, even on a high-volume day. States are shared, not
+	// deep-cloned, so the read costs the answer and not a copy of the history;
+	// nothing below writes to a state or to anything its view points at. The
+	// detail page leaves the store, so those rows are copied.
 	states := s.windowAttempts(q.Filter, w.start, w.end)
 	if err := ctx.Err(); err != nil {
 		return captured, err
@@ -87,7 +91,7 @@ func (s *Store) CaptureSummary(ctx context.Context, q seam.UsageSummaryRequest) 
 		}
 		if behindCursor(v.Attribution, after) {
 			if len(r.Attempts) < limit {
-				r.Attempts = append(r.Attempts, v)
+				r.Attempts = append(r.Attempts, cloneUsageData(v))
 			} else {
 				hasMore = true
 			}
@@ -97,7 +101,7 @@ func (s *Store) CaptureSummary(ctx context.Context, q seam.UsageSummaryRequest) 
 		r.NextCursor = writeCursor(r.Attempts[len(r.Attempts)-1].Attribution, scope)
 	}
 	nativeCoverage.apply(r)
-	s.log.Info("usage: summary read", "module", "usage", "attempts", count, "page_count", len(r.Attempts), "timezone", r.Timezone, "calendar_date", r.CalendarDate, "calendar_timezone", r.CalendarTimezone, "window_start", r.WindowStart, "window_end", r.WindowEnd, "window_hours", r.WindowEnd.Sub(r.WindowStart).Hours(), "provider_groups", len(r.Providers), "agent_groups", len(r.Agents), "session_groups", len(r.Sessions))
+	s.log.Info("usage: summary read", "module", "usage", "attempts", count, "page_count", len(r.Attempts), "timezone", r.Timezone, "calendar_date", r.CalendarDate, "calendar_timezone", r.CalendarTimezone, "window_start", r.WindowStart, "window_end", r.WindowEnd, "window_hours", r.WindowEnd.Sub(r.WindowStart).Hours(), "provider_groups", len(r.Providers), "agent_groups", len(r.Agents), "session_groups", len(r.Sessions), "allowance_accounts", len(r.Allowances), "read_ms", time.Since(readStarted).Milliseconds())
 	return captured, nil
 }
 
