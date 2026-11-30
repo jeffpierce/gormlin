@@ -22,6 +22,8 @@ type offerEnd struct {
 	// offerCause is the offer's own failure when the DAG save failed too and
 	// so took the event's cause: neither stage's cause is dropped.
 	offerCause seam.Cause
+	// unit is the offer's own unit, ended once its admission notice is released.
+	unit *diag.Unit
 }
 
 // causeOfferAuthority is offerOne's refusal before any review or git call:

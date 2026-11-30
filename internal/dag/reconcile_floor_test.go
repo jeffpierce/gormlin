@@ -88,7 +88,9 @@ func TestNoVerdictHoldSurvivesErrorFloor(t *testing.T) {
 	entries, _, _, _, _ := ring.Snapshot(0, 100)
 	found := 0
 	for _, e := range entries {
-		if e.Message != diag.UnitEventMessage {
+		// The ring projects a unit row's message to "<kind> <outcome>", so a
+		// unit row is found by its unit_kind attr, not the message.
+		if e.Attrs["unit_kind"] == "" {
 			continue
 		}
 		// The ring keeps string attrs only (diag/ring.go flattenAttr), so the

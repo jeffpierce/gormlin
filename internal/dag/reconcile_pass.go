@@ -80,6 +80,7 @@ func endCleanPass(u *diag.Unit, committed bool, offers offerCounts) {
 		u.SetOutcome(seam.UnitOutcomePartial)
 		u.SetEffect(seam.EffectCommitted)
 		u.SetCause(offers.failure)
+		u.SetCauseFrom(offers.failureUnit.FailureRef()) // a zero ref keeps the cause above
 	case committed:
 		u.SetEffect(seam.EffectCommitted)
 	default:
