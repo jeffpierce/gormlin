@@ -137,6 +137,7 @@ func (p ToolLoopParams) runToolBatchSerial(ctx context.Context, calls []tools.To
 func (p ToolLoopParams) runToolBatchParallel(ctx context.Context, calls []tools.ToolCall, iteration int, failures *toolFailureRun, outcome *ToolLoopOutcome, log *slog.Logger) toolBatchOutcome {
 	for _, call := range calls {
 		if err := p.emitToolStartedOrdered(call); err != nil {
+			p.recordToolStartedRetentionFailure(ctx, call, iteration, *outcome, err)
 			return toolBatchOutcome{err: fmt.Errorf("tool.started retention: %w", err)}
 		}
 	}

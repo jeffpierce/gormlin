@@ -38,20 +38,8 @@ const (
 // cause on this one event.
 func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, iteration, remaining int,
 	loop ToolLoopOutcome, failures *toolFailureRun, log *slog.Logger, startedRetained bool) (result tools.ToolResult, stop callStop, repeats int, err error) {
-	ctx, unit := diag.StartUnit(ctx, p.UnitLog, diag.UnitSpec{Kind: UnitKindToolCall,
-		Module: seam.ModuleMessage, OperationID: p.OperationID, TraceID: p.TraceID})
+	ctx, unit := p.startToolCallUnit(ctx, call, iteration, loop)
 	defer unit.End(&err)
-	unit.Set("tool", call.Name)
-	if call.ID != "" {
-		unit.Set("tool_call_id", call.ID)
-	}
-	unit.Set("iteration", iteration)
-	if loop.UsageAttemptID != "" {
-		unit.Set("usage_attempt_id", string(loop.UsageAttemptID))
-	}
-	if action := receiptAction(call.Name, tools.SummarizeToolCall(call.Name, call.Arguments).Action); action != "" {
-		unit.Set("action", action)
-	}
 
 	started := time.Now()
 	if !startedRetained {
@@ -144,6 +132,34 @@ func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, it
 		return result, callRepeatedFailure, repeats, nil
 	}
 	return result, callContinue, 0, nil
+}
+
+func (p ToolLoopParams) startToolCallUnit(ctx context.Context, call tools.ToolCall, iteration int, loop ToolLoopOutcome) (context.Context, *diag.Unit) {
+	ctx, unit := diag.StartUnit(ctx, p.UnitLog, diag.UnitSpec{Kind: UnitKindToolCall,
+		Module: seam.ModuleMessage, OperationID: p.OperationID, TraceID: p.TraceID})
+	unit.Set("tool", call.Name)
+	if call.ID != "" {
+		unit.Set("tool_call_id", call.ID)
+	}
+	unit.Set("iteration", iteration)
+	if loop.UsageAttemptID != "" {
+		unit.Set("usage_attempt_id", string(loop.UsageAttemptID))
+	}
+	if action := receiptAction(call.Name, tools.SummarizeToolCall(call.Name, call.Arguments).Action); action != "" {
+		unit.Set("action", action)
+	}
+	return ctx, unit
+}
+
+// recordToolStartedRetentionFailure preserves the attempted call's typed
+// evidence even when the parallel batch stops before launching any handlers.
+func (p ToolLoopParams) recordToolStartedRetentionFailure(ctx context.Context, call tools.ToolCall, iteration int, loop ToolLoopOutcome, cause error) {
+	_, unit := p.startToolCallUnit(ctx, call, iteration, loop)
+	unit.SetOutcome(seam.UnitOutcomeFailed)
+	unit.SetEffect(seam.EffectNone)
+	err := fmt.Errorf("tool.started retention: %w", cause)
+	unit.SetCause(loopCause("tool_started_retention", cause))
+	unit.End(&err)
 }
 
 // loopCause keeps a loop-side error typed: the wire contract's TypedError
