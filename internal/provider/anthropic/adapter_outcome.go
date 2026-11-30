@@ -43,6 +43,12 @@ func preflightRefused(unit *diag.Unit, err error) (seam.DispatchOutcome, error) 
 func (a *Adapter) sendFailed(ctx context.Context, unit *diag.Unit, sent sendResult, effectBoundaryReached bool) (seam.DispatchOutcome, error) {
 	unit.Set("effect_boundary_reached", effectBoundaryReached)
 	unit.Set("connection_obtained", sent.trace.gotConn.Load())
+	if _, blocked := provider.ProviderDispatchBlocked(sent.err); blocked {
+		// The callback returned before the HTTP client ran. Keep its local
+		// error, even if a storage timeout resembles a connect failure.
+		started := false
+		return seam.DispatchOutcome{Started: &started}, sent.err
+	}
 	if kind, ok := transportNoSend(ctx, sent.err, sent.trace); ok {
 		failure := noSendFailure(kind, a.transport.baseURL)
 		started := false

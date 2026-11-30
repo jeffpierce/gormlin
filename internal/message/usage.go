@@ -207,6 +207,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		a.mu.Unlock()
 	}()
+	previousPolicyEffect := job.policyLastEffect
 	observer := &dispatchUsageObserver{store: a.usageStore, retention: a.usageRetention, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
 		rememberPolicyEffect(job, req.Credential)
 		if !job.currentAttemptEffect {
@@ -215,10 +216,17 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}}
 	if !preparingContext {
-		observer.onDispatched = func(ctx context.Context) error { return a.finishInboxDispatch(ctx, job, true, "") }
+		observer.onDispatched = func(ctx context.Context) error {
+			// Adapters call DispatchStarted before sending the provider request.
+			if err := a.finishInboxDispatch(ctx, job, true, ""); err != nil {
+				return &inboxDispatchWriteError{err: err, markDelivery: true, beforeSend: true}
+			}
+			return nil
+		}
 	}
 	var result seam.DispatchOutcome
 	var err error
+	var providerBlocked bool
 	streamedOut := &streamedOutput{}
 	if !preparingContext {
 		req.HostTools = a.attachImageResultHydration(adapter, req, a.nativeHostTools(tools.WithAttemptProvenance(ctx, job.currentAttemptModel, job.currentAttemptRoute), job, id))
@@ -253,7 +261,17 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		result, err = a.dispatchObservedModel(ctx, job, adapter, req, counted)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal
-		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
+		var inboxErr *inboxDispatchWriteError
+		if errors.As(err, &inboxErr) && inboxErr.beforeSend {
+			// The accounting effect marker was written, but the callback
+			// prevented the request from going out. Keep the accounting marker
+			// and record that this provider send had no effect.
+			providerBlocked = true
+			started := false
+			result.Started = &started
+			job.currentAttemptEffect, job.currentAttemptEffectAt = false, time.Time{}
+			job.policyLastEffect = previousPolicyEffect
+		} else if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
 			// The usage owner has stronger pre-effect evidence than an
 			// adapter that omitted its Started observation on this return.
 			started := false
@@ -263,10 +281,11 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		job.lastFailurePaced = a.observeProviderPace(paceKey, job.op.operationID, result, err)
 		finishLive(result)
 	}
+	providerEffect := observer.effectAttempted && !providerBlocked
 	if !preparingContext {
-		job.possibleProviderEffect = job.possibleProviderEffect || observer.effectAttempted
+		job.possibleProviderEffect = job.possibleProviderEffect || providerEffect
 	}
-	state, _ := classifyDispatchTerminal(result, err, ctx.Err(), observer.effectAttempted)
+	state, _ := classifyDispatchTerminal(result, err, ctx.Err(), providerEffect)
 	reason := ""
 	if observer.failure != nil {
 		reason = "usage_capture_failed"
@@ -276,7 +295,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, StopReason: result.StopReason, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted,
-		HostEstimate: hostUsageEstimate(job, req, result, err, streamedOut, preparingContext, observer.effectAttempted)}); finishErr != nil {
+		HostEstimate: hostUsageEstimate(job, req, result, err, streamedOut, preparingContext, providerEffect)}); finishErr != nil {
 		a.log.Error("message: usage finalization failed", "module", "usage", "operation_id", job.op.operationID, "attempt_id", id, "cause", finishErr)
 		err = errors.Join(err, fmt.Errorf("usage finalization: %w", finishErr))
 	}

@@ -15,8 +15,9 @@ import (
 
 type attemptInboxWriteTimeout struct{}
 
-func (*attemptInboxWriteTimeout) Error() string { return "private inbox storage detail (synthetic)" }
-func (*attemptInboxWriteTimeout) Timeout() bool { return true }
+func (*attemptInboxWriteTimeout) Error() string   { return "private inbox storage detail (synthetic)" }
+func (*attemptInboxWriteTimeout) Timeout() bool   { return true }
+func (*attemptInboxWriteTimeout) Temporary() bool { return true }
 
 type attemptInboxFailingStore struct {
 	*fakeStore

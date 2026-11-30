@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -109,6 +110,22 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 	if ok && a.Record != nil {
 		a.Record.ran(u)
 	}
+	// A local dispatch callback failed before the send. Record its safe
+	// cause rather than letting error-chain formatting expose storage details
+	// or letting a storage timeout masquerade as a transport failure.
+	if errp != nil {
+		if cause, blocked := ProviderDispatchBlocked(*errp); blocked {
+			u.SetOutcome(seam.UnitOutcomeFailed)
+			u.SetEffect(seam.EffectNone)
+			u.SetCause(cause)
+			if out != nil {
+				started := false
+				out.Started = &started
+			}
+			u.End(errp)
+			return
+		}
+	}
 	if !ok || a.Record == nil || errp == nil || *errp == nil || (replayed != nil && *replayed) {
 		u.End(errp)
 		return
@@ -126,6 +143,17 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 	u.Set("retry_owner", a.Owner)
 	u.Set("retry_classification", failure.Cause)
 	a.Record.hold(u, *errp)
+}
+
+// ProviderDispatchBlocked reports a typed local callback failure that stopped
+// the adapter before sending its request. The cause is safe to record without
+// walking the wrapped local error, which remains available to the caller.
+func ProviderDispatchBlocked(err error) (seam.Cause, bool) {
+	var blocked interface{ ProviderDispatchBlockedCause() (seam.Cause, bool) }
+	if errors.As(err, &blocked) {
+		return blocked.ProviderDispatchBlockedCause()
+	}
+	return seam.Cause{}, false
 }
 
 // AttemptRecord is what the retry owner and the adapter attempts under it

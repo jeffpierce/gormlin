@@ -139,7 +139,16 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		} else {
 			e.unit.SetEffect(e.sendEffect())
 		}
-		e.unit.SetCause(e.inboxWriteCause(inboxErr))
+		cause := e.inboxWriteCause(inboxErr)
+		e.unit.SetCause(cause)
+		if inboxErr.beforeSend {
+			// EndAttempt records this exact callback failure. A post-send or
+			// deferred settlement may be independent of the child's outcome.
+			ref := e.record.FailureRef()
+			if child := ref.Cause(); child.Source == cause.Source && child.Type == cause.Type {
+				e.unit.LinkCause(ref)
+			}
+		}
 	case completed:
 		e.unit.SetEffect(seam.EffectCommitted)
 	case e.record.AdapterRan():

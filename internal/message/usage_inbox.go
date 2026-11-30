@@ -15,12 +15,27 @@ type inboxDispatchWriteError struct {
 	err          error
 	dispatchErr  error // independent of this write, if dispatch itself also failed
 	markDelivery bool  // attempted FinishInbox(true), not fallback failure settlement
+	beforeSend   bool  // adapter aborted at the dispatch callback, before sending
 }
 
 func (e *inboxDispatchWriteError) Error() string {
 	return "provider inbox delivery state could not be saved"
 }
 func (e *inboxDispatchWriteError) Unwrap() error { return e.err }
+
+func (e *inboxDispatchWriteError) DispatchCause() seam.UnderlyingCause {
+	return seam.UnderlyingCause{Source: "message.provider_attempt", Type: "inbox_write_failed", Message: e.Error()}
+}
+
+// ProviderDispatchBlockedCause is the callback failure the adapter and retry
+// owner share. Post-send and deferred settlements are not adapter failures.
+func (e *inboxDispatchWriteError) ProviderDispatchBlockedCause() (seam.Cause, bool) {
+	if !e.beforeSend {
+		return seam.Cause{}, false
+	}
+	cause := e.DispatchCause()
+	return seam.Cause{Source: cause.Source, Type: cause.Type, Phase: seam.PhaseCommit, Detail: cause.Message}, true
+}
 
 // joinInboxDispatchWriteError keeps the write failure distinct while preserving
 // an independent earlier dispatch error, if any.
