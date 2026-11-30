@@ -3,6 +3,8 @@ package workercontrol
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -13,15 +15,73 @@ import (
 type Control = seam.LiveWorkerControl
 
 type reply struct {
-	Action               string                        `json:"action"`
-	CommandID            seam.OpaqueID                 `json:"command_id,omitempty"`
-	Target               *seam.LiveControlTarget       `json:"target,omitempty"`
-	Command              *seam.LiveControlCommand      `json:"command,omitempty"`
-	Disposition          string                        `json:"disposition,omitempty"`
-	Receipts             *[]seam.LiveControlReceipt    `json:"receipts,omitempty"`
-	Inspection           *seam.WorkerControlInspection `json:"inspection,omitempty"`
-	RequestedOperationID seam.OpaqueID                 `json:"requested_operation_id,omitempty"`
-	Error                *failure                      `json:"error,omitempty"`
+	Action               string                     `json:"action"`
+	CommandID            seam.OpaqueID              `json:"command_id,omitempty"`
+	Target               *queryTarget               `json:"target,omitempty"`
+	Command              any                        `json:"command,omitempty"`
+	Disposition          string                     `json:"disposition,omitempty"`
+	Receipts             *[]seam.LiveControlReceipt `json:"receipts,omitempty"`
+	Inspection           *queryInspection           `json:"inspection,omitempty"`
+	RequestedOperationID seam.OpaqueID              `json:"requested_operation_id,omitempty"`
+	Error                *failure                   `json:"error,omitempty"`
+}
+
+type commandReply struct {
+	CommandID        seam.OpaqueID          `json:"command_id"`
+	ReceiptID        seam.OpaqueID          `json:"receipt_id"`
+	Action           seam.LiveControlAction `json:"action"`
+	OperationID      seam.OpaqueID          `json:"operation_id"`
+	State            string                 `json:"state"`
+	Reason           string                 `json:"reason,omitempty"`
+	Disposition      string                 `json:"disposition,omitempty"`
+	Issued           bool                   `json:"issued"`
+	Acknowledged     bool                   `json:"acknowledged"`
+	TerminalObserved bool                   `json:"terminal_observed"`
+	NoEffect         bool                   `json:"no_effect"`
+	Failure          *compactFailure        `json:"failure,omitempty"`
+	SteerDelivery    *steerDeliverySummary  `json:"steer_delivery,omitempty"`
+}
+
+type compactFailure struct {
+	Source  string `json:"source"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type steerDeliverySummary struct {
+	Mode      string `json:"mode"`
+	Boundary  string `json:"boundary,omitempty"`
+	HandedOff bool   `json:"handed_off"`
+}
+
+type queryTarget struct {
+	OperationID       seam.OpaqueID          `json:"operation_id"`
+	ConversationID    seam.OpaqueID          `json:"conversation_id,omitempty"`
+	DAGRunID          seam.OpaqueID          `json:"dag_run_id,omitempty"`
+	DAGTaskID         seam.OpaqueID          `json:"dag_task_id,omitempty"`
+	DAGAttemptID      seam.OpaqueID          `json:"dag_attempt_id,omitempty"`
+	State             string                 `json:"state,omitempty"`
+	Live              bool                   `json:"live"`
+	Reason            string                 `json:"reason,omitempty"`
+	ProviderPhase     seam.ProviderLivePhase `json:"provider_phase,omitempty"`
+	CanSteer          bool                   `json:"can_steer"`
+	CanInterrupt      bool                   `json:"can_interrupt"`
+	VendorModelID     string                 `json:"vendor_model_id,omitempty"`
+	ForegroundWaiters []queryWaiter          `json:"foreground_waiters,omitempty"`
+}
+
+type queryWaiter struct {
+	JobID        seam.OpaqueID `json:"job_id"`
+	JobAttemptID seam.OpaqueID `json:"job_attempt_id"`
+	WaiterID     seam.OpaqueID `json:"waiter_id"`
+}
+
+type queryInspection struct {
+	RequestedOperationID seam.OpaqueID `json:"requested_operation_id"`
+	IdentityKind         string        `json:"identity_kind,omitempty"`
+	WorkOriginID         seam.OpaqueID `json:"work_origin_id,omitempty"`
+	OriginOperationID    seam.OpaqueID `json:"origin_operation_id,omitempty"`
+	AcceptedOperationID  seam.OpaqueID `json:"accepted_operation_id,omitempty"`
 }
 type failure struct {
 	Code                  seam.Code `json:"code"`
@@ -56,14 +116,17 @@ func Handler(control Control) tools.RichHandler {
 				var inspection seam.WorkerControlInspection
 				inspection, err = inspector.InspectWorkerControl(ctx, actor, p.OperationID)
 				if err == nil {
-					out.Inspection, out.Target = &inspection, inspection.Target
+					out.Inspection = &queryInspection{RequestedOperationID: inspection.RequestedOperationID,
+						IdentityKind: inspection.IdentityKind, WorkOriginID: inspection.WorkOriginID,
+						OriginOperationID: inspection.OriginOperationID, AcceptedOperationID: inspection.AcceptedOperationID}
+					out.Target = projectQueryTarget(inspection, inspection.Target)
 				}
 				break
 			}
 			var target seam.LiveControlTarget
 			target, err = control.QueryLiveControl(ctx, actor, p.OperationID)
 			if err == nil {
-				out.Target = &target
+				out.Target = projectQueryTarget(seam.WorkerControlInspection{AcceptedOperationID: target.OperationID, Live: true}, &target)
 			}
 		case "read":
 			out.CommandID = p.CommandID
@@ -95,7 +158,7 @@ func Handler(control Control) tools.RichHandler {
 			// A settlement error can follow an issued effect. Retain the returned
 			// command alongside the error, so the caller can read rather than retry.
 			if command.CommandID != "" {
-				out.Command = &command
+				out.Command = projectCommand(command)
 				if command.Result != nil {
 					out.Disposition = command.Result.Disposition
 				}
@@ -104,6 +167,16 @@ func Handler(control Control) tools.RichHandler {
 		if err != nil {
 			out.Error = serviceFailure(p.Action, err)
 		}
+		if p.Action == "query" || p.Action == "stop" || p.Action == "steer" || p.Action == "detach" {
+			attrs := []any{"module", "tools.workercontrol", "decision_point", "agent_reply_projection", "action", p.Action,
+				"operation_id", p.OperationID, "projection", "compact", "detail_path", "worker_read"}
+			if out.Command != nil {
+				if compact, ok := out.Command.(*commandReply); ok {
+					attrs = append(attrs, "command_id", compact.CommandID)
+				}
+			}
+			slog.Info("worker control agent reply projected", attrs...)
+		}
 		result, encodeErr := tools.JSONResult(out)
 		if encodeErr != nil {
 			return tools.ToolResult{}, encodeErr
@@ -111,6 +184,54 @@ func Handler(control Control) tools.RichHandler {
 		result.IsError = err != nil
 		return result, nil
 	}
+}
+
+func projectCommand(command seam.LiveControlCommand) *commandReply {
+	out := &commandReply{CommandID: command.CommandID, ReceiptID: command.ReceiptID, Action: command.Action,
+		OperationID: command.Target.OperationID, State: command.State}
+	if result := command.Result; result != nil {
+		out.State, out.Reason, out.Disposition = result.State, result.Reason, result.Disposition
+		out.Issued, out.Acknowledged, out.TerminalObserved, out.NoEffect = result.Issued, result.Acknowledged, result.TerminalObserved, result.NoEffect
+		if result.Failure != nil {
+			out.Failure = &compactFailure{Source: boundedText(result.Failure.Source, 80), Code: boundedText(result.Failure.Code, 80),
+				Message: boundedText(result.Failure.Message, 240)}
+		}
+		if delivery := result.SteerDelivery; delivery != nil {
+			out.SteerDelivery = &steerDeliverySummary{Mode: delivery.Mode, Boundary: string(delivery.Boundary), HandedOff: !delivery.HandedAt.IsZero()}
+		}
+	}
+	return out
+}
+
+func boundedText(value string, max int) string {
+	if len(value) <= max {
+		return value
+	}
+	value = value[:max]
+	for !utf8.ValidString(value) {
+		value = value[:len(value)-1]
+	}
+	return value
+}
+
+func projectQueryTarget(inspection seam.WorkerControlInspection, target *seam.LiveControlTarget) *queryTarget {
+	out := &queryTarget{OperationID: inspection.AcceptedOperationID, ConversationID: inspection.Conversation.ConversationID,
+		State: inspection.State, Live: inspection.Live, Reason: inspection.Reason}
+	if target == nil {
+		return out
+	}
+	out.OperationID = target.OperationID
+	out.ConversationID = target.Conversation.ConversationID
+	out.ProviderPhase = target.Provider.Phase
+	out.CanSteer, out.CanInterrupt = target.Provider.CanSteer, target.Provider.CanInterrupt
+	out.VendorModelID = target.Binding.VendorModelID
+	for _, waiter := range target.ForegroundWaiters {
+		out.ForegroundWaiters = append(out.ForegroundWaiters, queryWaiter{JobID: waiter.JobID, JobAttemptID: waiter.JobAttemptID, WaiterID: waiter.WaiterID})
+	}
+	if target.DAG != nil {
+		out.DAGRunID, out.DAGTaskID, out.DAGAttemptID = target.DAG.RunID, target.DAG.TaskID, target.DAG.AttemptID
+	}
+	return out
 }
 
 func serviceFailure(action string, err error) *failure {
