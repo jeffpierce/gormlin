@@ -40,7 +40,7 @@ func settleWorktree(ctx context.Context, log *slog.Logger, proposal Proposal, re
 		return "completed", "landed", "approved commit landed; changed worktree kept"
 	}
 	if err = gitworktree.Remove(ctx, log, w.Repo, w.Path); err != nil {
-		log.Info("review worktree removal deferred to DAG cleanup", "module", "review", "run_id", proposal.RunID, "task_id", proposal.TaskID,
+		log.Info("review worktree removal deferred to next host-startup sweep", "module", "review", "run_id", proposal.RunID, "task_id", proposal.TaskID,
 			"attempt_id", proposal.AttemptID, "proposal_id", proposal.ID, "path", w.Path, "cause", err.Error())
 		return "completed", "landed", "landed; worktree not removed: " + err.Error()
 	}

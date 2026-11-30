@@ -18,8 +18,8 @@ func TestTopLevelBuildOutputDoesNotRetainOlderTerminalWorktree(t *testing.T) {
 	}
 	cleanupWrite(t, output, "ignored build output")
 	count, statusErr := gitworktree.UncommittedPathCount(context.Background(), nil, f.worktree.Path)
-	if statusErr != nil || count != 0 {
-		t.Fatalf("explicit out exclusion count=%d err=%v", count, statusErr)
+	if statusErr != nil || count == 0 {
+		t.Fatalf("porcelain status should count the output before cleanup: count=%d err=%v", count, statusErr)
 	}
 	if status := cleanupCommand(t, f.worktree.Path, "status", "--porcelain", "--untracked-files=all"); status == "" {
 		t.Fatal("expected this older checkout's output to appear untracked before explicit exclusion")

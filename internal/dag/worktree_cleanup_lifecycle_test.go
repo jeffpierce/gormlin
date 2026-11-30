@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
@@ -26,6 +27,22 @@ func TestTaskLevelReviewHoldProtectsCompletedAttempt(t *testing.T) {
 	}
 	if !f.hasPath() {
 		t.Fatal("task-level held attempt was removed")
+	}
+}
+
+func TestActiveTaskHoldProtectsTerminalAttempt(t *testing.T) {
+	f := newCleanupFixture(t, "active-task-hold-run", "completed", "active")
+	if err := f.store.mutate("active-task-hold-run", func(r *runDoc) error {
+		r.Holds = append(r.Holds, &holdDoc{ID: "hold", TaskID: "task1", AttemptID: "attempt1", State: holdOpen})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.cleanupTerminalRun(context.Background(), "active-task-hold-run"); err != nil {
+		t.Fatal(err)
+	}
+	if !f.hasPath() || !strings.Contains(f.logText.String(), "cause=active_task_hold") {
+		t.Fatalf("active task-hold worktree was not retained: exists=%v logs=%s", f.hasPath(), f.logText.String())
 	}
 }
 
@@ -176,7 +193,7 @@ func TestDifferentRegistrationAtRecordedPathIsRetained(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := run.Tasks[0].Attempts[0].Worktree.Cleanup; got == nil || got.Cause != "worktree_registration_mismatch" {
-		t.Fatalf("identity record=%+v", got)
+	if got := run.Tasks[0].Attempts[0].Worktree.Cleanup; got != nil || !strings.Contains(f.logText.String(), "cause=registered_branch_changed") {
+		t.Fatalf("replacement was not safely retained: record=%+v logs=%s", got, f.logText.String())
 	}
 }

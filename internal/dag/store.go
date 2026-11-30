@@ -58,14 +58,10 @@ type Store struct {
 	worktreeOfferUses     deletionGuardUseBook
 	goalExecutions        GoalExecutionReader
 	goalStates            GoalStateReader
-	activation            sync.Mutex // Stop and executable publication only; never workspace/provisioning
-	admit                 sync.Mutex // shared gate for background admission and related operations
-	admittingRuns         sync.Map   // exact run IDs with an active admission owner
-	offering              sync.Mutex // one worktree offer pass at a time, so a task is offered once
-	cleanupMu             sync.Mutex
-	cleanupWarned         map[string]bool
-	cleanupScheduled      map[seam.OpaqueID]bool
-	cleanupRetryDelay     time.Duration                                             // test seam; zero uses the production retry delay
+	activation            sync.Mutex                                                // Stop and executable publication only; never workspace/provisioning
+	admit                 sync.Mutex                                                // shared gate for background admission and related operations
+	admittingRuns         sync.Map                                                  // exact run IDs with an active admission owner
+	offering              sync.Mutex                                                // one worktree offer pass at a time, so a task is offered once
 	removeWorktree        func(context.Context, *slog.Logger, string, string) error // injectable only for removal retry regression coverage
 	commandJobActivity    seam.CommandJobActivityReader
 	worktreeCleanupReview interface {
@@ -116,7 +112,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools, cleanupWarned: make(map[string]bool), cleanupScheduled: make(map[seam.OpaqueID]bool)}, nil
+	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools, savedReviewPools: c.ReviewPools}, nil
 }
 
 // BindRoutePools installs the full runtime's route pools. A retained Jobs

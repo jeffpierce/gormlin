@@ -4,6 +4,7 @@ package dag
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestGitPartialRemovalIsRecoveredAfterWindowsFileUnlock(t *testing.T) {
+func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
 	f := newCleanupFixture(t, "locked-file-run", "failed", "active")
 	locked := filepath.Join(f.worktree.Path, "locked.txt")
 	cleanupWrite(t, locked, "held open")
@@ -24,42 +25,40 @@ func TestGitPartialRemovalIsRecoveredAfterWindowsFileUnlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closed := false
-	defer func() {
-		if !closed {
-			_ = windows.CloseHandle(h)
-		}
-	}()
-	if err := f.store.cleanupTerminalRun(context.Background(), "locked-file-run"); err != nil {
-		t.Fatal(err)
+	defer windows.CloseHandle(h)
+	tries := 0
+	f.store.removeWorktree = func(ctx context.Context, logger *slog.Logger, repo, path string) error {
+		tries++
+		return gitworktree.Remove(ctx, logger, repo, path)
 	}
-	if _, registered, err := gitworktree.RegistrationAt(context.Background(), nil, f.repo, f.worktree.Path); err != nil {
+	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
-	} else if registered {
-		t.Fatal("locked Git removal did not reproduce the partial unregistration")
 	}
 	if !f.hasPath() {
-		t.Fatal("locked file did not leave the residual folder")
+		t.Fatal("locked worktree was removed")
+	}
+	if _, registered, err := gitworktree.RegistrationAt(context.Background(), nil, f.repo, f.worktree.Path); err != nil || registered {
+		t.Fatalf("expected Git to drop the registration after its failed removal: registered=%v err=%v", registered, err)
+	}
+	if tries != 1 || strings.Count(f.logText.String(), "level=WARN") != 1 {
+		t.Fatalf("tries=%d expected one warning after Git left an unregistered residual: %s", tries, f.logText.String())
 	}
 	if err := windows.CloseHandle(h); err != nil {
 		t.Fatal(err)
 	}
-	closed = true
-	if err := f.store.cleanupTerminalRun(context.Background(), "locked-file-run"); err != nil {
+	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if f.hasPath() {
-		run, readErr := f.store.copyRun("locked-file-run")
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		t.Fatalf("next sweep did not remove unlocked residual: state=%s error=%s logs=%s", run.Tasks[0].Attempts[0].Worktree.State, run.Tasks[0].Attempts[0].Worktree.Error, f.logText.String())
+	if !f.hasPath() {
+		t.Fatal("next sweep deleted an unregistered residual")
 	}
-	list := cleanupCommand(t, f.repo, "worktree", "list", "--porcelain")
-	if strings.Contains(list, "worktree "+f.worktree.Path+"\n") {
-		t.Fatal("residual still appears registered")
+	if strings.Contains(f.logText.String(), "DAG startup found unregistered worktree residuals") == false {
+		t.Fatal("next sweep did not summarize the residual")
 	}
-	if _, err := os.Stat(f.worktree.Path); !os.IsNotExist(err) {
-		t.Fatalf("path stat after recovery: %v", err)
+	if strings.Count(f.logText.String(), "level=WARN") != 1 {
+		t.Fatalf("later startup emitted a second per-path warning: %s", f.logText.String())
+	}
+	if _, err := os.Stat(f.worktree.Path); err != nil {
+		t.Fatalf("residual stat: %v", err)
 	}
 }

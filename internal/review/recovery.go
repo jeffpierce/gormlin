@@ -123,9 +123,6 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 				effectErr = errors.New(cause)
 			}
 			if effectErr == nil {
-				_ = h.Store.retryReleasedWorktreeRemoval(ctx, proposal, cause)
-			}
-			if effectErr == nil {
 				observation, effectErr = ObserveLanding(ctx, proposal, receipt)
 			}
 		}

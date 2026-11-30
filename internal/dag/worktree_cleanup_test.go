@@ -70,7 +70,10 @@ func newCleanupFixture(t *testing.T, runID, taskState, worktreeState string) *cl
 	if err = h.Jobs.Write(jobfiles.Job{ID: runID, Kind: kindDAG, State: jobfiles.StateDone, CreatedAt: time.Now().UTC(), Body: body}); err != nil {
 		t.Fatal(err)
 	}
-	return &cleanupFixture{homes: h, store: &Store{homes: h, log: logger, cleanupWarned: map[string]bool{}}, repo: base.Repo, base: base, worktree: wt, logText: logText}
+	store := &Store{homes: h, log: logger}
+	store.SetWorktreeCleanupReview(cleanupReviewGate(true))
+	store.SetCommandJobActivityReader(cleanupActivityReader{})
+	return &cleanupFixture{homes: h, store: store, repo: base.Repo, base: base, worktree: wt, logText: logText}
 }
 
 func cleanupWrite(t *testing.T, path, content string) {
@@ -95,49 +98,24 @@ func (f *cleanupFixture) hasPath() bool {
 	return err == nil
 }
 
-func TestCompletedTerminalWorktreeRemovedButBranchRetained(t *testing.T) {
-	f := newCleanupFixture(t, "completed-run", "completed", "cleanup_pending")
-	tip := cleanupCommand(t, f.repo, "rev-parse", "refs/heads/"+f.worktree.Branch)
-	if err := f.store.cleanupTerminalRun(context.Background(), "completed-run"); err != nil {
+func TestUnregisteredHalfRemovedFolderIsKeptAndExplained(t *testing.T) {
+	f := newCleanupFixture(t, "half-removed-run", "failed", "active")
+	if err := gitworktree.Remove(context.Background(), slog.Default(), f.repo, f.worktree.Path); err != nil {
 		t.Fatal(err)
 	}
-	if f.hasPath() {
-		t.Fatal("completed terminal worktree directory remains")
+	if err := os.MkdirAll(f.worktree.Path, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	list := cleanupCommand(t, f.repo, "worktree", "list", "--porcelain")
-	if strings.Contains(list, "worktree "+f.worktree.Path+"\n") {
-		t.Fatalf("Git still registers removed path: %s", list)
+	cleanupWrite(t, filepath.Join(f.worktree.Path, "leftover.txt"), "leave for human")
+	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if got := cleanupCommand(t, f.repo, "rev-parse", "refs/heads/"+f.worktree.Branch); got != tip {
-		t.Fatalf("branch tip %s, want retained commit %s", got, tip)
+	if !f.hasPath() || !strings.Contains(f.logText.String(), "DAG startup found unregistered worktree residuals") || !strings.Contains(f.logText.String(), f.worktree.Path) {
+		t.Fatalf("half-removed path was not safely retained: exists=%v logs=%s", f.hasPath(), f.logText.String())
 	}
 }
 
-func TestDirtyTerminalWorktreeIsRetainedWithTypedRecord(t *testing.T) {
-	f := newCleanupFixture(t, "dirty-run", "failed", "active")
-	cleanupWrite(t, filepath.Join(f.worktree.Path, "untracked-source.go"), "package source\n")
-	if err := f.store.cleanupTerminalRun(context.Background(), "dirty-run"); err != nil {
-		t.Fatal(err)
-	}
-	if !f.hasPath() {
-		t.Fatal("dirty worktree was removed")
-	}
-	run, err := f.store.copyRun("dirty-run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := run.task("task1").Attempts[0].Worktree.Cleanup
-	if record == nil || record.RunID != "dirty-run" || record.TaskID != "task1" || record.AttemptID != "attempt1" ||
-		record.Path != f.worktree.Path || record.Cause != cleanupDirtyCause || record.UncommittedPaths != 1 || record.RecordedAt == "" {
-		t.Fatalf("typed dirty record = %+v", record)
-	}
-	wire, err := attemptSnapshot(run.task("task1").Attempts[0])
-	if err != nil || wire.Worktree == nil || wire.Worktree.Cleanup == nil || wire.Worktree.Cleanup.UncommittedPaths != 1 {
-		t.Fatalf("dirty cleanup record is not shown by DAG status: %+v err=%v", wire.Worktree, err)
-	}
-}
-
-func TestReleasedOfferedProposalRetriesWorktreeRemoval(t *testing.T) {
+func TestStartupSweepRetriesWorktreeRemovalWithoutWarningOnRecovery(t *testing.T) {
 	f := newCleanupFixture(t, "released-run", "completed", "offered")
 	if err := f.store.mutate("released-run", func(r *runDoc) error {
 		r.task("task1").Attempts[0].Worktree.ProposalID = "proposal1"
@@ -154,8 +132,7 @@ func TestReleasedOfferedProposalRetriesWorktreeRemoval(t *testing.T) {
 		}
 		return gitworktree.Remove(ctx, log, repo, path)
 	}
-	origin := seam.WorktreeOrigin{Repo: f.base.Repo, Path: f.worktree.Path, Branch: f.worktree.Branch}
-	if err := f.store.CleanupReleasedWorktree(context.Background(), "released-run", "task1", "attempt1", "proposal1", origin); err != nil {
+	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if tries != 2 || f.hasPath() {
@@ -219,7 +196,7 @@ func TestRemovalRetryThatSucceedsDoesNotWarn(t *testing.T) {
 	}
 }
 
-func TestPersistentRemovalFailureWarnsOnceAndLaterRetryRemoves(t *testing.T) {
+func TestPersistentRemovalFailureWarnsOnceAfterThreeTries(t *testing.T) {
 	f := newCleanupFixture(t, "persistent-run", "failed", "active")
 	tries := 0
 	f.store.removeWorktree = func(ctx context.Context, log *slog.Logger, repo, path string) error {
@@ -229,17 +206,11 @@ func TestPersistentRemovalFailureWarnsOnceAndLaterRetryRemoves(t *testing.T) {
 		}
 		return gitworktree.Remove(ctx, log, repo, path)
 	}
-	if err := f.store.cleanupTerminalRun(context.Background(), "persistent-run"); err != nil {
+	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !f.hasPath() || strings.Count(f.logText.String(), "level=WARN") != 1 {
-		t.Fatalf("after persistent failure path_exists=%v logs=%s", f.hasPath(), f.logText.String())
-	}
-	if err := f.store.cleanupTerminalRun(context.Background(), "persistent-run"); err != nil {
-		t.Fatal(err)
-	}
-	if f.hasPath() || strings.Count(f.logText.String(), "level=WARN") != 1 {
-		t.Fatalf("after recovery path_exists=%v logs=%s", f.hasPath(), f.logText.String())
+	if tries != 3 || !f.hasPath() || strings.Count(f.logText.String(), "level=WARN") != 1 {
+		t.Fatalf("tries=%d path_exists=%v logs=%s", tries, f.hasPath(), f.logText.String())
 	}
 }
 

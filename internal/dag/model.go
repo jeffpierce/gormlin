@@ -113,13 +113,12 @@ type attemptDoc struct {
 
 // worktreeDoc is the isolated checkout one attempt edits in.
 type worktreeDoc struct {
-	Path           string                         `json:"path"`
-	Branch         string                         `json:"branch"`
-	State          string                         `json:"state"` // active, offered, empty, offer_failed, cleanup_pending, removed, retained_dirty
-	ProposalID     seam.OpaqueID                  `json:"proposal_id,omitempty"`
-	CleanupStarted bool                           `json:"cleanup_started,omitempty"`
-	Error          string                         `json:"error,omitempty"`
-	Cleanup        *seam.DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
+	Path       string                         `json:"path"`
+	Branch     string                         `json:"branch"`
+	State      string                         `json:"state"` // active, offered, empty, offer_failed, cleanup_pending, removed, retained_dirty
+	ProposalID seam.OpaqueID                  `json:"proposal_id,omitempty"`
+	Error      string                         `json:"error,omitempty"`
+	Cleanup    *seam.DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
 	// StartCommit is the commit the branch was created at: the run base, or the
 	// predecessors' code (gitworktree.ResolveStart). Empty in older runs, where
 	// it was always the run base.

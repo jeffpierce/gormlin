@@ -27,6 +27,9 @@ func proposalDiffMatches(observations map[string]pathObservation, repository, pa
 
 func proposalFileState(ctx context.Context, review *runReview, proposal seam.OpaqueID, state, repository, location, snapshotDigest, reviewDigest, path string, changedInSnapshot bool, observations map[string]pathObservation, out *catalogSnapshot) (seam.RunArtifactGroup, string, string, *seam.RunArtifactSourceRef) {
 	observation, observed := observations[canonicalLocationID(repository, "workspace", path)+"\x00"+path]
+	if (state == "landed" || state == "rejected") && observed && observation.Known && observation.BranchCommit != "" && changedInSnapshot {
+		return seam.RunArtifactCommitted, "committed", observation.BranchCommit, nil
+	}
 	if state == "proposed" {
 		if observed && observation.Known && observation.BranchCommit != "" {
 			if !changedInSnapshot {

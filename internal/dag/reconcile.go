@@ -64,7 +64,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 	if err := s.offerFinishedWorktrees(ctx, runID); err != nil {
 		return err
 	}
-	return s.cleanupTerminalRun(ctx, runID)
+	return nil
 }
 
 // applyObserved records new results and the attempt's state on r.

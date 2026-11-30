@@ -251,3 +251,25 @@ func TestWorktreeCommittedWorkReviewLand(t *testing.T) {
 		t.Fatalf("the worker's committed deletion did not land: %v", err)
 	}
 }
+
+func TestSupersededProposalDoesNotBlockReleasedWorktree(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "change.txt", "attempt change\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	p := f.offer()
+	origin := *p.Worktree
+	err := f.store.book.with(func() error {
+		f.store.book.addProposal(&proposalRow{Principal: "p", OriginKind: "worker_proposal", Proposal: Proposal{
+			ID: "replacement", RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID, State: "rejected", Worktree: &origin, SupersedesProposalID: p.ID,
+		}})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, "", "p")
+	if err != nil || !allowed {
+		t.Fatalf("released superseding proposal blocked cleanup: allowed=%v err=%v", allowed, err)
+	}
+}

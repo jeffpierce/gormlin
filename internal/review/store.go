@@ -24,7 +24,6 @@ type Store struct {
 	agentNames    AgentNameReader
 	runCatalog    RunReviewCatalog
 	worktrees     seam.WorktreeResolver
-	rejectedHook  RejectedProposalHook
 	ownerTier     RunOwnerTier
 	approvalNotes approvalNotes
 	log           *slog.Logger
@@ -198,6 +197,13 @@ func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID
 	allowed := true
 	err := s.book.with(func() error {
 		found := false
+		superseded := map[seam.OpaqueID]bool{}
+		for _, row := range s.book.proposals {
+			p := row.Proposal
+			if p.RunID == runID && p.TaskID == taskID && p.AttemptID == attemptID && p.SupersedesProposalID != "" {
+				superseded[p.SupersedesProposalID] = true
+			}
+		}
 		for _, row := range s.book.proposals {
 			p := row.Proposal
 			if p.RunID != runID || p.TaskID != taskID || p.AttemptID != attemptID || p.Worktree == nil {
@@ -207,7 +213,7 @@ func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID
 				return errors.New("review: cleanup proposal identity changed")
 			}
 			found = true
-			if p.State != "rejected" && p.State != "landed" {
+			if !superseded[p.ID] && p.State != "rejected" && p.State != "landed" {
 				allowed = false
 			}
 		}

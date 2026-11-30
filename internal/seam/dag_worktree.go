@@ -14,6 +14,9 @@ type WorktreeOrigin struct {
 	BaseCommit string `json:"base_commit"` // run base commit the branch started at
 	Path       string `json:"path"`        // worktree checkout
 	Branch     string `json:"branch"`      // task branch, e.g. gormlin/<run>/<task>
+	// AttemptTerminal is populated only by the DAG's retained-attempt reader;
+	// it lets run artifacts prefer committed branch content after task end.
+	AttemptTerminal bool `json:"-"`
 }
 
 // WorktreeOffer asks review to offer a finished attempt's worktree as that
