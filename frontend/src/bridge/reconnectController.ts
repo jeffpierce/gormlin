@@ -58,9 +58,11 @@ export interface ReconnectOptions {
   client: HostClient;
   refreshViews(epoch: number, context: RecoveryContext): Promise<void>;
   /** Called once, with the exact closed attempt's epoch and cause, before the retry runs:
-   * the page's one record of a transport drop. Injected rather than imported so this file
-   * keeps only type imports and stays loadable by Node's strip-only TypeScript mode. */
-  onTransportClosed?(epoch: number, failure: ReconnectFailure): void;
+   * the page's one record of a transport drop. firstOfOutage is true only for the first
+   * close since a connection last reached HostReady: one outage is one record. Injected
+   * rather than imported so this file keeps only type imports and stays loadable by
+   * Node's strip-only TypeScript mode. */
+  onTransportClosed?(epoch: number, failure: ReconnectFailure, firstOfOutage: boolean): void;
 }
 export interface ReconnectController {
   start(): void;
@@ -95,6 +97,8 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
   let epoch = 0;
   let running = false;
   let failures = 0;
+  // True while a run of closed connections is one outage; HostReady ends it.
+  let outage = false;
   let incarnation: string | undefined;
   let state: ReconnectSnapshot = Object.freeze({ epoch, phase: 'offline', action: 'none' });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -172,8 +176,12 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
           const failure = status.failure ?? new ReconnectFailure('unknown', 'Connection closed without typed evidence');
           fail(attempt, failure);
           // Attempt fencing and the channel dropping its listeners make one closed status
-          // per attempt. The reads this drop rejected repeat on the new connection.
-          try { options.onTransportClosed?.(attemptEpoch, failure); }
+          // per attempt. These closes are one outage until a connection reaches HostReady:
+          // only the first carries firstOfOutage, so the drop is one record, not one per
+          // attempt. The reads this drop rejected repeat on the new connection.
+          const firstOfOutage = !outage;
+          outage = true;
+          try { options.onTransportClosed?.(attemptEpoch, failure, firstOfOutage); }
           catch { console.warn('bridge.reconnect', { epoch: attemptEpoch, cause: 'transport observer threw' }); }
         }
       };
@@ -197,6 +205,8 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
         resetProcessCursors: incarnation !== ready.hostIncarnation,
       });
       // The exact channel's HostReady makes the transport usable while required views refresh.
+      // This ends the transport outage: the next closed attempt is a new one.
+      outage = false;
       failures = 0;
       publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: ready.hostIncarnation });
       void recover(attempt, context);

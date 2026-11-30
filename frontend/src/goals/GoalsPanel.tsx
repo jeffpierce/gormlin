@@ -1,8 +1,9 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
@@ -39,7 +40,13 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   const movable = useMovablePanel(panel, 'gormlin.goals.panel.position', open);
   const currentScope = useRef({ key: '', epoch: 0 });
   const requestsInFlight = useRef(new Set<string>());
-  const readFailed = useRef(false);
+  // Both reads of goals.read.failed report once the same cause has persisted, never on a
+  // transient failure that clears (diagnostic/persistentFailure.ts).
+  const countFailure = useMemo(() => createPersistentFailureProbe({ event: 'goals.read.failed', surface: 'shell',
+    report: reportActiveUIEvent, fields: { effect: 'last goal count kept', read: 'closed trigger count',
+      recovery: 'next jobs or global_work push' } }), []);
+  const listFailure = useMemo(() => createPersistentFailureProbe({ event: 'goals.read.failed', surface: 'shell',
+    report: reportActiveUIEvent, fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } }), []);
   const scope: Scope | null = coordinate ? {
     conversation_id: coordinate.conversation_id,
     standing_agent_id: coordinate.standing_agent_id,
@@ -70,12 +77,10 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
         setClosedCount(result.goals.filter((goal) => goalIsLive(goal) && goalBelongsToConversation(goal, target.conversation_id)).length);
       }
     } catch (reason) {
-      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'shell',
-        cause: bridgeFailureText(reason), fields: { effect: 'last goal count kept', read: 'closed trigger count', recovery: 'next jobs or global_work push' } });
-      readFailed.current = true;
+      countFailure.fail(bridgeFailureText(reason));
       return;
     }
-    readFailed.current = false;
+    countFailure.ok();
   };
 
   const refresh = async (key: string, target: Scope, quiet = false) => {
@@ -99,15 +104,14 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
         });
       }
     } catch (reason) {
-      // A failed read keeps the last goals on screen and is reported once per failure run; the next push reads again.
-      if (!readFailed.current) reportActiveUIEvent({ level: 'warn', event: 'goals.read.failed', surface: 'shell',
-        cause: bridgeFailureText(reason), fields: { effect: 'last goals kept', recovery: 'next jobs or global_work push' } });
-      readFailed.current = true;
+      // A failed read keeps the last goals on screen and is one record once the same cause persists;
+      // the next push reads again.
+      listFailure.fail(bridgeFailureText(reason));
       return;
     } finally {
       requestsInFlight.current.delete(key);
     }
-    readFailed.current = false;
+    listFailure.ok();
   };
 
   useEffect(() => {

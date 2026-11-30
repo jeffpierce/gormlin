@@ -3,6 +3,7 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { transportDropCause } from '../bridge/transportDropCause';
+import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -31,7 +32,10 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     // A reader the host could not consult leaves its work out of the count;
     // the work that was observed is still counted and shown.
     setCounts(ready.global_work_counts); apply(ready.global_work_counts);
-    let disposed = false, failed = false, again = false;
+    // The last snapshot is kept on a failure; one record follows the same cause persisting.
+    const failure = createPersistentFailureProbe({ event: 'global_work.read.failed', surface: 'shell',
+      report: reportActiveUIEvent, fields: { effect: 'last snapshot kept', recovery: 'next global_work push' } });
+    let disposed = false, again = false;
     let pending: Promise<void> | null = null;
     // Pushes share one reader. Demand arriving during a read
     // gets one trailing fresh snapshot; attaching to the older read is not enough.
@@ -47,18 +51,13 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
             if (value.scope !== 'host-active-work' || value.completeness !== 'active-only'
               || !Number.isFinite(Date.parse(value.as_of))) throw new Error('Unqualified global-work snapshot');
             setCounts(value); apply(value);
-            if (failed) reportActiveUIEvent({ level: 'info', event: 'global_work.read.recovered', surface: 'shell' });
-            failed = false;
+            if (failure.ok()) reportActiveUIEvent({ level: 'info', event: 'global_work.read.recovered', surface: 'shell' });
           } catch (cause) {
             if (disposed) return;
             // The last snapshot stays on screen; nothing is drawn for the failure. A dropped socket
             // is recorded once by the reconnect (bridge.transport.closed) and this read repeats
-            // there; anything else is this read's to report.
-            const dropped = transportDropCause(cause) !== null;
-            if (!failed && !dropped) reportActiveUIEvent({ level: 'warn', event: 'global_work.read.failed', surface: 'shell',
-              cause: bridgeFailureText(cause),
-              fields: { effect: 'last snapshot kept', recovery: 'next global_work push' } });
-            if (!dropped) failed = true;
+            // there; anything else is this read's, once the same cause persists.
+            if (transportDropCause(cause) === null) failure.fail(bridgeFailureText(cause));
           }
         } while (again && !disposed);
       })().finally(() => { pending = null; });

@@ -7,6 +7,7 @@ import { createSocketChannel, type ChannelStatus, type SocketHostChannel } from 
 import { createTransport, type Transport } from './transport';
 import { markConnecting, markHostReady, markSocketOpen } from './connectTiming';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { reportTransportOutage } from './transportOutage';
 
 type RecoveryCallback = (epoch: number, context: RecoveryContext) => Promise<void>;
 type CapturedReady = Readonly<{ epoch: number; hostIncarnation: string; ready: HostReady }>;
@@ -41,8 +42,10 @@ export function createBrowserBootstrap(options: {
   const controller = createReconnectController({ client, refreshViews: options.refreshViews,
     // The one record of a dropped socket. Every read it rejected says 'disconnected' itself
     // and repeats on the new connection, so none of those restate it (bridge/transportDropCause.ts).
-    onTransportClosed: (epoch, failure) => reportActiveUIEvent({ level: 'warn', event: 'bridge.transport.closed',
-      surface: 'shell', cause: failure.message, fields: { epoch } }),
+    // One record per outage: only the first close of a failing run reports (transportOutage.ts),
+    // keyed on its cause, so the epoch does not defeat the outbox's repeat window.
+    onTransportClosed: (_epoch, failure, firstOfOutage) =>
+      reportTransportOutage(failure.message, firstOfOutage, reportActiveUIEvent),
     async connect(attempt): Promise<ReconnectConnection> {
       markConnecting(attempt.epoch);
       const channel = createSocketChannel(url, { maxMessageBytes: 64 * 1024 * 1024,

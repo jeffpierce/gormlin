@@ -3,6 +3,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { transportDropCause } from '../bridge/transportDropCause';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { createPersistentFailureProbe } from '../diagnostic/persistentFailure';
 import type { HostClient } from '../bridge/client';
 import type { UseShellStateResult } from './useShellState';
 import type { UsageSummaryClient } from '../usage/usageClient';
@@ -123,7 +124,6 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const contextFigures = useRef<ContextFigureMemory>(new Map());
   const generation = useRef(0);
   const inFlight = useRef(false);
-  const ambientFailed = useRef(false);
   const rerun = useRef(false);
   const ambientReplyRef = useRef<UsageSummaryView | null>(null);
   ambientReplyRef.current = ambientTodayReply;
@@ -132,6 +132,10 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const ambientQuery = useMemo(() => todayQuery(conversationId, selectedRouteModel), [conversationId, selectedRouteModel]);
   const requestRef = useRef({ client, query: ambientQuery });
   requestRef.current = { client, query: ambientQuery };
+  // The strip's read: one record once the same cause has persisted, nothing for a transient
+  // failure that clears, and nothing for a drop the reconnect already recorded.
+  const ambientFailure = useMemo(() => createPersistentFailureProbe({ event: 'usage.today.read.failed', surface: 'chat',
+    report: reportActiveUIEvent, fields: { effect: 'last figures kept', recovery: 'next usage or global_work push' } }), []);
 
   const refreshAmbient = useCallback(async () => {
     const current = requestRef.current;
@@ -144,18 +148,15 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
       const next = await current.client.usageSummary(current.query);
       if (generation.current !== requestGeneration) return;
       if (next.error) throw new Error(next.error.message);
-      setAmbientTodayReply(next); setAmbientTodayStale(false); ambientFailed.current = false;
+      setAmbientTodayReply(next); setAmbientTodayStale(false); ambientFailure.ok();
     } catch (cause: unknown) {
       if (generation.current !== requestGeneration) return;
       setAmbientTodayStale(ambientReplyRef.current !== null);
       setAmbientTodayError(causeMessage(cause));
       // The strip keeps its last figures and draws nothing for the failure; the next usage push reads again.
       // A dropped socket is recorded once by the reconnect (bridge.transport.closed) and this read
-      // repeats there; anything else is this read's to report.
-      const dropped = transportDropCause(cause) !== null;
-      if (!ambientFailed.current && !dropped) reportActiveUIEvent({ level: 'warn', event: 'usage.today.read.failed', surface: 'chat',
-        cause: causeMessage(cause), fields: { effect: 'last figures kept', recovery: 'next usage or global_work push' } });
-      if (!dropped) ambientFailed.current = true;
+      // repeats there; anything else is this read's, once the same cause persists.
+      if (transportDropCause(cause) === null) ambientFailure.fail(causeMessage(cause));
     } finally {
       inFlight.current = false;
       if (generation.current === requestGeneration) setAmbientTodayLoading(false);

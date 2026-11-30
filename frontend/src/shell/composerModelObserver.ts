@@ -2,6 +2,8 @@ import type { HostClient } from '../bridge/client';
 import { observeComposerModels, newerInventory, type Inventory } from './composerModelInventory';
 import { ReadInvalidated } from '../bridge/stateTopic';
 import { transportDropCause } from '../bridge/transportDropCause';
+import { createPersistentFailureProbe, type PersistentFailureProbe } from '../diagnostic/persistentFailure';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 export type ComposerObservation = Awaited<ReturnType<typeof observeComposerModels>>;
 /** One mounted picker owns its initial listing and explicit operator refreshes. */
 export class ComposerModelObserver {
@@ -11,13 +13,12 @@ export class ComposerModelObserver {
     private readonly observed: (value: ComposerObservation) => void;
     private readonly failed: (cause: unknown) => void;
     private readonly busy: (value: boolean) => void;
+    // One record once the same listing cause has persisted; a transient failure that clears reports nothing.
+    private readonly failure: PersistentFailureProbe;
     private live = false;
     private working = false;
     private rerun = false;
     private rerunForce = false;
-    private condition = '';
-    private occurrences = 0;
-    private firstObservedAt = '';
     constructor(client: HostClient, refreshTopology: () => Promise<unknown>, inventories: ReadonlyMap<string, Inventory>, observed: (value: ComposerObservation) => void, failed: (cause: unknown) => void, busy: (value: boolean) => void) {
         this.client = client;
         this.refreshTopology = refreshTopology;
@@ -25,6 +26,8 @@ export class ComposerModelObserver {
         this.observed = observed;
         this.failed = failed;
         this.busy = busy;
+        this.failure = createPersistentFailureProbe({ event: 'model_inventory.refresh_needed', surface: 'chat',
+            report: reportActiveUIEvent });
     }
     start(): void {
         this.live = true;
@@ -57,7 +60,7 @@ export class ComposerModelObserver {
                 const failedRoutes = next.view.routes.filter(route => next.inventories.get(route.route_instance_id)?.retry)
                     .map(route => [route.route_instance_id, route.generation, route.unavailable_cause ??
                         next.inventories.get(route.route_instance_id)?.reply?.cause_type ?? 'listing_unavailable']);
-                this.warn('route_inventory_unavailable', JSON.stringify(failedRoutes));
+                this.failure.fail('route_inventory_unavailable', { route_scope: JSON.stringify(failedRoutes) });
             } else this.recovered();
         }
         catch (cause) {
@@ -67,7 +70,7 @@ export class ComposerModelObserver {
                 // The picker still leaves busy(false) below, so a live listing never hangs.
                 if (!(cause instanceof ReadInvalidated) && transportDropCause(cause) === null) {
                     this.failed(cause);
-                    this.warn(this.cause(cause));
+                    this.failure.fail(this.cause(cause));
                 }
             }
         }
@@ -88,32 +91,12 @@ export class ComposerModelObserver {
         const cause = row.cause_type ?? row.code;
         return typeof cause === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(cause) ? cause : 'provider_observation_unavailable';
     }
-    private warn(cause: string, scope = ''): void {
-        const condition = JSON.stringify([cause, scope]);
-        const changed = condition !== this.condition;
-        if (changed) {
-            this.condition = condition;
-            this.occurrences = 0;
-            this.firstObservedAt = new Date().toISOString();
-        }
-        this.occurrences += 1;
-        // Keep the first warning visible. Repeated observations retain counts
-        // in debug summaries instead of adding the same warning every poll.
-        if (!changed && (this.occurrences & (this.occurrences - 1)) !== 0) return;
-        void this.client.uiEvent({
-            level: changed ? 'warn' : 'debug', event: 'model_inventory.refresh_needed', surface: 'chat', cause, fields: {
-                occurrences: this.occurrences,
-                route_scope: scope,
-                first_observed_at: this.firstObservedAt, last_observed_at: new Date().toISOString()
-            }
-        }).catch(() => undefined);
-    }
     private recovered(): void {
-        if (!this.condition) return;
+        // A recovery note follows only a record that was made: a failure that cleared by itself was
+        // nobody's to act on and stays silent.
+        if (!this.failure.ok()) return;
         void this.client.uiEvent({ level: 'info', event: 'model_inventory.recovered', surface: 'chat', fields: {
-            occurrences: this.occurrences, first_observed_at: this.firstObservedAt,
             recovered_at: new Date().toISOString()
         } }).catch(() => undefined);
-        this.condition = ''; this.occurrences = 0; this.firstObservedAt = '';
     }
 }
