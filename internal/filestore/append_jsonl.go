@@ -43,6 +43,9 @@ func (s *Store) ContainsJSONL(rel string, v any) (bool, error) {
 // append recovery. Production callers should leave it unset.
 func (s *Store) SetAppendAfterWriteHook(hook func(string) error) { s.appendAfterWrite = hook }
 
+// SetReadJSONLHook injects a JSONL read failure for reconciliation tests.
+func (s *Store) SetReadJSONLHook(hook func(string) error) { s.readJSONLHook = hook }
+
 func (s *Store) appendJSONL(rel string, data []byte) (uncertain bool, err error) {
 	path, err := s.Path(rel)
 	if err != nil {

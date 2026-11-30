@@ -92,7 +92,7 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 				r.replyError(env, seam.CodeProtocolUnqualified, "The selected correction target is not a current evidence revision for this exact period.", log)
 				return
 			}
-			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Subscription period evidence could not be read or recorded.", log)
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, subscriptionChargeFailureMessage(err), log)
 			return
 		}
 		encoded, err := json.Marshal(result)
@@ -113,6 +113,14 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 	if !ok {
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+func subscriptionChargeFailureMessage(err error) string {
+	var refusal *subscriptioncomparison.UsageLogRefusalError
+	if errors.As(err, &refusal) {
+		return refusal.OperatorMessage()
+	}
+	return "Subscription period evidence could not be read or recorded."
 }
 
 func decodeSubscription(raw json.RawMessage, target any) bool {

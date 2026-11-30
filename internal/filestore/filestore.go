@@ -29,6 +29,7 @@ type Store struct {
 	root             string
 	log              *slog.Logger
 	appendAfterWrite func(string) error // failure injection for append uncertainty tests
+	readJSONLHook    func(string) error // failure injection for read-reconciliation tests
 }
 
 // AppendUncertainError means an append may have reached the named file even
@@ -205,6 +206,11 @@ func (s *Store) ReadJSON(rel string, v any) error {
 // ReadJSONL calls fn with each complete line of rel in file order. A missing
 // file has no lines. A torn final line is skipped and logged.
 func (s *Store) ReadJSONL(rel string, fn func(line []byte) error) error {
+	if s.readJSONLHook != nil {
+		if err := s.readJSONLHook(rel); err != nil {
+			return fmt.Errorf("read %s: %w", rel, err)
+		}
+	}
 	path, err := s.Path(rel)
 	if err != nil {
 		return err

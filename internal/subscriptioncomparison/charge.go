@@ -12,6 +12,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
+// UsageLogRefusalError marks a charge that could not be confirmed saved.
+// Its message is safe for the operator; the usage log receipt keeps the path
+// and underlying filesystem cause.
+type UsageLogRefusalError struct {
+	Cause         error
+	MayHaveLanded bool
+}
+
+func (e *UsageLogRefusalError) Error() string { return "usage log write refused: " + e.Cause.Error() }
+func (e *UsageLogRefusalError) Unwrap() error { return e.Cause }
+func (e *UsageLogRefusalError) OperatorMessage() string {
+	if e.MayHaveLanded {
+		return "Could not confirm saved: the usage log could not be checked (it may be in use by another program). Retrying is safe."
+	}
+	return "Not saved: the usage log could not be written (it may be in use by another program). Retrying is safe."
+}
+
 var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
@@ -28,6 +45,19 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
+	for _, evidence := range s.evidence {
+		if evidence.CommandID == request.CommandID {
+			return evidence, nil
+		}
+	}
+	line, found, findErr := s.log.FindChargeCommandID(string(request.CommandID))
+	if findErr != nil {
+		return seam.SubscriptionChargeEvidence{}, &UsageLogRefusalError{Cause: fmt.Errorf("check command idempotency: %w", findErr), MayHaveLanded: true}
+	}
+	if found {
+		s.evidence = append(s.evidence, *line.Charge)
+		return *line.Charge, nil
+	}
 	if request.SupersedesEvidenceID != "" && !s.supersedable(request) {
 		s.slog.Info("subscription comparison: charge refused", "module", "subscriptioncomparison", "receipt", true,
 			"account_id", request.AccountID, "supersedes", request.SupersedesEvidenceID, "decision", "invalid_revision")
@@ -41,7 +71,9 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 	}
 	err := s.log.AppendRequired(usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item})
 	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, fmt.Errorf("subscription comparison: persist charge evidence: %w", err)
+		var required *usagelog.RequiredAppendError
+		uncertain := errors.As(err, &required) && required.MayHaveLanded
+		return seam.SubscriptionChargeEvidence{}, &UsageLogRefusalError{Cause: fmt.Errorf("subscription comparison: persist charge evidence: %w", err), MayHaveLanded: uncertain}
 	}
 	s.evidence = append(s.evidence, item)
 	s.slog.Info("subscription comparison: charge recorded", "module", "subscriptioncomparison", "evidence_id", item.EvidenceID,

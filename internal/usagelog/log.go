@@ -1,6 +1,7 @@
 package usagelog
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -38,6 +39,16 @@ type heldLine struct {
 	cause     string
 	uncertain bool
 }
+
+// RequiredAppendError is a refused operator append with its durability state.
+type RequiredAppendError struct {
+	Path          string
+	Cause         error
+	MayHaveLanded bool
+}
+
+func (e *RequiredAppendError) Error() string { return fmt.Sprintf("usage log %s: %v", e.Path, e.Cause) }
+func (e *RequiredAppendError) Unwrap() error { return e.Cause }
 
 func New(files *filestore.Store, log *slog.Logger) *Log {
 	if log == nil {
@@ -90,7 +101,7 @@ func (l *Log) AppendRequired(line Line) error {
 	path := Path(line.At)
 	if len(l.held) > 0 {
 		if err := l.flushHeld(); err != nil {
-			return l.refuseRequired(line, path, err)
+			return l.refuseRequired(line, path, err, false)
 		}
 	}
 	if err := l.files.AppendJSONL(path, line); err != nil {
@@ -105,17 +116,47 @@ func (l *Log) AppendRequired(line Line) error {
 				err = fmt.Errorf("%w; reconcile uncertain append: %v", err, checkErr)
 			}
 		}
-		return l.refuseRequired(line, path, err)
+		return l.refuseRequired(line, path, err, errors.As(err, new(*filestore.AppendUncertainError)))
 	}
 	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
 	return nil
 }
 
-func (l *Log) refuseRequired(line Line, path string, cause error) error {
+// FindChargeCommandID searches month files for the durable result of an
+// operator command. A read failure is returned so callers never append when
+// idempotency could not be established.
+func (l *Log) FindChargeCommandID(commandID string) (Line, bool, error) {
+	months, err := l.files.List("usage", ".jsonl")
+	if err != nil {
+		return Line{}, false, err
+	}
+	for _, month := range months {
+		var found Line
+		err := l.files.ReadJSONL("usage/"+month, func(raw []byte) error {
+			var line Line
+			if err := json.Unmarshal(raw, &line); err != nil {
+				return err
+			}
+			if line.Kind == KindCharge && line.Charge != nil && string(line.Charge.CommandID) == commandID {
+				found = line
+			}
+			return nil
+		})
+		if err != nil {
+			return Line{}, false, err
+		}
+		if found.Charge != nil {
+			return found, true, nil
+		}
+	}
+	return Line{}, false, nil
+}
+
+func (l *Log) refuseRequired(line Line, path string, cause error, uncertain bool) error {
 	fields := []any{"module", "usage", "path", path, "kind", line.Kind, "decision", "refused", "cause", cause.Error(), "receipt", true}
 	fields = append(fields, line.identity().fields()...)
 	l.log.Error("usage: required append failed", fields...)
-	return fmt.Errorf("usage log %s: %w", path, cause)
+	return &RequiredAppendError{Path: path, Cause: cause, MayHaveLanded: uncertain}
 }
 
 // hold keeps a refused line for the next Append and records the loss: which line,
@@ -130,11 +171,28 @@ func (l *Log) hold(line Line, cause error, uncertain bool) {
 		"cause", cause.Error())
 	if len(l.held) >= maxHeldLines {
 		dropped := l.held[0]
-		l.held = l.held[1:]
 		droppedFields := []any{"module", "usage", "path", Path(dropped.line.At), "kind", dropped.line.Kind, "bound", maxHeldLines}
 		droppedFields = append(droppedFields, dropped.line.identity().fields()...)
-		droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "cause", dropped.cause)
-		l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+		if dropped.uncertain {
+			present, checkErr := l.files.ContainsJSONL(Path(dropped.line.At), dropped.line)
+			if checkErr == nil && present {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line is already in history", "decision", "already_present", "cause", dropped.cause)
+				l.log.Info("usage: uncertain held line reached bound", droppedFields...)
+			} else if checkErr != nil {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line may or may not be in history", "decision", "uncertain", "cause", dropped.cause, "check_cause", checkErr.Error())
+				l.log.Error("usage: uncertain held line reached bound", droppedFields...)
+			} else {
+				l.held = l.held[1:]
+				droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "decision", "lost", "cause", dropped.cause)
+				l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+			}
+		} else {
+			l.held = l.held[1:]
+			droppedFields = append(droppedFields, "effect", "this usage line is lost from history", "decision", "lost", "cause", dropped.cause)
+			l.log.Error("usage: append failed and the held lines reached their bound", droppedFields...)
+		}
 	}
 	l.held = append(l.held, heldLine{line: line, at: time.Now(), cause: cause.Error(), uncertain: uncertain})
 	l.log.Error("usage: append failed", fields...)
