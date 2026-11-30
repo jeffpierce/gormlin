@@ -88,15 +88,16 @@ function LayoutContent() {
   // A link or file that could not be opened is its own notice: refreshing saved state does nothing for it.
   const [linkError, setLinkError] = useState<string | null>(null);
   useEffect(() => { setWorkflowError(null); setPasteError(null); setLinkError(null); }, [host.activeId]);
-  const runConversationAction = (action: Promise<unknown>) => {
+  const announceRef = useRef(announce); announceRef.current = announce;
+  const runConversationAction = useCallback((action: Promise<unknown>) => {
     setWorkflowError(null);
     void action.catch((error) => {
       const typed = typedErrorOf(error);
       // The sentence is shown; the error code stays out of the visible notice.
       const text = typed ? typed.message : 'Conversation action could not be completed.';
-      setWorkflowError(text); announce('assertive', text);
+      setWorkflowError(text); announceRef.current('assertive', text);
     });
-  };
+  }, []);
   const usage = useUsageDialog({ shell, client: host.ready ? host.client : undefined,
     policyClient: host.ready ? host.client : undefined,
     selectedRouteModel: usageRouteChoice ?? undefined, topology: host.providerTopology, conversationId: host.active?.coordinate.conversation_id,
@@ -195,7 +196,7 @@ function LayoutContent() {
     ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id,
       hostsOtherMakers: routeServesOtherMakersModels(effectiveRouteChoice.route_type_id) } : undefined;
   const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '', announce);
-  const transcriptContentRevision = transcriptRevision(host.messages);
+  const transcriptContentRevision = useMemo(() => transcriptRevision(host.messages), [host.messages]);
   const chatSurface = <ChatSurface {...{
     compact, host, runConversationAction, repository, workflowError, linkError, pasteError, setPasteError, announce,
     modelPicker, usage, effortMutation, controlPanels, childNavigation,

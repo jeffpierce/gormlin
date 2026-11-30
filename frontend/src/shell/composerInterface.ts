@@ -9,7 +9,8 @@ export interface ComposerProps {
   /** Host-held model picker pins and recents (settings home). */
   readonly pickerPrefs?: import('./useModelPickerPrefs').ModelPickerPrefsController;
   /** Called with the trimmed, non-empty message text on send. */
-  readonly onSend: (text: string, interrupt?: boolean) => void;
+  /** null/false means admission was refused; void remains accepted for non-inbox callers. */
+  readonly onSend: (text: string, interrupt?: boolean) => string | null | boolean | void;
   /** Stops the currently attached conversation through its authoritative inbox. */
   readonly onStop?: () => void;
   /** A control beside Stop/Send in the field (Run in background), and its one-line note under the field. */
@@ -75,6 +76,8 @@ export interface ComposerProps {
   /** Gormlin's sentence when the selected model's image generation is off for its account (imageOutputNotice.ts). */
   readonly imageOutputNotice?: string;
   readonly value?: string;
+  /** Initial per-conversation draft for the uncontrolled editor. */
+  readonly defaultValue?: string;
   readonly onValueChange?: (value: string) => void;
   readonly onFocusObservation?: (observation: ComposerFocusObservation) => void;
 }

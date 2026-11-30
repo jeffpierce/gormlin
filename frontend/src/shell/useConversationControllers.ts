@@ -218,7 +218,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     preferenceTail.current = run.catch(() => undefined);
     await run;
   }, [captureTabGuard, client, current, mutate, write]);
-  const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
+  const setDraft = useCallback((draft: string) => { const id = activeID.current, item = id === null ? undefined : current.current[id]; if (id !== null && item && item.draft !== draft) current.current = { ...current.current, [id]: { ...item, draft } }; }, [activeID, current]);
   // A conversation shown outside Chat (a Board pane) edits the same saved draft its tab shows.
   const setDraftFor = useCallback((id: string, draft: string) => mutate(id, (item) => ({ ...item, draft })), [mutate]);
   const appendDraft = useCallback((text: string): boolean => {
@@ -245,9 +245,9 @@ export function useConversationControllers(options: UseConversationControllersOp
       throw new Error('Saved history could not be refreshed.');
     }
   }, [current, reopenTranscript]);
-  const active = activeId === null ? null : controllers[activeId] ?? null;
+  const active = activeId === null ? null : current.current[activeId] ?? controllers[activeId] ?? null;
   const bindings = ready?.bindings ?? [];
-  const activeReady = activeReadyFor(ready, active);
+  const activeReady = useMemo(() => activeReadyFor(ready, active), [ready, active?.coordinate, active?.attachment]);
   const activeOperations = active?.operations ?? [];
   const workspaceTarget = useCallback((id: string) => {
     const item = current.current[id];

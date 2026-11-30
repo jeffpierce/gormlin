@@ -35,22 +35,22 @@ export function useConversationJournal(client: HostClient,
   const alive = useRef(true);
   const retainedNotices = useRef(new Set<string>());
   const write = useCallback((update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => {
-    if (!alive.current) return;
-    const next = update(current.current);
-    current.current = next;
-    setControllers(next);
+    if (!alive.current) return; const next = update(current.current);
+    if (next === current.current) return; current.current = next; setControllers(next);
   }, []);
-  const mutate = useCallback((id: string, update: (item: ConversationController) => ConversationController) => {
-    write((items) => items[id] === undefined ? items : { ...items, [id]: update(items[id]) });
-  }, [write]);
+  const mutate = useCallback((id: string, update: (item: ConversationController) => ConversationController) =>
+    write((items) => { const previous = items[id]; if (previous === undefined) return items;
+      const next = update(previous); return next === previous ? items : { ...items, [id]: next }; }), [write]);
   const loadOlderHistory = useOlderConversationHistory(client, current, mutate, alive, epochs);
   // A tool result a history page shortened is read back whole through this client (ToolCallRow's Show full output).
   useEffect(() => installHistoryItemReader((ref) => client.conversationHistory({ conversation_id: ref.conversationId, older_cursor: '', expand_entry_id: ref.entryId })), [client]);
   const ingest = useCallback((id: string, frames: readonly ConversationFrame[], scannedThrough?: number) => {
+    const before = current.current[id];
+    if (before !== undefined && (scannedThrough === undefined || scannedThrough <= before.scannedSequence) && (frames.length === 0 || frames.every((frame) => before.frameLog.some((known) => known.frame_id === frame.frame_id)))) return;
     const advanced: { coordinate: ConversationController['coordinate'] | null } = { coordinate: null };
     mutate(id, (item) => {
-      const base = scannedThrough === undefined ? item : { ...item, scannedSequence: Math.max(item.scannedSequence, scannedThrough) };
-      const next = mergeControllerFrames(base, frames);
+      const base = scannedThrough === undefined || scannedThrough <= item.scannedSequence ? item : { ...item, scannedSequence: scannedThrough };
+      const next = mergeControllerFrames(base, frames, scannedThrough !== undefined && scannedThrough > item.scannedSequence);
       if (next.coordinate.generation > item.coordinate.generation) advanced.coordinate = next.coordinate;
       return next;
     });
@@ -128,8 +128,7 @@ export function useConversationJournal(client: HostClient,
         ? 'invalid_choice_reply' : error instanceof Error && error.message === 'The host returned an older saved model choice.'
           ? 'stale_choice_reply' : 'unavailable');
       if (alive.current) {
-        // A late failure cannot invalidate a newer pick or a new attachment.
-        // Advancing the epoch also fences older hydration/choice replies.
+        // A late failure cannot invalidate a newer pick/attachment; epoch advancement also fences older replies.
         let failed = false;
         mutate(id, (item) => {
           if (!sameAttachment(item.attachment, a) || !sameModelChoiceObservation(item, before) || item.modelChoiceProjectionInvalid) return item;
@@ -163,8 +162,7 @@ export function useConversationJournal(client: HostClient,
           || frame.conversation_sequence <= before.scannedSequence || frame.conversation_sequence > page.through_sequence)) {
         throw new Error('Saved frame replay returned an invalid scan cursor.');
       }
-      // Merge into the latest state. A live frame or hydration may have
-      // arrived while the page request was in flight.
+      // Merge into the latest state; a live frame or hydration may arrive during the page request.
       ingest(id, page.frames, page.through_sequence);
       await acknowledge(id, guard);
       guard?.check();
@@ -180,8 +178,7 @@ export function useConversationJournal(client: HostClient,
   const readNotices = useCallback(async (id: string, isLive: () => boolean) => {
     const item = current.current[id]; const scope = item && scopeOf(item);
     if (!item?.hydrated || !scope) return;
-    // Upgrade old local stacks as well as new notices. Stable event IDs
-    // make reconnect/retry idempotent and preserve occurrence history.
+    // Upgrade old local stacks; stable event IDs make retry idempotent and preserve occurrence history.
     for (const row of item.notices) {
       if (!isLive()) return;
       const notice = noticeFromRow(item, row); if (!notice) continue;
@@ -193,7 +190,7 @@ export function useConversationJournal(client: HostClient,
     }
     const notices = await client.conversationNoticeList(scope);
     if (!isLive()) return;
-    mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, []));
+    mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, [], true));
   }, [client, mutate]);
   const readParts = useCallback(async (id: string, parts: Parts, guard?: TabEffectGuard) => {
     const attachment = current.current[id]?.attachment;
