@@ -36,6 +36,12 @@ func goCefPageCanvas(handle, browserID, phase, kind, outcome C.int, before, them
 		h.log.Warn("cef.page_canvas.unavailable", args...)
 	case 4:
 		h.log.Warn("cef.page_canvas.paint_probe_failed", args...)
+	case 5:
+		// Shim outcome 5 (PROBE_ABANDONED, shim_page_canvas.c): the page's close
+		// was already asked when its DevTools agent went away, so the probe ended
+		// with the page. That is the close working, not a probe failure; outcome 4
+		// on a live page still warns.
+		h.log.Debug("cef.page_canvas.probe_abandoned", args...)
 	default:
 		h.log.Warn("cef.page_canvas", append(args, "outcome", rawCode("canvas_outcome", int(outcome)))...)
 	}
