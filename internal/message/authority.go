@@ -139,6 +139,11 @@ type Authority struct {
 	inboxPumps        map[seam.OpaqueID]bool
 	inboxRerun        map[seam.OpaqueID]bool
 	inboxOwners       map[seam.OpaqueID]seam.AttachmentCoordinate
+	// controlledContinuations records what the host decided about each
+	// compaction command, so a later pass that finishes the same command again
+	// never starts a second turn and a stopped turn never gets one
+	// (context_continuation_claim.go).
+	controlledContinuations map[seam.OpaqueID]controlledContinuation
 	// inboxTurnWaited marks a conversation whose queued input waited on its
 	// running turn; the next inbox start reads it as a turn_end delivery.
 	inboxTurnWaited map[seam.OpaqueID]bool
