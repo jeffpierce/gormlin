@@ -3,7 +3,7 @@
  * answer and one retained row. Kept out of the .tsx so the rules are tested
  * without React, and so the log line and the drop share one decision.
  *
- * ERR-ORPHAN-HELD covers several host states. Three of them mean the row is NOT
+ * ERR-ORPHAN-HELD covers several host states. The listed benign causes mean the row is NOT
  * an orphan at all: the host's in-process journal no longer has the dispatch
  * (dispatch_missing) or it finished and the head moved past it
  * (dispatch_not_active_at_head). There is nothing for the person to release and
