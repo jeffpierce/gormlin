@@ -18,6 +18,7 @@ type turnEvents struct {
 	mu      sync.Mutex
 	events  []diag.UnitEvent
 	records []string
+	alerts  []string // records at WARN or above
 	ended   chan diag.UnitEvent
 }
 
@@ -43,6 +44,9 @@ func (w *turnEvents) WithGroup(string) slog.Handler            { return w }
 func (w *turnEvents) Handle(_ context.Context, r slog.Record) error {
 	w.mu.Lock()
 	w.records = append(w.records, r.Message)
+	if r.Level >= slog.LevelWarn {
+		w.alerts = append(w.alerts, r.Message)
+	}
 	w.mu.Unlock()
 	return nil
 }

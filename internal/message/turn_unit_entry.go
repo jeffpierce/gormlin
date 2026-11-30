@@ -48,7 +48,7 @@ func noteSavedPendingDecision(ctx context.Context, turn *diag.Unit, replay seam.
 	turn.Set("work_decision_receipt_id", string(d.ReceiptID))
 	turn.Set("work_decision_outcome", string(d.Outcome))
 	turn.SetOutcome(seam.UnitOutcomeCompleted)
-	turn.SetEffect(seam.EffectCommitted)
+	keepTurnEffect(turn, seam.EffectCommitted)
 }
 
 // endEntryRefusal: a typed refusal is a routine refused turn unless its error

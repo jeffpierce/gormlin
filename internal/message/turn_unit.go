@@ -142,7 +142,7 @@ func setTurnCause(turn *diag.Unit, typed seam.TypedError) {
 // beside a decided outcome (a refusal whose events failed to emit) is kept as
 // fields; without a decided outcome diag derives one from the error.
 func settleUnqueuedTurn(turn *diag.Unit, err error) {
-	turn.SetEffect(seam.EffectNone)
+	settleUnkeptEffect(turn)
 	if err != nil {
 		turn.Set("return_error_type", typedCauseType(err))
 		turn.Set("return_error", operatorText(err.Error()))

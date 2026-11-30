@@ -19,6 +19,11 @@ const maxTurnCauseLinks = 8
 // leaves the set when it ends; diag.Unit has no getter to ask instead.
 var turnCauses sync.Map // *diag.Unit -> struct{}
 
+// turnEffects holds the open turns whose effect a decision already set to
+// something send's own cleanup must keep, such as a replay that saved a
+// pending decision (committed). send's cleanup would otherwise set none.
+var turnEffects sync.Map // *diag.Unit -> struct{}
+
 // setTurnCauseValue records c as the turn's cause, scrubbed by operatorCause.
 // Every cause the turn carries goes through here.
 func setTurnCauseValue(turn *diag.Unit, c seam.Cause) {
@@ -38,6 +43,7 @@ func causeFromReturnedError(turn *diag.Unit, err error) {
 	if turn == nil {
 		return
 	}
+	turnEffects.Delete(turn)
 	if _, had := turnCauses.LoadAndDelete(turn); had || err == nil {
 		return
 	}
@@ -47,7 +53,25 @@ func causeFromReturnedError(turn *diag.Unit, err error) {
 // endTurn ends a turn that is not ending on a returned error.
 func endTurn(turn *diag.Unit) {
 	turnCauses.Delete(turn)
+	turnEffects.Delete(turn)
 	turn.End(nil)
+}
+
+// keepTurnEffect records e as the turn's effect and keeps it through send's
+// cleanup, which otherwise records none for a turn it ends.
+func keepTurnEffect(turn *diag.Unit, e seam.EffectState) {
+	if turn == nil {
+		return
+	}
+	turn.SetEffect(e)
+	turnEffects.Store(turn, struct{}{})
+}
+
+// settleUnkeptEffect records none unless a decision kept another effect.
+func settleUnkeptEffect(turn *diag.Unit) {
+	if _, kept := turnEffects.Load(turn); !kept {
+		turn.SetEffect(seam.EffectNone)
+	}
 }
 
 // returnedErrorCause is diag's own derivation (causeFromError): a typed error

@@ -54,9 +54,11 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		logGoalCaptureContinued(log, job, captureErr) // goal_capture_continued.go
 	}
 
+	// A credential failure here is written once, as the turn's own event (an
+	// operator-attention failure, so ERROR); no separate line repeats it.
 	resolver := job.provider.resolver
 	if resolver == nil {
-		log.Warn("message: no credential resolver registered", "effect", "the turn fails before dispatch; no credentials were read", "decision_point", "route_selection")
+		job.op.turn.Set("decision_point", "route_selection")
 		typedErr := seam.TypedError{
 			Code: seam.CodeCredentialUnavailable, Phase: seam.PhaseCredential,
 			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
@@ -72,7 +74,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 
 	handle, err := resolver.Resolve(dispatchCtx)
 	if err != nil {
-		log.Warn("message: credential resolution failed", "effect", "the turn fails before dispatch; nothing was sent to the provider", "decision_point", "route_selection", "err", err)
+		job.op.turn.Set("decision_point", "route_selection")
 		typedErr := seam.TypedError{
 			Code: seam.CodeCredentialUnavailable, Phase: seam.PhaseCredential,
 			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
