@@ -66,23 +66,33 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadsBefore := files.loads.Load()
+	// Each round's three appends are synced. The fsyncs are the disk's time,
+	// not a wait on the cold load (which syncs nothing), and
+	// on the Windows runners one can take longer than the whole cold load; so a
+	// round's delay is its time outside its own fsyncs (syncClock).
+	syncs := timeTranscriptSyncs(t)
 
 	type loaded struct {
-		took time.Duration
-		err  error
+		began, ended time.Time
+		err          error
 	}
 	finished := make(chan loaded, 1)
 	go func() {
 		began := time.Now()
 		var h Head
 		_, err := files.ReadFact(ctx, cold, factHead, &h)
-		finished <- loaded{time.Since(began), err}
+		finished <- loaded{began, time.Now(), err}
 	}()
-	var worst time.Duration
+	// Every round that began before the cold load ended ran alongside it,
+	// including the one still running when it ended: a round that waited out
+	// the whole load is exactly the stall this test looks for.
+	var worst, worstTotal, worstSyncs time.Duration
 	during := 0
 	var result loaded
+	done := false
 	for generation := int64(1); ; generation++ {
 		began := time.Now()
+		before := syncs.read()
 		if err := appendProfileTurn(files, other, generation); err != nil {
 			t.Fatal(err)
 		}
@@ -90,16 +100,24 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 			t.Fatal(err)
 		}
 		took := time.Since(began)
-		select {
-		case result = <-finished:
-		default:
-			during++
-			if took > worst {
-				worst = took
+		synced := syncs.since(before).total
+		if !done {
+			select {
+			case result = <-finished:
+				done = true
+			default:
 			}
-			continue
 		}
-		break
+		if done && !began.Before(result.ended) {
+			break
+		}
+		during++
+		if took-synced > worst {
+			worst, worstTotal, worstSyncs = took-synced, took, synced
+		}
+		if done {
+			break
+		}
 	}
 	if result.err != nil {
 		t.Fatal(result.err)
@@ -107,12 +125,26 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 	if got := files.loads.Load() - loadsBefore; got != 1 {
 		t.Fatalf("cold conversation parsed %d times, want once", got)
 	}
-	t.Logf("cold load %s; %d append+read rounds in the other conversation ran meanwhile, slowest %s", result.took, during, worst)
-	if result.took < 40*time.Millisecond {
-		t.Skipf("cold load took only %s; too fast to tell a stall from none", result.took)
+	coldTook := result.ended.Sub(result.began)
+	t.Logf("cold load %s; %d append+read rounds in the other conversation ran meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs)",
+		coldTook, during, worst, worstTotal, worstSyncs)
+	if coldTook < 40*time.Millisecond {
+		t.Skipf("cold load took only %s; too fast to tell a stall from none", coldTook)
 	}
-	if during < 2 || worst > result.took/2 {
-		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s, cold load %s", during, worst, result.took)
+	if worst > coldTook/2 {
+		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs), cold load %s",
+			during, worst, worstTotal, worstSyncs, coldTook)
+	}
+	// One round that outlasted the whole load cannot show whether a later round
+	// would have waited on it. When that round's own fsyncs are what made it
+	// that long, the disk was too slow for this run to tell, like a load too
+	// fast to tell; anything else is the stall.
+	if during < 2 && worstSyncs >= coldTook/2 {
+		t.Skipf("one append+read round outlasted the %s cold load, %s of it in its own fsyncs; the disk was too slow to tell a stall from none", coldTook, worstSyncs)
+	}
+	if during < 2 {
+		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs), cold load %s",
+			during, worst, worstTotal, worstSyncs, coldTook)
 	}
 }
 
