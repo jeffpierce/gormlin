@@ -192,8 +192,8 @@ func handlerWith(defs func() []tools.ToolDefinition) tools.RichHandler {
 					return tools.ToolResult{}, buildErr
 				}
 			}
-			if p.Action == "revise" && p.Steps != nil && p.Objective == "" {
-				if buildErr = reviseStepsOnly(ctx, exec, principal, p, &command); buildErr != nil {
+			if p.Action == "revise" {
+				if buildErr = reviseFromSaved(ctx, exec, principal, p, &command); buildErr != nil {
 					return tools.ToolResult{}, buildErr
 				}
 			}
