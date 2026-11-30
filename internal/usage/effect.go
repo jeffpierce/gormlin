@@ -176,18 +176,24 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		v.Coverage = "partial"
 	}
 	st.view = v
+	written := false
 	if !v.NoEffectQualified {
 		cost := s.costOf(ctx, v)
-		if err := s.usageLog.Append(lineFor(st, cost)); err != nil {
+		// A refused line is held by the usage log and retried on a later
+		// write; that is bookkeeping, not the turn's outcome, so it does not
+		// fail here (gormlin_bugs:434).
+		if written, err = s.usageLog.Append(lineFor(st, cost)); err != nil {
 			return err
 		}
-		s.log.Info("usage: request written", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID,
-			"trace_id", v.Attribution.TraceID, "attempt_id", id, "conversation_id", v.Attribution.ConversationID,
-			"path", usagelog.Path(*v.FinishedAt), "decision", "written", "cost_known", cost != nil)
+		if written {
+			s.log.Info("usage: request written", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID,
+				"trace_id", v.Attribution.TraceID, "attempt_id", id, "conversation_id", v.Attribution.ConversationID,
+				"path", usagelog.Path(*v.FinishedAt), "decision", "written", "cost_known", cost != nil)
+		}
 		s.budgetFinished(ctx, v)
 	}
 	s.attempts.put(st)
-	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "stop_reason", v.StopReason, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount)
+	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "stop_reason", v.StopReason, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount, "line_written", written || v.NoEffectQualified)
 	return nil
 }
 

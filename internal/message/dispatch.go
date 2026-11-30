@@ -236,6 +236,7 @@ func (a *Authority) finishProviderDispatch(dispatchCtx context.Context, job *dis
 		typedErr = *outcome.Failure
 	} else if terminalOutcome != seam.OutcomeCancelled {
 		typedErr = hostSinkFailure(typedErr, dispatchErr)
+		typedErr = usageLogFailure(typedErr, dispatchErr) // names the usage log, never the provider route
 	}
 	if terminalOutcome == seam.OutcomeFailed && phase == seam.PhaseValidation &&
 		outcome.Started != nil && !*outcome.Started && !job.possibleProviderEffect {

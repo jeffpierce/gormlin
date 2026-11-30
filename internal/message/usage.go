@@ -272,7 +272,9 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, StopReason: result.StopReason, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted,
 		HostEstimate: hostUsageEstimate(job, req, result, err, streamedOut, preparingContext, observer.effectAttempted)}); finishErr != nil {
 		a.log.Error("message: usage finalization failed", "module", "usage", "operation_id", job.op.operationID, "attempt_id", id, "cause", finishErr)
-		err = errors.Join(err, fmt.Errorf("usage finalization: %w", finishErr))
+		// A usage-log failure is marked so the surfaced result names the usage
+		// log instead of the provider route (usage_log_error.go).
+		err = errors.Join(err, asUsageLogFailure(fmt.Errorf("usage finalization: %w", finishErr)))
 	}
 	if !preparingContext {
 		if retainErr := a.retainProviderParts(capture, job, canonicalWorking, result); retainErr != nil {

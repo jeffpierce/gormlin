@@ -104,13 +104,20 @@ func (b *book) save(report seam.BillingReport) error {
 			}
 		}
 	}
-	if err := b.log.Append(usagelog.Line{Kind: usagelog.KindBilling, At: report.ObservedAt, Billing: &report}); err != nil {
+	written, err := b.log.Append(usagelog.Line{Kind: usagelog.KindBilling, At: report.ObservedAt, Billing: &report})
+	if err != nil {
 		return err
 	}
 	b.retain(report)
 	b.note(key, attemptNote{at: report.ObservedAt, state: "success"})
+	decision := "written"
+	if !written {
+		// The usage log holds the line and retries it before a later write;
+		// the log names the loss with the line's identity.
+		decision = "held_for_retry"
+	}
 	b.slog.Info("billing: report written", "module", "billing", "source_id", report.Source.ID, "report_id", report.ID,
-		"path", usagelog.Path(report.ObservedAt), "decision", "written")
+		"path", usagelog.Path(report.ObservedAt), "decision", decision)
 	return nil
 }
 
