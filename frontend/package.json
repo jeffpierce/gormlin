@@ -6,7 +6,8 @@
   "scripts": {
     "wiregen": "go run ../tools/wiregen",
     "prebuild": "npm run wiregen",
-    "build": "vite build"
+    "build": "vite build",
+    "measure:chat-render": "node tests/chat-render-measurement.mjs"
   },
   "dependencies": {
     "@tiptap/core": "3.35.0",
@@ -29,6 +30,7 @@
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "^26.1.0",
     "typescript": "5.9.3",
     "vite": "6.4.4"
   }
