@@ -180,7 +180,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	}
 	ev.Cause = boundCause(ev.Cause)
 	if !ev.Panicked {
-		ev.CauseEventID = causeEventFor(ev.Outcome, causeRef)
+		ev.CauseEventID = causeEventFor(ev.Level, causeRef)
 	}
 	return ev, route
 }
