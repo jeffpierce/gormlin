@@ -8,7 +8,10 @@ import (
 // UsageSummaryCapture is a backend-only result. Summary contains the bounded
 // wire page; Attempts holds the complete normalized window used to project its
 // counters and groups. It must not be serialized into a usage query reply.
-// All data is detached from the store and from later provider observations.
+// Attempts are frozen snapshots the store shares with this result: read them,
+// never modify one or anything it points at. A later provider observation
+// replaces the store's state, so it cannot change a capture already returned.
+// The wire page and account allowances are copies, safe to keep and modify.
 type UsageSummaryCapture struct {
 	Summary  UsageSummaryReply  `json:"-"`
 	Attempts []UsageAttemptView `json:"-"`

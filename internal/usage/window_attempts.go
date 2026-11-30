@@ -20,11 +20,15 @@ func (s *Store) AttemptsInWindow(ctx context.Context, filter seam.UsageFilter, s
 	if len(states) > summaryWindowAttemptLimit {
 		return nil, errors.New("usage window exceeds 10000 attempts; narrow filters/window")
 	}
-	return views(states), ctx.Err()
+	return detachedViews(states), ctx.Err()
 }
 
+// windowAttempts selects the window's attempts as the book's frozen states,
+// newest admission first. The summary reads them under the shared contract: do
+// not modify a returned state or anything its view points at. A read that hands
+// views to a caller outside this package deep-copies them with detachedViews.
 func (s *Store) windowAttempts(filter seam.UsageFilter, start, end time.Time) []attemptState {
-	return s.attempts.matching(func(st *attemptState) bool {
+	return s.attempts.matchingShared(func(st *attemptState) bool {
 		a := st.view.Attribution
 		b := a.SelectedBinding
 		return !a.AdmittedAt.Before(start) && a.AdmittedAt.Before(end) &&

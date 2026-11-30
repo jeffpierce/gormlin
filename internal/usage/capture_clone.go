@@ -1,6 +1,10 @@
 package usage
 
-import "reflect"
+import (
+	"reflect"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 func cloneAttemptState(st attemptState) attemptState {
 	st.view = cloneUsageData(st.view)
@@ -16,6 +20,17 @@ func cloneAttemptState(st attemptState) attemptState {
 // Unlike a JSON round trip this preserves exact numbers, nils and timestamps.
 func cloneUsageData[T any](source T) T {
 	return cloneUsageValue(reflect.ValueOf(source)).Interface().(T)
+}
+
+// detachedViews deep-copies the views of frozen book states for a read whose
+// result leaves the store's ownership (AttemptsInWindow). Reads that stay
+// inside one summary use views instead.
+func detachedViews(states []attemptState) []seam.UsageAttemptView {
+	out := make([]seam.UsageAttemptView, len(states))
+	for i := range states {
+		out[i] = cloneUsageData(states[i].view)
+	}
+	return out
 }
 
 func cloneUsageValue(source reflect.Value) reflect.Value {
