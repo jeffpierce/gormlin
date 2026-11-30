@@ -31,6 +31,9 @@ type Entry struct {
 	Cause           string            `json:"cause,omitempty"`
 	Attrs           map[string]string `json:"attrs"`
 	PreviousSession bool              `json:"previous_session"`
+	// unitEvent: the row is a canonical unit event's (projectUnitRow), the
+	// only rows that fold (ring_fold.go).
+	unitEvent bool
 }
 
 // CountsForBadge is the single host rule for diagnostic badge counts: only
@@ -51,9 +54,16 @@ type Ring struct {
 
 func NewRing() *Ring { return &Ring{current: make([]Entry, 0, CurrentRingCapacity)} }
 
+// Add keeps entry as the newest row, unless it is a parent's end whose cause
+// a row already recorded (foldRow): that row then names it, and the count
+// and the cursor stay as they were.
 func (r *Ring) Add(entry Entry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if foldRow(r.current, entry) {
+		r.changed()
+		return
+	}
 	r.nextSeq++
 	entry.Seq = r.nextSeq
 	entry.PreviousSession = false
@@ -142,6 +152,7 @@ func (h *ringHandler) Handle(_ context.Context, record slog.Record) error {
 	e.TraceID = e.Attrs["trace_id"]
 	e.ErrorType = firstAttr(e.Attrs, "error_type", "cause_type")
 	e.Cause = firstAttr(e.Attrs, "cause", "error", "reason")
+	projectUnitRow(&e)
 	if len(e.Attrs) > MaxDiagnosticAttrs {
 		for key := range e.Attrs {
 			if !priorityAttr(key) {
@@ -211,7 +222,7 @@ func priorityAttr(key string) bool {
 	case "module", "operation_id", "op_id", "command_id", "trace_id", "error_type", "cause_type", "cause", "error", "reason":
 		return true
 	default:
-		return false
+		return unitRowKey(key)
 	}
 }
 

@@ -35,6 +35,9 @@ type Handler struct {
 	module    string
 	hasModule bool
 	receipt   bool
+
+	root []slog.Handler // the sinks New was given, before any WithAttrs or WithGroup
+	ops  []handlerOp    // the WithAttrs and WithGroup calls since, in order (unit_view.go)
 }
 
 // The warning is process-wide rather than per Handler: constructing more than
@@ -50,7 +53,7 @@ func New(next ...slog.Handler) *Handler {
 	copy(sinks, next)
 	level := &atomic.Int32{}
 	level.Store(int32(slog.LevelWarn))
-	return &Handler{next: sinks, selection: selection, level: level, hold: &bootHold{}}
+	return &Handler{next: sinks, selection: selection, level: level, hold: &bootHold{}, root: sinks}
 }
 
 // SetLevel changes the minimum record level for every derived handler (default
@@ -223,6 +226,8 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
+		root:      h.root,
+		ops:       withOp(h.ops, handlerOp{attrs: append([]slog.Attr(nil), attrs...)}),
 	}
 	for i, sink := range h.next {
 		if sink != nil {
@@ -252,6 +257,8 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
+		root:      h.root,
+		ops:       withOp(h.ops, handlerOp{group: name}),
 	}
 	for i, sink := range h.next {
 		if sink != nil {

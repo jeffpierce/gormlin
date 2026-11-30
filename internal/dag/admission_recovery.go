@@ -12,31 +12,59 @@ import (
 // creating another child. It shares admission ownership with live creation.
 // Run it before cancellation so a crash between attempt and origin writes
 // cannot strand Stop behind a missing child assignment.
-func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) error {
+//
+// It is one unit (dag.admission.recover) for callers that run it on its own,
+// as the DAG controller does before Reconcile: what it saved or why it failed
+// is on that event, since the Reconcile that follows (or never runs, after a
+// failure) cannot see it. Reconcile's own recovery stage counts on its pass.
+func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) (err error) {
+	ctx, unit := startDAGUnit(ctx, s.log, unitAdmissionRecover)
+	unit.Set("run_id", string(runID))
+	defer unit.End(&err)
+	rec, err := s.recoverAdmissionsCounted(ctx, runID)
+	rec.count(unit)
+	if err != nil {
+		rec.settle(unit, err)
+		return err
+	}
+	if rec.committed() {
+		unit.SetEffect(seam.EffectCommitted)
+	} else {
+		unit.SetOutcome(seam.UnitOutcomeNoop)
+		unit.SetEffect(seam.EffectNone)
+	}
+	return nil
+}
+
+// recoverAdmissionsCounted is RecoverAdmissions reporting what it wrote before
+// it returned (recoveryWrites), so a pass that fails later still says what
+// recovery committed.
+func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueID) (rec recoveryWrites, err error) {
 	ctx, flushNotifications := conversation.StateNotificationScope(ctx)
 	defer flushNotifications()
 	// A live owner will finish or leave the retained join for the next scan.
 	// Never let a skipped recovery look like a completed reconciliation.
 	release, err := s.tryRunAdmission(ctx, runID, true)
 	if err != nil {
-		return err
+		return rec, err
 	}
 	ctx, notices := beginAdmissionNotices(ctx)
 	defer releaseAdmission(release, notices)
 	run, err := s.admissionCopyRun(ctx, runID)
 	if err != nil {
-		return err
+		return rec, err
 	}
 	if err = s.checkPreparedAdmissionRun(ctx, run); err != nil {
-		return err
+		return rec, err
 	}
 	// A stopped run's reserved attempt whose admission is over without a child has nothing to
 	// recover or cancel: settle it so the run can end (admission_stop_settle.go).
 	if changed, settleErr := s.settleStoppedUnadmitted(ctx, run); settleErr != nil {
-		return settleErr
+		return rec, settleErr
 	} else if changed {
+		rec.runs++
 		if run, err = s.admissionCopyRun(ctx, runID); err != nil {
-			return err
+			return rec, err
 		}
 	}
 	// An attempt whose child admission may have been retained but whose exact
@@ -48,8 +76,12 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 	for _, task := range run.Tasks {
 		a := run.currentAttempt(task)
 		if a != nil && a.QueuedRetryCommandID != "" && a.AdmissionPending != nil && a.Admission == nil {
-			if err := s.recoverQueuedChild(ctx, runID, task.ID, a.ID); err != nil {
-				return err
+			ok, err := s.recoverQueuedChild(ctx, runID, task.ID, a.ID)
+			if ok {
+				rec.runs++
+			}
+			if err != nil {
+				return rec, err
 			}
 		}
 	}
@@ -72,11 +104,11 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 		}
 	}
 	if !pending {
-		return nil
+		return rec, nil
 	}
 	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
 	if err != nil {
-		return err
+		return rec, err
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
@@ -85,16 +117,20 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 			}
 			settled := false
 			if a.Admission != nil {
-				if err := s.conversations.RestoreRetainedChildOrigin(ctx, producer, *a.AdmissionPending, *a.Admission); err != nil {
-					return err
+				wrote, err := s.conversations.RestoreRetainedChildOrigin(ctx, producer, *a.AdmissionPending, *a.Admission)
+				rec.assignment(wrote)
+				if err != nil {
+					return rec, err
 				}
 				observation, err := s.effectiveAttempt(ctx, producer, run, t.ID, a.ID)
 				if err != nil {
-					return err
+					return rec, err
 				}
 				settled = observation.ResultID != "" && terminalAttempt(string(observation.Outcome))
 			}
+			wrote := false
 			if err := s.admissionMutate(ctx, runID, func(r *runDoc) error {
+				wrote = false
 				task, attempt := r.attempt(a.ID)
 				if attempt == nil || attempt.AdmissionPending == nil {
 					return errNoChange
@@ -113,9 +149,13 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 				}
 				refreshRunState(r)
 				r.touch()
+				wrote = true
 				return nil
 			}); err != nil {
-				return err
+				return rec, err
+			}
+			if wrote {
+				rec.runs++
 			}
 			if a.QueuedRetryCommandID != "" {
 				s.releasePreparedAdmission(ctx, runID, t.ID, a)
@@ -123,5 +163,5 @@ func (s *Store) RecoverAdmissions(ctx context.Context, runID seam.OpaqueID) erro
 			s.admissionLogger(ctx).Warn("DAG incomplete admission recovered", "module", "dag", "run_id", runID, "attempt_id", a.ID, "work_origin_id", a.WorkOriginID, "effect", "reservation settled or exact child cancellation queued")
 		}
 	}
-	return nil
+	return rec, nil
 }
