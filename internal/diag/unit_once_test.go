@@ -217,7 +217,7 @@ func TestPlainRecordNamingAnEventDoesNotFold(t *testing.T) {
 	u.SetCause(seam.Cause{Code: "ERR-SYNTH", Source: "test", Type: "t", Detail: "synthetic failure"})
 	u.End(nil)
 	rows, _, _, _, _ := ring.Snapshot(0, 50)
-	log.Error("synthetic plain error", KeyCauseEventID, rows[0].Attrs["event_id"], "trace_id", rows[0].TraceID)
+	log.Error("synthetic plain error", "module", string(seam.ModuleDiag), KeyCauseEventID, rows[0].Attrs["event_id"], "trace_id", rows[0].TraceID)
 	rows, _, _, badge, _ := ring.Snapshot(0, 50)
 	if len(rows) != 2 || badge != 2 {
 		t.Fatalf("rows %d, badge %d: %+v", len(rows), badge, rows)
