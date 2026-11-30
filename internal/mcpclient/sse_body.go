@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
 // eventStreamBody passes an HTTP event stream to the SDK one whole event at a
@@ -26,10 +28,16 @@ type eventStreamBody struct {
 	// too large to read passed through, which could have been that response.
 	sentID              string
 	replied, unobserved bool
-	pending             []byte
-	out                 []byte
-	readErr             error
-	chunk               []byte
+	// stopped: the SDK reads nothing more of this stream as messages (it
+	// failed the connection on an event it rejects, or it has the response
+	// it was waiting for), so nothing more is observed.
+	stopped bool
+	// rejected: the event that stopped it was one the SDK rejects.
+	rejected bool
+	pending  []byte
+	out      []byte
+	readErr  error
+	chunk    []byte
 }
 
 func (b *eventStreamBody) Read(p []byte) (int, error) {
@@ -42,6 +50,11 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 		b.emitWholeEvents()
 		if err != nil {
 			b.readErr = err
+			if errors.Is(err, io.EOF) && len(b.pending) > 0 && !b.stopped {
+				// The SDK yields an event the stream ends in, blank line or not
+				// (go-sdk v1.8.0 mcp/event.go: yieldEvent at EOF).
+				b.out, b.pending = append(b.out, b.observeEvent(b.pending)...), nil
+			}
 			b.wire.noteBody(b.streamEnd(err))
 			b.out, b.pending = append(b.out, b.pending...), nil
 		}
@@ -56,11 +69,17 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 
 func (b *eventStreamBody) emitWholeEvents() {
 	for {
+		if b.stopped {
+			b.out, b.pending = append(b.out, b.pending...), nil
+			return
+		}
 		end := eventEnd(b.pending)
 		if end < 0 {
 			if len(b.pending) > maxObservedFrame {
-				// An event this large is passed on unobserved and unchanged.
-				b.out, b.pending, b.unobserved = append(b.out, b.pending...), nil, true
+				// An event this large is passed on unobserved and unchanged;
+				// the SDK's own limit is the same size, past which it fails
+				// the connection.
+				b.out, b.pending, b.unobserved, b.stopped = append(b.out, b.pending...), nil, true, true
 			}
 			return
 		}
@@ -94,7 +113,10 @@ func eventEnd(buf []byte) int {
 // Only an event the SDK reads is observed: one with data, named "message" or
 // not named at all (go-sdk v1.8.0 mcp/streamable.go processStream skips any
 // other). A frame in an event the SDK skips never reaches the call, so it can
-// be neither the call's result nor its answer.
+// be neither the call's result nor its answer. An event the SDK rejects, a
+// line with no ":" or data that is not a JSON-RPC message, fails the
+// connection there (mcp/event.go errMalformedEvent, processStream's
+// DecodeMessage), so it and every later event go unobserved.
 func (b *eventStreamBody) observeEvent(event []byte) []byte {
 	var data, other []string
 	name := ""
@@ -103,7 +125,11 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 		if line == "" {
 			continue
 		}
-		field, value, _ := strings.Cut(line, ":")
+		field, value, found := strings.Cut(line, ":")
+		if !found {
+			b.stopped, b.rejected = true, true
+			return event
+		}
 		switch field {
 		case "data":
 			data = append(data, strings.TrimSpace(value))
@@ -118,9 +144,15 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 	if len(frame) == 0 || (name != "" && name != "message") {
 		return event
 	}
+	if _, err := jsonrpc.DecodeMessage(frame); err != nil {
+		b.stopped, b.rejected = true, true
+		return event
+	}
 	b.observer.inboundOn(frame, b.owner)
 	if b.sentID != "" && !b.replied {
+		// The SDK stops reading once the response it waits for arrives.
 		b.replied = responseTo(frame, b.sentID)
+		b.stopped = b.replied
 	}
 	annotated, ok := annotateFrame(frame, b.observer)
 	if !ok {
@@ -139,9 +171,17 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 // reports (it flattens the read error with %v).
 var errStreamEndedEarly = fmt.Errorf("MCP event stream ended before its response: %w", io.ErrUnexpectedEOF)
 
+// errStreamEventRejected is a response stream that sent an event the SDK
+// rejects (a line with no ":", data that is not a JSON-RPC message): the SDK
+// fails the connection there, so the stream's own fault is the cause.
+var errStreamEventRejected = errors.New("MCP event stream sent an event the SDK rejects")
+
 // streamEnd is the body error to record when the stream stops: a clean end
 // before the response is an incomplete reply, typed as one.
 func (b *eventStreamBody) streamEnd(err error) error {
+	if b.rejected {
+		return errStreamEventRejected
+	}
 	if errors.Is(err, io.EOF) && b.sentID != "" && !b.replied && !b.unobserved {
 		return errStreamEndedEarly
 	}

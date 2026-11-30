@@ -93,6 +93,11 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 	if json.Unmarshal(frame, &message) != nil || len(message.ID) == 0 {
 		return
 	}
+	if _, err := jsonrpc.DecodeMessage(frame); err != nil {
+		// The SDK rejects this frame (mcp/streamable.go DecodeMessage), so it
+		// never reaches a call: not a result, an answer or a request.
+		return
+	}
 	if serverRequestMethods[message.Method] {
 		o.noteServerRequest(message.ID, owner)
 		if message.Method == "elicitation/create" {

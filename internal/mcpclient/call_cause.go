@@ -158,6 +158,8 @@ func classifyTransport(err error) callEnd {
 	switch {
 	case err == nil:
 		end.cause.Source, end.cause.Type = "mcp_client", "no_error_recorded"
+	case errors.Is(err, errStreamEventRejected):
+		end.cause.Source, end.cause.Type, end.cause.Phase = "mcp_server", "stream_event_rejected", seam.PhaseStream
 	case errors.Is(err, errEndpointOrigin):
 		end.outcome, end.effect, end.actionable = seam.UnitOutcomeRefused, seam.EffectNone, true
 		end.cause.Source, end.cause.Type, end.cause.Phase, end.cause.Retryability = "gormlin", originRefusedCause, seam.PhaseRouting, seam.RetryNever

@@ -30,7 +30,6 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 		wire.noteTransport(err)
 		return nil, err
 	}
-	wire.noteSessionIDs(request.Header.Get(sessionIDHeader))
 	copyRequest := request.Clone(request.Context())
 	copyRequest.Header = request.Header.Clone()
 	for name, values := range resolveHeaders(t.config) {
@@ -38,6 +37,9 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 			copyRequest.Header.Set(name, value)
 		}
 	}
+	// The session id the server is sent is the one after configured header
+	// overrides; the SDK's own is kept too.
+	wire.noteSessionIDs(request.Header.Get(sessionIDHeader), copyRequest.Header.Get(sessionIDHeader))
 	owner := ""
 	var sent []byte
 	if request.Body != nil {
@@ -70,7 +72,7 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	if response.Body != nil {
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner, wire: wire, sentID: requestIDOf(sent)}
-		} else if refused, err := refuseMismatchedAnswer(response, sent, wire, request.Header.Get(sessionIDHeader), response.Header.Get(sessionIDHeader)); refused {
+		} else if refused, err := refuseMismatchedAnswer(response, sent, wire, request.Header.Get(sessionIDHeader), copyRequest.Header.Get(sessionIDHeader), response.Header.Get(sessionIDHeader)); refused {
 			return nil, err
 		} else {
 			body := &observedBody{ReadCloser: response.Body, observer: t.observer}

@@ -36,6 +36,12 @@ type eventRig struct {
 
 func newEventRig(t *testing.T, floor slog.Level, answer intercept) *eventRig {
 	t.Helper()
+	return newEventRigWith(t, floor, answer, nil)
+}
+
+// newEventRigWith is newEventRig with the server's config changed by edit.
+func newEventRigWith(t *testing.T, floor slog.Level, answer intercept, edit func(*seam.MCPServerConfig)) *eventRig {
+	t.Helper()
 	rig := &eventRig{t: t, log: &lockedLog{}, release: make(chan struct{})}
 	server := mcp.NewServer(&mcp.Implementation{Name: "event-fixture", Version: "test"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "echo"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
@@ -83,6 +89,9 @@ func newEventRig(t *testing.T, floor slog.Level, answer intercept) *eventRig {
 	t.Cleanup(func() { _ = rig.manager.Close() })
 	cfg := seam.MCPServerConfig{Name: "fixture", Enabled: true, Transport: "streamable-http", URL: rig.server.URL,
 		HiddenTools: []string{"secret"}}
+	if edit != nil {
+		edit(&cfg)
+	}
 	if err := rig.manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{cfg}, 1); err != nil {
 		t.Fatalf("connect: %v", err)
 	}

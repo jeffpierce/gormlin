@@ -59,7 +59,7 @@ func (w *linkWaiters) complete(id string) bool {
 // this person to its links or this call again. handled is false for anything
 // else; failure, when set, is the plain sentence the call ends with.
 func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, refusal *rpcAnswer) (handled bool, failure error, cause string) {
-	if refusal == nil || refusal.Code != mcp.CodeURLElicitationRequired {
+	if refusal == nil || refusal.uncorrelated || refusal.Code != mcp.CodeURLElicitationRequired {
 		return false, nil, ""
 	}
 	var data struct {

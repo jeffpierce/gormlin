@@ -11,6 +11,10 @@ type rpcAnswer struct {
 	Code    int64           `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
+	// uncorrelated: the answer named no request (id null). It is still the
+	// server's answer to the HTTP request it came on, but it does not say
+	// which call it refused, so nothing is done on its strength.
+	uncorrelated bool
 }
 
 // noteAnswer keeps the server's error answer to a call's request, matched by
@@ -40,10 +44,10 @@ func (o *rawObserver) takeAnswer(token string) *rpcAnswer {
 }
 
 // statusAnswer reads the body of a non-2xx HTTP answer to the request with id
-// sentID. A JSON-RPC message in it counts only as that request's answer: one
-// naming the request (or no request, id null) is kept; one naming another id
-// is ignored, so it can neither stand in for another call's answer nor clear
-// that call's place.
+// sentID. Only a JSON-RPC error in it counts, and only as that request's
+// answer: one naming the request is kept, one naming no request (id null) is
+// kept marked uncorrelated, and one naming another id is ignored, so it can
+// neither stand in for another call's answer nor clear that call's place.
 func (o *rawObserver) statusAnswer(body []byte, sentID string) {
 	if sentID == "" {
 		return
@@ -59,10 +63,17 @@ func (o *rawObserver) statusAnswer(body []byte, sentID string) {
 	if len(message.ID) > 0 {
 		answered = idKey(message.ID)
 	}
-	switch {
-	case answered == sentID:
-		o.inbound(body)
-	case answered == "null" && message.Error != nil:
+	if message.Error == nil {
+		// A refused request has no result: a result in a non-2xx body is
+		// never taken as the call's, whatever id it names.
+		return
+	}
+	switch answered {
+	case sentID:
 		o.noteAnswer(sentID, *message.Error)
+	case "null":
+		answer := *message.Error
+		answer.uncorrelated = true
+		o.noteAnswer(sentID, answer)
 	}
 }
