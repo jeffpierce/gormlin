@@ -32,10 +32,15 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 		return out, fmt.Errorf("run artifacts: invalid evidence refresh target")
 	}
 	info, infoErr := s.sources.ReadRun(ctx, runID)
+	if ctx.Err() != nil {
+		s.noteOutputRefreshStopped(ctx, runID, -1)
+		return out, ctx.Err()
+	}
 	ended := infoErr == nil && info.Finished()
 	if ended {
 		if revision, recorded := s.recordedRevision(runID); recorded && revision == info.Revision {
 			out.Unchanged = true
+			s.recoverOutputRefresh(runID)
 			return out, nil
 		} else if recorded {
 			// Not a warning: a run's record moved after its evidence was recorded (a late result, a retry, a cancellation
@@ -50,7 +55,10 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	before := s.mem.copiedSources(runID)
 	pending := ""
-	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
+	if err := s.CaptureRunTranscripts(ctx, runID); ctx.Err() != nil {
+		s.noteOutputRefreshStopped(ctx, runID, -1)
+		return out, ctx.Err()
+	} else if dag.TranscriptTargetMoved(err) {
 		pending = "transcript_target_moved"
 		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else if err != nil && (missingConversation(err) || transcriptTooLarge(err)) {
@@ -70,24 +78,21 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {
+		if ctx.Err() != nil {
+			s.noteOutputRefreshStopped(ctx, runID, -1)
+			return out, ctx.Err()
+		}
 		return out, err
 	}
-	for _, job := range jobs {
-		_, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
-		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
-			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
-			if outputUnsettled(job, err) == "" {
-				// A property of the ended job that no later refresh changes (its exit was never observed, its capture never
-				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
-				// cause_type=evidence_exit_unobserved) that nobody could act on.
-				s.settleOutput(key, "run output evidence not copied", attrs...)
-			} else {
-				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
-			}
-		}
-		if cause := outputUnsettled(job, err); cause != "" && pending == "" {
-			pending = cause
-		}
+	outputPending, _, err := s.refreshOutputJobs(ctx, runID, jobs, func(ctx context.Context, request seam.RunArtifactEvidenceCapture) error {
+		_, err := s.CaptureRunArtifactEvidence(ctx, request)
+		return err
+	})
+	if err != nil {
+		return out, err
+	}
+	if pending == "" {
+		pending = outputPending
 	}
 	out.Bytes = s.mem.copiedBytesSince(runID, before)
 	if !ended {
@@ -106,6 +111,48 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	out.Recorded = true
 	return out, nil
+}
+
+// refreshOutputJobs exports each command job in one run. A context expiry ends this run's pass immediately;
+// jobs after the current capture are retried on the next sweep and never become per-job failures.
+func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs []seam.JobRecord,
+	capture func(context.Context, seam.RunArtifactEvidenceCapture) error) (pending string, jobsNotReached int, err error) {
+	if ctx.Err() != nil {
+		s.noteOutputRefreshStopped(ctx, runID, len(jobs))
+		return pending, len(jobs), ctx.Err()
+	}
+	for i, job := range jobs {
+		if ctx.Err() != nil {
+			s.noteOutputRefreshStopped(ctx, runID, len(jobs)-i)
+			return pending, len(jobs) - i, ctx.Err()
+		}
+		err = capture(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID})
+		if ctx.Err() != nil {
+			remaining := len(jobs) - i - 1
+			s.noteOutputRefreshStopped(ctx, runID, remaining)
+			return pending, remaining, ctx.Err()
+		}
+		if err != nil && !isArtifactCause(err, "evidence_incomplete") {
+			key, attrs := "output:"+string(runID)+":"+string(job.JobID), append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)
+			if outputUnsettled(job, err) == "" {
+				// A property of the ended job that no later refresh changes (its exit was never observed, its capture never
+				// closed): a receipt, like a deleted conversation. It was a WARN at every start (14:00:22 PT 2026-11-29,
+				// cause_type=evidence_exit_unobserved) that nobody could act on.
+				s.settleOutput(key, "run output evidence not copied", attrs...)
+			} else {
+				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)
+			}
+		}
+		if cause := outputUnsettled(job, err); cause != "" && pending == "" {
+			pending = cause
+		}
+	}
+	if ctx.Err() != nil {
+		s.noteOutputRefreshStopped(ctx, runID, 0)
+		return pending, 0, ctx.Err()
+	}
+	s.recoverOutputRefresh(runID)
+	return pending, 0, nil
 }
 
 // outputUnsettled says why a command job's output may still be exported later, or "" when it never will be (it was

@@ -160,6 +160,11 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	if errors.Is(err, context.Canceled) && r.ctx.Err() != nil {
 		return false
 	}
+	// A runartifacts pass records its own single timeout receipt and retries at the next sweep. Treat the deadline
+	// as incomplete here without emitting a second WARN keyed to the run.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	prior := r.failures[run]
 	if err == nil {
 		if prior != "" {

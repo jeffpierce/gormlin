@@ -1,16 +1,32 @@
 package dagcontrol
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func TestRunEvidenceDeadlineIsNotWarnedAgainBySweep(t *testing.T) {
+	var logs bytes.Buffer
+	r := &runEvidenceRefresh{ctx: context.Background(), log: slog.New(slog.NewTextHandler(&logs, nil)),
+		refresh: func(context.Context, seam.OpaqueID) (RunEvidenceOutcome, error) {
+			return RunEvidenceOutcome{}, context.DeadlineExceeded
+		}}
+	if r.observe(context.Background(), "run-1") {
+		t.Fatal("expired refresh was reported complete")
+	}
+	if strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("the sweep added a duplicate WARN for the pass deadline:\n%s", logs.String())
+	}
+}
 
 // The evidence refresh sweeps once when the host is ready and then only when woken: an idle application scans
 // no run. A change wakes a sweep promptly. A refresh that failed is retried at its backoff with no other event.

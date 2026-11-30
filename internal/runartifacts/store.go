@@ -43,7 +43,8 @@ type Store struct {
 	jobs               CommandJobs
 	log                *slog.Logger
 	noted              diag.Transition // repeat_log.go: one episode per degraded-evidence key
-	genMu              sync.Mutex      // evidence_generation.go
+	outputTimeout      outputTimeoutEpisode
+	genMu              sync.Mutex // evidence_generation.go
 	gens               map[seam.OpaqueID]uint64
 	sinkMu             sync.Mutex
 	sink               seam.StateChangeSink
