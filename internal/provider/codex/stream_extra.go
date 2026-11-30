@@ -37,12 +37,7 @@ func (e turnEmitter) observeExtra(msg InboundMessage) (bool, error) {
 	case "guardianWarning", "warning":
 		return true, e.observeWarning(msg.Method, msg.Params)
 	case "model/safetyBuffering/updated":
-		var wire struct {
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(msg.Params, &wire)
-		e.log.Warn("codex: provider turn warning", e.coordinates("method", msg.Method, "provider_message", providerSentence(wire.Message))...)
-		e.record("turn_warning:" + msg.Method)
+		e.observeSafetyBuffering(msg.Params)
 		return true, nil
 	}
 	return false, nil
