@@ -57,12 +57,14 @@ export interface ReconnectOptions {
   connect(attempt: ReconnectAttempt): Promise<ReconnectConnection>;
   client: HostClient;
   refreshViews(epoch: number, context: RecoveryContext): Promise<void>;
-  /** Called once, with the exact closed attempt's epoch and cause, before the retry runs:
-   * the page's one record of a transport drop. firstOfOutage is true only for the first
-   * close since a connection last reached HostReady: one outage is one record. Injected
-   * rather than imported so this file keeps only type imports and stays loadable by
-   * Node's strip-only TypeScript mode. */
-  onTransportClosed?(epoch: number, failure: ReconnectFailure, firstOfOutage: boolean): void;
+  /** Called once when closed attempts persist for 3 closes or 30 seconds. */
+  onTransportOutage?(cause: string, closedAttempts: number, outageSeconds: number): void;
+  /** Clock and outage timer are injectable so persistence behavior is deterministic in Node. */
+  now?(): number;
+  setOutageTimer?(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
+  clearOutageTimer?(timer: ReturnType<typeof setTimeout>): void;
+  setRetryTimer?(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
+  clearRetryTimer?(timer: ReturnType<typeof setTimeout>): void;
 }
 export interface ReconnectController {
   start(): void;
@@ -97,8 +99,45 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
   let epoch = 0;
   let running = false;
   let failures = 0;
-  // True while a run of closed connections is one outage; HostReady ends it.
-  let outage = false;
+  let outageStartedAt: number | undefined;
+  let closedAttempts = 0;
+  let latestCloseCause = '';
+  let outageWarnTimer: ReturnType<typeof setTimeout> | undefined;
+  let outageWarned = false;
+  const now = options.now ?? Date.now;
+  const setOutageTimer = options.setOutageTimer ?? setTimeout;
+  const clearOutageTimer = options.clearOutageTimer ?? clearTimeout;
+  const setRetryTimer = options.setRetryTimer ?? setTimeout;
+  const clearRetryTimer = options.clearRetryTimer ?? clearTimeout;
+  const clearOutage = (): void => {
+    if (outageWarnTimer !== undefined) clearOutageTimer(outageWarnTimer);
+    outageWarnTimer = undefined;
+    outageStartedAt = undefined;
+    closedAttempts = 0;
+    latestCloseCause = '';
+    outageWarned = false;
+  };
+  const warnForOutage = (): void => {
+    if (outageWarned || outageStartedAt === undefined) return;
+    outageWarned = true;
+    if (outageWarnTimer !== undefined) clearOutageTimer(outageWarnTimer);
+    outageWarnTimer = undefined;
+    const duration = Math.max(0, (now() - outageStartedAt) / 1000);
+    try { options.onTransportOutage?.(latestCloseCause, closedAttempts, duration); }
+    catch { console.warn('bridge.reconnect', { epoch, cause: 'transport outage observer threw' }); }
+  };
+  const recordClosedAttempt = (failure: ReconnectFailure): void => {
+    latestCloseCause = failure.message;
+    if (outageStartedAt === undefined) {
+      outageStartedAt = now();
+      outageWarnTimer = setOutageTimer(() => {
+        outageWarnTimer = undefined;
+        warnForOutage();
+      }, 30_000);
+    }
+    closedAttempts += 1;
+    if (closedAttempts >= 3) warnForOutage();
+  };
   let incarnation: string | undefined;
   let state: ReconnectSnapshot = Object.freeze({ epoch, phase: 'offline', action: 'none' });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +158,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
     }
   };
   const release = (): void => {
-    if (timer !== undefined) clearTimeout(timer);
+    if (timer !== undefined) clearRetryTimer(timer);
     timer = undefined;
     const oldAbort = abort; abort = undefined;
     const oldUnsubscribe = unsubscribe; unsubscribe = undefined;
@@ -141,7 +180,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
     const retryInMs = delay === undefined ? undefined : Math.max(500, Math.round(delay));
     const fencedEpoch = epoch;
     if (retryInMs !== undefined) {
-      timer = setTimeout(() => {
+      timer = setRetryTimer(() => {
         timer = undefined;
         if (running && epoch === fencedEpoch) void begin(true);
       }, retryInMs);
@@ -176,13 +215,8 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
           const failure = status.failure ?? new ReconnectFailure('unknown', 'Connection closed without typed evidence');
           fail(attempt, failure);
           // Attempt fencing and the channel dropping its listeners make one closed status
-          // per attempt. These closes are one outage until a connection reaches HostReady:
-          // only the first carries firstOfOutage, so the drop is one record, not one per
-          // attempt. The reads this drop rejected repeat on the new connection.
-          const firstOfOutage = !outage;
-          outage = true;
-          try { options.onTransportClosed?.(attemptEpoch, failure, firstOfOutage); }
-          catch { console.warn('bridge.reconnect', { epoch: attemptEpoch, cause: 'transport observer threw' }); }
+          // per attempt. Count closes until exact-channel HostReady restores the route.
+          recordClosedAttempt(failure);
         }
       };
       const off = connection.subscribeStatus(watch);
@@ -206,7 +240,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
       });
       // The exact channel's HostReady makes the transport usable while required views refresh.
       // This ends the transport outage: the next closed attempt is a new one.
-      outage = false;
+      clearOutage();
       failures = 0;
       publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: ready.hostIncarnation });
       void recover(attempt, context);
@@ -240,6 +274,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
       if (!running) return;
       running = false;
       ++epoch;
+      clearOutage();
       release();
       publish({ epoch, phase: 'offline', action: 'none', hostIncarnation: incarnation });
     },

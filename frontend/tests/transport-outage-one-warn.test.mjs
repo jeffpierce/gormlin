@@ -1,32 +1,35 @@
-// A transport outage is one record, not one per closed reconnect attempt; HostReady ends it.
+// A persistent transport outage is one warning, not one per closed attempt.
 //   cd frontend && node --test "tests/transport-outage-one-warn.test.mjs"
-// reconnectController.ts and transportOutage.ts have only type imports, so Node's strip-only
-// loader runs them directly.
+// The injected clock and timer make the 30-second threshold deterministic.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createReconnectController, ReconnectFailure } from '../src/bridge/reconnectController.ts';
 import { reportTransportOutage } from '../src/bridge/transportOutage.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-const transportError = () => new ReconnectFailure('transient', 'socket transport error');
-const closed = (epoch) => ({ epoch, phase: 'closed', failure: transportError() });
+const transportError = (message = 'socket transport error') => new ReconnectFailure('transient', message);
+const closed = (epoch, failure = transportError()) => ({ epoch, phase: 'closed', failure });
 
 function harness() {
   const attempts = [];
   const events = [];
+  let clock = 0;
+  let outageTimer;
+  let retryTimer;
   const controller = createReconnectController({
     client: {},
-    onTransportClosed: (_epoch, failure, firstOfOutage) =>
-      reportTransportOutage(failure.message, firstOfOutage, (event) => events.push(event)),
-    // A connection that opens and then closes before HostReady, as the bootstrap's does when the
-    // host drops it; succeed() is the one connection that reaches HostReady.
+    now: () => clock,
+    setOutageTimer: (callback, delay) => { outageTimer = { callback, delay }; return outageTimer; },
+    clearOutageTimer: (timer) => { if (outageTimer === timer) outageTimer = undefined; },
+    setRetryTimer: (callback, delay) => { retryTimer = { callback, delay }; return retryTimer; },
+    clearRetryTimer: (timer) => { if (retryTimer === timer) retryTimer = undefined; },
+    onTransportOutage: (cause, count, seconds) =>
+      reportTransportOutage(cause, count, seconds, (event) => events.push(event)),
     connect: async (attempt) => {
       const listeners = new Set();
       let status = { epoch: attempt.epoch, phase: 'open' };
       let settle = { resolve() {}, reject() {} };
-      const ready = new Promise((resolve, reject) => {
-        settle = { resolve, reject };
-      });
+      const ready = new Promise((resolve, reject) => { settle = { resolve, reject }; });
       const record = { epoch: attempt.epoch,
         succeed() { settle.resolve({ epoch: attempt.epoch, hostIncarnation: 'host-1' }); },
         emit(next) {
@@ -45,47 +48,72 @@ function harness() {
     },
     refreshViews: async () => {},
   });
-  return { controller, attempts, events };
+  return { controller, attempts, events, advanceClock(ms) { clock += ms; },
+    fireOutageTimer() { const timer = outageTimer; outageTimer = undefined; timer?.callback(); },
+    async retry() { const timer = retryTimer; retryTimer = undefined; timer?.callback(); await tick(); return attempts.at(-1); } };
 }
 
-// A deliberate retry after a drop takes the same begin() path as an automatic one.
-async function retry(controller, attempts) {
-  controller.stop(); controller.start(); await tick();
-  return attempts.at(-1);
-}
-
-test('many closed reconnect attempts of one outage are one record', async () => {
-  const { controller, attempts, events } = harness();
-  controller.start(); await tick();
-  attempts[0].emit(closed(attempts[0].epoch)); await tick();
-  assert.equal(events.length, 1, 'the first drop is the outage record');
-  const [event] = events;
-  assert.equal(event.level, 'warn');
-  assert.equal(event.event, 'bridge.transport.closed');
-  assert.equal(event.surface, 'shell');
-  assert.equal(event.cause, 'socket transport error');
-  assert.equal(event.fields.epoch, undefined, 'the epoch must not make each attempt its own record');
-  assert.equal(event.fields.effect, 'reads and pushes wait for the new connection');
-
-  for (let attempt = 2; attempt <= 5; attempt += 1) {
-    const record = await retry(controller, attempts);
-    record.emit(closed(record.epoch)); await tick();
-    assert.equal(events.length, 1, `close ${attempt} of the same outage stays quiet`);
-  }
-  controller.stop();
+test('one drop followed by HostReady is below the WARN threshold', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  const reconnected = await h.retry();
+  reconnected.succeed(); await tick();
+  assert.equal(h.controller.snapshot().phase, 'ready');
+  assert.equal(h.events.length, 0);
+  h.controller.stop();
 });
 
-test('a connection that reaches HostReady ends the outage; a later drop is a new record', async () => {
-  const { controller, attempts, events } = harness();
-  controller.start(); await tick();
-  attempts[0].emit(closed(attempts[0].epoch)); await tick();
-  assert.equal(events.length, 1);
+test('the third consecutive close warns once and later retries stay quiet', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  for (let count = 1; count <= 5; count += 1) {
+    const attempt = count === 1 ? h.attempts[0] : await h.retry();
+    attempt.emit(closed(attempt.epoch, transportError(`close ${count}`))); await tick();
+    if (count === 3) {
+      assert.equal(h.events.length, 1);
+      const [event] = h.events;
+      assert.equal(event.level, 'warn');
+      assert.equal(event.event, 'bridge.transport.closed');
+      assert.equal(event.surface, 'shell');
+      assert.equal(event.cause, 'close 3');
+      assert.equal(event.fields.closed_attempts, 3);
+      assert.equal(event.fields.outage_seconds, 0);
+      assert.equal(event.fields.epoch, undefined, 'epoch defeats the outbox repeat window');
+      assert.equal(event.fields.effect, 'reads and pushes wait for the new connection');
+      assert.equal(event.fields.recovery, 'next successful connection');
+    }
+  }
+  assert.equal(h.events.length, 1, 'five closes remain one warning');
+  h.controller.stop();
+});
 
-  const connected = await retry(controller, attempts);
-  connected.succeed(); await tick();
-  assert.equal(controller.snapshot().phase, 'ready');
-  connected.emit(closed(connected.epoch)); await tick();
-  assert.equal(events.length, 2, 'the next outage after HostReady is its own record');
-  assert.equal(events[1].event, 'bridge.transport.closed');
-  controller.stop();
+test('one close warns at 30 seconds even when the next attempt does not close', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  assert.equal(h.events.length, 0);
+  h.advanceClock(30_000);
+  h.fireOutageTimer();
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].fields.closed_attempts, 1);
+  assert.equal(h.events[0].fields.outage_seconds, 30);
+  h.controller.stop();
+});
+
+test('HostReady resets the outage so the next drop counts from one', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  let attempt = await h.retry();
+  attempt.succeed(); await tick();
+  attempt.emit(closed(attempt.epoch)); await tick();
+  assert.equal(h.events.length, 0, 'the fresh outage starts at one closed attempt');
+  for (let count = 2; count <= 3; count += 1) {
+    attempt = await h.retry();
+    attempt.emit(closed(attempt.epoch)); await tick();
+  }
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].fields.closed_attempts, 3);
+  h.controller.stop();
 });

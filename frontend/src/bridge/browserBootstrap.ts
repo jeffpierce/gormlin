@@ -53,10 +53,9 @@ export function createBrowserBootstrap(options: {
   const controller = createReconnectController({ client, refreshViews: options.refreshViews,
     // The one record of a dropped socket. Every read it rejected says 'disconnected' itself
     // and repeats on the new connection, so none of those restate it (bridge/transportDropCause.ts).
-    // One record per outage: only the first close of a failing run reports (transportOutage.ts),
-    // keyed on its cause, so the epoch does not defeat the outbox's repeat window.
-    onTransportClosed: (_epoch, failure, firstOfOutage) =>
-      reportTransportOutage(failure.message, firstOfOutage, reportActiveUIEvent),
+    // Persistent outage warnings omit epoch so retries stay within the outbox repeat window.
+    onTransportOutage: (cause, closedAttempts, outageSeconds) =>
+      reportTransportOutage(cause, closedAttempts, outageSeconds, reportActiveUIEvent),
     async connect(attempt): Promise<ReconnectConnection> {
       markConnecting(attempt.epoch);
       const channel = createSocketChannel(url, { maxMessageBytes: 64 * 1024 * 1024,
