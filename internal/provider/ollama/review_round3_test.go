@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,15 +14,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Round 3 finding 4: one failed metadata GET is one cause, so it writes one
-// ERROR. The readhttp attempt that exhausted its retries on a 503 is the
-// failure of record; the metadata read keeps the cause at INFO and names it.
+// Round 3 finding 4 and Dot pass 2 finding 1: one failed metadata GET is one
+// cause, so it pages once. The readhttp attempt that exhausted its retries on
+// a 503 fails; the metadata read keeps its own failed end and names that
+// attempt's event, so the ring folds the two into one row.
 func TestFailedMetadataGetWritesOneError(t *testing.T) {
 	var logs bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	previous := slog.Default()
-	slog.SetDefault(log) // readhttp's attempt units write through the default logger
-	defer slog.SetDefault(previous)
+	log, ring := pagedDefault(t, &logs)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = io.WriteString(w, `{"error":"busy"}`)
@@ -39,29 +36,26 @@ func TestFailedMetadataGetWritesOneError(t *testing.T) {
 	if _, err := adapter.metadata(context.Background(), http.MethodGet, "/api/tags", nil, localTestCredential{}, &target); err == nil {
 		t.Fatal("a 503 metadata read returned no error")
 	}
-	var errors, attempts int
-	var meta map[string]any
+	var attempts int
+	var meta, last map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var rec map[string]any
 		if json.Unmarshal([]byte(line), &rec) != nil {
 			continue
 		}
-		if rec["level"] == "ERROR" {
-			errors++
-		}
 		switch rec["unit_kind"] {
 		case readhttp.UnitKindAttempt:
 			attempts++
+			last = rec
 		case UnitKindMetadata:
 			meta = rec
 		}
 	}
-	if errors != 1 || attempts == 0 {
-		t.Fatalf("ERROR records = %d over %d read attempts, want exactly 1:\n%s", errors, attempts, logs.String())
+	if attempts == 0 || last["outcome"] != "failed" {
+		t.Fatalf("%d read attempts, last = %v; want the exhausted 503 to fail:\n%s", attempts, last, logs.String())
 	}
-	fields, _ := meta["fields"].(map[string]any)
-	cause, _ := meta["cause"].(map[string]any)
-	if meta["level"] != "INFO" || fields["outcome_of_record"] != "read_attempt" || cause["type"] != "http_rejected" {
-		t.Fatalf("metadata record = %v at %v fields=%v cause=%v", meta["outcome"], meta["level"], fields, cause)
+	if !sharesFailure(meta, last) || pages(ring) != 1 {
+		t.Fatalf("metadata record = %v, %d pages; want failed naming event %v, one page:\n%s",
+			meta, pages(ring), last["event_id"], logs.String())
 	}
 }

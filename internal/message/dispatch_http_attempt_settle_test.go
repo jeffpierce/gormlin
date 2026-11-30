@@ -46,11 +46,12 @@ func runRetryLoop(t *testing.T, adapter seam.ProviderAdapter, log *slog.Logger) 
 
 // Re-review (high): an adapter attempt is superseded only once the owner has
 // decided to retry it. When retries stop, the last adapter attempt ends with
-// its own failure as the one ERROR (with retry_decision), and its owner names
-// the decision without a second ERROR. Checked in the records the logger wrote.
+// its own failure (with retry_decision). Dot pass 2 finding 2: its owner keeps
+// its own failed end and names that attempt's event, so both reach every sink
+// at ERROR and the operator's Recent problems holds one row.
 func TestRetriesStoppedLeaveOneErrorOnTheAdapterAttempt(t *testing.T) {
 	var logs bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	log, ring := pagedLog(&logs)
 	if err := runRetryLoop(t, always503(log), log); err == nil {
 		t.Fatal("dispatch recovered; want the 503s to exhaust the retries")
 	}
@@ -83,12 +84,12 @@ func TestRetriesStoppedLeaveOneErrorOnTheAdapterAttempt(t *testing.T) {
 	if cause, _ := last["cause"].(map[string]any); cause["type"] != "overloaded_error" {
 		t.Fatalf("last attempt cause = %v; want the actual 503 cause", cause)
 	}
-	if lastOwner["level"] != "INFO" || recordField(lastOwner, "outcome_of_record") != "adapter_attempt" {
-		t.Fatalf("last owner = %v at %v of_record=%v; want the decision without a second ERROR",
-			lastOwner["outcome"], lastOwner["level"], recordField(lastOwner, "outcome_of_record"))
+	if lastOwner["level"] != "ERROR" || !foldedInto(lastOwner, last) || recordField(lastOwner, "decision") != "retry_exhausted" {
+		t.Fatalf("last owner = %v at %v cause_event_id=%v decision=%v; want its failed end naming event %v",
+			lastOwner["outcome"], lastOwner["level"], lastOwner["cause_event_id"], recordField(lastOwner, "decision"), last["event_id"])
 	}
-	if errorsWritten != 1 {
-		t.Fatalf("ERROR records = %d; want 1:\n%s", errorsWritten, logs.String())
+	if errorsWritten != 2 || pages(ring) != 1 {
+		t.Fatalf("ERROR records = %d, Recent problems rows = %d; want 2 written and 1 paged:\n%s", errorsWritten, pages(ring), logs.String())
 	}
 }
 

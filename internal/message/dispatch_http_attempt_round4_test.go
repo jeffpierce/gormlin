@@ -13,16 +13,34 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// alerts counts the unit records an operator is paged for (WARN and above).
-func alerts(t *testing.T, logs *bytes.Buffer) int {
-	t.Helper()
+// pagedLog writes every record as JSON to logs and to a Recent problems ring,
+// the operator's alert list, so a test sees both what every sink got and how
+// many rows the operator is paged with.
+func pagedLog(logs *bytes.Buffer) (*slog.Logger, *diag.Ring) {
+	ring := diag.NewRing()
+	h := diag.New(diag.NewRingHandler(ring), slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h.SetLevel(slog.LevelDebug)
+	return slog.New(h), ring
+}
+
+// pages is the number of unit-event rows in the Recent problems ring. Flat
+// records (the pacer's route cooldown WARN) are not unit events and are left
+// out; they are not part of the attempt pair this counts.
+func pages(ring *diag.Ring) int {
+	rows, _, _, _, _ := ring.Snapshot(0, 100)
 	n := 0
-	for _, rec := range unitRecords(t, logs) {
-		if rec["level"] == "WARN" || rec["level"] == "ERROR" {
+	for _, row := range rows {
+		if row.Attrs["event_id"] != "" {
 			n++
 		}
 	}
 	return n
+}
+
+// foldedInto reports whether the owner keeps its own failed outcome and names
+// the child's event as the cause it shares, which is what folds its row.
+func foldedInto(owner, child map[string]any) bool {
+	return owner["outcome"] == "failed" && owner["cause_event_id"] != nil && owner["cause_event_id"] == child["event_id"]
 }
 
 // timeoutErr is a connection timeout the retry classifier calls retryable.
@@ -48,17 +66,18 @@ func TestStartedWithoutHostEvidenceIsNotAnObservedSend(t *testing.T) {
 	})
 	runRetryLoopWith(t, context.Background(), adapter, log, &fakeSink{})
 	owners := byKind(t, &logs, UnitKindProviderAttempt)
-	if len(owners) != 1 || owners[0]["effect_state"] == "observed" || recordField(owners[0], "send_effect") != "unknown" {
+	if len(owners) != 1 || owners[0]["effect_state"] != "unknown" {
 		t.Fatalf("owner = %v; want no observed send without a host status:\n%s", owners, logs.String())
 	}
 }
 
-// Dot pass 1 finding 3: a transport failure whose retries stop is written once,
-// by the held adapter attempt (ERROR, effect unknown). The owner keeps the
-// uncertainty as send_effect and names that event instead of a second WARN.
+// Dot pass 1 finding 3 and pass 2 finding 2: a transport failure whose retries
+// stop pages once. The owner keeps its true end (failed, effect unknown) and
+// names the held adapter attempt's event as the cause it shares, so the ring
+// folds the owner's row into the attempt's.
 func TestExhaustedTransportRetryPagesOnce(t *testing.T) {
 	var logs bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	log, ring := pagedLog(&logs)
 	adapter := instrumented(log, func(_ context.Context, unit *diag.Unit, _ seam.StreamSink) (seam.DispatchOutcome, error) {
 		unit.SetEffect(seam.EffectUnknown)
 		return seam.DispatchOutcome{}, timeoutErr{}
@@ -78,11 +97,11 @@ func TestExhaustedTransportRetryPagesOnce(t *testing.T) {
 	if len(owners) != 1 || len(children) != 1 || children[0]["level"] != "ERROR" {
 		t.Fatalf("owners=%d children=%v; want one ERROR from the adapter attempt:\n%s", len(owners), children, logs.String())
 	}
-	if recordField(owners[0], "send_effect") != "unknown" || recordField(owners[0], "effect_unit_id") != children[0]["unit_id"] {
-		t.Fatalf("owner fields = %v; want send_effect unknown naming %v", owners[0]["fields"], children[0]["unit_id"])
+	if !foldedInto(owners[0], children[0]) || owners[0]["effect_state"] != "unknown" || owners[0]["level"] != "ERROR" {
+		t.Fatalf("owner = %v; want failed, effect unknown, naming event %v", owners[0], children[0]["event_id"])
 	}
-	if n := alerts(t, &logs); n != 1 {
-		t.Fatalf("alerts = %d; want the one ERROR:\n%s", n, logs.String())
+	if n := pages(ring); n != 1 {
+		t.Fatalf("Recent problems rows = %d; want the one row:\n%s", n, logs.String())
 	}
 }
 

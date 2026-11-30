@@ -57,8 +57,8 @@ func TestRelayMetadataIsSettledAfterDecode(t *testing.T) {
 		{"me answered", http.MethodPost, "/api/me", 200, `{"id":"synthetic-account-77"}`, "completed", ""},
 		{"me 401", http.MethodPost, "/api/me", 401, `{"error":"signed out"}`, "refused", "metadata_status_rejected"},
 		{"me bad json", http.MethodPost, "/api/me", 200, `{"id":`, "failed", "invalid_json"},
-		// A GET's 4xx is its wire attempt's refusal (readhttp); the read names it.
-		{"status 401", http.MethodGet, "/api/status", 401, `{}`, "completed", "metadata_status_rejected"},
+		// A GET keeps its true end too (Dot pass 2 finding 1): a 401 is refused.
+		{"status 401", http.MethodGet, "/api/status", 401, `{}`, "refused", "metadata_status_rejected"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

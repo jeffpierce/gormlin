@@ -96,11 +96,9 @@ func TestHTTPRetryCorrelatesSupersededAttemptAndRecovery(t *testing.T) {
 		t.Fatalf("owner attempts=%d adapter attempts=%d; want two of each:\n%s", len(owners), len(children), logs.String())
 	}
 	first, second := owners[0], owners[1]
-	// The adapter's event is the record of the send; the owner names it.
-	if first["outcome"] != "superseded" || recordField(first, "send_effect") != "observed" ||
-		recordField(first, "effect_unit_id") != children[0]["unit_id"] {
-		t.Fatalf("first attempt = %v send_effect=%v; want superseded, naming the observed send of %v",
-			first["outcome"], recordField(first, "send_effect"), children[0]["unit_id"])
+	// The host answered, so the owner saw the send.
+	if first["outcome"] != "superseded" || first["effect_state"] != "observed" {
+		t.Fatalf("first attempt = %v effect=%v; want superseded after an observed send", first["outcome"], first["effect_state"])
 	}
 	cause, _ := first["cause"].(map[string]any)
 	chain, _ := json.Marshal(cause["chain"])

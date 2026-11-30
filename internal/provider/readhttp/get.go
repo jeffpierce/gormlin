@@ -72,7 +72,8 @@ func Do(client *http.Client, request *http.Request, route string) (*http.Respons
 			if err == nil {
 				err = ErrTransport
 			}
-			return nil, err
+			// The attempt has ended: its event recorded this failure.
+			return nil, withRef(err, r.last)
 		}
 		return finish(response, cancel), nil
 	}

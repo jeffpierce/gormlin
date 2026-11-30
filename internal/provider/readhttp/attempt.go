@@ -29,6 +29,9 @@ type read struct {
 	// trace ties this call's attempts together when the caller's ctx carries
 	// no unit to inherit one from.
 	trace seam.OpaqueID
+	// last is the latest attempt's unit, for the reference a failed Do
+	// returns (failure_ref.go).
+	last *diag.Unit
 }
 
 // attempt is one GET: it waits for the origin's pace slot, sends, and settles
@@ -40,6 +43,7 @@ type read struct {
 // or none (nothing came back); it is never unknown.
 func (r *read) attempt(n int) (response *http.Response, retry bool, err error) {
 	ctx, unit := diag.StartUnit(r.ctx, nil, diag.UnitSpec{Kind: UnitKindAttempt, Module: module, TraceID: r.trace})
+	r.last = unit
 	held := false
 	defer func() {
 		if !held {

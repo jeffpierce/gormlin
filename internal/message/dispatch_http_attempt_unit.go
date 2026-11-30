@@ -26,14 +26,17 @@ func (a *Authority) unitLog() *slog.Logger {
 	return a.log.With(seam.LogKeyModule, string(seam.ModuleMessage))
 }
 
-// providerAttemptEnd settles one attempt's unit. Its outcome is the retry
-// decision's: superseded for a retry (the cause is the actual HTTP failure)
-// and cancelled when the wait was cancelled. When the loop stops, an adapter
-// attempt that ran is the outcome and severity of record (its own failure,
-// settled with retry_decision), so this unit writes no second ERROR and never
-// turns a refusal into a failure; only when no adapter attempt ran is this
-// unit the record, failed with its own cause. A failure to deliver the answer
-// downstream is this unit's own and always its outcome.
+// providerAttemptEnd settles one attempt's unit with its true end. Its
+// outcome is the retry decision's: superseded for a retry (the cause is the
+// actual HTTP failure) and cancelled when the wait was cancelled. When the
+// loop stops on a failure an adapter attempt already wrote as a failure event,
+// this unit fails too and names that event (diag SetCauseFrom), so the one
+// failure pages once: the Recent problems ring folds this event into the
+// adapter's row, and every sink still gets both. An adapter end that is not a
+// failure event (a refusal) stays this unit's outcome of record and is never
+// turned into a failure. When no adapter attempt ran, this unit is the record,
+// failed with its own cause. A failure to deliver the answer downstream is this
+// unit's own and always its outcome. The effect is always what this unit saw.
 type providerAttemptEnd struct {
 	unit        *diag.Unit
 	record      *provider.AttemptRecord
@@ -64,28 +67,10 @@ func (e *providerAttemptEnd) sendEffect() seam.EffectState {
 	return seam.EffectUnknown
 }
 
-// setEffect records what this unit saw of the send. When an adapter attempt
-// ran, its event is the record of the send and writes the one alert for an
-// uncertain one: this unit sends nothing itself, so its own effect is none, and
-// it keeps what it saw (send_effect, unknown included) with the id of the event
-// that owns it (effect_unit_id). Only when no adapter event exists is the send
-// effect this unit's own.
-func (e *providerAttemptEnd) setEffect(seen seam.EffectState) {
-	id, ran := e.record.LastAdapterUnit()
-	if ran == 0 {
-		e.unit.SetEffect(seen)
-		return
-	}
-	e.unit.Set("send_effect", string(seen))
-	e.unit.Set("effect_of_record", "adapter_attempt")
-	e.unit.Set("effect_unit_id", id)
-	e.unit.SetEffect(seam.EffectNone)
-}
-
 // superseded ends a retried attempt: the cause is the failure that was retried.
 func (e *providerAttemptEnd) superseded() {
 	e.unit.SetOutcome(seam.UnitOutcomeSuperseded)
-	e.setEffect(e.failureEffect())
+	e.unit.SetEffect(e.failureEffect())
 	e.unit.SetCause(e.httpCause("retried"))
 }
 
@@ -99,7 +84,7 @@ func (e *providerAttemptEnd) waitCancelled(waitErr, deliveryErr error) {
 	c := e.httpCause("retry_wait_cancelled")
 	c.Code, c.Source, c.Type = seam.CodeCancelled, "message.provider_retry", "retry_wait_cancelled"
 	c.Detail = "The wait before the next provider attempt was cancelled; " + c.Detail
-	e.setEffect(e.failureEffect())
+	e.unit.SetEffect(e.failureEffect())
 	if deliveryErr == nil {
 		e.unit.SetCause(c)
 		return
@@ -132,22 +117,33 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		if e.result.TerminalEventType == seam.StreamMessageCompleted {
 			e.unit.SetEffect(seam.EffectCommitted)
 		} else {
-			e.setEffect(e.sendEffect())
+			e.unit.SetEffect(e.sendEffect())
 		}
 		e.unit.SetCause(e.deliveryCause())
 	case completed:
 		e.unit.SetEffect(seam.EffectCommitted)
 	case e.record.AdapterRan():
-		// The adapter's own event records this end (for a stopped retry, the
-		// actual failure with retry_decision); this unit names the decision.
+		effect := e.sendEffect()
+		if e.failure.Provider != "" {
+			effect = e.failureEffect()
+		}
+		e.unit.SetEffect(effect)
+		if ref := e.record.FailureRef(); !ref.IsZero() {
+			// The adapter's event recorded the failure this pass ended on (retries
+			// stopped, or none were possible): the pass failed on it too, keeps
+			// its decision and effect, and names that event.
+			e.unit.SetOutcome(seam.UnitOutcomeFailed)
+			e.unit.SetCauseFrom(ref)
+			break
+		}
+		// The adapter's own end was not a failure event (a refusal): it stays
+		// the outcome of record, and this unit names the decision.
 		e.unit.SetOutcome(seam.UnitOutcomeCompleted)
 		e.unit.Set("outcome_of_record", "adapter_attempt")
 		if e.failure.Provider != "" {
-			e.setEffect(e.failureEffect())
 			e.unit.SetCause(e.httpCause("retries_stopped"))
 			break
 		}
-		e.setEffect(e.sendEffect())
 		if c, ok := durableDispatchCause(err, e.result.Failure); ok {
 			e.unit.SetCause(c)
 		}

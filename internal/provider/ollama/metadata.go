@@ -45,11 +45,24 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 			Detail: "Reading " + endpoint + " from Ollama failed on the connection.", Chain: []string{err.Error()}})
 		unit.SetOutcome(seam.UnitOutcomeFailed)
 		if method == http.MethodGet {
-			deferToReadAttempt(unit)
+			// readhttp's last attempt recorded this connection failure: this read
+			// stays failed and names that event, so the failure pages once.
+			unit.SetCauseFrom(readhttp.ErrorRef(err))
 		}
 		return "", failure
 	}
-	defer resp.Body.Close()
+	// shared is a failure the GET's own attempt event (readhttp) also recorded:
+	// a 5xx, or a body read that broke or was stopped. Once the body is closed
+	// that event is written, and this read names it (SetCauseFrom) and keeps
+	// its own outcome. A refusal (4xx, a final 429) is no failure event, so
+	// nothing is named and both stay refusals.
+	shared := false
+	defer func() {
+		resp.Body.Close()
+		if shared {
+			unit.SetCauseFrom(readhttp.FailureRef(resp))
+		}
+	}()
 	unit.SetEffect(seam.EffectObserved)
 	unit.Set("status", resp.StatusCode)
 	requestID = boundedHeader(resp.Header.Get("x-request-id"))
@@ -62,22 +75,14 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		}
 		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "http_rejected", Phase: seam.PhaseProvider,
 			Detail: "HTTP " + strconv.Itoa(resp.StatusCode) + " from " + endpoint})
-		if method == http.MethodGet && resp.StatusCode >= 400 {
-			// readhttp records every 4xx and 5xx as refused or failed.
-			deferToReadAttempt(unit)
-		}
+		shared = method == http.MethodGet && resp.StatusCode >= 400
 		return "", &HTTPError{Code: resp.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, metadataLimit+1))
 	unit.Set("body_bytes", len(raw))
 	if err != nil {
-		failure := metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
-		if method == http.MethodGet {
-			// The GET's body is readhttp's held answer: its attempt event already
-			// records the broken or stopped read (attempt_body.go).
-			deferToReadAttempt(unit)
-		}
-		return "", failure
+		shared = method == http.MethodGet // the body is readhttp's held answer
+		return "", metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
 	}
 	if len(raw) > metadataLimit {
 		return "", metadataFailed(unit, "metadata_size_exceeded", seam.PhaseProvider, nil)
@@ -107,15 +112,6 @@ func metadataFailed(unit *diag.Unit, reason string, phase seam.Phase, readErr er
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
 	return fail(reason)
-}
-
-// deferToReadAttempt names the GET's attempt event (readhttp) as the record of
-// a failure both saw: that event writes the one ERROR, and this read keeps the
-// cause it set without paging for it a second time. Decode, size and Ollama
-// error-envelope failures are this read's own and never defer.
-func deferToReadAttempt(unit *diag.Unit) {
-	unit.SetOutcome(seam.UnitOutcomeCompleted)
-	unit.Set("outcome_of_record", "read_attempt")
 }
 
 func metadataRoute(endpoint string) string {

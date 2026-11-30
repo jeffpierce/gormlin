@@ -107,7 +107,7 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 	}
 	a, ok := HTTPAttemptFrom(ctx)
 	if ok && a.Record != nil {
-		a.Record.ran(u.UnitID())
+		a.Record.ran(u)
 	}
 	if !ok || a.Record == nil || errp == nil || *errp == nil || (replayed != nil && *replayed) {
 		u.End(errp)
@@ -134,7 +134,7 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 type AttemptRecord struct {
 	mu      sync.Mutex
 	started int
-	lastID  string // unit_id of the latest adapter attempt that ran
+	last    *diag.Unit // the latest adapter attempt that ran
 	held    []heldAttempt
 }
 
@@ -144,10 +144,10 @@ type heldAttempt struct {
 	at  time.Time // when the adapter finished; the rest is the owner's hold
 }
 
-func (r *AttemptRecord) ran(unitID string) {
+func (r *AttemptRecord) ran(u *diag.Unit) {
 	r.mu.Lock()
 	r.started++
-	r.lastID = unitID
+	r.last = u
 	r.mu.Unlock()
 }
 
@@ -168,16 +168,19 @@ func (r *AttemptRecord) AdapterRan() bool {
 	return r.started > 0
 }
 
-// LastAdapterUnit is the unit_id of the latest adapter attempt that ran under
-// this owner attempt and how many ran, so the owner can name the event that
-// records the send; "" and 0 when none ran.
-func (r *AttemptRecord) LastAdapterUnit() (unitID string, ran int) {
+// FailureRef is the reference to the failure event the latest adapter
+// attempt under this owner attempt wrote (diag.Unit.FailureRef): zero while
+// that attempt is still held or open, and when its end was not a failure an
+// operator sees. An owner that fails because of that failure names it with
+// SetCauseFrom, so the failure pages once.
+func (r *AttemptRecord) FailureRef() diag.CauseRef {
 	if r == nil {
-		return "", 0
+		return diag.CauseRef{}
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.lastID, r.started
+	last := r.last
+	r.mu.Unlock()
+	return last.FailureRef()
 }
 
 // Settle ends every held attempt with the owner's decision: superseded when

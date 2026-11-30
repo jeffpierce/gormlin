@@ -10,15 +10,20 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
-// relayAlerts runs one relay GET against handler and returns the records at
-// WARN or above and the relay read's own record.
-func relayAlerts(t *testing.T, handler http.HandlerFunc) (alerts []map[string]any, relay map[string]any) {
+// relayAlerts runs one relay GET against handler and returns the Recent
+// problems rows, the last readhttp attempt's record and the relay read's own.
+func relayAlerts(t *testing.T, handler http.HandlerFunc) (rows []diag.Entry, attempt, relay map[string]any) {
 	t.Helper()
 	var logs bytes.Buffer
+	ring := diag.NewRing()
+	h := diag.New(diag.NewRingHandler(ring), slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h.SetLevel(slog.LevelDebug)
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(h))
 	defer slog.SetDefault(previous)
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -31,19 +36,21 @@ func relayAlerts(t *testing.T, handler http.HandlerFunc) (alerts []map[string]an
 		if json.Unmarshal([]byte(line), &rec) != nil || rec["msg"] != "unit.end" {
 			continue
 		}
-		if rec["level"] == "WARN" || rec["level"] == "ERROR" {
-			alerts = append(alerts, rec)
-		}
-		if rec["unit_kind"] == UnitKindRelayMetadata {
+		switch rec["unit_kind"] {
+		case "provider.read.attempt":
+			attempt = rec
+		case UnitKindRelayMetadata:
 			relay = rec
 		}
 	}
-	return alerts, relay
+	rows, _, _, _, _ = ring.Snapshot(0, 100)
+	return rows, attempt, relay
 }
 
-// Dot pass 1 finding 1: a relay GET that fails on the wire (a 5xx after its
-// retries, or a body that breaks mid-read) is one cause with one alert, the
-// readhttp attempt's. The relay read keeps its cause and names that event.
+// Dot pass 1 finding 1 and pass 2 finding 1: a relay GET that fails on the
+// wire (a 5xx after its retries, or a body that breaks mid-read) is one cause
+// that pages once. The readhttp attempt fails; the relay read keeps its own
+// failed end and names that attempt's event, so the ring holds one row.
 func TestRelayGetFailurePagesOnce(t *testing.T) {
 	cases := map[string]http.HandlerFunc{
 		"503": func(w http.ResponseWriter, _ *http.Request) {
@@ -62,13 +69,13 @@ func TestRelayGetFailurePagesOnce(t *testing.T) {
 	}
 	for name, handler := range cases {
 		t.Run(name, func(t *testing.T) {
-			alerts, relay := relayAlerts(t, handler)
-			if len(alerts) != 1 || alerts[0]["unit_kind"] != "provider.read.attempt" {
-				t.Fatalf("alerts = %v; want the one read attempt", alerts)
+			rows, attempt, relay := relayAlerts(t, handler)
+			if relay["outcome"] != "failed" || relay["level"] != "ERROR" || relay["cause_event_id"] == nil ||
+				relay["cause_event_id"] != attempt["event_id"] {
+				t.Fatalf("relay record = %v; want failed naming the read attempt's event %v", relay, attempt["event_id"])
 			}
-			fields, _ := relay["fields"].(map[string]any)
-			if relay["level"] != "INFO" || fields["outcome_of_record"] != "read_attempt" || relay["cause"] == nil {
-				t.Fatalf("relay record = %v at %v fields=%v cause=%v", relay["outcome"], relay["level"], fields, relay["cause"])
+			if len(rows) != 1 || rows[0].Attrs["event_id"] != attempt["event_id"] {
+				t.Fatalf("Recent problems = %+v; want the one read attempt row", rows)
 			}
 		})
 	}
