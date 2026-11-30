@@ -94,11 +94,51 @@ test('one close warns at 30 seconds even when the next attempt does not close', 
   h.controller.start(); await tick();
   h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
   assert.equal(h.events.length, 0);
+  assert.equal(h.pendingTimers().outage.delay, 30_000);
   h.advanceClock(30_000);
   h.fireOutageTimer();
   assert.equal(h.events.length, 1);
   assert.equal(h.events[0].fields.closed_attempts, 1);
   assert.equal(h.events[0].fields.outage_seconds, 30);
+  h.controller.stop();
+});
+
+test('late HostReady honors the elapsed deadline while its timer callback is pending', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  const reconnected = await h.retry();
+  h.advanceClock(31_000);
+  reconnected.succeed(); await tick();
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].fields.outage_seconds, 31);
+  assert.equal(h.pendingTimers().outage, undefined);
+  h.controller.stop();
+});
+
+test('timer-first then late HostReady still produces exactly one WARN', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  const reconnected = await h.retry();
+  h.advanceClock(30_000);
+  h.fireOutageTimer();
+  assert.equal(h.events.length, 1);
+  h.advanceClock(1_000);
+  reconnected.succeed(); await tick();
+  assert.equal(h.events.length, 1);
+  h.controller.stop();
+});
+
+test('HostReady immediately before the deadline clears the quiet outage', async () => {
+  const h = harness();
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  const reconnected = await h.retry();
+  h.advanceClock(29_999);
+  reconnected.succeed(); await tick();
+  assert.equal(h.events.length, 0);
+  assert.equal(h.pendingTimers().outage, undefined);
   h.controller.stop();
 });
 

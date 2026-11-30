@@ -246,6 +246,9 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
       });
       // The exact channel's HostReady makes the transport usable while required views refresh.
       // This ends the transport outage: the next closed attempt is a new one.
+      if (outageStartedAt !== undefined && !outageWarned && now() - outageStartedAt >= 30_000) {
+        warnForOutage();
+      }
       clearOutage();
       failures = 0;
       publish({ epoch, phase: 'ready', action: 'none', hostIncarnation: ready.hostIncarnation });
