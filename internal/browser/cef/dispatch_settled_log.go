@@ -5,6 +5,7 @@ package cef
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -28,11 +29,16 @@ func (h *Host) logSettled(r *doRequest, err error, started bool) {
 	switch {
 	case err != nil:
 		attrs = append(attrs, "error", err.Error())
+		if strings.Contains(err.Error(), "browser stage feed superseded") {
+			h.log.Debug("cef.dispatch.settled", append(attrs, "cause", "superseded")...)
+			return
+		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			h.log.Info("cef.dispatch.settled", append(attrs, "cause", "caller_gave_up")...)
 			return
 		}
-		h.log.Warn("cef.dispatch.settled", append(attrs, "cause", "dispatch_failed")...)
+		h.log.Warn("Browser action failed; retry it. If it keeps failing, restart the browser.",
+			append(attrs, "cause", "dispatch_failed", "action", "retry; restart the browser if it keeps failing")...)
 	case elapsed >= slowDispatchSettle:
 		h.log.Info("cef.dispatch.settled", append(attrs, "cause", "slow_elapsed_ms")...)
 	default:

@@ -6,9 +6,9 @@ import "time"
 
 // logSlow reports a native call that left CEF unserviced past
 // nativeSlowThreshold. The first boot repeats known startup work (CEF
-// initialization, first browser creation), so inside starvationStartupGrace it
-// is an INFO receipt; later it is a WARN, once per operation (the caller's
-// warned flag), with the recovery logged as an INFO receipt.
+// initialization, first browser creation). A native call holding the owner
+// thread is internal timing telemetry, so it stays INFO at every duration;
+// the caller's warned flag still limits it to one record per operation.
 func (p *nativePump) logSlow(msg string, op *nativeOperation, gap time.Duration) {
 	fields := p.stallFields(op, gap)
 	if sinceBoot := time.Since(starvationBoot); sinceBoot < starvationStartupGrace {
@@ -16,7 +16,7 @@ func (p *nativePump) logSlow(msg string, op *nativeOperation, gap time.Duration)
 			"startup_grace_ms", starvationStartupGrace.Milliseconds())...)
 		return
 	}
-	p.log.Warn(msg, append(fields, "cause", op.stallCause(),
+	p.log.Info(msg, append(fields, "cause", op.stallCause(),
 		"effect", "cef_work_delayed_until_serviced_again")...)
 }
 

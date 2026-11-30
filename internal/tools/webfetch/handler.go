@@ -128,7 +128,7 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 	}
 	if textChars == 0 {
 		note := emptyNote(out.page)
-		slog.WarnContext(ctx, "web_fetch empty page", "module", module, "fetch_id", fetchID, "host", host, "effect", "page_returned_without_text", "detail", note)
+		slog.InfoContext(ctx, "web_fetch empty page", "module", module, "fetch_id", fetchID, "host", host, "effect", "page_returned_without_text", "detail", note)
 		meta += "\nnote: " + note
 	}
 	return tools.TextResult(meta + "\n" + frame.Text), nil
