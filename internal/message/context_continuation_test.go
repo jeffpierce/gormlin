@@ -177,7 +177,7 @@ func newContinuationRig(t *testing.T) *continuationRig {
 // the agent the turn it asked for, with the host's own text as the input.
 func TestControlledCompactionContinuationStartsHostTurn(t *testing.T) {
 	rig := newContinuationRig(t)
-	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, rig.result)
+	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, seam.OutcomeCompleted, rig.result)
 	admitted := rig.journal.admitted()
 	if len(admitted) != 1 {
 		t.Fatalf("continuation admitted %d turns, want 1", len(admitted))
@@ -210,7 +210,7 @@ func TestControlledCompactionContinuationWaitsForQueuedInput(t *testing.T) {
 	rig := newContinuationRig(t)
 	rig.store.queue(seam.InboxItem{ItemID: "item-1", ConversationID: rig.result.Predecessor.ConversationID,
 		Origin: seam.InboxOriginOperator, State: seam.InboxStatePending})
-	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, rig.result)
+	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, seam.OutcomeCompleted, rig.result)
 	if admitted := rig.journal.admitted(); len(admitted) != 0 {
 		t.Fatalf("continuation started %d turns beside queued input", len(admitted))
 	}
@@ -227,7 +227,7 @@ func TestControlledCompactionContinuationWaitsForQueuedInput(t *testing.T) {
 func TestControlledCompactionOperatorSlashStartsNothing(t *testing.T) {
 	rig := newContinuationRig(t)
 	rig.result.Trigger = "slash"
-	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, rig.result)
+	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, seam.OutcomeCompleted, rig.result)
 	if admitted := rig.journal.admitted(); len(admitted) != 0 {
 		t.Fatalf("the operator's /compact started %d turns", len(admitted))
 	}
@@ -249,8 +249,8 @@ func TestControlledCompactionContinuationSurvivesRecoveryPass(t *testing.T) {
 	rig.authority.finishContextRollover = func(context.Context, seam.OpaqueID) ([]seam.ContextRollover, error) {
 		return []seam.ContextRollover{rig.result}, nil
 	}
-	rig.authority.finishControlledContext(rig.op)
-	rig.authority.finishControlledContext(rig.op)
+	rig.authority.finishControlledContext(rig.op, seam.OutcomeCompleted)
+	rig.authority.finishControlledContext(rig.op, seam.OutcomeCompleted)
 	admitted := rig.journal.admitted()
 	if len(admitted) != 1 {
 		t.Fatalf("a recovery pass started %d continuation turns for one command, want 1", len(admitted))
@@ -264,8 +264,8 @@ func TestControlledCompactionContinuationSurvivesRecoveryPass(t *testing.T) {
 // finishes the same command again starts nothing.
 func TestControlledCompactionContinuationRunsOncePerCommand(t *testing.T) {
 	rig := newContinuationRig(t)
-	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, rig.result)
-	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, rig.result)
+	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, seam.OutcomeCompleted, rig.result)
+	rig.authority.continueAfterControlledCompaction(context.Background(), rig.op, seam.OutcomeCompleted, rig.result)
 	admitted := rig.journal.admitted()
 	if len(admitted) != 1 {
 		t.Fatalf("one command started %d continuation turns, want 1", len(admitted))

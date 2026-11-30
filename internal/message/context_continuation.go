@@ -17,7 +17,7 @@ import (
 // the turn's own input in the transcript; the operator did not write it.
 const compactionContinuationText = "Controlled compaction finished. Continue from the handoff."
 
-// The three decisions the host makes about the continuation turn.
+// The decisions the host makes about the continuation turn.
 const (
 	// compactionContinued: the host started the continuation turn.
 	compactionContinued = "continued"
@@ -26,6 +26,13 @@ const (
 	// compactionOperatorSlash: the operator's /compact leaves the next turn
 	// to the operator.
 	compactionOperatorSlash = "operator_slash"
+	// compactionAlreadyContinued: this command already has its turn.
+	compactionAlreadyContinued = "already_continued"
+	// compactionNotStarted: the host tried to start the turn and could not.
+	compactionNotStarted = "not_started"
+	// compactionCancelled: the turn that asked for the compaction was
+	// stopped, so no turn follows it.
+	compactionCancelled = "cancelled"
 )
 
 // continueAfterControlledCompaction decides what the chat does after an
@@ -33,13 +40,26 @@ const (
 // when nothing else will. One command id gets at most one continuation turn,
 // so a later pass that finishes the same command again never starts a second
 // one.
-func (a *Authority) continueAfterControlledCompaction(ctx context.Context, op *opState, result seam.ContextRollover) {
+func (a *Authority) continueAfterControlledCompaction(ctx context.Context, op *opState, outcome seam.Outcome, result seam.ContextRollover) {
+	a.decideCompactionContinuation(ctx, op, outcome, result)
+}
+
+// decideCompactionContinuation is the one decision: it either starts the
+// continuation turn or says, in one receipt, why it does not.
+func (a *Authority) decideCompactionContinuation(ctx context.Context, op *opState, outcome seam.Outcome, result seam.ContextRollover) {
 	command := result.CommandID
 	conversation := result.Predecessor.ConversationID
 	if result.Trigger == "slash" {
 		// The operator's /compact is the operator's turn: nothing the host
 		// starts here, and the card's promise is unchanged.
-		a.logCompactionContinuation(result, compactionOperatorSlash, "", false)
+		a.logCompactionContinuation(result, compactionOperatorSlash, "")
+		return
+	}
+	if cause := a.continuationStopCause(op, outcome); cause != "" {
+		// The operator stopped the turn, or the host is shutting down. The
+		// compaction still commits; the chat must not start talking again.
+		a.noteControlledContinuationStopped(command)
+		a.logCompactionContinuationStopped(result, cause)
 		return
 	}
 	pending, err := a.pendingInboxItems(ctx, conversation)
@@ -52,26 +72,70 @@ func (a *Authority) continueAfterControlledCompaction(ctx context.Context, op *o
 	if len(pending) > 0 {
 		// Queued input already gives this chat its turn: scheduleInbox starts
 		// it. A second turn would be two turns for one chat.
-		a.logCompactionContinuation(result, compactionInboxPending, "", false)
+		a.logCompactionContinuation(result, compactionInboxPending, "")
 		return
 	}
-	operation, claimed := a.claimControlledContinuation(command)
-	if !claimed {
+	state, fresh := a.claimControlledContinuation(command)
+	if !fresh {
+		if state.stopped {
+			// The turn that asked for this compaction was stopped, so a later
+			// pass that finishes the command starts nothing either.
+			a.logCompactionContinuationStopped(result, "the turn that asked for this compaction was stopped")
+			return
+		}
 		// This command already has its continuation turn.
-		a.logCompactionContinuation(result, compactionContinued, operation, true)
+		a.logCompactionContinuation(result, compactionAlreadyContinued, state.operation)
 		return
 	}
-	operation, err = a.startControlledContinuation(ctx, op, result)
+	operation, err := a.startControlledContinuation(ctx, op, result)
 	if err != nil {
 		a.releaseControlledContinuation(command)
 		a.log.Warn("message: controlled compaction continuation not started", "module", "message", "receipt", true,
 			"decision_point", "controlled_compaction_continuation", "command_id", command, "conversation_id", conversation,
-			"decision", compactionContinued, "cause", typedCauseType(err), "cause_message", err.Error(),
+			"decision", compactionNotStarted, "cause", typedCauseType(err), "cause_message", err.Error(),
 			"effect", "the chat stays idle until the operator types")
 		return
 	}
-	a.noteControlledContinuation(command, operation)
-	a.logCompactionContinuation(result, compactionContinued, operation, false)
+	a.noteControlledContinuationStarted(command, operation)
+	a.logCompactionContinuation(result, compactionContinued, operation)
+}
+
+// continuationStopCause names why the host must not start a turn after this
+// compaction: the operator stopped the turn that asked for it, or the host is
+// shutting down. An empty cause means the chat may continue.
+func (a *Authority) continuationStopCause(op *opState, outcome seam.Outcome) string {
+	if op != nil {
+		a.mu.Lock()
+		cancelRequested, shutdown, cause := op.cancelRequested, op.shutdownCancellation, op.cancellationCause
+		a.mu.Unlock()
+		if outcome == seam.OutcomeCancelled {
+			if cause != "" {
+				return string(cause)
+			}
+			return "the turn was cancelled"
+		}
+		if cancelRequested {
+			if shutdown {
+				return "the host is shutting down"
+			}
+			if cause != "" {
+				return string(cause)
+			}
+			return "the operator stopped the turn"
+		}
+	}
+	return a.closingCause()
+}
+
+// closingCause names the host's own shutdown: the host starts no new turn
+// while it is closing.
+func (a *Authority) closingCause() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closing {
+		return "the host is closing"
+	}
+	return ""
 }
 
 // startControlledContinuation admits one continuation turn for the compacted
@@ -81,12 +145,13 @@ func (a *Authority) startControlledContinuation(ctx context.Context, op *opState
 	conversation := result.Predecessor.ConversationID
 	coord := seam.AttachmentCoordinate{Endpoint: result.Endpoint, AttachmentID: result.AttachmentID,
 		AttachmentRevision: result.AttachmentRevision, ConversationID: conversation}
+	route := a.continuationRoute(op, result)
 	cmd := seam.SendCommand{
 		Envelope:          seam.Envelope{SchemaVersion: seam.SchemaSendCommand},
 		CommandID:         seam.NewOpaqueID(),
 		MessageID:         seam.NewOpaqueID(),
 		MessageGeneration: seam.FirstMessageGeneration,
-		StandingAgentID:   op.standingAgentID,
+		StandingAgentID:   route.standingAgent,
 		ConversationID:    conversation,
 		Input:             seam.TextContent(compactionContinuationText),
 		Stream:            true,
@@ -96,7 +161,7 @@ func (a *Authority) startControlledContinuation(ctx context.Context, op *opState
 	// text rather than as a message from the operator.
 	hostAuthored := false
 	cmd.Origin = &seam.AcceptedOrigin{Kind: seam.WriterKindLocalGUI, AttachmentCoordinate: coord, InboxOperator: &hostAuthored}
-	if err := a.applyContinuationRoute(ctx, &cmd, op, coord); err != nil {
+	if err := a.applyContinuationRoute(ctx, &cmd, route, coord); err != nil {
 		return "", err
 	}
 	accepted, err := a.Send(ctx, cmd, &compactionContinuationSink{authority: a})
@@ -120,11 +185,37 @@ func (a *Authority) startControlledContinuation(ctx context.Context, op *opState
 	return "", failure
 }
 
+// compactionRoute is the route a continuation turn runs on.
+type compactionRoute struct {
+	standingAgent seam.OpaqueID
+	routeModel    *seam.RouteModelCoordinate
+	binding       seam.BindingCoordinate
+}
+
+// continuationRoute is the route the continuation turn runs on: the route the
+// compacted turn itself ran on, else the route the host recorded when the
+// compaction was requested, else the standing agent the conversation belongs
+// to. A recovery pass has no turn of its own, so it uses the recorded route.
+func (a *Authority) continuationRoute(op *opState, result seam.ContextRollover) compactionRoute {
+	if op != nil {
+		return compactionRoute{standingAgent: op.standingAgentID, routeModel: op.routeModel, binding: op.binding}
+	}
+	state, known := a.controlledContinuationState(result.CommandID)
+	if !known {
+		return compactionRoute{standingAgent: result.Predecessor.StandingAgentID}
+	}
+	agent := state.standingAgent
+	if agent == "" {
+		agent = result.Predecessor.StandingAgentID
+	}
+	return compactionRoute{standingAgent: agent, routeModel: state.routeModel, binding: state.binding}
+}
+
 // applyContinuationRoute gives the continuation turn the route this chat
 // uses: the conversation's own choice, else the route the compacted turn
 // itself ran on. Admission resolves the route again against the live
 // configuration.
-func (a *Authority) applyContinuationRoute(ctx context.Context, cmd *seam.SendCommand, op *opState, coord seam.AttachmentCoordinate) error {
+func (a *Authority) applyContinuationRoute(ctx context.Context, cmd *seam.SendCommand, route compactionRoute, coord seam.AttachmentCoordinate) error {
 	choice := seam.ConversationModelChoice{Source: seam.ConversationModelChoiceSource(seam.ModelChoiceNone)}
 	if choices, ok := a.store.(seam.ConversationModelChoiceStore); ok {
 		current, err := choices.ReadConversationModelChoice(ctx, coord.Endpoint, coord.ConversationID, nil)
@@ -136,12 +227,12 @@ func (a *Authority) applyContinuationRoute(ctx context.Context, cmd *seam.SendCo
 		cmd.ModelChoiceRevision = &revision
 	}
 	if choice.RouteModel == nil {
-		if op.routeModel != nil {
-			intent := op.routeModel.RouteModelIntent
+		if route.routeModel != nil {
+			intent := route.routeModel.RouteModelIntent
 			cmd.RouteModel = &intent
-		} else if op.binding.ModelBindingID != "" {
-			cmd.ModelBindingID = op.binding.ModelBindingID
-			cmd.ExecutionMode = op.binding.ExecutionMode
+		} else if route.binding.ModelBindingID != "" {
+			cmd.ModelBindingID = route.binding.ModelBindingID
+			cmd.ExecutionMode = route.binding.ExecutionMode
 		}
 	}
 	source, derived, preserved := selectInboxModelChoice(cmd, choice)
@@ -159,72 +250,22 @@ func (a *Authority) pendingInboxItems(ctx context.Context, conversation seam.Opa
 	return lister.ListPendingInboxForConversation(ctx, conversation, "")
 }
 
-// claimControlledContinuation reserves the one continuation turn of one
-// compaction command. The returned operation id is the one an earlier attempt
-// started, if any.
-func (a *Authority) claimControlledContinuation(command seam.OpaqueID) (seam.OpaqueID, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.controlledContinuations == nil {
-		a.controlledContinuations = map[seam.OpaqueID]seam.OpaqueID{}
-	}
-	operation, claimed := a.controlledContinuations[command]
-	if claimed {
-		return operation, false
-	}
-	a.controlledContinuations[command] = ""
-	return "", true
-}
-
-// noteControlledContinuation records the operation id of the started turn.
-func (a *Authority) noteControlledContinuation(command, operation seam.OpaqueID) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.controlledContinuations[command] = operation
-}
-
-// releaseControlledContinuation hands the command back when no turn started:
-// the attempt failed, so a later pass may try again. A turn that did start is
-// never released.
-func (a *Authority) releaseControlledContinuation(command seam.OpaqueID) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.controlledContinuations, command)
-}
-
 // logCompactionContinuation is the one receipt of the decision.
-func (a *Authority) logCompactionContinuation(result seam.ContextRollover, decision string, operation seam.OpaqueID, already bool) {
+func (a *Authority) logCompactionContinuation(result seam.ContextRollover, decision string, operation seam.OpaqueID) {
 	attrs := []any{"module", "message", "receipt", true, "decision_point", "controlled_compaction_continuation",
 		"command_id", result.CommandID, "conversation_id", result.Predecessor.ConversationID,
 		"decision", decision, "trigger", result.Trigger}
 	if operation != "" {
 		attrs = append(attrs, "operation_id", operation)
 	}
-	if already {
-		attrs = append(attrs, "already_continued", true)
-	}
 	a.log.Info("message: controlled compaction continuation decided", attrs...)
 }
 
-// compactionContinuationSink carries the continuation turn's terminal records.
-// No page request stands behind this turn, so the durable frames are how the
-// chat learns about it; the log is how the host's own diagnostics see it.
-type compactionContinuationSink struct{ authority *Authority }
-
-func (*compactionContinuationSink) Accepted(seam.Accepted) error { return nil }
-func (*compactionContinuationSink) Emit(seam.StreamEvent) error  { return nil }
-
-func (s *compactionContinuationSink) Result(ev seam.Result) error {
-	s.authority.log.Info("message: controlled compaction continuation turn finished", "module", "message", "receipt", true,
-		"decision_point", "controlled_compaction_continuation", "operation_id", ev.OperationID,
-		"conversation_id", ev.ConversationID, "outcome", string(ev.Outcome))
-	return nil
-}
-
-func (s *compactionContinuationSink) Error(ev seam.ErrorEvent) error {
-	s.authority.log.Warn("message: controlled compaction continuation turn failed", "module", "message", "receipt", true,
-		"decision_point", "controlled_compaction_continuation", "operation_id", ev.OperationID, "message_id", ev.MessageID,
-		"cause", typedCauseType(ev.Error), "cause_message", ev.Error.Message,
-		"effect", "the chat stays idle until the operator types")
-	return nil
+// logCompactionContinuationStopped says why no turn follows the compaction.
+func (a *Authority) logCompactionContinuationStopped(result seam.ContextRollover, cause string) {
+	a.log.Warn("message: controlled compaction continuation skipped", "module", "message", "receipt", true,
+		"decision_point", "controlled_compaction_continuation", "command_id", result.CommandID,
+		"conversation_id", result.Predecessor.ConversationID, "decision", compactionCancelled,
+		"trigger", result.Trigger, "cause", cause,
+		"effect", "the stopped turn is not resumed; the compacted chat keeps no continuation turn")
 }

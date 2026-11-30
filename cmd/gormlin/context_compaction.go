@@ -63,6 +63,11 @@ func (h contextControlHost) recover(ctx context.Context, authority *message.Auth
 			// on every work executor pass, which logs its failures.
 			finished, err := h.service.FinishPending(attempt, "")
 			if len(finished) > 0 {
+				// A compaction a recovery pass committed gets the same
+				// continuation decision the operation's own closeout makes:
+				// the chat must not sit idle with no turn and no receipt
+				// (gormlin_bugs:427).
+				authority.ContinueRecoveredCompactions(attempt, finished)
 				_ = authority.ResumePendingInbox(attempt, endpoint)
 			}
 			if err == nil || ctx.Err() != nil {

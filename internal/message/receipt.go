@@ -253,7 +253,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	// The op has left the registry: tell the work count. The result frame's own pushes came before this delete.
 	a.notifyWork(op.conversationID)
 	retireOrdinaryInvocation(a, op.operationID, outcome)
-	a.finishControlledContext(op)
+	a.finishControlledContext(op, outcome)
 	if goal := a.terminalGoalExecution(op); goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {
 		continuationRoute := providerKey(job.binding)
 		if job.routeModel != nil {
