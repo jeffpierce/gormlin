@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { PendingInboxChip } from './useConversationInbox';
+import type { InboxRemoval } from './inboxRemove';
 import { typedErrorOf } from './transcriptModel';
 import { reviewFeedbackText } from './reviewFeedbackInput';
 import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, queuedStateWord } from './pendingInboxLine';
@@ -15,9 +16,10 @@ export interface InboxComposerControl {
   readonly interrupt: () => Promise<void>;
   readonly escape: () => boolean;
   readonly edit: (chip: PendingInboxChip, text: string) => Promise<void>;
-  readonly remove: (chip: PendingInboxChip) => Promise<void>;
+  readonly remove: (chip: PendingInboxChip) => Promise<InboxRemoval>;
   readonly retry: (chip: PendingInboxChip) => Promise<void>;
   readonly restore: (chip: PendingInboxChip, text?: string) => Promise<void>;
+  readonly returnUndelivered: (chip: PendingInboxChip) => Promise<void>;
   readonly pauseEdit: (chip: PendingInboxChip) => void;
   readonly cancelEdit: (chip: PendingInboxChip) => void;
 }
@@ -57,7 +59,7 @@ export function PendingInboxStatus({ chip, control, subject }: { chip: PendingIn
   const canEdit = editable(chip);
   const word = chip.refused ? 'Send refused' : chip.error ? 'Send failed' : queuedStateWord(chip.item);
   const glyph = <StatusIndicator state={stateFor(chip.error ? 'failed' : queuedGlyphState(chip.item))} showWord={false} />;
-  const act = async (action: Promise<void>) => {
+  const act = async (action: Promise<unknown>) => {
     setBusy(true);
     try { await action; setError(''); setEditing(false); }
     catch (failure) { setError(typedErrorOf(failure)?.message || (failure instanceof Error ? failure.message : 'The pending message could not be changed.')); }
@@ -115,19 +117,13 @@ const sendNowable = (chip: PendingInboxChip) => !chip.error && !chip.submitting 
 export function PendingInbox({ control }: { control?: InboxComposerControl }) {
   const mine = control?.chips.filter((chip) => queuedInChat(chip.item.origin)) ?? [];
   // A message that was not delivered does not stay as a row: its text goes
-  // back into the composer, unsent, once, and the row is gone.
-  const returned = useRef(new Set<string>());
-  const undelivered = mine.filter((chip) => chip.item.state === 'failed' && !deliveryUncertain(chip) && !saveUnknown(chip) && !returned.current.has(chip.item.item_id));
+  // back into the composer, unsent, once, and the row is gone. The queue's
+  // owner keeps that decision, so every surface that shows the same message
+  // takes it back exactly once.
+  const undelivered = mine.filter((chip) => chip.item.state === 'failed' && !deliveryUncertain(chip) && !saveUnknown(chip));
   useEffect(() => {
     if (!control) return;
-    for (const chip of undelivered) {
-      returned.current.add(chip.item.item_id);
-      reportActiveUIEvent({ level: 'info', event: 'chat.inbox.undelivered_returned_to_composer', surface: 'chat',
-        fields: { item_id: chip.item.item_id, cause: chip.item.cause ?? '' } });
-      void control.restore(chip).catch((failure: unknown) => reportActiveUIEvent({ level: 'warn',
-        event: 'chat.inbox.undelivered_return_failed', surface: 'chat', cause: bridgeFailureText(failure),
-        fields: { item_id: chip.item.item_id } }));
-    }
+    for (const chip of undelivered) void control.returnUndelivered(chip);
   });
   const chips = mine.filter((chip) => waiting(chip) || deliveryUncertain(chip) || saveUnknown(chip) || Boolean(chip.error));
   if (!control || chips.length === 0) return null;

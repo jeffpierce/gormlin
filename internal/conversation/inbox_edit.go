@@ -20,7 +20,7 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	defer f.mu.Unlock()
 	r, ok := f.inbox[cmd.ItemID]
 	if !ok || r.item.ConversationID != cmd.ConversationID {
-		return seam.InboxItem{}, admissionProtocol("inbox_missing", "This message is no longer queued.")
+		return seam.InboxItem{}, inboxNotQueued()
 	}
 	if r.mutating {
 		return r.item, inboxClaimInProgress()
@@ -95,6 +95,18 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	s.finishInboxControl(item, nil)
 	s.log.Info("conversation.inbox.changed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "state", item.State, "revision", item.Revision, "append_ms", time.Since(started).Milliseconds())
 	return item, nil
+}
+
+// The message is not in this conversation's queue: the host holds no queued
+// copy of it, so there is nothing left for the person to take back. The
+// closed refusal vocabulary names that outcome, so the page can tell it from a
+// fault and the bridge records it as a receipt instead of a warning.
+func inboxNotQueued() error {
+	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
+		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+		Presentation: seam.PresentationUserAction, Message: "This message is no longer queued.",
+		CauseType: seam.RefusalTargetNotFound,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "inbox_missing"}}
 }
 
 // The exact record owns the mutation while the storage calls run. Keep its

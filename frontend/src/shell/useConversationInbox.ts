@@ -12,8 +12,9 @@ import { typedErrorOf } from './transcriptModel';
 import type { SendAgainIntent } from './messageActions';
 import { BUSY_SEND_HOLD_MS, sendHoldFor } from './sendHoldTiming';
 import { reportControlMiss } from './controlMiss';
-import { removeInboxItem } from './inboxRemove';
+import { createReturnLedger, removeInboxItem, type InboxRemoval } from './inboxRemove';
 import { inboxDeliveryUncertain, submissionFailure } from './pendingInboxLine';
+import { inboxText, restoredInboxImages, returnUndeliveredMessage } from './pendingInboxReturn';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
@@ -51,6 +52,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
   const again = useRef(new Set<string>());
+  const returns = useRef(createReturnLedger()); // one take-back per message, shared by every surface that draws the queue
   const firstRead = useRef(new Set<string>());
   const refresh = useCallback(async (id: string) => {
     const controller = current.current[id]; const scope = controller && scopeOf(controller);
@@ -239,13 +241,13 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     try { await client.conversationInboxEdit(scope, item, content); }
     finally { await refresh(item.conversation_id); }
   }, [client, current, refresh, submit]);
-  const remove = useCallback(async (chip: PendingInboxChip) => {
+  const remove = useCallback(async (chip: PendingInboxChip): Promise<InboxRemoval> => {
     const item = chip.item; const local = held.current.get(item.item_id);
     // The person can always take their own message back: held, in flight, or waiting for delivery.
     if (local) { clearTimeout(local.timer); clearTimeout(local.noAckTimer); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); }
-    if (local?.phase === 'held' || local?.chip.restorable) return;
+    if (local?.phase === 'held' || local?.chip.restorable) return 'removed';
     if (local) local.removed = true;
-    try { await removeInboxItem(client, item); }
+    try { return await removeInboxItem(client, item); }
     catch (error) {
       // Keep the recoverable draft if the host cannot confirm withdrawal.
       if (local) {
@@ -266,35 +268,33 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   ].map((chip) => [chip.item.item_id, chip] as const)).values()];
   const pauseEdit = (chip: PendingInboxChip) => { const local = held.current.get(chip.item.item_id); if (local?.phase === 'held') { clearTimeout(local.timer); local.timer = undefined; changed(); } };
   const cancelEdit = (chip: PendingInboxChip) => { if (held.current.get(chip.item.item_id)?.phase === 'held') void submit(chip.item.conversation_id, chip.item.item_id, 'accumulate'); };
-  const restore = async (chip: PendingInboxChip, editedText?: string) => {
-    const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return;
+  // The take-back: the queued copy is dropped first, because while the host may
+  // still hold it the same text must not also sit in the composer. A host that
+  // says the message is no longer queued has nothing left to drop: that is the
+  // outcome the person asked for, not a failure.
+  const restoreToComposer = async (chip: PendingInboxChip, editedText?: string): Promise<InboxRemoval | undefined> => {
+    const id = chip.item.conversation_id; const controller = current.current[id]; if (!controller) return undefined;
     const local = held.current.get(chip.item.item_id);
     if ((chip.held || chip.restorable) && !local) throw new Error('This message is no longer an unsent draft.');
     if (inboxDeliveryUncertain(chip.item) || (local && local.phase !== 'held' && !local.chip.restorable)) throw new Error('This message may already be on its way.');
-    if (chip.item.state === 'failed' || local || editedText !== undefined) await remove(chip);
-    const text = editedText ?? chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
+    const removal = (chip.item.state === 'failed' || local || editedText !== undefined) ? await remove(chip) : 'removed';
+    const text = editedText ?? inboxText(chip.item);
     const restored = restoredInboxImages(chip.item, controller);
     mutate(id, (latest) => ({ ...latest, draft: [latest.draft, text].filter(Boolean).join('\n'), images: [...latest.images, ...restored.filter((image) => !latest.images.some((old) => old.canonical?.uri === image.canonical?.uri))] }));
     announce?.('polite', 'Message restored to the composer. It has not been sent.');
+    return removal;
   };
+  const restore = async (chip: PendingInboxChip, editedText?: string) => {
+    if (!returns.current.claim(chip.item.item_id, false)) throw new Error('This message is already back in the composer.');
+    if (await restoreToComposer(chip, editedText) !== undefined) returns.current.markReturned(chip.item.item_id);
+  };
+  // The page takes an undelivered message back itself, once per message.
+  const returnUndelivered = (chip: PendingInboxChip) => returnUndeliveredMessage(returns.current, chip, () => restoreToComposer(chip));
   const hasLocal = (id: string) => [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
   const detached = (active: string | null) => [...held.current.values()].filter((local) => active === null || local.chip.item.conversation_id !== active || !current.current[active]?.attachment).map((local) => ({ chip: local.chip, images: local.images, saved: local.phase === 'relocated' }));
-  return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, hasLocal, detached,
+  return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, returnUndelivered, pauseEdit, cancelEdit, chips, hasLocal, detached,
     retry: async (chip: PendingInboxChip) => {
       const local = held.current.get(chip.item.item_id);
       if (local?.chip.retryable) await submit(chip.item.conversation_id, chip.item.item_id, local.mode);
     } };
-}
-function restoredInboxImages(item: InboxItem, controller: ConversationJournal['current']['current'][string]): ComposerImage[] {
-  return item.content.blocks.filter((block) => block.type === 'image' || block.type === 'document').map((block) => {
-    const canonical = block as unknown as NonNullable<ComposerImage['canonical']>;
-    return { id: crypto.randomUUID(), requestId: crypto.randomUUID(), filename: canonical.filename, mediaType: canonical.media_type,
-      size: canonical.size, offset: canonical.size, state: 'ready', canonical,
-      // Ready canonical objects are read by URI; this placeholder is never uploaded.
-      file: new File([], canonical.filename, { type: canonical.media_type }), fileSource: 'host-placeholder',
-      capture: { controllerId: controller.id, conversation_id: controller.id, standing_agent_id: controller.coordinate.standing_agent_id,
-        head_id: controller.coordinate.head_id, generation: controller.coordinate.generation, page_token: 'restored-inbox-object',
-        surface_target_id: '', surface_generation: 0, attachment_id: controller.attachment?.attachment_id ?? '',
-        attachment_revision: controller.attachment?.attachment_revision ?? 0, draft_id: crypto.randomUUID() } };
-  });
 }
