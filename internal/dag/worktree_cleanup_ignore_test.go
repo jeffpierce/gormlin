@@ -6,29 +6,33 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 )
 
-func TestIgnoredBuildOutputDoesNotRetainTerminalWorktree(t *testing.T) {
+func TestTopLevelBuildOutputDoesNotRetainOlderTerminalWorktree(t *testing.T) {
 	f := newCleanupFixture(t, "ignored-output-run", "failed", "active")
-	cleanupWrite(t, filepath.Join(f.worktree.Path, ".gitignore"), "/out/\n")
-	cleanupGit(t, f.worktree.Path, "add", "--", ".gitignore")
-	cleanupGit(t, f.worktree.Path, "-c", "user.name=worker", "-c", "user.email=worker@example.invalid", "commit", "--quiet", "-m", "ignore build output")
 	output := filepath.Join(f.worktree.Path, "out", "gormlin.exe")
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cleanupWrite(t, output, "ignored build output")
-	if ignored := cleanupCommand(t, f.worktree.Path, "check-ignore", "-v", "out/gormlin.exe"); !strings.Contains(ignored, "/out/") {
-		t.Fatalf("Git did not apply the build-output ignore rule: %s", ignored)
+	count, statusErr := gitworktree.UncommittedPathCount(context.Background(), nil, f.worktree.Path)
+	if statusErr != nil || count != 0 {
+		t.Fatalf("explicit out exclusion count=%d err=%v", count, statusErr)
 	}
-	if status := cleanupCommand(t, f.worktree.Path, "status", "--porcelain", "--untracked-files=all"); status != "" {
-		t.Fatalf("ignored build output appears as uncommitted: %q", status)
+	if status := cleanupCommand(t, f.worktree.Path, "status", "--porcelain", "--untracked-files=all"); status == "" {
+		t.Fatal("expected this older checkout's output to appear untracked before explicit exclusion")
 	}
 	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.hasPath() {
-		t.Fatal("terminal worktree with only ignored build output remains")
+		run, err := f.store.copyRun("ignored-output-run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("terminal worktree with only ignored build output remains: state=%s error=%s logs=%s", run.Tasks[0].Attempts[0].Worktree.State, run.Tasks[0].Attempts[0].Worktree.Error, f.logText.String())
 	}
 	list := cleanupCommand(t, f.repo, "worktree", "list", "--porcelain")
 	if strings.Contains(list, "worktree "+f.worktree.Path+"\n") {

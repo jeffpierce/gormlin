@@ -39,45 +39,58 @@ type StoreConfig struct {
 }
 
 type Store struct {
-	homes             *homes.Homes
-	conversations     *conversation.Store
-	configuration     *config.Authority
-	lifetime          context.Context
-	log               *slog.Logger
-	workerWaiting     func(seam.OpaqueID, string) bool
-	objects           *objects.Store
-	resolveWorkspace  WorkspaceResolver
-	routePoolsMu      sync.RWMutex
-	pools             PoolSource
-	savedReviewPools  PoolReader
-	checkMember       func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
-	mu                sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
-	runLocks          sync.Map                                                                                             // run id -> *runLocks: physical writes and final enrollment have separate gates
-	reg               registry
-	admissionUses     deletionGuardUseBook
-	worktreeOfferUses deletionGuardUseBook
-	goalExecutions    GoalExecutionReader
-	goalStates        GoalStateReader
-	activation        sync.Mutex // Stop and executable publication only; never workspace/provisioning
-	admit             sync.Mutex // shared gate for background admission and related operations
-	admittingRuns     sync.Map   // exact run IDs with an active admission owner
-	offering          sync.Mutex // one worktree offer pass at a time, so a task is offered once
-	cleanupMu         sync.Mutex
-	cleanupWarned     map[string]bool
-	cleanupScheduled  map[seam.OpaqueID]bool
-	cleanupRetryDelay time.Duration                                             // test seam; zero uses the production retry delay
-	removeWorktree    func(context.Context, *slog.Logger, string, string) error // injectable only for removal retry regression coverage
-	offerer           seam.WorktreeOfferer
-	stall             stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
-	hasRollover       func(seam.OpaqueID) bool                                                        // test seam; nil asks the conversation store
-	closeoutOf        func(seam.OpaqueID) (seam.OpaqueID, bool)                                       // test seam; nil asks the conversation store
-	acceptedCaller    func(context.Context, seam.LiveControlActor) (seam.Accepted, error)             // test seam; nil asks the conversation store
-	spawnParent       func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, bool, error) // test seam; nil asks the conversation store
+	homes                 *homes.Homes
+	conversations         *conversation.Store
+	configuration         *config.Authority
+	lifetime              context.Context
+	log                   *slog.Logger
+	workerWaiting         func(seam.OpaqueID, string) bool
+	objects               *objects.Store
+	resolveWorkspace      WorkspaceResolver
+	routePoolsMu          sync.RWMutex
+	pools                 PoolSource
+	savedReviewPools      PoolReader
+	checkMember           func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
+	mu                    sync.Mutex                                                                                           // guards reg, goalExecutions and goalStates; held only for in-memory work, never across a run file write
+	runLocks              sync.Map                                                                                             // run id -> *runLocks: physical writes and final enrollment have separate gates
+	reg                   registry
+	admissionUses         deletionGuardUseBook
+	worktreeOfferUses     deletionGuardUseBook
+	goalExecutions        GoalExecutionReader
+	goalStates            GoalStateReader
+	activation            sync.Mutex // Stop and executable publication only; never workspace/provisioning
+	admit                 sync.Mutex // shared gate for background admission and related operations
+	admittingRuns         sync.Map   // exact run IDs with an active admission owner
+	offering              sync.Mutex // one worktree offer pass at a time, so a task is offered once
+	cleanupMu             sync.Mutex
+	cleanupWarned         map[string]bool
+	cleanupScheduled      map[seam.OpaqueID]bool
+	cleanupRetryDelay     time.Duration                                             // test seam; zero uses the production retry delay
+	removeWorktree        func(context.Context, *slog.Logger, string, string) error // injectable only for removal retry regression coverage
+	commandJobActivity    seam.CommandJobActivityReader
+	worktreeCleanupReview interface {
+		CanCleanupWorktree(context.Context, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, string) (bool, error)
+	}
+	offerer        seam.WorktreeOfferer
+	stall          stallTimers                                                                     // armed checks for admitted attempts that never started (dispatch_stall_timer.go)
+	hasRollover    func(seam.OpaqueID) bool                                                        // test seam; nil asks the conversation store
+	closeoutOf     func(seam.OpaqueID) (seam.OpaqueID, bool)                                       // test seam; nil asks the conversation store
+	acceptedCaller func(context.Context, seam.LiveControlActor) (seam.Accepted, error)             // test seam; nil asks the conversation store
+	spawnParent    func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, bool, error) // test seam; nil asks the conversation store
 }
 
 // SetWorktreeOfferer installs review's changeset offer. Review is built after
 // the DAG store because it qualifies workers through it.
 func (s *Store) SetWorktreeOfferer(o seam.WorktreeOfferer) { s.offerer = o }
+
+func (s *Store) SetCommandJobActivityReader(r seam.CommandJobActivityReader) {
+	s.commandJobActivity = r
+}
+func (s *Store) SetWorktreeCleanupReview(r interface {
+	CanCleanupWorktree(context.Context, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, seam.OpaqueID, string) (bool, error)
+}) {
+	s.worktreeCleanupReview = r
+}
 
 type CancelWork struct {
 	CommandID    seam.OpaqueID

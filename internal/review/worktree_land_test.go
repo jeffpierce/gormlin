@@ -103,6 +103,57 @@ func (f *worktreeFixture) land(p Proposal) (LandingReceipt, string, string, stri
 	return receipt, state, proposalState, cause
 }
 
+func TestRemovedWorktreeEditorNoticeNamesRetainedBranchAndCommit(t *testing.T) {
+	f := newWorktreeFixture(t)
+	cleanupWrite := filepath.Join(f.worktree.Path, "change.txt")
+	f.write(f.worktree.Path, "change.txt", "branch content\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	commit := f.git(f.repo, "rev-parse", "refs/heads/"+f.worktree.Branch)
+	if err := gitworktree.Remove(f.ctx, nil, f.repo, f.worktree.Path); err != nil {
+		t.Fatal(err)
+	}
+	p := Proposal{Snapshot: Snapshot{Repository: f.worktree.Path, HeadCommit: commit}, Worktree: &seam.WorktreeOrigin{Repo: f.repo, Path: f.worktree.Path, Branch: f.worktree.Branch}}
+	message := removedCheckoutNotice(f.ctx, p)
+	if !strings.Contains(message, f.worktree.Branch) || !strings.Contains(message, commit) || strings.Contains(message, cleanupWrite) {
+		t.Fatalf("notice=%q", message)
+	}
+}
+
+func TestCleanupGateReadsRetainedProposalReleaseState(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "change.txt", "proposed\n")
+	f.git(f.worktree.Path, "add", "--", "change.txt")
+	f.git(f.worktree.Path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "change")
+	p := f.offer()
+	host, err := NewHostWithCoAuthors(f.ctx, f.store, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = host.Load(); err != nil {
+		t.Fatal(err)
+	}
+	origin := *p.Worktree
+	allowed, err := f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, p.ID, "p")
+	if err != nil || allowed {
+		t.Fatalf("proposed release allowed=%v err=%v", allowed, err)
+	}
+	if err = f.store.book.with(func() error {
+		row, e := f.store.book.proposal(string(p.ID), "p")
+		if e != nil {
+			return e
+		}
+		f.store.book.move(row, "rejected")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	allowed, err = f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, p.ID, "p")
+	if err != nil || !allowed {
+		t.Fatalf("rejected release allowed=%v err=%v origin=%+v", allowed, err, origin)
+	}
+}
+
 func TestWorktreeCreateEditReviewLand(t *testing.T) {
 	f := newWorktreeFixture(t)
 	f.write(f.worktree.Path, "shared.txt", "line one\nline two\nline three\n")

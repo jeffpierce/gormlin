@@ -15,6 +15,7 @@ import (
 type pathObservation struct {
 	Known, Changed, Exists bool
 	Digest                 string
+	BranchCommit           string
 }
 
 // observeRunPaths reads only paths already named by retained run publications
@@ -26,7 +27,7 @@ func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, publishe
 	s.readSource(run, "publications", catalog, func() error {
 		for _, item := range published {
 			if v := item.Version; v.Intent == "workspace" {
-				paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
+				paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{repository: v.Repository, path: v.Path}
 			}
 		}
 		return publishedErr
@@ -80,12 +81,21 @@ func (s *Store) observeRunPaths(ctx context.Context, run seam.OpaqueID, publishe
 		}
 		out[key] = observation
 	}
+	for key, item := range paths {
+		if item.branch == "" {
+			continue
+		}
+		if _, statErr := os.Stat(item.repository); !errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		out[key] = observeBranchPath(ctx, item)
+	}
 	trace.stage("file_digest", started)
 	trace.paths, trace.repositories = len(paths), len(repositories)
 	return out
 }
 
-type pathIdentity struct{ repository, path string }
+type pathIdentity struct{ repository, path, branchRepo, branch string }
 
 func addProposalPaths(paths map[string]pathIdentity, raw string) {
 	var proposal struct {
@@ -95,7 +105,8 @@ func addProposalPaths(paths map[string]pathIdentity, raw string) {
 				Path string `json:"path"`
 			} `json:"files"`
 		} `json:"snapshot"`
-		RunSet *struct {
+		Worktree *seam.WorktreeOrigin `json:"worktree"`
+		RunSet   *struct {
 			Repositories []struct {
 				LocationID string `json:"location_id"`
 				Snapshot   struct {
@@ -112,14 +123,18 @@ func addProposalPaths(paths map[string]pathIdentity, raw string) {
 	}
 	for _, f := range proposal.Snapshot.Files {
 		if proposal.Snapshot.Repository != "" && f.Path != "" {
-			paths[canonicalLocationID(proposal.Snapshot.Repository, "workspace", f.Path)+"\x00"+f.Path] = pathIdentity{proposal.Snapshot.Repository, f.Path}
+			item := pathIdentity{repository: proposal.Snapshot.Repository, path: f.Path}
+			if proposal.Worktree != nil {
+				item.branchRepo, item.branch = proposal.Worktree.Repo, proposal.Worktree.Branch
+			}
+			paths[canonicalLocationID(proposal.Snapshot.Repository, "workspace", f.Path)+"\x00"+f.Path] = item
 		}
 	}
 	if proposal.RunSet != nil {
 		for _, repo := range proposal.RunSet.Repositories {
 			for _, f := range repo.Files {
 				if repo.Snapshot.Repository != "" && f.Path != "" {
-					paths[canonicalLocationID(repo.Snapshot.Repository, "workspace", f.Path)+"\x00"+f.Path] = pathIdentity{repo.Snapshot.Repository, f.Path}
+					paths[canonicalLocationID(repo.Snapshot.Repository, "workspace", f.Path)+"\x00"+f.Path] = pathIdentity{repository: repo.Snapshot.Repository, path: f.Path}
 				}
 			}
 		}

@@ -184,3 +184,37 @@ func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposa
 	})
 	return proposal, err
 }
+
+// CanCleanupWorktree is the review book's release gate for a worker checkout.
+// Proposed, feedback-requested and recoverable effect states still have live
+// readers; only a rejected or landed proposal has released its exact origin.
+func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID, proposalID seam.OpaqueID, principal string) (bool, error) {
+	if s == nil || s.book == nil {
+		return false, errors.New("review: cleanup release state unavailable")
+	}
+	if err := s.ready(ctx, "CanCleanupWorktree"); err != nil {
+		return false, err
+	}
+	allowed := true
+	err := s.book.with(func() error {
+		found := false
+		for _, row := range s.book.proposals {
+			p := row.Proposal
+			if p.RunID != runID || p.TaskID != taskID || p.AttemptID != attemptID || p.Worktree == nil {
+				continue
+			}
+			if row.Principal != principal || (proposalID != "" && p.ID != proposalID) {
+				return errors.New("review: cleanup proposal identity changed")
+			}
+			found = true
+			if p.State != "rejected" && p.State != "landed" {
+				allowed = false
+			}
+		}
+		if proposalID != "" && !found {
+			return errNotFound
+		}
+		return nil
+	})
+	return allowed, err
+}

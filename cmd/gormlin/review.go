@@ -40,6 +40,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		storeAuthority := retained.store
 		storeAuthority.SetConversationStore(w.store)
 		storeAuthority.SetWorktreeResolver(workers)
+		workers.SetWorktreeCleanupReview(storeAuthority)
 		workers.SetWorktreeOfferer(storeAuthority)
 		// A rejected worker changeset frees its worktree; the branch stays for the record.
 		if !retained.hookInstalled {

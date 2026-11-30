@@ -41,7 +41,7 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		go func() { defer w.workers.Done(); normal.browser.runDeferredStartup(w.ctx) }()
 	}
 	w.startBootBackground() // jobs index + full child assignments (boot_background.go)
-	startReviewLoad(w.log, normal.review)
+	startReviewLoad(w.log, normal.review, w.ctx, w.dagStore)
 	if c.jobResults != nil {
 		w.workers.Add(1)
 		go func() {

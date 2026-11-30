@@ -57,14 +57,13 @@ func (s *Store) runHasCleanupTarget(runID seam.OpaqueID) bool {
 			if !terminalAttempt(attempt.State) || attempt.Worktree == nil || attempt.AdmissionPending != nil {
 				continue
 			}
+			if task.State == "held" {
+				continue
+			}
 			wt := attempt.Worktree
-			if wt.State == "removed" || wt.State == "retained_dirty" || wt.State == "empty" {
-				continue
+			if wt.State == "cleanup_pending" {
+				return true
 			}
-			if attempt.State == "completed" && (wt.State == "active" || wt.State == "offered" || wt.State == "offer_failed") {
-				continue
-			}
-			return true
 		}
 	}
 	return false

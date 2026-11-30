@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/review"
 )
 
@@ -19,10 +21,19 @@ import (
 // call delays review instead of disabling it. review.Host.Load logs
 // "review load complete" (runs, bytes, sidecars_listed, elapsed_ms) or the real
 // cause at WARN, and may be called again after a failure.
-func startReviewLoad(log *slog.Logger, host *review.Host) {
+func startReviewLoad(log *slog.Logger, host *review.Host, ctx context.Context, workers *dag.Store) {
 	if host == nil {
 		return
 	}
 	log.Info("review load started", "module", "review")
-	go func() { _ = host.Load() }() // Load logs its own outcome
+	go func() {
+		if err := host.Load(); err != nil {
+			return
+		}
+		if workers != nil {
+			if err := workers.SweepTerminalWorktrees(ctx); err != nil {
+				log.Info("DAG startup worktree sweep deferred", "module", "dag", "cause", err.Error())
+			}
+		}
+	}()
 }

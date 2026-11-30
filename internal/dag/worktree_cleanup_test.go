@@ -145,6 +145,7 @@ func TestReleasedOfferedProposalRetriesWorktreeRemoval(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	f.store.SetWorktreeCleanupReview(cleanupReviewGate(true))
 	tries := 0
 	f.store.removeWorktree = func(ctx context.Context, log *slog.Logger, repo, path string) error {
 		tries++

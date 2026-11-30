@@ -9,13 +9,14 @@ import (
 // assertion that the command root alone represents its whole process group.
 type CommandJobActivity struct {
 	JobTarget
-	Owner           HostProcessIdentity
-	HostID          OpaqueID
-	OperationID     OpaqueID
-	StandingAgentID OpaqueID
-	ConversationID  OpaqueID
-	ProcessComplete bool
-	Shutdown        bool
+	Owner            HostProcessIdentity
+	HostID           OpaqueID
+	OperationID      OpaqueID
+	StandingAgentID  OpaqueID
+	ConversationID   OpaqueID
+	WorkingDirectory string
+	ProcessComplete  bool
+	Shutdown         bool
 }
 
 type CommandJobActivitySnapshot struct {

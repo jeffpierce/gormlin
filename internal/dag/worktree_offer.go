@@ -38,7 +38,7 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 	}
 	for _, t := range run.Tasks {
 		for _, a := range t.Attempts {
-			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
+			if t.State == "held" || a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
 			// Read before the offer: an empty worktree's branch is gone after it.

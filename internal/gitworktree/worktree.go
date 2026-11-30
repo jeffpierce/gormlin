@@ -92,7 +92,15 @@ func ChangedPaths(ctx context.Context, log *slog.Logger, path, base string) (pat
 // untracked in the checkout. It reads porcelain output so callers can refuse
 // destructive cleanup without interpreting localized status text.
 func UncommittedPathCount(ctx context.Context, log *slog.Logger, path string) (int, error) {
-	out, err := runRaw(ctx, log, path, "status", "--porcelain", "-z", "--untracked-files=all")
+	trackedOutput, err := runRaw(ctx, log, path, "ls-files", "-z", "--", "out")
+	if err != nil {
+		return 0, fail("worktree_status", "Cannot inspect tracked build output in worktree %q: %v", path, err)
+	}
+	args := []string{"status", "--porcelain", "-z", "--untracked-files=all", "--", "."}
+	if trackedOutput == "" {
+		args = append(args, ":(exclude,top)out/**")
+	}
+	out, err := runRaw(ctx, log, path, args...)
 	if err != nil {
 		return 0, fail("worktree_status", "Cannot read uncommitted paths in worktree %q: %v", path, err)
 	}

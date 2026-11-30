@@ -26,8 +26,9 @@ func (a *Authority) ReadActiveCommandJobs(ctx context.Context) (seam.CommandJobA
 			JobTarget: job.JobTarget, Owner: job.Owner,
 			HostID:      job.Producer.HostID,
 			OperationID: job.Producer.OperationID, StandingAgentID: job.Producer.StandingAgentID,
-			ConversationID:  job.Producer.ConversationID,
-			ProcessComplete: e.processComplete.Load(), Shutdown: e.shutdown.Load(),
+			ConversationID:   job.Producer.ConversationID,
+			WorkingDirectory: job.Command.ResolvedWorkdir,
+			ProcessComplete:  e.processComplete.Load(), Shutdown: e.shutdown.Load(),
 		})
 	}
 	a.mu.Unlock()
