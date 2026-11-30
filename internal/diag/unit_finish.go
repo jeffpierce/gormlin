@@ -39,8 +39,12 @@ type UnitEvent struct {
 	// OperatorActionable: the producer marked this end as one an operator
 	// must act on (MarkOperatorActionable).
 	OperatorActionable bool
+	// Durable: the producer marked this end for the durable log whatever the
+	// floor (MarkDurable).
+	Durable bool
 	// MustRecord: written whatever the log floor (failure, timeout, partial or
-	// unknown outcome, unknown effect, panic, or an operator-actionable end).
+	// unknown outcome, unknown effect, panic, or an operator-actionable or
+	// durable end).
 	// Otherwise the event follows the floor.
 	MustRecord bool
 	Level      slog.Level
@@ -49,6 +53,10 @@ type UnitEvent struct {
 	TraceIDConflict string
 	OutcomeInvalid  string
 	EffectInvalid   string
+	// CauseEventID names the event that already recorded Cause, when this
+	// unit ended partial or failed with it through SetCauseFrom
+	// (unit_recorded.go).
+	CauseEventID string
 }
 
 // UnitStage is one named stage's accumulated time.
@@ -89,29 +97,38 @@ func (u *Unit) finish(err error, p any) {
 		return
 	}
 	ended := time.Now()
-	ev, ok := u.buildGuarded(err, p, ended)
+	ev, route, ok := u.buildGuarded(err, p, ended)
 	if !ok {
 		unitEmitFailures.Add(1)
 		ev = u.minimalEvent(p, ended)
+		route = unitRouteFor(u.log, ev) // must-record: never dropped
 	}
-	if !emitUnit(u.log, ev) {
+	if !emitUnit(u.log, ev, route) {
 		unitEmitFailures.Add(1)
+		return
 	}
+	u.noteWritten(ev)
 }
 
 // buildGuarded builds the event and reports false if building panicked.
-func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, ok bool) {
+func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, route unitRoute, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	return u.build(err, p, ended), true
+	ev, route = u.build(err, p, ended)
+	return ev, route, true
 }
 
-func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
+// build resolves the event. Severity depends only on the outcome, the effect,
+// a panic and the operator mark, so it is decided first; the cause and the
+// fields, which run producer code (Error, LogValue, String), are built only
+// when someone will see them: the record will be written (unitRouteFor) or a
+// listener is installed. A routine event the floor drops costs no LazyValue.
+func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	u.mu.Lock()
-	setOutcome, setEffect, setCause := u.outcome, u.effect, u.cause
+	setOutcome, setEffect, setCause, causeRef := u.outcome, u.effect, u.cause, u.causeRef
 	stages := make([]UnitStage, len(u.stages))
 	for i, s := range u.stages {
 		stages[i] = UnitStage{Name: s.name, Duration: s.d}
@@ -121,20 +138,11 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 		counts[i] = UnitCount{Name: c.name, N: c.n}
 	}
 	raw := append([]slog.Attr(nil), u.fields...)
-	dropped, actionable := u.dropped, u.actionable
+	dropped, actionable, durable := u.dropped, u.actionable, u.durable
 	u.mu.Unlock()
 
 	ev := u.baseEvent(ended)
 	ev.Stages, ev.Counts, ev.Dropped = stages, counts, dropped
-	ev.Fields = make([]slog.Attr, 0, len(raw))
-	for _, a := range raw {
-		f, good := scalarAttr(a)
-		if !good {
-			ev.Dropped++
-		}
-		ev.Fields = append(ev.Fields, f)
-	}
-
 	ev.Panicked = p != nil
 	ev.Outcome = resolveOutcome(setOutcome, err, ev.Panicked)
 	if setOutcome != seam.UnitOutcomeUnset && !setOutcome.Valid() {
@@ -143,6 +151,24 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 	ev.Effect = resolveEffect(setEffect, ev.Outcome)
 	if setEffect != seam.EffectUnset && !setEffect.Valid() {
 		ev.EffectInvalid = boundText(string(setEffect), maxKeyBytes)
+	}
+	ev.OperatorActionable, ev.Durable = actionable, durable
+	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
+	if durable && !ev.MustRecord {
+		ev.MustRecord = true // at its own level: a durable mark never raises one
+	}
+	route := unitRouteFor(u.log, ev)
+	if route == routeDrop && unitListener.Load() == nil {
+		return ev, routeDrop
+	}
+
+	ev.Fields = make([]slog.Attr, 0, len(raw))
+	for _, a := range raw {
+		f, good := scalarAttr(a)
+		if !good {
+			ev.Dropped++
+		}
+		ev.Fields = append(ev.Fields, f)
 	}
 	switch {
 	case ev.Panicked:
@@ -153,9 +179,10 @@ func (u *Unit) build(err error, p any, ended time.Time) UnitEvent {
 		ev.Cause = causeFromError(err)
 	}
 	ev.Cause = boundCause(ev.Cause)
-	ev.OperatorActionable = actionable
-	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
-	return ev
+	if !ev.Panicked {
+		ev.CauseEventID = causeEventFor(ev.Outcome, causeRef)
+	}
+	return ev, route
 }
 
 // baseEvent fills every field that cannot fail to build.
@@ -200,10 +227,15 @@ func resolveOutcome(set seam.UnitOutcome, err error, panicked bool) seam.UnitOut
 }
 
 // resolveEffect: an unrecorded effect is none only where the outcome means no
-// effect was attempted; anywhere else it is unknown, because nobody said.
+// effect was attempted; anywhere else it is unknown, because nobody said. A
+// recorded effect that is not a named state is unknown whatever the outcome:
+// the producer said something, and nobody can read what.
 func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectState {
-	if set.Valid() {
+	switch {
+	case set.Valid():
 		return set
+	case set != seam.EffectUnset:
+		return seam.EffectUnknown
 	}
 	switch outcome {
 	case seam.UnitOutcomeNoop, seam.UnitOutcomeRefused, seam.UnitOutcomeHeld:
