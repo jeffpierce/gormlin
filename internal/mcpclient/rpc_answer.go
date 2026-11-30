@@ -1,6 +1,11 @@
 package mcpclient
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+)
 
 // rpcAnswer is a JSON-RPC error object as the server wrote it on the wire,
 // for one of Gormlin's requests. Its presence is the provenance: the SDK also
@@ -44,36 +49,55 @@ func (o *rawObserver) takeAnswer(token string) *rpcAnswer {
 }
 
 // statusAnswer reads the body of a non-2xx HTTP answer to the request with id
-// sentID. Only a JSON-RPC error in it counts, and only as that request's
-// answer: one naming the request is kept, one naming no request (id null) is
-// kept marked uncorrelated, and one naming another id is ignored, so it can
-// neither stand in for another call's answer nor clear that call's place.
+// sentID. Only a JSON-RPC error counts, and only as that request's answer.
+//
+// An answer naming the request is kept only when it is a JSON-RPC message the
+// SDK itself reads as an error (go-sdk v1.8.0 mcp/streamable.go checkResponse:
+// jsonrpc.DecodeMessage, a *Response with an Error), so nothing is acted on
+// that the call was never refused with. One naming no request (id null) is a
+// valid JSON-RPC error the SDK does not decode; it is kept marked
+// uncorrelated, as the server's words for the cause and never acted on. One
+// naming another id is ignored: it can neither stand in for another call's
+// answer nor clear that call's place.
 func (o *rawObserver) statusAnswer(body []byte, sentID string) {
 	if sentID == "" {
 		return
 	}
-	var message struct {
-		ID    json.RawMessage `json:"id"`
-		Error *rpcAnswer      `json:"error"`
-	}
-	if json.Unmarshal(body, &message) != nil {
+	if msg, err := jsonrpc.DecodeMessage(body); err == nil {
+		response, ok := msg.(*jsonrpc.Response)
+		var wireErr *jsonrpc.Error
+		if !ok || !errors.As(response.Error, &wireErr) || responseIDKey(response.ID) != sentID {
+			// A refused request has no result: a result in a non-2xx body is
+			// never taken as the call's, whatever id it names.
+			return
+		}
+		o.noteAnswer(sentID, rpcAnswer{Code: wireErr.Code, Message: wireErr.Message, Data: wireErr.Data})
 		return
 	}
-	answered := "null"
-	if len(message.ID) > 0 {
-		answered = idKey(message.ID)
-	}
-	if message.Error == nil {
-		// A refused request has no result: a result in a non-2xx body is
-		// never taken as the call's, whatever id it names.
-		return
-	}
-	switch answered {
-	case sentID:
-		o.noteAnswer(sentID, *message.Error)
-	case "null":
-		answer := *message.Error
+	if answer, ok := nullIDError(body); ok {
 		answer.uncorrelated = true
 		o.noteAnswer(sentID, answer)
 	}
+}
+
+// nullIDError reads a JSON-RPC 2.0 error response whose id is null: the form
+// JSON-RPC gives an error for a request whose id could not be read.
+func nullIDError(body []byte) (rpcAnswer, bool) {
+	var fields map[string]json.RawMessage
+	var answer rpcAnswer
+	if json.Unmarshal(body, &fields) != nil || string(fields["jsonrpc"]) != `"2.0"` || string(fields["id"]) != "null" ||
+		fields["method"] != nil || fields["result"] != nil || json.Unmarshal(fields["error"], &answer) != nil ||
+		string(fields["error"]) == "null" {
+		return rpcAnswer{}, false
+	}
+	return answer, true
+}
+
+// responseIDKey is a decoded response id in the form idKey gives a request's.
+func responseIDKey(id jsonrpc.ID) string {
+	raw, err := json.Marshal(id.Raw())
+	if err != nil || !id.IsValid() {
+		return ""
+	}
+	return idKey(raw)
 }

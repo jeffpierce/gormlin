@@ -3,7 +3,9 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -138,6 +140,15 @@ type wireSnapshot struct {
 	// answer is the server's own JSON-RPC error, read off the wire for this
 	// round (rawObserver); set by sendRound, not by the transport.
 	answer *rpcAnswer
+}
+
+// failed reports whether the round's own HTTP exchange shows why it ended:
+// a transport or body error, a refused answer or resume, or the server's
+// JSON-RPC error.
+func (w wireSnapshot) failed() bool {
+	refused := func(status int) bool { return status != 0 && (status < 200 || status >= 300) }
+	return w.transportErr != nil || (w.bodyErr != nil && !errors.Is(w.bodyErr, io.EOF)) || w.mismatch != nil ||
+		w.answer != nil || refused(w.status) || refused(w.resumeStatus)
 }
 
 func (w *callWire) snapshot() wireSnapshot {

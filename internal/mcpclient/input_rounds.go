@@ -56,7 +56,7 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 		out := s.sendRound(send, call, tool, arguments, responses, state)
 		out.rounds, out.answered = round, round-1
 		if !out.captured && linkRetries < maxLinkRetries {
-			if handled, failure, cause := s.answerLinkRequired(ctx, call, out.wire.answer); handled {
+			if handled, failure, cause := s.answerLinkRequired(ctx, call, out.wire.answer, out.typedErr); handled {
 				if failure != nil {
 					out.err, out.cause = failure, cause
 					return out

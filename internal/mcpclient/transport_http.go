@@ -70,13 +70,18 @@ func (t *observedRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	}
 	t.observer.observeHTTP(request.Context(), response.StatusCode)
 	if response.Body != nil {
-		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+		accepted := response.StatusCode >= 200 && response.StatusCode < 300
+		if accepted && strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+			// Only an accepted answer's body is an event stream to the SDK. It
+			// reads any other as one JSON-RPC message (go-sdk v1.8.0
+			// mcp/streamable.go checkResponse), whatever its Content-Type, so
+			// that body is observed the same way, below.
 			response.Body = &eventStreamBody{ReadCloser: response.Body, observer: t.observer, owner: owner, wire: wire, sentID: requestIDOf(sent)}
 		} else if refused, err := refuseMismatchedAnswer(response, sent, wire, request.Header.Get(sessionIDHeader), copyRequest.Header.Get(sessionIDHeader), response.Header.Get(sessionIDHeader)); refused {
 			return nil, err
 		} else {
 			body := &observedBody{ReadCloser: response.Body, observer: t.observer}
-			if response.StatusCode < 200 || response.StatusCode >= 300 {
+			if !accepted {
 				// A non-2xx answer is about the request it answers: its body is
 				// matched to that request, never to whatever id it names.
 				body.onlyFor, body.answersRequest = requestIDOf(sent), true

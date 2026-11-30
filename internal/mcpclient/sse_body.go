@@ -32,12 +32,13 @@ type eventStreamBody struct {
 	// failed the connection on an event it rejects, or it has the response
 	// it was waiting for), so nothing more is observed.
 	stopped bool
-	// rejected: the event that stopped it was one the SDK rejects.
-	rejected bool
-	pending  []byte
-	out      []byte
-	readErr  error
-	chunk    []byte
+	// rejected: the event that stopped it was one the SDK rejects; tooLarge
+	// when it was rejected for its size.
+	rejected, tooLarge bool
+	pending            []byte
+	out                []byte
+	readErr            error
+	chunk              []byte
 }
 
 func (b *eventStreamBody) Read(p []byte) (int, error) {
@@ -52,8 +53,11 @@ func (b *eventStreamBody) Read(p []byte) (int, error) {
 			b.readErr = err
 			if errors.Is(err, io.EOF) && len(b.pending) > 0 && !b.stopped {
 				// The SDK yields an event the stream ends in, blank line or not
-				// (go-sdk v1.8.0 mcp/event.go: yieldEvent at EOF).
-				b.out, b.pending = append(b.out, b.observeEvent(b.pending)...), nil
+				// (go-sdk v1.8.0 mcp/event.go: yieldEvent at EOF), unless it is
+				// over the size it reads.
+				if !b.oversized(len(b.pending)) {
+					b.out, b.pending = append(b.out, b.observeEvent(b.pending)...), nil
+				}
 			}
 			b.wire.noteBody(b.streamEnd(err))
 			b.out, b.pending = append(b.out, b.pending...), nil
@@ -75,18 +79,41 @@ func (b *eventStreamBody) emitWholeEvents() {
 		}
 		end := eventEnd(b.pending)
 		if end < 0 {
-			if len(b.pending) > maxObservedFrame {
-				// An event this large is passed on unobserved and unchanged;
-				// the SDK's own limit is the same size, past which it fails
-				// the connection.
-				b.out, b.pending, b.unobserved, b.stopped = append(b.out, b.pending...), nil, true, true
-			}
+			b.oversized(len(b.pending))
+			return
+		}
+		if b.oversized(end) {
 			return
 		}
 		event := b.pending[:end]
 		b.out = append(b.out, b.observeEvent(event)...)
 		b.pending = b.pending[end:]
 	}
+}
+
+// oversized reports whether an event of size bytes, counted as the SDK counts
+// them (every line it reads for the event, line ends and the empty line that
+// ends it included: go-sdk v1.8.0 mcp/event.go scanEventsLimited), is over
+// the limit Gormlin gives the SDK (connect.go MaxEventSize). The SDK fails the
+// connection on such an event before reading any of it, so it is checked
+// before the event is observed: it and the rest of the stream pass through
+// unobserved and unchanged, and the stream ends rejected.
+func (b *eventStreamBody) oversized(size int) bool {
+	if size <= maxObservedFrame {
+		return false
+	}
+	b.out, b.pending = append(b.out, b.pending...), nil
+	b.unobserved, b.stopped, b.rejected, b.tooLarge = true, true, true, true
+	b.wire.noteBody(errStreamEventTooLarge)
+	return true
+}
+
+// reject marks the stream stopped on an event the SDK rejects, and records it
+// for the call before the SDK is handed the event: the SDK fails the call on
+// it at once, before this body sees the stream end.
+func (b *eventStreamBody) reject() {
+	b.stopped, b.rejected = true, true
+	b.wire.noteBody(errStreamEventRejected)
 }
 
 // eventEnd is the length of the first whole event in buf, through the empty
@@ -127,7 +154,7 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 		}
 		field, value, found := strings.Cut(line, ":")
 		if !found {
-			b.stopped, b.rejected = true, true
+			b.reject()
 			return event
 		}
 		switch field {
@@ -145,7 +172,7 @@ func (b *eventStreamBody) observeEvent(event []byte) []byte {
 		return event
 	}
 	if _, err := jsonrpc.DecodeMessage(frame); err != nil {
-		b.stopped, b.rejected = true, true
+		b.reject()
 		return event
 	}
 	b.observer.inboundOn(frame, b.owner)
@@ -176,9 +203,15 @@ var errStreamEndedEarly = fmt.Errorf("MCP event stream ended before its response
 // fails the connection there, so the stream's own fault is the cause.
 var errStreamEventRejected = errors.New("MCP event stream sent an event the SDK rejects")
 
+// errStreamEventTooLarge is an event rejected for its size alone.
+var errStreamEventTooLarge = fmt.Errorf("%w: an event over %d bytes", errStreamEventRejected, maxObservedFrame)
+
 // streamEnd is the body error to record when the stream stops: a clean end
 // before the response is an incomplete reply, typed as one.
 func (b *eventStreamBody) streamEnd(err error) error {
+	if b.tooLarge {
+		return errStreamEventTooLarge
+	}
 	if b.rejected {
 		return errStreamEventRejected
 	}

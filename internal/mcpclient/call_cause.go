@@ -42,8 +42,11 @@ func (w wireSnapshot) scrubIDs(sessionID string) []string {
 	return append([]string{sessionID}, w.sessionIDs...)
 }
 
+// errSessionEnded is the cause of a call stopped because its session ended.
+var errSessionEnded = errors.New("MCP session ended")
+
 func classifyWire(ctx context.Context, w wireSnapshot, err error) callEnd {
-	if ctx != nil && ctx.Err() != nil {
+	if ctx != nil && ctx.Err() != nil && !(errors.Is(context.Cause(ctx), errSessionEnded) && w.failed()) {
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			return callEnd{outcome: seam.UnitOutcomeTimeout, effect: seam.EffectUnknown, actionable: true,
 				cause: seam.Cause{Source: "context", Type: "timed_out", Phase: seam.PhaseTransport, Retryability: seam.RetryCauseDependent}}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -56,10 +57,14 @@ func (w *linkWaiters) complete(id string) bool {
 // server's own answer to this round's request (rawObserver, by request id),
 // never the SDK's error: the SDK surfaces the JSON-RPC error in any non-2xx
 // body, whatever request it names, so another call's -32042 must not send
-// this person to its links or this call again. handled is false for anything
+// this person to its links or this call again. The SDK's error must say the
+// same: the round ended refused with that JSON-RPC code (sdkErr), so an answer
+// the SDK never read as one is not acted on. handled is false for anything
 // else; failure, when set, is the plain sentence the call ends with.
-func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, refusal *rpcAnswer) (handled bool, failure error, cause string) {
-	if refusal == nil || refusal.uncorrelated || refusal.Code != mcp.CodeURLElicitationRequired {
+func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, refusal *rpcAnswer, sdkErr error) (handled bool, failure error, cause string) {
+	var said *jsonrpc.Error
+	if refusal == nil || refusal.uncorrelated || refusal.Code != mcp.CodeURLElicitationRequired ||
+		!errors.As(sdkErr, &said) || said.Code != refusal.Code {
 		return false, nil, ""
 	}
 	var data struct {

@@ -57,9 +57,12 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 	if tool == "" {
 		return seam.MCPCallResult{}, refusedCall("tool_name_missing", seam.PhaseValidation), errors.New("MCP tool name is required")
 	}
-	callCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(s.ctx, cancel)
+	callCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	// The session's end stops the call too, marked as such: when the SDK fails
+	// the connection the session ends at once, and the call's own wire, not
+	// the stop that followed, says why it failed (classifyWire).
+	stop := context.AfterFunc(s.ctx, func() { cancel(errSessionEnded) })
 	defer stop()
 	// The SDK request is cancelled only after a stopped call has handed the
 	// server the person's cancel for any question it was still asking.
@@ -91,9 +94,10 @@ func (m *Manager) call(ctx context.Context, unit *diag.Unit, name, tool string, 
 // settleCall turns what the rounds returned into the call's result and end.
 func (m *Manager) settleCall(callCtx context.Context, s *runtimeSession, tracked *trackedCall, name, tool string, outcome roundsOutcome) (seam.MCPCallResult, callEnd, error) {
 	sessionID := s.client.ID()
-	if outcome.err == nil && callCtx.Err() != nil {
+	if outcome.err == nil && callCtx.Err() != nil && !errors.Is(context.Cause(callCtx), errSessionEnded) {
 		// A stopped call's result is not used, even when the server finished
-		// after reading the person's cancel.
+		// after reading the person's cancel. A session that ended under the
+		// call did not stop it: the round's own end says what happened.
 		outcome.err, outcome.cause = errors.New("MCP call stopped"), "stopped"
 	}
 	authRequired := isAuthenticationError(outcome.typedErr)
