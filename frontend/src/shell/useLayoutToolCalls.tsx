@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { toolCallStatus } from './layoutTranscriptPresentation';
 import type { TranscriptToolCallSegment } from './Transcript';
 import type { TranscriptToolCallContext } from './Transcript';
@@ -21,7 +21,6 @@ function toolInputText(value: unknown): string {
 }
 
 export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: SendAgainAction) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const renderToolCall = useCallback(
     (segment: TranscriptToolCallSegment<ShellToolCall>, context?: TranscriptToolCallContext) => {
       if (segment.kind !== 'tool-call') return null;
@@ -35,14 +34,14 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
         // it as the current problem as soon as the picker is ready again.
         const historical = toolCall.historical || (configHoldCleared && toolCall.code === 'ERR-CONFIG-STALE');
         return <TranscriptErrorRow error={historical ? { ...toolCall, historical: true } : toolCall}
-          context={context} onSendAgain={onSendAgain} />;
+          context={context} onSendAgain={onSendAgain} rowStateKey={context?.rowStateKey ?? segment.id} />;
       }
       if (toolCall.kind === 'outcome' && toolCall.outcome === 'failed') return <TranscriptErrorRow error={toolCall}
-        context={context} onSendAgain={onSendAgain} />;
+        context={context} onSendAgain={onSendAgain} rowStateKey={context?.rowStateKey ?? segment.id} />;
       if (toolCall.kind === 'live-tool-call' && toolCall.status !== 'error') {
         // The plan tool has its own card; a refused call falls through to the ordinary row.
         const planText = toolCall.name === 'plan' ? planTextOf(toolCall.arguments) : null;
-        if (planText !== null) return <PlanCard toolCallId={toolCall.toolCallId} planText={planText} declared={planStructureOf(toolCall.arguments)} />;
+        if (planText !== null) return <PlanCard toolCallId={toolCall.toolCallId} planText={planText} declared={planStructureOf(toolCall.arguments)} rowStateKey={context?.rowStateKey ?? segment.id} />;
       }
       const browserReceipt = toolCall.kind === 'live-tool-call' ? toolCall.navigationReceipt : undefined;
       const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);
@@ -87,16 +86,11 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
           historyRef={toolCall.kind === 'live-tool-call' ? toolCall.historyRef : undefined}
           action={toolCall.kind === 'live-tool-call' && FOREGROUND_JOB_TOOLS.has(toolCall.name) ? <BackgroundRowAction toolCall={toolCall} /> : undefined}
           spokenState={human?.movedToBackground ? 'moved to the background' : undefined}
-          expanded={expanded.has(segment.id)}
-          onToggle={() => setExpanded((prev) => {
-            const next = new Set(prev);
-            if (next.has(segment.id)) next.delete(segment.id); else next.add(segment.id);
-            return next;
-          })}
+          rowStateKey={context?.rowStateKey ?? segment.id}
         />
       );
     },
-    [expanded, configHoldCleared, onSendAgain],
+    [configHoldCleared, onSendAgain],
   );
 
   return renderToolCall;

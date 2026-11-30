@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
 import { artifactImageSrc } from './transcriptModel';
 import { useAnnouncer } from './useAnnouncer';
@@ -7,6 +7,7 @@ import { VerifiedImageView } from './VerifiedImageView';
 import { withoutUntrustedFrames } from './untrustedFrameText';
 import { GeneratedImageView } from './GeneratedImageView';
 import { prettyJSON, ToolResultStreams } from './ToolResultStreams';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 function safeObjectURI(uri: string | undefined): string | null {
   if (!uri) return null;
@@ -48,12 +49,13 @@ function SourceText({ text }: { text: string }) {
   return <pre className="toolCallRow__sourceText">{withoutUntrustedFrames(text)}</pre>;
 }
 
-function BlockView({ block, index }: { block: ToolResultBlock; index: number }) {
+function BlockView({ block, index, rowStateKey }: { block: ToolResultBlock; index: number; rowStateKey: string }) {
+  const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
-    ? <GeneratedImageView key={index} block={block} info={block.generated} />
-    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} /></div>;
-  if (block.kind === 'json') return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON"><summary>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
+    ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={`${rowStateKey}.block.${index}`} />
+    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={`${rowStateKey}.block.${index}`} /></div>;
+  if (block.kind === 'json') return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
   if (block.kind === 'audio') {
     const src = safeObjectURI(block.uri);
     return <div key={index} className="toolCallRow__sourceMedia">{block.text && <SourceText text={block.text} />}{src ? <audio controls preload="none" aria-label={block.filename || 'Audio result'} src={src} /> : <span>Audio result is retained but has no playable host object.</span>}</div>;
@@ -86,14 +88,14 @@ function unsupportedNotice(block: Extract<ToolResultBlock, { kind: 'opaque' }>):
   return `The source block “${sourceType}” is unsupported here. It remains recoverable in the complete original result.`;
 }
 
-export function ToolResultContent({ blocks }: { blocks: readonly ToolResultBlock[] }) {
+export function ToolResultContent({ blocks, rowStateKey = 'tool-result' }: { blocks: readonly ToolResultBlock[]; rowStateKey?: string }) {
   return <>
-    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} />)}</div>}
+    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} rowStateKey={rowStateKey} />)}</div>}
   </>;
 }
 
-export function ToolResultAudit({ blocks, originalResult, structuredContent, auditOpen = false }: {
-  blocks: readonly ToolResultBlock[]; originalResult?: ToolResultArtifactRef; structuredContent?: unknown; auditOpen?: boolean;
+export function ToolResultAudit({ blocks, originalResult, structuredContent, auditOpen = false, rowStateKey = 'tool-audit' }: {
+  blocks: readonly ToolResultBlock[]; originalResult?: ToolResultArtifactRef; structuredContent?: unknown; auditOpen?: boolean; rowStateKey?: string;
 }) {
   const originalHref = safeObjectURI(originalResult?.uri);
   const originalDownloadHref = objectDownloadURI(originalResult?.uri, 'mcp-result.json');
@@ -105,20 +107,21 @@ export function ToolResultAudit({ blocks, originalResult, structuredContent, aud
     {preserved.length > 0 && <><div className="toolCallRow__auditLabel">Preserved block metadata and unsupported payload references</div><pre className="toolCallRow__metadata">{JSON.stringify(preserved, null, 2)}</pre></>}
     {originalDownloadHref && <a className="toolCallRow__download" href={originalDownloadHref}>Download complete original MCP result</a>}
     {originalResult && <div className="toolCallRow__identity">Original result: {originalResult.size} bytes · SHA-256 {originalResult.sha256}</div>}
-    {originalResult && originalHref && <ExactOriginalPreview artifact={originalResult} href={originalHref} auditOpen={auditOpen} />}
+    {originalResult && originalHref && <ExactOriginalPreview artifact={originalResult} href={originalHref} auditOpen={auditOpen} rowStateKey={rowStateKey} />}
     {originalResult && structuredContent !== undefined && <div className="toolCallRow__sourceText">Structured content is included in the preserved original result.</div>}
     {!originalResult && structuredContent !== undefined && <><div className="toolCallRow__auditLabel">Structured content</div><CopyJSON text={JSON.stringify(structuredContent, null, 2)} label="structured content" /></>}
   </>;
 }
 
 const inlineAuditLimit = 256 * 1024;
+const idleOriginalPreview = { status: 'idle' as const };
 
-function ExactOriginalPreview({ artifact, href, auditOpen }: { artifact: ToolResultArtifactRef; href: string; auditOpen: boolean }) {
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; text?: string; message?: string }>({ status: 'idle' });
-  const started = useRef(false);
+function ExactOriginalPreview({ artifact, href, auditOpen, rowStateKey }: { artifact: ToolResultArtifactRef; href: string; auditOpen: boolean; rowStateKey: string }) {
+  const [state, setState] = useTranscriptRowValue<{ status: 'idle' | 'loading' | 'ready' | 'error'; text?: string; message?: string; started?: boolean }>(rowStateKey, 'tool.originalPreview', idleOriginalPreview);
+  const [previewOpen, setPreviewOpen] = useTranscriptRowValue(rowStateKey, 'tool.originalPreviewOpen', false);
   const load = async () => {
-    if (started.current) return;
-    started.current = true;
+    if (state.started) return;
+    setState((old) => ({ ...old, started: true }));
     if (artifact.size > inlineAuditLimit) { setState({ status: 'error', message: 'Original result exceeds the 256 KiB inline preview limit. Download it or retrieve bounded chunks with mcp.read_result.' }); return; }
     if (!/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(artifact.uri)
       || artifact.media_type !== 'application/json' || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
@@ -149,9 +152,9 @@ function ExactOriginalPreview({ artifact, href, auditOpen }: { artifact: ToolRes
       setState({ status: 'error', message: 'Could not verify the exact original result bytes. The download remains available.' });
     }
   };
-  useEffect(() => { if (auditOpen) void load(); }, [auditOpen]);
-  return <details className="toolCallRow__sourceJSON toolCallRow__exactOriginal">
-    <summary>View exact original JSON</summary>
+  useEffect(() => { if (auditOpen && state.status === 'idle') void load(); }, [auditOpen, state.status]);
+  return <details className="toolCallRow__sourceJSON toolCallRow__exactOriginal" open={previewOpen}>
+    <summary onClick={(event) => { event.preventDefault(); setPreviewOpen((value) => !value); }}>View exact original JSON</summary>
     {state.status === 'idle' && <span>Open this preview to verify the owned object before displaying or copying it.</span>}
     {state.status === 'loading' && <span role="status">Verifying original result bytes…</span>}
     {state.status === 'ready' && state.text !== undefined && <><div className="toolCallRow__auditLabel">Verified original JSON text</div><CopyJSON text={state.text} label="exact original MCP result JSON" /></>}

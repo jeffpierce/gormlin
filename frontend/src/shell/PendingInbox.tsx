@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { PendingInboxChip } from './useConversationInbox';
@@ -9,6 +9,7 @@ import { inboxDeliveryUncertain, queuedGlyphState, queuedInChat, queuedPreview, 
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './PendingInbox.css';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 export interface InboxComposerControl {
   readonly chips: readonly PendingInboxChip[];
@@ -38,24 +39,49 @@ const actionable = (chip: PendingInboxChip) => removable(chip) || !waiting(chip)
 
 /** A shared batch heading needs one copy of an identical passive status.
  * Every actionable item keeps its own controls and original inbox identity. */
-export function PendingInboxStatuses({ chips, control }: { chips: readonly PendingInboxChip[]; control: InboxComposerControl }) {
+export function PendingInboxStatuses({ chips, control, rowStateKey }: { chips: readonly PendingInboxChip[]; control: InboxComposerControl; rowStateKey?: string }) {
   const passive = new Set<string>();
   return <>{chips.filter((chip) => {
     if (actionable(chip)) return true;
     const status = queuedStateWord(chip.item);
     if (passive.has(status)) return false;
     passive.add(status); return true;
-  }).map((chip) => <PendingInboxStatus key={chip.item.item_id} chip={chip} control={control} />)}</>;
+  }).map((chip) => <PendingInboxStatus key={chip.item.item_id} chip={chip} control={control}
+    rowStateKey={rowStateKey === undefined ? undefined : `${rowStateKey}/${chip.item.item_id}`} />)}</>;
 }
 
 /** Message actions live with that message's state word. Opening these controls
  * never creates another delivery path or duplicates its content. `subject`
  * names the row the word belongs to, for its accessible name. */
-export function PendingInboxStatus({ chip, control, subject }: { chip: PendingInboxChip; control: InboxComposerControl; subject?: string }) {
+type PendingInboxStatusProps = { chip: PendingInboxChip; control: InboxComposerControl; subject?: string; rowStateKey?: string };
+type StatusStateProps = { editing: boolean; setEditing: Dispatch<SetStateAction<boolean>>; draft: string; setDraft: Dispatch<SetStateAction<string>>;
+  error: string; setError: Dispatch<SetStateAction<string>>; busy: boolean; setBusy: Dispatch<SetStateAction<boolean>>;
+  actionsOpen: boolean; setActionsOpen: Dispatch<SetStateAction<boolean>> };
+
+export function PendingInboxStatus(props: PendingInboxStatusProps) {
+  return props.rowStateKey === undefined ? <LocalPendingInboxStatus {...props} /> : <TranscriptPendingInboxStatus {...props} rowStateKey={props.rowStateKey} />;
+}
+
+function LocalPendingInboxStatus({ chip, control, subject }: PendingInboxStatusProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  return <PendingInboxStatusView chip={chip} control={control} subject={subject} state={{ editing, setEditing, draft, setDraft, error, setError, busy, setBusy, actionsOpen, setActionsOpen }} />;
+}
+
+function TranscriptPendingInboxStatus({ chip, control, subject, rowStateKey }: PendingInboxStatusProps & { rowStateKey: string }) {
+  const [editing, setEditing] = useTranscriptRowValue(rowStateKey, 'inbox.editing', false);
+  const [draft, setDraft] = useTranscriptRowValue(rowStateKey, 'inbox.draft', '');
+  const [error, setError] = useTranscriptRowValue(rowStateKey, 'inbox.error', '');
+  const [busy, setBusy] = useTranscriptRowValue(rowStateKey, 'inbox.busy', false);
+  const [actionsOpen, setActionsOpen] = useTranscriptRowValue(rowStateKey, 'inbox.actionsOpen', false);
+  return <PendingInboxStatusView chip={chip} control={control} subject={subject} state={{ editing, setEditing, draft, setDraft, error, setError, busy, setBusy, actionsOpen, setActionsOpen }} />;
+}
+
+function PendingInboxStatusView({ chip, control, subject, state }: PendingInboxStatusProps & { state: StatusStateProps }) {
+  const { editing, setEditing, draft, setDraft, error, setError, busy, setBusy, actionsOpen, setActionsOpen } = state;
   const canEdit = editable(chip);
   const word = chip.refused ? 'Send refused' : chip.error ? 'Send failed' : queuedStateWord(chip.item);
   const glyph = <StatusIndicator state={stateFor(chip.error ? 'failed' : queuedGlyphState(chip.item))} showWord={false} />;
@@ -66,8 +92,8 @@ export function PendingInboxStatus({ chip, control, subject }: { chip: PendingIn
     finally { setBusy(false); }
   };
   if (!actionable(chip) && !editing) return <span className="pendingInbox__status" role="status" aria-label={subject ? `${word}, ${subject}` : undefined}>{glyph}{word}</span>;
-  return <details className="pendingInbox__actions">
-    <summary className="target-size" aria-label={subject ? `${word}, ${subject}, options` : undefined}><span className="pendingInbox__state">{glyph}{word}</span></summary>
+  return <details className="pendingInbox__actions" open={actionsOpen}>
+    <summary className="target-size" aria-label={subject ? `${word}, ${subject}, options` : undefined} onClick={(event) => { event.preventDefault(); setActionsOpen((value) => !value); }}><span className="pendingInbox__state">{glyph}{word}</span></summary>
     <div className="pendingInbox__actionBody">
       {chip.item.cause && !waiting(chip) && <span>{deliveryUncertain(chip) ? 'This message may already have reached the model. Sending another copy could duplicate it.' : saveUnknown(chip) ? 'This message may already be on its way.' : chip.item.cause}</span>}
       {editing ? <><textarea aria-label="Edit pending message" value={draft} onChange={(event) => setDraft(event.target.value)} />

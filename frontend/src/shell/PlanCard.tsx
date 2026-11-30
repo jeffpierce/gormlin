@@ -1,6 +1,6 @@
 import { failureSentence } from './failureSentence';
 import { CodedMessage } from './CodedMessage';
-import { useId, useState, useEffect, useRef } from 'react';
+import { useId, useRef } from 'react';
 import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS } from '../bridge/planClient';
 import type { GoalStep, PlanRecord } from '../bridge/generated/plan.gen';
 import { GoalSteps } from '../goals/GoalSteps';
@@ -8,10 +8,12 @@ import { PlanStepsEditor, stepsProblem } from './PlanStepsEditor';
 import { useSurroundingPlan, type PlanSurface } from './planSurface';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import './PlanCard.css';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 type Mode = 'view' | 'edit' | 'reject';
 const messageOf = (cause: unknown): string => cause instanceof Error ? failureSentence(cause.message) : 'The host could not be reached.';
 const length = (text: string): number => Array.from(text).length;
+const EMPTY_STEPS: readonly GoalStep[] = [];
 
 const STATE_WORD: Record<PlanRecord['state'], string> = {
   proposed: 'Waiting for your decision', approved: 'Approved', rejected: 'Rejected', superseded: 'Replaced by a newer plan',
@@ -33,7 +35,8 @@ function Decided({ record }: { readonly record: PlanRecord }) {
 
 /** The plan the agent proposed, with the operator's decision. The text and the
  * decision come from transcript lines, so the card reads the same after a restart. */
-export function PlanCard({ toolCallId, planText, declared }: { readonly toolCallId: string; readonly planText: string;
+export function PlanCard({ toolCallId, planText, declared, rowStateKey }: { readonly toolCallId: string; readonly planText: string;
+  readonly rowStateKey: string;
   readonly declared: { readonly objective: string; readonly steps: readonly GoalStep[] } | null }) {
   const surface = useSurroundingPlan();
   const record = surface?.state?.plans.find((plan) => plan.tool_call_id === toolCallId);
@@ -42,32 +45,30 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
   const recovering = Boolean(record?.approval && !record.approval.complete && !record.approval.abandoned);
   const shownObjective = record?.edited_objective ?? record?.objective ?? declared?.objective ?? '';
   const shownSteps: readonly GoalStep[] = record?.edited_steps ?? (record?.steps?.length ? record.steps : declared?.steps) ?? [];
-  const [objectiveDraft, setObjectiveDraft] = useState('');
-  const [stepsDraft, setStepsDraft] = useState<readonly GoalStep[]>([]);
-  const [mode, setMode] = useState<Mode>('view');
-  const [draft, setDraft] = useState('');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [unsent, setUnsent] = useState<string | null>(null);
+  const identity = `${surface?.conversationId ?? ''}/${toolCallId}`;
+  const stateKey = `${rowStateKey}/${identity}`;
+  const [objectiveDraft, setObjectiveDraft] = useTranscriptRowValue(stateKey, 'plan.objectiveDraft', '');
+  const [stepsDraft, setStepsDraft] = useTranscriptRowValue<readonly GoalStep[]>(stateKey, 'plan.stepsDraft', EMPTY_STEPS);
+  const [mode, setMode] = useTranscriptRowValue<Mode>(stateKey, 'plan.mode', 'view');
+  const [draft, setDraft] = useTranscriptRowValue(stateKey, 'plan.draft', '');
+  const [reason, setReason] = useTranscriptRowValue(stateKey, 'plan.reason', '');
+  const [busy, setBusy] = useTranscriptRowValue(stateKey, 'plan.busy', false);
+  const [error, setError] = useTranscriptRowValue<string | null>(stateKey, 'plan.error', null);
+  const [unsent, setUnsent] = useTranscriptRowValue<string | null>(stateKey, 'plan.unsent', null);
   const editId = useId(); const objectiveId = useId(); const reasonId = useId(); const errorId = useId();
 
-  const identity = `${surface?.conversationId ?? ''}/${toolCallId}`;
   const current = useRef(identity);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   current.current = identity;
-  useEffect(() => { setError(null); setUnsent(null); setBusy(false); setMode('view'); }, [identity]);
   const settle = async (decision: 'approve' | 'reject' | 'stop_recovery', surfaceNow: PlanSurface, extra: { editedPlan?: string; editedObjective?: string; editedSteps?: readonly GoalStep[]; reason?: string; recreateMissingGoal?: boolean }) => {
     const started = identity;
     setBusy(true); setError(null);
     try {
       const decided = await surfaceNow.decide({ toolCallId, decision, ...extra });
-      if (!mounted.current || current.current !== started) return;
+      if (current.current !== started) return;
       setMode('view');
       if (decided.message && surfaceNow.send(decided.message) === null) setUnsent(decided.message);
-    } catch (cause) { if (mounted.current && current.current === started) setError(messageOf(cause)); }
-    finally { if (mounted.current && current.current === started) setBusy(false); }
+    } catch (cause) { if (current.current === started) setError(messageOf(cause)); }
+    finally { if (current.current === started) setBusy(false); }
   };
   const retrySend = (surfaceNow: PlanSurface) => {
     if (unsent !== null && surfaceNow.send(unsent) !== null) setUnsent(null);

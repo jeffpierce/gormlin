@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { TranscriptRow } from './TranscriptRow';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
@@ -7,6 +7,7 @@ import type { Outcome } from '../bridge/generated/childResult.gen';
 import { decodeChildResult, reportUndecodableChildResult, type ChildResultFacts } from './childResultDeclaration';
 import { useChildResultLabel } from './childResultLabels';
 import './ChildResultInput.css';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 export interface ChildResultOpenRequest { readonly resultId: string; readonly parentConversationId: string; readonly parentMessageId: string }
 
@@ -23,6 +24,7 @@ export interface ChildResultCardProps extends OpenProps {
   /** The item's own Content text: decoded as the declared kind, and shown raw only when it cannot be. */
   readonly content: string;
   readonly onOpenLink?: (url: string) => void;
+  readonly rowStateKey: string;
 }
 
 function statusFor(outcome: Outcome) {
@@ -43,17 +45,18 @@ function OpenChild({ resultID, onOpen, parentConversationId, parentMessageId }: 
 /** An inbox item the host declared a child result, drawn from its own Content
  * decoded as that kind. Content that does not decode says so visibly and keeps
  * the raw text one click away; it never falls back silently. */
-export function ChildResultCard({ declaration, itemID, content, onOpenLink, ...open }: ChildResultCardProps) {
+export function ChildResultCard({ declaration, itemID, content, onOpenLink, rowStateKey, ...open }: ChildResultCardProps) {
+  const [rawOpen, setRawOpen] = useTranscriptRowValue(rowStateKey, 'child.rawOpen', false);
   const decoded = decodeChildResult(declaration, content);
   const cause = decoded.ok ? undefined : decoded.cause;
   const resultID = decoded.ok ? decoded.facts.resultID : decoded.resultID;
   useEffect(() => { if (cause !== undefined) reportUndecodableChildResult(itemID, { cause, resultID }); }, [itemID, cause, resultID]);
   if (!decoded.ok) return <div className="childResultCard__undecodable" role="note" data-inbox-item={itemID}>
     <p>Child result could not be shown: {decoded.cause}</p>
-    <details><summary className="toolCallRow__resultDetailsSummary">Raw text</summary><pre className="childResultCard__raw">{content}</pre></details>
+    <details open={rawOpen}><summary className="toolCallRow__resultDetailsSummary" onClick={(event) => { event.preventDefault(); setRawOpen((value) => !value); }}>Raw text</summary><pre className="childResultCard__raw">{content}</pre></details>
     <OpenChild resultID={resultID} {...open} />
   </div>;
-  return <WorkerResultRow facts={decoded.facts} onOpenLink={onOpenLink} {...open} />;
+  return <WorkerResultRow facts={decoded.facts} onOpenLink={onOpenLink} rowStateKey={rowStateKey} {...open} />;
 }
 
 /* Drawn by THE transcript row (TranscriptRow.tsx), like tool calls and
@@ -61,13 +64,14 @@ export function ChildResultCard({ declaration, itemID, content, onOpenLink, ...o
  * A worker's result delivered to the agent is the agent's input, not the
  * person's conversation: it starts as ONE line (task title: first line of the
  * reply, or the host's note when there is none) and opens on request. */
-function WorkerResultRow({ facts, onOpenLink, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void }) {
+function WorkerResultRow({ facts, onOpenLink, rowStateKey, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void; readonly rowStateKey: string }) {
   const { label } = useChildResultLabel(facts.resultID);
   const status = statusFor(facts.outcome);
   const word: string = facts.admissionDecision?.label ?? status.word;
   const hasReply = facts.finalText.trim() !== '';
   const note = facts.admissionDecision?.reason ?? (facts.note || (hasReply ? '' : 'The child returned no final text.'));
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useTranscriptRowValue(rowStateKey, 'worker.expanded', false);
+  const [technicalOpen, setTechnicalOpen] = useTranscriptRowValue(rowStateKey, 'worker.technicalOpen', false);
   const agent = label?.agent || facts.agentID || 'child';
   const title = label?.title ?? '';
   const summary = expanded ? title : [title, oneLine(hasReply ? facts.finalText : note)].filter((part) => part !== '').join(': ');
@@ -87,7 +91,7 @@ function WorkerResultRow({ facts, onOpenLink, ...open }: OpenProps & { readonly 
       {quiet > 0 ? <p className="childResultCard__meta">{quiet === 1 ? '1 earlier turn' : `${quiet} earlier turns`} ended with no text while this child's own work ran; recorded without waking this conversation.</p> : null}
     </div>
     <OpenChild resultID={facts.resultID} {...open} />
-    <details className="toolCallRow__resultDetails"><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
+    <details className="toolCallRow__resultDetails" open={technicalOpen}><summary className="toolCallRow__resultDetailsSummary" onClick={(event) => { event.preventDefault(); setTechnicalOpen((value) => !value); }}>Technical details</summary>
       <dl className="toolCallRow__resultDetailsBody">
         <dt>{facts.admissionDecision ? 'Dispatch outcome' : 'Outcome'}</dt><dd>{facts.outcome}</dd>
         <dt>Agent</dt><dd>{facts.agentID}</dd>

@@ -1,6 +1,7 @@
 import { sha256 } from '../bridge/browserCrypto';
 import { useCallback, useEffect, useState } from 'react';
 import { artifactImageSrc } from './transcriptModel';
+import { useTranscriptRowCleanup, useTranscriptRowValue } from './TranscriptRowState';
 
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const OBJECT_URI = /^gormlin-objects:\/\/sha256\/([0-9a-f]{2})\/([0-9a-f]{2})\/([0-9a-f]{64})$/;
@@ -131,4 +132,60 @@ export function useVerifiedImage(input: VerifiedImageInput): VerifiedImageState 
   }, [input.mediaType, input.size, input.uri, legacyReference, objectReference, reloadKey]);
 
   return { ...state, reloadKey, retry, reportDecodeFailure };
+}
+
+interface StoredVerifiedImageState extends Omit<VerifiedImageState, 'retry' | 'reportDecodeFailure'> {
+  readonly request?: Promise<string>;
+}
+
+const STORED_IMAGE_LOADING: StoredVerifiedImageState = { status: 'loading', reloadKey: 0 };
+
+/** Transcript images keep their verification request and object URL in the
+ * per-conversation row store while a virtual row is unmounted. */
+export function useStoredVerifiedImage(input: VerifiedImageInput, rowStateKey: string): VerifiedImageState {
+  const stateField = `image.verification.${input.uri}`;
+  const [state, setState] = useTranscriptRowValue<StoredVerifiedImageState>(rowStateKey, stateField, STORED_IMAGE_LOADING);
+  const trackCleanup = useTranscriptRowCleanup(rowStateKey, stateField);
+  const objectReference = OBJECT_URI.test(input.uri);
+  const legacyReference = input.uri.startsWith('gormlin-artifacts://');
+
+  const retry = useCallback(() => setState((current) => ({ status: 'loading', reloadKey: current.reloadKey + 1 })), [setState]);
+  const reportDecodeFailure = useCallback(() => {
+    trackCleanup(() => undefined);
+    setState((current) => ({ status: 'failed', error: 'The image could not be decoded.', reloadKey: current.reloadKey }));
+  }, [setState, trackCleanup]);
+
+  useEffect(() => {
+    if (state.status !== 'loading' || state.request !== undefined) return;
+    trackCleanup(() => undefined);
+    if (legacyReference) {
+      setState({ status: 'ready', src: artifactImageSrc(input.uri), reloadKey: state.reloadKey });
+      return;
+    }
+    if (!objectReference) {
+      setState({ status: 'failed', error: 'Image reference was unsupported.', reloadKey: state.reloadKey });
+      return;
+    }
+    const controller = new AbortController();
+    let disposed = false;
+    let objectURL: string | undefined;
+    const request = fetchVerifiedImage(input, controller.signal);
+    setState({ status: 'loading', reloadKey: state.reloadKey, request });
+    trackCleanup(() => {
+      disposed = true;
+      controller.abort();
+      if (objectURL !== undefined) URL.revokeObjectURL(objectURL);
+    });
+    request.then((src) => {
+      objectURL = src;
+      if (disposed) { URL.revokeObjectURL(src); return; }
+      setState((current) => current.request === request
+        ? { status: 'ready', src, reloadKey: state.reloadKey } : current);
+    }, (cause: unknown) => {
+      if (!disposed && !controller.signal.aborted) setState((current) => current.request === request
+        ? { status: 'failed', error: imageError(cause), reloadKey: state.reloadKey } : current);
+    });
+  }, [input.mediaType, input.size, input.uri, legacyReference, objectReference, setState, state.reloadKey, state.request, state.status, trackCleanup]);
+
+  return { ...state, retry, reportDecodeFailure };
 }

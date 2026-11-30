@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { TranscriptRow } from './TranscriptRow';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 /*
  * Thinking rows use the idle glyph: the hollow pending circle from the shared
@@ -20,6 +21,7 @@ export interface ThinkingDisclosureProps {
   readonly text: string;
   /** Initial open state. A change resets every row to the new default. */
   readonly defaultOpen: boolean;
+  readonly rowStateKey: string;
 }
 
 /*
@@ -28,12 +30,12 @@ export interface ThinkingDisclosureProps {
  * panel. defaultOpen comes from Admin > General "Show thinking by default";
  * a change of that default resets every row to it.
  */
-export function ThinkingDisclosure({ text, defaultOpen }: ThinkingDisclosureProps) {
-  return <ThinkingRow key={defaultOpen ? 'open' : 'closed'} text={text} defaultOpen={defaultOpen} />;
+export function ThinkingDisclosure({ text, defaultOpen, rowStateKey }: ThinkingDisclosureProps) {
+  return <ThinkingRow key={defaultOpen ? 'open' : 'closed'} text={text} defaultOpen={defaultOpen} rowStateKey={rowStateKey} />;
 }
 
-function ThinkingRow({ text, defaultOpen }: ThinkingDisclosureProps) {
-  const [expanded, setExpanded] = useState(defaultOpen);
+function ThinkingRow({ text, defaultOpen, rowStateKey }: ThinkingDisclosureProps) {
+  const [expanded, setExpanded] = useTranscriptRowValue(rowStateKey, 'thinking.expanded', defaultOpen);
   // Model thinking often ends in blank lines (dead space under every block)
   // and its **headings** arrived as raw asterisks.
   const body = text.trim();

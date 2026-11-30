@@ -104,12 +104,12 @@ const sample = (turns) => {
   navStart.focus();
   flushSync(() => navStart.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
   if (document.activeElement?.getAttribute('data-transcript-row-id') !== nextId) throw new Error(`keyboard navigation focused ${document.activeElement?.getAttribute('data-transcript-row-id') ?? document.activeElement?.tagName}, expected ${nextId}`);
-  return { turns, runs: runMedians.length, visibleRows, firstMounted: mounted[0]?.dataset.transcriptRowId,
+  return { turns, runs: runMedians.length, visibleRows, componentsPerDelta: visibleRows, firstMounted: mounted[0]?.dataset.transcriptRowId,
     lastMounted: mounted.at(-1)?.dataset.transcriptRowId, followPinned: true, scrolledBackPreserved: true,
     newerNotice: true, olderAnchorRetained: true, rowLabelsKept: true, focusedRowRetained: true,
     keyboardReveal: true, medianMsPerDelta: runMedians[2].toFixed(3) };
 };
-console.log('Real Transcript + TranscriptViewport; five batches of 10 tail updates; also asserts pinned follow and scrolled-back position/newer notice.');
+console.log('Real Transcript + TranscriptViewport; five batches of 10 tail updates; componentsPerDelta is the mounted message-row count. Also asserts pinned follow and scrolled-back position/newer notice.');
 const results = [50, 500, 2000].map(sample);
 console.table(results);
 console.log(`RESULT ${JSON.stringify(results)}`);

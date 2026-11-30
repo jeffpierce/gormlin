@@ -52,6 +52,7 @@ const vite = await createServer({ configFile: './vite.config.ts', server: { midd
 after(async () => { await vite.close(); dom.window.close(); });
 const { Transcript } = await vite.ssrLoadModule('/src/shell/Transcript.tsx');
 const { TranscriptViewport } = await vite.ssrLoadModule('/src/shell/TranscriptViewport.tsx');
+const { ToolCallRow } = await vite.ssrLoadModule('/src/shell/ToolCallRow.tsx');
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
 const h = React.createElement;
@@ -60,7 +61,7 @@ const makeRows = (count) => Array.from({ length: count }, (_, index) => ({
   segments: [{ kind: 'text', id: `s${index}`, text: `Message ${index}` }],
 }));
 
-function fixture(count = 100) {
+function fixture(count = 100, renderToolCall = () => null, pendingInbox) {
   resizeObservers = [];
   measuredHeights.clear(); forcedGroupHeights.clear();
   const root = createRoot(document.getElementById('root'));
@@ -79,7 +80,7 @@ function fixture(count = 100) {
     const history = { hasOlder: true, loading: false, failure: null, prependCount,
       load: async () => ref.current.prepend(), refresh: async () => undefined };
     return h(TranscriptViewport, { revision: `${messages.length}:${revision}`, olderHistory: history },
-      h(Transcript, { messages, renderToolCall: () => null }));
+      h(Transcript, { messages, renderToolCall, pendingInbox }));
   }
   flushSync(() => root.render(h(Harness)));
   const scroller = document.querySelector('.transcriptViewport__scroller');
@@ -169,5 +170,67 @@ test('keyboard reveal mounts and focuses a row outside the current window', asyn
     const target = f.scroller.querySelector('[data-transcript-row-id="m90"]');
     assert.ok(target, 'revealed row is mounted');
     assert.equal(document.activeElement, target, 'revealed row receives keyboard focus');
+  } finally { await f.close(); }
+});
+
+test('user disclosures, tool audit and queued-message edit state survive virtual row unmount/remount', async () => {
+  const pendingChip = { item: { item_id: 'queued-0', state: 'pending', origin: 'operator', content: { blocks: [{ type: 'text', text: 'queued text' }] } }, held: true };
+  const pendingInbox = { chips: [pendingChip], busy: false, interrupt: async () => undefined, escape: () => false,
+    edit: async () => undefined, remove: async () => ({}), retry: async () => undefined, restore: async () => undefined,
+    returnUndelivered: async () => undefined, pauseEdit: () => undefined, cancelEdit: () => undefined };
+  const renderToolCall = (_segment, context) => h(ToolCallRow, {
+    status: { kind: 'completed', word: 'Completed', textColorToken: 'text-success' }, name: 'shell', summary: 'Completed', detail: 'output',
+    rowStateKey: context.rowStateKey,
+  });
+  const f = fixture(100, renderToolCall, pendingInbox);
+  try {
+    const messages = makeRows(100);
+    messages[0].inboxItemIDs = ['queued-0'];
+    messages[0].segments = [{ kind: 'thinking', id: 'thinking-0', text: 'private reasoning' }];
+    messages[1].segments = [{ kind: 'inbox', id: 'worker-1', itemIDs: ['worker-result'], origin: 'agent', deliveryState: 'delivered',
+      childResult: { kind: 'child_result.v1', result_id: 'worker-result' }, text: JSON.stringify({ schema_version: 'gormlin.work.child-result-input.v1', observation: {
+        schema_version: 'gormlin.work.child-result.v1', result_id: 'worker-result', outcome: 'completed',
+        child: { standing_agent_id: 'agent:scout' }, response: { blocks: [{ type: 'text', text: 'done' }] },
+        transcript: { delivery: 'final_text_only.v1', tool_calls: 0, final_text: 'done' },
+      } }), images: [] }];
+    messages[2].segments = [{ kind: 'tool-call', id: 'audit-2', toolCall: {} }];
+    flushSync(() => f.ref.current.set(messages));
+    f.scroller.scrollTop = 0;
+    flushSync(() => f.scroller.dispatchEvent(new Event('scroll')));
+    const thinking = document.querySelector('[data-transcript-row-id="m0"] button[aria-expanded]');
+    const worker = document.querySelector('[data-transcript-row-id="m1"] .toolCallRow__toggle');
+    assert.ok(thinking && worker, 'thinking and worker rows mounted at the start');
+    flushSync(() => { thinking.click(); worker.click(); });
+    const tool = document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__toggle');
+    assert.ok(tool, 'tool row mounted');
+    flushSync(() => tool.click());
+    const audit = document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__resultDetails');
+    assert.ok(audit, 'tool audit disclosure mounted after opening the tool row');
+    flushSync(() => audit.querySelector('summary').click());
+    assert.equal(document.querySelector('[data-transcript-row-id="m0"] button[aria-expanded]').getAttribute('aria-expanded'), 'false');
+    assert.equal(document.querySelector('[data-transcript-row-id="m1"] .toolCallRow__toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__resultDetails').open, true);
+
+    const pendingDetails = document.querySelector('[data-transcript-row-id="m0"] .pendingInbox__actions');
+    flushSync(() => pendingDetails.querySelector('summary').click());
+    flushSync(() => pendingDetails.querySelector('button').click());
+    assert.equal(document.querySelector('[data-transcript-row-id="m0"] textarea[aria-label="Edit pending message"]').value, 'queued text');
+
+    const outsideFocus = document.createElement('button'); document.body.append(outsideFocus); outsideFocus.focus();
+    assert.equal(document.activeElement, outsideFocus, 'focus moved outside the transcript before scrolling');
+    f.scroller.scrollTop = 7000;
+    flushSync(() => f.scroller.dispatchEvent(new Event('scroll')));
+    assert.equal(document.querySelector('[data-transcript-row-id="m0"]'), null, 'old rows actually unmounted');
+    f.scroller.scrollTop = 0;
+    flushSync(() => f.scroller.dispatchEvent(new Event('scroll')));
+    assert.equal(document.querySelector('[data-transcript-row-id="m0"] button[aria-expanded]').getAttribute('aria-expanded'), 'false');
+    assert.equal(document.querySelector('[data-transcript-row-id="m1"] .toolCallRow__toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(document.querySelector('[data-transcript-row-id="m2"] .toolCallRow__resultDetails').open, true);
+    const restoredPendingDetails = document.querySelector('[data-transcript-row-id="m0"] .pendingInbox__actions');
+    assert.equal(restoredPendingDetails.open, true);
+    assert.equal(document.querySelector('[data-transcript-row-id="m0"] textarea[aria-label="Edit pending message"]').value, 'queued text');
+    outsideFocus.remove();
   } finally { await f.close(); }
 });
