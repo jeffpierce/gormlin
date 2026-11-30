@@ -41,18 +41,6 @@ func safeCause(err error) string {
 	}
 }
 
-func callFailureCause(ctx context.Context, err error) string {
-	if ctx != nil && ctx.Err() != nil {
-		switch {
-		case errors.Is(context.Cause(ctx), context.DeadlineExceeded):
-			return "timed_out"
-		case errors.Is(context.Cause(ctx), context.Canceled):
-			return "cancelled"
-		}
-	}
-	return safeCause(err)
-}
-
 func safeError(err error) error {
 	if err == nil {
 		return nil

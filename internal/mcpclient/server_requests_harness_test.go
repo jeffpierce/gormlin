@@ -144,7 +144,7 @@ func (h *harness) waitQuestion() askuser.Question {
 // receipts copies the server-request and capability receipts into the test
 // output, where the run's evidence is read.
 func (h *harness) receipts() {
-	for _, words := range [][]string{{"capabilities negotiated"}, {"server request settled"}, {"roots changed"}, {"stopped call told"}, {"answered the server first"}, {"input round"}, {"question shape"}, {"sampling"}, {"link required"}} {
+	for _, words := range [][]string{{"capabilities negotiated"}, {"server request settled"}, {"roots changed"}, {"unit_kind=mcp.call"}, {"question shape"}, {"sampling"}, {"link required"}} {
 		for _, line := range h.log.lines(words...) {
 			h.t.Log(line)
 		}

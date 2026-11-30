@@ -53,11 +53,18 @@ func (w *linkWaiters) complete(id string) bool {
 	return ok
 }
 
-// answerLinkRequired handles a call refused with -32042. handled is false for
-// any other error; failure, when set, is the plain sentence the call ends with.
-func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, err error) (handled bool, failure error, cause string) {
-	var refusal *jsonrpc.Error
-	if !errors.As(err, &refusal) || refusal.Code != mcp.CodeURLElicitationRequired {
+// answerLinkRequired handles a call refused with -32042. It reads only the
+// server's own answer to this round's request (rawObserver, by request id),
+// never the SDK's error: the SDK surfaces the JSON-RPC error in any non-2xx
+// body, whatever request it names, so another call's -32042 must not send
+// this person to its links or this call again. The SDK's error must say the
+// same: the round ended refused with that JSON-RPC code (sdkErr), so an answer
+// the SDK never read as one is not acted on. handled is false for anything
+// else; failure, when set, is the plain sentence the call ends with.
+func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, refusal *rpcAnswer, sdkErr error) (handled bool, failure error, cause string) {
+	var said *jsonrpc.Error
+	if refusal == nil || refusal.uncorrelated || refusal.malformed || refusal.Code != mcp.CodeURLElicitationRequired ||
+		!errors.As(sdkErr, &said) || said.Code != refusal.Code {
 		return false, nil, ""
 	}
 	var data struct {
