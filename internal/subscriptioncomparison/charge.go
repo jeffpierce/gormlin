@@ -39,20 +39,14 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 		PeriodStart: request.PeriodStart.UTC(), PeriodEnd: request.PeriodEnd.UTC(), Amount: request.Amount,
 		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: time.Now().UTC(),
 	}
-	written, err := s.log.Append(usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item})
+	err := s.log.AppendRequired(usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item})
 	if err != nil {
 		return seam.SubscriptionChargeEvidence{}, fmt.Errorf("subscription comparison: persist charge evidence: %w", err)
 	}
 	s.evidence = append(s.evidence, item)
-	decision := "written"
-	if !written {
-		// The usage log holds the line and retries it; the charge itself is
-		// recorded here and in memory, and the log names the loss.
-		decision = "held_for_retry"
-	}
 	s.slog.Info("subscription comparison: charge recorded", "module", "subscriptioncomparison", "evidence_id", item.EvidenceID,
 		"account_id", item.AccountID, "vendor_id", item.VendorID, "supersedes", item.SupersedesEvidenceID,
-		"path", usagelog.Path(item.RecordedAt), "decision", decision)
+		"path", usagelog.Path(item.RecordedAt), "decision", "written")
 	return item, nil
 }
 

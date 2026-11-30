@@ -162,7 +162,7 @@ func TestSidecarReadWithholdsAMissingEnvelopeWhileAPlacementIsMoving(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.beginPlacementMove("cmd-6") // a mover is renaming cmd-6's files and has not published "still"
+	s.beginPlacementMove("cmd-6")             // a mover is renaming cmd-6's files and has not published "still"
 	if err := os.Remove(active); err != nil { // the gap between the mover's two renames
 		t.Fatal(err)
 	}
