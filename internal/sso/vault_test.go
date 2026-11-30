@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ import (
 // Remove retires its File, so the vault must reopen it).
 func TestSealedVaultAcrossSignOutAndRestart(t *testing.T) {
 	root := t.TempDir()
-	vault := SealedVault(root)
+	vault := &sealCounter{Vault: SealedVault(root)}
 	// Gormlin without SSO restores at every boot: that read creates no key.
 	if _, err := vault.Read(); !os.IsNotExist(err) {
 		t.Fatalf("empty vault read: %v", err)
@@ -37,10 +38,18 @@ func TestSealedVaultAcrossSignOutAndRestart(t *testing.T) {
 	assertNoPlainToken(t, root)
 	// A restart is a new process: the restored authority carries on, and the
 	// old one does nothing more (two live authorities never share a vault).
+	// The restore shows the session signed in before it seals the redeemed refresh token (session.go restore:
+	// installLocked, then seal), so the state alone does not say the seal is done. Wait for the restore's vault
+	// write too: a seal still running when the test returns writes under the data root while the temporary
+	// directory is removed, and on Windows that removal fails with "The directory is not empty."
 	restart := func() *Authority {
+		sealed := vault.writes.Load()
 		next := r.authority(t)
 		next.Start()
 		waitFor(t, func() bool { s := next.View("").Session.State; return s == StateSignedIn || s == StateSignedOut })
+		if next.View("").Session.State == StateSignedIn {
+			waitFor(t, func() bool { return vault.writes.Load() > sealed })
+		}
 		return next
 	}
 	if r.a = restart(); r.a.View("").Session.State != StateSignedIn {
@@ -74,4 +83,17 @@ func assertNoPlainToken(t *testing.T, root string) {
 	if found == 0 {
 		t.Error("nothing was sealed under the data root")
 	}
+}
+
+// sealCounter counts the vault writes that have returned, so a test can wait for a seal that runs after the
+// session is already shown signed in.
+type sealCounter struct {
+	Vault
+	writes atomic.Int64
+}
+
+func (v *sealCounter) Write(plain []byte) error {
+	err := v.Vault.Write(plain)
+	v.writes.Add(1)
+	return err
 }
