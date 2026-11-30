@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ToolResultBlock } from './transcriptModel';
 import './Transcript.css';
 import { VerifiedImageView } from './VerifiedImageView';
@@ -23,7 +23,7 @@ import type { WaitingReply } from './conversationWaitingReply';
 import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSource';
 import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
 import { MessageTime, TurnDuration, onlyTimedToolRows } from './TranscriptTimes';
-
+import { TranscriptWindow } from './TranscriptWindow';
 /*
  * Design: centred measure; tool calls are single 26-34px rows, not bordered
  * cards; `thinking` rows are italic and use the idle glyph. Turn layout is
@@ -34,9 +34,7 @@ import { MessageTime, TurnDuration, onlyTimedToolRows } from './TranscriptTimes'
  * renderToolCall slot that receives the opaque tool-call payload and returns
  * the row markup.
  */
-
 export type TranscriptRole = 'user' | 'assistant';
-
 export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
 export interface TranscriptProvenance {
   readonly kind: TranscriptProvenanceKind;
@@ -48,7 +46,6 @@ export interface TranscriptProvenance {
   readonly standing_agent_id?: string;
   readonly conversation_id?: string;
 }
-
 /** Host chronology; timestamps may be displayed, never used as ordering keys. */
 export interface TranscriptChronology {
   readonly groupId: string;
@@ -68,7 +65,6 @@ export interface TranscriptChronology {
   readonly provenance?: TranscriptProvenance;
   readonly agentDefinition?: AppliedAgentDefinition;
 }
-
 export interface TranscriptTextSegment {
   readonly kind: 'text';
   readonly id: string;
@@ -253,40 +249,46 @@ function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentC
   const firstOfTurn = firstAssistantPerOperation(presentation.messages);
   const labeled = turnRoutes && turnRoutes.size > 0 ? firstOfTurn : undefined;
   const agentLabel = assistantLabel.startsWith('agent:') ? assistantLabel.split(':')[1] || assistantLabel : assistantLabel;
+  const renderMessage = (message: TranscriptMessage<TToolCall>) => (
+    <article
+      key={message.id}
+      className="gormlinTranscript__message"
+      data-role={message.role} data-msg-item="" data-transcript-row-id={message.id} tabIndex={-1}
+      data-context-menu-message-id={message.chronology?.hostMessageId ?? message.id}
+      data-context-menu-markdown={markdownText(message.segments)}
+      data-context-menu-failed={message.failed ? 'true' : 'false'}
+      aria-label={`${message.role === 'assistant' ? agentLabel : inputLabel(message.chronology?.provenance, message.accumulatedInput)} message`}
+    >
+      <div className="gormlinTranscript__heading">
+        {message.role === 'assistant' ? <>
+          <AppliedAgentInstructions definition={message.chronology?.agentDefinition} label={agentLabel} />
+          {!onlyTimedToolRows(message) && <MessageTime createdAt={message.chronology?.rowAt ?? message.chronology?.createdAt} />}
+          {firstOfTurn.has(message.id) && <TurnDuration createdAt={message.chronology?.createdAt} endedAt={message.chronology?.endedAt} running={message.chronology?.running} />}
+          {labeled?.has(message.id) && <TurnRouteLabel route={turnRoutes?.get(message.chronology?.operationId ?? '')} />}
+        </> : <span className="gormlinTranscript__humanHeading">
+          <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />
+        </span>}
+        <TranscriptOutcomeLabel label={presentation.outcomeLabels.get(message.id)} />
+        {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}
+        <TranscriptMessageActions message={message} onBranch={onBranch} />
+      </div>
+      <div className="gormlinTranscript__segments" data-context-menu-message-content="">
+        {message.role === 'user' && isRolloverHandoff(message.chronology?.provenance) ? <TranscriptHandoffCard text={markdownText(message.segments)} createdAt={message.chronology?.createdAt} onOpenLink={onOpenLink} /> : message.segments.map((segment) => (
+          <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
+        ))}
+      </div>
+    </article>
+  );
+  const handleMessageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => onMessageNavKeyDown(event,
+    presentation.messages.map((message) => message.id), (id) => {
+      const window = event.currentTarget.querySelector<HTMLElement>('.gormlinTranscript__window');
+      window?.dispatchEvent(new CustomEvent('gormlin-transcript-reveal', { detail: id }));
+    });
   return (
-    <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript" onKeyDown={onMessageNavKeyDown}>
+    <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript" onKeyDown={handleMessageKeyDown}>
       <div className="gormlinTranscript__measure">
         {messages.length === 0 && emptyMessage !== null && <p className="gormlinTranscript__empty">{emptyMessage}</p>}
-        {presentation.messages.map((message) => (
-          <article
-            key={message.id}
-            className="gormlinTranscript__message"
-            data-role={message.role} data-msg-item="" data-transcript-row-id={message.id} tabIndex={-1}
-            data-context-menu-message-id={message.chronology?.hostMessageId ?? message.id}
-            data-context-menu-markdown={markdownText(message.segments)}
-            data-context-menu-failed={message.failed ? 'true' : 'false'}
-            aria-label={`${message.role === 'assistant' ? agentLabel : inputLabel(message.chronology?.provenance, message.accumulatedInput)} message`}
-          >
-            <div className="gormlinTranscript__heading">
-              {message.role === 'assistant' ? <>
-                <AppliedAgentInstructions definition={message.chronology?.agentDefinition} label={agentLabel} />
-                {!onlyTimedToolRows(message) && <MessageTime createdAt={message.chronology?.rowAt ?? message.chronology?.createdAt} />}
-                {firstOfTurn.has(message.id) && <TurnDuration createdAt={message.chronology?.createdAt} endedAt={message.chronology?.endedAt} running={message.chronology?.running} />}
-                {labeled?.has(message.id) && <TurnRouteLabel route={turnRoutes?.get(message.chronology?.operationId ?? '')} />}
-              </> : <span className="gormlinTranscript__humanHeading">
-                <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />
-              </span>}
-              <TranscriptOutcomeLabel label={presentation.outcomeLabels.get(message.id)} />
-              {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}
-              <TranscriptMessageActions message={message} onBranch={onBranch} />
-            </div>
-            <div className="gormlinTranscript__segments" data-context-menu-message-content="">
-              {message.role === 'user' && isRolloverHandoff(message.chronology?.provenance) ? <TranscriptHandoffCard text={markdownText(message.segments)} createdAt={message.chronology?.createdAt} onOpenLink={onOpenLink} /> : message.segments.map((segment) => (
-                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
-              ))}
-            </div>
-          </article>
-        ))}
+        <TranscriptWindow items={presentation.messages} renderItem={renderMessage} />
         {waitingReply && <TranscriptWaitingRow key={waitingReply.operationId} assistantLabel={assistantLabel}
           modelName={waitingReply.modelName} parkId={waitingReply.parkId} onOpenPolicyPark={onOpenPolicyPark} announce={announceWaiting} />}
         {localNotices}
@@ -294,7 +296,5 @@ function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentC
     </div>
   );
 }
-
 export const Transcript = memo(TranscriptView) as typeof TranscriptView;
-
 export default Transcript;
