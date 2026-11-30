@@ -18,10 +18,16 @@ type replayPermit struct {
 	begin   func(seam.Accepted) (*seam.Accepted, error)
 	decide  func(seam.Accepted) (*seam.WorkAdmissionDecision, *seam.Accepted)
 	replay  *seam.Accepted
+	// savesPending: Prepare finished saving the replayed decision, which an
+	// earlier call left pending, as conversation/work_decision_pending.go does.
+	savesPending bool
 }
 
 func (*replayPermit) MatchesStores(seam.MessageStore, seam.DispatchJournal) bool { return true }
-func (p *replayPermit) Prepare(context.Context) (seam.SendCommand, *seam.Accepted, error) {
+func (p *replayPermit) Prepare(ctx context.Context) (seam.SendCommand, *seam.Accepted, error) {
+	if p.replay != nil && p.savesPending {
+		seam.NoteWorkDecisionSaved(ctx, seam.WorkAdmissionDecision{DecisionID: "decision-left-pending", Observation: *p.replay})
+	}
 	if p.replay != nil {
 		return seam.SendCommand{}, p.replay, nil
 	}
@@ -68,7 +74,8 @@ func replayTestAuthority(t *testing.T) (*Authority, seam.SendCommand) {
 // SendWork says Replayed exactly when the conversation store answered with a
 // decision it had already saved: a prepared replay, a same-command admission
 // replay, a same-command refusal replay, or a refusal another operation
-// saved first. A refusal this send saved, and a fresh admission, are not.
+// saved first. A refusal this send saved is not, and a prepared decision this
+// send finished saving from pending says SavedPendingDecision instead.
 func TestSendWorkSaysWhenTheAnswerIsAReplay(t *testing.T) {
 	saved := func(state seam.AcceptanceState) *seam.Accepted {
 		out := seam.Accepted{Envelope: seam.Envelope{OperationID: "op-saved-earlier"}, State: state}
@@ -81,32 +88,36 @@ func TestSendWorkSaysWhenTheAnswerIsAReplay(t *testing.T) {
 		return nil, seam.TypedError{Code: seam.CodeGenerationStale, Message: "synthetic admission refusal"}
 	}
 	for _, tc := range []struct {
-		name     string
-		permit   func(seam.SendCommand) *replayPermit
-		state    seam.AcceptanceState
-		replayed bool
+		name         string
+		permit       func(seam.SendCommand) *replayPermit
+		state        seam.AcceptanceState
+		replayed     bool
+		savedPending bool
 	}{
 		{"prepared replay", func(cmd seam.SendCommand) *replayPermit {
 			return &replayPermit{command: cmd, replay: saved(seam.AcceptanceRejected)}
-		}, seam.AcceptanceRejected, true},
+		}, seam.AcceptanceRejected, true, false},
+		{"prepared decision this send saved from pending", func(cmd seam.SendCommand) *replayPermit {
+			return &replayPermit{command: cmd, replay: saved(seam.AcceptanceRejected), savesPending: true}
+		}, seam.AcceptanceRejected, false, true},
 		{"same-command admission replay", func(cmd seam.SendCommand) *replayPermit {
 			return &replayPermit{command: cmd, begin: func(seam.Accepted) (*seam.Accepted, error) { return saved(seam.AcceptanceAccepted), nil }}
-		}, seam.AcceptanceAccepted, true},
+		}, seam.AcceptanceAccepted, true, false},
 		{"same-command refusal replay", func(cmd seam.SendCommand) *replayPermit {
 			return &replayPermit{command: cmd, begin: refuse, decide: func(seam.Accepted) (*seam.WorkAdmissionDecision, *seam.Accepted) {
 				return nil, saved(seam.AcceptanceRejected)
 			}}
-		}, seam.AcceptanceRejected, true},
+		}, seam.AcceptanceRejected, true, false},
 		{"refusal another operation saved", func(cmd seam.SendCommand) *replayPermit {
 			return &replayPermit{command: cmd, begin: refuse, decide: func(seam.Accepted) (*seam.WorkAdmissionDecision, *seam.Accepted) {
 				return &seam.WorkAdmissionDecision{Observation: *saved(seam.AcceptanceRejected)}, nil
 			}}
-		}, seam.AcceptanceRejected, true},
+		}, seam.AcceptanceRejected, true, false},
 		{"refusal saved by this send", func(cmd seam.SendCommand) *replayPermit {
 			return &replayPermit{command: cmd, begin: refuse, decide: func(accepted seam.Accepted) (*seam.WorkAdmissionDecision, *seam.Accepted) {
 				return &seam.WorkAdmissionDecision{Observation: accepted}, nil
 			}}
-		}, seam.AcceptanceRejected, false},
+		}, seam.AcceptanceRejected, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, cmd := replayTestAuthority(t)
@@ -114,9 +125,10 @@ func TestSendWorkSaysWhenTheAnswerIsAReplay(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SendWork: %v", err)
 			}
-			t.Logf("state=%s operation=%s replayed=%v", got.Accepted.State, got.Accepted.OperationID, got.Replayed)
-			if got.Accepted.State != tc.state || got.Replayed != tc.replayed {
-				t.Fatalf("got state=%s replayed=%v, want state=%s replayed=%v", got.Accepted.State, got.Replayed, tc.state, tc.replayed)
+			t.Logf("state=%s operation=%s replayed=%v saved_pending=%v", got.Accepted.State, got.Accepted.OperationID, got.Replayed, got.SavedPendingDecision)
+			if got.Accepted.State != tc.state || got.Replayed != tc.replayed || got.SavedPendingDecision != tc.savedPending {
+				t.Fatalf("got state=%s replayed=%v saved_pending=%v, want state=%s replayed=%v saved_pending=%v",
+					got.Accepted.State, got.Replayed, got.SavedPendingDecision, tc.state, tc.replayed, tc.savedPending)
 			}
 		})
 	}

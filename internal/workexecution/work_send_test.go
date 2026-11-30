@@ -203,10 +203,16 @@ func TestSavedWorkRefusalIsCommitted(t *testing.T) {
 type savedRefusalAdmission struct {
 	t     *testing.T
 	saved seam.Accepted
+	// savesPending: Prepare finished saving the refusal, which an earlier
+	// call left pending, as conversation/work_decision_pending.go does.
+	savesPending bool
 }
 
 func (savedRefusalAdmission) MatchesStores(seam.MessageStore, seam.DispatchJournal) bool { return true }
-func (a savedRefusalAdmission) Prepare(context.Context) (seam.SendCommand, *seam.Accepted, error) {
+func (a savedRefusalAdmission) Prepare(ctx context.Context) (seam.SendCommand, *seam.Accepted, error) {
+	if a.savesPending {
+		seam.NoteWorkDecisionSaved(ctx, seam.WorkAdmissionDecision{DecisionID: "decision-left-pending", Observation: a.saved})
+	}
 	return seam.SendCommand{}, &a.saved, nil
 }
 func (a savedRefusalAdmission) BeginWorkDispatch(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error) {
@@ -248,5 +254,36 @@ func TestReplayedWorkRefusalWroteNothing(t *testing.T) {
 	}
 	if strings.Contains(line, "decision_recorded") || strings.Contains(line, "effect_state=committed") {
 		t.Fatalf("a replay claimed a write: %s", line)
+	}
+}
+
+// A refusal an earlier call left pending and this send finished saving comes
+// back through the real SendWork as this send's write: refused, committed,
+// decision_recorded=true and saved_pending_decision=true, never replayed.
+func TestPendingRefusalThisSendSavedIsCommitted(t *testing.T) {
+	msg := message.New(message.Config{})
+	t.Cleanup(msg.Close)
+	var out bytes.Buffer
+	e := &Executor{messages: msg, log: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	refusal := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryNever, Message: "synthetic route refusal",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "route_refused"}}
+	admission := savedRefusalAdmission{t: t, savesPending: true, saved: seam.Accepted{Envelope: seam.Envelope{OperationID: "op-left-pending"}, State: seam.AcceptanceRejected, Error: &refusal}}
+	err := func() (err error) {
+		ctx, unit := diag.StartUnit(context.Background(), e.log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+		defer unit.End(&err)
+		return e.sendAdmission(ctx, unit, admission, plannedWorkSend)
+	}()
+	if err != nil {
+		t.Fatalf("sendAdmission: %v", err)
+	}
+	line := strings.TrimSpace(out.String())
+	t.Logf("emitted: %s", line)
+	for _, want := range []string{"outcome=refused", "effect_state=committed", "decision_recorded=true", "saved_pending_decision=true", "cause.type=route_refused"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("event lacks %q: %s", want, line)
+		}
+	}
+	if strings.Contains(line, "replayed=") {
+		t.Fatalf("a pending decision this send saved was called a replay: %s", line)
 	}
 }

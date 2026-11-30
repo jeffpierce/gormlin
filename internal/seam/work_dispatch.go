@@ -49,10 +49,14 @@ type WorkDispatchAdmission interface {
 // WorkSendResult carries the acceptance or refusal of a work send. Replayed
 // is true when Accepted is a decision the conversation store had already
 // saved for this command (or for the operation that won its decision): this
-// send wrote nothing new.
+// send wrote nothing new. SavedPendingDecision is true when Accepted is a
+// decision an earlier call left pending and this send saved
+// (NoteWorkDecisionSaved): it repeats the earlier observation, but the write
+// is this send's.
 type WorkSendResult struct {
-	Accepted Accepted `json:"accepted"`
-	Replayed bool     `json:"replayed,omitempty"`
+	Accepted             Accepted `json:"accepted"`
+	Replayed             bool     `json:"replayed,omitempty"`
+	SavedPendingDecision bool     `json:"saved_pending_decision,omitempty"`
 }
 
 // WorkInvocation joins immutable work admission to the existing provider

@@ -141,12 +141,17 @@ func settleSendFailure(unit *diag.Unit, accepted seam.Accepted, err error) {
 // settleSendAnswer records a SendWork that returned without error. A replay
 // (result.Replayed: the conversation store answered with a decision it had
 // already saved) wrote nothing in this send, so its effect is observed, not
-// committed, and only a fresh refusal says its decision was recorded.
+// committed, and only a refusal this send saved says its decision was
+// recorded. A decision an earlier call left pending and this send saved
+// (result.SavedPendingDecision) is this send's write: committed.
 func settleSendAnswer(unit *diag.Unit, result seam.WorkSendResult) {
 	accepted := result.Accepted
 	recordAccepted(unit, accepted)
 	if result.Replayed {
 		unit.Set("replayed", true)
+	}
+	if result.SavedPendingDecision {
+		unit.Set("saved_pending_decision", true) // this send saved a decision an earlier call left pending
 	}
 	saved := seam.EffectCommitted
 	if result.Replayed {

@@ -16,6 +16,7 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	if a == nil || isNilWorkValue(admission) || !admission.MatchesStores(a.store, a.journal) {
 		return seam.WorkSendResult{}, workRefusal("work_capability_invalid", "the work dispatch capability is not owned by this authority")
 	}
+	ctx, _ = seam.WithWorkDecisionSaves(ctx) // a replay that saved a pending decision says so
 	cmd, replay, err := admission.Prepare(ctx)
 	if err != nil {
 		var pending *seam.WorkAdmissionUnsettledError
@@ -101,6 +102,11 @@ func (a *Authority) replayPreparedWork(ctx context.Context, admission seam.WorkD
 	a.mu.Unlock()
 	if held {
 		return a.retryPendingWork(ctx, admission, &seam.WorkAdmissionUnsettledError{OperationID: replay.OperationID, Cause: errors.New("the original work handoff is still settling")})
+	}
+	// Prepare finishing a decision an earlier call left pending saved it here:
+	// that is this send's write, not a replay of one.
+	if _, saved := seam.WorkDecisionSavesFrom(ctx).SavedFor(replay.OperationID); saved {
+		return seam.WorkSendResult{Accepted: *replay, SavedPendingDecision: true}, nil
 	}
 	return seam.WorkSendResult{Accepted: *replay, Replayed: true}, nil
 }
