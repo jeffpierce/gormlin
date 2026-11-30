@@ -38,3 +38,13 @@ func standingReadRefusal(id seam.OpaqueID, revision uint64, err error) seam.Stan
 	}
 	return refusal
 }
+
+// refusalCauseType is the typed cause classification behind a refusal, so the
+// log line can say why instead of repeating the fixed sentence a person reads.
+func refusalCauseType(err error) string {
+	var typed seam.TypedError
+	if !errors.As(err, &typed) {
+		return ""
+	}
+	return typed.UnderlyingCause.Type
+}

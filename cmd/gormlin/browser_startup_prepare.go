@@ -19,10 +19,12 @@ func (b *browserWiring) loadStartupLibrary(ctx context.Context) error {
 				fmt.Errorf("browser wiring: load browser library: %w", loadErr))
 		}
 		state.saved = loaded
-		if state.saved.BookmarksTruncated || state.saved.HistoryTruncated {
-			b.log.Warn("browser library list truncated", "effect", "bookmarks_or_history_beyond_the_limit_not_loaded", "cause", "list_limit_reached", "module", string(seam.ModuleBrowser), "receipt", true,
-				"bookmarks_truncated", state.saved.BookmarksTruncated, "history_truncated", state.saved.HistoryTruncated)
-		}
+		// A page shorter than the database is the library's declared list
+		// (palace_link.go pageSize): the store keeps every entry and the browser
+		// lists the newest page, which the history panel says out loud
+		// (frontend/src/browser/browserHistoryState.ts). The store's own INFO
+		// receipt carries page_size and total, so a boot WARN here would repeat a
+		// permanent state nobody can act on.
 	} else {
 		state.saved.HistoryReadError = fmt.Errorf("browser history store unavailable")
 	}

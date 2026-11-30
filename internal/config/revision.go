@@ -69,7 +69,10 @@ type Authority struct {
 	palaceProfilesConsumerBound bool
 	standingAgentsMu            sync.RWMutex
 	standingAgents              seam.StandingAgentEntries
-	execRuntimeStateReader      ExecRuntimeStateReader
+	// standingPendingOnce reports a DAG read that ran before the Palace agents
+	// reader was installed once per boot, not once per row.
+	standingPendingOnce    sync.Once
+	execRuntimeStateReader ExecRuntimeStateReader
 	// palaceToolFaceRuntime is the composition fact, reported once by
 	// cmd/gormlin/toolface.go. Nil means no composition root has reported, which
 	// is a third state and not "no face" — see

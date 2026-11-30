@@ -36,8 +36,14 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 	out := seam.PalaceIndexActivitySnapshot{Observed: now, Available: true, Runs: make([]seam.PalaceIndexActivity, 0, maxIndexActivityRuns)}
 	// Store ownership is acquired first. No disk load or other I/O is allowed
 	// here; both maps are already populated by the native service lifecycle.
+	// Each acquisition is timed: this call does no I/O, so a long read is a wait
+	// on another holder and must not be reported as index work.
+	storeLockStart := time.Now()
 	s.store.mu.RLock()
+	out.StoreLockWaitMS = time.Since(storeLockStart).Milliseconds()
+	indexLockStart := time.Now()
 	s.mu.Lock()
+	out.IndexLockWaitMS = time.Since(indexLockStart).Milliseconds()
 	defer s.mu.Unlock()
 	defer s.store.mu.RUnlock()
 	closing := s.closed
