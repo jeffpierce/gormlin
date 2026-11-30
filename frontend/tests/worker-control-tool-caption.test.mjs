@@ -38,3 +38,15 @@ test('worker control transcript cards preserve facts for compact and retained re
   assert.equal(describe('steer', { action: 'steer', command: { action: 'steer', state: 'issued', result: { request_handed_off: true } } }),
     describe('steer', { action: 'steer', command: { action: 'steer', state: 'issued', request_handed_off: true } }));
 });
+
+test('successful detach preserves the incomplete-history warning in both reply shapes', () => {
+  const retained = { action: 'detach', command: { action: 'detach', state: 'detached', result: { detach: {
+    action: { receipt: { replay_identity_uncertainties: ['prior_target_identity_unknown'] } },
+  } } } };
+  const compact = { action: 'detach', command: { action: 'detach', state: 'detached', detach_observed: true,
+    detach_observation: { replay_identity_uncertainties: ['prior_target_identity_unknown'] } } };
+  const retainedCaption = describe('detach', retained);
+  const compactCaption = describe('detach', compact);
+  assert.equal(compactCaption, retainedCaption);
+  assert.match(compactCaption, /Earlier control history for this job is incomplete/);
+});

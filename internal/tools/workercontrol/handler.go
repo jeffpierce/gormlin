@@ -43,6 +43,13 @@ type commandReply struct {
 	Failure                    *compactFailure        `json:"failure,omitempty"`
 	SteerDelivery              *steerDeliverySummary  `json:"steer_delivery,omitempty"`
 	DetachObserved             bool                   `json:"detach_observed,omitempty"`
+	DetachObservation          *detachObservation     `json:"detach_observation,omitempty"`
+}
+
+type detachObservation struct {
+	ReplayIdentityObservation   string   `json:"replay_identity_observation,omitempty"`
+	ReplayIdentityUncertainties []string `json:"replay_identity_uncertainties,omitempty"`
+	ProgressObservation         string   `json:"progress_observation,omitempty"`
 }
 
 type compactFailure struct {
@@ -204,25 +211,6 @@ func Handler(control Control) tools.RichHandler {
 		result.IsError = err != nil
 		return result, nil
 	}
-}
-
-func projectCommand(command seam.LiveControlCommand) *commandReply {
-	out := &commandReply{CommandID: command.CommandID, ReceiptID: command.ReceiptID, Action: command.Action,
-		OperationID: command.Target.OperationID, State: command.State}
-	if result := command.Result; result != nil {
-		out.State, out.Reason, out.Disposition = result.State, result.Reason, result.Disposition
-		out.Issued, out.Acknowledged, out.TerminalObserved, out.NoEffect = result.Issued, result.Acknowledged, result.TerminalObserved, result.NoEffect
-		out.LocalCancellationRequested, out.RequestHandedOff = result.LocalCancellationRequested, result.RequestHandedOff
-		if result.Failure != nil {
-			out.Failure = &compactFailure{Source: boundedText(result.Failure.Source, 80), Code: boundedText(result.Failure.Code, 80),
-				Message: boundedText(result.Failure.Message, 240)}
-		}
-		if delivery := result.SteerDelivery; delivery != nil {
-			out.SteerDelivery = &steerDeliverySummary{Mode: delivery.Mode, Boundary: string(delivery.Boundary), HandedOff: !delivery.HandedAt.IsZero()}
-		}
-		out.DetachObserved = result.Detach != nil
-	}
-	return out
 }
 
 func boundedText(value string, max int) string {

@@ -8,8 +8,8 @@ export function actionKind(action: JobAction): string {
 /** The control was saved; these notes qualify only earlier replay identity. */
 export function actionIdentityNotice(action: unknown): string {
   if (typeof action !== 'object' || action === null || Array.isArray(action)) return '';
-  const current = action as { replay_identity_observation?: unknown; receipt?: { replay_identity_uncertainties?: unknown } };
-  const raw = current.receipt?.replay_identity_uncertainties;
+  const current = action as { replay_identity_observation?: unknown; replay_identity_uncertainties?: unknown; receipt?: { replay_identity_uncertainties?: unknown } };
+  const raw = current.receipt?.replay_identity_uncertainties ?? current.replay_identity_uncertainties;
   const values = new Set(Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : []);
   if (current.replay_identity_observation === 'conflicting_prior_identity') {
     return 'A different retained job also used this command identity. Both records are retained; inspect the earlier control history.';
@@ -34,7 +34,10 @@ export function actionObservationNotice(action: unknown): string {
 
 export function detachResultMessage(value: unknown, state: string): string {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'Detach request recorded; outcome not confirmed';
-  const notice = actionObservationNotice((value as { action?: unknown }).action);
+  const current = value as { action?: unknown; detach_observation?: unknown };
+  const observation = typeof current.detach_observation === 'object' && current.detach_observation !== null
+    ? current.detach_observation as Record<string, unknown> : undefined;
+  const notice = actionObservationNotice(current.action ?? observation);
   const summary = state === 'detached' ? 'Wait detached from the worker' : 'Detach result recorded; transfer is not confirmed';
   return `${summary}${notice ? `. ${notice}` : ''}`;
 }

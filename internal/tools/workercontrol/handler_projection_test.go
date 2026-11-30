@@ -186,6 +186,29 @@ func TestWorkerStopAndDetachRepliesKeepControlFactsAndIdentifiers(t *testing.T) 
 	}
 }
 
+func TestWorkerDetachProjectionKeepsOnlyBoundedHistoryWarnings(t *testing.T) {
+	command := seam.LiveControlCommand{Action: seam.LiveControlDetach, Target: projectionTarget(), Result: &seam.LiveControlResult{
+		State: "detached", Reason: "waiter_transferred", Detach: &seam.JobDetachAdmission{Action: seam.JobAction{
+			ReplayIdentityObservation: seam.JobReplayPriorTargetUnknown,
+			ProgressObservation:       seam.JobProgressPriorUnknown,
+			Receipt:                   seam.JobActionReceipt{ReplayIdentityUncertainties: []string{seam.JobReplayPriorTargetUnknown, "unrecognized-private-detail"}},
+		}},
+	}}
+	result := invokeWorkerTool(t, projectionControl{command: command}, `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1"}`)
+	var reply map[string]any
+	if err := json.Unmarshal([]byte(result.Content), &reply); err != nil {
+		t.Fatal(err)
+	}
+	compact, _ := reply["command"].(map[string]any)
+	observation, _ := compact["detach_observation"].(map[string]any)
+	if observation["replay_identity_observation"] != seam.JobReplayPriorTargetUnknown ||
+		observation["progress_observation"] != seam.JobProgressPriorUnknown ||
+		!strings.Contains(result.Content, `"replay_identity_uncertainties":["prior_target_identity_unknown"]`) ||
+		strings.Contains(result.Content, "unrecognized-private-detail") || strings.Contains(result.Content, "credential_reference_id") {
+		t.Fatalf("detach projection lost bounded warning facts or exposed unrecognized detail: %s", result.Content)
+	}
+}
+
 func TestWorkerControlFailureIsBoundedInCompactReply(t *testing.T) {
 	failureMessage := strings.Repeat("failure detail ", 40)
 	command := seam.LiveControlCommand{Action: seam.LiveControlStop, Target: projectionTarget(), Result: &seam.LiveControlResult{
