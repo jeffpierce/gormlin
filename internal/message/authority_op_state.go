@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -75,6 +76,11 @@ type opState struct {
 	ordinary            *ordinaryControlState
 	inboxStartItems     []seam.OpaqueID
 	pendingWork         *pendingWorkAttempt
+
+	// turn is the operation's canonical unit (turn_unit.go). send owns it until
+	// the operation is queued or retained; from then on finalize ends it. Its
+	// methods are safe without mu and on nil.
+	turn *diag.Unit
 }
 
 type operatorWaitRequest struct {

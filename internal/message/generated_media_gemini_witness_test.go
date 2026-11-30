@@ -1,7 +1,6 @@
 package message
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -86,7 +85,7 @@ func TestGeneratedImageWitnessGeminiTwoTurnEdit(t *testing.T) {
 	transport := &sequenceTransport{streams: []string{first, second}}
 	binding := seam.BindingCoordinate{ModelBindingID: witnessGeminiBinding, AccountID: "acct-gemini", RouteInstanceID: "route-gemini",
 		RouteTypeID: gemini.RouteType, VendorModelID: "gemini-3.1-flash-image", ExecutionMode: seam.ExecutionModeOrdinary}
-	var logs bytes.Buffer
+	var logs syncBuffer // the turn event lands after commit, from the dispatch goroutine
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	adapter, err := gemini.NewAdapter(binding, "https://generativelanguage.googleapis.com", &http.Client{Transport: transport}, nil, logger)
 	if err != nil {

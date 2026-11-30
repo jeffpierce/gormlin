@@ -73,7 +73,7 @@ func preflightDispatchFailure(dispatchErr error, cause *seam.UnderlyingCause) se
 		if fixed, ok := outcome.RefusalMessage(underlying.Reason); ok {
 			message = fixed
 		} else {
-			message += " Reason code: " + underlying.Reason + " (see the \"message: receipt recorded\" log line, cause_reason)."
+			message += " Reason code: " + underlying.Reason + " (see the turn's unit.end record, unit_kind message.turn, field cause_reason)."
 		}
 	}
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,

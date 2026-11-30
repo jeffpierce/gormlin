@@ -252,7 +252,9 @@ func TestPoolMemberThatCannotRunFailsTheTurnByDefault(t *testing.T) {
 	if !rig.logs.has("member cannot run", "pool=fast-deep", "member_index=0", "fallback_enabled=false") {
 		t.Fatalf("missing member-failure receipt: %v", rig.logs.lines)
 	}
-	if !rig.logs.has("rejected at validation") {
+	// A signed-out member asks for operator attention, so its refusal is a
+	// WARN every log floor writes, not routine INFO.
+	if !rig.logs.has("WARN unit.end", "unit_kind=message.turn", "outcome=refused", "operator_actionable=true", "refusal_stage=validation") {
 		t.Fatalf("rejection not logged: %v", rig.logs.lines)
 	}
 }

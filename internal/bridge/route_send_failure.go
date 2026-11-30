@@ -48,6 +48,10 @@ func sendFailurePresentation(err error) (seam.Code, string, seam.RefusalCause, s
 			message, reason = "Open the conversation to send a message.", "missing_origin"
 		}
 	}
+	if typed.UnderlyingCause.Source == "internal/message" && typed.UnderlyingCause.Type == seam.HostShutdownCauseType {
+		// The authority refused it at its admission fence: nothing started.
+		message, reason = "Gormlin is shutting down, so this message was not sent. Send it again after Gormlin restarts.", seam.HostShutdownCauseType
+	}
 	if reason == "unclassified" {
 		switch cause {
 		case seam.RefusalCredentialUnavailable:

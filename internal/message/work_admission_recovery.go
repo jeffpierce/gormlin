@@ -2,7 +2,7 @@ package message
 
 import (
 	"context"
-	"log/slog"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -35,17 +35,19 @@ type pendingWorkAttempt struct {
 
 // retryPendingWork is reached only from a new host capability whose Prepare
 // named an operation still waiting for its handoff acknowledgement.
-func (a *Authority) retryPendingWork(ctx context.Context, admission seam.WorkDispatchAdmission, pendingErr *seam.WorkAdmissionUnsettledError) (seam.WorkSendResult, error) {
-	var out seam.WorkSendResult
+//
+// handedOff is true once the retained job was passed on to dispatch, whose
+// turn then writes the event; otherwise the caller writes this call's own.
+func (a *Authority) retryPendingWork(ctx context.Context, admission seam.WorkDispatchAdmission, pendingErr *seam.WorkAdmissionUnsettledError) (out seam.WorkSendResult, handedOff bool, err error) {
 	if !a.beginSend() {
-		return out, pendingErr
+		return out, false, pendingErr
 	}
 	defer a.admissionWG.Done()
 	a.mu.Lock()
 	op := a.inFlight[pendingErr.OperationID]
 	if op == nil || op.pendingWork == nil || op.pendingWork.retrying {
 		a.mu.Unlock()
-		return out, pendingErr
+		return out, false, pendingErr
 	}
 	pending := op.pendingWork
 	pending.retrying = true
@@ -61,15 +63,14 @@ func (a *Authority) retryPendingWork(ctx context.Context, admission seam.WorkDis
 // finishRetainedWork confirms the conversation handoff before making a job
 // runnable. A failed acknowledgment leaves the same job held for one more try,
 // while an acknowledged retry never publishes a second queue entry.
-func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWorkAttempt) (seam.WorkSendResult, error) {
-	var out seam.WorkSendResult
+func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWorkAttempt) (out seam.WorkSendResult, handedOff bool, err error) {
 	op := pending.job.op
 	a.mu.Lock()
 	acknowledged := pending.acknowledged
 	a.mu.Unlock()
 	if !acknowledged {
 		if err := pending.owner.CompleteRetainedWorkDispatch(op.operationID); err != nil {
-			return out, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: err}
+			return out, false, &seam.WorkAdmissionUnsettledError{OperationID: op.operationID, Cause: err}
 		}
 		a.mu.Lock()
 		pending.acknowledged = true
@@ -78,7 +79,10 @@ func (a *Authority) finishRetainedWork(ctx context.Context, pending *pendingWork
 	// Close waits for admissionWG, so accepted work cannot be stranded between
 	// this handoff and its dispatch queue even if shutdown begins concurrently.
 	accepted, err := a.finishAcceptedSend(ctx, pending.job, pending.accepted, pending.pooled, a.logWith(op.operationID, op.traceID), pending)
-	return seam.WorkSendResult{Accepted: accepted}, err
+	// Only an owner change stops it before the queue; then whoever took the
+	// work ends its turn, and this call writes its own event.
+	var notQueued *seam.WorkAdmissionUnsettledError
+	return seam.WorkSendResult{Accepted: accepted}, !errors.As(err, &notQueued), err
 }
 
 // releasePendingWorkOnShutdown detaches the exact callback and releases its
@@ -112,7 +116,6 @@ func (a *Authority) releasePendingWorkOnShutdown() {
 			}()
 			p.owner.ReleaseRetainedWorkDispatch(p.job.op.operationID)
 		}()
-		a.log.Log(context.Background(), slog.LevelWarn, "message: unresolved work admission released at shutdown", "module", "message", "operation_id", p.job.op.operationID,
-			"command_id", p.job.cmd.CommandID, "effect", "the admission remains unresolved; no provider work was started")
+		endReleasedTurn(p.job.op.turn)
 	}
 }

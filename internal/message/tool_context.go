@@ -8,7 +8,7 @@ import (
 )
 
 func dispatchToolContext(a *Authority, job *dispatchJob) (context.Context, context.CancelCauseFunc) {
-	return dispatchToolContextOn(context.Background(), a, job)
+	return dispatchToolContextOn(dispatchParent(job), a, job)
 }
 
 func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJob) (context.Context, context.CancelCauseFunc) {

@@ -56,7 +56,7 @@ func (s *Store) readChildOriginEvidence(ctx context.Context, producer *WorkProdu
 			}
 			adm := rec.Admission
 			return childOriginEvidence{Origin: dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
-				binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input}, Receipt: adm}, nil
+				binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input, traceID: adm.TraceID, parentUnitID: adm.ParentUnitID}, Receipt: adm}, nil
 		}
 	}
 	return childOriginEvidence{}, conversationMissing("work_origin_missing")
@@ -77,7 +77,7 @@ func childOriginEvidenceForIdentity(_ context.Context, identity seam.WorkProduce
 			return childOriginEvidence{}, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")
 		}
 		origin := dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
-			binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input}
+			binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input, traceID: adm.TraceID, parentUnitID: adm.ParentUnitID}
 		return childOriginEvidence{Origin: origin, Receipt: adm}, nil
 	}
 	return childOriginEvidence{}, conversationMissing("work_origin_missing")

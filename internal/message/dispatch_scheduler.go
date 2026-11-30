@@ -29,6 +29,7 @@ func (a *Authority) dispatchLoop() {
 			defer a.activeWG.Done()
 			readyWaitStart := time.Now()
 			<-job.ready
+			job.pickedAt = time.Now()
 			log := a.logWith(job.op.operationID, job.op.traceID)
 			log.Info("message: command dequeued", "decision_point", "dispatch_start",
 				"queue_depth", a.queueDepth(), "queue_wait_ms", time.Since(job.queuedAt).Milliseconds(),

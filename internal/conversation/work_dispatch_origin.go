@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,6 +16,32 @@ type dispatchOrigin struct {
 	binding     seam.WorkBindingIntent
 	routeModel  *seam.RouteModelCoordinate
 	input       seam.Content
+	// traceID and parentUnitID are the durable diagnostic parent of a child
+	// origin: the trace and unit that admitted it. Empty for other kinds.
+	traceID      seam.OpaqueID
+	parentUnitID string
+}
+
+// spawnTraceParent is the durable diagnostic parent of work admitted now:
+// the trace and unit id of the unit in ctx (the spawning tool call or turn),
+// or a fresh trace and no parent when ctx carries none.
+func spawnTraceParent(ctx context.Context) (seam.OpaqueID, string) {
+	if u := diag.UnitFrom(ctx); u != nil {
+		return seam.OpaqueID(u.TraceID()), u.UnitID()
+	}
+	return seam.NewOpaqueID(), ""
+}
+
+// WorkTraceParent reports the durable diagnostic parent of this dispatch's
+// origin, so its turn joins the trace of the unit that admitted the work even
+// though the work executor sends it later on its own context. ok is false
+// when the origin is unknown or carries none.
+func (w *WorkDispatch) WorkTraceParent(ctx context.Context) (traceID seam.OpaqueID, parentUnitID string, ok bool) {
+	origin, err := w.loadOrigin(ctx)
+	if err != nil || origin.traceID == "" {
+		return "", "", false
+	}
+	return origin.traceID, origin.parentUnitID, true
 }
 
 func (w *WorkDispatch) loadOrigin(ctx context.Context) (out dispatchOrigin, err error) {
@@ -66,3 +93,8 @@ func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
 	w.store.log.Info("conversation.work.dispatch_replayed", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", stored.Invocation.InvocationID, "operation_id", stored.Invocation.Accepted.OperationID, "outcome", "replayed")
 	return &stored.Invocation.Accepted, nil
 }
+
+// message.SendWork reads the durable trace parent through this method.
+var _ interface {
+	WorkTraceParent(context.Context) (seam.OpaqueID, string, bool)
+} = (*WorkDispatch)(nil)

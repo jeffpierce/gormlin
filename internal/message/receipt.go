@@ -60,7 +60,7 @@ func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordin
 
 	result.ConversationHeadID = commit.HeadID
 	result.ConversationGeneration = commit.Generation
-	logCommittedResult(log, result)
+	noteCommittedResult(job.op.turn, result)
 	a.emitResultAndError(job, result, nil, log)
 	a.finalize(job, seam.OutcomeCompleted, nil)
 }
@@ -110,8 +110,8 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		if err == nil {
 			result.ConversationHeadID = commit.HeadID
 			result.ConversationGeneration = commit.Generation
-			log.Info("message: partial committed", "decision_point", "commit", "outcome", wireOutcome,
-				"head_generation", commit.Generation, "partial_committed", true, "receipt", true)
+			job.partialCommitted = true
+			noteCommittedResult(job.op.turn, result)
 			a.emitResultAndError(job, result, &typedErr, log)
 			a.finalize(job, wireOutcome, &typedErr)
 			return
@@ -120,8 +120,8 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			a.finishCommitFailure(job, result, receipt, err, log)
 			return
 		}
-		log.Error("message: partial commit failed", "effect", "partial work could not be saved to the conversation transcript", "decision_point", "commit",
-			"cause_type", typedCauseType(err), "cause", err.Error(), "outcome", wireOutcome, "partial_committed", false)
+		job.op.turn.Set("partial_commit_cause", operatorText(err.Error())) // its kind joins the cause chain below
+		job.op.turn.SetEffect(seam.EffectUnknown)
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
 		result.ConversationGeneration = cmd.ExpectedConversationGeneration
@@ -131,14 +131,11 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		receipt.Error = &typedErr
 	}
 
-	if err := a.recordTerminal(receipt, result); err != nil {
-		log.Error("message: receipt recording failed", "err", err, "receipt", true)
-	} else {
-		log.Info("message: receipt recorded", "decision_point", "commit", "outcome", wireOutcome,
-			"error_code", typedErr.Code, "error_phase", typedErr.Phase,
-			"cause_source", typedErr.UnderlyingCause.Source,
-			"cause_type", typedErr.UnderlyingCause.Type, "cause_reason", typedErr.UnderlyingCause.Reason, "receipt", true)
+	recordErr := a.recordTerminal(receipt, result)
+	if recordErr != nil {
+		log.Error("message: receipt recording failed", "err", recordErr, "receipt", true)
 	}
+	noteReceipt(job, recordErr)
 	a.emitResultAndError(job, result, &typedErr, log)
 	a.finalize(job, wireOutcome, &typedErr)
 }
@@ -232,10 +229,11 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		errCode = failure.Code
 	}
 	op := job.op
+	now := time.Now().UTC()
+	settleTurn(job, outcome, failure, job.partialCommitted, now)
 	if err := a.finishInboxDispatch(context.Background(), job, false, string(errCode)); err != nil {
 		a.log.Error("message: inbox terminal retention failed", "module", "message", "operation_id", op.operationID, "cause", typedCauseType(err))
 	}
-	now := time.Now().UTC()
 	a.mu.Lock()
 	if _, found := a.inFlight[op.operationID]; found {
 		delete(a.inFlight, op.operationID)
@@ -269,6 +267,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		}
 	}
 
+	endTurn(op.turn) // once, after the terminal bookkeeping and before anyone hears the operation ended
 	if a.onTerminal != nil {
 		a.onTerminal(op.operationID)
 	}

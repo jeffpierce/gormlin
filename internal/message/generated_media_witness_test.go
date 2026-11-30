@@ -107,7 +107,7 @@ func TestGeneratedImageWitnessOpenAIHostedToolThroughHost(t *testing.T) {
 	transport := &witnessTransport{stream: witnessStream(base64.StdEncoding.EncodeToString(pngBytes))}
 	binding := seam.BindingCoordinate{ModelBindingID: witnessOpenAIBinding, AccountID: "acct-openai-work", RouteInstanceID: "route-openai-work",
 		RouteTypeID: openai.RouteType, VendorModelID: "gpt-6-luna", ExecutionMode: seam.ExecutionModeOrdinary}
-	var logs bytes.Buffer
+	var logs syncBuffer // the turn event lands after commit, from the dispatch goroutine
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	adapter, err := openai.NewAdapter(binding, "https://api.openai.com", &http.Client{Transport: transport}, nil, logger)
 	if err != nil {
