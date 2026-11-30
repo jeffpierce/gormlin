@@ -118,7 +118,7 @@ func TestOrdinarySendStartsItsTurnOnceAndWindowReadsDoNotWait(t *testing.T) {
 	coord := seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: target.ConversationID}
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES", RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}
 	sink := &sendWaitSink{watch: map[string]chan string{
-		"unit.end":                         make(chan string, 4),
+		"unit.end":                         make(chan string, 16),
 		"message: acceptance slow":         make(chan string, 4),
 		"message: inbox next turn started": make(chan string, 4),
 	}}
@@ -164,10 +164,14 @@ func TestOrdinarySendStartsItsTurnOnceAndWindowReadsDoNotWait(t *testing.T) {
 	released = true
 	slow := awaitLine(t, sink.watch["message: acceptance slow"], "the slow acceptance's stages")
 	awaitLine(t, sink.watch["message: inbox next turn started"], "the turn's start")
-	// The turn's one canonical event names it accepted.
+	// The turn's one canonical event names it accepted. Its child units (the
+	// provider attempt) end before it does, so skip them to reach the turn.
 	accepted := awaitLine(t, sink.watch["unit.end"], "the turn's end event")
-	if !strings.Contains(accepted, "unit_kind=message.turn") || !strings.Contains(accepted, "decision=accepted") {
-		t.Fatalf("the first unit event is not the accepted turn: %s", accepted)
+	for !strings.Contains(accepted, "unit_kind=message.turn") {
+		accepted = awaitLine(t, sink.watch["unit.end"], "the turn's end event")
+	}
+	if !strings.Contains(accepted, "decision=accepted") {
+		t.Fatalf("the turn's unit event is not the accepted turn: %s", accepted)
 	}
 	t.Logf("acceptance: %s\nstages: %s", accepted, slow)
 	if n := goals.entries.Load(); n != 1 {

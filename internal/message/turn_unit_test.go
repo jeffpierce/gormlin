@@ -22,13 +22,19 @@ type turnEvents struct {
 	lines   []string
 	alerts  []string // records at WARN or above
 	ended   chan diag.UnitEvent
+	// parents maps every other unit's id to its parent's id, so a test can
+	// check that a unit the dispatch started hangs under the turn.
+	parents map[string]string
 }
 
 func watchTurns(t *testing.T) *turnEvents {
 	t.Helper()
-	w := &turnEvents{ended: make(chan diag.UnitEvent, 8)}
+	w := &turnEvents{ended: make(chan diag.UnitEvent, 8), parents: map[string]string{}}
 	diag.SetUnitListener(func(ev diag.UnitEvent) {
 		if ev.Kind != turnUnitKind {
+			w.mu.Lock()
+			w.parents[ev.UnitID] = ev.ParentUnitID
+			w.mu.Unlock()
 			return
 		}
 		w.mu.Lock()
@@ -132,8 +138,13 @@ func TestTurnWritesOneEventAfterCommit(t *testing.T) {
 	if ev.OperationID != accepted.OperationID || ev.TraceID != string(accepted.TraceID) || !diag.ValidTraceID(ev.TraceID) {
 		t.Fatalf("turn ids operation=%s trace=%s; want the acceptance's %s/%s", ev.OperationID, ev.TraceID, accepted.OperationID, accepted.TraceID)
 	}
-	if dispatchUnit == nil || dispatchUnit.UnitID() != ev.UnitID {
-		t.Fatalf("the dispatch context did not carry the turn unit")
+	// The adapter runs under its provider attempt (message.provider_attempt),
+	// which is the turn's child; either shape keeps the dispatch under the turn.
+	w.mu.Lock()
+	dispatchParent := w.parents[dispatchUnit.UnitID()]
+	w.mu.Unlock()
+	if dispatchUnit == nil || (dispatchUnit.UnitID() != ev.UnitID && dispatchParent != ev.UnitID) {
+		t.Fatalf("the dispatch context did not carry the turn unit or a child of it (unit %q, parent %q, turn %q)", dispatchUnit.UnitID(), dispatchParent, ev.UnitID)
 	}
 	if field(ev, "decision").String() != "accepted" || field(ev, "wire_outcome").String() != "completed" || field(ev, "conversation_head_id").String() == "" {
 		t.Fatalf("turn fields lack the acceptance or the commit: %+v", ev.Fields)
