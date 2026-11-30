@@ -57,8 +57,42 @@ func (s *Store) WriteIfAbsentDeferred(job Job, notify *func()) (bool, error) {
 	return s.write(job, true, notify)
 }
 
+// WriteReport is what one envelope write did. An owner that passes one takes
+// the write's facts into its own unit event, so the writer emits no "job file
+// written" line of its own for that write. It is filled before the write
+// returns; Committed is false when the write failed or changed nothing.
+type WriteReport struct {
+	Committed     bool
+	Bytes         int
+	LockWait      time.Duration // waiting for the root envelope lock
+	SameFileWait  time.Duration // waiting for an earlier write of this same job
+	EnvelopeWrite time.Duration // the file write and its sync
+	IndexUpdate   time.Duration
+}
+
+// WriteDeferredReport is WriteDeferred for an owner that records the write in
+// its own event. report must be non-nil.
+func (s *Store) WriteDeferredReport(job Job, notify *func(), report *WriteReport) error {
+	if notify == nil || report == nil {
+		return errors.New("job write requires a notification slot and a report")
+	}
+	*notify, *report = nil, WriteReport{}
+	_, err := s.writeEnvelope(job, false, notify, nil, report)
+	return err
+}
+
+// WriteIfAbsentDeferredReport is WriteIfAbsentDeferred for an owner that
+// records the write in its own event. report must be non-nil.
+func (s *Store) WriteIfAbsentDeferredReport(job Job, notify *func(), report *WriteReport) (bool, error) {
+	if notify == nil || report == nil {
+		return false, errors.New("job write requires a notification slot and a report")
+	}
+	*notify, *report = nil, WriteReport{}
+	return s.writeEnvelope(job, true, notify, nil, report)
+}
+
 func (s *Store) write(job Job, onlyAbsent bool, notify *func()) (bool, error) {
-	return s.writeEnvelope(job, onlyAbsent, notify, nil)
+	return s.writeEnvelope(job, onlyAbsent, notify, nil, nil)
 }
 
 // prepareEnvelope writes and syncs job's envelope to a temp file in its kind's active folder (the home of every
@@ -86,10 +120,12 @@ func (s *Store) prepareEnvelope(job Job, onlyAbsent bool, reservation *ControlWr
 }
 
 func (s *Store) writeControl(job Job, notify *func(), reservation *ControlWriteReservation) (bool, error) {
-	return s.writeEnvelope(job, false, notify, reservation)
+	return s.writeEnvelope(job, false, notify, reservation, nil)
 }
 
-func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservation *ControlWriteReservation) (bool, error) {
+// report, when non-nil, receives the write's facts and replaces the "job file
+// written" line: its owner writes them in its own event.
+func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservation *ControlWriteReservation, report *WriteReport) (bool, error) {
 	_, err := path(job.ID)
 	if err != nil {
 		return false, err
@@ -203,7 +239,7 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	*notify = func() {
 		defer finish()
 		s.changed(job.Kind)
-		if committed {
+		if committed && report == nil {
 			args := []any{"module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause, "bytes", bytes}
 			if onlyAbsent && job.Kind == TrackedChildKind {
 				args = append(args, "root_lock_wait_ms", lockWait.Milliseconds(), "same_file_wait_ms", sameFileWait.Milliseconds(),
@@ -243,5 +279,9 @@ func (s *Store) writeEnvelope(job Job, onlyAbsent bool, notify *func(), reservat
 	s.completeEnvelopeWriteLocked(job.ID)
 	s.noteKindHint(job)
 	committed = true
+	if report != nil {
+		*report = WriteReport{Committed: true, Bytes: bytes, LockWait: lockWait, SameFileWait: sameFileWait,
+			EnvelopeWrite: envelopeWrite, IndexUpdate: indexUpdate}
+	}
 	return true, nil
 }

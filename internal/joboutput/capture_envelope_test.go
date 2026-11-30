@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +20,8 @@ func TestCaptureEnvelopeWritesAreBounded(t *testing.T) {
 	r := newCaptureRig(t)
 	buf := &lockedBuffer{}
 	repo := jobs.NewStore(r.h, slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	out := NewStore(r.h, objects.Store{}, repo, nil)
+	counted := &countingRecorder{Store: repo}
+	out := NewStore(r.h, objects.Store{}, counted, nil)
 	r.repo = repo
 	target := r.admit()
 	c, err := out.Open(context.Background(), target, r.owner)
@@ -40,7 +42,7 @@ func TestCaptureEnvelopeWritesAreBounded(t *testing.T) {
 	if err != nil || cov.RetainedBytes != chunks*15 || cov.DroppedBytes != 0 {
 		t.Fatalf("output was lost: %+v %v", cov, err)
 	}
-	writes := strings.Count(buf.String(), "job output coverage recorded")
+	writes := int(counted.n.Load())
 	limit := 3 + int(time.Since(began)/coverageRecordEvery) + 1
 	if writes > limit || writes < 3 {
 		t.Fatalf("%d envelope writes for %d chunks; want open + first chunk + final, at most %d:\n%s", writes, chunks, limit, buf.String())
@@ -49,6 +51,17 @@ func TestCaptureEnvelopeWritesAreBounded(t *testing.T) {
 	if err != nil || page.Coverage.RetainedBytes != chunks*15 || !page.Coverage.Closed {
 		t.Fatalf("final coverage was not recorded: %+v %v", page.Coverage, err)
 	}
+}
+
+// countingRecorder counts the coverage writes a capture asks the job store for.
+type countingRecorder struct {
+	*jobs.Store
+	n atomic.Int64
+}
+
+func (c *countingRecorder) RecordOutput(ctx context.Context, target seam.JobTarget, coverage seam.JobOutputCoverage) error {
+	c.n.Add(1)
+	return c.Store.RecordOutput(ctx, target, coverage)
 }
 
 // What earlier jobs kept never costs a new job its output. A shared total of
