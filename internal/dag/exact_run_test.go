@@ -5,14 +5,13 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestExactRunSaveRejectsChangedOrArchivedEnvelope(t *testing.T) {
 	for _, change := range []string{"changed", "archived"} {
 		t.Run(change, func(t *testing.T) {
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := openDAGTestHomes(t, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

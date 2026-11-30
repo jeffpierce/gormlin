@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -53,7 +52,7 @@ func (p *admissionReentryProbe) Handle(_ context.Context, r slog.Record) error {
 func TestAdmissionRulingNotificationsReenter(t *testing.T) {
 	for _, observer := range []string{"sink", "logger", "error_logger"} {
 		t.Run(observer, func(t *testing.T) {
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := openDAGTestHomes(t, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +139,7 @@ func TestAdmissionNoticesPreservePanicAndLaterEvents(t *testing.T) {
 func TestRetryAndReviewFailureNoticesReenterAdmission(t *testing.T) {
 	for _, path := range []string{"retry", "review", "recovery"} {
 		t.Run(path, func(t *testing.T) {
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := openDAGTestHomes(t, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

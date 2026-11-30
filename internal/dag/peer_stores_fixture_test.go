@@ -11,7 +11,7 @@ import (
 // plain-file homes and has its own Jobs wrapper and lifecycle gate.
 func peerStoresFixture(t *testing.T) (*Store, *Store) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

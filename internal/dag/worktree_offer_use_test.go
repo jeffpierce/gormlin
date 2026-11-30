@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestWorktreeOfferDrainRetainsOriginalJobs(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +134,7 @@ func (o *offerDrainObserver) Changed(topic seam.StateTopic, _ string, _ int64) {
 }
 
 func TestWorktreeOfferReleasesUseBeforeObserver(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

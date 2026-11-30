@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +14,7 @@ import (
 // adds work offers everything its branch would merge.
 func TestDependentWorktreeStartsFromPredecessor(t *testing.T) {
 	f := newOfferFixture(t)
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

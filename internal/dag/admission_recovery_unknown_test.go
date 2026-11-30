@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,7 +18,7 @@ import (
 func TestRecoverAdmissionsKeepsUnknownAndContinues(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := openDAGTestHomesAtRoot(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

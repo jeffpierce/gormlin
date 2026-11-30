@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -44,7 +43,7 @@ func (p *cancelResponseProbe) Handle(_ context.Context, r slog.Record) error {
 func TestCancelResponseDiagnosticsReenter(t *testing.T) {
 	for _, observer := range []string{"sink", "logger"} {
 		t.Run(observer, func(t *testing.T) {
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := openDAGTestHomes(t, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

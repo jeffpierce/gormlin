@@ -13,7 +13,7 @@ import (
 
 func bootRepairFixture(t *testing.T) (*homes.Homes, *runDoc, jobfiles.Job) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPinnedBootRepairExactAndCancelledRetry(t *testing.T) {
 func TestPinnedBootRepairRejectsInterveningABA(t *testing.T) {
 	ctx := context.Background()
 	h, run, expected := bootRepairFixture(t)
-	peer, err := homes.Open(h.Files.Root(), nil)
+	peer, err := openDAGTestHomesAtRoot(t, h.Files.Root(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

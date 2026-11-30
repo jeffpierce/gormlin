@@ -13,7 +13,7 @@ import (
 
 func newPinnedCreateFixture(t *testing.T) (*homes.Homes, *runDoc) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestPinnedRunCreateIgnoresOtherJobWritesAndRejectsCancelledCaller(t *testin
 func TestPinnedRunCreateRejectsSameRootABA(t *testing.T) {
 	ctx := context.Background()
 	h, run := newPinnedCreateFixture(t)
-	peer, err := homes.Open(h.Files.Root(), nil)
+	peer, err := openDAGTestHomesAtRoot(t, h.Files.Root(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

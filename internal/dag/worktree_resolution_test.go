@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,7 +28,7 @@ func newMergeResolutionFixture(t *testing.T, chained bool) *mergeResolutionFixtu
 		t.Skip("git unavailable")
 	}
 	log := slog.New(slog.DiscardHandler)
-	h, err := homes.Open(t.TempDir(), log)
+	h, err := openDAGTestHomes(t, log)
 	if err != nil {
 		t.Fatal(err)
 	}

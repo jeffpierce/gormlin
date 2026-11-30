@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -45,7 +44,7 @@ func loadedStopReceipts(t *testing.T, logs *bytes.Buffer) []map[string]any {
 
 func TestLoadSettlesAStoppedRunLeftHeld(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

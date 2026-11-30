@@ -11,7 +11,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -46,7 +45,7 @@ func newGoalHoldFixture(t *testing.T, taskIDs ...seam.OpaqueID) *goalHoldFixture
 	ctx, root := context.Background(), t.TempDir()
 	f := &goalHoldFixture{t: t, ctx: ctx, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	h, err := homes.Open(root, slog.New(slog.DiscardHandler))
+	h, err := openDAGTestHomesAtRoot(t, root, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

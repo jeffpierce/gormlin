@@ -30,7 +30,7 @@ func stopSettleAttempt(id, state string, results ...string) *attemptDoc {
 // task never reached, plus optionally one live task.
 func stopSettleStore(t *testing.T, live bool) (*Store, *homes.Homes) {
 	t.Helper()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

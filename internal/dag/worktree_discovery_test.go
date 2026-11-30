@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,7 +29,7 @@ func TestWorktreeDiscoveryFailureDoesNotPersistNone(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	h, err := homes.Open(t.TempDir(), log)
+	h, err := openDAGTestHomes(t, log)
 	if err != nil {
 		t.Fatal(err)
 	}

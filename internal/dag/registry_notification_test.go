@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,7 +25,7 @@ func (sink *reentrantDAGJobSink) Changed(topic seam.StateTopic, _ string, _ int6
 }
 
 func TestDAGJobNotificationAfterRegistryProjection(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

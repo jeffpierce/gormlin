@@ -37,7 +37,7 @@ func newRetryFixture(t *testing.T) *retryFixture {
 	t.Helper()
 	f := &retryFixture{t: t, ctx: context.Background(), root: t.TempDir(), logs: &bytes.Buffer{}}
 	var err error
-	if f.h, err = homes.Open(f.root, slog.New(slog.DiscardHandler)); err != nil {
+	if f.h, err = openDAGTestHomesAtRoot(t, f.root, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	desc, _ := providerconfig.DefaultRegistry().Lookup(providerconfig.RouteTypeAnthropicAPIMessages)

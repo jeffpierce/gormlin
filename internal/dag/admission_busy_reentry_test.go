@@ -10,7 +10,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -44,7 +43,7 @@ func TestAdmissionPoolReentryIsRetryableWithoutEffects(t *testing.T) {
 	for _, panics := range []bool{false, true} {
 		t.Run(map[bool]string{false: "commit", true: "panic"}[panics], func(t *testing.T) {
 			s, run, reviewed, _ := taskStore("", "a", "b")
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := openDAGTestHomes(t, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,7 +163,7 @@ func TestAdmissionPoolReentryIsRetryableWithoutEffects(t *testing.T) {
 func TestAdvanceReportsAdmissionBusyWithoutHoldingTask(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := openDAGTestHomesAtRoot(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

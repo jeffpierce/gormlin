@@ -6,12 +6,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestAdmissionRetainsDetachedPlanAndChild(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +80,7 @@ func TestDetachedChildPreservesEmptyCapabilityCollections(t *testing.T) {
 }
 
 func TestRetryReceiptWriterDoesNotShareCallerOrResponse(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -81,7 +80,7 @@ func newOfferFixture(t *testing.T) *offerFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := homes.Open(t.TempDir(), log)
+	h, err := openDAGTestHomes(t, log)
 	if err != nil {
 		t.Fatal(err)
 	}

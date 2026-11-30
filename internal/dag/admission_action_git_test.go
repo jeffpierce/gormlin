@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -28,7 +27,7 @@ func TestAdmissionRetainsOriginalFailedGitAttempt(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("local git init: %v: %s", err, out)
 	}
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

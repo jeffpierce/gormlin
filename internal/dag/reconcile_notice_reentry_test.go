@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -40,7 +39,7 @@ func TestReconcileDiagnosticReentersAfterMutation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			root := t.TempDir()
-			h, err := homes.Open(root, nil)
+			h, err := openDAGTestHomesAtRoot(t, root, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

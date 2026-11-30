@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +14,7 @@ func TestCommittedReviewRejectQueuesOneHoldNotice(t *testing.T) {
 	s, run, task, _ := taskStore("", "a", "b")
 	root := t.TempDir()
 	var err error
-	s.homes, err = homes.Open(root, nil)
+	s.homes, err = openDAGTestHomesAtRoot(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

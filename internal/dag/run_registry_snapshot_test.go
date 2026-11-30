@@ -5,12 +5,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 )
 
 func TestStageRunRegistryRetainsExactBootRepairPreimage(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := openDAGTestHomes(t, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
