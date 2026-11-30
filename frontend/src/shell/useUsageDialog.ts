@@ -143,12 +143,15 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     if (inFlight.current) { rerun.current = true; return; }
     inFlight.current = true;
     const requestGeneration = generation.current + 1; generation.current = requestGeneration;
-    setAmbientTodayLoading(true); setAmbientTodayError(null);
+    if (ambientReplyRef.current === null) setAmbientTodayLoading(true);
+    setAmbientTodayError(null);
     try {
       const next = await current.client.usageSummary(current.query);
       if (generation.current !== requestGeneration) return;
       if (next.error) throw new Error(next.error.message);
-      setAmbientTodayReply(next); setAmbientTodayStale(false); ambientFailure.ok();
+      if (JSON.stringify(ambientReplyRef.current) !== JSON.stringify(next)) setAmbientTodayReply(next);
+      else reportActiveUIEvent({ level: 'debug', event: 'usage.today.reply_unchanged', surface: 'chat', conversation_id: current.query.context_conversation_id, cause: 'same_usage_projection' });
+      setAmbientTodayStale(false); ambientFailure.ok();
     } catch (cause: unknown) {
       if (generation.current !== requestGeneration) return;
       setAmbientTodayStale(ambientReplyRef.current !== null);

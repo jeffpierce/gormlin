@@ -75,6 +75,8 @@ export interface ComposerProps {
   /** Gormlin's sentence when the selected model's image generation is off for its account (imageOutputNotice.ts). */
   readonly imageOutputNotice?: string;
   readonly value?: string;
+  /** Initial per-conversation draft for the uncontrolled editor. */
+  readonly defaultValue?: string;
   readonly onValueChange?: (value: string) => void;
   readonly onFocusObservation?: (observation: ComposerFocusObservation) => void;
 }

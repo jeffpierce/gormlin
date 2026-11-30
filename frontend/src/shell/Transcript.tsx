@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ToolResultBlock } from './transcriptModel';
 import './Transcript.css';
 import { VerifiedImageView } from './VerifiedImageView';
@@ -239,7 +239,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   );
 }
 
-export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply, onOpenPolicyPark }: TranscriptProps<TToolCall>) {
+function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply, onOpenPolicyPark }: TranscriptProps<TToolCall>) {
   const presentation = compactStoppedMessages(messages);
   const announcedWaits = useRef(new Set<string>());
   const [announcementID, setAnnouncementID] = useState('');
@@ -294,5 +294,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
     </div>
   );
 }
+
+export const Transcript = memo(TranscriptView) as typeof TranscriptView;
 
 export default Transcript;

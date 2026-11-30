@@ -1,7 +1,7 @@
 // Synthetic React render-path measurement for the current ChatSurface shape.
 // Run from frontend/: node tests/chat-render-measurement.mjs
-// The component tree mirrors LayoutContent -> ChatSurface -> Transcript + Composer:
-// every state update is deliberately un-memoized, as in the current source.
+// The component tree mirrors LayoutContent -> ChatSurface -> memoized Transcript + local Composer:
+// draft edits rerender the editor only; state replies rerender the shell without rebuilding rows.
 import { JSDOM } from 'jsdom';
 import React from 'react';
 import { performance } from 'node:perf_hooks';
@@ -16,6 +16,14 @@ const h = React.createElement;
 const counts = { layout: 0, chat: 0, transcript: 0, message: 0, segment: 0, toolResult: 0, composer: 0 };
 let currentCommitRenders = 0;
 let commitMeasurements = [];
+const composerRef = React.createRef();
+const revisions = new WeakMap();
+let nextRevision = 0;
+function transcriptRevision(messages) {
+  let revision = revisions.get(messages);
+  if (revision === undefined) { revision = ++nextRevision; revisions.set(messages, revision); }
+  return revision;
+}
 
 function counted(name) { counts[name] += 1; currentCommitRenders += 1; }
 function ToolResult({ text }) { counted('toolResult'); return h('pre', null, text); }
@@ -27,14 +35,18 @@ function Message({ message }) {
   counted('message');
   return h('article', { 'data-message': message.id }, message.segments.map((segment, i) => h(Segment, { key: i, segment })));
 }
-function Transcript({ messages }) {
+function TranscriptView({ messages }) {
   counted('transcript');
   return h('section', { 'aria-label': 'Conversation transcript' }, messages.map((message) => h(Message, { key: message.id, message })));
 }
-function Composer({ value, onChange }) {
+const Transcript = React.memo(TranscriptView);
+function Composer(_props, ref) {
   counted('composer');
-  return h('div', null, h('input', { 'aria-label': 'Message', value, onChange: (event) => onChange(event.target.value) }));
+  const [value, setValue] = React.useState('');
+  React.useImperativeHandle(ref, () => ({ key(next) { setValue(next); } }), []);
+  return h('div', null, h('input', { 'aria-label': 'Message', value, onChange: (event) => setValue(event.target.value) }));
 }
+const LocalComposer = React.forwardRef(Composer);
 const largeResult = 'tool result frame: ' + 'x'.repeat(16 * 1024);
 function conversation(turns) {
   const messages = [];
@@ -50,30 +62,27 @@ let controls;
 function LayoutOwner() {
   counted('layout');
   const [messages, setMessages] = React.useState([]);
-  const [draft, setDraft] = React.useState('');
   const [usage, setUsage] = React.useState(0);
   const [usagePush, setUsagePush] = React.useState(0);
   const [goal, setGoal] = React.useState(0);
-  // Mirrors Layout.tsx's transcriptRevision(host.messages), which traverses
-  // every message and text segment on every Layout render, including draft updates.
-  const revision = messages.map((message) => `${message.id}:${message.segments.map((segment) => `${segment.id}:${segment.text}`).join('|')}`).join(';');
+  const revision = transcriptRevision(messages);
   React.useImperativeHandle(controls, () => ({
-    key(value) { setDraft(value); },
+    key(value) { composerRef.current.key(value); },
     delta(index) { setMessages((items) => items.map((item, i) => i === items.length - 1
       ? { ...item, segments: [{ text: `stream ${index} ${'d'.repeat(index * 8)}` }] } : item)); },
     usagePush(value) { setUsagePush(value); },
     usageReply(value) { setUsage(value); },
     goalPush(value) { setGoal(value); },
-    reset(messagesValue) { setMessages(messagesValue); setDraft(''); setUsage(0); setUsagePush(0); setGoal(0); },
+    reset(messagesValue) { setMessages(messagesValue); setUsage(0); setUsagePush(0); setGoal(0); },
   }), []);
-  return h(ChatSurface, { messages, draft, onDraft: setDraft, usage, usagePush, goal, revision });
+  return h(ChatSurface, { messages, usage, usagePush, goal, revision });
 }
 function ChatSurface({ messages, draft, onDraft, usage, usagePush, goal, revision }) {
   counted('chat');
   return h(React.Fragment, null,
     h('output', { hidden: true }, `${usage}:${usagePush}:${goal}:${revision.length}`),
     h(Transcript, { messages }),
-    h(Composer, { value: draft, onChange: onDraft }));
+    h(LocalComposer, { ref: composerRef }));
 }
 function onRender(_id, _phase, actualDuration) {
   commitMeasurements.push({ renders: currentCommitRenders, reactMs: actualDuration });

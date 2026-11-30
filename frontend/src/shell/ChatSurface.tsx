@@ -1,6 +1,6 @@
 import { useModelPickerPrefs } from './useModelPickerPrefs';
 import type { Dispatch, SetStateAction } from 'react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useConversationControllers } from './useConversationControllers';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
 import { useChildResultNavigation } from './useChildResultNavigation';
@@ -19,6 +19,7 @@ import { useSavedTabRetry } from './useSavedTabRetry';
 import { useChatStateDiagnostics } from './useChatStateDiagnostics';
 import { useChatFirstPaint } from './useChatFirstPaint';
 import { Transcript } from './Transcript';
+import type { TranscriptBranchRequest } from './TranscriptMessageActions';
 import { TranscriptViewport } from './TranscriptViewport';
 import { olderTranscriptHistory } from './TranscriptOlderHistory';
 import { TranscriptLocalNotice } from './TranscriptLocalNotice';
@@ -52,6 +53,7 @@ import { usePlanSurface } from './usePlanSurface';
 import { PlanSurfaceContext } from './planSurface';
 import { GoalPanel } from './GoalPanel';
 import { useActiveGoal } from './useActiveGoal';
+import { useStableInboxView } from './useStableInboxView';
 import { useModelPriceRefresh } from './useModelPriceRefresh';
 import { landOnAutoSetup } from '../admin/RoutePoolsDecisionModel';
 
@@ -127,20 +129,19 @@ export function ChatSurface({
     settled: host.tabsSettled, stateError: host.windowStateError, unavailable: host.unavailableTabs }, host.active?.attachment?.endpoint_id);
   useDisplayDefaultsLoader(host.client, Boolean(host.ready));
   const displayDefaults = useDisplayDefaults();
-  const inbox = { ...host.inbox, chips: host.inbox.chips(host.activeId).filter((chip) => chip.item.state !== 'removed'),
-    busy: host.inbox.busy(host.active) };
-  const represented = representedInboxIDs(host.messages);
+  const inbox = useStableInboxView(host.inbox, host.activeId, host.active);
+  const represented = useMemo(() => representedInboxIDs(host.messages), [host.messages]);
   const turnRoutes = useTurnRoutes(host.client, conversationId, host.messages);
-  const waiting = waitingReplyFor(host.active, host.operations, modelPicker.options);
+  const waiting = useMemo(() => waitingReplyFor(host.active, host.operations, modelPicker.options), [host.active, host.operations, modelPicker.options]);
   const parks = usePolicyParks(host.client, waiting !== null);
-  const waitingReply = withParkedRuling(waiting, conversationId, parks.page?.items);
+  const waitingReply = useMemo(() => withParkedRuling(waiting, conversationId, parks.page?.items), [waiting, conversationId, parks.page?.items]);
   const accountNotice = selectedAccountNotice(host.providerTopology.view, effectiveRouteChoice?.account_id);
   const selectedOption = effectiveRouteChoice ? modelPicker.options.find((option) => option.routeModel && sameRouteModelSelection(option.routeModel, effectiveRouteChoice)) : undefined;
   const imageNotice = imageOutputNotice(host.providerTopology.view, effectiveRouteChoice?.account_id, selectedOption?.capabilities);
-  const routeName = (accountId: string, routeId: string) => {
+  const routeName = useCallback((accountId: string, routeId: string) => {
     const option = modelPicker.options.find((item) => item.accountId === accountId && item.routeId === routeId);
     return option ? `${option.shortname} / ${option.routeLabel}` : undefined;
-  };
+  }, [modelPicker.options]);
   const reportFocusObservation = (observation: ComposerFocusObservation): void => focusReporter.report({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
   });
@@ -194,6 +195,29 @@ export function ChatSurface({
     }
     setPasteError(host.addImageFiles(files, capture));
   });
+  const onBranch = useCallback((request: TranscriptBranchRequest) => {
+    if (conversationId) runConversationAction(host.branch(conversationId, request));
+  }, [conversationId, runConversationAction, host.branch]);
+  const transcriptNotices = useMemo(() => <>
+    {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
+    {linkError && <TranscriptLocalNotice message={linkError} />}
+    {workflowError && <TranscriptLocalNotice message={workflowError} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
+    {modelPicker.choiceError && <TranscriptLocalNotice message={modelPicker.choiceError} />}
+    {accountNotice && <TranscriptLocalNotice message={accountNotice} action="Open Admin" onAction={() => openStage('admin')} />}
+    {effortMutation.error && <TranscriptLocalNotice message={effortMutation.error} />}
+    {usage.stripProps.cacheSpike && <TranscriptLocalNotice message={usage.stripProps.cacheSpike} action="Show usage receipts" onAction={usage.open} />}
+    <ProviderWaitNotice operations={host.active?.liveOperations} routeName={routeName} />
+    <PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />
+    <TranscriptImageErrors images={host.images} onRetry={host.retryImage} />
+    <ChildResultCaptureRefusalRows key={conversationId ?? 'no-active-conversation'} client={host.client} parentConversationId={conversationId} />
+    <RecoveryPanel client={host.client} ready={host.activeReady} operations={host.operations} onAdopted={host.refreshTranscript} />
+    <OrphanRecoveryPanel client={host.client} ready={host.activeReady} coordinate={host.active?.coordinate ?? null} dispatches={host.active?.dispatches ?? []}
+      qualifiedLiveOperationIds={host.active?.liveOperations.map((operation) => operation.operation_id)} onReleased={host.refreshTranscript} />
+    {childNavigation.childResultPanel}
+  </>, [host.active?.branchNotice, host.active?.liveOperations, host.active?.coordinate, host.active?.dispatches, host.dismissBranchNotice,
+    host.images, host.retryImage, host.client, host.activeReady, host.operations, host.refreshTranscript, linkError, workflowError, pasteError,
+    modelPicker.choiceError, accountNotice, openStage, effortMutation.error, usage.stripProps.cacheSpike, usage.open, routeName,
+    inbox, represented, conversationId, childNavigation.childResultPanel]);
   return (
     <SurfaceErrorBoundary surface="chat">
     <PlanSurfaceContext.Provider value={planSurface}>
@@ -214,29 +238,14 @@ export function ChatSurface({
         <TranscriptViewport key={`${conversationId ?? 'no-active-conversation'}:${history?.attachment.attachment_id ?? ''}`} olderHistory={olderHistory} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.retryable}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${linkError ?? ''}:${modelPicker.choiceError}:${effortMutation.error ?? ''}:${usage.stripProps.cacheSpike ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
           <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
           <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
-            onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
-            {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
-            {linkError && <TranscriptLocalNotice message={linkError} />}
-            {workflowError && <TranscriptLocalNotice message={workflowError} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
-            {modelPicker.choiceError && <TranscriptLocalNotice message={modelPicker.choiceError} />}
-            {accountNotice && <TranscriptLocalNotice message={accountNotice} action="Open Admin" onAction={() => openStage('admin')} />}
-            {effortMutation.error && <TranscriptLocalNotice message={effortMutation.error} />}
-            {usage.stripProps.cacheSpike && <TranscriptLocalNotice message={usage.stripProps.cacheSpike} action="Show usage receipts" onAction={usage.open} />}
-            <ProviderWaitNotice operations={host.active?.liveOperations} routeName={routeName} />
-            <PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />
-            <TranscriptImageErrors images={host.images} onRetry={host.retryImage} />
-            <ChildResultCaptureRefusalRows key={conversationId ?? 'no-active-conversation'} client={host.client} parentConversationId={conversationId} />
-            <RecoveryPanel client={host.client} ready={host.activeReady} operations={host.operations} onAdopted={host.refreshTranscript} />
-            <OrphanRecoveryPanel client={host.client} ready={host.activeReady} coordinate={host.active?.coordinate ?? null} dispatches={host.active?.dispatches ?? []}
-              qualifiedLiveOperationIds={host.active?.liveOperations.map((operation) => operation.operation_id)} onReleased={host.refreshTranscript} />
-            {childNavigation.childResultPanel}
-          </>} />
+            onBranch={onBranch} localNotices={transcriptNotices} />
           </ChildResultLabelSource.Provider>
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>
       <GoalPanel active={activeGoal} onOpenRun={controlPanels.onOpenRun} />
       <Composer
+        key={conversationId ?? 'no-active-conversation'}
         onSend={(text, interrupt) => {
           if (text.trim() === '/new' && host.images.length === 0) {
             // Conversation-start command, never message text (parity with the reference composer).
@@ -261,7 +270,7 @@ export function ChatSurface({
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
         onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
-        value={host.active?.draft ?? ''}
+        defaultValue={host.active?.draft ?? ''}
         onValueChange={host.setDraft}
         onFocusObservation={reportFocusObservation}
         imageImportAvailable={host.imageImportAvailable}

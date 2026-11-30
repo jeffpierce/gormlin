@@ -5,6 +5,7 @@ import type { HostClient } from '../bridge/client';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { goalIsLive, goalTargets } from '../goals/goalSummary';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 /** Re-read cadence while an operation is live; the read also follows every transcript change. */
 
@@ -29,6 +30,8 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly goal: GoalView | null }>({ id: conversationId, goal: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
   const epoch = useRef(0);
   const refresh = useCallback(async () => {
     if (!ready || !conversationId || !standingAgentId) return;
@@ -38,7 +41,17 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
         { allPages: true, thisConversation: true, excludeCompleted: true, projection: 'current' });
       const mineNow = reply.goals.filter((goal) => goalIsLive(goal) && goalTargets(goal, conversationId));
       mineNow.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-      if (epoch.current === mine) setLoaded({ id: conversationId, goal: mineNow[0] ?? null });
+      if (epoch.current === mine) {
+        const next = mineNow[0] ?? null;
+        const previous = loadedRef.current;
+        if (previous.id === conversationId && JSON.stringify(previous.goal) === JSON.stringify(next)) {
+          reportActiveUIEvent({ level: 'debug', event: 'goal.read.reply_unchanged', surface: 'chat', conversation_id: conversationId, cause: 'same_goal_projection' });
+        } else {
+          const updated = { id: conversationId, goal: next };
+          loadedRef.current = updated;
+          setLoaded(updated);
+        }
+      }
     } catch {
       // A failed background read keeps the last observed goal; the bridge already logged the cause.
     }

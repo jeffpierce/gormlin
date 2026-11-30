@@ -1,5 +1,5 @@
 import { attachReceipt } from './composerAttachReceipts';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -78,10 +78,12 @@ export function Composer({
   pickerPrefs,
   imageOutputNotice,
   value: controlledValue,
+  defaultValue,
   onValueChange,
   onFocusObservation,
 }: ComposerProps) {
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(defaultValue ?? '');
+  useEffect(() => { if (controlledValue === undefined) setValue(defaultValue ?? ''); }, [controlledValue, defaultValue]);
   const draft = controlledValue ?? value;
   const updateValue = (next: string) => { if (controlledValue === undefined) setValue(next); onValueChange?.(next); };
   const fieldRef = useRef<HTMLElement | null>(null);
