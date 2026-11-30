@@ -109,6 +109,11 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 		took time.Duration
 		err  error
 	}
+	// Looked up before the cold call starts: convEntry takes the store's lock
+	// registry mutex, and a regression that held it while parsing would block
+	// the test here, ahead of the watchdog and with the gate still shut.
+	// Entries are never removed, so this is the lock the cold call takes.
+	coldLock := &files.convEntry(cold).state
 	finished := make(chan loaded, 1)
 	coldDone := make(chan struct{})
 	// Registered after the sync clock and the park, so it runs before either
@@ -129,7 +134,6 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 	case <-time.After(2 * time.Minute):
 		t.Fatal("cold parse did not reach its parked point within 2m")
 	}
-	coldLock := &files.convEntry(cold).state
 	if coldLock.TryLock() {
 		coldLock.Unlock()
 		t.Fatal("cold parse is parked but does not hold its conversation's lock; the test would prove nothing")
