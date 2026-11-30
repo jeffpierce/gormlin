@@ -53,6 +53,9 @@ type UnitEvent struct {
 	TraceIDConflict string
 	OutcomeInvalid  string
 	EffectInvalid   string
+	// CauseEventID names the child event that already recorded Cause, when
+	// this unit ended partial or failed with it (unit_recorded.go).
+	CauseEventID string
 }
 
 // UnitStage is one named stage's accumulated time.
@@ -101,7 +104,9 @@ func (u *Unit) finish(err error, p any) {
 	}
 	if !emitUnit(u.log, ev, route) {
 		unitEmitFailures.Add(1)
+		return
 	}
+	u.recordOnParent(ev)
 }
 
 // buildGuarded builds the event and reports false if building panicked.
@@ -173,6 +178,9 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.Cause = causeFromError(err)
 	}
 	ev.Cause = boundCause(ev.Cause)
+	if !ev.Panicked {
+		ev.CauseEventID = u.recordedEventFor(ev.Outcome, ev.Cause)
+	}
 	return ev, route
 }
 

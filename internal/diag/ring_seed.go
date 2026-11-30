@@ -46,6 +46,13 @@ func (r *Ring) seedPreviousBytes(data []byte, format string, cutoff time.Time) e
 		}
 		rows = kept
 	}
+	folded := rows[:0]
+	for _, row := range rows {
+		if !foldRow(folded, row) {
+			folded = append(folded, row)
+		}
+	}
+	rows = folded
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.previousLost = 0

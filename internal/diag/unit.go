@@ -51,6 +51,7 @@ type Unit struct {
 	traceID  string
 	unitID   string
 	parentID string
+	parent   *Unit // the unit this one was started under, told of a recorded failure
 	opID     seam.OpaqueID
 	conflict string // a supplied trace id that lost to the inherited one
 	started  time.Time
@@ -68,6 +69,8 @@ type Unit struct {
 	actionable bool
 	// durable: MarkDurable was called.
 	durable bool
+	// recorded: failures this unit's children already wrote (unit_recorded.go).
+	recorded []recordedCause
 }
 
 // UnitSpec names a unit when it starts.
@@ -101,7 +104,7 @@ func StartUnit(ctx context.Context, log *slog.Logger, spec UnitSpec) (context.Co
 		unitID: mintHexID(8), started: time.Now()}
 	supplied := string(spec.TraceID)
 	if parent := UnitFrom(ctx); parent != nil {
-		u.traceID, u.parentID = parent.traceID, parent.unitID
+		u.traceID, u.parentID, u.parent = parent.traceID, parent.unitID, parent
 		if u.opID == "" {
 			u.opID = parent.opID
 		}

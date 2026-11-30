@@ -51,9 +51,16 @@ type Ring struct {
 
 func NewRing() *Ring { return &Ring{current: make([]Entry, 0, CurrentRingCapacity)} }
 
+// Add keeps entry as the newest row, unless it is a parent's end whose cause
+// a row already recorded (foldRow): that row then names it, and the count
+// and the cursor stay as they were.
 func (r *Ring) Add(entry Entry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if foldRow(r.current, entry) {
+		r.changed()
+		return
+	}
 	r.nextSeq++
 	entry.Seq = r.nextSeq
 	entry.PreviousSession = false

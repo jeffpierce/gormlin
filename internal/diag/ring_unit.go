@@ -11,7 +11,7 @@ import (
 // They rank with the legacy priority keys so a wide event cannot crowd them
 // out of a row's bounded attributes.
 var unitRowKeys = []string{seam.KeyUnitKind, seam.KeyOutcome, seam.KeyEffectState,
-	"cause.code", "cause.type", "cause.source", "cause.detail"}
+	"cause.code", "cause.type", "cause.source", "cause.detail", "event_id", KeyCauseEventID, alsoEndedKey}
 
 func unitRowKey(key string) bool {
 	for _, k := range unitRowKeys {

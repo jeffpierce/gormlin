@@ -55,6 +55,9 @@ func unitAttrs(ev UnitEvent) []slog.Attr {
 	if !ev.Cause.IsZero() {
 		attrs = append(attrs, causeGroup(ev.Cause))
 	}
+	if ev.CauseEventID != "" {
+		attrs = append(attrs, slog.String(KeyCauseEventID, ev.CauseEventID))
+	}
 	if ev.Panicked {
 		attrs = append(attrs, slog.Bool("panicked", true))
 	}
