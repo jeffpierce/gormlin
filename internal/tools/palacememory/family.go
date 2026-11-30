@@ -120,15 +120,20 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			}
 			before := len([]byte(receipt.Memory.Content))
 			prior := receipt.ReplacedUpdatedAt
+			edits := p.editList()
 			if p.Action == "edit" {
-				before = contentBytesBefore(receipt.Memory.Content, p.Edits)
+				before = contentBytesBefore(receipt.Memory.Content, edits)
 			}
-			slog.InfoContext(ctx, "Palace memory tool receipt", "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", len(p.Edits), "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior)
+			editsApplied := 0
+			if p.Action == "edit" {
+				editsApplied = len(edits)
+			}
+			slog.InfoContext(ctx, "Palace memory tool receipt", "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", editsApplied, "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior)
 			sourceID := int64(0)
 			if p.Action == "copy_forward" {
 				sourceID = *p.MemoryID
 			}
-			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: len(p.Edits), ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior})
+			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: editsApplied, ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
@@ -137,11 +142,14 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 
 func warnUnparsedActionRefusal(ctx context.Context, raw []byte, err error) {
 	var request struct {
-		Action, Database string
-		MemoryID         int64 `json:"memory_id"`
+		Action   string          `json:"action"`
+		Database string          `json:"database"`
+		MemoryID json.RawMessage `json:"memory_id"`
 	}
 	if json.Unmarshal(raw, &request) == nil && (request.Action == "edit" || request.Action == "copy_forward") {
-		warnActionRefusal(ctx, request.Action, request.Database, request.MemoryID, err)
+		var id int64
+		_ = json.Unmarshal(request.MemoryID, &id)
+		warnActionRefusal(ctx, request.Action, request.Database, id, err)
 	}
 }
 
@@ -149,10 +157,15 @@ func warnActionRefusal(ctx context.Context, action, database string, id int64, e
 	if action != "edit" && action != "copy_forward" {
 		return
 	}
-	cause := err.Error()
+	cause := string(seam.CodeProtocolUnqualified)
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
-		cause = typed.UnderlyingCause.Type + ": " + typed.Message
+		cause = typed.UnderlyingCause.Type
+	} else {
+		var toolError *Error
+		if errors.As(err, &toolError) && toolError.Code != "" {
+			cause = string(toolError.Code)
+		}
 	}
 	slog.WarnContext(ctx, "Palace memory tool refusal", "receipt", true, "action", action, "database", database, "memory_id", id, "cause", cause)
 }

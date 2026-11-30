@@ -26,7 +26,8 @@ type request struct {
 	MaxBytes    *int                    `json:"max_bytes"`
 	CommandID   string                  `json:"command_id"`
 	Memory      memoryInput             `json:"memory"`
-	Edits       []seam.PalaceMemoryEdit `json:"edits"`
+	EditsRaw    json.RawMessage         `json:"edits"`
+	Edits       []seam.PalaceMemoryEdit `json:"-"`
 }
 
 // memoryInput: an id inside memory (id or memory_id) means the same entry as
@@ -70,6 +71,13 @@ func decode(raw json.RawMessage) (request, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
 		return request{}, explainDecodeError(err)
+	}
+	if p.EditsRaw != nil {
+		editsDecoder := json.NewDecoder(bytes.NewReader(p.EditsRaw))
+		editsDecoder.DisallowUnknownFields()
+		if err := editsDecoder.Decode(&p.Edits); err != nil {
+			return request{}, explainDecodeError(err)
+		}
 	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
@@ -274,7 +282,7 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 		id = *p.MemoryID
 	}
 	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
-		Memory: p.Memory.canonical(id), Edits: p.Edits,
+		Memory: p.Memory.canonical(id), Edits: p.editList(),
 		KeepContent: p.Action == "save" && id > 0 && p.Memory.Content == nil, KeepKeywords: p.Action == "save" && id > 0 && p.Memory.Keywords == nil,
 		KeepTags: p.Action == "save" && id > 0 && p.Memory.Tags == nil, KeepFoundational: p.Action == "save" && id > 0 && p.Memory.Foundational == nil}
 }

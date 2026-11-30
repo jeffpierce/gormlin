@@ -243,7 +243,7 @@ func TestMemoryEditAndCopyForwardRegisteredToolProbe(t *testing.T) {
 	if editReceipts != 2 || copyReceipts != 1 {
 		t.Fatalf("tool receipts edit=%d copy=%d", editReceipts, copyReceipts)
 	}
-	for _, cause := range []string{"edit 1 search matched zero times", "edit 1 search matched 4800 times", "edit 2 search matched zero times", "does not exist", "edit result would be empty", "exceeds the 8 MiB content limit", "edit_memory_id_required", "copy_forward_memory_id_required", "agent_def_exists"} {
+	for _, cause := range []string{"edit_search_match", "memory_not_found", "edit_empty_result", "edit_memory_id_required", "copy_forward_memory_id_required", "edit_size_limit", "agent_def_exists"} {
 		found := causes[cause] || strings.Contains(allCauses.String(), cause)
 		if !found {
 			t.Errorf("missing refusal log cause %q; observed: %s", cause, allCauses.String())

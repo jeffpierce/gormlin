@@ -7,6 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+func (p request) editList() []seam.PalaceMemoryEdit { return p.Edits }
+
 func validateEditRequest(p *request) error {
 	if err := validateCommand(p); err != nil {
 		return err
@@ -14,10 +16,10 @@ func validateEditRequest(p *request) error {
 	if *p.MemoryID <= 0 {
 		return invalidCause("memory_id must be positive for edit", "edit_memory_id_required")
 	}
-	if len(p.Edits) == 0 {
+	if len(p.editList()) == 0 {
 		return invalid("edits must contain at least one edit")
 	}
-	for i, edit := range p.Edits {
+	for i, edit := range p.editList() {
 		if edit.Search == "" || !utf8.ValidString(edit.Search) || len([]byte(edit.Search)) > seam.PalaceMemoryMaxContentBytes || (edit.Replace != nil && (!utf8.ValidString(*edit.Replace) || len([]byte(*edit.Replace)) > seam.PalaceMemoryMaxContentBytes)) {
 			return invalid(fmt.Sprintf("edit %d search or replace is invalid", i+1))
 		}
@@ -26,6 +28,9 @@ func validateEditRequest(p *request) error {
 }
 
 func validateCopyForwardRequest(p *request) error {
+	if p.EditsRaw != nil {
+		return invalidCause("copy_forward does not accept edits; use edit on the new memory", "copy_forward_edits_unsupported")
+	}
 	if err := validateCommand(p); err != nil {
 		return err
 	}
