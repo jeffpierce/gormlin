@@ -70,6 +70,18 @@ func interruptedToolResult(ctx context.Context, callID string, result ToolResult
 	return errorToolResultFromError(callID, cause)
 }
 
+// completionFenceResult is the result of a call whose completion fence failed
+// or panicked after its handler: the handler's result is withheld
+// (interruptedToolResult), and the unit event is a host fault with an unknown
+// effect, never a completed call (completionFailure). A handler panic already
+// recorded is the first fault and is kept.
+func completionFenceResult(ctx context.Context, callID string, result ToolResult, cause error) ToolResult {
+	prior := result.Failure
+	result = interruptedToolResult(ctx, callID, result, cause)
+	result.Failure = completionFailure(cause, prior)
+	return result
+}
+
 // Replacement paths can run after (or skip) normal handler normalization.
 // Bind both envelopes from the supplied invocation, never embedded page data.
 func bindToolResultIdentity(result ToolResult, callID string) ToolResult {

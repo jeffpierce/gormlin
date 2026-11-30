@@ -44,8 +44,8 @@ func TestTurnSecretsSurviveTheToolOutputRedactor(t *testing.T) {
 	}
 }
 
-// A provider failure's own text reaches the turn's cause scrubbed by the rule
-// the dispatch receipt uses, and keeps the rest of its words.
+// A provider failure keeps its typed message and structured reason, while the
+// arbitrary underlying message is omitted from the event and log.
 func TestProviderFailureTextIsScrubbedInTheTurnCause(t *testing.T) {
 	w := watchTurns(t)
 	a, cmd := turnRig(t, w, func(context.Context, seam.DispatchRequest, seam.StreamSink) (seam.DispatchOutcome, error) {
@@ -53,7 +53,7 @@ func TestProviderFailureTextIsScrubbedInTheTurnCause(t *testing.T) {
 			Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 			Presentation: seam.PresentationOperatorAttention, Message: "upstream refused the request.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "openaicompat.http", Type: "provider_rejected",
-				Reason: "rejected_parameter:" + providerErrorText(), Message: providerErrorText()}}}, nil
+				Reason: "rejected_parameter", Message: providerErrorText()}}}, nil
 	})
 	if _, err := a.Send(context.Background(), cmd, &fakeSink{}); err != nil {
 		t.Fatal(err)
@@ -64,8 +64,19 @@ func TestProviderFailureTextIsScrubbedInTheTurnCause(t *testing.T) {
 	}
 	requireScrubbed(t, "turn cause", causeText(ev.Cause))
 	requireScrubbed(t, "cause_reason", field(ev, "cause_reason").String())
-	if !strings.Contains(ev.Cause.Detail, "upstream said 401") {
-		t.Fatalf("turn cause lost the provider's words: %+v", ev.Cause)
+	if ev.Cause.Detail != "upstream refused the request." {
+		t.Fatalf("turn cause detail = %q; want the safe typed message", ev.Cause.Detail)
+	}
+	chain := strings.Join(ev.Cause.Chain, "\n")
+	if !strings.Contains(chain, "reason=rejected_parameter") || !strings.Contains(chain, fmt.Sprintf("underlying message omitted (%d bytes)", len(providerErrorText()))) {
+		t.Fatalf("turn cause chain = %q; want the structured reason and omitted-message receipt", chain)
+	}
+	w.mu.Lock()
+	logged := strings.Join(w.lines, "\n")
+	w.mu.Unlock()
+	observed := fmt.Sprintf("%+v\n%s", ev, logged)
+	if strings.Contains(observed, "upstream said 401") {
+		t.Fatalf("provider-controlled message escaped into event or log: %s", observed)
 	}
 }
 

@@ -115,11 +115,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 		if check != nil {
-			defer func() {
-				if err := check(); err != nil {
-					result, resultErr = tools.ToolResult{}, err
-				}
-			}()
+			defer func() { result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, check()) }()
 		}
 	}
 	switch args.Action {

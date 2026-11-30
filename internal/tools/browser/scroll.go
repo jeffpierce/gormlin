@@ -183,7 +183,11 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	return frameToolResult(ctx, NewWebContentSecurity("browser.scroll"), encoded)
+	framed, err := frameToolResult(ctx, NewWebContentSecurity("browser.scroll"), encoded)
+	if err == nil && decision == "effect_unconfirmed" {
+		framed.Failure = scrollReadbackFailure(cause, result.ReadbackErrorCode)
+	}
+	return framed, err
 }
 
 // Native CEF wheel offsets are content-motion deltas, opposite the requested

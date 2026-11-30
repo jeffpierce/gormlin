@@ -40,6 +40,8 @@ type Error struct {
 	Message string
 	Hazard  string // set only for CodeTarget: HazardCovered/HazardOffViewport/HazardDisabled
 	Cause   error
+	// Uncertain: some input may have reached the page (Error.EffectUncertain).
+	Uncertain bool
 }
 
 func (e *Error) Error() string {
@@ -183,11 +185,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (result tool
 			return tools.ToolResult{}, err
 		}
 		if check != nil {
-			defer func() {
-				if err := check(); err != nil {
-					result, resultErr = tools.ToolResult{}, err
-				}
-			}()
+			defer func() { result, resultErr = tools.WithholdOnFailedCheck(call, result, resultErr, check()) }()
 		}
 	}
 	if f.GuardTarget != nil && action != "list_tabs" && action != "new_tab" {

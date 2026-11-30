@@ -39,6 +39,9 @@ type ToolResult struct {
 	// Canonical is an optional already-typed result from a rich gateway. The
 	// message join adopts this one canonical shape without flattening media.
 	Canonical *seam.ToolResult `json:"-"`
+	// Failure says why an error result failed, typed, for the call's unit
+	// event (tool_unit.go). It never reaches the model or the wire.
+	Failure *Failure `json:"-"`
 }
 
 // ToolDefinition is one tool's advertised shape: what a provider adapter
@@ -148,11 +151,8 @@ func (r *Registry) Definitions() []ToolDefinition {
 	return out
 }
 
-// Run executes call.Name against its registered handler and always returns a
-// ToolResult, never a dropped call: an unregistered name and a handler error
-// both become ToolResult{IsError:true} carrying a text block. The returned
-// error is reserved for a host-side fault Run itself cannot turn into a
-// result (there is currently no such path); callers should still check it.
+// IsOperatorWait reports whether subject ("name" or "name.action") waits on
+// the operator.
 func (r *Registry) IsOperatorWait(subject string) bool {
 	name, action, _ := strings.Cut(subject, ".")
 	r.mu.RLock()
@@ -167,19 +167,20 @@ func safeToolCompletion(done func(context.Context) error, ctx context.Context) (
 	}
 	defer func() {
 		if recover() != nil {
-			err = fmt.Errorf("tool completion fence panicked")
+			err = errCompletionFencePanicked
 		}
 	}()
 	return done(ctx)
 }
 
-func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, err error) {
+// run is Run's body; Run (tool_unit.go) owns the call's unit event.
+func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, err error) {
 	r.mu.RLock()
 	h, ok := r.byName[call.Name]
 	r.mu.RUnlock()
 
 	if !ok {
-		return errorToolResult(call.ID, fmt.Sprintf("tool %q is not registered", call.Name)), nil
+		return refusedResult(call.ID, "", "tool_not_registered", fmt.Sprintf("tool %q is not registered", call.Name)), nil
 	}
 	execution := ExecutionContextFrom(ctx)
 	execution.ToolCallID = call.ID
@@ -190,7 +191,7 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 		workspaceRoots = []string{execution.WorkspaceRoot}
 	}
 	if denial := execution.roleToolRefusal(ctx, family, action); denial != "" {
-		return errorToolResult(call.ID, denial), nil
+		return refusedResult(call.ID, CodeToolRoleDenied, "role_denied", denial), nil
 	}
 	if ctx, err = r.capturePalaceDatabase(ctx, family, args); err != nil {
 		return errorToolResultFromError(call.ID, err), nil
@@ -212,10 +213,10 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 		if !decision.Allow {
 			resolved := origin.PermissionTier
 			if !resolved.Tier.Valid() {
-				return errorToolResult(call.ID, CodeToolTierDenied+": "+decision.Reason), nil
+				return actionableRefusal(call.ID, CodeToolTierDenied, "tier_missing", CodeToolTierDenied+": "+decision.Reason), nil
 			}
 			class := ActionClass(family, action)
-			return errorToolResult(call.ID, CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
+			return refusedResult(call.ID, CodeToolTierDenied, "tier_denied", CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
 		}
 		if refused := r.admitUnresolvedPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
 			return *refused, nil
@@ -224,7 +225,7 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 	}
 	operatorWait := h.operatorWait || h.waitActions[action]
 	if execution.EnterTool == nil && operatorWait {
-		return errorToolResult(call.ID, "operator-wait tool authority is unavailable"), nil
+		return hostFaultResult(call.ID, "operator_wait_unwired", "operator-wait tool authority is unavailable"), nil
 	}
 	var complete func(context.Context) error
 	if execution.EnterTool != nil {
@@ -243,12 +244,12 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, complete func(context.Context) error) (result ToolResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			logHandlerPanic(call, recovered)
 			result = interruptedToolResult(ctx, call.ID, ToolResult{}, fmt.Errorf("tool handler panicked"))
+			result.Failure = handlerPanicFailure(ctx, call, recovered)
 			err = nil
 		}
 		if completionErr := safeToolCompletion(complete, ctx); completionErr != nil {
-			result = interruptedToolResult(ctx, call.ID, result, completionErr)
+			result = completionFenceResult(ctx, call.ID, result, completionErr)
 			err = nil
 		}
 	}()
@@ -265,7 +266,7 @@ func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, comp
 		return result, nil
 	}
 	if h.legacy == nil {
-		return errorToolResult(call.ID, fmt.Sprintf("tool %q has no handler", call.Name)), nil
+		return hostFaultResult(call.ID, "handler_missing", fmt.Sprintf("tool %q has no handler", call.Name)), nil
 	}
 	content, handlerErr := h.legacy(ctx, call)
 	if handlerErr != nil {

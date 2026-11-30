@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -79,6 +80,16 @@ func toolNameOf(block seam.ContentBlock) string {
 // while the slow one is still running, and still return its results in the
 // order the model asked for them.
 func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
+	var eventMu sync.Mutex
+	var callEvents []diag.UnitEvent
+	diag.SetUnitListener(func(ev diag.UnitEvent) {
+		if ev.Kind == UnitKindToolCall {
+			eventMu.Lock()
+			callEvents = append(callEvents, ev)
+			eventMu.Unlock()
+		}
+	})
+	t.Cleanup(func() { diag.SetUnitListener(nil) })
 	probe, wrapped := newBatchProbeSink()
 	logs := &syncLogBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -165,13 +176,15 @@ func TestToolBatchRunsIndependentCallsConcurrentlyInCallOrder(t *testing.T) {
 		}
 	}
 
-	// The receipts are the witness a human reads: the fast call's line was
-	// written while the slow call was still blocked, so it precedes it.
-	printed := logs.String()
-	fastAt, slowAt := strings.Index(printed, `"tool_call_id":"call-fast"`), strings.Index(printed, `"tool_call_id":"call-slow"`)
-	if fastAt < 0 || slowAt < 0 || fastAt > slowAt {
-		t.Fatalf("receipt order wrong (fast at %d, slow at %d): the fast call must report before the slow one:\n%s", fastAt, slowAt, printed)
+	// Unit events are the canonical witness: the fast call ends while the slow
+	// call is still blocked, and its event precedes the slow call's event.
+	eventMu.Lock()
+	ended := append([]diag.UnitEvent(nil), callEvents...)
+	eventMu.Unlock()
+	if len(ended) != 2 || field(ended[0], "tool_call_id").String() != "call-fast" || field(ended[1], "tool_call_id").String() != "call-slow" {
+		t.Fatalf("tool.call unit end order = %v; want fast then slow", ended)
 	}
+	printed := logs.String()
 	if !strings.Contains(printed, `"message: tool batch scheduled"`) || !strings.Contains(printed, `"decision":"parallel"`) {
 		t.Fatalf("no parallel batch receipt:\n%s", printed)
 	}

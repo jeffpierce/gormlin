@@ -1,6 +1,7 @@
 package message
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -18,6 +19,7 @@ type turnEvents struct {
 	mu      sync.Mutex
 	events  []diag.UnitEvent
 	records []string
+	lines   []string
 	alerts  []string // records at WARN or above
 	ended   chan diag.UnitEvent
 }
@@ -42,8 +44,11 @@ func (w *turnEvents) Enabled(context.Context, slog.Level) bool { return true }
 func (w *turnEvents) WithAttrs([]slog.Attr) slog.Handler       { return w }
 func (w *turnEvents) WithGroup(string) slog.Handler            { return w }
 func (w *turnEvents) Handle(_ context.Context, r slog.Record) error {
+	var line bytes.Buffer
+	_ = slog.NewJSONHandler(&line, nil).Handle(context.Background(), r.Clone())
 	w.mu.Lock()
 	w.records = append(w.records, r.Message)
+	w.lines = append(w.lines, line.String())
 	if r.Level >= slog.LevelWarn {
 		w.alerts = append(w.alerts, r.Message)
 	}
