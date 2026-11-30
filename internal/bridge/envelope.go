@@ -187,6 +187,13 @@ func ErrorReply(correlationID string, code seam.Code, msg string, seen Envelope)
 // seam.RefusalCause; an unregistered or empty value is omitted from the wire,
 // and the consumer then falls back to code.
 func ErrorReplyCause(correlationID string, code seam.Code, msg string, cause seam.RefusalCause, seen Envelope) (kind string, payload any) {
+	return ErrorReplyCauseDetail(correlationID, code, msg, cause, "", seen)
+}
+
+// ErrorReplyCauseDetail is ErrorReplyCause plus the producer's typed cause for a
+// code that covers several states (see hostwire.BridgeErrorPayload.CauseDetail).
+// The caller owns validating and bounding detail; the wire drops an empty one.
+func ErrorReplyCauseDetail(correlationID string, code seam.Code, msg string, cause seam.RefusalCause, detail string, seen Envelope) (kind string, payload any) {
 	wire := cause.Wire()
 	return string(KindReply), errorPayload{
 		SchemaVersion: SchemaBridgeError,
@@ -195,6 +202,7 @@ func ErrorReplyCause(correlationID string, code seam.Code, msg string, cause sea
 			Code:              code,
 			Message:           msg,
 			CauseType:         wire,
+			CauseDetail:       detail,
 			CorrelationID:     correlationID,
 			SchemaVersionSeen: seen.SchemaVersion,
 			KindSeen:          hostwire.EnvelopeKind(seen.Kind),

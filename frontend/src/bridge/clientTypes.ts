@@ -68,6 +68,11 @@ export type BridgeFailure = {
   readonly code: string; readonly correlation_id: string | null;
   readonly schema_version: string; readonly message: string;
   readonly cause_type?: RefusalCause; readonly cause?: unknown;
+  /** Producer-typed cause for a code that covers several states; today only
+   * ERR-ORPHAN-HELD carries one (dispatch_missing, attachment_target_mismatch,
+   * competing_dispatch, native_candidate_required, ...). Absent when the
+   * producer gave none. */
+  readonly cause_detail?: string;
   readonly delivery?: 'unsent' | 'uncertain';
 };
 export type HostClientOptions = { readonly timeoutMs?: number; readonly transport?: Transport; readonly tracker?: OperationTracker };

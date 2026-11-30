@@ -28,7 +28,7 @@ func (r *Router) replyTypedError(env Envelope, err error, fallback seam.Code, ms
 	if cause == seam.RefusalUnclassified {
 		cause = refusalForCode(code)
 	}
-	r.replyErrorCause(env, code, msg, cause, log)
+	r.replyErrorCauseDetail(env, code, msg, cause, typedCauseDetail(err), log)
 }
 
 // replyErrorCause is the single shaping point for a bridge error reply. cause is
@@ -37,34 +37,91 @@ func (r *Router) replyTypedError(env Envelope, err error, fallback seam.Code, ms
 // refusal the host gives a well-formed request in the current state is an Info
 // receipt; every other cause, unclassified included, is a fault and a warning.
 func (r *Router) replyErrorCause(env Envelope, code seam.Code, msg string, cause seam.RefusalCause, log *slog.Logger) {
+	r.replyErrorCauseDetail(env, code, msg, cause, "", log)
+}
+
+// replyErrorCauseDetail is replyErrorCause plus detail, the producer's typed
+// cause for a code that covers several states. detail is already validated and
+// bounded by its producer; an empty one is omitted from both the log and wire.
+func (r *Router) replyErrorCauseDetail(env Envelope, code seam.Code, msg string, cause seam.RefusalCause, detail string, log *slog.Logger) {
 	wire := cause.Wire()
-	attrs := []any{"module", string(seam.ModuleBridge), "schema", SchemaBridgeError,
-		"code", string(code), "cause_type", string(wire), "correlation_id", env.CorrelationID,
-		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion, "message", msg}
+	attrs := refusalReplyAttrs(env, code, msg, cause, detail)
 	if stateRefusals[wire] {
 		log.Info("bridge: reply refusal", append(attrs, "receipt", true)...)
 	} else {
 		log.Warn("bridge: reply error", attrs...)
 	}
-	kind, payload := ErrorReplyCause(env.CorrelationID, code, msg, wire, env)
+	kind, payload := ErrorReplyCauseDetail(env.CorrelationID, code, msg, wire, detail, env)
 	r.post(kind, payload, env.CorrelationID)
+}
+
+// refusalReplyAttrs is the one receipt shape for a bridge error reply. The
+// classification and, when the producer gave one, the typed cause detail travel
+// together so a refusal is diagnosable from the log alone.
+func refusalReplyAttrs(env Envelope, code seam.Code, msg string, cause seam.RefusalCause, detail string) []any {
+	wire := cause.Wire()
+	attrs := []any{"module", string(seam.ModuleBridge), "schema", SchemaBridgeError,
+		"code", string(code), "cause_type", string(wire), "correlation_id", env.CorrelationID,
+		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion, "message", msg}
+	if detail != "" {
+		attrs = append(attrs, "cause_detail", detail)
+	}
+	return attrs
 }
 
 // typedRefusal reads the refusal a host typed error already classified, whether
 // it arrives as a value, a pointer, or wrapped.
 func typedRefusal(err error) seam.RefusalCause {
-	if err == nil {
+	value, ok := typedErrorValue(err)
+	if !ok {
 		return seam.RefusalUnclassified
+	}
+	return value.CauseType.Wire()
+}
+
+// typedErrorValue reads a host typed error, whether it arrives as a value, a
+// pointer, or wrapped.
+func typedErrorValue(err error) (seam.TypedError, bool) {
+	if err == nil {
+		return seam.TypedError{}, false
 	}
 	var value seam.TypedError
 	if errors.As(err, &value) {
-		return value.CauseType.Wire()
+		return value, true
 	}
 	var pointer *seam.TypedError
 	if errors.As(err, &pointer) && pointer != nil {
-		return pointer.CauseType.Wire()
+		return *pointer, true
 	}
-	return seam.RefusalUnclassified
+	return seam.TypedError{}, false
+}
+
+// typedCauseDetail is the producer's typed cause for a refusal whose code covers
+// several states. ERR-ORPHAN-HELD is the owner-recovery family's single code, so
+// its reply and receipt carry the conversation journal's exact hold cause
+// (dispatch_missing, dispatch_not_active_at_head, native_candidate_required,
+// attachment_target_mismatch, competing_dispatch, accepted_coordinate_invalid,
+// and the release-path causes). A value that is not [a-z][a-z0-9_]{0,63} is
+// omitted rather than put on the wire.
+func typedCauseDetail(err error) string {
+	value, ok := typedErrorValue(err)
+	if !ok || value.Code != seam.CodeOrphanHeld {
+		return ""
+	}
+	cause := value.UnderlyingCause.Type
+	return qualifiedHoldCause(cause)
+}
+
+func qualifiedHoldCause(cause string) string {
+	if cause == "" || len(cause) > 64 || cause[0] < 'a' || cause[0] > 'z' {
+		return ""
+	}
+	for _, r := range cause[1:] {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return ""
+		}
+	}
+	return cause
 }
 
 // replyRejection turns a lane rejection into a typed bridge.error reply,

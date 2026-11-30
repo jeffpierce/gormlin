@@ -163,9 +163,11 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       // The host's closed cause_type travels with the rejection so a surface can
       // render one glyph+word for the refusal without parsing the message.
       const cause_type = asRefusalCause(payload.cause_type);
+      const cause_detail = stringValue(payload.cause_detail);
       pending.settle(correlation_id, { error: code
         ? { ...failure(code, inbound.schema_version, correlation_id, stringValue(payload.message) ?? code),
-          ...(cause_type === undefined ? {} : { cause_type }) }
+          ...(cause_type === undefined ? {} : { cause_type }),
+          ...(cause_detail === undefined ? {} : { cause_detail }) }
         : failure('malformed-reply', inbound.schema_version, correlation_id, 'The bridge error reply has no typed code.') });
     } else if (current.schemas.includes(inbound.schema_version)) {
       pending.settle(correlation_id, { value: inbound.payload });

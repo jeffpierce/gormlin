@@ -13,6 +13,12 @@ import type { InboxItem } from '../bridge/conversationInboxClient';
 import { mergeLocalNotices } from './conversationNotices';
 
 export interface LocalOperation extends ComposerOperation { readonly messageId?: string }
+/** One retained dispatch row plus the attachment whose hydration produced it.
+ * The host's dispatch journal is process-local and answered per attachment: a
+ * row hydrated under an older attachment is not evidence about a newer one
+ * until that attachment's own hydration lands. */
+export type HydratedDispatch = NonNullable<ConversationHydrationReply['dispatches']>[number]
+  & { readonly attachment_id: string };
 /** An outcome observed while the tab was inactive; cleared when it is selected. */
 export type TabSignal = 'finished' | 'failed' | 'waiting';
 export interface ConversationController {
@@ -34,7 +40,7 @@ export interface ConversationController {
   readonly images: readonly ComposerImage[];
   readonly operations: readonly LocalOperation[];
   readonly localOperations: readonly LocalOperation[];
-  readonly dispatches: NonNullable<ConversationHydrationReply['dispatches']>;
+  readonly dispatches: readonly HydratedDispatch[];
   readonly selectedRouteModel: RouteModelChoice | null;
   readonly modelChoiceSource: ConversationModelChoice['source'];
   readonly modelChoiceEffort: string;
@@ -223,7 +229,7 @@ export function hydrateController(item: ConversationController, reply: Conversat
     history, frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
     snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,
-    attachment: reply.attachment, dispatches: (reply.dispatches ?? []).filter((op) => !terminals.has(op.operation_id)), localOperations, hydrated: true,
+    attachment: reply.attachment, dispatches: (reply.dispatches ?? []).filter((op) => !terminals.has(op.operation_id)).map((op) => ({ ...op, attachment_id: reply.attachment.attachment_id })), localOperations, hydrated: true,
     coordinate: { conversation_id: reply.transcript.conversation_id, standing_agent_id: reply.transcript.standing_agent_id,
       head_id: reply.transcript.head_id, generation: reply.transcript.generation } };
   return mergeControllerFrames(base, currentFrames);
