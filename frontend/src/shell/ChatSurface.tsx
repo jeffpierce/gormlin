@@ -1,5 +1,5 @@
 import { useModelPickerPrefs } from './useModelPickerPrefs';
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useConversationControllers } from './useConversationControllers';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
@@ -36,6 +36,7 @@ import { ChildResultLabelSource } from './childResultLabels';
 import { Composer, type ComposerFocusObservation } from './Composer';
 import { RunInBackgroundButton, RunInBackgroundNote } from './RunInBackground';
 import type { ComposerImageInput } from './composerInterface';
+import type { PermissionTier } from '../bridge/permissionTierProjection';
 import { UsageStrip } from './UsageStrip';
 import { RecoveryPanel } from '../recovery/RecoveryPanel';
 import { OrphanRecoveryPanel } from '../recovery/OrphanRecoveryPanel';
@@ -142,18 +143,34 @@ export function ChatSurface({
     const option = modelPicker.options.find((item) => item.accountId === accountId && item.routeId === routeId);
     return option ? `${option.shortname} / ${option.routeLabel}` : undefined;
   }, [modelPicker.options]);
-  const reportFocusObservation = (observation: ComposerFocusObservation): void => focusReporter.report({
+  const reportFocusObservation = useCallback((observation: ComposerFocusObservation): void => focusReporter.report({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
-  });
+  }), [focusReporter]);
+  const renderUsageStrip = useCallback((settings: ReactNode) => <UsageStrip {...usage.stripProps}
+    composerSettings={settings} onUsageDetail={usage.open} detailButtonRef={usage.triggerRef} />, [usage.open, usage.stripProps, usage.triggerRef]);
+  const onComposerSend = useCallback((text: string, interrupt?: boolean) => {
+    if (text.trim() === '/new' && host.images.length === 0) {
+      host.setDraft(''); runConversationAction(host.create()); announce('polite', 'New conversation'); return true;
+    }
+    return host.send(text, interrupt);
+  }, [announce, host.create, host.images.length, host.send, host.setDraft, runConversationAction]);
+  const onComposerStop = useCallback(() => runConversationAction(host.inbox.stop()), [host.inbox, runConversationAction]);
+  const onComposerImageFeedback = useCallback((message: string | null) => { setPasteError(message); if (message) announce('assertive', message); }, [announce, setPasteError]);
+  const onComposerAccessChange = useCallback((tier: PermissionTier | null) => accessMutation.apply(tier, accessTier),
+    [accessMutation.apply, accessTier]);
+  const onComposerOpenAdmin = useCallback(() => controlPanels.onOpenAdmin('integrations'), [controlPanels.onOpenAdmin]);
+  const besideSend = useMemo(() => <RunInBackgroundButton conversationId={conversationId} surface="chat" />, [conversationId]);
+  const fieldNote = useMemo(() => <RunInBackgroundNote conversationId={conversationId} />, [conversationId]);
   const refreshModelPrices = useModelPriceRefresh(modelPicker.options, modelPicker.load);
   // Opening the model menu reads Auto again: an Auto that could not run has no row, so nothing else would notice it can now.
   // A model list or saved choice that could not be read is read again here too; the chat never asks the person to.
-  const openModelPicker = (): void => {
+  const openModelPicker = useCallback((): void => {
     refreshModelPrices(); modelPicker.refreshAuto();
     if (modelPicker.error || modelPicker.inventoryRefreshNotice) void modelPicker.load();
     if (host.chatModelsError) void host.refreshChatModels().catch(() => undefined);
     if (host.active?.modelChoiceProjectionInvalid) void host.refreshTranscript(conversationId).catch(() => undefined);
-  };
+  }, [conversationId, host.active?.modelChoiceProjectionInvalid, host.chatModelsError, host.refreshChatModels, host.refreshTranscript,
+    modelPicker.error, modelPicker.inventoryRefreshNotice, modelPicker.load, modelPicker.refreshAuto, refreshModelPrices]);
   // Host bookkeeping is not drawn in the chat: each cause goes to the diagnostic log once, and the reads run again by themselves.
   useChatStateDiagnostics(conversationId, {
     'chat.state.conversation_stale': host.active?.stale,
@@ -168,12 +185,12 @@ export function ChatSurface({
   });
   useSavedTabRetry(host.catalog, host.activeId, host.windowStateError, host.unavailableTabs.map((tab) => tab.id),
     host.retryWindowState, host.retrySavedTab);
-  const setUpAuto = (): void => {
+  const setUpAuto = useCallback((): void => {
     controlPanels.onOpenAdmin('integrations');
     // Registered after Admin's own focus move for the same frame, so focus ends on Auto's setup.
     requestAnimationFrame(() => landOnAutoSetup());
-  };
-  const setModelDefault = (): void => {
+  }, [controlPanels.onOpenAdmin]);
+  const setModelDefault = useCallback((): void => {
     if (!effectiveRouteChoice) return;
     const choice = effectiveRouteChoice;
     void host.client.conversationModelDefaultSet(choice).then(() => {
@@ -186,7 +203,7 @@ export function ChatSurface({
       void host.client.uiEvent({ level: 'warn', event: 'composer.model_default.set_failed', surface: 'chat', cause: 'config_write_failed',
         fields: { decision: 'failed', model: choice.vendor_model_id } }).catch(() => undefined);
     });
-  };
+  }, [announce, effectiveRouteChoice, host.client]);
   const drop = useChatFileDrop((files) => {
     const capture = host.captureImageChooser();
     if (capture === null) {
@@ -246,29 +263,23 @@ export function ChatSurface({
       <GoalPanel active={activeGoal} onOpenRun={controlPanels.onOpenRun} />
       <Composer
         key={conversationId ?? 'no-active-conversation'}
-        onSend={(text, interrupt) => {
-          if (text.trim() === '/new' && host.images.length === 0) {
-            // Conversation-start command, never message text (parity with the reference composer).
-            host.setDraft(''); runConversationAction(host.create()); announce('polite', 'New conversation'); return;
-          }
-          host.send(text, interrupt);
-        }}
-        onStop={() => runConversationAction(host.inbox.stop())}
-        besideSend={<RunInBackgroundButton conversationId={conversationId} surface="chat" />} fieldNote={<RunInBackgroundNote conversationId={conversationId} />}
+        onSend={onComposerSend}
+        onStop={onComposerStop}
+        besideSend={besideSend} fieldNote={fieldNote}
         inbox={inbox}
         modelLabel={modelChip}
         placeholder={`Message ${host.active?.coordinate.standing_agent_id.split(':')[1] || 'prime'}…`}
         effortLevel={effortLevel} effortOverride={effortOverride} effortSource={effortSource} effortOptions={effortOptions}
         onEffortChange={host.ready ? effortMutation.apply : undefined} effortBusy={effortMutation.busy} effortError={effortMutation.error}
         accessTier={accessTier} accessDefaultTier={defaultPermissionTier}
-        onAccessTierChange={host.ready && host.activeId ? (tier) => accessMutation.apply(tier, accessTier) : undefined}
+        onAccessTierChange={host.ready && host.activeId ? onComposerAccessChange : undefined}
         accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
         starting={host.ready?.chat_only === true}
         modelChoicePending={host.active !== null && !host.active.modelChoiceInitialized}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
-        onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
+        onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={onComposerOpenAdmin} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
         defaultValue={host.active?.draft ?? ''}
         onValueChange={host.setDraft}
@@ -278,9 +289,9 @@ export function ChatSurface({
         images={host.images}
         onAttach={host.captureImageChooser}
         onImageFiles={host.addImageFiles}
-        onImagePasteFeedback={(message) => { setPasteError(message); if (message) announce('assertive', message); }}
+        onImagePasteFeedback={onComposerImageFeedback}
         onRemoveImage={host.removeImage}
-        renderUsageStrip={(settings) => <UsageStrip {...usage.stripProps} composerSettings={settings} onUsageDetail={usage.open} detailButtonRef={usage.triggerRef} />}
+        renderUsageStrip={renderUsageStrip}
       />
     </div>
     </PlanSurfaceContext.Provider>

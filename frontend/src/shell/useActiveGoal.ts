@@ -6,6 +6,7 @@ import type { ConversationCoordinate } from '../bridge/generated/conversation.ge
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { goalIsLive, goalTargets } from '../goals/goalSummary';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { sameGoalProjection } from './goalProjection';
 
 /** Re-read cadence while an operation is live; the read also follows every transcript change. */
 
@@ -44,7 +45,7 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
       if (epoch.current === mine) {
         const next = mineNow[0] ?? null;
         const previous = loadedRef.current;
-        if (previous.id === conversationId && JSON.stringify(previous.goal) === JSON.stringify(next)) {
+        if (previous.id === conversationId && sameGoalProjection(previous.goal, next)) {
           reportActiveUIEvent({ level: 'debug', event: 'goal.read.reply_unchanged', surface: 'chat', conversation_id: conversationId, cause: 'same_goal_projection' });
         } else {
           const updated = { id: conversationId, goal: next };

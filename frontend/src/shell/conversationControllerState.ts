@@ -126,7 +126,7 @@ export function withLiveOperations(item: ConversationController, observations: r
   const key = (operation: ActiveWorkItem) => `${operation.operation_id}:${operation.state}:${operation.provider_wait?.reason ?? ''}:${operation.provider_wait?.until ?? ''}`;
   const before = item.liveOperations.map(key).join('|');
   const after = liveOperations.map(key).join('|');
-  return before === after ? item : mergeControllerFrames({ ...item, liveOperations }, []);
+  return before === after ? item : mergeControllerFrames({ ...item, liveOperations }, [], true);
 }
 
 /** A held operation stays busy only while fresh host activity proves its
@@ -156,7 +156,10 @@ export function frameFromEnvelope(operationId: string, raw: unknown): Conversati
 
 /** Merge against the current state, then expose only a contiguous extension of
  * the hydration snapshot. Pending frames at/below the snapshot are intentional. */
-export function mergeControllerFrames(item: ConversationController, incoming: readonly ConversationFrame[]): ConversationController {
+export function mergeControllerFrames(item: ConversationController, incoming: readonly ConversationFrame[], reproject = false): ConversationController {
+  if (incoming.length === 0 && !reproject) return item;
+  if (incoming.length > 0 && !reproject
+    && incoming.every((frame) => item.frameLog.some((known) => known.frame_id === frame.frame_id))) return item;
   const frames = new Map(item.frameLog.map((frame) => [frame.frame_id, frame]));
   for (const frame of incoming) {
     if (frame.conversation_id !== item.id || frame.conversation_sequence <= item.snapshotSequence) continue;
@@ -205,7 +208,7 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
 export function prependControllerHistory(item: ConversationController, page: ConversationHistoryPage): ConversationController {
   if (!item.history) return item;
   const history = prependHistory(item.history, page);
-  return { ...item, history, messages: mergeControllerFrames({ ...item, history }, []).messages };
+  return { ...item, history, messages: mergeControllerFrames({ ...item, history }, [], true).messages };
 }
 
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
@@ -232,7 +235,7 @@ export function hydrateController(item: ConversationController, reply: Conversat
     attachment: reply.attachment, dispatches: (reply.dispatches ?? []).filter((op) => !terminals.has(op.operation_id)).map((op) => ({ ...op, attachment_id: reply.attachment.attachment_id })), localOperations, hydrated: true,
     coordinate: { conversation_id: reply.transcript.conversation_id, standing_agent_id: reply.transcript.standing_agent_id,
       head_id: reply.transcript.head_id, generation: reply.transcript.generation } };
-  return mergeControllerFrames(base, currentFrames);
+  return mergeControllerFrames(base, currentFrames, true);
 }
 
 // A host read can refresh the current default/last-used projection. A response

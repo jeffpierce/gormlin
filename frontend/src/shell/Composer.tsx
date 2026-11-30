@@ -1,5 +1,5 @@
 import { attachReceipt } from './composerAttachReceipts';
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -29,8 +29,9 @@ import { pasteImages } from './composer/composerPaste';
 import type { FieldStructure } from './composer/composerFieldTypes';
 import { interruptHintFor, structureHintFor } from './composer/composerHints';
 import { useTouchEnter } from './composer/useTouchEnter';
+import { dispatchComposerSend } from './composerSendAdmission';
 
-export function Composer({
+export const Composer = memo(function Composer({
   onSend,
   onStop,
   besideSend,
@@ -140,13 +141,13 @@ export function Composer({
   function commitSend(interrupt = false): void {
     const trimmed = draft.trim();
     if ((trimmed.length === 0 && !hasReadyImage) || noHost || sendDisabled) return;
-    onSend(draft, interrupt);
+    if (!dispatchComposerSend(onSend, draft, interrupt)) return;
     if (controlledValue === undefined) updateValue('');
   }
 
   const slash = useSlashMenu({ draft, disabled: noHost, setDraft: updateValue, run: (text) => {
     if (sendDisabled) return false;
-    onSend(text, false);
+    if (!dispatchComposerSend(onSend, text, false)) return false;
     if (controlledValue === undefined) updateValue('');
     return true;
   } });
@@ -273,6 +274,6 @@ export function Composer({
       ) : null}
     </div>
   );
-}
+});
 
 export default Composer;

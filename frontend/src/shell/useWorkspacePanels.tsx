@@ -1,6 +1,6 @@
 import { PaneRecoveryProvider } from './paneRecovery';
 import { useBrowserPaneRecovery } from './useRemotePaneRecovery';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AdminView, type AdminSection } from '../admin/AdminView';
 import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
 import { useControlPlanePanels } from '../control-plane/ControlPlanePanels';
@@ -44,6 +44,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const [adminHoldsOpen, setAdminHoldsOpen] = useState(false);
   const [adminJobRunsOpen, setAdminJobRunsOpen] = useState(false);
   const [policyParkFocusId, setPolicyParkFocusId] = useState<string | undefined>();
+  const selectSurfaceRef = useRef(onSelectSurface); selectSurfaceRef.current = onSelectSurface;
   const memoryBank = useMemoryBankController(host.client, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memorySemantic = useMemorySemanticController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memoryIndex = useMemoryIndexController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
@@ -68,11 +69,11 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     onSelectSurface, activeSurface, host.selectedRouteModel, onOpenChat, policyParkFocusId,
     { operations: host.counts?.operations, catalog: host.catalog, spendToday: usage.stripProps.todayCost, runningCount: host.counts?.running,
       waitingCount: alerts.stale || alerts.view?.badge.observed !== true ? undefined : alerts.view.badge.waiting_count }, activeSurface === 'admin' && adminSection === 'runs');
-  const onOpenPolicyPark = (parkId: string) => {
+  const onOpenPolicyPark = useCallback((parkId: string) => {
     setPolicyParkFocusId(undefined);
     requestAnimationFrame(() => setPolicyParkFocusId(parkId));
-    onSelectSurface('board');
-  };
+    selectSurfaceRef.current('board');
+  }, []);
   // Navigates by alertDestination, the same answer the Alerts list labels its button with.
   const onOpenAlertEvent = (event: AlertEvent) => {
     const destination = alertDestination(event);

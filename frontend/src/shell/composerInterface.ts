@@ -9,7 +9,8 @@ export interface ComposerProps {
   /** Host-held model picker pins and recents (settings home). */
   readonly pickerPrefs?: import('./useModelPickerPrefs').ModelPickerPrefsController;
   /** Called with the trimmed, non-empty message text on send. */
-  readonly onSend: (text: string, interrupt?: boolean) => void;
+  /** null/false means admission was refused; void remains accepted for non-inbox callers. */
+  readonly onSend: (text: string, interrupt?: boolean) => string | null | boolean | void;
   /** Stops the currently attached conversation through its authoritative inbox. */
   readonly onStop?: () => void;
   /** A control beside Stop/Send in the field (Run in background), and its one-line note under the field. */
