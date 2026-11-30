@@ -55,12 +55,17 @@ type Ring struct {
 func NewRing() *Ring { return &Ring{current: make([]Entry, 0, CurrentRingCapacity)} }
 
 // Add keeps entry as the newest row, unless it is a parent's end whose cause
-// a row already recorded (foldRow): that row then names it, and the count
-// and the cursor stay as they were.
+// a row already recorded (foldRow). Ordinary folds leave the cursor alone.
+// A WARN promoted to ERROR gets a fresh sequence so a cursor that already
+// passed the WARN sees the new error exactly once.
 func (r *Ring) Add(entry Entry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if foldRow(r.current, entry) {
+	if folded, promoted := foldRow(r.current, entry); folded {
+		if promoted {
+			r.nextSeq++
+			r.current[len(r.current)-1].Seq = r.nextSeq
+		}
 		r.changed()
 		return
 	}

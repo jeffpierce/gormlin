@@ -48,7 +48,7 @@ func (r *Ring) seedPreviousBytes(data []byte, format string, cutoff time.Time) e
 	}
 	folded := rows[:0]
 	for _, row := range rows {
-		if !foldRow(folded, row) {
+		if ok, _ := foldRow(folded, row); !ok {
 			folded = append(folded, row)
 		}
 	}
