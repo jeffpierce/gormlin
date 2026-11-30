@@ -8,13 +8,13 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // The current call's marker must not inherit an earlier attempted marker.
 func TestDAGWriteDispositionUsesCurrentCall(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,7 +16,7 @@ func TestExhaustedReviewHoldCanBeRuled(t *testing.T) {
 		t.Run(string(action), func(t *testing.T) {
 			ctx := context.Background()
 			s, run, reviewed, _ := taskStore("", "a", "b")
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := homestest.Open(t, t.TempDir(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +92,7 @@ func TestExhaustedReviewHoldCanBeRuled(t *testing.T) {
 // A running sibling keeps the run running, so only the changed attempt/task
 // state can cause Reconcile's private copy to be saved.
 func TestWorkerHoldTransitionPersistsWithRunningSibling(t *testing.T) {
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

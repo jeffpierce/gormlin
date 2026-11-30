@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -36,7 +36,7 @@ func TestResumeCommandOutcomeDistinctions(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
-			h, err := homes.Open(t.TempDir(), nil)
+			h, err := homestest.Open(t, t.TempDir(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

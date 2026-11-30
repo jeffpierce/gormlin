@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,7 +27,7 @@ func (cancellationRecoveryReader) ReadGoalOperationState(_ context.Context, _ se
 
 func TestStaleCancellationRecoveryPreservesUnconfirmedObservation(t *testing.T) {
 	ctx := context.Background()
-	h, err := homes.Open(t.TempDir(), nil)
+	h, err := homestest.Open(t, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

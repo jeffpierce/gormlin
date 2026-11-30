@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,7 +23,7 @@ func TestTornTranscriptDoesNotHoldDAGResult(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			h, err := homes.Open(root, nil)
+			h, err := homestest.Open(t, root, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

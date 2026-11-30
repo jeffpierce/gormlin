@@ -13,7 +13,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -68,7 +68,7 @@ func exercisePreparedAdmissionRecovery(t *testing.T, original error, recoveryTex
 	ctx, root := context.Background(), t.TempDir()
 	logs := &lockedBuffer{}
 	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	h, err := homes.Open(root, log)
+	h, err := homestest.Open(t, root, log)
 	if err != nil {
 		t.Fatal(err)
 	}

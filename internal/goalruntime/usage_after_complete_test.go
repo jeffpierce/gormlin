@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/homes/homestest"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,7 +16,7 @@ import (
 // Usage of the operation that completed the goal is still that goal's usage.
 func TestUsageAfterCompleteInSameOperationIsMembership(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	h, err := homes.Open(root, nil)
+	h, err := homestest.Open(t, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestUsageAfterCompleteInSameOperationIsMembership(t *testing.T) {
 	created := apply(seam.GoalCommand{CommandID: "k1", Action: seam.GoalCreate, Spec: &spec}, operator)
 	paused := apply(seam.GoalCommand{CommandID: "k2", Action: seam.GoalPause, GoalID: created.GoalID, GoalRevision: created.Revision}, operator)
 	// Restart: the boot route (jobs sweep, goals pass) runs, and a new Store reads the home.
-	if h, err = homes.Open(root, nil); err != nil {
+	if h, err = homestest.Open(t, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Jobs.MarkInterrupted(); err != nil {
