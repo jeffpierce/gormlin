@@ -168,11 +168,13 @@ func (r *AttemptRecord) AdapterRan() bool {
 	return r.started > 0
 }
 
-// FailureRef is the reference to the failure event the latest adapter
-// attempt under this owner attempt wrote (diag.Unit.FailureRef): zero while
-// that attempt is still held or open, and when its end was not a failure an
-// operator sees. An owner that fails because of that failure names it with
-// SetCauseFrom, so the failure pages once.
+// FailureRef is the reference to the event the latest adapter attempt under
+// this owner attempt wrote, when that event is one an operator sees
+// (diag.Unit.FailureRef: must-record with a cause, such as a failure, or a
+// superseded attempt with its send unknown): zero while that attempt is still
+// held or open, and for any other end. An owner that ends because of it names
+// it (SetCauseFrom when it takes that cause, LinkCause when it keeps its
+// own), so the cause pages once.
 func (r *AttemptRecord) FailureRef() diag.CauseRef {
 	if r == nil {
 		return diag.CauseRef{}

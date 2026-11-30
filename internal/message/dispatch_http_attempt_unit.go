@@ -69,10 +69,14 @@ func (e *providerAttemptEnd) sendEffect() seam.EffectState {
 }
 
 // superseded ends a retried attempt: the cause is the failure that was retried.
+// When the adapter attempt's own event is a row an operator sees (a timeout
+// retried with the send unknown is WARN on both), this unit links it, so the
+// one cause pages once; both keep their outcome, effect, level and cause.
 func (e *providerAttemptEnd) superseded() {
 	e.unit.SetOutcome(seam.UnitOutcomeSuperseded)
 	e.unit.SetEffect(e.failureEffect())
 	e.unit.SetCause(e.httpCause("retried"))
+	e.unit.LinkCause(e.record.FailureRef())
 }
 
 // waitCancelled ends an attempt whose retry wait was cancelled: the failure it
@@ -87,7 +91,10 @@ func (e *providerAttemptEnd) waitCancelled(waitErr, deliveryErr error) {
 	c.Detail = "The wait before the next provider attempt was cancelled; " + c.Detail
 	e.unit.SetEffect(e.failureEffect())
 	if deliveryErr == nil {
+		// The held attempt kept its own failure; this unit's end is that same
+		// failure with the wait cancelled, so it links that event.
 		e.unit.SetCause(c)
+		e.unit.LinkCause(e.record.FailureRef())
 		return
 	}
 	e.deliveryErr = deliveryErr
