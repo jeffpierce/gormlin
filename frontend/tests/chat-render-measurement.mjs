@@ -77,10 +77,10 @@ function LayoutOwner() {
   }), []);
   return h(ChatSurface, { messages, usage, usagePush, goal, revision });
 }
-function ChatSurface({ messages, draft, onDraft, usage, usagePush, goal, revision }) {
+function ChatSurface({ messages, usage, usagePush, goal, revision }) {
   counted('chat');
   return h(React.Fragment, null,
-    h('output', { hidden: true }, `${usage}:${usagePush}:${goal}:${revision.length}`),
+    h('output', { hidden: true }, `${usage}:${usagePush}:${goal}:${revision}`),
     h(Transcript, { messages }),
     h(LocalComposer, { ref: composerRef }));
 }

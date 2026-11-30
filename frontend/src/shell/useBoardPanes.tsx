@@ -78,9 +78,10 @@ export function useBoardPanes({ host, compact, stageTab, openStage, announce, re
         // The conversation-start command, as in Chat: it opens a new conversation on this pane's model and is never sent as a message.
         host.setDraftFor(id, '');
         void host.create(undefined, id).then(() => announce('polite', 'New conversation'), (error: unknown) => announce('assertive', typedErrorOf(error)?.message ?? 'A new conversation could not be started.'));
-        return;
+        return true;
       }
-      host.send(text, interrupt, undefined, id);
+      // The admission result goes back to the composer: null is a refusal and keeps the draft, as in Chat.
+      return host.send(text, interrupt, undefined, id);
     };
     return <BoardPaneConversation key={id} inbox={inbox} noHost={host.hostState === 'no-host'} starting={host.ready?.chat_only === true} renderToolCall={renderToolCall} onOpenLink={openLink}
       view={{ id, title: titleOf(id), note, messages: conversation?.messages ?? [], draft: host.draftStore(id).getSnapshot(), draftStore: host.draftStore(id), images: conversation?.images ?? [],

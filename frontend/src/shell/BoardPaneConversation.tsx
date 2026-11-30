@@ -38,7 +38,8 @@ export interface BoardPaneConversationProps {
   readonly inbox: InboxComposerControl;
   readonly noHost: boolean;
   readonly starting: boolean;
-  readonly onSend: (text: string, interrupt: boolean) => void;
+  /** The admission result Chat's send returns: null (or false) is a refusal, so the composer keeps the draft. */
+  readonly onSend: (text: string, interrupt: boolean) => string | null | boolean | void;
   readonly onStop: () => void;
   readonly onDraft: (text: string) => void;
   readonly onRemoveImage?: (image: ComposerImage) => void;
