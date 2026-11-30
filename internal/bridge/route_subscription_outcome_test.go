@@ -67,7 +67,7 @@ func TestChargeRefusalReplyCarriesTheTypedOutcome(t *testing.T) {
 		outcome string
 		message string
 	}{
-		{"definite lock", &subscriptioncomparison.UsageLogRefusalError{Cause: errors.New("open usage file: sharing violation")},
+		{"definite non-lock", &subscriptioncomparison.UsageLogRefusalError{Cause: errors.New("open usage file: disk went away")},
 			subscriptioncomparison.OutcomeNotSaved, "Not saved: "},
 		{"uncertain", &subscriptioncomparison.UsageLogRefusalError{Cause: errors.New("access denied"), MayHaveLanded: true},
 			subscriptioncomparison.OutcomeUncertain, "Could not confirm saved: "},

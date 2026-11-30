@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { build } from 'vite';
 import { fileURLToPath } from 'node:url';
 
@@ -117,4 +117,55 @@ test('a definite refusal while a joined dialog waits clears the ID for both', as
   settle({ code: 'ERR-ROUTE-UNAVAILABLE', message: 'Not saved: x. Retrying is safe.', cause_detail: 'charge_not_saved' });
   assert.deepEqual(await first.outcome, await reopened.outcome);
   assert.equal(chargeCommandID(input, ids('fresh')).id, 'fresh');
+});
+
+// A transport whose host never answers, then goes away: the first attempt times
+// out locally (uncertain), the retry is refused before sending (unsent).
+function clientTimingOutThenGone() {
+  let host = true; const sent = [];
+  const transport = {
+    send(env) { sent.push(env.payload.command_id); return { ok: true }; },
+    subscribe() { return () => {}; }, subscribeConnection() { return () => {}; },
+    state() { return host ? { state: 'host', post() {} } : { state: 'no-host', reason: 'The native Gormlin host is unavailable.' }; },
+  };
+  const client = createHostClient({ transport, timeoutMs: 20 });
+  return { sent, goAway: () => { host = false; },
+    record: (input) => (id) => client.recordSubscriptionCharge({ ...input, command_id: id }) };
+}
+
+test('an unsent retry after a timed-out attempt keeps the original command ID', async () => {
+  const input = charge();
+  const { sent, goAway, record } = clientTimingOutThenGone();
+  // subscriptionClient gives the charge a 15 s reply deadline; fake timers expire it.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  let first;
+  try {
+    const pending = submitCharge(input, ids('first'), record(input)).outcome;
+    mock.timers.tick(15_000);
+    first = await pending;
+  } finally { mock.timers.reset(); }
+  assert.equal(first.kind, 'uncertain');
+  assert.match(first.message, /No correlated host reply arrived before the deadline\./);
+  goAway();
+  const retry = await submitCharge(input, ids('unexpected-new-command'), record(input)).outcome;
+  assert.equal(retry.kind, 'uncertain');
+  assert.match(retry.message, /The native Gormlin host is unavailable\./);
+  assert.match(retry.message, /earlier attempt/);
+  assert.deepEqual(sent, ['first'], 'the unsent retry must not have reached the transport');
+  assert.equal(chargeCommandID(input, ids('unexpected-new-command')).id, 'first');
+  // A host refusal that says charge_not_saved for the same ID is definite and releases it.
+  const definite = await submitCharge(input, ids('unexpected-new-command'), () => Promise.reject({ code: 'ERR-ROUTE-UNAVAILABLE',
+    message: 'Not saved: x. Retrying is safe.', cause_detail: 'charge_not_saved' })).outcome;
+  assert.equal(definite.kind, 'not_saved');
+  assert.equal(chargeCommandID(input, ids('fresh')).id, 'fresh');
+});
+
+test('an unsent first attempt, with nothing earlier unresolved, releases the ID', async () => {
+  const input = charge();
+  const { sent, goAway, record } = clientTimingOutThenGone();
+  goAway();
+  const result = await submitCharge(input, ids('first'), record(input)).outcome;
+  assert.deepEqual(result, { kind: 'not_saved', message: 'The native Gormlin host is unavailable.' });
+  assert.deepEqual(sent, []);
+  assert.equal(chargeCommandID(input, ids('second')).id, 'second');
 });
