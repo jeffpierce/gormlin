@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
-	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
@@ -48,7 +47,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 				if p.Worktree == nil {
 					return nil
 				}
-				return gitworktree.Remove(ctx, w.log, p.Worktree.Repo, p.Worktree.Path)
+				return workers.CleanupReleasedWorktree(ctx, p.RunID, p.TaskID, p.AttemptID, p.ID, *p.Worktree)
 			}); err != nil {
 				return nil, nil, err
 			}

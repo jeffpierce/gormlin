@@ -223,6 +223,7 @@ func TestResyncFailureServesRowsAlreadyRead(t *testing.T) {
 	if err := host.Load(); err != nil {
 		t.Fatal(err)
 	}
+	host.Close()
 	if err := jobs.Close(); err != nil {
 		t.Fatal(err)
 	}

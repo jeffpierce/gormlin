@@ -215,6 +215,9 @@ func (h *Host) execute(task string, proposal Proposal) {
 		}
 	} else if proposal.Worktree != nil {
 		state, proposalState, cause = settleWorktree(ctx, h.log, proposal, &receipt)
+		if state == "completed" && proposalState == "landed" {
+			cause = h.Store.retryReleasedWorktreeRemoval(ctx, proposal, cause)
+		}
 	}
 	// Retain the result even if window shutdown cancelled the Git operation.
 	raw, _ := json.Marshal(receipt)

@@ -43,11 +43,12 @@ type WorktreeResolver interface {
 
 // DAGWorktree is an attempt's isolation as reported in status.
 type DAGWorktree struct {
-	Branch     string           `json:"branch"`
-	Path       string           `json:"path"`
-	State      DAGWorktreeState `json:"state"`
-	ProposalID OpaqueID         `json:"proposal_id,omitempty"`
-	Error      string           `json:"error,omitempty"`
+	Branch     string                    `json:"branch"`
+	Path       string                    `json:"path"`
+	State      DAGWorktreeState          `json:"state"`
+	ProposalID OpaqueID                  `json:"proposal_id,omitempty"`
+	Error      string                    `json:"error,omitempty"`
+	Cleanup    *DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
 }
 
 // DAGWorkerReport is one entry a worker logged with dag log_completed or

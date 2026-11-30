@@ -61,7 +61,10 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 	}
 	s.armUnstartedAttempts(run, seen)
 	s.armTransientRetries(runID)
-	return s.offerFinishedWorktrees(ctx, runID)
+	if err := s.offerFinishedWorktrees(ctx, runID); err != nil {
+		return err
+	}
+	return s.cleanupTerminalRun(ctx, runID)
 }
 
 // applyObserved records new results and the attempt's state on r.

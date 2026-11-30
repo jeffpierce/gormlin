@@ -40,11 +40,26 @@ const (
 type DAGWorktreeState string
 
 const (
-	DAGWorktreeActive      DAGWorktreeState = "active"
-	DAGWorktreeOffered     DAGWorktreeState = "offered"
-	DAGWorktreeEmpty       DAGWorktreeState = "empty"
-	DAGWorktreeOfferFailed DAGWorktreeState = "offer_failed"
+	DAGWorktreeActive         DAGWorktreeState = "active"
+	DAGWorktreeOffered        DAGWorktreeState = "offered"
+	DAGWorktreeEmpty          DAGWorktreeState = "empty"
+	DAGWorktreeOfferFailed    DAGWorktreeState = "offer_failed"
+	DAGWorktreeCleanupPending DAGWorktreeState = "cleanup_pending"
+	DAGWorktreeRemoved        DAGWorktreeState = "removed"
+	DAGWorktreeRetainedDirty  DAGWorktreeState = "retained_dirty"
 )
+
+// DAGWorktreeCleanupRecord keeps a dirty checkout's exact owner and path with
+// the count needed for an operator to inspect or rule on it later.
+type DAGWorktreeCleanupRecord struct {
+	RunID            OpaqueID `json:"run_id"`
+	TaskID           OpaqueID `json:"task_id"`
+	AttemptID        OpaqueID `json:"attempt_id"`
+	Path             string   `json:"path"`
+	Cause            string   `json:"cause"`
+	UncommittedPaths int      `json:"uncommitted_paths"`
+	RecordedAt       string   `json:"recorded_at"`
+}
 
 // DAGWorkerReportKind is the closed set of worker report kinds.
 type DAGWorkerReportKind string
