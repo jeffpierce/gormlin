@@ -128,9 +128,10 @@ func TestReview398PinnedRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.task.Attempts = []*attemptDoc{f.attempt, {ID: "attempt-2", Ordinal: 2, State: "completed", Worktree: &worktreeDoc{Path: second.Path, Branch: second.Branch, State: "active", StartCommit: tip}}}
-	got, err := f.store.reviewRetryPreviousTip(f.ctx, f.run, f.task)
-	if err != nil || got != tip {
-		t.Fatalf("third retry continuity tip=%s want %s: %v", got, tip, err)
+	prepareRetryWorktreeProvisioning(t, f)
+	third, err := f.store.provisionWorktree(f.ctx, f.run, f.task, 3)
+	if err != nil || third == nil || third.StartCommit != tip || third.StartChoice != "previous_tip" || f.git(third.Path, "rev-parse", "HEAD") != tip {
+		t.Fatalf("third retry worktree=%+v, want start %s from the committed attempt-1 tip: %v", third, tip, err)
 	}
 }
 
