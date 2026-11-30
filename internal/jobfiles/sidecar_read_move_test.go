@@ -19,6 +19,13 @@ func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(files, nil)
+	// Cleanups run last-registered first: the readers stop and are joined, then the store closes, then TempDir
+	// removes the directory. Both are cleanups so they run when a move fails the test too.
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close the jobs store before the temporary directory is removed: %v", err)
+		}
+	})
 	if err := s.Write(Job{ID: "moving", Kind: "dag", State: StateDone}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,6 +36,10 @@ func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
 	var reads atomic.Int64
 	missed := make(chan error, 1)
 	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		stop.Store(true)
+		wg.Wait()
+	})
 	for range 4 {
 		wg.Add(1)
 		go func() {
@@ -55,7 +66,7 @@ func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
 		}
 	}
 	stop.Store(true)
-	wg.Wait()
+	wg.Wait() // the cleanup above stops and joins them again, a no-op by then
 	select {
 	case err := <-missed:
 		t.Fatalf("a read of a job that only moved failed: %v", err)
