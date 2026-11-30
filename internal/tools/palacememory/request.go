@@ -15,17 +15,18 @@ import (
 const maxArguments = seam.PalaceMemoryMaxJSONBytes
 
 type request struct {
-	Action      string      `json:"action"`
-	Database    string      `json:"database"`
-	Text        string      `json:"text"`
-	Archive     string      `json:"archive"`
-	Offset      *int        `json:"offset"`
-	Limit       *int        `json:"limit"`
-	MemoryID    *int64      `json:"memory_id"`
-	OffsetBytes *int        `json:"offset_bytes"`
-	MaxBytes    *int        `json:"max_bytes"`
-	CommandID   string      `json:"command_id"`
-	Memory      memoryInput `json:"memory"`
+	Action      string                  `json:"action"`
+	Database    string                  `json:"database"`
+	Text        string                  `json:"text"`
+	Archive     string                  `json:"archive"`
+	Offset      *int                    `json:"offset"`
+	Limit       *int                    `json:"limit"`
+	MemoryID    *int64                  `json:"memory_id"`
+	OffsetBytes *int                    `json:"offset_bytes"`
+	MaxBytes    *int                    `json:"max_bytes"`
+	CommandID   string                  `json:"command_id"`
+	Memory      memoryInput             `json:"memory"`
+	Edits       []seam.PalaceMemoryEdit `json:"edits"`
 }
 
 // memoryInput: an id inside memory (id or memory_id) means the same entry as
@@ -77,7 +78,7 @@ func decode(raw json.RawMessage) (request, error) {
 	if p.Action == "" {
 		return request{}, invalid("action is required")
 	}
-	if p.Action != "query" && p.Action != "get" && p.Action != "save" && p.Action != "delete" && p.Action != "databases" {
+	if p.Action != "query" && p.Action != "get" && p.Action != "save" && p.Action != "delete" && p.Action != "databases" && p.Action != "edit" && p.Action != "copy_forward" {
 		return request{}, invalid("unknown action")
 	}
 	if p.Action == "databases" {
@@ -106,6 +107,14 @@ func decode(raw json.RawMessage) (request, error) {
 			return request{}, invalid("memory_id must be positive")
 		}
 		if err := validateRange(&p); err != nil {
+			return request{}, err
+		}
+	case "edit":
+		if err := validateEditRequest(&p); err != nil {
+			return request{}, err
+		}
+	case "copy_forward":
+		if err := validateCopyForwardRequest(&p); err != nil {
 			return request{}, err
 		}
 	case "save", "delete":
@@ -197,10 +206,7 @@ func validateQuery(p *request) error {
 // update always writes the entry as it is now (project lead, 2026-10-27 and
 // gormlin:189: no version precondition).
 func validateMutation(p *request) error {
-	if p.CommandID == "" {
-		p.CommandID = "palace-" + string(seam.NewOpaqueID())
-	}
-	if err := boundedText("command_id", p.CommandID, 128, true); err != nil {
+	if err := validateCommand(p); err != nil {
 		return err
 	}
 	if p.Action == "delete" && *p.MemoryID <= 0 {
@@ -225,6 +231,13 @@ func validateMutation(p *request) error {
 		return err
 	}
 	return boundedList("memory.tags", p.Memory.Tags)
+}
+
+func validateCommand(p *request) error {
+	if p.CommandID == "" {
+		p.CommandID = "palace-" + string(seam.NewOpaqueID())
+	}
+	return boundedText("command_id", p.CommandID, 128, true)
 }
 
 func validateRange(p *request) error {
@@ -261,9 +274,9 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 		id = *p.MemoryID
 	}
 	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
-		Memory:      p.Memory.canonical(id),
-		KeepContent: id > 0 && p.Memory.Content == nil, KeepKeywords: id > 0 && p.Memory.Keywords == nil,
-		KeepTags: id > 0 && p.Memory.Tags == nil, KeepFoundational: id > 0 && p.Memory.Foundational == nil}
+		Memory: p.Memory.canonical(id), Edits: p.Edits,
+		KeepContent: p.Action == "save" && id > 0 && p.Memory.Content == nil, KeepKeywords: p.Action == "save" && id > 0 && p.Memory.Keywords == nil,
+		KeepTags: p.Action == "save" && id > 0 && p.Memory.Tags == nil, KeepFoundational: p.Action == "save" && id > 0 && p.Memory.Foundational == nil}
 }
 
 func (p request) Range() (int, int) {

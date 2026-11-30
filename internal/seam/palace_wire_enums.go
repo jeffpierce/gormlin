@@ -17,8 +17,10 @@ const (
 type PalaceMemoryAction string
 
 const (
-	PalaceMemorySave   PalaceMemoryAction = "save"
-	PalaceMemoryDelete PalaceMemoryAction = "delete"
+	PalaceMemorySave        PalaceMemoryAction = "save"
+	PalaceMemoryDelete      PalaceMemoryAction = "delete"
+	PalaceMemoryEditAction  PalaceMemoryAction = "edit"
+	PalaceMemoryCopyForward PalaceMemoryAction = "copy_forward"
 )
 
 // PalaceEmbeddingState is the auto-embedding state a memory receipt reports.

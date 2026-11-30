@@ -379,7 +379,12 @@ export interface PalaceMemory {
   readonly written_by?: WrittenBy;
 }
 
-export type PalaceMemoryAction = 'save' | 'delete';
+export type PalaceMemoryAction = 'save' | 'delete' | 'edit' | 'copy_forward';
+
+export interface PalaceMemoryEdit {
+  readonly search: string;
+  readonly replace?: string;
+}
 
 export interface PalaceMemoryGetRequest {
   readonly database: string;
@@ -391,6 +396,7 @@ export interface PalaceMemoryMutation {
   readonly database: string;
   readonly action: PalaceMemoryAction;
   readonly memory: PalaceMemory;
+  readonly edits?: readonly PalaceMemoryEdit[];
   readonly keep_content?: boolean;
   readonly keep_keywords?: boolean;
   readonly keep_tags?: boolean;

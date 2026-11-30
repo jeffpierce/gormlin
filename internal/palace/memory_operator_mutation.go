@@ -47,28 +47,76 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	// The write lands on the entry as stored now (gormlin:189: no version
 	// precondition); replaced is the version it overwrites, for the receipt and log.
 	replaced := ""
+	copySourceID := in.Memory.ID
 	if stored := candidate.Memories[in.Memory.ID]; in.Memory.ID != 0 && stored != nil {
 		replaced = stored.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
-	if in.Action == "save" {
+	if in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward" {
 		contentMode = "replaced"
-		if in.Memory.ID == 0 {
+		if in.Action == "copy_forward" {
+			source := candidate.Memories[in.Memory.ID]
+			if source == nil {
+				result, err = Memory{}, memoryNotFound(in.Database, in.Memory.ID)
+			} else {
+				in.Memory = seam.PalaceMemory{MemoryType: source.MemoryType, Subject: source.Subject, Content: source.Content, Keywords: append([]string(nil), source.Keywords...), Tags: append([]string(nil), source.Tags...), Foundational: source.Foundational}
+				contentMode = "copied"
+			}
+		} else if in.Action == "edit" {
+			current := candidate.Memories[in.Memory.ID]
+			if current == nil {
+				result, err = Memory{}, memoryNotFound(in.Database, in.Memory.ID)
+			} else {
+				before := current.Content
+				updated, editErr := applyMemoryEdits(before, in.Edits)
+				if editErr != nil {
+					result, err = Memory{}, memoryEditRefusal(editErr.Error(), "edit_search_match")
+				} else if updated == "" {
+					result, err = Memory{}, memoryEditRefusal("edit result would be empty", "edit_empty_result")
+				} else if len([]byte(updated)) > seam.PalaceMemoryMaxContentBytes {
+					result, err = Memory{}, memoryEditRefusal("edit result exceeds the 8 MiB content limit", "edit_size_limit")
+				} else {
+					in.Memory = seam.PalaceMemory{ID: current.ID, MemoryType: current.MemoryType, Subject: current.Subject, Content: updated, Keywords: append([]string(nil), current.Keywords...), Tags: append([]string(nil), current.Tags...), Foundational: current.Foundational}
+					contentMode = "edited"
+				}
+			}
+		}
+		if in.Action == "copy_forward" {
+			in.Memory.ID = 0
+		}
+		if err == nil && in.Memory.ID == 0 {
 			contentMode = "new"
-		} else {
+		} else if err == nil {
 			fieldModes = keepStoredFields(&in, candidate.Memories[in.Memory.ID])
 		}
-		if in.Memory.ID != 0 && in.KeepContent {
+		if err == nil && in.Memory.ID != 0 && in.KeepContent {
 			// Omitted content keeps the stored body byte-for-byte; a missing entry falls through to saveMemoryCandidate's not-found.
 			contentMode = "kept"
 			if current := candidate.Memories[in.Memory.ID]; current != nil {
 				in.Memory.Content = current.Content
 			}
 		}
-		result, err = saveMemoryCandidate(candidate, in.Memory, now, writer)
+		if err == nil {
+			result, err = saveMemoryCandidate(candidate, in.Memory, now, writer)
+		}
+		if err == nil && (in.Action == "edit" || in.Action == "copy_forward") {
+			original := engine.Memories[copySourceID]
+			result.Keywords, result.Tags = cloneMemoryStrings(original.Keywords), cloneMemoryStrings(original.Tags)
+			candidate.Memories[result.ID].Keywords, candidate.Memories[result.ID].Tags = cloneMemoryStrings(original.Keywords), cloneMemoryStrings(original.Tags)
+		}
+		if err == nil && in.Action == "copy_forward" {
+			if revision, revisionErr := nextGraphRevision(candidate); revisionErr != nil {
+				err = revisionErr
+			} else {
+				edge := &Edge{SourceID: copySourceID, TargetID: result.ID, RelationType: RelationSupersedes, Class: EdgeClassSemantic, Strength: 1, CreatedAt: now, CreatedBy: "palace.memory.copy_forward", AuthoredBy: stampPtr(writer)}
+				candidate.OutEdges[edge.SourceID] = append(candidate.OutEdges[edge.SourceID], edge)
+				candidate.InEdges[edge.TargetID] = append(candidate.InEdges[edge.TargetID], edge)
+				candidate.GraphRevision = revision
+			}
+		}
 	} else {
 		result, err = deleteMemoryCandidate(candidate, in.Memory.ID)
 	}
-	if err == nil && in.Action == "save" {
+	if err == nil && (in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward") {
 		err = s.guardAgentsWrite(writer, in.Database, engine.Memories[result.ID], result)
 	}
 	if err == nil && in.Action == "save" {
@@ -86,7 +134,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
-	if in.Action == "save" {
+	if in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward" {
 		candidate.AutoEmbeds[result.ID] = autoEmbedJob{UpdatedAt: result.UpdatedAt.UTC().Format(time.RFC3339Nano), State: "queued", CommandID: autoEmbedCommandID(in.Database, result.ID, result.UpdatedAt.UTC().Format(time.RFC3339Nano))}
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
@@ -95,21 +143,42 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}
-	frame := journalFrame{Action: string(in.Action), Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
-	if in.Action == "save" {
+	frameAction := string(in.Action)
+	if frameAction == "edit" {
+		frameAction = "save"
+	}
+	frame := journalFrame{Action: frameAction, Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
+	if in.Action == "save" || in.Action == "edit" {
 		job := candidate.AutoEmbeds[result.ID]
 		frame.AutoEmbed = &job
 	}
-	if err := s.appendMemoryJournalLocked(in.Database, engine, candidate, frame); err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, replaced, "", "failed", err.Error())
-		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The memory change could not be persisted.", "journal_append_failed")
+	var persistErr error
+	if in.Action == "copy_forward" {
+		old := s.engines[in.Database]
+		s.engines[in.Database] = candidate
+		persistErr = s.saveSnapshotLocked(in.Database)
+		if persistErr != nil {
+			s.engines[in.Database] = old
+		}
+	} else {
+		persistErr = s.appendMemoryJournalLocked(in.Database, engine, candidate, frame)
+	}
+	if persistErr != nil {
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, replaced, "", "failed", persistErr.Error())
+		cause := "journal_append_failed"
+		if in.Action == "copy_forward" {
+			cause = "copy_checkpoint_failed"
+		}
+		return seam.PalaceMemoryReceipt{}, seam.TypedError{Code: seam.CodeCommitConflict, Phase: seam.PhaseCommit, Retryability: seam.RetrySafeAfterBackoff,
+			Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
+			Message: "The memory change could not be persisted: " + persistErr.Error(), UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: persistErr.Error()}}
 	}
 	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, replaced, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
 	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
 	out.EmbeddingState, out.EmbeddingCause = seam.PalaceEmbeddingState(embeddingState), embeddingCause
-	wake = in.Action == "save"
+	wake = in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward"
 	if wake {
 		s.semanticDiagnostic("info", "palace automatic embedding admission", "action", "auto_embed_queue", "command_id", in.CommandID, "database", in.Database, "memory_id", result.ID, "updated_at", out.Memory.UpdatedAt, "outcome", "queued")
 	}

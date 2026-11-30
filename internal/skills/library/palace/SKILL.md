@@ -17,9 +17,11 @@ Call shape: `{"area": "<area>", "request": {"action": "...", ...}}`. One action 
 - `archive` is `active` (default), `archived` or `all`.
 
 ## Read and write
-`area: memory`, actions `query`, `get`, `save`, `delete`, `databases`. Name `database` explicitly outside a standing-agent call; `databases` lists what exists.
+`area: memory`, actions `query`, `get`, `save`, `edit`, `copy_forward`, `delete`, `databases`. Name `database` explicitly outside a standing-agent call; `databases` lists what exists.
 - `get` by `memory_id` returns a byte range (`offset_bytes`, `max_bytes` up to 65536); keep fetching from the next offset until `complete`.
 - `save` with no `memory_id` creates; with `memory_id` and new fields inside `memory` it edits (omitted subject and type stay). `memory` fields: memory_type, subject, content, keywords, tags, foundational, archived. Query first to see which memory_type labels the database already uses and match them. Write a findable subject and content that stands alone.
+- `edit` takes `database`, `memory_id`, and ordered `edits` of `{search, replace}`; replace may be omitted to delete. Each search must occur exactly once in the current text. Any failed edit refuses the whole operation; no partial write occurs. The body stays inside Palace and only the changed spans cross the tool wire.
+- `copy_forward` takes `database` and `memory_id`; it copies the source into a new active entry byte-for-byte for subject, content, memory_type, keywords and tags, then records the new entry as superseding the source.
 - A save or delete always applies to the memory as stored now; there is no version check to pass (an `expected_updated_at` field is refused as unknown). `command_id` is optional and makes a save safely repeatable. Re-read with `get` first if someone else may have edited it, since your save replaces their text.
 - Prefer `archived:true` over `delete`. Embedding is queued after save, so recall may not find a just-saved entry yet.
 

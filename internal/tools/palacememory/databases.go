@@ -10,7 +10,7 @@
 // face can now enumerate the catalog instead of having to be told the names.
 //
 // OWNERSHIP NOTE: the memory operator's contract enumerates this tool's
-// actions as "query/get/save/delete"; this file makes the served set five, so
+// actions as "query/get/save/delete/edit/copy_forward"; this file makes the served set seven, so
 // the memory-operator owner still owns that action list and has to name
 // `databases` in it.
 //

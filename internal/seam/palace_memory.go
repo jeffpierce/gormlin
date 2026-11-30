@@ -49,6 +49,7 @@ type PalaceMemoryMutation struct {
 	Database  string             `json:"database"`
 	Action    PalaceMemoryAction `json:"action"`
 	Memory    PalaceMemory       `json:"memory"`
+	Edits     []PalaceMemoryEdit `json:"edits,omitempty"`
 	// KeepContent (save with Memory.ID > 0 only): Memory.Content was omitted by
 	// the caller, so the stored content is kept exactly. Never written as empty.
 	KeepContent bool `json:"keep_content,omitempty"`
@@ -58,6 +59,12 @@ type PalaceMemoryMutation struct {
 	KeepKeywords     bool `json:"keep_keywords,omitempty"`
 	KeepTags         bool `json:"keep_tags,omitempty"`
 	KeepFoundational bool `json:"keep_foundational,omitempty"`
+}
+
+// PalaceMemoryEdit replaces one exact search span; nil Replace deletes it.
+type PalaceMemoryEdit struct {
+	Search  string  `json:"search"`
+	Replace *string `json:"replace,omitempty"`
 }
 
 type PalaceMemoryReceipt struct {
