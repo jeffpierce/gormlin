@@ -3,25 +3,118 @@ import { test } from 'node:test';
 import { build } from 'vite';
 import { fileURLToPath } from 'node:url';
 
-async function loadCommands() {
+async function load(path, fileName) {
   const built = await build({ configFile: false, logLevel: 'silent', build: { write: false, minify: false,
-    lib: { entry: fileURLToPath(new URL('../src/usage/chargeCommandID.ts', import.meta.url)), formats: ['es'], fileName: 'charge-command-id' } } });
+    lib: { entry: fileURLToPath(new URL(path, import.meta.url)), formats: ['es'], fileName } } });
   const outputs = Array.isArray(built) ? built : [built];
   const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
   return import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 }
+const [{ chargeCommandID, chargeRequestOutstanding, submitCharge }, { createHostClient }] = await Promise.all([
+  load('../src/usage/chargeCommandID.ts', 'charge-command-id'), load('../src/bridge/client.ts', 'bridge-client'),
+]);
 
-test('pending charge command survives a dialog remount and clears only on a definite outcome', async () => {
-  const { chargeCommandID, finishChargeCommand } = await loadCommands();
-  const input = { account_id: 'acct', vendor_id: 'VENDOR-OPENAI', period_start: '2026-11-01T00:00:00.000Z',
-    period_end: '2026-12-01T00:00:00.000Z', amount: '20', currency: 'USD', evidence_source: 'receipt' };
-  const first = chargeCommandID(input, () => 'command-1');
-  // The first component is unmounted; its local state is gone, but module state remains.
-  const reopened = chargeCommandID(structuredClone(input), () => 'unexpected-new-command');
-  assert.equal(reopened.key, first.key);
-  assert.equal(reopened.id, first.id);
-  finishChargeCommand(reopened.key, 'uncertain');
-  assert.equal(chargeCommandID(input, () => 'unexpected-after-uncertain').id, first.id);
-  finishChargeCommand(reopened.key, 'not_written');
-  assert.equal(chargeCommandID(input, () => 'command-2').id, 'command-2');
+let seed = 0;
+const charge = () => ({ account_id: 'acct', vendor_id: 'VENDOR-OPENAI', period_start: '2026-11-01T00:00:00.000Z',
+  period_end: '2026-12-01T00:00:00.000Z', amount: String(20 + ++seed), currency: 'USD', evidence_source: 'receipt' });
+const ids = (...names) => { const queue = [...names]; return () => queue.shift() ?? 'unexpected-new-command'; };
+
+// A host whose reply to the charge command is a gormlin.bridge.error.v1 payload,
+// delivered through the production HostClient so the rejection has its real shape.
+function clientReplying(payload) {
+  const listeners = new Set(); const connection = new Set();
+  const transport = {
+    send(env) {
+      // No payload: the connection drops after the send, the real lost-reply case.
+      if (!payload) queueMicrotask(() => connection.forEach((listener) => listener({ epoch: 1, phase: 'closed', cause: 'The host connection closed.' })));
+      if (payload) queueMicrotask(() => listeners.forEach((listener) => listener({
+        kind: 'reply', schema_version: 'gormlin.bridge.error.v1', correlation_id: env.correlation_id, payload })));
+      return { ok: true };
+    },
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    subscribeConnection(listener) { connection.add(listener); return () => connection.delete(listener); },
+    state() { return { state: 'host', post() {} }; },
+  };
+  const client = createHostClient({ transport, timeoutMs: 40 });
+  return (input) => (id) => client.recordSubscriptionCharge({ ...input, command_id: id });
+}
+
+for (const [name, message] of [
+  ['a lock refusal', 'Not saved: the usage log is in use by another program. Retrying is safe.'],
+  ['a non-lock refusal', 'Not saved: access denied. Retrying is safe.'],
+]) {
+  test(`${name} shows the host sentence and clears the pending command ID`, async () => {
+    const input = charge();
+    const record = clientReplying({ code: 'ERR-ROUTE-UNAVAILABLE', message, cause_detail: 'charge_not_saved' });
+    const { outcome } = submitCharge(input, ids('first'), record(input));
+    assert.deepEqual(await outcome, { kind: 'not_saved', message });
+    assert.equal(chargeCommandID(input, ids('second')).id, 'second');
+  });
+}
+
+test('an uncertain refusal shows the host sentence and keeps the pending command ID', async () => {
+  const input = charge();
+  const message = 'Could not confirm saved: access denied. Retrying is safe.';
+  const record = clientReplying({ code: 'ERR-ROUTE-UNAVAILABLE', message, cause_detail: 'charge_uncertain' });
+  assert.deepEqual(await submitCharge(input, ids('first'), record(input)).outcome, { kind: 'uncertain', message });
+  assert.equal(chargeCommandID(input, ids('unexpected')).id, 'first');
+});
+
+test('the typed field decides, not the sentence', async () => {
+  const input = charge();
+  // Text that says Not saved, without the typed cause_detail, must not clear the ID.
+  const record = clientReplying({ code: 'ERR-ROUTE-UNAVAILABLE', message: 'Not saved: something' });
+  const result = await submitCharge(input, ids('first'), record(input)).outcome;
+  assert.equal(result.kind, 'uncertain');
+  assert.match(result.message, /^Not saved: something /);
+  assert.equal(chargeCommandID(input, ids('unexpected')).id, 'first');
+});
+
+test('a connection that drops after the send is uncertain, names the bridge cause, and keeps the ID', async () => {
+  const input = charge();
+  const result = await submitCharge(input, ids('first'), clientReplying(null)(input)).outcome;
+  assert.equal(result.kind, 'uncertain');
+  assert.match(result.message, /The host connection closed\./);
+  assert.match(result.message, /retrying is safe/);
+  assert.equal(chargeCommandID(input, ids('unexpected')).id, 'first');
+});
+
+test('a request the bridge reports unsent is definite and clears the ID', async () => {
+  const input = charge();
+  const rejected = { code: 'no-host', message: 'The native Gormlin host is unavailable.', delivery: 'unsent' };
+  const result = await submitCharge(input, ids('first'), () => Promise.reject(rejected)).outcome;
+  assert.deepEqual(result, { kind: 'not_saved', message: rejected.message });
+  assert.equal(chargeCommandID(input, ids('second')).id, 'second');
+});
+
+test('a reopened dialog joins the request in flight and the ID lives until the definite outcome', async () => {
+  const input = charge();
+  let calls = 0; let settle;
+  const record = () => { calls += 1; return new Promise((_, reject) => { settle = reject; }); };
+  const first = submitCharge(input, ids('first'), record);
+  // The dialog is closed and reopened here; its component state is gone.
+  const reopened = submitCharge(structuredClone(input), ids('unexpected-new-command'), record);
+  assert.equal(first.joined, false);
+  assert.equal(reopened.joined, true);
+  assert.equal(calls, 1, 'a second concurrent request was sent for the same charge');
+  assert.equal(chargeRequestOutstanding(input), true);
+  assert.equal(chargeCommandID(input, ids('unexpected')).id, 'first');
+  // The reply is lost: uncertain for both, and the next retry still carries the ID.
+  settle({ code: 'reply-timeout', message: 'No correlated host reply arrived before the deadline.' });
+  const [a, b] = await Promise.all([first.outcome, reopened.outcome]);
+  assert.equal(a.kind, 'uncertain'); assert.deepEqual(a, b);
+  assert.equal(chargeRequestOutstanding(input), false);
+  const retry = submitCharge(input, ids('unexpected'), (id) => { assert.equal(id, 'first'); return Promise.resolve({}); });
+  assert.deepEqual(await retry.outcome, { kind: 'saved' });
+  assert.equal(chargeCommandID(input, ids('after-saved')).id, 'after-saved');
+});
+
+test('a definite refusal while a joined dialog waits clears the ID for both', async () => {
+  const input = charge();
+  let settle;
+  const first = submitCharge(input, ids('first'), () => new Promise((_, reject) => { settle = reject; }));
+  const reopened = submitCharge(input, ids('unexpected'), () => assert.fail('second request'));
+  settle({ code: 'ERR-ROUTE-UNAVAILABLE', message: 'Not saved: x. Retrying is safe.', cause_detail: 'charge_not_saved' });
+  assert.deepEqual(await first.outcome, await reopened.outcome);
+  assert.equal(chargeCommandID(input, ids('fresh')).id, 'fresh');
 });

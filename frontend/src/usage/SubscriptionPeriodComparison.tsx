@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { chargeCommandID, finishChargeCommand } from './chargeCommandID';
+import { submitCharge } from './chargeCommandID';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { SubscriptionComparisonClient } from './subscriptionClient';
 import type { SubscriptionChargeEvidence, SubscriptionPeriodComparisonReply } from '../bridge/generated/usage.gen';
@@ -213,21 +213,22 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
     const submittedScopeKey = scopeKey;
     const input = { ...scope, amount, currency, evidence_source: evidenceSource.trim(),
       ...(correctionTarget ? { supersedes_evidence_id: correctionTarget } : {}) };
-    let command: { key: string; id: string };
-    try {
-      command = chargeCommandID(input, commandID);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Charge evidence command could not be identified.');
-      return;
-    }
     const epoch = invalidateRequests();
     chargeWriteInFlight.current = true;
-    setBusy('Recording fixed-charge evidence…'); setError(''); setNotice('');
+    setError(''); setNotice('');
     try {
-      await client.recordSubscriptionCharge({ ...input, command_id: command.id });
-      finishChargeCommand(command.key, 'saved');
+      // A reopened dialog joins the request still outstanding for this exact
+      // charge instead of sending a second one.
+      const request = submitCharge(input, commandID, (id) => client.recordSubscriptionCharge({ ...input, command_id: id }));
+      setBusy(request.joined ? 'Still saving this fixed-charge evidence.' : 'Recording fixed-charge evidence.');
+      const outcome = await request.outcome;
       chargeWriteInFlight.current = false;
       if (!mounted.current) return;
+      if (outcome.kind !== 'saved') {
+        setError(scopeKeyRef.current === submittedScopeKey ? outcome.message : `The previous-scope charge-evidence write did not complete: ${outcome.message}`);
+        setBusy('');
+        return;
+      }
       setNotice('Fixed-charge evidence was saved.');
       if (scopeKeyRef.current !== submittedScopeKey) {
         setBusy('');
@@ -236,11 +237,10 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       }
       await readScope();
     } catch (cause) {
+      // Only a local failure before any request existed lands here.
       chargeWriteInFlight.current = false;
-      if (cause instanceof Error && cause.message.includes('Not saved:')) finishChargeCommand(command.key, 'not_written');
       if (mounted.current) {
-        const detail = cause instanceof Error ? cause.message : 'Charge evidence could not be recorded.';
-        setError(scopeKeyRef.current === submittedScopeKey ? detail : `The previous-scope charge-evidence write did not complete: ${detail}`);
+        setError(cause instanceof Error ? cause.message : 'Charge evidence command could not be identified.');
         setBusy('');
       }
     } finally {
