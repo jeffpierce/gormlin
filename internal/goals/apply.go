@@ -208,11 +208,15 @@ func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller se
 
 func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if command.Spec != nil {
+		// A revise never retargets a goal (move does that), so the saved target
+		// is kept whatever the command carried. Refusing a mismatch only ever
+		// refused the goal's own agent after its conversation moved on
+		// (gormlin_bugs:481).
+		if command.Action == seam.GoalRevise {
+			command.Spec.Target = g.body.Spec.Target
+		}
 		if err := validateSpec(*command.Spec, caller.PrincipalID, g.body.Spec.Budgets); err != nil {
 			return err
-		}
-		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {
-			return refuse(seam.CodeJobInvalid, "goals: revision cannot change the original target")
 		}
 		if command.Action == seam.GoalRevise && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest &&
 			!reviseOnlyChangesSteps(g.body.Spec, *command.Spec) {
