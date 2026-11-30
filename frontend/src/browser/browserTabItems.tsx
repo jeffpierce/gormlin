@@ -45,7 +45,9 @@ export function buildTabItems(
       {waiting(tab.id) && <span className="browser-chrome__dialog-badge" aria-hidden="true">!</span>}</>,
     tone: tab.secure ? 'secure' as const : tab.private ? 'private' as const : undefined,
     width: tab.pinned ? 44 : Math.min(200, Math.max(100, 48 + 7 * (tab.title || 'New tab').length)), pinned: tab.pinned,
-    onClose: () => onAction('close_tab', undefined, { tab_id: tab.id }),
+    // A pinned tab has no close button: the whole 44px tab stays the click target and Close tab is refused
+    // until it is unpinned (BrowserTabMenu.tsx, cmd/gormlin/browsertabs.go).
+    onClose: tab.pinned ? undefined : () => onAction('close_tab', undefined, { tab_id: tab.id }),
     onContextMenu: (anchor: { readonly x: number; readonly y: number }) => openTabMenu(anchor, tab.id),
   })), ...(answer?.tabs.map((item) => {
     const question = item.prompt || 'Answer';

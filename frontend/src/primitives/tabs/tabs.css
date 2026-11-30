@@ -58,9 +58,8 @@
 .tabs__tab-icon { position: relative; z-index: 2; display: inline-flex; flex: 0 0 auto; align-items: center; }
 .tabs__tab-close { position: absolute; z-index: 3; top: 50%; right: 3px; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--tabs-text-secondary); cursor: pointer; }
 .tabs__tab-close:focus-visible { outline: var(--focus-outline-width) solid var(--tabs-focus); outline-offset: var(--focus-outline-offset); }
-.tabs__item--pinned .tabs__tab { min-width: 0; padding-inline: 8px; }
-.tabs__item--pinned .tabs__tab-close { display: none; }
-.tabs__item--pinned:is(:hover, :focus-within) .tabs__tab-close { display: flex; background: var(--tabs-surface-selected); }
+/* A pinned tab shows its icon alone: no close button, centred in the collapsed width. */
+.tabs__item--pinned .tabs__tab { min-width: 0; justify-content: center; padding-inline: 8px; }
 
 .tabs__tab {
   position: relative;
