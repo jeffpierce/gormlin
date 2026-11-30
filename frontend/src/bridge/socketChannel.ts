@@ -1,10 +1,19 @@
 import { HostChannelPostError, type HostChannel } from './hostChannel';
+import { classifySocketClose, classifySocketError, type SocketClose, type SocketDrop } from './socketClose';
 
 export type ChannelStatus = Readonly<{
   epoch: number;
   phase: 'connecting' | 'open' | 'closed';
   cause?: string;
   retryable?: boolean;
+  /** The typed close evidence, when the socket closed on the peer's word. */
+  close?: SocketClose;
+}>;
+
+/** How a channel reports the transport drop it just saw. */
+export type SocketChannelOptions = Readonly<{
+  /** Called once per transport drop, at the moment it happens. */
+  onDrop?: (drop: SocketDrop) => void;
 }>;
 
 export interface SocketHostChannel extends HostChannel {
@@ -33,6 +42,7 @@ export function createSocketChannel(
   url: URL,
   limits: SocketLimits,
   epoch: number,
+  options: SocketChannelOptions = {},
 ): SocketHostChannel {
   if (!(url instanceof URL) || (url.protocol !== 'ws:' && url.protocol !== 'wss:')) {
     throw new TypeError('socket URL must use ws or wss');
@@ -49,6 +59,23 @@ export function createSocketChannel(
   const statusListeners = new Set<(status: ChannelStatus) => void>();
   let current: ChannelStatus = Object.freeze({ epoch, phase: 'connecting' });
   let disposed = false;
+  const createdAt = performance.now();
+  let openedAt: number | undefined;
+  let lastInboundAt: number | undefined;
+
+  // One record per drop, taken now: the channel finishes on the first close or
+  // error, so the later events of the same socket are ignored.
+  const reportDrop = (close: SocketClose, cause: string): void => {
+    const onDrop = options.onDrop;
+    if (onDrop === undefined) return;
+    const at = performance.now();
+    onDrop({
+      epoch, code: close.code, kind: close.kind, cause,
+      socket_age_ms: Math.round(at - (openedAt ?? createdAt)),
+      ms_since_last_inbound: lastInboundAt === undefined ? null : Math.round(at - lastInboundAt),
+      dropped_at: new Date().toISOString(),
+    });
+  };
 
   const publish = (next: ChannelStatus): void => {
     current = Object.freeze(next);
@@ -68,25 +95,32 @@ export function createSocketChannel(
     listeners.forEach((listener) => listener(current));
   };
   const onOpen = (): void => {
-    if (!disposed) publish({ epoch, phase: 'open' });
+    if (disposed) return;
+    openedAt = performance.now();
+    publish({ epoch, phase: 'open' });
   };
   const onMessage = (event: MessageEvent): void => {
     if (disposed) return;
+    lastInboundAt = performance.now();
     const delivered = { data: event.data };
     messageListeners.forEach((listener) => listener(delivered));
   };
   const onError = (): void => {
     if (!disposed && current.phase !== 'closed') {
-      finish({ epoch, phase: 'closed', cause: 'socket transport error', retryable: true });
+      const close = classifySocketError();
+      reportDrop(close, 'socket transport error');
+      finish({ epoch, phase: 'closed', cause: 'socket transport error', retryable: close.retryable, close });
       try { socket.close(); } catch { /* already unusable */ }
     }
   };
   const onClose = (event: CloseEvent): void => {
     if (disposed) return;
+    const close = classifySocketClose(event.code);
     const cause = event.code === 1000
       ? 'socket closed by peer'
       : `socket closed by peer (code ${event.code})`;
-    finish({ epoch, phase: 'closed', cause, retryable: event.code === 1006 || event.code === 1012 || event.code === 1013 });
+    reportDrop(close, cause);
+    finish({ epoch, phase: 'closed', cause, retryable: close.retryable, close });
   };
 
   socket.addEventListener('open', onOpen);
@@ -109,7 +143,9 @@ export function createSocketChannel(
       try {
         socket.send(message);
       } catch {
-        finish({ epoch, phase: 'closed', cause: 'socket send failed; delivery is uncertain' });
+        const close = classifySocketError();
+        reportDrop(close, 'socket send failed; delivery is uncertain');
+        finish({ epoch, phase: 'closed', cause: 'socket send failed; delivery is uncertain', retryable: close.retryable, close });
         try { socket.close(); } catch { /* preserve the send failure */ }
         throw new HostChannelPostError('uncertain', 'socket send failed; delivery is uncertain');
       }

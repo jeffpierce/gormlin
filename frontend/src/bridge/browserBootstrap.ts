@@ -4,6 +4,7 @@ import { HostChannelPostError } from './hostChannel';
 import { createReconnectController, ReconnectFailure, type ReconnectConnection, type ReconnectController,
   type ReconnectStatus, type RecoveryContext } from './reconnectController';
 import { createSocketChannel, type ChannelStatus, type SocketHostChannel } from './socketChannel';
+import { closeFailureKind, socketDropFields, type SocketDrop } from './socketClose';
 import { createTransport, type Transport } from './transport';
 import { markConnecting, markHostReady, markSocketOpen } from './connectTiming';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
@@ -28,6 +29,16 @@ function emptyChannel(): SocketHostChannel {
   };
 }
 
+/**
+ * One record per transport drop, taken when the socket died. The diagnostic
+ * outbox holds it while the transport is down, so the host learns the drop on
+ * the next connection instead of dating it by the flush.
+ */
+function reportSocketDrop(drop: SocketDrop): void {
+  reportActiveUIEvent({ level: 'info', event: 'bridge.socket.drop', surface: 'shell', cause: drop.cause,
+    fields: socketDropFields(drop) });
+}
+
 /** Construct once before rendering; install page client/transport before any component reads them. */
 export function createBrowserBootstrap(options: {
   refreshViews: RecoveryCallback;
@@ -49,7 +60,7 @@ export function createBrowserBootstrap(options: {
     async connect(attempt): Promise<ReconnectConnection> {
       markConnecting(attempt.epoch);
       const channel = createSocketChannel(url, { maxMessageBytes: 64 * 1024 * 1024,
-        maxBufferedBytes: 64 * 1024 * 1024 }, attempt.epoch);
+        maxBufferedBytes: 64 * 1024 * 1024 }, attempt.epoch, { onDrop: reportSocketDrop });
       // The channel drops its listeners when it closes, so this needs no unsubscribe.
       channel.subscribeStatus((state) => { if (state.phase === 'open') markSocketOpen(attempt.epoch); });
       let installed = false;
@@ -68,7 +79,7 @@ export function createBrowserBootstrap(options: {
       const status = (): ReconnectStatus => {
         const state = channel.status();
         return { epoch: state.epoch, phase: state.phase,
-          ...(state.phase === 'closed' ? { failure: new ReconnectFailure(state.retryable ? 'transient' : 'unknown', state.cause ?? 'Connection closed.') } : {}) };
+          ...(state.phase === 'closed' ? { failure: new ReconnectFailure(closeFailureKind(state.close), state.cause ?? 'Connection closed.') } : {}) };
       };
       return {
         epoch: attempt.epoch,
