@@ -1,6 +1,7 @@
 package message
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -136,15 +137,15 @@ func (e *providerAttemptEnd) terminal(err error) error {
 			e.unit.SetCauseFrom(ref)
 			break
 		}
-		// The adapter's own end was not a failure event (a refusal): it stays
-		// the outcome of record, and this unit names the decision.
-		e.unit.SetOutcome(seam.UnitOutcomeCompleted)
-		e.unit.Set("outcome_of_record", "adapter_attempt")
-		if e.failure.Provider != "" {
+		// The adapter's own end was no failure an operator sees (a refusal, a
+		// cancel): this pass ends the same way, keeping its decision.
+		e.unit.SetOutcome(e.unpagedEnd(err))
+		switch c, ok := durableDispatchCause(err, e.result.Failure); {
+		case e.failure.Provider != "":
 			e.unit.SetCause(e.httpCause("retries_stopped"))
-			break
-		}
-		if c, ok := durableDispatchCause(err, e.result.Failure); ok {
+		case err == nil:
+			e.unit.SetCause(e.noErrorCause())
+		case ok:
 			e.unit.SetCause(c)
 		}
 	case e.failure.Provider != "":
@@ -176,6 +177,19 @@ func (e *providerAttemptEnd) terminal(err error) error {
 
 // noErrorOutcome is the outcome of an attempt that ended without a Go error
 // and without a completed terminal.
+// unpagedEnd is the true end of a pass whose adapter attempt ran and wrote no
+// failure event: cancelled for a Stop, refused when the provider or adapter
+// declined, and the no-error outcome when nothing came back as an error.
+func (e *providerAttemptEnd) unpagedEnd(err error) seam.UnitOutcome {
+	switch {
+	case err == nil:
+		return e.noErrorOutcome()
+	case errors.Is(err, context.Canceled) || e.result.TerminalEventType == seam.StreamMessageCancelled:
+		return seam.UnitOutcomeCancelled
+	}
+	return seam.UnitOutcomeRefused
+}
+
 func (e *providerAttemptEnd) noErrorOutcome() seam.UnitOutcome {
 	if e.result.Failure == nil && e.result.TerminalEventType == seam.StreamMessageCancelled {
 		return seam.UnitOutcomeCancelled
