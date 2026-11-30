@@ -71,7 +71,7 @@ func (s *Store) findOrBeginReplay(ctx context.Context, req jobfiles.DAGReplayReq
 		return jobfiles.DAGReplayBegin{}, errors.Join(held("replay_command_busy", "This command's saved record is still being written. Retry with the same command ID."), err)
 	}
 	c := classifyReplayError(err)
-	if req.Operation == string(seam.DAGActionRetry) || req.Operation == string(seam.DAGActionRetryAt) {
+	if req.Operation == string(seam.DAGActionRetry) || req.Operation == string(seam.DAGActionRetryAt) || req.Operation == string(seam.DAGActionTaskNote) {
 		s.replayLog().Warn("DAG retry replay unavailable", "module", "dag", "command_id", req.CommandID, "run_id", req.RunID, "operation", req.Operation,
 			"cause", c.typ, "detail", boundedDetail(err), "effect", "no new attempt admitted")
 		return jobfiles.DAGReplayBegin{}, errors.Join(held(c.typ, "Retry could not confirm its saved command record. Retry with the same command ID after storage is available."), err)

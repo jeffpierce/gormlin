@@ -23,7 +23,8 @@ func detachAdmissionPlan(plan taskAdmissionPlan) (taskAdmissionPlan, error) {
 
 func retainedAdmissionAttempt(id seam.OpaqueID, plan taskAdmissionPlan, wt *worktreeDoc) *attemptDoc {
 	return &attemptDoc{ID: id, Ordinal: plan.Ordinal, State: "pending", Reason: "admission_incomplete", AdmissionPending: &plan.Command,
-		ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies, Worktree: wt, Level: plan.Level}
+		ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies, Worktree: wt, Level: plan.Level,
+		InputContext: append([]attemptInputContext(nil), plan.InputContext...)}
 }
 
 func (s *Store) retainAdmittedChild(ctx context.Context, runID, taskID, attemptID seam.OpaqueID, child seam.ChildAdmission) error {

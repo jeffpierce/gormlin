@@ -99,11 +99,9 @@ func (s *Store) validateControlCaller(ctx context.Context, cmd seam.DAGTaskComma
 	return nil
 }
 
-// controlDAGReplay runs a control. stop_run, cancel and the rulings
-// (accept_anyway, retry_at, cancel_task) are idempotent, so they have no
-// command ledger: nothing is scanned or written before they act, and a repeat
-// is a success with a disposition. Only retry, which starts paid work, keeps
-// command-id dedupe, as a keyed lookup of one retained record (findOrBeginReplay).
+// controlDAGReplay keeps a keyed command ledger for retries, retry_at rulings
+// that deliver input, and task_note. The run marker makes replay return the
+// same mutation without attaching the directive a second time.
 func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	if cmd.Action == seam.DAGActionStopRun || cmd.Action == seam.DAGActionCancel {
 		decision, _, err := s.PrepareStop(ctx, cmd)
@@ -116,7 +114,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 		return seam.DAGMutation{}, err
 	}
 	rerun := cmd.Action == seam.DAGActionRetryAt && cmd.RetryChoice == "rerun"
-	if cmd.Action != seam.DAGActionRetry && !rerun {
+	if cmd.Action != seam.DAGActionRetry && !rerun && cmd.Action != seam.DAGActionRetryAt && cmd.Action != seam.DAGActionTaskNote {
 		return s.controlDAGCurrent(ctx, cmd)
 	}
 	request, err := canonicalDAGControlRequest(cmd)
@@ -163,7 +161,7 @@ func (s *Store) controlDAGReplay(ctx context.Context, cmd seam.DAGTaskCommand) (
 			return seam.DAGMutation{}, err
 		}
 		var refusal preEffectControlRefusal
-		if errors.As(err, &refusal) {
+		if errors.As(err, &refusal) || cmd.Action == seam.DAGActionTaskNote {
 			s.finishControlRefusal(ctx, begin.Job, err)
 		}
 		return seam.DAGMutation{}, err

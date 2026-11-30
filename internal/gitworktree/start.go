@@ -167,6 +167,11 @@ func isAncestor(ctx context.Context, log *slog.Logger, repo, a, b string) (bool,
 	return false, fail("start_ancestry", "Cannot tell whether %s is an ancestor of %s: %v", a, b, err)
 }
 
+// IsAncestor reports whether commit a is an ancestor of commit b.
+func IsAncestor(ctx context.Context, log *slog.Logger, repo, a, b string) (bool, error) {
+	return isAncestor(ctx, log, repo, a, b)
+}
+
 // exitCode is git's exit status: 0 for no error, -1 when it did not exit.
 func exitCode(err error) int {
 	if err == nil {

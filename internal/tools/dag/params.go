@@ -64,10 +64,13 @@ func decode(raw []byte) (params, error) {
 		}
 	case "status":
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"], allowed["detail"] = true, true, true, true
-	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
+	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task", "task_note":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
-		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" {
+		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" || p.Action == "task_note" {
 			allowed["text"] = true // the ruling's reason; optional, cut at 4096 bytes
+		}
+		if p.Action == "task_note" && p.Text == "" {
+			return p, errors.New("Jobs system task_note requires text")
 		}
 		if p.Action == "retry_at" {
 			allowed["retry_choice"] = true
@@ -110,7 +113,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
 		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, task_note, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

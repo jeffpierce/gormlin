@@ -67,9 +67,11 @@ type taskDoc struct {
 	Current  seam.OpaqueID    `json:"current_attempt,omitempty"`
 	Attempts []*attemptDoc    `json:"attempts,omitempty"`
 	// Pending is a reviewer-ordered escalation not yet admitted as an attempt.
-	Pending      *pendingEscalation `json:"pending_escalation,omitempty"`
-	QueuedRetry  *queuedRetryDoc    `json:"queued_retry,omitempty"`
-	RetryFailure string             `json:"retry_failure,omitempty"`
+	Pending       *pendingEscalation `json:"pending_escalation,omitempty"`
+	PendingNote   *taskNoteDoc       `json:"pending_note,omitempty"`
+	ReviewContext *reviewContextDoc  `json:"pending_review_context,omitempty"`
+	QueuedRetry   *queuedRetryDoc    `json:"queued_retry,omitempty"`
+	RetryFailure  string             `json:"retry_failure,omitempty"`
 	// Retry is the book of automatic retries after transient provider failures (transient_retry.go).
 	Retry         *transientRetryDoc `json:"transient_retry,omitempty"`
 	MergeConflict *mergeConflictDoc  `json:"merge_conflict,omitempty"`
@@ -105,10 +107,11 @@ type attemptDoc struct {
 	NativeRetry   *seam.DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
 	OrdinaryRetry *seam.DAGOrdinaryOrphanRetryReceipt `json:"ordinary_orphan_retry,omitempty"`
 
-	Level      *int                       `json:"level,omitempty"`
-	Verdict    *verdictDoc                `json:"review_verdict,omitempty"`
-	Escalation *seam.DAGEscalationReceipt `json:"escalation,omitempty"`
-	Operator   *seam.DAGOperatorReceipt   `json:"operator_ruling,omitempty"`
+	Level        *int                       `json:"level,omitempty"`
+	Verdict      *verdictDoc                `json:"review_verdict,omitempty"`
+	Escalation   *seam.DAGEscalationReceipt `json:"escalation,omitempty"`
+	Operator     *seam.DAGOperatorReceipt   `json:"operator_ruling,omitempty"`
+	InputContext []attemptInputContext      `json:"input_context,omitempty"`
 }
 
 // worktreeDoc is the isolated checkout one attempt edits in.
@@ -122,6 +125,8 @@ type worktreeDoc struct {
 	// predecessors' code (gitworktree.ResolveStart). Empty in older runs, where
 	// it was always the run base.
 	StartCommit string `json:"start_commit,omitempty"`
+	StartChoice string `json:"start_choice,omitempty"`
+	PreviousTip string `json:"previous_tip,omitempty"`
 }
 
 // start is the commit the attempt's branch was created at.
@@ -267,6 +272,8 @@ type pendingEscalation struct {
 	FromLevel         int           `json:"from_level"`
 	MinLevel          int           `json:"min_level"`
 	Reasons           string        `json:"reasons"`
+	Ruling            string        `json:"ruling,omitempty"`
+	RuledAt           string        `json:"ruled_at,omitempty"`
 	ReviewerTaskID    seam.OpaqueID `json:"reviewer_task_id"`
 	ReviewerAttemptID seam.OpaqueID `json:"reviewer_attempt_id"`
 	// Actor is "" (the reviewer's reject), or who ruled to order it: "operator" or "parent_agent".

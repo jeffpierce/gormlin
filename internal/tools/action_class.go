@@ -54,7 +54,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"jobs", "spawn_status"}: ActionRead, {"spawn_agent", "spawn"}: ActionExternal, {"jobs", "spawn_cancel"}: ActionExternal,
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
 	{"dag", "merge_conflict_read"}: ActionExternal, {"dag", "merge_conflict_refresh"}: ActionExternal, {"dag", "merge_conflict_resolve"}: ActionExternal,
-	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "accept_anyway"}: ActionExternal, {"dag", "retry_at"}: ActionExternal, {"dag", "cancel_task"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
+	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "accept_anyway"}: ActionExternal, {"dag", "retry_at"}: ActionExternal, {"dag", "cancel_task"}: ActionExternal, {"dag", "task_note"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
 	// Answering a worker's hold is a ruling on someone else's task, like accept_anyway/retry_at/cancel_task.
 	{"dag", "rule_hold"}:     ActionExternal,
 	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,

@@ -154,6 +154,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		r.State = "running"
 		r.touch()
 		r.appendLog("attempt_reserved", string(taskID), string(attemptID), "", "")
+		s.logAttemptInputContext(ctx, string(runID), string(taskID), string(attemptID), retainedPlan.InputContext)
 		for _, note := range plan.PoolNotes {
 			r.appendLog("pool_fallback", string(taskID), string(attemptID), note, "")
 		}
