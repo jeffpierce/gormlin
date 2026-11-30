@@ -87,7 +87,9 @@ func TestStopDuringRetryWaitKeepsTheFailure(t *testing.T) {
 }
 
 // Round 3 finding 3: an adapter that cannot tell whether its send reached the
-// host leaves Started unset; its owner records the effect unknown, not observed.
+// host leaves Started unset; its owner keeps that it saw the effect unknown,
+// not observed. Dot pass 1 finding 3: the adapter's event writes the one alert
+// for it, and the owner names that event rather than paging again.
 func TestOwnerKeepsAnUncertainSendUnknown(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -96,9 +98,10 @@ func TestOwnerKeepsAnUncertainSendUnknown(t *testing.T) {
 		return seam.DispatchOutcome{}, errors.New("connection reset after the request was written (synthetic)")
 	})
 	runRetryLoopWith(t, context.Background(), adapter, log, &fakeSink{})
-	owners := byKind(t, &logs, UnitKindProviderAttempt)
-	if len(owners) != 1 || owners[0]["effect_state"] != "unknown" {
-		t.Fatalf("owner records = %v; want effect unknown:\n%s", owners, logs.String())
+	owners, children := byKind(t, &logs, UnitKindProviderAttempt), byKind(t, &logs, "provider.fake.attempt")
+	if len(owners) != 1 || len(children) != 1 || recordField(owners[0], "send_effect") != "unknown" ||
+		recordField(owners[0], "effect_unit_id") != children[0]["unit_id"] || owners[0]["level"] != "INFO" {
+		t.Fatalf("owner records = %v; want send_effect unknown naming the adapter event, no second alert:\n%s", owners, logs.String())
 	}
 }
 

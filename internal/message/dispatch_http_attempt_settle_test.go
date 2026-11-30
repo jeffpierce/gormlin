@@ -94,7 +94,9 @@ func TestRetriesStoppedLeaveOneErrorOnTheAdapterAttempt(t *testing.T) {
 
 // Re-review (high): an owner names an adapter attempt as the outcome of record
 // only when one ran; an adapter that writes no attempt event leaves the owner
-// as the record of the failure.
+// as the record of the failure. Dot pass 1 finding 2: with no adapter event
+// and no Started, nothing shows whether a request went out, so the effect is
+// unknown, not none.
 func TestOwnerIsTheRecordWhenNoAdapterAttemptRan(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -107,7 +109,7 @@ func TestOwnerIsTheRecordWhenNoAdapterAttemptRan(t *testing.T) {
 		t.Fatalf("records = %d; want the one owner record:\n%s", len(recs), logs.String())
 	}
 	owner := recs[0]
-	if recordField(owner, "outcome_of_record") != "provider_attempt" || owner["outcome"] != "failed" || owner["effect_state"] != "none" {
+	if recordField(owner, "outcome_of_record") != "provider_attempt" || owner["outcome"] != "failed" || owner["effect_state"] != "unknown" {
 		t.Fatalf("owner = %v/%v of_record=%v; want it to be the failure's record", owner["outcome"], owner["effect_state"], recordField(owner, "outcome_of_record"))
 	}
 }

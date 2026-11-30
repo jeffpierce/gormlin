@@ -51,10 +51,7 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 		// Go's connection error, not the daemon's text.
 		relayFailed(unit, errRelayMetadata, "transport_failed", seam.PhaseTransport, err)
 		if method == http.MethodGet {
-			// The GET's own attempt event (readhttp) is the failure of record and
-			// writes its one ERROR; this read only names what it saw.
-			unit.SetOutcome(seam.UnitOutcomeCompleted)
-			unit.Set("outcome_of_record", "read_attempt")
+			deferToReadAttempt(unit)
 		}
 		return errRelayMetadata
 	}
@@ -62,13 +59,24 @@ func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, p
 	unit.SetEffect(seam.EffectObserved)
 	unit.Set("status", resp.StatusCode)
 	if resp.StatusCode != http.StatusOK {
-		return relayStatusRejected(unit, method, path, resp.StatusCode)
+		rejected := relayStatusRejected(unit, method, path, resp.StatusCode)
+		if method == http.MethodGet && resp.StatusCode >= 400 {
+			// readhttp records every 4xx and 5xx as refused or failed.
+			deferToReadAttempt(unit)
+		}
+		return rejected
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, ollamaRelayMetadataLimit+1))
 	unit.Set("body_bytes", len(raw))
 	switch {
 	case err != nil:
-		return relayFailed(unit, errRelayMetadata, "body_read_failed", seam.PhaseTransport, err)
+		failed := relayFailed(unit, errRelayMetadata, "body_read_failed", seam.PhaseTransport, err)
+		if method == http.MethodGet {
+			// The GET's body is readhttp's held answer: its attempt event
+			// already records the broken or stopped read.
+			deferToReadAttempt(unit)
+		}
+		return failed
 	case len(raw) > ollamaRelayMetadataLimit:
 		return relayFailed(unit, errRelayMetadata, "body_too_large", seam.PhaseProvider, nil)
 	case json.Unmarshal(raw, target) != nil:
@@ -88,6 +96,14 @@ func relayFailed(unit *diag.Unit, returned *relayObservationError, cause string,
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
 	return returned
+}
+
+// deferToReadAttempt names the GET's attempt event (readhttp) as the record of
+// a failure both saw: that event writes the one ERROR, and this read keeps its
+// cause without paging again. Size and decode failures stay this read's own.
+func deferToReadAttempt(unit *diag.Unit) {
+	unit.SetOutcome(seam.UnitOutcomeCompleted)
+	unit.Set("outcome_of_record", "read_attempt")
 }
 
 // relayStatusError is a relay read answered with a status other than 200. It

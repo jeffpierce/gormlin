@@ -139,18 +139,20 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 		if waitErr != nil {
 			text := stoppedRetryText(failure, attempt, st.totalWait, "the operation was cancelled")
 			closeErr := st.card.close(text)
-			cancelErr := waitErr
+			var emitErr error
 			if errors.Is(waitErr, context.Canceled) || errors.Is(waitErr, context.DeadlineExceeded) {
 				cause := seam.UnderlyingCause{Source: "message.provider_retry", Type: "retry_wait_cancelled", Message: "provider retry wait was cancelled"}
-				cancelErr = errors.Join(waitErr, wrapped.Emit(seam.StreamEvent{Sequence: nextSequence(wrapped), EventType: seam.StreamMessageCancelled,
-					MessageID: req.Command.MessageID, Terminal: true, UnderlyingCause: &cause}))
+				emitErr = wrapped.Emit(seam.StreamEvent{Sequence: nextSequence(wrapped), EventType: seam.StreamMessageCancelled,
+					MessageID: req.Command.MessageID, Terminal: true, UnderlyingCause: &cause})
 			}
 			result.TerminalEventType = seam.StreamMessageCancelled
 			result.Failure = nil
 			// No retry went out: the held adapter attempt keeps its own failure.
 			record.Settle(false, "retry_wait_cancelled")
-			end.waitCancelled(waitErr)
-			return result, errors.Join(cancelErr, closeErr), false
+			// A card that would not close or a cancelled terminal that could not
+			// be passed on is a delivery failure the event keeps.
+			end.waitCancelled(waitErr, errors.Join(emitErr, closeErr))
+			return result, errors.Join(waitErr, emitErr, closeErr), false
 		}
 		st.retries++
 		record.Settle(true, decision)

@@ -45,10 +45,7 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 			Detail: "Reading " + endpoint + " from Ollama failed on the connection.", Chain: []string{err.Error()}})
 		unit.SetOutcome(seam.UnitOutcomeFailed)
 		if method == http.MethodGet {
-			// The GET's own attempt event (readhttp) is the failure of record and
-			// writes its one ERROR; this read only names what it saw.
-			unit.SetOutcome(seam.UnitOutcomeCompleted)
-			unit.Set("outcome_of_record", "read_attempt")
+			deferToReadAttempt(unit)
 		}
 		return "", failure
 	}
@@ -66,17 +63,21 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "http_rejected", Phase: seam.PhaseProvider,
 			Detail: "HTTP " + strconv.Itoa(resp.StatusCode) + " from " + endpoint})
 		if method == http.MethodGet && resp.StatusCode >= 400 {
-			// The GET's own attempt event (readhttp) records every 4xx and 5xx
-			// as refused or failed and writes the one ERROR; this read names it.
-			unit.SetOutcome(seam.UnitOutcomeCompleted)
-			unit.Set("outcome_of_record", "read_attempt")
+			// readhttp records every 4xx and 5xx as refused or failed.
+			deferToReadAttempt(unit)
 		}
 		return "", &HTTPError{Code: resp.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, metadataLimit+1))
 	unit.Set("body_bytes", len(raw))
 	if err != nil {
-		return "", metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
+		failure := metadataFailed(unit, "metadata_read_failed", seam.PhaseTransport, err)
+		if method == http.MethodGet {
+			// The GET's body is readhttp's held answer: its attempt event already
+			// records the broken or stopped read (attempt_body.go).
+			deferToReadAttempt(unit)
+		}
+		return "", failure
 	}
 	if len(raw) > metadataLimit {
 		return "", metadataFailed(unit, "metadata_size_exceeded", seam.PhaseProvider, nil)
@@ -106,6 +107,15 @@ func metadataFailed(unit *diag.Unit, reason string, phase seam.Phase, readErr er
 	unit.SetOutcome(seam.UnitOutcomeFailed)
 	unit.SetCause(c)
 	return fail(reason)
+}
+
+// deferToReadAttempt names the GET's attempt event (readhttp) as the record of
+// a failure both saw: that event writes the one ERROR, and this read keeps the
+// cause it set without paging for it a second time. Decode, size and Ollama
+// error-envelope failures are this read's own and never defer.
+func deferToReadAttempt(unit *diag.Unit) {
+	unit.SetOutcome(seam.UnitOutcomeCompleted)
+	unit.Set("outcome_of_record", "read_attempt")
 }
 
 func metadataRoute(endpoint string) string {

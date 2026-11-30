@@ -107,7 +107,7 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 	}
 	a, ok := HTTPAttemptFrom(ctx)
 	if ok && a.Record != nil {
-		a.Record.ran()
+		a.Record.ran(u.UnitID())
 	}
 	if !ok || a.Record == nil || errp == nil || *errp == nil || (replayed != nil && *replayed) {
 		u.End(errp)
@@ -134,6 +134,7 @@ func EndAttempt(ctx context.Context, u *diag.Unit, binding seam.BindingCoordinat
 type AttemptRecord struct {
 	mu      sync.Mutex
 	started int
+	lastID  string // unit_id of the latest adapter attempt that ran
 	held    []heldAttempt
 }
 
@@ -143,9 +144,10 @@ type heldAttempt struct {
 	at  time.Time // when the adapter finished; the rest is the owner's hold
 }
 
-func (r *AttemptRecord) ran() {
+func (r *AttemptRecord) ran(unitID string) {
 	r.mu.Lock()
 	r.started++
+	r.lastID = unitID
 	r.mu.Unlock()
 }
 
@@ -164,6 +166,18 @@ func (r *AttemptRecord) AdapterRan() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.started > 0
+}
+
+// LastAdapterUnit is the unit_id of the latest adapter attempt that ran under
+// this owner attempt and how many ran, so the owner can name the event that
+// records the send; "" and 0 when none ran.
+func (r *AttemptRecord) LastAdapterUnit() (unitID string, ran int) {
+	if r == nil {
+		return "", 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastID, r.started
 }
 
 // Settle ends every held attempt with the owner's decision: superseded when

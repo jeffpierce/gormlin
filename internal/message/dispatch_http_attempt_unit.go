@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider"
@@ -47,14 +46,16 @@ type providerAttemptEnd struct {
 }
 
 // sendEffect is what the adapter's outcome shows about the request: none when
-// it says nothing was sent, observed when it says so or a host status came
-// back, and unknown otherwise. A missing Started is not a send: an adapter
-// leaves it unset exactly when it cannot tell (an uncertain send).
+// it says nothing was sent, observed only when a host status came back, and
+// unknown otherwise. Started true is not proof of a send: an adapter sets it
+// once it is past its preflight, which can be before anything reaches the host
+// (openaicompat sets it before message.started is emitted), and an adapter
+// leaves it unset exactly when it cannot tell.
 func (e *providerAttemptEnd) sendEffect() seam.EffectState {
 	switch {
 	case e.result.Started != nil && !*e.result.Started:
 		return seam.EffectNone
-	case e.result.Started != nil, e.failure.Status > 0:
+	case e.failure.Status > 0:
 		return seam.EffectObserved
 	}
 	if status, _ := observedHTTPIdentity(e.result); status != 0 {
@@ -63,22 +64,52 @@ func (e *providerAttemptEnd) sendEffect() seam.EffectState {
 	return seam.EffectUnknown
 }
 
+// setEffect records what this unit saw of the send. When an adapter attempt
+// ran, its event is the record of the send and writes the one alert for an
+// uncertain one: this unit sends nothing itself, so its own effect is none, and
+// it keeps what it saw (send_effect, unknown included) with the id of the event
+// that owns it (effect_unit_id). Only when no adapter event exists is the send
+// effect this unit's own.
+func (e *providerAttemptEnd) setEffect(seen seam.EffectState) {
+	id, ran := e.record.LastAdapterUnit()
+	if ran == 0 {
+		e.unit.SetEffect(seen)
+		return
+	}
+	e.unit.Set("send_effect", string(seen))
+	e.unit.Set("effect_of_record", "adapter_attempt")
+	e.unit.Set("effect_unit_id", id)
+	e.unit.SetEffect(seam.EffectNone)
+}
+
 // superseded ends a retried attempt: the cause is the failure that was retried.
 func (e *providerAttemptEnd) superseded() {
 	e.unit.SetOutcome(seam.UnitOutcomeSuperseded)
-	e.unit.SetEffect(e.failureEffect())
+	e.setEffect(e.failureEffect())
 	e.unit.SetCause(e.httpCause("retried"))
 }
 
 // waitCancelled ends an attempt whose retry wait was cancelled: the failure it
-// would have retried stays in the cause chain.
-func (e *providerAttemptEnd) waitCancelled(waitErr error) {
-	e.err = waitErr
+// would have retried stays in the cause chain. deliveryErr is a failure to
+// close the retry card or pass on the cancelled terminal; it is this unit's
+// own, so the unit fails on it with the cancellation and the HTTP failure
+// kept beneath it.
+func (e *providerAttemptEnd) waitCancelled(waitErr, deliveryErr error) {
+	e.err = errors.Join(waitErr, deliveryErr)
 	c := e.httpCause("retry_wait_cancelled")
 	c.Code, c.Source, c.Type = seam.CodeCancelled, "message.provider_retry", "retry_wait_cancelled"
 	c.Detail = "The wait before the next provider attempt was cancelled; " + c.Detail
-	e.unit.SetEffect(e.failureEffect())
-	e.unit.SetCause(c)
+	e.setEffect(e.failureEffect())
+	if deliveryErr == nil {
+		e.unit.SetCause(c)
+		return
+	}
+	e.deliveryErr = deliveryErr
+	e.unit.SetOutcome(seam.UnitOutcomeFailed)
+	e.unit.Set("outcome_of_record", "provider_attempt")
+	d := e.deliveryCause()
+	d.Chain = append(d.Chain, policyText(c.Source+":"+c.Type+": "+c.Detail))
+	e.unit.SetCause(d)
 }
 
 // terminalDelivery ends an attempt whose answer could not be passed on:
@@ -101,7 +132,7 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		if e.result.TerminalEventType == seam.StreamMessageCompleted {
 			e.unit.SetEffect(seam.EffectCommitted)
 		} else {
-			e.unit.SetEffect(e.sendEffect())
+			e.setEffect(e.sendEffect())
 		}
 		e.unit.SetCause(e.deliveryCause())
 	case completed:
@@ -112,11 +143,11 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		e.unit.SetOutcome(seam.UnitOutcomeCompleted)
 		e.unit.Set("outcome_of_record", "adapter_attempt")
 		if e.failure.Provider != "" {
-			e.unit.SetEffect(e.failureEffect())
+			e.setEffect(e.failureEffect())
 			e.unit.SetCause(e.httpCause("retries_stopped"))
 			break
 		}
-		e.unit.SetEffect(e.sendEffect())
+		e.setEffect(e.sendEffect())
 		if c, ok := durableDispatchCause(err, e.result.Failure); ok {
 			e.unit.SetCause(c)
 		}
@@ -130,11 +161,9 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		// No adapter attempt event exists (the request was refused before an
 		// adapter ran, or the adapter writes none): this unit is the record.
 		e.unit.Set("outcome_of_record", "provider_attempt")
-		if e.result.Started != nil && *e.result.Started {
-			e.unit.SetEffect(seam.EffectObserved)
-		} else {
-			e.unit.SetEffect(seam.EffectNone) // nothing reports a request sent
-		}
+		// No adapter event: missing evidence is not proof of no send, so only
+		// Started false is none and only a host status is observed.
+		e.unit.SetEffect(e.sendEffect())
 		if err == nil {
 			// No Go error is not success: a typed failure, or no completed
 			// terminal, is what the adapter reported.
@@ -238,51 +267,4 @@ func durableDispatchCause(err error, failure *seam.TypedError) (seam.Cause, bool
 		return seam.Cause{}, false
 	}
 	return provider.DurableCause(typed), true
-}
-
-// noteHTTPAttempt records the attempt's identity and decision on its unit. It
-// replaces the "message: provider HTTP attempt" receipt and keeps its rules:
-// everything a host can word goes through the same redact-and-bound rule as
-// the cause message (the classifier's cause, the raw upstream request id, a
-// transport_error status that embeds the cause); the rest are Gormlin
-// constants or configured ids (config_revision, the binding ids,
-// execution_mode, decision, the attempt counters).
-func noteHTTPAttempt(unit *diag.Unit, job *dispatchJob, binding seam.BindingCoordinate, result seam.DispatchOutcome,
-	failure provider.HTTPRetryFailure, retryable bool, attempt int, wait, total time.Duration, decision, cause string,
-	nextWait time.Duration, dispatchErr error) {
-	status, requestID := observedHTTPIdentity(result)
-	if failure.Status > 0 {
-		status, requestID = failure.Status, failure.RequestID
-	} else if retryable && failure.Cause != "" {
-		status = "transport_error:" + failure.Cause
-	}
-	if cause == "retry_candidate" && retryable {
-		cause = failure.Cause
-	}
-	_, loggedCause, _ := boundPolicyCause(cause)
-	_, loggedRequestID, _ := boundPolicyCause(requestID)
-	loggedStatus := status
-	if text, ok := status.(string); ok {
-		_, loggedStatus, _ = boundPolicyCause(text)
-	}
-	attrs := []any{
-		"config_revision", job.op.configRevision.String(),
-		"model_binding_id", binding.ModelBindingID, "account_id", binding.AccountID,
-		"route_type_id", binding.RouteTypeID, "route_instance_id", binding.RouteInstanceID,
-		"route_generation", binding.RouteGeneration, "vendor_model_id", binding.VendorModelID,
-		"execution_mode", binding.ExecutionMode,
-		"attempt", attempt, "max_attempts", providerHTTPRetryLimit + 1,
-		"status", loggedStatus, "request_id", loggedRequestID, "wait_ms", wait.Milliseconds(),
-		"total_wait_ms", total.Milliseconds(), "next_wait_ms", nextWait.Milliseconds(), "decision", decision, "cause", loggedCause,
-		"effect_started", result.Started != nil && *result.Started,
-	}
-	// cause names the class; the failure's own message and classified cause say
-	// why. A terminal attempt that carried only the class left the operator with
-	// an unactionable receipt.
-	attrs = append(attrs, dispatchCauseFields(dispatchErr, result.Failure, cause)...)
-	for i := 0; i+1 < len(attrs); i += 2 {
-		if key, ok := attrs[i].(string); ok {
-			unit.Set(key, attrs[i+1])
-		}
-	}
 }
