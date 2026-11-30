@@ -50,9 +50,11 @@ func (s *Store) generateEmbedding(ctx context.Context, input string) ([]float32,
 }
 
 // generateEmbeddings is the one Store-owned Ollama path for one or many exact
-// inputs. Multi-input calls use /api/embed's ordered input array in one POST;
-// profile capture, the two-slot gate and before/after model-digest checks still
-// surround the whole operation.
+// inputs. Multi-input calls use /api/embed's ordered input array in one POST.
+// One embedding is exactly one HTTP request to the embedder: nothing here reads
+// /api/tags or /api/show, neither per request nor at index start (jeff
+// 2026-11-27 14:58). The cohort identity is the configured model name plus the
+// dimensions of the returned vectors. The gate surrounds the POST.
 func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vectors [][]float32, profile seam.PalaceEmbeddingProfile, err error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -66,7 +68,6 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	var phases embeddingPhaseTimes
 	var ollama embeddingRuntimeMetrics
 	stage := "entry"
-	modelContextTokens := int64(0)
 	inputBytes, inputDigest := embeddingInputsFingerprint(inputs)
 	configuredTimeoutMS := int64(0)
 	callerDeadlineMS := int64(0)
@@ -104,11 +105,11 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"input_sha256", inputDigest, "keep_alive", cfg.KeepAlive, "stage", stage,
 			"configured_timeout_ms", configuredTimeoutMS, "caller_deadline_remaining_ms", callerDeadlineMS, "timeout_scope", timeoutScope,
 			"config_read_ms", phases.configRead.Milliseconds(), "gate_wait_ms", phases.gateWait.Milliseconds(),
-			"model_observe_before_ms", phases.modelBefore.Milliseconds(), "embed_post_ms", phases.embedPost.Milliseconds(),
-			"stability_recheck_ms", phases.modelAfter.Milliseconds(), "ollama_total_ms", ollama.total.Milliseconds(),
+			"embed_post_ms", phases.embedPost.Milliseconds(),
+			"ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
-			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError, "model_context_tokens", modelContextTokens}
+			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,
@@ -116,34 +117,35 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		}
 		s.log.Log(context.Background(), level, "palace embedding request", args...)
 	}()
-	if len(inputs) > maxEmbeddingBatchInputs {
-		return nil, profile, embeddingFailure("The embedding batch exceeds its bounded input count.", "embedding_batch_limit")
-	}
-	if ctx.Err() != nil {
-		return nil, profile, embeddingContextError(ctx.Err())
-	}
 	stage = "config_read"
 	phaseStarted := time.Now()
 	cfg, gate, err := s.embeddingRuntime(ctx)
 	phases.configRead = time.Since(phaseStarted)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, profile, embeddingContextError(ctx.Err())
-		}
-		return nil, profile, embeddingFailure("Palace embedding configuration is unavailable.", "config_unavailable")
-	}
-	if ctx.Err() != nil {
-		return nil, profile, embeddingContextError(ctx.Err())
+		return nil, profile, embeddingConfigReadFailure(ctx, err, "Palace embedding configuration is unavailable.")
 	}
 	pinnedConfig, pinnedProfile, pinned := pinWhiffEmbeddingProfile(ctx)
-	if pinned {
+	capturedProfile, captured := capturedProfileFrom(ctx)
+	switch {
+	case captured:
+		profile = capturedProfile
+	case pinned:
 		profile = pinnedProfile
-		if cfg != pinnedConfig {
+		if !sameEmbeddingSource(cfg, pinnedConfig) {
 			return nil, profile, embeddingFailure("Embedding settings changed during this automatic Palace lookup.", "embedding_profile_changed")
 		}
-	} else {
-		profile.ConfigRevision, profile.InputScheme = cfg.Revision, embeddingInputScheme
+	default:
+		profile.ConfigRevision, profile.Model, profile.InputScheme = cfg.Revision, cfg.Model, embeddingInputScheme
 	}
+	if profile.Model == "" {
+		// The configured name is the identity; a profile handed in without one
+		// takes it rather than asking the embedder what the tag resolves to.
+		profile.Model = cfg.Model
+	}
+	// No digest is observed, so none is current: a digest carried by an old
+	// captured run stays readable there, but a vector written now records no
+	// digest rather than a stale one.
+	profile.ModelDigest = ""
 	stage = "settings_validation"
 	base, timeout, validationErr := validateEmbeddingConfig(cfg)
 	if validationErr != nil {
@@ -162,39 +164,13 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		return nil, profile, embeddingContextError(ctx.Err())
 	}
 	phases.gateWait = time.Since(phaseStarted)
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
+	transport := newEmbeddingTransport()
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := strings.TrimRight(base.String(), "/")
-	stage = "model_observe_before"
-	phaseStarted = time.Now()
-	name, digest, err := observeEmbeddingModel(ctx, client, endpoint, cfg.Model)
-	phases.modelBefore = time.Since(phaseStarted)
-	if err != nil {
-		return nil, profile, err
-	}
-	if pinned && (!sameEmbeddingModel(name, pinnedProfile.Model) || digest != pinnedProfile.ModelDigest) {
-		return nil, profile, embeddingFailure("The Ollama model changed during this automatic Palace lookup.", "model_replaced")
-	}
-	profile.Model, profile.ModelDigest = name, digest
-	stage = "captured_profile_check"
-	if err = checkCapturedEmbedding(ctx, profile, false); err != nil {
-		return nil, profile, err
-	}
-	stage = "model_context"
-	phaseStarted = time.Now()
-	modelContext, readNow := s.embeddingContextFor(ctx, client, endpoint, name, digest)
-	modelContextTokens = modelContext.tokens
-	if readNow {
-		s.log.Info("palace embedding model context", "module", "palace", "receipt", true, "model", name, "model_digest", digest,
-			"model_context_tokens", modelContext.tokens, "source", "ollama /api/show", "outcome", modelContext.cause,
-			"effect", "embed requests set options.num_ctx to this value", "elapsed_ms", time.Since(phaseStarted).Milliseconds())
-	}
-	request := embeddingRequest{Model: name, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive}
-	if modelContext.tokens > 0 {
-		request.Options = &embeddingOptions{NumCtx: modelContext.tokens}
-	}
+	// The configured model name is what is sent. Nothing asks the embedder to
+	// resolve a tag, read a manifest digest or declare a context length.
+	request := embeddingRequest{Model: profile.Model, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive, Truncate: false}
 	body, _ := json.Marshal(request)
 	var reply embeddingReply
 	stage = "embed_post"
@@ -211,29 +187,23 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	ollama = embeddingRuntimeMetrics{total: embeddingMetricDuration(reply.TotalDuration), load: embeddingMetricDuration(reply.LoadDuration),
 		promptEvalTokens: embeddingMetricCount(reply.PromptEvalCount), promptEval: embeddingMetricDuration(reply.PromptEvalDuration)}
 	stage = "response_validation"
-	dimensions, validationErr := validateEmbeddingBatch(reply, name, len(inputs))
+	dimensions, validationErr := validateEmbeddingBatch(reply, profile.Model, len(inputs))
 	if validationErr != nil {
 		return nil, profile, validationErr
 	}
-	stage = "model_stability_recheck"
-	phaseStarted = time.Now()
-	observedName, observedDigest, err := observeEmbeddingModel(ctx, client, endpoint, cfg.Model)
-	phases.modelAfter = time.Since(phaseStarted)
-	if err != nil {
-		return nil, profile, err
+	if captured && capturedProfile.Dimensions > 0 && dimensions != capturedProfile.Dimensions {
+		// An index run that already learned its model's size does not store a
+		// vector of another size as a success (index_repair_dims.go).
+		return nil, profile, embeddingDimensionsChanged(capturedProfile.Dimensions, dimensions)
 	}
-	if !sameEmbeddingModel(observedName, name) || observedDigest != digest {
-		return nil, profile, embeddingFailure("The Ollama model changed during embedding. Retry with a stable model.", "model_replaced")
-	}
-	profile.Dimensions = dimensions
-	stage = "captured_profile_recheck"
-	if err = checkCapturedEmbedding(ctx, profile, true); err != nil {
-		return nil, profile, err
-	}
-	stage = "complete"
+	embeddingResponseChecked(ctx)
 	if ctx.Err() != nil {
+		// The configured timeout bounds the whole request, decoding and
+		// validation included: a vector finished after it is not returned.
 		return nil, profile, embeddingContextError(ctx.Err())
 	}
+	profile.Dimensions = dimensions
+	stage = "complete"
 	vectors = cloneEmbeddingVectors(reply.Embeddings)
 	rememberWhiffEmbeddings(ctx, inputs, vectors, cfg, profile)
 	return vectors, profile, nil

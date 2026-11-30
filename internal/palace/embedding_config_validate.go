@@ -4,14 +4,27 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// validateEmbeddingConfig is the embedder's door. The timeout rule is
+// seam.PalaceEmbeddingTimeout, the same one the configuration save door
+// applies (internal/config/validation.go), so a saved setting cannot be one
+// this side refuses: without that shared contract Admin accepted a timeout a
+// Duration cannot represent and every later embedding failed as invalid
+// config (senior re-review of 3707bd181).
 func validateEmbeddingConfig(cfg EmbeddingConfig) (*url.URL, time.Duration, error) {
 	base, err := url.Parse(cfg.OllamaURL)
+	timeout, timeoutOK := seam.PalaceEmbeddingTimeout(cfg.TimeoutSeconds)
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") ||
 		base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
-		strings.TrimSpace(cfg.Model) == "" || cfg.TimeoutSeconds < 1 {
-		return nil, 0, embeddingFailure("Palace embedding settings are invalid. Use an HTTP(S) Ollama URL without credentials, query or fragment, a model and positive timeout.", "invalid_embedding_config")
+		strings.TrimSpace(cfg.Model) == "" || !timeoutOK {
+		return nil, 0, embeddingFailure("Palace embedding settings are invalid. Use an HTTP(S) Ollama URL without credentials, query or fragment, a model and a positive whole-second timeout the host can represent.", "invalid_embedding_config")
 	}
-	return base, time.Duration(min(cfg.TimeoutSeconds, 600)) * time.Second, nil
+	// The operator's memory_embedding_timeout is this request's only deadline.
+	// Nothing here shortens it (jeff 2026-11-27 14:17, 14:58); the shared
+	// contract's ceiling is only the point where a Duration would overflow and
+	// expire instantly.
+	return base, timeout, nil
 }

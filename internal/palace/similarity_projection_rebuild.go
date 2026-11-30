@@ -28,7 +28,10 @@ func (p *SimilarityProjection) resolvePolicy(ctx context.Context) (SimilarityPol
 
 // resolveCohort reads the caller's pinned embedding profile
 // (seam.PalaceEmbeddingProfile) exactly as semantic retrieval's
-// compatibility gate does — this projection never invents one.
+// compatibility gate does — this projection never invents one. With no reader
+// wired it reads the network-free persisted pin for the configured model,
+// exactly as the composition root's reader does. Nothing is embedded to learn a
+// cohort and no digest is observed (jeff 2026-11-27 14:58).
 func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort, error) {
 	if p.cohort != nil {
 		return p.cohort(ctx)
@@ -36,11 +39,15 @@ func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort,
 	if p.store == nil {
 		return VectorCohort{}, projectionUnavailable("The Palace similarity projection has no store.", CauseProjectionUnavailable)
 	}
-	_, profile, err := p.store.captureIndexProfile(ctx)
+	cfg, _, err := p.store.configuredEmbeddingProfile(ctx)
 	if err != nil {
 		return VectorCohort{}, err
 	}
-	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme, ModelDigest: profile.ModelDigest, Dimensions: profile.Dimensions}, nil
+	cohort, _ := PinnedCohortFromStore(p.store, cfg.Model)
+	if !cohortComplete(cohort) {
+		return VectorCohort{}, projectionUnavailable("The Palace similarity cohort is not resolved: no index run or embed receipt records the configured embedding model's dimensions on this host.", CauseProjectionUnavailable)
+	}
+	return cohort, nil
 }
 
 // Rebuild derives a complete summary against one held View. Small results are

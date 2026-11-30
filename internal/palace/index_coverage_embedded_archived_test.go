@@ -67,7 +67,7 @@ func (v *archivedCoverageView) VectorCohorts(context.Context) ([]VectorCohortSta
 func (v *archivedCoverageView) EachVector(_ context.Context, cohort VectorCohort,
 	fn func(int64, []float32, bool) bool) error {
 	for _, memory := range v.memories {
-		if len(memory.Vector) == 0 || storedVectorCohort(memory) != cohort {
+		if len(memory.Vector) == 0 || !sameVectorCohort(storedVectorCohort(memory), cohort) {
 			continue
 		}
 		if !fn(memory.ID, memory.Vector, memory.IsArchived) {

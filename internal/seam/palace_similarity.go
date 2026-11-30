@@ -59,7 +59,9 @@ type PalaceSimilarityGeneration struct {
 }
 
 // PalaceSimilarityCohort is the compatibility gate a built state was scanned
-// under: model, input scheme, model digest and dimension.
+// under: model, input scheme and dimensions. ModelDigest stays on the wire for
+// compatibility but is not part of cohort identity: no digest is read, and the
+// host leaves it empty.
 type PalaceSimilarityCohort struct {
 	Model       string `json:"model"`
 	InputScheme string `json:"input_scheme"`

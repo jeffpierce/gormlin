@@ -37,7 +37,22 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 	}
 
 	queue := indexIDs(run)
-	for len(queue) != 0 {
+	for {
+		if len(queue) == 0 && run.Mode == "repair" {
+			// A repair run that still has no size probes again (index_repair_dims.go).
+			probe, probeErr := s.addNextRepairProbe(database, runID)
+			if probeErr != nil {
+				s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
+				s.indexDiagnostic("error", runID, database, "probe_persist_failed", "snapshot_save_failed")
+				return
+			}
+			if probe != 0 {
+				queue = append(queue, probe)
+			}
+		}
+		if len(queue) == 0 {
+			break
+		}
 		memoryID := queue[0]
 		queue = queue[1:]
 		if ctx.Err() != nil {
@@ -51,7 +66,16 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			return
 		}
 		target, ok := run.Targets[memoryID]
-		if !ok || target.State == "succeeded" || target.State == "deleted" {
+		// A failed target was already tried in this attempt (resume resets
+		// failures to pending), so it is not tried again before the run ends.
+		if !ok || target.State == "succeeded" || target.State == "deleted" || target.State == "failed" {
+			continue
+		}
+		if skip, skipErr := s.skipUnneededRepairTarget(run, target); skipErr != nil {
+			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
+			s.indexRecordDiagnostic("error", run, target, "skip_persist_failed", "snapshot_save_failed")
+			return
+		} else if skip {
 			continue
 		}
 		if _, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() }); err != nil {
@@ -63,7 +87,20 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		// The worker is host housekeeping: its derived embed commands key under
 		// the worker kind and the RunID, and it never becomes a memory's UpdatedBy.
 		captured := withCapturedEmbedding(withIndexRunTrace(workerContext(ctx, WriterKindIndexWorker, run.RunID), run.RunID), run.Config, &run.Profile)
-		_, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
+		var receipt seam.PalaceEmbedReceipt
+		receipt, err = s.store.embedMemory(captured, seam.PalaceEmbedRequest{CommandID: targetCommandID(run.RunID, memoryID, target.UpdatedAt), Database: database, MemoryID: memoryID}, target.UpdatedAt)
+		if err == nil && run.Profile.Dimensions == 0 {
+			// The run's profile gains the dimensions of the first vector it really
+			// produced; a repair run adds what that size makes a target
+			// (index_repair_dims.go). A digest is never required (jeff 2026-11-27 14:58).
+			var added []int64
+			if run, added, err = s.learnRunProfile(database, runID, receipt.Profile); err != nil {
+				s.markRuntimeFailure(database, runID, "The index run halted because its embedding profile could not be persisted.")
+				s.indexRecordDiagnostic("error", run, target, "profile_persist_failed", "snapshot_save_failed")
+				return
+			}
+			queue = appendUnqueued(queue, added...)
+		}
 		if err != nil {
 			if indexPersistenceFailure(err) {
 				s.markRuntimeFailure(database, runID, "The index run halted because an embedding receipt could not be persisted.")
@@ -219,28 +256,7 @@ func (s *IndexService) persistTarget(database, runID string, id int64, state, co
 }
 
 func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	engine, err := s.store.readExistingEngineLocked(database)
-	if err != nil {
-		return indexRun{}, err
-	}
-	original := engine.IndexRuns[runID]
-	candidate := cloneSnapshot(engine)
-	run, ok := candidate.IndexRuns[runID]
-	if !ok {
-		return indexRun{}, errors.New("index run unavailable")
-	}
-	mutate(&run)
-	run.Revision++
-	candidate.IndexRuns[runID] = run
-	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
-		delete(s.store.engines, database)
-		return original, err
-	}
-	s.changed(database)
-	return run, nil
+	return s.persistRunIn(database, runID, func(run *indexRun, _ map[int64]*Memory) { mutate(run) })
 }
 
 func (s *IndexService) releaseHandle(database string, handle *indexWorkerHandle) {

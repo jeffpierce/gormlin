@@ -102,6 +102,16 @@ func (r *Router) routePalaceRecall(env Envelope, deps Deps, log *slog.Logger) {
 			}
 		}
 		if err != nil {
+			// The recall service surfaces the caller's own cancellation as
+			// context.Canceled (internal/palace/recall_failure.go), which carries no
+			// seam.TypedError: without this check the page read the query as
+			// ERR-PROTOCOL-UNQUALIFIED (senior re-review of 3707bd181, low). The
+			// semantic route already answers cancellation this way.
+			if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+				log.Info("bridge: Palace recall cancelled", "schema", env.SchemaVersion, "cause", "caller_cancelled")
+				r.replyError(env, seam.CodeCancelled, "The Palace recall request was cancelled.", log)
+				return
+			}
 			code := typedCode(err, seam.CodeProtocolUnqualified)
 			log.Warn("bridge: Palace recall refused", "schema", env.SchemaVersion, "code", code)
 			r.replyError(env, code, err.Error(), log)

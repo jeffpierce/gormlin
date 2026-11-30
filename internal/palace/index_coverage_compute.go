@@ -106,10 +106,10 @@ func computeIndexCoverageWithinBudget(ctx context.Context, view View, cohort Vec
 			counts.NonFinite++
 		default:
 			mc := storedVectorCohort(memory)
-			if pinned && mc == cohort {
+			if pinned && sameVectorCohort(mc, cohort) {
 				return true // already counted by the EachVector pass above
 			}
-			if mc.ModelDigest == "" {
+			if mc.Model == "" || mc.InputScheme == "" {
 				counts.LegacyUnrecorded++
 				return addSample(&legacySample, memory.ID)
 			}
@@ -121,7 +121,7 @@ func computeIndexCoverageWithinBudget(ctx context.Context, view View, cohort Vec
 					return false
 				}
 				// A projection must own the strings it retains after the View is released.
-				mc.Model, mc.InputScheme, mc.ModelDigest = strings.Clone(mc.Model), strings.Clone(mc.InputScheme), strings.Clone(mc.ModelDigest)
+				mc.Model, mc.InputScheme = strings.Clone(mc.Model), strings.Clone(mc.InputScheme)
 				cohortBytes = nextBytes
 				stat = &VectorCohortStat{Cohort: mc}
 				otherCohorts[mc] = stat

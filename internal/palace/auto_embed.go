@@ -1,7 +1,6 @@
 package palace
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -137,9 +136,8 @@ func (s *IndexService) runAuto(database string) {
 			restart = false // the explicit worker wakes this queue on release
 			return
 		}
-		ctx, cancel := context.WithTimeout(workerContext(s.ctx, WriterKindAutoEmbedWorker, job.CommandID), 10*time.Minute)
+		ctx := workerContext(s.ctx, WriterKindAutoEmbedWorker, job.CommandID)
 		_, embedErr := s.store.embedMemory(ctx, seam.PalaceEmbedRequest{CommandID: job.CommandID, Database: database, MemoryID: id}, job.UpdatedAt)
-		cancel()
 		if s.ctx.Err() != nil {
 			return
 		}

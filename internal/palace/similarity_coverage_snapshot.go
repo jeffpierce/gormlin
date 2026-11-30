@@ -26,8 +26,8 @@ func similarityCaptureCoverage(ctx context.Context, owner *IndexCoverage, view V
 		receipt.Generation.GraphRevision != gen.GraphRevision || receipt.State != string(ProjectionReady) ||
 		receipt.Scope != "eligible" || receipt.Archive != seam.PalaceArchiveAll ||
 		receipt.ConfigRevision != rev || !receipt.CohortQualified || receipt.Embedded == nil ||
-		receipt.EmbeddedArchived == nil || receipt.Cohort.Model != cohort.Model ||
-		receipt.Cohort.InputScheme != cohort.InputScheme || receipt.Cohort.ModelDigest != cohort.ModelDigest ||
+		receipt.EmbeddedArchived == nil || !sameEmbeddingModel(receipt.Cohort.Model, cohort.Model) ||
+		receipt.Cohort.InputScheme != cohort.InputScheme ||
 		receipt.Cohort.Dimensions != cohort.Dimensions {
 		return nil, projectionUnavailable("Similarity coverage did not match the held snapshot.", "coverage_unqualified")
 	}

@@ -3,52 +3,55 @@ package palace
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 
-	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func observeEmbeddingModel(ctx context.Context, client *http.Client, endpoint, selected string) (string, string, error) {
-	var reply struct {
-		Models []struct {
-			Name   string `json:"name"`
-			Digest string `json:"digest"`
-		} `json:"models"`
-	}
-	if err := embeddingHTTP(ctx, client, "GET", endpoint+"/api/tags", nil, &reply); err != nil {
-		return "", "", err
-	}
-	for _, model := range reply.Models {
-		if !sameEmbeddingModel(model.Name, selected) {
-			continue
-		}
-		digest := strings.TrimPrefix(model.Digest, "sha256:")
-		decoded, err := hex.DecodeString(digest)
-		if err != nil || len(decoded) != sha256.Size {
-			return "", "", embeddingFailure("Ollama did not report a valid model digest.", "invalid_model_digest")
-		}
-		return model.Name, strings.ToLower(digest), nil
-	}
-	return "", "", embeddingFailure("The configured embedding model is not installed on the selected Ollama endpoint.", "model_not_installed")
+// sameEmbeddingModel compares the configured model name with the name the
+// embedder reported for the reply, so "model" and "model:latest" are one
+// identity. Nothing reads a manifest digest: there is no /api/tags request on
+// the embedding path (jeff 2026-11-27 14:58).
+func sameEmbeddingModel(a, b string) bool {
+	return canonicalEmbeddingModel(a) == canonicalEmbeddingModel(b)
 }
 
-func sameEmbeddingModel(a, b string) bool {
-	return strings.TrimSuffix(a, ":latest") == strings.TrimSuffix(b, ":latest")
-}
+// canonicalEmbeddingModel is the one spelling of a model name that every
+// comparison and grouping uses: Ollama's implicit ":latest" tag is dropped.
+func canonicalEmbeddingModel(model string) string { return strings.TrimSuffix(model, ":latest") }
 
 func embeddingContextError(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return memoryError(seam.CodeCancelled, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "Palace embedding was cancelled.", "embedding_cancelled")
 	}
 	return embeddingFailure("Palace embedding timed out. The saved memory is unchanged.", "embedding_timeout")
+}
+
+// embeddingDialer opens the embedder's connection with no timer of its own.
+// The request context, bounded by memory_embedding_timeout and cancelled by
+// Stop, is the only bound on connecting, the TLS handshake and the reply alike;
+// http.DefaultTransport's 30s dial and 10s handshake limits would otherwise end
+// a slow connection before the operator's timeout did.
+var embeddingDialer = &net.Dialer{KeepAlive: 30 * time.Second}
+
+// embeddingResponseChecked runs after a reply is decoded and validated, just
+// before the configured deadline is checked a last time. It does nothing in
+// the product; a test uses it to let the deadline pass at that point.
+var embeddingResponseChecked = func(context.Context) {}
+
+func newEmbeddingTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = embeddingDialer.DialContext
+	transport.TLSHandshakeTimeout = 0
+	return transport
 }
 
 func embeddingHTTP(ctx context.Context, client *http.Client, method, target string, body []byte, out any) error {
@@ -64,11 +67,7 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 		req.Header.Set("Content-Type", "application/json")
 	}
 	var resp *http.Response
-	if method == http.MethodGet {
-		resp, err = readhttp.Do(client, req, "ollama.embedding.models")
-	} else {
-		resp, err = client.Do(req)
-	}
+	resp, err = client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return embeddingContextError(ctx.Err())

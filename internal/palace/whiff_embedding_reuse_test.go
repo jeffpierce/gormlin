@@ -16,14 +16,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestWhiffEmbeddingReuseValidatesExactRunProfileAndCancellation(t *testing.T) {
-	var tags, posts atomic.Int32
-	digest := strings.Repeat("a", 64)
+// A cache hit returns the stored vector with no network I/O at all: no model
+// observation, no /api/show, no second embed POST. The only live state a hit
+// depends on is the configuration read it compares with the entry.
+func TestWhiffEmbeddingReuseReturnsStoredVectorWithoutModelReads(t *testing.T) {
+	var tags, shows, posts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
 			tags.Add(1)
-			fmt.Fprintf(w, `{"models":[{"name":"fixture:latest","digest":"sha256:%s"}]}`, digest)
+			fmt.Fprint(w, `{"models":[{"name":"fixture:latest","digest":"sha256:`+strings.Repeat("a", 64)+`"}]}`)
+		case "/api/show":
+			shows.Add(1)
+			fmt.Fprint(w, `{"model_info":{"fx.context_length":1024}}`)
 		case "/api/embed":
 			posts.Add(1)
 			var request struct {
@@ -71,23 +76,29 @@ func TestWhiffEmbeddingReuseValidatesExactRunProfileAndCancellation(t *testing.T
 	store.SetEmbeddingConfigReader(func(context.Context) (EmbeddingConfig, error) { return cfg, nil })
 	base := seam.WithWriter(context.Background(), seam.WriterStamp{OperationID: "whiff-reuse-fixture-op"})
 	ctx := withWhiffEmbeddingCache(base)
+	calls := func() string {
+		return fmt.Sprintf("tags=%d show=%d posts=%d", tags.Load(), shows.Load(), posts.Load())
+	}
 
 	vectors, profile, err := store.generateEmbeddings(ctx, []string{"first exact text", "reused exact segment"})
-	if err != nil || len(vectors) != 2 || profile.ModelDigest != strings.Repeat("a", 64) {
+	if err != nil || len(vectors) != 2 || profile.ModelDigest != "" || profile.Dimensions != 2 {
 		t.Fatalf("initial batch = vectors:%v profile:%+v err:%v", vectors, profile, err)
+	}
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 1 {
+		t.Fatalf("initial batch calls: %s, want no model read and one embed POST", calls())
 	}
 	reused, reusedProfile, err := store.generateEmbedding(ctx, "reused exact segment")
 	if err != nil || reusedProfile != profile || !reflectVectorEqual(reused, vectors[1]) {
 		t.Fatalf("exact reuse = %v profile:%+v err:%v", reused, reusedProfile, err)
 	}
-	if tags.Load() != 3 || posts.Load() != 1 {
-		t.Fatalf("calls after exact reuse: tags=%d posts=%d, want one digest recheck and no second embed POST", tags.Load(), posts.Load())
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 1 {
+		t.Fatalf("cache hit reached the provider: %s, want no network I/O", calls())
 	}
 	if _, _, err := store.generateEmbedding(withWhiffEmbeddingCache(base), "reused exact segment"); err != nil {
 		t.Fatal(err)
 	}
-	if tags.Load() != 5 || posts.Load() != 2 {
-		t.Fatalf("new automatic lookup reused a prior vector: tags=%d posts=%d", tags.Load(), posts.Load())
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
+		t.Fatalf("new automatic lookup calls: %s, want no model observation", calls())
 	}
 	if !strings.Contains(logs.String(), `"msg":"palace embedding cache hit"`) ||
 		!strings.Contains(logs.String(), `"operation_id":"whiff-reuse-fixture-op"`) ||
@@ -95,33 +106,43 @@ func TestWhiffEmbeddingReuseValidatesExactRunProfileAndCancellation(t *testing.T
 		t.Fatalf("cache hit diagnostic missing correlation or exposed input: %s", logs.String())
 	}
 
-	digest = strings.Repeat("b", 64)
-	_, _, err = store.generateEmbedding(ctx, "reused exact segment")
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "model_replaced" {
-		t.Fatalf("changed model digest error = %#v, want model_replaced", err)
-	}
-	if posts.Load() != 2 {
-		t.Fatalf("model replacement was embedded under a mixed run profile: posts=%d", posts.Load())
-	}
-
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	_, _, err = store.generateEmbedding(cancelled, "reused exact segment")
+	var typed seam.TypedError
 	if !errors.As(err, &typed) || typed.Code != seam.CodeCancelled || typed.UnderlyingCause.Type != "embedding_cancelled" {
 		t.Fatalf("cancelled cache lookup error = %#v", err)
 	}
-	if tags.Load() != 6 || posts.Load() != 2 {
-		t.Fatalf("cancelled cache lookup reached provider: tags=%d posts=%d", tags.Load(), posts.Load())
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
+		t.Fatalf("cancelled cache lookup reached provider: %s", calls())
 	}
 
-	cfg.Revision++
-	_, _, err = store.generateEmbedding(ctx, "reused exact segment")
-	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "embedding_profile_changed" {
-		t.Fatalf("changed config error = %#v, want embedding_profile_changed", err)
+	// An edit that changes no vector (the global revision it bumps, keep-alive,
+	// the operator's timeout) keeps the cached vector: still a hit, still no I/O.
+	cfg.Revision, cfg.KeepAlive, cfg.TimeoutSeconds = cfg.Revision+1, "5m", 30
+	unrelated, _, err := store.generateEmbedding(ctx, "reused exact segment")
+	if err != nil || !reflectVectorEqual(unrelated, vectors[1]) {
+		t.Fatalf("hit after an unrelated config edit = %v, %v; want the cached vector", unrelated, err)
 	}
-	if tags.Load() != 6 || posts.Load() != 2 {
-		t.Fatalf("changed config bypassed the run profile: tags=%d posts=%d", tags.Load(), posts.Load())
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
+		t.Fatalf("unrelated config edit discarded the cache: %s", calls())
+	}
+
+	// A different model or endpoint would give a different vector: refused.
+	for _, edit := range []func(*EmbeddingConfig){
+		func(c *EmbeddingConfig) { c.Model = "other-embed" },
+		func(c *EmbeddingConfig) { c.OllamaURL = server.URL + "/elsewhere" },
+	} {
+		saved := cfg
+		edit(&cfg)
+		_, _, err = store.generateEmbedding(ctx, "reused exact segment")
+		if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "embedding_profile_changed" {
+			t.Fatalf("model/endpoint change error = %#v, want embedding_profile_changed", err)
+		}
+		cfg = saved
+	}
+	if tags.Load() != 0 || shows.Load() != 0 || posts.Load() != 2 {
+		t.Fatalf("changed model or endpoint bypassed the run profile: %s", calls())
 	}
 }
 

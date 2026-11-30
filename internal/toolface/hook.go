@@ -72,9 +72,11 @@ const (
 	// never burns its one showing. A fresh session has a fresh nose.
 	DefaultHookHabituation = 20 * time.Minute
 
-	// DefaultHookTimeout bounds the whole hook handling, comfortably under
-	// Claude Code's 30s hook timeout so this face decides what degrades,
-	// not the client's deadline.
+	// DefaultHookTimeout bounds the hook handler's own work (the keyframe, the
+	// transcript read), comfortably under Claude Code's 30s hook timeout so this
+	// face decides what degrades, not the client's deadline. It never wraps the
+	// whiff: an embedding request is bounded only by the operator's embedding
+	// timeout, where the request is made (internal/palace/embedding_http.go).
 	DefaultHookTimeout = 10 * time.Second
 )
 
@@ -237,8 +239,12 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Whiffs: only for real prompts, only above the pipeline's own
 	// admission, only when not recently shown to this session
 	// (habituation), never fatal.
+	// A handler deadline never wraps the whiff: the request's own lifetime
+	// (the harness hanging up) is the only cancellation, so no deadline of this
+	// endpoint's cuts a Palace embedding request short. The wait is reported by
+	// the whiff's own INFO line, not by this endpoint.
 	if prompt := payload.promptText(); h.Opts.Whiff != nil && len(prompt) >= h.Opts.minPromptLen() {
-		whiffPayload, werr := h.Opts.Whiff.Whiff(ctx, prompt)
+		whiffPayload, werr := h.Opts.Whiff.Whiff(r.Context(), prompt)
 		if werr != nil {
 			slog.DebugContext(ctx, "hook: whiff failed", "module", "palace.toolface.hook", "err", werr)
 		}

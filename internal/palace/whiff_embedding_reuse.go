@@ -2,17 +2,42 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// sameEmbeddingSource compares the configuration fields that decide a text's
+// vector: the endpoint and the model. The input scheme is not configuration (it
+// is embeddingInputScheme, recorded on each profile). The revision, keep-alive
+// and the operator's embedding timeout change no vector.
+func sameEmbeddingSource(a, b EmbeddingConfig) bool {
+	return a.OllamaURL == b.OllamaURL && sameEmbeddingModel(a.Model, b.Model)
+}
+
+// embeddingConfigReadFailure keeps the caller's own stop visible when the
+// configuration read is what it interrupted: a cancelled or timed-out caller
+// gets embedding_cancelled or embedding_timeout, not config_unavailable, which
+// would read as a broken setting and be retried as one.
+func embeddingConfigReadFailure(ctx context.Context, err error, message string) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return embeddingContextError(err)
+	}
+	if ctx.Err() != nil {
+		return embeddingContextError(ctx.Err())
+	}
+	return embeddingFailure(message, "config_unavailable")
+}
+
 // reuseWhiffEmbedding may satisfy only an exact text already embedded in the
-// same automatic Run. Before returning it, this rechecks the full live config
-// selection and observes the current model digest through the configured route.
+// same automatic Run by the same embedder. A hit returns the stored vector with
+// no network I/O: the cache's one writer recorded the profile alongside it, and
+// the configuration read below is the only live state a hit depends on
+// (jeff:146). Only the fields that decide what vector a text gets are compared
+// (sameEmbeddingSource): an edit to anything else, including the configuration
+// revision it bumps, keeps the cached vectors.
 func (s *Store) reuseWhiffEmbedding(caller context.Context, input string) ([]float32, seam.PalaceEmbeddingProfile, bool, error) {
 	entry, ok := cachedWhiffEmbeddingFor(caller, input)
 	if !ok {
@@ -22,76 +47,22 @@ func (s *Store) reuseWhiffEmbedding(caller context.Context, input string) ([]flo
 		return nil, entry.profile, true, embeddingContextError(caller.Err())
 	}
 	start := time.Now()
-	cfg, gate, err := s.embeddingRuntime(caller)
+	cfg, _, err := s.embeddingRuntime(caller)
 	if err != nil {
-		if caller.Err() != nil {
-			return nil, entry.profile, true, embeddingContextError(caller.Err())
-		}
-		return nil, entry.profile, true, embeddingFailure("Palace embedding configuration is unavailable for cache validation.", "config_unavailable")
+		return nil, entry.profile, true, embeddingConfigReadFailure(caller, err, "Palace embedding configuration is unavailable for cache validation.")
 	}
-	if caller.Err() != nil {
-		return nil, entry.profile, true, embeddingContextError(caller.Err())
-	}
-	if cfg != entry.config {
+	if !sameEmbeddingSource(cfg, entry.config) || entry.profile.InputScheme != embeddingInputScheme {
 		return nil, entry.profile, true, embeddingFailure("Embedding settings changed during this automatic Palace lookup.", "embedding_profile_changed")
-	}
-	base, timeout, err := validateEmbeddingConfig(cfg)
-	if err != nil {
-		return nil, entry.profile, true, err
-	}
-	ctx, cancel := context.WithTimeout(caller, timeout)
-	defer cancel()
-	select {
-	case gate <- struct{}{}:
-		defer func() { <-gate }()
-	case <-ctx.Done():
-		return nil, entry.profile, true, embeddingContextError(ctx.Err())
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	endpoint := strings.TrimRight(base.String(), "/")
-	observedAt := time.Now()
-	name, digest, err := observeEmbeddingModel(ctx, client, endpoint, cfg.Model)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, entry.profile, true, embeddingContextError(ctx.Err())
-		}
-		return nil, entry.profile, true, err
-	}
-	if ctx.Err() != nil {
-		return nil, entry.profile, true, embeddingContextError(ctx.Err())
-	}
-	if !sameEmbeddingModel(name, entry.profile.Model) || digest != entry.profile.ModelDigest {
-		return nil, entry.profile, true, embeddingFailure("The Ollama model changed during this automatic Palace lookup.", "model_replaced")
-	}
-	if entry.profile.ConfigRevision != cfg.Revision || entry.profile.InputScheme != embeddingInputScheme ||
-		entry.profile.Dimensions != len(entry.vector) || !validEmbeddingVector(entry.vector) {
-		return nil, entry.profile, true, embeddingFailure("The cached embedding does not match its captured profile.", "invalid_embedding_cache")
-	}
-	if err := checkCapturedEmbedding(ctx, entry.profile, true); err != nil {
-		return nil, entry.profile, true, err
-	}
-	current, _, err := s.embeddingRuntime(ctx)
-	if err != nil || current != cfg {
-		if ctx.Err() != nil {
-			return nil, entry.profile, true, embeddingContextError(ctx.Err())
-		}
-		return nil, entry.profile, true, embeddingFailure("Embedding settings changed during cache validation.", "embedding_profile_changed")
-	}
-	if ctx.Err() != nil {
-		return nil, entry.profile, true, embeddingContextError(ctx.Err())
 	}
 	inputBytes, inputDigest := embeddingInputsFingerprint([]string{input})
 	args := []any{"module", "palace", "config_revision", cfg.Revision, "requested_model", cfg.Model,
 		"model", entry.profile.Model, "model_digest", entry.profile.ModelDigest, "dimensions", entry.profile.Dimensions,
 		"input_bytes", inputBytes, "input_sha256", inputDigest, "keep_alive", cfg.KeepAlive,
-		"cache_age_ms", time.Since(entry.stored).Milliseconds(), "validation_ms", time.Since(observedAt).Milliseconds(),
+		"cache_age_ms", time.Since(entry.stored).Milliseconds(),
 		"elapsed_ms", time.Since(start).Milliseconds(),
-		"outcome", "validated_cache_hit", "stage", "model_digest_rechecked"}
-	args = append(args, embeddingTraceArgs(ctx)...)
-	if writer, ok := seam.WriterFrom(ctx); ok {
+		"outcome", "validated_cache_hit", "stage", "cache_validated"}
+	args = append(args, embeddingTraceArgs(caller)...)
+	if writer, ok := seam.WriterFrom(caller); ok {
 		args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,
 			"writer_model", writer.Model, "writer_route", writer.Route)
 	}

@@ -7,11 +7,10 @@ package palace
 // which is exactly what this contract forbids a coverage
 // read from doing. Nothing is carried from it.
 //
-// ★ WHAT THIS CLOSES. A cohort has four fields — model, input scheme, model
-// digest, dimension —
+// ★ WHAT THIS CLOSES. A cohort's identity is model, input scheme and dimension,
 // while the configuration authority knows exactly one of them: MemoryEmbeddingModel
 // (internal/config/config.go declares URL, model, keep-alive and timeout, and no
-// digest, scheme or dimension). So cmd/gormlin/palace_maintenance.go could only
+// scheme or dimension). So cmd/gormlin/palace_maintenance.go could only
 // pin the model and had to report `pinned_cohort_complete=false` forever: there was no
 // network-free source for the pinned cohort, so one replaces
 // cmd/gormlin/palace_maintenance.go's pinnedCohort().
@@ -21,15 +20,15 @@ package palace
 // embedder actually reported at the time, in the snapshot: snapshotData.IndexRuns
 // carries indexRun.Profile and snapshotData.EmbeddingReceipts carries
 // semanticEmbeddingReceipt.Profile, both seam.PalaceEmbeddingProfile, both holding
-// all four cohort fields and both preserved by every clone and compatibility path.
-// A completed index run under the configured model IS the digest and dimension
-// that model produced on this host. Reading it costs one map walk over already
+// the model, scheme and dimension the embedder reported and both preserved by every
+// clone and compatibility path. A completed index run under the configured model IS
+// the dimension that model produced on this host. Reading it costs one map walk over already
 // loaded snapshots and NO network call, which is what "this contract counts and
 // never acts" requires.
 //
 // ★ WHAT IS DELIBERATELY NOT DONE. A profile recorded under a DIFFERENT model is
-// never promoted: it is not evidence about the configured model's digest or
-// dimension, and pinning it would make every vector in the real cohort count as an
+// never promoted: it is not evidence about the configured model's dimension, and
+// pinning it would make every vector in the real cohort count as an
 // `other cohort` while vectors in a superseded one counted as `embedded` — the
 // precise failure the projection's incomplete-pin behaviour exists to avoid. The
 // stored vectors' own cohorts (View.VectorCohorts) are likewise NOT used to
@@ -65,13 +64,11 @@ const (
 )
 
 // cohortComplete is the one definition of "this cohort can match a stored
-// vector": all four Identity fields present. computeIndexCoverage applies it to
-// decide whether to run the pinned EachVector pass at all, and this file applies
-// it to decide whether a persisted profile is usable as a pin. One predicate, so
-// the two can never disagree about what "complete" means.
+// vector": model, scheme and dimensions present. A digest is not part of the
+// identity: it is readable on old vectors but no longer observed, so requiring it
+// would make every cohort written from now on unmatchable (jeff 2026-11-27 14:58).
 func cohortComplete(cohort VectorCohort) bool {
-	return cohort.Model != "" && cohort.InputScheme != "" &&
-		cohort.ModelDigest != "" && cohort.Dimensions >= 1
+	return cohort.Model != "" && cohort.InputScheme != "" && cohort.Dimensions >= 1
 }
 
 // PinnedCohortComplete is that same predicate for a caller outside this package —
@@ -79,12 +76,22 @@ func cohortComplete(cohort VectorCohort) bool {
 // hand-written condition is how two answers to one question start.
 func PinnedCohortComplete(cohort VectorCohort) bool { return cohortComplete(cohort) }
 
+// sameVectorCohort reports whether a stored vector belongs to cohort. Model,
+// input scheme and dimensions are the identity; a stored digest is carried in
+// VectorCohort so old data stays readable, but it is never compared (jeff
+// 2026-11-27 14:58).
+func sameVectorCohort(stored, cohort VectorCohort) bool {
+	return sameEmbeddingModel(stored.Model, cohort.Model) && stored.InputScheme == cohort.InputScheme &&
+		stored.Dimensions == cohort.Dimensions
+}
+
 // cohortFromProfile converts a recorded embedding profile to the cohort a vector
-// scan is confined to. The four fields map one to one; ConfigRevision is not part
-// of a cohort (it travels in BuiltUnder beside it).
+// scan is confined to. The model is its canonical spelling, as storedVectorCohort
+// gives it, so a pin read from a run recorded as "m" and one recorded as
+// "m:latest" are one cohort and an alias-only edit retires no similarity state.
+// ConfigRevision is not part of a cohort (it travels in BuiltUnder beside it).
 func cohortFromProfile(profile seam.PalaceEmbeddingProfile) VectorCohort {
-	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme,
-		ModelDigest: profile.ModelDigest, Dimensions: profile.Dimensions}
+	return VectorCohort{Model: canonicalEmbeddingModel(profile.Model), InputScheme: profile.InputScheme, Dimensions: profile.Dimensions}
 }
 
 // pinnedCohortCandidate is one persisted profile under consideration, with the
@@ -133,7 +140,7 @@ func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 	if model == "" {
 		return VectorCohort{}, PinnedCohortSourceUnset
 	}
-	fallback := VectorCohort{Model: model}
+	fallback := VectorCohort{Model: canonicalEmbeddingModel(model)}
 	if store == nil {
 		return fallback, PinnedCohortSourceConfigModel
 	}
@@ -169,7 +176,7 @@ func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 // still win only when nothing better was recorded.
 func consider(best *pinnedCohortCandidate, profile seam.PalaceEmbeddingProfile,
 	model, key string, stamps ...string) {
-	if profile.Model != model {
+	if !sameEmbeddingModel(profile.Model, model) {
 		return
 	}
 	cohort := cohortFromProfile(profile)

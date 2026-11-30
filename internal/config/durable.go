@@ -70,6 +70,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 	}
 	snapshot := Snapshot{Revision: 1}
 	changed := false
+	var timeoutClamp *storedEmbeddingTimeoutClamp
 	migratedFace, state := "", "loaded"
 	if !found {
 		if options.FreshEmptyProviders && digest == "absent" {
@@ -82,12 +83,12 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		state = "seeded"
 	} else {
 		var envUpgrade bool
-		snapshot.Config, migratedFace, envUpgrade, err = decodeStoredConfig(raw)
+		snapshot.Config, migratedFace, envUpgrade, timeoutClamp, err = decodeStoredConfig(raw)
 		if err != nil {
 			return nil, err
 		}
 		warnObsoleteStoredCronKey(log, raw)
-		changed = envUpgrade
+		changed = envUpgrade || timeoutClamp != nil
 	}
 	changed = changed || !found
 	if options.ProfileRelocation != nil {
@@ -121,6 +122,12 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 			"revision", snapshot.Revision, "face_id", migratedFace,
 			"cause", "stored settings predate palace_tool_faces; the legacy palace_tool_face is now the one list entry and is written as the list at the next save")
 	}
+	if timeoutClamp != nil {
+		a.log.Info("configuration embedding timeout clamped", "module", "config", "receipt", true,
+			"field", "MemoryEmbeddingTimeout", "stored_seconds", timeoutClamp.Stored, "effective_seconds", timeoutClamp.Effective,
+			"cause", "stored_timeout_not_representable",
+			"effect", "the saved timeout is the largest a duration can represent; the clamped value is written at this open")
+	}
 	a.startConsumers()
 	activeAuthority.Store(a)
 	a.log.Info("configuration opened", "module", "config", "receipt", true, "state", state, "revision", snapshot.Revision,
@@ -131,13 +138,15 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 // decodeStoredConfig reads one saved config section and migrates its face
 // selection to the list (palace_tool_faces_migrate.go). The second result is
 // the ID a legacy stored `palace_tool_face` became, or "" when nothing migrated.
-func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
+// The fourth is a saved embedding timeout the embedder cannot represent, which
+// is clamped to the shared contract's ceiling (embedding_timeout_stored.go).
+func decodeStoredConfig(raw []byte) (Config, string, bool, *storedEmbeddingTimeoutClamp, error) {
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+		return Config{}, "", false, nil, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
 	if err := migrateStoredPresence(raw, &cfg); err != nil {
-		return Config{}, "", false, err
+		return Config{}, "", false, nil, err
 	}
 	envUpgrade := openMCPEnvironment(cfg.MCPServers)
 	if openWebSearchKey(&cfg) {
@@ -145,14 +154,15 @@ func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 	}
 	migratedFace, err := migrateStoredPalaceToolFaces(raw, &cfg)
 	if err != nil {
-		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+		return Config{}, "", false, nil, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
 	cfg.DebugModules = knownDebugModules(cfg.DebugModules)
+	clamp := clampStoredEmbeddingTimeout(&cfg)
 	cfg, err = validateSnapshot(cfg)
 	if err != nil {
-		return Config{}, "", false, err
+		return Config{}, "", false, nil, err
 	}
-	return cfg, migratedFace, envUpgrade, nil
+	return cfg, migratedFace, envUpgrade, clamp, nil
 }
 
 // persistLocked writes cfg to settings.json. The caller holds writeMu.

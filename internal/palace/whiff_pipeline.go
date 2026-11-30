@@ -10,8 +10,8 @@
 // each carrying this same header: whiff_pipeline_run.go (the per-run state and
 // the ordered candidate gates) and whiff_pipeline_gather.go (step 4's retrieval
 // through recall, the segmenter and the habituation key). Gormlin-native
-// companions: whiff_pipeline_budget.go (the run's time budget and its one
-// report), whiff_pipeline_views.go (the run's one ViewSet) and
+// companions: whiff_pipeline_budget.go (the run's one report),
+// whiff_pipeline_views.go (the run's one ViewSet) and
 // whiff_pipeline_qualification.go (what the run keeps from a recall page).
 //
 // seam adaptation, in one place so no split repeats it:
@@ -73,7 +73,6 @@ package palace
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -118,7 +117,10 @@ type WhiffPipelineConfig struct {
 // own stack (see whiffRun), so one pipeline may serve concurrent prompts. The
 // single exception is Habituation, which is deliberately caller-owned because
 // suppressing an unchanged repeat is a memory that has to outlive one turn; it
-// guards itself with its own mutex.
+// guards itself with its own mutex. Run carries no deadline of its own: an
+// embedding request is bounded where it is made, by the operator's embedding
+// timeout, and only the caller's cancellation ends a run early
+// (whiff_pipeline_budget.go).
 type WhiffPipeline struct {
 	// databases are the explicitly named databases this pipeline may whiff
 	// from, in caller order. A pipeline over none produces silence.
@@ -160,10 +162,6 @@ type WhiffPipeline struct {
 	// whatever the caller put there is overwritten: an involuntary channel is
 	// un-expanded, and that is not negotiable per call.
 	Recall seam.RecallOptions
-
-	// Budget bounds one whole Run. Zero means WhiffBudget
-	// (whiff_pipeline_budget.go).
-	Budget time.Duration
 
 	embedder Embedder
 	log      *slog.Logger

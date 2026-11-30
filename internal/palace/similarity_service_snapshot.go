@@ -178,8 +178,8 @@ func (p *SimilarityProjection) readSelected(ctx context.Context, database string
 		if coverage == nil || coverage.Embedded == nil || coverage.EmbeddedArchived == nil || !coverage.CohortQualified ||
 			coverage.Database != database || coverage.Generation.Sequence != stamp.generation.Sequence ||
 			coverage.Generation.Digest != stamp.generation.Digest || coverage.Generation.GraphRevision != stamp.generation.GraphRevision ||
-			coverage.Cohort.Model != stamp.builtUnder.Cohort.Model || coverage.Cohort.InputScheme != stamp.builtUnder.Cohort.InputScheme ||
-			coverage.Cohort.ModelDigest != stamp.builtUnder.Cohort.ModelDigest || coverage.Cohort.Dimensions != stamp.builtUnder.Cohort.Dimensions ||
+			!sameEmbeddingModel(coverage.Cohort.Model, stamp.builtUnder.Cohort.Model) || coverage.Cohort.InputScheme != stamp.builtUnder.Cohort.InputScheme ||
+			coverage.Cohort.Dimensions != stamp.builtUnder.Cohort.Dimensions ||
 			coverage.ConfigRevision != stamp.builtUnder.ConfigRevision || coverage.State != string(ProjectionReady) {
 			done()
 			return nil, SimilarityStats{}, nil, noop, true, projectionUnavailable("The saved similarity coverage is unavailable or mismatched.", CauseProjectionUnavailable)

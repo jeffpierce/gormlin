@@ -257,6 +257,5 @@ func (s *RecallService) embedQuery(ctx context.Context, op, database string, nor
 // recallCohort builds the vector cohort from the pinned profile. A View never
 // invents one: configuration is not snapshot state.
 func recallCohort(profile seam.PalaceEmbeddingProfile) VectorCohort {
-	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme,
-		ModelDigest: profile.ModelDigest, Dimensions: profile.Dimensions}
+	return VectorCohort{Model: profile.Model, InputScheme: profile.InputScheme, Dimensions: profile.Dimensions}
 }
