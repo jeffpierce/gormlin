@@ -25,7 +25,12 @@ func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer windows.CloseHandle(h)
+	closed := false
+	defer func() {
+		if !closed {
+			_ = windows.CloseHandle(h)
+		}
+	}()
 	tries := 0
 	f.store.removeWorktree = func(ctx context.Context, logger *slog.Logger, repo, path string) error {
 		tries++
@@ -43,6 +48,7 @@ func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
 	if tries != 1 || strings.Count(f.logText.String(), "level=WARN") != 1 {
 		t.Fatalf("tries=%d expected one warning after Git left an unregistered residual: %s", tries, f.logText.String())
 	}
+	closed = true
 	if err := windows.CloseHandle(h); err != nil {
 		t.Fatal(err)
 	}

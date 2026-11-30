@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,19 +46,5 @@ func TestDirtyTerminalWorktreeIsRetainedWithTypedRecord(t *testing.T) {
 	wire, err := attemptSnapshot(run.task("task1").Attempts[0])
 	if err != nil || wire.Worktree == nil || wire.Worktree.Cleanup == nil || wire.Worktree.Cleanup.UncommittedPaths != 1 {
 		t.Fatalf("dirty cleanup record is not shown by DAG status: %+v err=%v", wire.Worktree, err)
-	}
-}
-
-func TestTopLevelOutOnlyIsRemovedBeforeWorktreeRemoval(t *testing.T) {
-	f := newCleanupFixture(t, "out-run", "failed", "active")
-	if err := os.MkdirAll(filepath.Join(f.worktree.Path, "out"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	cleanupWrite(t, filepath.Join(f.worktree.Path, "out", "gormlin.exe"), "build output")
-	if err := f.store.cleanupTerminalRun(context.Background(), "out-run"); err != nil {
-		t.Fatal(err)
-	}
-	if f.hasPath() {
-		t.Fatal("worktree with only top-level out/ was retained")
 	}
 }

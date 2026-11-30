@@ -32,3 +32,12 @@ type CommandJobActivitySnapshot struct {
 type CommandJobActivityReader interface {
 	ReadActiveCommandJobs(context.Context) (CommandJobActivitySnapshot, error)
 }
+
+// CommandJobWorkdirFence is the reader that also owns command admission. While
+// the release func is outstanding no new command may start inside path, and the
+// snapshot includes every start that was already in flight, so a caller that
+// deletes path after checking the snapshot cannot race an admission.
+type CommandJobWorkdirFence interface {
+	CommandJobActivityReader
+	FenceCommandWorkdir(ctx context.Context, path string) (CommandJobActivitySnapshot, func(), error)
+}

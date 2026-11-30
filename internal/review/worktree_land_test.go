@@ -252,7 +252,9 @@ func TestWorktreeCommittedWorkReviewLand(t *testing.T) {
 	}
 }
 
-func TestSupersededProposalDoesNotBlockReleasedWorktree(t *testing.T) {
+// The superseded original is still addressable by its exact ID, so a rejected
+// replacement alone must not release the checkout.
+func TestSupersededProposalStillBlocksUntilItIsReleased(t *testing.T) {
 	f := newWorktreeFixture(t)
 	f.write(f.worktree.Path, "change.txt", "attempt change\n")
 	f.git(f.worktree.Path, "add", "--", "change.txt")
@@ -269,7 +271,22 @@ func TestSupersededProposalDoesNotBlockReleasedWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed, err := f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, "", "p")
+	if err != nil || allowed {
+		t.Fatalf("rejected replacement released a checkout whose superseded original is still proposed: allowed=%v err=%v", allowed, err)
+	}
+	err = f.store.book.with(func() error {
+		for _, row := range f.store.book.proposals {
+			if row.Proposal.ID == p.ID {
+				row.Proposal.State = "rejected"
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err = f.store.CanCleanupWorktree(f.ctx, p.RunID, p.TaskID, p.AttemptID, "", "p")
 	if err != nil || !allowed {
-		t.Fatalf("released superseding proposal blocked cleanup: allowed=%v err=%v", allowed, err)
+		t.Fatalf("every proposal released but cleanup still blocked: allowed=%v err=%v", allowed, err)
 	}
 }

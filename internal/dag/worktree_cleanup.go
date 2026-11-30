@@ -27,8 +27,8 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 	}
 	deferred := 0
 	seen := 0
-	warnedPaths := map[string]bool{}
-	residuals := map[string]bool{}
+	st := newSweepState()
+	var candidates []*runDoc
 	for _, job := range rows {
 		seen++
 		if err := ctx.Err(); err != nil {
@@ -41,6 +41,21 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 		if !terminalRunForCleanup(run) {
 			continue
 		}
+		candidates = append(candidates, run)
+	}
+	// Newest first: a run started inside another run's worker checkout is always
+	// newer than that run, so its own checkouts are settled before the checkout
+	// it lived in is judged.
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if a, b := parseTime(candidates[i].CreatedAt), parseTime(candidates[j].CreatedAt); !a.Equal(b) {
+			return a.After(b)
+		}
+		return candidates[i].RunID > candidates[j].RunID
+	})
+	for _, run := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		// A crash may have left a completed attempt's offer at "active". Finish
 		// the snapshot/offer before cleanup can remove the folder it reads.
 		if err := s.offerFinishedWorktrees(ctx, run.RunID); err != nil {
@@ -48,14 +63,14 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 			s.log.InfoContext(ctx, "DAG startup worktree offer deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
 			continue
 		}
-		if err := s.cleanupTerminalRunWith(ctx, run.RunID, warnedPaths, residuals); err != nil {
+		if err := s.cleanupTerminalRunWith(ctx, run.RunID, st); err != nil {
 			deferred++
 			s.log.InfoContext(ctx, "DAG startup worktree cleanup deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
 		}
 	}
-	if len(residuals) > 0 {
-		paths := make([]string, 0, len(residuals))
-		for path := range residuals {
+	if len(st.residuals) > 0 {
+		paths := make([]string, 0, len(st.residuals))
+		for path := range st.residuals {
 			paths = append(paths, path)
 		}
 		sort.Strings(paths)
@@ -70,10 +85,23 @@ func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
 }
 
 func (s *Store) cleanupTerminalRun(ctx context.Context, runID seam.OpaqueID) error {
-	return s.cleanupTerminalRunWith(ctx, runID, map[string]bool{}, map[string]bool{})
+	return s.cleanupTerminalRunWith(ctx, runID, newSweepState())
 }
 
-func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID, warnedPaths, residuals map[string]bool) error {
+// sweepState is what one sweep remembers across runs: paths already warned
+// about, unregistered residuals to summarize once, and the lazily built index
+// of runs that were started inside another run's worker checkout.
+type sweepState struct {
+	warned    map[string]bool
+	residuals map[string]bool
+	nested    map[string][]seam.OpaqueID
+}
+
+func newSweepState() *sweepState {
+	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}}
+}
+
+func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID, st *sweepState) error {
 	run, err := s.copyRun(runID)
 	if err != nil {
 		return err
@@ -84,64 +112,20 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 	var cleanupErrors []error
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
-			if !terminalAttempt(attempt.State) || attempt.Worktree == nil || attempt.AdmissionPending != nil {
+			_, _, _, ok, err := s.cleanupGate(ctx, run.RunID, task.ID, attempt.ID, st)
+			if err != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("task %s attempt %s: %w", task.ID, attempt.ID, err))
 				continue
 			}
-			if activeHold(run, attempt.ID) {
-				s.log.InfoContext(ctx, "DAG startup kept worktree while task hold is active", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", attempt.Worktree.Path, "cause", "active_task_hold")
+			if !ok {
 				continue
 			}
-			if !terminalTaskForCleanup(task) {
-				continue
-			}
-			wt := attempt.Worktree
-			if wt.State == "removed" || wt.State == "retained_dirty" {
-				continue
-			}
-			if wt.State == "empty" {
-				// The task-end offer already removed this empty checkout and
-				// recorded its branch disposition.
-				continue
-			}
-			if s.commandJobActivity == nil {
-				s.log.InfoContext(ctx, "DAG startup kept worktree because command-job activity is unavailable", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", "command_job_activity_unavailable")
-				continue
-			}
-			{
-				snapshot, activityErr := s.commandJobActivity.ReadActiveCommandJobs(ctx)
-				if activityErr != nil || !snapshot.Available {
-					if activityErr == nil {
-						activityErr = errors.New("command_job_activity_unavailable")
-					}
-					cleanupErrors = append(cleanupErrors, activityErr)
-					continue
-				}
-				if commandJobUsesWorktree(snapshot.Jobs, wt.Path) {
-					s.log.InfoContext(ctx, "DAG startup kept worktree used by active command job", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", "active_command_job_uses_worktree")
-					continue
-				}
-			}
-			if s.worktreeCleanupReview == nil {
-				cleanupErrors = append(cleanupErrors, errors.New("review_cleanup_gate_unavailable"))
-				continue
-			}
-			released, gateErr := s.worktreeCleanupReview.CanCleanupWorktree(ctx, run.RunID, task.ID, attempt.ID, "", run.Principal)
-			if gateErr != nil || !released {
-				if gateErr != nil {
-					cleanupErrors = append(cleanupErrors, gateErr)
-				}
-				if !released {
-					s.log.InfoContext(ctx, "DAG startup kept worktree for unreleased review proposal", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", "review_proposal_unreleased")
-				}
-				continue
-			}
-			if err := s.cleanupAttemptWorktree(ctx, run, task, attempt, warnedPaths, residuals); err != nil {
+			if err := s.removeUnderFence(ctx, run.RunID, task.ID, attempt.ID, st); err != nil {
 				cleanupErrors = append(cleanupErrors, fmt.Errorf("task %s attempt %s: %w", task.ID, attempt.ID, err))
 			}
 		}
 	}
-	combined := errors.Join(cleanupErrors...)
-	return combined
+	return errors.Join(cleanupErrors...)
 }
 
 func terminalRunForCleanup(run *runDoc) bool {
@@ -159,7 +143,6 @@ func terminalRunForCleanup(run *runDoc) bool {
 func terminalTaskForCleanup(task *taskDoc) bool {
 	return task != nil && (task.State == "completed" || task.State == "failed" || task.State == "cancelled") && task.Pending == nil && task.QueuedRetry == nil && task.MergeConflict == nil
 }
-
 func validateCleanupTarget(dataRoot string, run *runDoc, wt *worktreeDoc) error {
 	if run == nil || run.WorktreeBase == nil || wt == nil || wt.Path == "" || wt.Branch == "" {
 		return errors.New("worktree_cleanup_identity_missing")

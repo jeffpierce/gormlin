@@ -186,7 +186,8 @@ func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposa
 
 // CanCleanupWorktree is the review book's release gate for a worker checkout.
 // Proposed, feedback-requested and recoverable effect states still have live
-// readers; only a rejected or landed proposal has released its exact origin.
+// readers; only a rejected or landed proposal has released its exact origin,
+// and EVERY proposal of the attempt that names the checkout must have.
 func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID, proposalID seam.OpaqueID, principal string) (bool, error) {
 	if s == nil || s.book == nil {
 		return false, errors.New("review: cleanup release state unavailable")
@@ -197,13 +198,6 @@ func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID
 	allowed := true
 	err := s.book.with(func() error {
 		found := false
-		superseded := map[seam.OpaqueID]bool{}
-		for _, row := range s.book.proposals {
-			p := row.Proposal
-			if p.RunID == runID && p.TaskID == taskID && p.AttemptID == attemptID && p.SupersedesProposalID != "" {
-				superseded[p.SupersedesProposalID] = true
-			}
-		}
 		for _, row := range s.book.proposals {
 			p := row.Proposal
 			if p.RunID != runID || p.TaskID != taskID || p.AttemptID != attemptID || p.Worktree == nil {
@@ -213,7 +207,10 @@ func (s *Store) CanCleanupWorktree(ctx context.Context, runID, taskID, attemptID
 				return errors.New("review: cleanup proposal identity changed")
 			}
 			found = true
-			if !superseded[p.ID] && p.State != "rejected" && p.State != "landed" {
+			// A superseded proposal is still addressable by its exact ID (read,
+			// approve, feedback), so it releases the checkout only once it is
+			// itself landed or rejected, whatever happened to its replacement.
+			if p.State != "rejected" && p.State != "landed" {
 				allowed = false
 			}
 		}

@@ -3,7 +3,9 @@ package gitworktree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,12 +13,18 @@ import (
 
 type Registration struct{ Path, Branch string }
 
-// Registered reports the exact canonical path and branch in the common repo's
-// linked-worktree table. Path/name conventions are not ownership evidence.
+// RegistrationAt reports the exact canonical path and branch in the common
+// repo's LINKED-worktree table. The primary checkout (the first porcelain row)
+// is never a registration: asking about its path is an error, so no caller can
+// mistake the user's own checkout for a disposable one. Path/name conventions
+// are not ownership evidence; see OwnsLinkedCheckout for that.
 func RegistrationAt(ctx context.Context, logger *slog.Logger, repo, path string) (Registration, bool, error) {
-	rows, err := registrations(ctx, logger, repo)
+	primary, rows, err := registrations(ctx, logger, repo)
 	if err != nil {
 		return Registration{}, false, err
+	}
+	if samePath(primary.Path, path) {
+		return Registration{}, false, fail("worktree_primary_checkout", "Path %q is the primary checkout of repository %q, not a linked worktree.", path, repo)
 	}
 	var found Registration
 	count := 0
@@ -32,21 +40,67 @@ func RegistrationAt(ctx context.Context, logger *slog.Logger, repo, path string)
 	return found, count == 1, nil
 }
 
-// RemoveUntrackedOutput removes only top-level build output and refuses to
-// touch any tracked path under it; this lets older checkouts be retired safely.
-func RemoveUntrackedOutput(ctx context.Context, logger *slog.Logger, path string) error {
-	_, err := runRaw(ctx, logger, path, "clean", "-fdx", "--", "out/")
-	return err
+// OwnsLinkedCheckout proves that the folder at path is the linked checkout git
+// registered for it: path/.git is a file whose gitdir lives under the repo's
+// common directory (worktrees/<name>), and that gitdir's back-pointer names
+// path/.git. owned=false carries the reason; err is only an unreadable state.
+func OwnsLinkedCheckout(ctx context.Context, logger *slog.Logger, repo, path string) (owned bool, reason string, err error) {
+	dotGit := filepath.Join(path, ".git")
+	info, statErr := os.Lstat(dotGit)
+	if statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return false, "dot_git_missing", nil
+		}
+		return false, "", statErr
+	}
+	if !info.Mode().IsRegular() {
+		return false, "dot_git_not_a_linked_checkout_pointer", nil
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return false, "", err
+	}
+	line := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(line, "gitdir:") {
+		return false, "dot_git_has_no_gitdir", nil
+	}
+	gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(path, gitDir)
+	}
+	common, err := runRaw(ctx, logger, repo, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return false, "", err
+	}
+	common = strings.TrimSpace(common)
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(repo, common)
+	}
+	if !samePath(filepath.Dir(gitDir), filepath.Join(common, "worktrees")) {
+		return false, "gitdir_outside_repository_worktrees", nil
+	}
+	back, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, "gitdir_back_pointer_missing", nil
+		}
+		return false, "", err
+	}
+	if !samePath(strings.TrimSpace(string(back)), dotGit) {
+		return false, "gitdir_back_pointer_names_other_checkout", nil
+	}
+	return true, "", nil
 }
 
-func registrations(ctx context.Context, logger *slog.Logger, repo string) ([]Registration, error) {
+// registrations returns the primary checkout row and the linked rows.
+func registrations(ctx context.Context, logger *slog.Logger, repo string) (Registration, []Registration, error) {
 	raw, err := runRaw(ctx, logger, repo, "worktree", "list", "--porcelain")
 	if err != nil {
-		return nil, err
+		return Registration{}, nil, err
 	}
 	var rows []Registration
 	var row Registration
-	for _, line := range strings.Split(raw, "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		if line == "" {
 			if row.Path != "" {
 				rows = append(rows, row)
@@ -64,7 +118,10 @@ func registrations(ctx context.Context, logger *slog.Logger, repo string) ([]Reg
 	if row.Path != "" {
 		rows = append(rows, row)
 	}
-	return rows, nil
+	if len(rows) == 0 {
+		return Registration{}, nil, fmt.Errorf("git worktree list --porcelain returned no primary checkout for %q", repo)
+	}
+	return rows[0], rows[1:], nil
 }
 
 func samePath(a, b string) bool {
@@ -75,4 +132,17 @@ func samePath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+// PathWithin reports whether path is root or lies beneath it, comparing the way
+// the platform's filesystem does (case-insensitively on Windows).
+func PathWithin(root, path string) bool {
+	root, _ = filepath.Abs(root)
+	path, _ = filepath.Abs(path)
+	root, path = filepath.Clean(root), filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		root, path = strings.ToLower(root), strings.ToLower(path)
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
