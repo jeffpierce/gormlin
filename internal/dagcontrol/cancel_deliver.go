@@ -122,8 +122,7 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	select {
 	case <-done:
 	case <-time.After(actFirstWait):
-		// Not a failure: the stops keep running and the background sweep records their responses.
-		unit.Set("act_first_wait_exceeded_ms", actFirstWait.Milliseconds())
+		noteActFirstWaitExceeded(unit)
 	case <-ctx.Done():
 	}
 	return decision, delivery, nil

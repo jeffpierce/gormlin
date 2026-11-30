@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -122,4 +124,40 @@ func TestUnconfirmedStoreWriteIsNeverRefused(t *testing.T) {
 	plainHeld := seam.TypedError{Code: seam.CodeDAGHeld, Message: "synthetic hold", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "run_busy"}}
 	line = settleOne(t, seam.DAGMutation{}, plainHeld, false, stopDelivery{})
 	requireFields(t, line, "outcome=refused", "effect_state=none")
+}
+
+// A Stop whose act-first wait ran out still saves its fence and ends
+// completed; through the boot wiring (one diag handler over the retained file
+// and the Recent problems ring) at the default floor its event is in the file,
+// at INFO with durable=true and the wait, and not in the ring.
+func TestSlowStopReachesTheDurableLogOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diag.jsonl")
+	sink, err := diag.NewRetainedFileSink(path, "json", diag.DefaultLogFileMaxBytes, diag.DefaultLogRetentionBudgetBytes, diag.DefaultLogRetentionAge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := diag.NewRing()
+	log := slog.New(diag.New(sink, diag.NewRingHandler(ring))).With("module", "conversation", "component", "dag")
+	func() {
+		var err error
+		_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitDAGControl, Module: seam.ModuleDAG})
+		defer unit.End(&err)
+		unit.Set("stop_path", stopPathActFirst)
+		noteActFirstWaitExceeded(unit)
+		settleControl(unit, seam.DAGMutation{Disposition: "cancel_requested"}, nil, true, stopDelivery{path: stopPathActFirst, started: 3})
+	}()
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := strings.TrimSpace(string(data))
+	t.Logf("retained file: %s", file)
+	requireFields(t, file, `"msg":"unit.end"`, `"level":"INFO"`, `"durable":true`, `"act_first_wait_exceeded_ms":1500`, `"outcome":"completed"`, `"fence":"saved"`)
+	entries, _, _, _, _ := ring.Snapshot(0, 100)
+	if len(entries) != 0 {
+		t.Fatalf("a slow but successful stop reached Recent problems: %+v", entries)
+	}
 }

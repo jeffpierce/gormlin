@@ -145,8 +145,12 @@ func settleSendAnswer(unit *diag.Unit, accepted seam.Accepted) {
 	case seam.AcceptanceAccepted:
 		unit.SetEffect(seam.EffectCommitted) // the authority returned the accepted admission
 	case seam.AcceptanceRejected:
+		// A work refusal is saved as the command's admission decision before it is returned
+		// (message/send_refusal.go recordWorkRefusal, conversation/work_decision_record.go), and that
+		// decision governs any later replay of the command: the refusal is committed, not effect-free.
 		unit.SetOutcome(seam.UnitOutcomeRefused)
-		unit.SetEffect(seam.EffectNone)
+		unit.SetEffect(seam.EffectCommitted)
+		unit.Set("decision_recorded", true)
 		if accepted.Error != nil {
 			unit.SetCause(seam.CauseFromTypedError(*accepted.Error))
 		}

@@ -82,19 +82,23 @@ func TestUnconfirmedReservationKeepsThePassUncertain(t *testing.T) {
 	unconfirmed := fmt.Errorf("advance: %w", errors.Join(
 		seam.TypedError{Code: seam.CodeDAGHeld, Message: "synthetic unconfirmed reservation", UnderlyingCause: seam.UnderlyingCause{Source: "internal/dag", Type: "run_write_unconfirmed"}},
 		errors.New("synthetic read-back failure")))
-	s := &Service{holds: map[seam.OpaqueID]holdState{}}
 	run := seam.DAGRunSummary{RunID: "run-synthetic", State: "running"}
-	out := passUnit(t, s, func(unit *diag.Unit) {
-		ran := s.recordRun(unit, run, "dependency_admission", unconfirmed, time.Now(), true)
-		settlePass(unit, admissionsPerScan, ran, false)
-	})
-	requireFields(t, out, "DAG reconciliation held", "unit_kind=dag.pass", "outcome=unknown", "effect_state=unknown", "store_write=unconfirmed",
-		"counts.runs_held=1", "counts.runs_write_unconfirmed=1", "counts.runs_write_unconfirmed.dependency_admission=1")
-	if _, held := s.holds[run.RunID]; !held {
-		t.Fatal("the run was not held")
-	}
-	if strings.Contains(out, "outcome=completed") || strings.Contains(out, "effect_state=observed") {
-		t.Fatalf("an unconfirmed reservation read as a clean pass: %s", out)
+	// dependency_admission is Advance's reservation; transient_retry is the automatic retry, whose
+	// unconfirmed save the store now hands back (dag/transient_retry_run.go transientStartUnsettled).
+	for _, stage := range []string{"dependency_admission", "transient_retry"} {
+		s := &Service{holds: map[seam.OpaqueID]holdState{}}
+		out := passUnit(t, s, func(unit *diag.Unit) {
+			ran := s.recordRun(unit, run, stage, unconfirmed, time.Now(), true)
+			settlePass(unit, admissionsPerScan, ran, false)
+		})
+		requireFields(t, out, "DAG reconciliation held", "stage="+stage, "unit_kind=dag.pass", "outcome=unknown", "effect_state=unknown", "store_write=unconfirmed",
+			"counts.runs_held=1", "counts.runs_write_unconfirmed=1", "counts.runs_write_unconfirmed."+stage+"=1", "cause.type=run_write_unconfirmed")
+		if _, held := s.holds[run.RunID]; !held {
+			t.Fatal("the run was not held")
+		}
+		if strings.Contains(out, "outcome=completed") || strings.Contains(out, "effect_state=observed") {
+			t.Fatalf("an unconfirmed save read as a clean pass: %s", out)
+		}
 	}
 
 	other := &Service{holds: map[seam.OpaqueID]holdState{}}

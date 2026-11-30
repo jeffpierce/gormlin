@@ -40,7 +40,10 @@ func TestCauseOfProjectsATypedErrorThroughWrapping(t *testing.T) {
 		UnderlyingCause: seam.UnderlyingCause{Source: "dag", Type: "attempt_stale", Message: "attempt moved", CauseChain: []string{"a", "b"}}}
 	err := fmt.Errorf("control: %w", typed)
 	c := causeOf(err)
-	if c.Code != seam.CodeDAGConflict || c.Type != "attempt_stale" || c.Detail != "attempt moved" || len(c.Chain) != 2 {
+	// Since #6 at 7cd9d34 the typed cause keeps the error's own message and
+	// names the underlying message only by size, never its text.
+	if c.Code != seam.CodeDAGConflict || c.Type != "attempt_stale" || c.Detail != "stale" || len(c.Chain) != 3 ||
+		c.Chain[2] != "underlying message omitted (13 bytes)" || strings.Contains(fmt.Sprint(c.Chain), "attempt moved") {
 		t.Fatalf("cause = %+v", c)
 	}
 	if got := causeKey(err); got != string(seam.CodeDAGConflict)+":attempt_stale" {

@@ -146,3 +146,14 @@ func settleFailed(unit *diag.Unit, err error, effect seam.EffectState) {
 	unit.SetEffect(effect)
 	unit.SetCause(causeOf(err))
 }
+
+// noteActFirstWaitExceeded records a Stop whose children did not all answer
+// within actFirstWait. Not a failure: the stops keep running, the fence is
+// saved anyway and the background sweep records their responses. The control
+// event is marked durable, so this slow stop reaches the retained log at the
+// default floor (the WARN line it replaced did) without becoming a Recent
+// problems row, since the operator has nothing to do.
+func noteActFirstWaitExceeded(unit *diag.Unit) {
+	unit.Set("act_first_wait_exceeded_ms", actFirstWait.Milliseconds())
+	unit.MarkDurable()
+}

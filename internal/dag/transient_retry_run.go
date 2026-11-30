@@ -53,13 +53,28 @@ func (s *Store) RetryTransientWaits(ctx context.Context, runID seam.OpaqueID, li
 				"cause", w.cause, "waited", w.waited.Round(time.Second).String(), "effect", "a fresh attempt on the task's own route and model")
 		case taskAdmissionBusy(retryErr):
 			s.armTransientRetry(runID, w.attempt, transientClock().Add(2*time.Second))
-		case ctx.Err() != nil:
-			return started, false, ctx.Err()
+		case transientStartUnsettled(ctx, retryErr) != nil:
+			return started, false, transientStartUnsettled(ctx, retryErr)
 		default:
 			s.transientStartRefused(ctx, runID, w, retryErr)
 		}
 	}
 	return started, false, nil
+}
+
+// transientStartUnsettled is the error a failed automatic start hands back to
+// the caller instead of being treated as a refusal: the closed context, or a
+// retry whose save may have changed the run. Moving that task to its next
+// wait would write over a change nobody can see, so the caller holds the run
+// with this cause. Nil for an ordinary refusal.
+func transientStartUnsettled(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if priorRunWriteUnconfirmed(err) {
+		return err
+	}
+	return nil
 }
 
 // transientStartRefused moves a task whose automatic start was refused to its

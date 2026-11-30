@@ -173,3 +173,26 @@ func TestPreAdmissionStopThroughSendWorkHasNoEffect(t *testing.T) {
 		}
 	}
 }
+
+// A work refusal comes back only after the authority saved it as the
+// command's admission decision, which governs later replay: refused, with the
+// decision write committed and the refusal's cause kept.
+func TestSavedWorkRefusalIsCommitted(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	func() {
+		var err error
+		_, unit := diag.StartUnit(context.Background(), log, diag.UnitSpec{Kind: unitWorkSend, Module: "conversation"})
+		defer unit.End(&err)
+		refusal := seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryNever, Message: "synthetic route refusal",
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "route_refused"}}
+		settleSendAnswer(unit, seam.Accepted{Envelope: seam.Envelope{OperationID: "op-synthetic"}, State: seam.AcceptanceRejected, Error: &refusal})
+	}()
+	line := strings.TrimSpace(out.String())
+	t.Logf("emitted: %s", line)
+	for _, want := range []string{"outcome=refused", "effect_state=committed", "decision_recorded=true", "cause.code=" + string(seam.CodeRouteUnavailable), "cause.type=route_refused"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("event lacks %q: %s", want, line)
+		}
+	}
+}
