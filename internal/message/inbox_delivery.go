@@ -39,6 +39,15 @@ func (a *Authority) prepareInboxBoundary(ctx context.Context, job *dispatchJob, 
 	return nil
 }
 
+// settleInboxDispatch consumes this dispatch's inbox batch once, even if
+// a write is uncertain. Recovery owns the retained items in that case; a
+// later retry or terminal receipt must not replace a possible Delivered write.
+func (a *Authority) settleInboxDispatch(ctx context.Context, job *dispatchJob, delivered bool, cause string) {
+	capture := seam.WithInboxDeliveryDiagnosticOwner(ctx)
+	err := a.finishInboxDispatch(capture, job, delivered, cause)
+	a.reportInboxWrite(ctx, job, "settle", err)
+}
+
 func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, dispatched bool, cause string) error {
 	store, ok := a.store.(seam.InboxStore)
 	if !ok || job == nil {
@@ -57,23 +66,30 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	// The delivery outcome is written even after the turn's context ended, and
 	// no deadline cuts the write short.
 	capture := context.WithoutCancel(ctx)
-	if err := store.FinishInbox(capture, job.op.inboxStartItems, job.op.operationID, state, cause); err != nil {
-		return err
-	}
-	if !dispatched && !job.currentAttemptEffect && ctx.Err() == context.Canceled {
-		state = "pending"
-	}
-	if err := store.FinishInbox(capture, job.inboxBoundaryItems, job.op.operationID, state, cause); err != nil {
-		return err
-	}
-	if dispatched && state == seam.InboxStateDelivered {
+	start, boundary := job.op.inboxStartItems, job.inboxBoundaryItems
+	if dispatched {
+		// The provider took this input even if persisting that fact fails.
 		if id := deliveredHumanInboxID(job); id != "" {
 			job.setLatestHumanInputID(id)
 		}
 	}
+	job.op.inboxStartItems, job.inboxBoundaryItems = nil, nil
+	var startErr, boundaryErr error
+	if len(start) > 0 {
+		startErr = store.FinishInbox(capture, start, job.op.operationID, state, cause)
+	}
+	if !dispatched && !job.currentAttemptEffect && ctx.Err() == context.Canceled {
+		state = seam.InboxStatePending
+	}
+	if len(boundary) > 0 {
+		boundaryErr = store.FinishInbox(capture, boundary, job.op.operationID, state, cause)
+	}
+	if boundaryErr != nil {
+		return errors.Join(startErr, boundaryErr)
+	}
 	if job.working != nil {
 		current := map[seam.OpaqueID]bool{}
-		for _, id := range job.inboxBoundaryItems {
+		for _, id := range boundary {
 			current[id] = true
 		}
 		for i := range job.working.Turns {
@@ -85,15 +101,14 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 			}
 		}
 	}
-	if !dispatched && !job.currentAttemptEffect && len(job.inboxBoundaryItems) > 0 && job.working != nil {
+	if !dispatched && !job.currentAttemptEffect && len(boundary) > 0 && job.working != nil {
 		turns := job.working.Turns
 		if len(turns) > 0 && len(turns[len(turns)-1].ControlLinks) > 0 && turns[len(turns)-1].ControlLinks[0].InboxItemID != "" {
 			job.working.Turns = turns[:len(turns)-1]
 			job.working.Revision--
 		}
 	}
-	job.op.inboxStartItems, job.inboxBoundaryItems = nil, nil
-	return nil
+	return startErr
 }
 
 func deliveredHumanInboxID(job *dispatchJob) seam.OpaqueID {

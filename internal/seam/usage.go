@@ -184,3 +184,12 @@ type LateUsageWriter interface {
 type NativeUsageTurnWriter interface {
 	BindNativeTurn(context.Context, OpaqueID, ProviderSession) error
 }
+
+// ObserveProviderHandoff notifies the optional inbox observer after the
+// transport returned positive evidence of handoff. It cannot change the
+// request's outcome. Adapters call this inline before consuming the reply.
+func ObserveProviderHandoff(ctx context.Context, observer UsageObserver) {
+	if o, ok := observer.(interface{ ObserveProviderHandoff(context.Context) }); ok {
+		o.ObserveProviderHandoff(ctx)
+	}
+}

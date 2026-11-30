@@ -143,11 +143,13 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 				causeType = "managed_cleanup_or_output_unconfirmed"
 			}
 			log.Warn("codex: transport close failed", "cause_type", causeType, "effect", "app-server child or connection may be left running")
-			if managed {
+			// Cleanup already has its own bounded diagnostic. It supplies the
+			// dispatch failure only when the operation didn't fail first.
+			if managed && err == nil && out.Failure == nil {
 				err = e
 				if started {
 					out.Failure = managedUnsafeFailure()
-				} else if out.Failure == nil {
+				} else {
 					if typed, ok := managedTypedFailure(e); ok {
 						out.Failure = &typed
 					} else {
@@ -262,6 +264,9 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return a.protocolFailure(session, sink, nil, req.Command.MessageID, "turn_start_result_unqualified", fmt.Errorf("turn/start did not supply a turn ID"))
 	}
 	session.ProviderTurnID = result.TurnID
+	// The app-server has acknowledged this exact turn. Qualify inbox
+	// delivery now, not while the turn/start request is still unsent.
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	observeCtx, cancel := context.WithTimeout(context.Background(), interruptTimeout)
 	err = req.Continuation.ObserveTurn(observeCtx, *session)
 	if err == nil {

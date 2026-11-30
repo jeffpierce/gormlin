@@ -132,6 +132,10 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	if err = cred.Apply(httpReq); err != nil {
 		return out, err
 	}
+	if err = sink.Emit(openai.NewStreamEvent(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
+		presendSinkFailed(unit, err)
+		return out, err
+	}
 	if req.UsageObserver != nil {
 		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC()}); err != nil {
 			return out, err
@@ -143,10 +147,6 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		}
 	}
 	started = true
-	if err = sink.Emit(openai.NewStreamEvent(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
-		presendSinkFailed(unit, err)
-		return out, err
-	}
 	began := time.Now()
 	unit.Set("stream", req.Command.Stream)
 	unit.Set("body_bytes", len(body))
@@ -162,6 +162,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return out, err
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	unit.SetEffect(seam.EffectObserved) // the host read the request and answered
 	requestID := openai.BoundedRequestID(resp.Header.Get("x-request-id"))
 	unit.Set("status", resp.StatusCode)

@@ -118,7 +118,6 @@ func (e *providerAttemptEnd) terminal(err error) error {
 	e.err = err
 	e.record.Settle(false, e.decision)
 	completed := err == nil && e.result.TerminalEventType == seam.StreamMessageCompleted
-	var inboxErr *inboxDispatchWriteError
 	switch {
 	case e.deliveryErr != nil:
 		e.unit.SetOutcome(seam.UnitOutcomeFailed)
@@ -129,17 +128,6 @@ func (e *providerAttemptEnd) terminal(err error) error {
 			e.unit.SetEffect(e.sendEffect())
 		}
 		e.unit.SetCause(e.deliveryCause())
-	case errors.As(err, &inboxErr):
-		// The owner's local write failed, whatever the adapter's independent
-		// outcome. Keep its evidence and classify the local failure separately.
-		e.unit.SetOutcome(seam.UnitOutcomeFailed)
-		e.unit.Set("outcome_of_record", "provider_attempt")
-		if e.result.TerminalEventType == seam.StreamMessageCompleted {
-			e.unit.SetEffect(seam.EffectCommitted)
-		} else {
-			e.unit.SetEffect(e.sendEffect())
-		}
-		e.unit.SetCause(e.inboxWriteCause(inboxErr))
 	case completed:
 		e.unit.SetEffect(seam.EffectCommitted)
 	case e.record.AdapterRan():
@@ -229,31 +217,13 @@ func (e *providerAttemptEnd) noErrorCause() seam.Cause {
 		Chain: []string{"terminal_event_type=" + terminal}}
 }
 
-// inboxWriteCause names the owner's own local failure. If the dispatch also
-// failed, keep its bounded independent cause without folding the two alerts.
-func (e *providerAttemptEnd) inboxWriteCause(inboxErr *inboxDispatchWriteError) seam.Cause {
-	c := seam.Cause{Source: "message.provider_attempt", Type: "inbox_write_failed",
-		Phase: seam.PhaseCommit, Detail: inboxErr.Error()}
-	if dc, ok := durableDispatchCause(inboxErr.dispatchErr, e.result.Failure); ok {
-		c.Chain = append(c.Chain, policyText(dc.Source+":"+dc.Type+": "+dc.Detail))
-	} else if inboxErr.dispatchErr != nil {
-		c.Chain = append(c.Chain, policyText("dispatch_error_type="+typedCauseType(inboxErr.dispatchErr)))
-	}
-	return c
-}
-
 // deliveryCause is the downstream delivery failure, with the adapter's own
 // end kept beneath it.
 func (e *providerAttemptEnd) deliveryCause() seam.Cause {
 	c := seam.Cause{Source: "message.provider_attempt", Type: "delivery_failed", Phase: seam.PhaseCommit,
 		Detail: "The provider's answer could not be passed on to the conversation.",
 		Chain:  []string{policyText(e.deliveryErr.Error())}}
-	var inboxErr *inboxDispatchWriteError
-	if errors.As(e.dispatchErr, &inboxErr) {
-		inbox := e.inboxWriteCause(inboxErr)
-		c.Chain = append(c.Chain, inbox.Type+": "+inbox.Detail)
-		c.Chain = append(c.Chain, inbox.Chain...)
-	} else if dc, ok := durableDispatchCause(e.dispatchErr, e.result.Failure); ok {
+	if dc, ok := durableDispatchCause(e.dispatchErr, e.result.Failure); ok {
 		c.Chain = append(c.Chain, policyText(dc.Source+":"+dc.Type+": "+dc.Detail))
 	}
 	return c

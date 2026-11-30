@@ -92,6 +92,7 @@ func (r *run) attempt(ctx context.Context, n int) (out seam.DispatchOutcome, err
 		out, err = r.a.sendFailed(ctx, unit, sent, r.effectReached)
 		return out, err, false
 	}
+	seam.ObserveProviderHandoff(ctx, r.req.UsageObserver)
 	unit.SetEffect(seam.EffectObserved)
 	noteResponse(unit, resp, applied)
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {

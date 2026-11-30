@@ -141,6 +141,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return out, sendErr
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	requestID := boundedHeader(resp.Header.Get("x-request-id"))
 	obs.received(ctx, resp.StatusCode, requestID)
 	out.Evidence = []seam.Evidence{{Source: source, ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}

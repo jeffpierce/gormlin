@@ -17,7 +17,7 @@ type dispatchUsageObserver struct {
 	nativeTurnMu    sync.RWMutex
 	nativeTurnErr   error
 	onEffect        func(time.Time)
-	onDispatched    func(context.Context) error
+	onHandoff       func(context.Context)
 	// Any ambiguous marker error remains possible effect. Only the usage
 	// owner's explicit refusal before its effect write proves no effect.
 	effectAttempted bool
@@ -48,13 +48,16 @@ func (o *dispatchUsageObserver) DispatchStarted(ctx context.Context, at time.Tim
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := writer.MarkDispatched(capture, o.id, at); err != nil {
-		return err
+	return writer.MarkDispatched(capture, o.id, at)
+}
+
+// ObserveProviderHandoff is called synchronously by the adapter after a real
+// provider response, before it handles output or invokes native host tools.
+func (o *dispatchUsageObserver) ObserveProviderHandoff(ctx context.Context) {
+	if notify := o.onHandoff; notify != nil {
+		o.onHandoff = nil
+		notify(ctx)
 	}
-	if o.onDispatched != nil {
-		return o.onDispatched(capture)
-	}
-	return nil
 }
 func (o *dispatchUsageObserver) Observe(ctx context.Context, e seam.UsageObservation) error {
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

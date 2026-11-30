@@ -232,11 +232,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 		errCode = failure.Code
 	}
 	op := job.op
-	if !job.inboxDeliveryWriteFailed {
-		if err := a.finishInboxDispatch(context.Background(), job, false, string(errCode)); err != nil {
-			a.log.Error("message: inbox terminal retention failed", "module", "message", "operation_id", op.operationID, "cause", typedCauseType(err))
-		}
-	}
+	a.settleInboxDispatch(context.Background(), job, false, string(errCode))
 	now := time.Now().UTC()
 	a.mu.Lock()
 	if _, found := a.inFlight[op.operationID]; found {

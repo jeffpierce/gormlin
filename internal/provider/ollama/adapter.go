@@ -167,6 +167,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return failed, errors.Join(failure, observeErr)
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	unit.SetEffect(seam.EffectObserved)
 	requestID := boundedHeader(resp.Header.Get("x-request-id"))
 	out.Evidence = []seam.Evidence{{Source: "ollama.chat", ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}

@@ -96,16 +96,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	stopDispatch := unit.Stage("dispatch")
 	result, dispatchErr = a.dispatchWithUsage(ctx, job, st.adapter, req, attemptSink)
 	stopDispatch()
-	var failure provider.HTTPRetryFailure
-	var retryable bool
-	var inboxErr *inboxDispatchWriteError
-	// A local write error is not a provider network failure, even when its
-	// underlying error is a timeout. Do not send the provider request again.
-	if errors.As(dispatchErr, &inboxErr) {
-		job.inboxDeliveryWriteFailed = inboxErr.markDelivery
-	} else {
-		failure, retryable = provider.ClassifyHTTPRetry(req.Binding, result, dispatchErr, attemptSink.streamed)
-	}
+	failure, retryable := provider.ClassifyHTTPRetry(req.Binding, result, dispatchErr, attemptSink.streamed)
 	decision, cause := retryDecision(result, dispatchErr, failure, retryable, attempt, st.retries)
 	var delay time.Duration
 	canRetry := false
