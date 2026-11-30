@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -35,6 +36,7 @@ type params struct {
 	BindingID       seam.OpaqueID          `json:"model_binding_id"`
 	RouteModel      *seam.RouteModelIntent `json:"route_model,omitempty"`
 	Title           string                 `json:"title"`
+	Effort          string                 `json:"effort"`
 	Input           string                 `json:"input"`
 	OriginID        seam.OpaqueID          `json:"work_origin_id"`
 	OperationID     seam.OpaqueID          `json:"operation_id"`
@@ -62,7 +64,7 @@ func Handler(cfg Config) tools.RichHandler {
 			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
 		}
 		if p.Action == "status" {
-			if p.OriginID == "" || p.OperationID != "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Input != "" {
+			if p.OriginID == "" || p.OperationID != "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Effort != "" || p.Input != "" {
 				return tools.ToolResult{}, errors.New("status requires a child work_origin_id")
 			}
 			status, err := cfg.Store.ReadScopedChildStatus(ctx, execution.OperationID, execution.StandingAgentID, p.OriginID)
@@ -88,7 +90,7 @@ func Handler(cfg Config) tools.RichHandler {
 		case "spawn":
 			reply, err = spawn(ctx, cfg, call, p, execution, accepted)
 		case "cancel":
-			if p.OriginID == "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Input != "" {
+			if p.OriginID == "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Effort != "" || p.Input != "" {
 				return tools.ToolResult{}, errors.New("cancel requires exact child origin without spawn fields")
 			}
 			producer, _, scopeGuard, openErr := cfg.Store.OpenScopedChildMessageProducer(ctx, cfg.Lifetime, execution.OperationID, p.OriginID)
@@ -159,6 +161,9 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	if p.StandingAgentID == "" || p.Input == "" || p.OriginID != "" || p.OperationID != "" || (p.BindingID != "" && p.RouteModel != nil) {
 		return nil, errors.New("spawn requires standing_agent_id, input, and at most one explicit target; no origin override")
 	}
+	if p.Effort != "" && !seam.ValidReasoningEffort(p.Effort) {
+		return nil, fmt.Errorf("%s: spawn effort is not a valid native effort token", seam.CodeConfigInvalid)
+	}
 	producer, _, _, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
 	if err != nil {
 		return nil, err
@@ -185,6 +190,10 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 		return nil, err
 	}
 	cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision = selection.binding, selection.routeModel, snapshot.Revision
+	if err = checkSpawnEffort(p.Effort, selection.routeModel); err != nil {
+		return nil, err
+	}
+	cmd.Effort = p.Effort
 	if selection.routeModel != nil && selection.routeModel.ConfigurationRevision != 0 {
 		cmd.ExpectedConfigRevision = selection.routeModel.ConfigurationRevision
 	}
