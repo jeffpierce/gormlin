@@ -77,8 +77,10 @@ func recoveryRig(t *testing.T, container bool, state *atomic.Value, capture *lin
 		Observe: func(context.Context, seam.HostProcessIdentity) seam.HostProcessObservation {
 			return seam.HostProcessObservation{State: state.Load().(string)}
 		},
-		KillOrphan: func(context.Context, seam.HostProcessIdentity) (bool, error) { return false, nil },
-		Logger:     slog.New(capture)})
+		KillOrphan: func(context.Context, seam.HostProcessIdentity) (seam.OrphanOutcome, error) {
+			return seam.OrphanOutcome{Ended: true, Cause: "group_absent"}, nil
+		},
+		Logger: slog.New(capture)})
 	if err != nil {
 		t.Fatal(err)
 	}

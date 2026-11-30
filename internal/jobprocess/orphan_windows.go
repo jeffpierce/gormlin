@@ -9,25 +9,35 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// KillOrphan observes the exact stored process incarnation. Windows job
-// objects kill the contained tree when the former owner closes its last handle;
-// a still-live root has no safe durable tree handle in a replacement host.
-func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) {
+// KillOrphan resolves the process group of a job whose host is gone.
+//
+// Every job process on Windows is created inside a job object that carries
+// JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (createJob in launch_windows.go). That
+// object is unnamed and its handle is not inheritable, so the only handle to
+// it is the one the launching host holds. When that host exits, the kernel
+// closes that last handle and terminates every process still assigned to the
+// job: the group cannot outlive the host that created it. A dead root is
+// therefore a group that has ended, not one whose end cannot be observed.
+//
+// The root is observed as an exact incarnation (machine, pid and creation
+// token), so a pid that another process has since reused is never mistaken
+// for the recorded one. Nothing is killed here: a root that is still alive, or
+// one whose identity cannot be established, is left for the caller to hold.
+func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (seam.OrphanOutcome, error) {
 	if err := contextCause(ctx); err != nil {
-		return false, err
+		return seam.OrphanOutcome{}, err
 	}
 	if !validProcessIdentity(id) {
-		return false, &OrphanError{Reason: "identity_incomplete"}
+		return seam.OrphanOutcome{}, &OrphanError{Reason: "identity_incomplete"}
 	}
 	observation := hostprocess.Observe(ctx, id)
 	switch observation.State {
 	case "dead":
-		// Kill-on-last-close requests whole-job termination, but the unnamed
-		// handle is gone. A dead root alone cannot observe surviving descendants.
-		return false, &OrphanError{Reason: "group_end_unobservable_after_owner_exit"}
+		// The owner's job handle closed with kill-on-last-close: the tree is gone.
+		return seam.OrphanOutcome{Ended: true, Cause: "group_ended_by_owner_job_close"}, nil
 	case "alive":
-		return false, &OrphanError{Reason: "root_alive_after_owner_exit"}
+		return seam.OrphanOutcome{}, &OrphanError{Reason: "root_alive_after_owner_exit"}
 	default:
-		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
+		return seam.OrphanOutcome{}, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 	}
 }

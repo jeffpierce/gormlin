@@ -77,6 +77,17 @@ func (o HostProcessObservation) Wire() OrphanOwner {
 
 type HostProcessObserver func(context.Context, HostProcessIdentity) HostProcessObservation
 
+// OrphanOutcome is what the host resolved about an orphan's process group
+// after the host that created it was gone. Killed says a termination request
+// was issued for the group; Ended says the group cannot hold live members any
+// more, so the job's record settles instead of being held. Cause names how the
+// host decided that, in the platform's own words.
+type OrphanOutcome struct {
+	Killed bool   `json:"killed"`
+	Ended  bool   `json:"ended"`
+	Cause  string `json:"cause"`
+}
+
 type OrphanInspectRequest struct {
 	// Recovery is host-only AI provenance. GUI requests leave it nil.
 	Recovery *WorkerRecoveryInvocation `json:"-"`

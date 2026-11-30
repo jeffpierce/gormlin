@@ -24,8 +24,10 @@ type Options struct {
 	Launcher    seam.JobProcessLauncher
 	Owner       seam.HostProcessIdentity
 	Observe     seam.HostProcessObserver
-	KillOrphan  func(context.Context, seam.HostProcessIdentity) (bool, error)
-	Logger      *slog.Logger
+	// KillOrphan resolves the process group of a job whose host is gone. It is
+	// called only after that host was confirmed dead.
+	KillOrphan func(context.Context, seam.HostProcessIdentity) (seam.OrphanOutcome, error)
+	Logger     *slog.Logger
 }
 
 type Authority struct {

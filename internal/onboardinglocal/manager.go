@@ -99,7 +99,7 @@ type Manager struct {
 	setupLifecycleReady        bool
 	setupRecoveries            map[string]bool
 	setupColdAttempts          map[string]*setupColdAttempt
-	setupRecoverProcess        func(context.Context, seam.HostProcessIdentity) (bool, error)
+	setupRecoverProcess        func(context.Context, seam.HostProcessIdentity) (seam.OrphanOutcome, error)
 	seq                        uint64
 	ops                        map[string]*operation
 	ownedProcesses             map[seam.JobProcess]struct{}

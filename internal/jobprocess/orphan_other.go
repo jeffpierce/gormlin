@@ -9,13 +9,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) {
+func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (seam.OrphanOutcome, error) {
 	if err := contextCause(ctx); err != nil {
-		return false, err
+		return seam.OrphanOutcome{}, err
 	}
 	observation := hostprocess.Observe(ctx, id)
 	if observation.State == "dead" {
-		return false, nil
+		return seam.OrphanOutcome{Ended: true, Cause: "group_absent"}, nil
 	}
-	return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
+	return seam.OrphanOutcome{}, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 }
