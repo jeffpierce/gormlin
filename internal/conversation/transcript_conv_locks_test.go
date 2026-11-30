@@ -44,6 +44,13 @@ func finishWithin(t *testing.T, limit time.Duration, what string, fn func()) {
 // A cold parse of a 30+ MB transcript holds only that conversation's lock: an
 // append and a ReadFact in another conversation finish while it runs.
 // GORMLIN_COLD_LOAD_TURNS (default 700, about 31 MB) sizes the fixture.
+//
+// The overlap is made, not hoped for: the cold ReadFact is parked once its
+// parse is done and it still holds the conversation's lock (parkColdParse),
+// the test checks that lock is held, and the other conversation must finish
+// its appends and reads before the cold call is let go. A shared lock would
+// hang them, which the watchdog reports; disk speed decides nothing. The
+// rounds' times, split into fsync and the rest, are logged for diagnosis.
 func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 	turns := 700
 	if v := os.Getenv("GORMLIN_COLD_LOAD_TURNS"); v != "" {
@@ -66,86 +73,132 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadsBefore := files.loads.Load()
-	// Each round's three appends are synced. The fsyncs are the disk's time,
-	// not a wait on the cold load (which syncs nothing), and
-	// on the Windows runners one can take longer than the whole cold load; so a
-	// round's delay is its time outside its own fsyncs (syncClock).
 	syncs := timeTranscriptSyncs(t)
+	parked, release := parkColdParse(t, cold)
 
 	type loaded struct {
-		began, ended time.Time
-		err          error
+		took time.Duration
+		err  error
 	}
 	finished := make(chan loaded, 1)
 	go func() {
 		began := time.Now()
 		var h Head
 		_, err := files.ReadFact(ctx, cold, factHead, &h)
-		finished <- loaded{began, time.Now(), err}
+		finished <- loaded{time.Since(began), err}
 	}()
-	// Every round that began before the cold load ended ran alongside it,
-	// including the one still running when it ended: a round that waited out
-	// the whole load is exactly the stall this test looks for.
-	var worst, worstTotal, worstSyncs time.Duration
-	during := 0
-	var result loaded
-	done := false
-	for generation := int64(1); ; generation++ {
-		began := time.Now()
-		before := syncs.read()
-		if err := appendProfileTurn(files, other, generation); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := files.ReadFact(ctx, other, factHead, &head); err != nil {
-			t.Fatal(err)
-		}
-		took := time.Since(began)
-		synced := syncs.since(before).total
-		if !done {
-			select {
-			case result = <-finished:
-				done = true
-			default:
-			}
-		}
-		if done && !began.Before(result.ended) {
-			break
-		}
-		during++
-		if took-synced > worst {
-			worst, worstTotal, worstSyncs = took-synced, took, synced
-		}
-		if done {
-			break
-		}
+	select {
+	case <-parked:
+	case result := <-finished:
+		t.Fatalf("cold ReadFact returned (%v after %s) without parsing; the parse never reached its parked point", result.err, result.took)
+	case <-time.After(2 * time.Minute):
+		t.Fatal("cold parse did not reach its parked point within 2m")
 	}
+	coldLock := &files.convEntry(cold).state
+	if coldLock.TryLock() {
+		coldLock.Unlock()
+		t.Fatal("cold parse is parked but does not hold its conversation's lock; the test would prove nothing")
+	}
+
+	const rounds = 3
+	finishWithin(t, 30*time.Second, "append and read in another conversation while the cold parse holds its lock", func() {
+		for generation := int64(1); generation <= rounds; generation++ {
+			began, before := time.Now(), syncs.read()
+			if err := appendProfileTurn(files, other, generation); err != nil {
+				t.Error(err)
+				return
+			}
+			if _, err := files.ReadFact(ctx, other, factHead, &head); err != nil {
+				t.Error(err)
+				return
+			}
+			took, synced := time.Since(began), syncs.since(before)
+			t.Logf("round %d while the cold parse was held: %s, %s of it in %d fsyncs", generation, took, synced.total, synced.count)
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	select {
+	case result := <-finished:
+		t.Fatalf("cold ReadFact finished while parked (%v)", result.err)
+	default:
+	}
+	release()
+	var result loaded
+	finishWithin(t, 2*time.Minute, "cold ReadFact after release", func() { result = <-finished })
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
 	if got := files.loads.Load() - loadsBefore; got != 1 {
 		t.Fatalf("cold conversation parsed %d times, want once", got)
 	}
-	coldTook := result.ended.Sub(result.began)
-	t.Logf("cold load %s; %d append+read rounds in the other conversation ran meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs)",
-		coldTook, during, worst, worstTotal, worstSyncs)
-	if coldTook < 40*time.Millisecond {
-		t.Skipf("cold load took only %s; too fast to tell a stall from none", coldTook)
+	t.Logf("cold ReadFact %s including the park; %d append+read rounds in the other conversation finished while it held its lock", result.took, rounds)
+}
+
+// parkColdParse stops the first parse of conversation id at its "conversation
+// transcript parsed" record, which stateParsed writes after the parse and
+// before the state is published, while the caller still holds the
+// conversation's lock. parked closes when it stops there; release lets it go
+// (also on cleanup, so a failed test never leaves it parked). Every other
+// record at Info and above goes to stderr as text. It does not wrap the
+// previous default handler: slog's built-in one writes through the log
+// package, which slog.SetDefault points back at slog, and the released record
+// would deadlock on log's mutex.
+func parkColdParse(t *testing.T, id string) (parked <-chan struct{}, release func()) {
+	t.Helper()
+	next := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
+	h := &parkingHandler{next: next, id: id, parked: make(chan struct{}), release: make(chan struct{})}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(h))
+	var once sync.Once
+	release = func() { once.Do(func() { close(h.release) }) }
+	t.Cleanup(func() { release(); slog.SetDefault(previous) })
+	return h.parked, release
+}
+
+type parkingHandler struct {
+	next    slog.Handler
+	id      string
+	once    sync.Once
+	parked  chan struct{}
+	release chan struct{}
+}
+
+// Enabled is true at every level: below Info the parsed record is Debug for a
+// small transcript, and the park must not depend on the fixture's size.
+func (h *parkingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *parkingHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == "conversation transcript parsed" {
+		match := false
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "conversation_id" && a.Value.String() == h.id {
+				match = true
+				return false
+			}
+			return true
+		})
+		if match {
+			first := false
+			h.once.Do(func() { first = true; close(h.parked) })
+			if first {
+				<-h.release
+			}
+		}
 	}
-	if worst > coldTook/2 {
-		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs), cold load %s",
-			during, worst, worstTotal, worstSyncs, coldTook)
+	if !h.next.Enabled(ctx, r.Level) {
+		return nil
 	}
-	// One round that outlasted the whole load cannot show whether a later round
-	// would have waited on it. When that round's own fsyncs are what made it
-	// that long, the disk was too slow for this run to tell, like a load too
-	// fast to tell; anything else is the stall.
-	if during < 2 && worstSyncs >= coldTook/2 {
-		t.Skipf("one append+read round outlasted the %s cold load, %s of it in its own fsyncs; the disk was too slow to tell a stall from none", coldTook, worstSyncs)
-	}
-	if during < 2 {
-		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s outside its fsyncs (%s in all, %s in fsyncs), cold load %s",
-			during, worst, worstTotal, worstSyncs, coldTook)
-	}
+	return h.next.Handle(ctx, r)
+}
+
+func (h *parkingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &parkingHandler{next: h.next.WithAttrs(attrs), id: h.id, parked: h.parked, release: h.release}
+}
+
+func (h *parkingHandler) WithGroup(name string) slog.Handler {
+	return &parkingHandler{next: h.next.WithGroup(name), id: h.id, parked: h.parked, release: h.release}
 }
 
 // Whatever one conversation's locks hold, another conversation commits,
