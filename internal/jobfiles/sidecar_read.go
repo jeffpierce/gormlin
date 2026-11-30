@@ -22,6 +22,11 @@ import (
 // file over this one, so the reader sees the old or the new version, never a mix; on Windows that rename is refused
 // while this handle is open, and the writer retries it for a bounded time and logs that it waited
 // (filestore replaceRetry): the handle is open only for the read of the bytes, not their decode.
+//
+// A placement that comes back "this job has no envelope", or the open's not-exist, is a move's gap unless the job's
+// placement generation was still and unchanged across the look (placement_generation.go): the gap is between the
+// two renames, so both the placement and the open can land in it. ReadRetained has the same rule; the read that
+// straddled a move looks again and only a settled read says the job or the sidecar is not there.
 func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
 	started := time.Now()
 	var wait, held, read, decode time.Duration
@@ -33,25 +38,27 @@ func (s *Store) readSidecarUnlocked(id, ext string, v any) (err error) {
 	var data []byte
 	for {
 		attempts++
+		before := s.placementWord(id)
 		// No jobs-home mutex: the placement is stats and the kind/month maps (read_offlock.go). wait and held stay 0.
-		var placeErr error
-		rel, placeErr = s.sidecarPath(id, ext)
-		if errors.Is(placeErr, errConflictingCopies) && attempts < readLooks {
-			continue // two stats straddled one move: look again
+		rel, err = s.sidecarPath(id, ext)
+		if err == nil {
+			readFrom := time.Now()
+			data, err = s.readSidecarFile(rel)
+			read += time.Since(readFrom)
 		}
-		if placeErr != nil {
-			return placeErr
+		if err == nil {
+			break
 		}
-		readFrom := time.Now()
-		data, err = s.readSidecarFile(rel)
-		read += time.Since(readFrom)
-		if errors.Is(err, os.ErrNotExist) && attempts < readLooks {
-			continue // moved between the placement and the open, or absent: look once more
+		if !placementUnsettled(err) {
+			return err // an unreadable folder, or a path this root refuses: no second look changes it
 		}
-		if err != nil {
-			return err
+		// Loaded past both the placement and the open, never between them.
+		if placementStill(before) && before == s.placementWord(id) {
+			return err // a still placement's own answer: the job or the sidecar is not there
 		}
-		break
+		if attempts >= readLooks {
+			return s.placementKeptMoving(id, s.placementKind(id, ""), err)
+		}
 	}
 	size = len(data)
 	decodeFrom := time.Now()

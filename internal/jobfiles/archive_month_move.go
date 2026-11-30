@@ -128,6 +128,10 @@ func (s *Store) moveIntoMonth(kind, id string, report *ArchiveMonthReport) {
 // moveIntoMonthLocked moves id's files from the flat archive folder into its month folder. The caller holds mu and
 // id's placement lease. It returns the month, or "" when the job is no longer flat.
 func (s *Store) moveIntoMonthLocked(kind, id string) (string, error) {
+	// The renames below move the envelope between the flat and month archive folders; this defer runs before the
+	// caller releases mu, so the "still" it publishes is the last word on the move (placement_generation.go).
+	s.beginPlacementMove(id)
+	defer s.endPlacementMove(id)
 	flat := KindArchiveFolder(kind)
 	job, folder, err := s.readRetainedLocked(id, kind)
 	if err != nil {

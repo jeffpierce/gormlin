@@ -128,6 +128,10 @@ func (s *Store) placeDeferred(id string, archive bool) (notify func(), result er
 	changed, kind = true, job.Kind
 	s.noteFinalizationMutationLocked(id)
 	s.noteRetainedChangeLocked(id, kind)
+	// Every step from here can move the envelope; a read that looks meanwhile must retry, not answer (placement_generation.go).
+	// This defer runs before the one above releases the lock: the "still" it publishes must be the last word on the move.
+	s.beginPlacementMove(id)
+	defer s.endPlacementMove(id)
 	for _, ext := range Sidecars {
 		home, err := s.uniqueInKind(id, ext, job.Kind)
 		if err != nil {
@@ -273,6 +277,10 @@ func (s *Store) deleteRetainedSlot(id, by string, expected *Job, gate *archiveGa
 	}
 	s.noteFinalizationMutationLocked(id)
 	s.noteRetainedChangeLocked(id, kind)
+	// The envelope disappears below; a read that looks meanwhile must retry, not answer (placement_generation.go).
+	// This defer runs before the one above releases the lock: the "still" it publishes must be the last word.
+	s.beginPlacementMove(id)
+	defer s.endPlacementMove(id)
 	homes := s.idHomes(job.Kind, id)
 	for _, ext := range Sidecars {
 		for _, home := range homes {
