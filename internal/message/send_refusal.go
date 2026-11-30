@@ -46,17 +46,21 @@ func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand,
 	if accepted.Error != nil {
 		emittedError = *accepted.Error
 	}
-	noteSendDecision(diag.UnitFrom(ctx), accepted, string(emittedError.Code))
+	turn := diag.UnitFrom(ctx)
+	noteSendDecision(turn, accepted, string(emittedError.Code))
+	// decide saved this refusal as the work's decision before the events go
+	// out, so the turn changed durable state: committed, kept through send's
+	// cleanup, and the decision ids are on the turn even if an emit fails.
+	keepTurnEffect(turn, seam.EffectCommitted)
+	turn.Set("work_decision_id", string(decision.DecisionID))
+	turn.Set("work_decision_receipt_id", string(decision.ReceiptID))
+	turn.Set("work_decision_outcome", string(decision.Outcome))
 	if err := sink.Accepted(accepted); err != nil {
 		return accepted, fmt.Errorf("message: emit work refusal accepted: %w", err)
 	}
 	if err := sink.Error(errorEventFor(accepted.Envelope, cmd, emittedError)); err != nil {
 		return accepted, fmt.Errorf("message: emit work refusal error event: %w", err)
 	}
-	turn := diag.UnitFrom(ctx)
-	turn.Set("work_decision_id", string(decision.DecisionID))
-	turn.Set("work_decision_receipt_id", string(decision.ReceiptID))
-	turn.Set("work_decision_outcome", string(decision.Outcome))
 	return accepted, nil
 }
 
