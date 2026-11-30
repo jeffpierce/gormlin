@@ -35,9 +35,10 @@ function Message({ message }) {
   counted('message');
   return h('article', { 'data-message': message.id }, message.segments.map((segment, i) => h(Segment, { key: i, segment })));
 }
-function TranscriptView({ messages }) {
+function TranscriptView({ messages, windowed }) {
   counted('transcript');
-  return h('section', { 'aria-label': 'Conversation transcript' }, messages.map((message) => h(Message, { key: message.id, message })));
+  const mounted = windowed ? messages.slice(-16) : messages;
+  return h('section', { 'aria-label': 'Conversation transcript' }, mounted.map((message) => h(Message, { key: message.id, message })));
 }
 const Transcript = React.memo(TranscriptView);
 function Composer(_props, ref) {
@@ -59,6 +60,7 @@ function conversation(turns) {
 
 const root = createRoot(document.getElementById('root'));
 let controls;
+let currentWindowed = false;
 function LayoutOwner() {
   counted('layout');
   const [messages, setMessages] = React.useState([]);
@@ -75,13 +77,13 @@ function LayoutOwner() {
     goalPush(value) { setGoal(value); },
     reset(messagesValue) { setMessages(messagesValue); setUsage(0); setUsagePush(0); setGoal(0); },
   }), []);
-  return h(ChatSurface, { messages, usage, usagePush, goal, revision });
+  return h(ChatSurface, { messages, usage, usagePush, goal, revision, windowed: currentWindowed });
 }
-function ChatSurface({ messages, usage, usagePush, goal, revision }) {
+function ChatSurface({ messages, usage, usagePush, goal, revision, windowed }) {
   counted('chat');
   return h(React.Fragment, null,
     h('output', { hidden: true }, `${usage}:${usagePush}:${goal}:${revision}`),
-    h(Transcript, { messages }),
+    h(Transcript, { messages, windowed }),
     h(LocalComposer, { ref: composerRef }));
 }
 function onRender(_id, _phase, actualDuration) {
@@ -91,7 +93,7 @@ function onRender(_id, _phase, actualDuration) {
 controls = React.createRef();
 flushSync(() => root.render(h(React.Profiler, { id: 'chat', onRender }, h(LayoutOwner))));
 
-function measure(turns, messages) {
+function measure(turns, messages, windowed) {
   const reset = () => { commitMeasurements = []; currentCommitRenders = 0; };
   const action = (fn) => {
     reset(); const start = performance.now(); flushSync(fn);
@@ -99,6 +101,7 @@ function measure(turns, messages) {
     if (commitMeasurements.length !== 1) throw new Error(`expected one React commit, got ${commitMeasurements.length}`);
     return { commits: commitMeasurements.length, ms: elapsed, renders: commitMeasurements[0].renders, reactMs: commitMeasurements[0].reactMs };
   };
+  currentWindowed = windowed;
   flushSync(() => controls.current.reset(messages));
   let draft = '';
   const keyTimes = Array.from({ length: 20 }, (_, i) => {
@@ -136,11 +139,18 @@ function measure(turns, messages) {
   };
 }
 
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const rows = [];
-for (const turns of [50, 500, 2000]) rows.push(measure(turns, conversation(turns)));
-console.log('Synthetic React tree; 20 keystrokes, 20 streamed deltas, and 10 s x (1 goal + 1 usage push/reply per second), no sleeps. Large tool-result text: 16 KiB every 10th assistant message.');
-console.table(rows.map(({ turns, mountedMessages, mountedToolResults, commitsPerKeystroke, componentsPerCommit, keystrokeMs, reactMsPerKeystroke, deltaMs, deltaComponentsPerCommit, goalReplyMs, goalReplyComponentsPerCommit, usagePushMs, usagePushComponentsPerCommit, usageReplyMs, usageReplyComponentsPerCommit }) => ({
-  turns, mountedMessages, mountedToolResults, commitsPerKeystroke, componentsPerCommit,
+for (const windowed of [false, true]) for (const turns of [50, 500, 2000]) {
+  const runs = Array.from({ length: 5 }, () => measure(turns, conversation(turns), windowed));
+  const first = runs[0];
+  rows.push({ ...first, windowed: windowed ? 'windowed model' : 'full-tree baseline', runs: runs.length,
+    keystrokeMs: median(runs.map((run) => run.keystrokeMs)), reactMsPerKeystroke: median(runs.map((run) => run.reactMsPerKeystroke)),
+    deltaMs: median(runs.map((run) => run.deltaMs)), deltaComponentsPerCommit: median(runs.map((run) => run.deltaComponentsPerCommit)) });
+}
+console.log('Synthetic model comparison (not a production-component measurement); each cell is the median of five runs. Each run drives 20 keystrokes, 20 streamed deltas, and 10 s x (1 goal + 1 usage push/reply per second), no sleeps. Large tool-result text: 16 KiB every 10th assistant message.');
+console.table(rows.map(({ windowed, turns, runs, mountedMessages, mountedToolResults, commitsPerKeystroke, componentsPerCommit, keystrokeMs, reactMsPerKeystroke, deltaMs, deltaComponentsPerCommit, goalReplyMs, goalReplyComponentsPerCommit, usagePushMs, usagePushComponentsPerCommit, usageReplyMs, usageReplyComponentsPerCommit }) => ({
+  mode: windowed, turns, runs, mountedMessages, mountedToolResults, commitsPerKeystroke, componentsPerCommit,
   msPerKeystroke: keystrokeMs.toFixed(3), reactMsPerKeystroke: reactMsPerKeystroke.toFixed(3),
   componentsPerDelta: deltaComponentsPerCommit, msPerDelta: deltaMs.toFixed(3),
   componentsPerGoalReply: goalReplyComponentsPerCommit, msPerGoalReply: goalReplyMs.toFixed(3),

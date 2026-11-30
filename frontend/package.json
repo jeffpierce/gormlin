@@ -9,6 +9,7 @@
     "build": "vite build",
     "measure:chat-render": "node tests/chat-render-measurement.mjs",
     "measure:chat-transcript-props": "node tests/layout-transcript-measurement.mjs",
+    "measure:transcript-window": "node tests/transcript-window-measurement.mjs",
     "measure:chat-surface-props": "node tests/chat-surface-transcript-measurement.mjs"
   },
   "dependencies": {

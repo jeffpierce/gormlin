@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { toolCallStatus } from './layoutTranscriptPresentation';
 import type { ShellToolCall } from './transcriptModel';
@@ -7,15 +6,19 @@ import type { TranscriptToolCallContext } from './Transcript';
 import type { SendAgainAction } from './messageActions';
 import './TranscriptErrorRow.css';
 import { asRefusalCause, refusalPresentation } from '../bridge/refusalCause';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 type Failure = Extract<ShellToolCall, { kind: 'typed-error' | 'outcome' }>;
 
-export function TranscriptErrorRow({ error, context, onSendAgain }: {
+export function TranscriptErrorRow({ error, context, onSendAgain, rowStateKey }: {
   readonly error: Failure;
   readonly context?: TranscriptToolCallContext;
   readonly onSendAgain?: SendAgainAction;
+  readonly rowStateKey?: string;
 }) {
-  const [sendState, setSendState] = useState<'idle' | 'queued' | 'started' | 'failed'>('idle');
+  const key = rowStateKey ?? `error:${error.kind}:${error.kind === 'typed-error' ? error.code : error.outcome}`;
+  const [sendState, setSendState] = useTranscriptRowValue<'idle' | 'queued' | 'started' | 'failed'>(key, 'error.sendState', 'idle');
+  const [detailsOpen, setDetailsOpen] = useTranscriptRowValue(key, 'error.detailsOpen', false);
   const status = toolCallStatus(error);
   const failure = error.kind === 'typed-error' ? error : error.error;
   const notice = error.kind === 'typed-error' && error.code.startsWith('NOTICE-');
@@ -47,8 +50,8 @@ export function TranscriptErrorRow({ error, context, onSendAgain }: {
   };
   return (
     <div className={`transcriptErrorRow${error.historical ? ' transcriptErrorRow--historical' : ''}`}>
-      <details className="transcriptErrorRow__disclosure">
-        <summary className="transcriptErrorRow__summary">
+      <details className="transcriptErrorRow__disclosure" open={detailsOpen}>
+        <summary className="transcriptErrorRow__summary" onClick={(event) => { event.preventDefault(); setDetailsOpen((value) => !value); }}>
           {!error.historical && <StatusIndicator state={status} />}
           <span className="transcriptErrorRow__message">{error.historical ? (notice ? 'Earlier notice' : 'Earlier error') : `${classification ? `${classification.word}: ` : ''}${message}${retryText}`}{error.kind === 'typed-error' && (error.occurrences?.length ?? 0) > 1 ? ` (${error.occurrences!.length} occurrences)` : ''}</span>
         </summary>

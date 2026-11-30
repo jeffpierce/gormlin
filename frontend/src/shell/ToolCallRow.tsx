@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { PresentationState } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
@@ -14,6 +14,7 @@ import { elapsedBetween, formatClock, formatDuration, formatFullDate, spokenDura
 import './ToolCallRow.css';
 import './ToolCallRowCompact.css';
 import './ToolCallFullOutput.css';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 export interface ToolCallRowProps {
   readonly status: PresentationState;
@@ -27,8 +28,8 @@ export interface ToolCallRowProps {
   readonly completedAt?: string;
   /** The call is still running: show a live counter instead of a duration. */
   readonly running?: boolean;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
+  /** Initial state for deterministic transcript projections. */
+  readonly defaultExpanded?: boolean;
   readonly toolCallId?: string;
   readonly arguments?: unknown;
   readonly contextMenuInput?: string;
@@ -43,6 +44,7 @@ export interface ToolCallRowProps {
   readonly action?: ReactNode;
   /** The status in words for assistive technology, when the vocabulary word would not be true (a command moved to the background). */
   readonly spokenState?: string;
+  readonly rowStateKey: string;
 }
 
 function hostMetadataPreview(value: unknown): Record<string, string | number | boolean> | undefined {
@@ -65,14 +67,15 @@ function inputText(value: unknown): string {
 }
 
 export function ToolCallRow({
-  status, name, summary, detail, stateWord, durationMs, startedAt, completedAt, running, expanded, onToggle, toolCallId, arguments: input,
+  status, name, summary, detail, stateWord, durationMs, startedAt, completedAt, running, defaultExpanded = false, toolCallId, arguments: input, rowStateKey,
   contextMenuInput, contextMenuOutput,
   blocks, resultMetadata, originalResult, structuredContent, historyRef, action, spokenState,
 }: ToolCallRowProps) {
-  const [auditOpen, setAuditOpen] = useState(false);
-  const [full, setFull] = useState<FullToolResult | null>(null);
-  const [loadingFull, setLoadingFull] = useState(false);
-  const [fullFailed, setFullFailed] = useState(false);
+  const [auditOpen, setAuditOpen] = useTranscriptRowValue(rowStateKey, 'tool.auditOpen', false);
+  const [expanded, setExpanded] = useTranscriptRowValue(rowStateKey, 'tool.expanded', defaultExpanded);
+  const [full, setFull] = useTranscriptRowValue<FullToolResult | null>(rowStateKey, 'tool.fullResult', null);
+  const [loadingFull, setLoadingFull] = useTranscriptRowValue(rowStateKey, 'tool.fullLoading', false);
+  const [fullFailed, setFullFailed] = useTranscriptRowValue(rowStateKey, 'tool.fullFailed', false);
   const shortened = full === null && historyRef !== undefined && toolCallId !== undefined && isHistoryTruncated(resultMetadata);
   const showFull = () => {
     if (historyRef === undefined || toolCallId === undefined) return;
@@ -107,21 +110,21 @@ export function ToolCallRow({
   return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
-    time={time} duration={duration} expanded={expanded} onToggle={onToggle} action={action}>
+    time={time} duration={duration} expanded={expanded} onToggle={() => setExpanded((value) => !value)} action={action}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
-      ? <ToolResultContent blocks={shownBlocks ?? []} />
+      ? <ToolResultContent blocks={shownBlocks ?? []} rowStateKey={rowStateKey} />
       : <pre className="toolCallRow__sourceText">{outputFallback}</pre>}
     {shortened && <div className="toolCallRow__fullOutput">
       <button type="button" className="target-size toolCallRow__copyButton" disabled={loadingFull} onClick={showFull}>{loadingFull ? 'Loading…' : 'Show full output'}</button>
       {fullFailed && <span className="toolCallRow__fullOutputError" role="alert">The full output could not be loaded. Try again.</span>}
     </div>}
-    <details className="toolCallRow__resultDetails" onToggle={(event) => setAuditOpen(event.currentTarget.open)}><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
+    <details className="toolCallRow__resultDetails" open={auditOpen}><summary className="toolCallRow__resultDetailsSummary" onClick={(event) => { event.preventDefault(); setAuditOpen((value) => !value); }}>Technical details</summary>
       <div className="toolCallRow__resultDetailsBody">
         {toolCallId !== undefined && <div className="toolCallRow__identity">Tool item <code>{toolCallId}</code></div>}
         {toolCallId === undefined && <pre className="toolCallRow__sourceText">{detail}</pre>}
         {metadataPreview !== undefined && <><div className="toolCallRow__auditLabel">Host result facts</div><pre className="toolCallRow__metadata">{JSON.stringify(metadataPreview, null, 2)}</pre></>}
-        <ToolResultAudit blocks={blocks ?? []} originalResult={originalResult} structuredContent={structuredContent} auditOpen={auditOpen} />
+        <ToolResultAudit blocks={blocks ?? []} originalResult={originalResult} structuredContent={structuredContent} auditOpen={auditOpen} rowStateKey={rowStateKey} />
       </div>
     </details>
   </TranscriptRow>;

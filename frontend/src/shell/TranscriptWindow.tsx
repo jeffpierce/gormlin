@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+
+const ESTIMATED_ROW_PX = 120;
+const ROW_GAP_PX = 18;
+const OVERSCAN_PX = 900;
+
+interface TranscriptItem { readonly id?: string }
+interface Anchor { readonly id: string; readonly offset: number }
+interface PendingCorrection { readonly anchor: Anchor; readonly follow: boolean }
+
+/** Renders measured rows close to the transcript viewport. */
+export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }: {
+  readonly items: readonly T[];
+  readonly renderItem: (item: T) => ReactNode;
+}) {
+  const scrollerRef = useRef<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const anchorRef = useRef<Anchor | null>(null);
+  const pendingCorrection = useRef<PendingCorrection | null>(null);
+  const heightsRef = useRef(new Map<string, number>());
+  const [scroll, setScroll] = useState({ top: 0, height: 600 });
+  const [measureRevision, setMeasureRevision] = useState(0);
+  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
+  const offsets = useMemo(() => {
+    const values: number[] = [0];
+    for (const item of items) {
+      const height = heightsRef.current.get(item.id ?? '') ?? ESTIMATED_ROW_PX;
+      values.push(values[values.length - 1] + height + ROW_GAP_PX);
+    }
+    return values;
+  }, [items, measureRevision]);
+  const total = Math.max(0, offsets[items.length] - (items.length ? ROW_GAP_PX : 0));
+  const first = Math.max(0, offsets.findIndex((top, index) => index < items.length &&
+    top + (heightsRef.current.get(items[index].id ?? '') ?? ESTIMATED_ROW_PX) >= scroll.top - OVERSCAN_PX));
+  let last = first;
+  while (last < items.length && offsets[last] < scroll.top + scroll.height + OVERSCAN_PX) last += 1;
+
+  const onScroll = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const top = scroller.getBoundingClientRect().top;
+    const rootTop = rootRef.current?.getBoundingClientRect().top ?? top;
+    let lo = 0; let hi = items.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const height = heightsRef.current.get(items[mid].id ?? '') ?? ESTIMATED_ROW_PX;
+      if (rootTop + offsets[mid] + height <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    if (items[lo]?.id) anchorRef.current = { id: items[lo].id!, offset: rootTop + offsets[lo] - top };
+    setScroll({ top: scroller.scrollTop, height: scroller.clientHeight || 600 });
+  }, [items, offsets]);
+
+  useLayoutEffect(() => {
+    const measure = rootRef.current?.parentElement;
+    const scroller = measure?.closest<HTMLElement>('.transcriptViewport__scroller') ?? measure?.parentElement;
+    if (!scroller) return;
+    scrollerRef.current = scroller;
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => { scroller.removeEventListener('scroll', onScroll); scrollerRef.current = null; };
+  }, [onScroll]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const viewportTop = scroller.getBoundingClientRect().top;
+    const row = [...scroller.querySelectorAll<HTMLElement>('[data-transcript-row-id]')]
+      .find((candidate) => candidate.getBoundingClientRect().bottom > viewportTop);
+    if (row) anchorRef.current = { id: row.dataset.transcriptRowId!, offset: row.getBoundingClientRect().top - viewportTop };
+  }, [scroll]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const reveal = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      const index = items.findIndex((item) => item.id === id);
+      const scroller = scrollerRef.current;
+      if (index < 0 || !scroller) return;
+      scroller.scrollTop = offsets[index];
+      setScroll({ top: scroller.scrollTop, height: scroller.clientHeight || 600 });
+      setFocusMessageId(id);
+    };
+    root.addEventListener('gormlin-transcript-reveal', reveal);
+    return () => root.removeEventListener('gormlin-transcript-reveal', reveal);
+  }, [items, offsets]);
+
+  useLayoutEffect(() => {
+    const pending = pendingCorrection.current;
+    const scroller = scrollerRef.current;
+    if (pending && scroller) {
+      if (pending.follow) scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      else {
+        const row = [...scroller.querySelectorAll<HTMLElement>('[data-transcript-row-id]')]
+          .find((candidate) => candidate.dataset.transcriptRowId === pending.anchor.id);
+        if (row) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - pending.anchor.offset;
+      }
+      pendingCorrection.current = null;
+      onScroll();
+    }
+  }, [measureRevision, onScroll]);
+
+  useLayoutEffect(() => {
+    if (!focusMessageId) return;
+    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-transcript-row-id]') ?? [])]
+      .find((row) => row.dataset.transcriptRowId === focusMessageId);
+    if (target) { target.focus(); setFocusMessageId(null); }
+  }, [focusMessageId, first, last, measureRevision]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.transcriptWindowRowId;
+        const height = entry.contentRect.height;
+        if (!id || heightsRef.current.get(id) === height) continue;
+        heightsRef.current.set(id, height);
+        changed = true;
+      }
+      if (changed) {
+        const scroller = scrollerRef.current;
+        if (anchorRef.current && scroller) {
+          const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24;
+          pendingCorrection.current = { anchor: anchorRef.current, follow: atBottom };
+        }
+        setMeasureRevision((revision) => revision + 1);
+      }
+    });
+    root.querySelectorAll<HTMLElement>('[data-transcript-window-row-id]').forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  }, [first, last, items, measureRevision]);
+
+  const mounted = new Set<number>();
+  if (typeof document === 'undefined') {
+    for (let index = 0; index < items.length; index += 1) mounted.add(index);
+  } else for (let index = first; index < last; index += 1) mounted.add(index);
+  const pinned = [anchorRef.current?.id, typeof document === 'undefined' ? null
+    : document.activeElement?.closest<HTMLElement>('[data-transcript-row-id]')?.dataset.transcriptRowId];
+  for (const id of pinned) {
+    const index = items.findIndex((item) => item.id === id);
+    if (index >= 0) mounted.add(index);
+  }
+  const rendered: ReactNode[] = [];
+  for (const index of [...mounted].sort((a, b) => a - b)) {
+    const item = items[index];
+    rendered.push(<div key={item.id ?? index} data-transcript-window-row-id={item.id}
+      className="gormlinTranscript__windowRow" style={{ top: offsets[index], left: 0, right: 0 }}>
+      {renderItem(item)}
+    </div>);
+  }
+  useEffect(() => {
+    reportActiveUIEvent({ level: 'debug', event: 'transcript.window.changed', surface: 'chat',
+      fields: { first_row_id: items[first]?.id ?? '', last_row_id: items[Math.max(first, last - 1)]?.id ?? '',
+        total_rows: items.length, mounted_rows: mounted.size } });
+  }, [first, last, items.length, items[first]?.id, items[Math.max(first, last - 1)]?.id, mounted.size]);
+  return <div ref={rootRef} className="gormlinTranscript__window" style={{ height: total }}>{rendered}</div>;
+}

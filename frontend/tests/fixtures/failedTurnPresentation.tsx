@@ -13,7 +13,7 @@ function FailedTurn({ rows, expanded = false }: { rows: readonly ShellMessage[];
   const renderToolCall = useLayoutToolCalls();
   return <Transcript messages={rows} renderToolCall={(segment) => {
     const row = renderToolCall(segment);
-    return expanded && row?.type === ToolCallRow ? cloneElement(row, { expanded: true }) : row;
+    return expanded && row?.type === ToolCallRow ? cloneElement(row, { defaultExpanded: true }) : row;
   }} assistantLabel="prime" />;
 }
 export const renderFailureRows = (rows: readonly ShellMessage[]) => renderToStaticMarkup(<FailedTurn rows={rows} />);

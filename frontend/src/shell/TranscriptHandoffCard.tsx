@@ -1,4 +1,5 @@
 import { TranscriptMarkdown } from './TranscriptMarkdown';
+import { useTranscriptRowValue } from './TranscriptRowState';
 
 const FRAMING = 'Controlled-compaction handoff.';
 const DETAILS = '## Technical details';
@@ -18,12 +19,13 @@ export function splitHandoff(text: string): { readonly narrative: string; readon
   return { narrative: narrative.trim(), details };
 }
 
-export function TranscriptHandoffCard({ text, createdAt, onOpenLink }: { text: string; createdAt?: string; onOpenLink?: (url: string) => void }) {
+export function TranscriptHandoffCard({ text, createdAt, onOpenLink, rowStateKey }: { text: string; createdAt?: string; onOpenLink?: (url: string) => void; rowStateKey: string }) {
+  const [detailsOpen, setDetailsOpen] = useTranscriptRowValue(rowStateKey, 'handoff.detailsOpen', false);
   const { narrative, details } = splitHandoff(text);
   const when = createdAt && Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toLocaleString() : '';
   return <section className="gormlinTranscript__handoff" aria-label="Continued conversation">
     <strong className="gormlinTranscript__handoffHeader">{when ? `Continued from the conversation compacted at ${when}` : 'Continued from a compacted conversation'}</strong>
     <TranscriptMarkdown text={narrative} onOpenLink={onOpenLink} />
-    {details !== '' && <details className="gormlinTranscript__handoffDetails"><summary>Technical details</summary><pre>{details}</pre></details>}
+    {details !== '' && <details className="gormlinTranscript__handoffDetails" open={detailsOpen}><summary onClick={(event) => { event.preventDefault(); setDetailsOpen((value) => !value); }}>Technical details</summary><pre>{details}</pre></details>}
   </section>;
 }
