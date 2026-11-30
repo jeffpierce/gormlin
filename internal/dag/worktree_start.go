@@ -77,18 +77,22 @@ func (s *Store) reviewRetryPreviousTip(ctx context.Context, run *runDoc, task *t
 	if task == nil || task.Pending == nil || len(task.Attempts) == 0 || run.WorktreeBase == nil {
 		return "", nil
 	}
-	prior := task.Attempts[len(task.Attempts)-1]
-	if prior.State != "completed" || prior.Worktree == nil || prior.Worktree.Branch == "" {
-		return "", nil
+	for i := len(task.Attempts) - 1; i >= 0; i-- {
+		prior := task.Attempts[i]
+		if prior.State != "completed" || prior.Worktree == nil || prior.Worktree.Branch == "" {
+			continue
+		}
+		tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, prior.Worktree.Branch)
+		if err != nil {
+			return "", err
+		}
+		// A retry with no new commit still carries the committed tip it started
+		// from. Only the run base is empty continuity.
+		if tip != run.WorktreeBase.Commit {
+			return tip, nil
+		}
 	}
-	tip, err := gitworktree.BranchTip(ctx, s.admissionLogger(ctx), run.WorktreeBase.Repo, prior.Worktree.Branch)
-	if err != nil {
-		return "", err
-	}
-	if tip == prior.Worktree.start(run) {
-		return "", nil
-	}
-	return tip, nil
+	return "", nil
 }
 
 func predecessorStartInputs(run *runDoc, task *taskDoc) ([]MergeConflictPredecessor, []gitworktree.Predecessor, error) {

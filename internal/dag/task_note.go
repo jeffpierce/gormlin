@@ -15,6 +15,14 @@ func (s *Store) attachTaskNote(ctx context.Context, cmd seam.DAGTaskCommand) (ou
 	if err != nil {
 		return out, err
 	}
+	// Admission plans from a private run snapshot. Do not acknowledge a note
+	// while that snapshot is being turned into a child input: it could otherwise
+	// be cleared by reservation without ever reaching the child.
+	release, err := s.tryRunAdmission(ctx, cmd.RunID, false)
+	if err != nil {
+		return out, err
+	}
+	defer release()
 	out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, Disposition: "noted"}
 	err = s.admissionMutate(ctx, cmd.RunID, func(r *runDoc) error {
 		if err := qualifyRunPrincipal(r.Principal, cmd.Endpoint.PrincipalID); err != nil {

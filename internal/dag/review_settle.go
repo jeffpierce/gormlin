@@ -78,6 +78,7 @@ func (s *Store) orderEscalation(rec *transitions, r *runDoc, t *taskDoc, a *atte
 	}
 	level := *xa.Level
 	x.Pending = &pendingEscalation{FromLevel: level, MinLevel: level + 1, Reasons: v.Reasons, ReviewerTaskID: t.ID, ReviewerAttemptID: a.ID}
+	t.ReviewContext = &reviewContextDoc{Decision: v.Decision, Reasons: cutText(v.Reasons, maxReviewContext-3)}
 	x.State, x.Reason = "pending", reasonEscalating
 	t.State, t.Reason = "pending", reasonEscalating
 	v.Outcome, v.OutcomeReason = seam.DAGVerdictEscalating, fmt.Sprintf("level %d to at least %d", level, level+1)

@@ -66,7 +66,7 @@ func decode(raw []byte) (params, error) {
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"], allowed["detail"] = true, true, true, true
 	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task", "task_note":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
-		if p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" || p.Action == "task_note" {
+		if p.Action == "retry" || p.Action == "accept_anyway" || p.Action == "retry_at" || p.Action == "cancel_task" || p.Action == "task_note" {
 			allowed["text"] = true // the ruling's reason; optional, cut at 4096 bytes
 		}
 		if p.Action == "task_note" && p.Text == "" {

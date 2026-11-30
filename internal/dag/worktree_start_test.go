@@ -114,6 +114,26 @@ func TestReviewRetryWithoutCommittedWorkKeepsComputedStart(t *testing.T) {
 	}
 }
 
+func TestReview398PinnedRoundTrip(t *testing.T) {
+	f := newOfferFixture(t)
+	f.write("retry.txt", "committed retry work\n")
+	f.git(f.attempt.Worktree.Path, "add", "retry.txt")
+	f.git(f.attempt.Worktree.Path, "commit", "--quiet", "-m", "retry work")
+	tip := f.git(f.repo, "rev-parse", f.attempt.Worktree.Branch)
+	f.task.Pending = &pendingEscalation{Reasons: "add a case"}
+	secondBase := *f.run.WorktreeBase
+	secondBase.Commit = tip
+	second, err := gitworktree.Create(f.ctx, f.store.log, secondBase, filepath.Join(t.TempDir(), "retry2"), "gormlin/run1/retry2-a2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.task.Attempts = []*attemptDoc{f.attempt, {ID: "attempt-2", Ordinal: 2, State: "completed", Worktree: &worktreeDoc{Path: second.Path, Branch: second.Branch, State: "active", StartCommit: tip}}}
+	got, err := f.store.reviewRetryPreviousTip(f.ctx, f.run, f.task)
+	if err != nil || got != tip {
+		t.Fatalf("third retry continuity tip=%s want %s: %v", got, tip, err)
+	}
+}
+
 func prepareRetryWorktreeProvisioning(t *testing.T, f *offerFixture) {
 	t.Helper()
 	h, err := openDAGTestHomes(t, nil)

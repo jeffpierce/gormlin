@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -49,7 +50,7 @@ func rulingNote(by ruler) string {
 	if by.Reason == "" {
 		return ""
 	}
-	return "; reason: " + summarize80(by.Reason)
+	return "; ruling_bytes=" + strconv.Itoa(len(by.Reason))
 }
 
 // commandRuler is the ruler a command names before its caller is read again:

@@ -33,7 +33,7 @@ func Definition() tools.ToolDefinition {
  "action":{"type":"string","enum":["spec_submit","status","cancel","retry","stop_run","accept_anyway","retry_at","cancel_task","task_note","rule_hold","log_completed","log_suggested","log_verdict","merge_conflict_read","merge_conflict_refresh","merge_conflict_resolve"],"description":"log_verdict is for a reviewer task only"},
  "decision":{"type":"string","enum":["accept","reject"]},
  "retry_choice":{"type":"string","maxLength":64},
- "text":{"type":"string","description":"log_completed/log_suggested: the report; log_verdict: the reasons; accept_anyway/retry_at/cancel_task: the reason for the ruling (optional); task_note: the note delivered to the next attempt (required); rule_hold: the answer the worker receives (optional); cut at 4096 bytes"},
+ "text":{"type":"string","maxLength":4096,"description":"log_completed/log_suggested: the report; log_verdict: the reasons; retry: optional direction delivered once to the next attempt; accept_anyway/retry_at/cancel_task: the reason for the ruling (optional); task_note: the note delivered to the next attempt (required); rule_hold: the answer the worker receives (optional); bounded to 4096 bytes"},
  "title":{"type":"string","maxLength":200},"tasks":{"type":"array","minItems":1,"items":{
  "type":"object","properties":{"key":{"type":"string","maxLength":64},"title":{"type":"string","maxLength":200},
  "standing_agent_id":{"type":"string"},"model_binding_id":{"type":"string"},"route_model":%s,

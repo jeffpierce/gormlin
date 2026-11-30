@@ -17,6 +17,13 @@ func TestReviewRulingAcceptsReasonText(t *testing.T) {
 	}
 }
 
+func TestReview398RetryAcceptsText(t *testing.T) {
+	p, err := decode([]byte(`{"action":"retry","run_id":"r","task_id":"t","text":"resume with the boundary case"}`))
+	if err != nil || p.Text != "resume with the boundary case" {
+		t.Fatalf("retry ruling text: %+v %v", p, err)
+	}
+}
+
 func TestTaskNoteRequiresTaskAndText(t *testing.T) {
 	p, err := decode([]byte(`{"action":"task_note","run_id":"r","task_id":"t","text":"fix this"}`))
 	if err != nil || p.Text != "fix this" {
