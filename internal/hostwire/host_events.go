@@ -205,10 +205,18 @@ type BridgeErrorPayload struct {
 	// 2026-09-21 wire-contract amendment. It is a closed seam.RefusalCause or
 	// absent; Wire() drops anything unregistered so the field can never become
 	// free text at this boundary.
-	CauseType         seam.RefusalCause `json:"cause_type,omitempty"`
-	CorrelationID     string            `json:"correlation_id"`
-	SchemaVersionSeen string            `json:"schema_version_seen"`
-	KindSeen          EnvelopeKind      `json:"kind_seen"`
+	CauseType seam.RefusalCause `json:"cause_type,omitempty"`
+	// CauseDetail is the producer's own typed cause for a code that covers
+	// several states. ERR-ORPHAN-HELD is the only user today: the code names
+	// the whole owner-recovery family, so the page and the log need the
+	// conversation journal's exact hold cause (dispatch_missing,
+	// attachment_target_mismatch, competing_dispatch, native_candidate_required,
+	// ...) to tell a correct "there is nothing to release" from a coordination
+	// fault. Host-generated, bounded to [a-z0-9_]; never page-supplied text.
+	CauseDetail       string       `json:"cause_detail,omitempty"`
+	CorrelationID     string       `json:"correlation_id"`
+	SchemaVersionSeen string       `json:"schema_version_seen"`
+	KindSeen          EnvelopeKind `json:"kind_seen"`
 }
 
 const (

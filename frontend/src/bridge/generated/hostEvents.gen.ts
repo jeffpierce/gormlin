@@ -14,6 +14,7 @@ export interface BridgeErrorPayload {
   readonly code: Code;
   readonly message: string;
   readonly cause_type?: RefusalCause;
+  readonly cause_detail?: string;
   readonly correlation_id: string;
   readonly schema_version_seen: string;
   readonly kind_seen: EnvelopeKind;

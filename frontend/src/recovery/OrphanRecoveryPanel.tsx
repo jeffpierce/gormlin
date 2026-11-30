@@ -5,10 +5,14 @@ import type { ConversationCoordinate } from '../bridge/generated/conversation.ge
 import type { OrphanInspection, OrphanReleaseAction, OrphanReleaseInput } from '../bridge/orphanRecoveryClient';
 import './orphanRecovery.css';
 import { adminErrorText } from '../admin/adminErrorText';
+import { orphanCheckOutcome, rowBelongsToAttachment } from './orphanRowDecision';
 
 export interface RetainedDispatch {
   readonly operation_id: string; readonly state: string; readonly active: boolean;
   readonly expected_head_id: string; readonly expected_generation: number;
+  /** The attachment whose hydration produced this row (absent on a row from an
+   * older page). The row says nothing about a newer attachment. */
+  readonly attachment_id?: string;
 }
 export interface OrphanRecoveryPanelProps {
   readonly client: HostClient; readonly ready: HostReady | null; readonly coordinate: ConversationCoordinate | null;
@@ -19,6 +23,8 @@ export interface OrphanRecoveryPanelProps {
 }
 type RowState = { inspection?: OrphanInspection; error?: string; releasing?: boolean; released?: string; pending_command?: OrphanReleaseInput; pending_action?: OrphanReleaseAction };
 const messageOf = (value: unknown): string => adminErrorText(value, 'The owner check could not be completed.');
+const checkKey = (dispatch: RetainedDispatch): string =>
+  `${dispatch.operation_id}:${dispatch.expected_generation}:${dispatch.attachment_id ?? ''}`;
 const definitiveCodes = new Set(['ERR-ORPHAN-HELD', 'ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
 const certainRefusal = (value: unknown): boolean => {
   if (typeof value !== 'object' || value === null) return false;
@@ -38,18 +44,24 @@ const qualifiedAction = (inspection?: OrphanInspection): OrphanReleaseAction | u
 
 export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onReleased, qualifiedLiveOperationIds = [] }: OrphanRecoveryPanelProps) {
   const live = new Set(qualifiedLiveOperationIds);
-  const retained = dispatches.filter((dispatch) => dispatch.active && !live.has(dispatch.operation_id));
+  const retained = dispatches.filter((dispatch) => dispatch.active && !live.has(dispatch.operation_id)
+    && rowBelongsToAttachment(dispatch, ready?.attachment?.attachment_id));
+  // A row hydrated under an earlier attachment is not evidence about the new one. Log the deferral once per row instead
+  // of asking the host about a request that belonged to the previous attachment.
+  const staleRows = dispatches.filter((dispatch) => dispatch.active && !live.has(dispatch.operation_id)
+    && !rowBelongsToAttachment(dispatch, ready?.attachment?.attachment_id));
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const checkVersions = useRef<Record<string, number>>({});
   const releaseInFlight = useRef<Record<string, boolean>>({});
   const checked = useRef(new Set<string>());
+  const deferred = useRef(new Set<string>());
   // The owner check is a read the application makes by itself, once per retained request it sees; a failed check is
   // logged, not drawn. Only a request whose owner is gone and may be released is shown: that decision is the person's.
   const inspect = async (dispatch: RetainedDispatch) => {
     if (rows[dispatch.operation_id]?.pending_command !== undefined) return;
     const target = releaseTarget(ready, coordinate, dispatch);
     if (target === null) return;
-    checked.current.add(`${dispatch.operation_id}:${dispatch.expected_generation}`);
+    checked.current.add(checkKey(dispatch));
     const version = (checkVersions.current[dispatch.operation_id] ?? 0) + 1; checkVersions.current[dispatch.operation_id] = version;
     setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], error: undefined, inspection: undefined } }));
     try {
@@ -58,16 +70,34 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
       setRows((current) => ({ ...current, [dispatch.operation_id]: { ...current[dispatch.operation_id], inspection } }));
     } catch (error) {
       if (checkVersions.current[dispatch.operation_id] !== version) return;
+      const outcome = orphanCheckOutcome(error);
+      if (outcome.decision === 'drop') {
+        reportActiveUIEvent({ level: 'info', event: 'chat.state.orphan_check_unavailable', surface: 'chat', operation_id: dispatch.operation_id,
+          ...(coordinate ? { conversation_id: coordinate.conversation_id } : {}), cause: messageOf(error),
+          fields: { cause_detail: outcome.cause, effect: 'row_dropped_not_an_orphan' } });
+        return;
+      }
       reportActiveUIEvent({ level: 'warn', event: 'chat.state.orphan_check_failed', surface: 'chat', operation_id: dispatch.operation_id,
-        ...(coordinate ? { conversation_id: coordinate.conversation_id } : {}), cause: messageOf(error) });
+        ...(coordinate ? { conversation_id: coordinate.conversation_id } : {}), cause: messageOf(error),
+        ...(outcome.cause === undefined ? {} : { fields: { cause_detail: outcome.cause } }) });
     }
   };
-  const retainedKey = retained.map((dispatch) => `${dispatch.operation_id}:${dispatch.expected_generation}`).join(',');
+  const retainedKey = retained.map((dispatch) => `${dispatch.operation_id}:${dispatch.expected_generation}:${dispatch.attachment_id ?? ''}`).join(',');
+  const staleKey = staleRows.map(checkKey).join(',');
   useEffect(() => {
-    for (const dispatch of retained) if (!checked.current.has(`${dispatch.operation_id}:${dispatch.expected_generation}`)) void inspect(dispatch);
+    for (const dispatch of retained) if (!checked.current.has(checkKey(dispatch))) void inspect(dispatch);
+    for (const dispatch of staleRows) {
+      const key = checkKey(dispatch);
+      if (deferred.current.has(key)) continue;
+      deferred.current.add(key);
+      reportActiveUIEvent({ level: 'info', event: 'chat.state.orphan_check_deferred', surface: 'chat', operation_id: dispatch.operation_id,
+        ...(coordinate ? { conversation_id: coordinate.conversation_id } : {}), cause: 'dispatch_row_belongs_to_previous_attachment',
+        fields: { row_attachment_id: dispatch.attachment_id ?? '', current_attachment_id: ready?.attachment?.attachment_id ?? '',
+          effect: 'no check until the current attachment hydration replies' } });
+    }
   // Runs when the retained set or the attachment the check needs changes; inspect reads the rest as it stands.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retainedKey, ready?.attachment?.attachment_id, ready?.attachment?.attachment_revision, coordinate?.conversation_id]);
+  }, [retainedKey, staleKey, ready?.attachment?.attachment_id, ready?.attachment?.attachment_revision, coordinate?.conversation_id]);
   const shown = retained.filter((dispatch) => {
     const row = rows[dispatch.operation_id] ?? {};
     return row.pending_command !== undefined || row.released !== undefined || row.error !== undefined
