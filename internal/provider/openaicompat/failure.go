@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -189,7 +190,7 @@ func (r *run) httpFailure(ctx context.Context, resp *http.Response, out seam.Dis
 	info := readError(raw)
 	retryAfter := retryafter.FromHeaders(resp.Header, time.Now())
 	if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" {
-		r.noteRateLimit(resp.Header, retryAfter)
+		r.noteRateLimit(ctx, resp.Header, retryAfter)
 	}
 	out, err := r.fail(ctx, resp.StatusCode, info, out, retryAfter)
 	// The host read the request and answered it with an error: the effect was
@@ -204,13 +205,27 @@ func (r *run) httpFailure(ctx context.Context, resp *http.Response, out seam.Dis
 	return out, errors.Join(err, usageErr)
 }
 
-func (r *run) noteRateLimit(h http.Header, retryAfter *int64) {
+// noteRateLimit keeps the parsed wait on the attempt's event, where the retry
+// decision uses it. The host's rate-limit header values are routine detail:
+// they stay on their own INFO line, as on main, tied to this attempt by its
+// trace and unit ids, so they do not ride a failure event into Recent problems.
+func (r *run) noteRateLimit(ctx context.Context, h http.Header, retryAfter *int64) {
 	r.u.Set("retry_after_ms", retryAfterValue(retryAfter))
+	names := make([]string, 0, 8)
 	for name := range h {
 		if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "ratelimit-") {
-			r.u.Set(lower, openai.BoundedMessage(h.Get(name)))
+			names = append(names, name)
 		}
 	}
+	if len(names) == 0 {
+		return
+	}
+	sort.Strings(names)
+	attrs := []any{"trace_id", r.u.TraceID(), "unit_id", r.u.UnitID(), "request_id", r.requestID}
+	for _, name := range names {
+		attrs = append(attrs, strings.ToLower(name), openai.BoundedMessage(h.Get(name)))
+	}
+	r.a.log.InfoContext(ctx, "openaicompat rate limit headers", attrs...)
 }
 
 func retryAfterValue(ms *int64) any {

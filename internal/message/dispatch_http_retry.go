@@ -117,19 +117,19 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 		st.lastFailure = failure
 		st.previousAttemptUnit = unit.UnitID()
 		if err := attemptSink.releaseForRetry(); err != nil {
-			return result, end.terminal(errors.Join(dispatchErr, err)), false
+			return result, end.terminalDelivery(dispatchErr, err), false
 		}
 		if st.card == nil {
 			st.card = &providerRetryCard{sink: wrapped, messageID: req.Command.MessageID}
 			if err := st.card.start(failure); err != nil {
-				return result, end.terminal(errors.Join(dispatchErr, err)), false
+				return result, end.terminalDelivery(dispatchErr, err), false
 			}
 		}
 		if err := st.card.progress(retryProgressText(failure, delay, attempt+1)); err != nil {
-			return result, end.terminal(errors.Join(dispatchErr, err)), false
+			return result, end.terminalDelivery(dispatchErr, err), false
 		}
-		// Decided and announced: the adapter attempt that failed is superseded.
-		record.Settle(true, decision)
+		// Decided and announced; the failed adapter attempt is superseded only
+		// once the wait completes and the next attempt goes out (below).
 		stopWait := unit.Stage("retry_wait")
 		waitStarted := time.Now()
 		waitErr := waitForProviderRetry(ctx, delay)
@@ -147,10 +147,13 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 			}
 			result.TerminalEventType = seam.StreamMessageCancelled
 			result.Failure = nil
+			// No retry went out: the held adapter attempt keeps its own failure.
+			record.Settle(false, "retry_wait_cancelled")
 			end.waitCancelled(waitErr)
 			return result, errors.Join(cancelErr, closeErr), false
 		}
 		st.retries++
+		record.Settle(true, decision)
 		end.superseded()
 		return result, dispatchErr, true
 	}
@@ -161,7 +164,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 		if st.card == nil && attempt == 1 {
 			cardText := stoppedRetryText(failure, attempt, st.totalWait, retryStopReason(cause, failure, delay))
 			if err := attemptSink.finish(nil, cardText); err != nil {
-				return result, end.terminal(errors.Join(dispatchErr, err)), false
+				return result, end.terminalDelivery(dispatchErr, err), false
 			}
 			return result, end.terminal(dispatchErr), false
 		}
@@ -172,7 +175,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	}
 	cardText := terminalRetryText(cardFailure, st.retries, attempt, st.totalWait, result, dispatchErr, retryable)
 	if err := attemptSink.finish(st.card, cardText); err != nil {
-		dispatchErr = errors.Join(dispatchErr, err)
+		return result, end.terminalDelivery(dispatchErr, err), false
 	}
 	return result, end.terminal(dispatchErr), false
 }

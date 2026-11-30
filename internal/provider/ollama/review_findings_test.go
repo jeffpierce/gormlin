@@ -138,7 +138,9 @@ func TestMetadataOutcomeIsSettledAfterDecode(t *testing.T) {
 		{"show 401", http.MethodPost, "/api/show", 401, `{"error":"unauthorized"}`, "refused", "http_rejected"},
 		{"show bad json", http.MethodPost, "/api/show", 200, `{"capabilities":`, "failed", "metadata_invalid_json"},
 		{"show error envelope", http.MethodPost, "/api/show", 200, `{"error":"model ` + reviewPrompt + ` not loaded"}`, "failed", "metadata_provider_error"},
-		{"tags 401", http.MethodGet, "/api/tags", 401, `{"error":"unauthorized"}`, "refused", "http_rejected"},
+		// A GET's status is recorded by its readhttp attempt (refused for a 401);
+		// the metadata read names it and keeps the cause (review_round3_test.go).
+		{"tags 401", http.MethodGet, "/api/tags", 401, `{"error":"unauthorized"}`, "completed", "http_rejected"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

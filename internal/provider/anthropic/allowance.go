@@ -94,18 +94,21 @@ func parseFraction(s string) (float64, bool) {
 }
 
 // noteAllowance records what the server said about the subscription. Paid
-// extra usage is operator-actionable: it is the server saying this turn cost cash.
+// extra usage is operator-actionable (the server saying this turn cost cash),
+// so it rides the attempt's event. The rest of the rate-limit header readout is
+// routine detail and stays on its own DEBUG line, as on main, tied to the
+// attempt by its trace and unit ids, so it never rides a failure into Recent
+// problems.
 func noteAllowance(unit *diag.Unit, log *slog.Logger, a *seam.Allowance, model string) {
 	if a == nil {
 		log.Debug("anthropic: no subscription allowance headers on response", "model", model)
 		return
 	}
-	unit.Set("allowance.representative_claim", a.RepresentativeClaim)
-	unit.Set("allowance.five_hour_reported", a.FiveHour != nil)
-	unit.Set("allowance.seven_day_reported", a.SevenDay != nil)
-	unit.Set("allowance.overage_billed", a.OverageBilled)
-	unit.Set("allowance.suspected_overage", a.SuspectedOverage)
+	log.Debug("anthropic: subscription allowance read", "model", model, "trace_id", unit.TraceID(), "unit_id", unit.UnitID(),
+		"representative_claim", a.RepresentativeClaim, "five_hour_reported", a.FiveHour != nil,
+		"seven_day_reported", a.SevenDay != nil, "overage_billed", a.OverageBilled, "suspected_overage", a.SuspectedOverage)
 	if a.OverageBilled {
+		unit.Set("allowance.overage_billed", true)
 		unit.MarkOperatorActionable()
 	}
 }

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -139,6 +140,7 @@ type AttemptRecord struct {
 type heldAttempt struct {
 	u   *diag.Unit
 	err error
+	at  time.Time // when the adapter finished; the rest is the owner's hold
 }
 
 func (r *AttemptRecord) ran() {
@@ -149,7 +151,7 @@ func (r *AttemptRecord) ran() {
 
 func (r *AttemptRecord) hold(u *diag.Unit, err error) {
 	r.mu.Lock()
-	r.held = append(r.held, heldAttempt{u: u, err: err})
+	r.held = append(r.held, heldAttempt{u: u, err: err, at: time.Now()})
 	r.mu.Unlock()
 }
 
@@ -166,7 +168,11 @@ func (r *AttemptRecord) AdapterRan() bool {
 
 // Settle ends every held attempt with the owner's decision: superseded when
 // retried is true, otherwise with the outcome its own error gives it (the
-// actual failure, written at its own severity). It is safe to call more than
+// actual failure, written at its own severity). The owner calls it with
+// retried true only once the next attempt is actually going out, so a Stop
+// during the wait leaves the failure as the outcome. The time held for the
+// decision is its own stage (held_for_owner), so the attempt's own stages
+// still say how long the HTTP exchange took. It is safe to call more than
 // once; later calls find nothing held.
 func (r *AttemptRecord) Settle(retried bool, decision string) {
 	if r == nil {
@@ -178,6 +184,7 @@ func (r *AttemptRecord) Settle(retried bool, decision string) {
 	r.mu.Unlock()
 	for _, h := range held {
 		h.u.Set("retry_decision", decision)
+		h.u.AddStage("held_for_owner", time.Since(h.at))
 		if retried {
 			h.u.SetOutcome(seam.UnitOutcomeSuperseded)
 		}

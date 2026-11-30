@@ -33,7 +33,8 @@ func (a *Authority) unitLog() *slog.Logger {
 // attempt that ran is the outcome and severity of record (its own failure,
 // settled with retry_decision), so this unit writes no second ERROR and never
 // turns a refusal into a failure; only when no adapter attempt ran is this
-// unit the record, failed with its own cause.
+// unit the record, failed with its own cause. A failure to deliver the answer
+// downstream is this unit's own and always its outcome.
 type providerAttemptEnd struct {
 	unit        *diag.Unit
 	record      *provider.AttemptRecord
@@ -42,10 +43,24 @@ type providerAttemptEnd struct {
 	failure     provider.HTTPRetryFailure
 	dispatchErr error
 	decision    string
+	deliveryErr error // the answer could not be passed downstream
 }
 
-func (e *providerAttemptEnd) started() bool {
-	return e.result.Started == nil || *e.result.Started
+// sendEffect is what the adapter's outcome shows about the request: none when
+// it says nothing was sent, observed when it says so or a host status came
+// back, and unknown otherwise. A missing Started is not a send: an adapter
+// leaves it unset exactly when it cannot tell (an uncertain send).
+func (e *providerAttemptEnd) sendEffect() seam.EffectState {
+	switch {
+	case e.result.Started != nil && !*e.result.Started:
+		return seam.EffectNone
+	case e.result.Started != nil, e.failure.Status > 0:
+		return seam.EffectObserved
+	}
+	if status, _ := observedHTTPIdentity(e.result); status != 0 {
+		return seam.EffectObserved
+	}
+	return seam.EffectUnknown
 }
 
 // superseded ends a retried attempt: the cause is the failure that was retried.
@@ -66,13 +81,30 @@ func (e *providerAttemptEnd) waitCancelled(waitErr error) {
 	e.unit.SetCause(c)
 }
 
+// terminalDelivery ends an attempt whose answer could not be passed on:
+// deliveryErr is kept apart so the unit fails on it, not on the adapter's end.
+func (e *providerAttemptEnd) terminalDelivery(dispatchErr, deliveryErr error) error {
+	e.deliveryErr = deliveryErr
+	return e.terminal(errors.Join(dispatchErr, deliveryErr))
+}
+
 // terminal ends an attempt the loop did not retry and returns err unchanged.
 // It settles any adapter attempt still held first, with its own outcome.
 func (e *providerAttemptEnd) terminal(err error) error {
 	e.err = err
 	e.record.Settle(false, e.decision)
+	completed := err == nil && e.result.TerminalEventType == seam.StreamMessageCompleted
 	switch {
-	case err == nil && e.result.TerminalEventType == seam.StreamMessageCompleted:
+	case e.deliveryErr != nil:
+		e.unit.SetOutcome(seam.UnitOutcomeFailed)
+		e.unit.Set("outcome_of_record", "provider_attempt")
+		if e.result.TerminalEventType == seam.StreamMessageCompleted {
+			e.unit.SetEffect(seam.EffectCommitted)
+		} else {
+			e.unit.SetEffect(e.sendEffect())
+		}
+		e.unit.SetCause(e.deliveryCause())
+	case completed:
 		e.unit.SetEffect(seam.EffectCommitted)
 	case e.record.AdapterRan():
 		// The adapter's own event records this end (for a stopped retry, the
@@ -84,11 +116,7 @@ func (e *providerAttemptEnd) terminal(err error) error {
 			e.unit.SetCause(e.httpCause("retries_stopped"))
 			break
 		}
-		if e.started() {
-			e.unit.SetEffect(seam.EffectObserved)
-		} else {
-			e.unit.SetEffect(seam.EffectNone)
-		}
+		e.unit.SetEffect(e.sendEffect())
 		if c, ok := durableDispatchCause(err, e.result.Failure); ok {
 			e.unit.SetCause(c)
 		}
@@ -100,13 +128,19 @@ func (e *providerAttemptEnd) terminal(err error) error {
 		e.unit.SetCause(e.httpCause("retries_stopped"))
 	default:
 		// No adapter attempt event exists (the request was refused before an
-		// adapter ran, or the adapter writes none): this unit is the record and
-		// its outcome comes from err.
+		// adapter ran, or the adapter writes none): this unit is the record.
 		e.unit.Set("outcome_of_record", "provider_attempt")
 		if e.result.Started != nil && *e.result.Started {
 			e.unit.SetEffect(seam.EffectObserved)
 		} else {
 			e.unit.SetEffect(seam.EffectNone) // nothing reports a request sent
+		}
+		if err == nil {
+			// No Go error is not success: a typed failure, or no completed
+			// terminal, is what the adapter reported.
+			e.unit.SetOutcome(e.noErrorOutcome())
+			e.unit.SetCause(e.noErrorCause())
+			break
 		}
 		if c, ok := durableDispatchCause(err, e.result.Failure); ok {
 			e.unit.SetCause(c)
@@ -115,11 +149,45 @@ func (e *providerAttemptEnd) terminal(err error) error {
 	return err
 }
 
+// noErrorOutcome is the outcome of an attempt that ended without a Go error
+// and without a completed terminal.
+func (e *providerAttemptEnd) noErrorOutcome() seam.UnitOutcome {
+	if e.result.Failure == nil && e.result.TerminalEventType == seam.StreamMessageCancelled {
+		return seam.UnitOutcomeCancelled
+	}
+	return seam.UnitOutcomeFailed
+}
+
+func (e *providerAttemptEnd) noErrorCause() seam.Cause {
+	if c, ok := durableDispatchCause(nil, e.result.Failure); ok {
+		return c
+	}
+	terminal := string(e.result.TerminalEventType)
+	if terminal == "" {
+		terminal = "none"
+	}
+	return seam.Cause{Code: seam.CodeStreamTerminalLost, Source: "message.provider_attempt", Type: "no_completed_terminal",
+		Phase: seam.PhaseStream, Detail: "The provider attempt returned no error and no completed reply (terminal " + terminal + ").",
+		Chain: []string{"terminal_event_type=" + terminal}}
+}
+
+// deliveryCause is the downstream delivery failure, with the adapter's own
+// end kept beneath it.
+func (e *providerAttemptEnd) deliveryCause() seam.Cause {
+	c := seam.Cause{Source: "message.provider_attempt", Type: "delivery_failed", Phase: seam.PhaseCommit,
+		Detail: "The provider's answer could not be passed on to the conversation.",
+		Chain:  []string{policyText(e.deliveryErr.Error())}}
+	if dc, ok := durableDispatchCause(e.dispatchErr, e.result.Failure); ok {
+		c.Chain = append(c.Chain, policyText(dc.Source+":"+dc.Type+": "+dc.Detail))
+	}
+	return c
+}
+
 // failureEffect: a status means the host read the request and answered; a
 // retried transport failure leaves the effect unknown.
 func (e *providerAttemptEnd) failureEffect() seam.EffectState {
 	switch {
-	case !e.started():
+	case e.result.Started != nil && !*e.result.Started:
 		return seam.EffectNone
 	case e.failure.Status > 0:
 		return seam.EffectObserved

@@ -65,6 +65,12 @@ func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []
 		}
 		unit.SetCause(seam.Cause{Source: "provider.ollama", Type: "http_rejected", Phase: seam.PhaseProvider,
 			Detail: "HTTP " + strconv.Itoa(resp.StatusCode) + " from " + endpoint})
+		if method == http.MethodGet && resp.StatusCode >= 400 {
+			// The GET's own attempt event (readhttp) records every 4xx and 5xx
+			// as refused or failed and writes the one ERROR; this read names it.
+			unit.SetOutcome(seam.UnitOutcomeCompleted)
+			unit.Set("outcome_of_record", "read_attempt")
+		}
 		return "", &HTTPError{Code: resp.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, metadataLimit+1))
