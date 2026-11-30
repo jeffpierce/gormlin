@@ -19,6 +19,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -70,7 +71,7 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 	gate := GateFusedCandidates(fused)
 	log := s.stageLog(op, "", Generation{})
 	log.Debug("recall_fuse", "k", RRFK, "fused", len(fused), "top_rank", recallTopRank(fused))
-	s.gateLog(log, gate)
+	recordRecallGate(diag.UnitFrom(ctx), gate)
 
 	page.GateReasonCode = seam.PalaceRecallGate(gate.ReasonCode)
 	accepted := gate.Candidates

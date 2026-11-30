@@ -193,13 +193,3 @@ func (s *RecallService) graphContext(ctx context.Context, view View, normalized 
 	raw, err := json.Marshal(shaped)
 	return raw, err
 }
-
-// doneLog is the contract's recall_done line: the one line an operator can
-// always find for a call, present whether the call completed, refused or
-// failed.
-func (s *RecallService) doneLog(op, database string, started time.Time, count int,
-	method, reason, outcome, cause string) {
-	s.log.Debug("recall_done", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-		"count", count, "search_method", method, "reason", reason,
-		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome, "cause", cause)
-}

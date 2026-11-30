@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // writeAfterAcquire is the Store with one change: right after it hands a run
@@ -61,10 +63,14 @@ func slowWhiffOllama(delay time.Duration, stop <-chan struct{}) http.Handler {
 
 func whiffDoneLine(t *testing.T, f *whiffFixture) whiffLogRecord {
 	t.Helper()
-	info := slog.LevelInfo
-	lines := f.logs.matching(&info, "whiff done")
+	var lines []whiffLogRecord
+	for _, record := range f.logs.matching(nil, diag.UnitEventMessage) {
+		if record.attrs["unit_kind"] == whiffUnitKind {
+			lines = append(lines, record)
+		}
+	}
 	if len(lines) != 1 {
-		t.Fatalf("whiff done lines = %d, want exactly one per whiff", len(lines))
+		t.Fatalf("whiff unit events = %d, want exactly one per whiff", len(lines))
 	}
 	return lines[0]
 }
@@ -119,11 +125,8 @@ func TestWhiffKeepsCandidatesWhileAWriterCommits(t *testing.T) {
 		t.Fatalf("generation did not move during the whiff: acquired=%v current=%+v err=%v", source.acquired, current, err)
 	}
 	done := whiffDoneLine(t, f)
-	if done.attrs["outcome"] != "completed" || done.attrs["views"] != "held" || done.attrs["degraded"] != "false" {
+	if done.attrs["outcome"] != "completed" || done.attrs["whiff_outcome"] != "completed" || done.attrs["views"] != "held" || done.attrs["degraded"] != "false" {
 		t.Fatalf("whiff done = %s", done)
-	}
-	if _, reported := done.attrs["budget_ms"]; reported {
-		t.Fatalf("whiff done still reports a budget: %s", done)
 	}
 	for _, record := range f.logs.matching(nil, "") {
 		if record.level >= slog.LevelWarn && strings.HasPrefix(record.msg, "whiff") {
@@ -161,24 +164,13 @@ func TestWhiffWaitsForASlowEmbedding(t *testing.T) {
 		t.Fatalf("slow embedding returned no hits; considered=%d segments=%d", observation.Considered, observation.PromptSegments)
 	}
 	done := whiffDoneLine(t, f)
-	if done.attrs["outcome"] != "completed" || done.attrs["degraded"] != "false" {
+	if done.attrs["outcome"] != "completed" || done.attrs["whiff_outcome"] != "completed" || done.attrs["degraded"] != "false" {
 		t.Fatalf("whiff done = %s", done)
 	}
-	if _, reported := done.attrs["budget_ms"]; reported {
-		t.Fatalf("whiff done still reports a budget: %s", done)
+	if done.attrs["slow_stage"] == "" || done.attrs["slow_stage_ms"] == "" {
+		t.Fatalf("whiff unit does not name the slow stage and its wait: %s", done)
 	}
-	if _, reported := done.attrs["budget_reached"]; reported {
-		t.Fatalf("whiff done still reports budget_reached: %s", done)
-	}
-	info := slog.LevelInfo
-	slow := f.logs.matching(&info, "whiff waited on a slow stage")
-	if len(slow) != 1 {
-		t.Fatalf("slow-stage lines = %d, want exactly one: %v", len(slow), slow)
-	}
-	if slow[0].attrs["stage"] == "" || slow[0].attrs["stage_ms"] == "" || slow[0].attrs["elapsed_ms"] == "" {
-		t.Fatalf("slow-stage line does not name the stage and the wait: %s", slow[0])
-	}
-	t.Logf("the slow stage the message waited on: %s", slow[0])
+	t.Logf("the slow stage the message waited on: %s", done)
 }
 
 // TestWhiffStopsWhenTheCallerCancels pins the other end of the contract: with
@@ -217,10 +209,8 @@ func TestWhiffStopsWhenTheCallerCancels(t *testing.T) {
 	if done.attrs["outcome"] != "cancelled" {
 		t.Fatalf("whiff done = %s, want outcome cancelled", done)
 	}
-	for _, record := range f.logs.matching(nil, "") {
-		if record.level >= slog.LevelWarn && strings.HasPrefix(record.msg, "whiff") {
-			t.Fatalf("cancelled whiff warned: %s", record)
-		}
+	if done.level >= slog.LevelWarn {
+		t.Fatalf("caller cancellation unexpectedly warned: %s", done)
 	}
 }
 

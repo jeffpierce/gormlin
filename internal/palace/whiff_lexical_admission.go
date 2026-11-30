@@ -13,16 +13,15 @@
 // candidate, so here it is rejected; with the dense arm degraded the rejection
 // names that. Dense and exact-anchor candidates keep their admission.
 //
-// Only meaningful words count toward the 2: stopwords and 1-2 char tokens are\n// dropped first (whiff_stopwords.go; gormlin_bugs:54 live, "it,you,the" passed).\n// An all-stopword match is rejected as stopword_terms_only.\n//\n// Every decision logs one INFO line, bounded per run (whiffAdmissionLogCap) and
-// carrying at most whiffAdmissionLogTerms query terms of whiffAdmissionTermRunes
-// runes each: terms are the operator's own short query tokens, never a body.
+// Only meaningful words count toward the 2: stopwords and 1-2 char tokens are\n// dropped first (whiff_stopwords.go; gormlin_bugs:54 live, "it,you,the" passed).\n// An all-stopword match is rejected as stopword_terms_only.\n//\n// Every decision is counted on the whiff's one unit event (whiff_unit.go):
+// admitted or refused, and by the rule that decided it, so a message's
+// admissions read as one histogram instead of one line per candidate. The
+// terms each decision matched stay visible as the event's bounded
+// matched_terms field (whiff_matched_terms.go).
 package palace
 
 import (
-	"fmt"
-	"strings"
-	"unicode/utf8"
-
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -37,12 +36,6 @@ const (
 	whiffRuleTermsUnobserved      = "single_field_terms_unobserved"
 	whiffRuleStopwordsOnly        = "stopword_terms_only"
 	whiffRuleArmUnobserved        = "arm_unobserved"
-)
-
-const (
-	whiffAdmissionLogCap    = 32
-	whiffAdmissionLogTerms  = 8
-	whiffAdmissionTermRunes = 32
 )
 
 // whiffLexicalAdmission decides whether one gated candidate may become an
@@ -82,60 +75,27 @@ func whiffLexicalAdmission(arm WhiffArm, evidence *seam.PalaceRecallEvidence, de
 	return false, whiffRuleSingleTermNeedsDense
 }
 
-// admitWhiffCandidate applies whiffLexicalAdmission to one page item and logs
-// the decision at INFO, at most whiffAdmissionLogCap lines per run.
-func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, item seam.PalaceRecallItem, arm WhiffArm,
-	denseDown bool, segment int) bool {
+// admitWhiffCandidate applies whiffLexicalAdmission to one page item, counts
+// the decision on the run's unit and adds its matched terms to the unit's
+// bounded matched_terms field (whiff_matched_terms.go).
+func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, source whiffAdmissionSource, item seam.PalaceRecallItem,
+	arm WhiffArm, denseDown bool) bool {
 	evidence := item.Evidence
 	if evidence == nil {
 		evidence = &seam.PalaceRecallEvidence{}
 	}
 	admitted, rule := whiffLexicalAdmission(arm, evidence, denseDown)
 	terms, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
-	run.admissionLogs++
-	switch {
-	case run.admissionLogs <= whiffAdmissionLogCap:
-		p.log.Info("whiff_admission", "module", string(seam.ModulePalaceToolFace),
-			"memory", fmt.Sprintf("%s:%d", item.Database, item.Memory.ID),
-			"arm", string(arm), "arms", whiffEvidenceArms(evidence), "admitted", admitted, "rule", rule,
-			"matched_term_count", len(terms), "dropped_stopwords", dropped,
-			"matched_fields", evidence.BM25FMatchedFields,
-			"matched_terms", whiffBoundedTerms(terms),
-			"dense_degraded", denseDown, "segment", segment)
-	case run.admissionLogs == whiffAdmissionLogCap+1:
-		p.log.Info("whiff_admission_log_capped", "module", string(seam.ModulePalaceToolFace),
-			"cap", whiffAdmissionLogCap, "cause", "per_message_log_bound",
-			"note", "later decisions this message are enforced but not logged")
+	recordWhiffMatchedTerms(run, source, item, arm, rule, admitted, terms)
+	unit := diag.UnitFrom(run.ctx)
+	if admitted {
+		unit.Count("admission.admitted", 1)
+	} else {
+		unit.Count("admission.refused", 1)
+	}
+	unit.Count("admission."+rule, 1)
+	if dropped > 0 {
+		unit.Count("admission.dropped_stopwords", int64(dropped))
 	}
 	return admitted
-}
-
-// whiffEvidenceArms names every arm that published evidence for the item.
-func whiffEvidenceArms(evidence *seam.PalaceRecallEvidence) string {
-	arms := make([]string, 0, 3)
-	if evidence.AnchorKind != "" {
-		arms = append(arms, "anchor")
-	}
-	if evidence.DenseRawCosine != 0 {
-		arms = append(arms, fmt.Sprintf("dense(%.3f)", evidence.DenseRawCosine))
-	}
-	if evidence.BM25FScore != 0 {
-		arms = append(arms, fmt.Sprintf("lexical(%.3f)", evidence.BM25FScore))
-	}
-	return strings.Join(arms, "+")
-}
-
-// whiffBoundedTerms caps the logged term list and each term's length.
-func whiffBoundedTerms(terms []string) []string {
-	if len(terms) > whiffAdmissionLogTerms {
-		terms = terms[:whiffAdmissionLogTerms]
-	}
-	out := make([]string, len(terms))
-	for i, term := range terms {
-		if utf8.RuneCountInString(term) > whiffAdmissionTermRunes {
-			term = string([]rune(term)[:whiffAdmissionTermRunes])
-		}
-		out[i] = term
-	}
-	return out
 }

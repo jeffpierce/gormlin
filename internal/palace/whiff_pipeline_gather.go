@@ -9,6 +9,7 @@
 package palace
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -70,8 +71,11 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	opts.GraphContext = false
 	opts.GraphExpand = false
 
+	// The segment's recall unit carries its index. Protected terms include the
+	// whole prompt's credential spans and those of the text recall tokenizes.
+	source := run.admissionSource(segment, opts.Query)
 	retrievalStarted := time.Now()
-	page, err := p.recallPage(run, opts)
+	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts)
 	run.report.observeStage(whiffStageRecall, time.Since(retrievalStarted))
 	if err != nil {
 		if run.ctx.Err() != nil {
@@ -113,7 +117,7 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 		arm, score, terms := whiffArmEvidence(item)
 		// A lexical-only candidate must match 2+ distinct terms or 2+ fields
 		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision logs.
-		if !p.admitWhiffCandidate(run, item, arm, page.Degradation != nil, segment.Index) {
+		if !p.admitWhiffCandidate(run, source, item, arm, page.Degradation != nil) {
 			continue
 		}
 		candidates = append(candidates, WhiffCandidate{
@@ -154,15 +158,15 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 // Views with the run's batch vector when recall can take them, otherwise
 // through the seam, naming its scope from how many databases the pipeline was
 // built over.
-func (p *WhiffPipeline) recallPage(run *whiffRun, opts seam.RecallOptions) (seam.PalaceRecallPage, error) {
+func (p *WhiffPipeline) recallPage(ctx context.Context, run *whiffRun, opts seam.RecallOptions) (seam.PalaceRecallPage, error) {
 	if run.pinned != nil {
-		return run.pinned.recallOnViews(run.ctx, run.set, p.databases, opts, run.vectors[opts.Query], run.profile)
+		return run.pinned.recallOnViews(ctx, run.set, p.databases, opts, run.vectors[opts.Query], run.profile)
 	}
 	if len(p.databases) == 1 {
-		return p.recall.RecallSingle(run.ctx, seam.PalaceRecallSingleRequest{
+		return p.recall.RecallSingle(ctx, seam.PalaceRecallSingleRequest{
 			Database: p.databases[0], RecallOptions: opts})
 	}
-	return p.recall.RecallMany(run.ctx, seam.PalaceRecallManyRequest{
+	return p.recall.RecallMany(ctx, seam.PalaceRecallManyRequest{
 		Databases: p.databases, RecallOptions: opts})
 }
 
