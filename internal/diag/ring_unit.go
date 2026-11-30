@@ -39,6 +39,7 @@ func projectUnitRow(e *Entry) {
 	if kind == "" && outcome == "" {
 		return
 	}
+	e.unitEvent = true
 	if detail, ok := a["cause.detail"]; ok {
 		a["cause.detail"], _ = RedactOperatorSummary(detail)
 	}

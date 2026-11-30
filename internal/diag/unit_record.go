@@ -140,7 +140,7 @@ func (u *Unit) SetCause(c seam.Cause) {
 	}
 	c.Chain = append([]string(nil), c.Chain...)
 	u.mu.Lock()
-	u.cause = c
+	u.cause, u.causeRef = c, ""
 	u.mu.Unlock()
 }
 

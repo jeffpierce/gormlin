@@ -53,8 +53,9 @@ type UnitEvent struct {
 	TraceIDConflict string
 	OutcomeInvalid  string
 	EffectInvalid   string
-	// CauseEventID names the child event that already recorded Cause, when
-	// this unit ended partial or failed with it (unit_recorded.go).
+	// CauseEventID names the event that already recorded Cause, when this
+	// unit ended partial or failed with it through SetCauseFrom
+	// (unit_recorded.go).
 	CauseEventID string
 }
 
@@ -106,7 +107,7 @@ func (u *Unit) finish(err error, p any) {
 		unitEmitFailures.Add(1)
 		return
 	}
-	u.recordOnParent(ev)
+	u.noteWritten(ev)
 }
 
 // buildGuarded builds the event and reports false if building panicked.
@@ -127,7 +128,7 @@ func (u *Unit) buildGuarded(err error, p any, ended time.Time) (ev UnitEvent, ro
 // listener is installed. A routine event the floor drops costs no LazyValue.
 func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	u.mu.Lock()
-	setOutcome, setEffect, setCause := u.outcome, u.effect, u.cause
+	setOutcome, setEffect, setCause, causeRef := u.outcome, u.effect, u.cause, u.causeRef
 	stages := make([]UnitStage, len(u.stages))
 	for i, s := range u.stages {
 		stages[i] = UnitStage{Name: s.name, Duration: s.d}
@@ -179,7 +180,7 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	}
 	ev.Cause = boundCause(ev.Cause)
 	if !ev.Panicked {
-		ev.CauseEventID = u.recordedEventFor(ev.Outcome, ev.Cause)
+		ev.CauseEventID = causeEventFor(ev.Outcome, causeRef)
 	}
 	return ev, route
 }

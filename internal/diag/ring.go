@@ -31,6 +31,9 @@ type Entry struct {
 	Cause           string            `json:"cause,omitempty"`
 	Attrs           map[string]string `json:"attrs"`
 	PreviousSession bool              `json:"previous_session"`
+	// unitEvent: the row is a canonical unit event's (projectUnitRow), the
+	// only rows that fold (ring_fold.go).
+	unitEvent bool
 }
 
 // CountsForBadge is the single host rule for diagnostic badge counts: only

@@ -13,12 +13,11 @@ import (
 )
 
 // passShape runs one parent pass that starts n child offers which each fail
-// and record their cause, then ends partial with the first failure's cause,
-// the way a reconcile pass reports the offers it swallowed. phase is the
-// phase the parent states (a review pass states its own).
-func passShape(log *slog.Logger, n int, phase seam.Phase) {
+// and record their cause, then ends partial with the first failure, named by
+// its ref, the way a reconcile pass reports the offers it swallowed.
+func passShape(log *slog.Logger, n int) {
 	ctx, pass := StartUnit(context.Background(), log, UnitSpec{Kind: "test.reconcile", Module: seam.ModuleDiag})
-	var first seam.Cause
+	var first CauseRef
 	for i := range n {
 		_, offer := StartUnit(ctx, log, UnitSpec{Kind: "test.worktree.offer", Module: seam.ModuleDiag})
 		c := seam.Cause{Code: "ERR-SYNTH-OFFER", Source: "test", Type: "offer_failed", Phase: seam.PhaseCommit,
@@ -28,13 +27,12 @@ func passShape(log *slog.Logger, n int, phase seam.Phase) {
 		offer.SetCause(c)
 		offer.End(nil)
 		if i == 0 {
-			first = c
+			first = offer.FailureRef()
 		}
 	}
-	first.Phase = phase
 	pass.SetOutcome(seam.UnitOutcomePartial)
 	pass.SetEffect(seam.EffectCommitted)
-	pass.SetCause(first)
+	pass.SetCauseFrom(first)
 	pass.End(nil)
 }
 
@@ -50,12 +48,9 @@ func ringFor(t *testing.T) (*Ring, *slog.Logger, *bytes.Buffer) {
 // partial because of them is folded into the first offer's row. The pass's
 // own event still reaches every sink at ERROR, partial, with the cause.
 func TestChildCausedFailurePagesOnce(t *testing.T) {
-	for _, c := range []struct {
-		n     int
-		phase seam.Phase
-	}{{1, seam.PhaseReconciliation}, {3, seam.PhaseReconciliation}, {1, seam.PhaseCommit}, {3, seam.PhaseCommit}} {
+	for _, c := range []struct{ n int }{{1}, {3}} {
 		ring, log, out := ringFor(t)
-		passShape(log, c.n, c.phase)
+		passShape(log, c.n)
 		rows, _, _, badge, _ := ring.Snapshot(0, 50)
 		if len(rows) != c.n || badge != c.n {
 			t.Fatalf("%d failed offers: %d rows, badge %d: %+v", c.n, len(rows), badge, rows)
@@ -105,10 +100,13 @@ func TestGrandparentFoldsIntoTheChildRow(t *testing.T) {
 	ctx, outer := StartUnit(context.Background(), log, UnitSpec{Kind: "test.outer", Module: seam.ModuleDiag})
 	ctx, advance := StartUnit(ctx, log, UnitSpec{Kind: "test.review.advance", Module: seam.ModuleDiag})
 	_, step := StartUnit(ctx, log, UnitSpec{Kind: "test.review.step", Module: seam.ModuleDiag})
-	for _, u := range []*Unit{step, advance, outer} {
-		u.SetOutcome(seam.UnitOutcomeFailed)
-		u.SetCause(cause)
-		u.End(nil)
+	step.SetOutcome(seam.UnitOutcomeFailed)
+	step.SetCause(cause)
+	step.End(nil)
+	for _, pair := range [][2]*Unit{{advance, step}, {outer, advance}} {
+		pair[0].SetOutcome(seam.UnitOutcomeFailed)
+		pair[0].SetCauseFrom(pair[1].FailureRef())
+		pair[0].End(nil)
 	}
 	rows, _, _, badge, _ := ring.Snapshot(0, 50)
 	if len(rows) != 1 || badge != 1 || rows[0].Attrs[alsoEndedKey] != "test.review.advance failed; test.outer failed" {
@@ -124,7 +122,7 @@ func TestPreviousSessionFoldsAParentIntoItsChildRow(t *testing.T) {
 		func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
 	} {
 		var file bytes.Buffer
-		passShape(slog.New(New(newSink(&file))), 3, seam.PhaseReconciliation)
+		passShape(slog.New(New(newSink(&file))), 3)
 		ring := NewRing()
 		format := "json"
 		if !bytes.HasPrefix(file.Bytes(), []byte("{")) {
@@ -137,5 +135,91 @@ func TestPreviousSessionFoldsAParentIntoItsChildRow(t *testing.T) {
 		if len(rows) != 3 || rows[2].Attrs[alsoEndedKey] != "test.reconcile partial" {
 			t.Fatalf("%s: %d rows: %+v", format, len(rows), rows)
 		}
+	}
+}
+
+// Nothing folds by value: a separate failure whose cause equals a child's,
+// set with SetCause, pages on its own, and a ref names exactly one event, so
+// a sibling with the same text keeps its own row. A later SetCause drops the
+// ref; a ref from another trace sets the cause and pages on its own.
+func TestFoldIsByEventIdentityNotByCauseValue(t *testing.T) {
+	same := seam.Cause{Code: "ERR-SYNTH-OFFER", Source: "test", Type: "offer_failed", Detail: "synthetic <redacted> failure"}
+	fail := func(ctx context.Context, log *slog.Logger, kind string) *Unit {
+		_, u := StartUnit(ctx, log, UnitSpec{Kind: kind, Module: seam.ModuleDiag})
+		u.SetOutcome(seam.UnitOutcomeFailed)
+		u.SetCause(same)
+		u.End(nil)
+		return u
+	}
+	for name, c := range map[string]struct {
+		end       func(ctx context.Context, log *slog.Logger, pass *Unit)
+		rows      int
+		foldsInto string
+	}{
+		"same value, no ref": {func(ctx context.Context, log *slog.Logger, pass *Unit) {
+			fail(ctx, log, "test.offer.a")
+			pass.SetCause(same)
+		}, 2, ""},
+		"ref to one of two siblings with the same text": {func(ctx context.Context, log *slog.Logger, pass *Unit) {
+			a := fail(ctx, log, "test.offer.a")
+			fail(ctx, log, "test.offer.b")
+			pass.SetCauseFrom(a.FailureRef())
+		}, 2, "test.offer.a"},
+		"ref replaced by a later SetCause": {func(ctx context.Context, log *slog.Logger, pass *Unit) {
+			a := fail(ctx, log, "test.offer.a")
+			pass.SetCauseFrom(a.FailureRef())
+			pass.SetCause(same)
+		}, 2, ""},
+		"ref from another trace": {func(ctx context.Context, log *slog.Logger, pass *Unit) {
+			other := fail(context.Background(), log, "test.offer.a")
+			pass.SetCauseFrom(other.FailureRef())
+		}, 2, ""},
+		"ref before the child ended": {func(ctx context.Context, log *slog.Logger, pass *Unit) {
+			_, a := StartUnit(ctx, log, UnitSpec{Kind: "test.offer.a", Module: seam.ModuleDiag})
+			pass.SetCauseFrom(a.FailureRef())
+			pass.SetCause(same)
+			a.SetOutcome(seam.UnitOutcomeFailed)
+			a.SetCause(same)
+			a.End(nil)
+		}, 2, ""},
+	} {
+		ring, log, out := ringFor(t)
+		ctx, pass := StartUnit(context.Background(), log, UnitSpec{Kind: "test.reconcile", Module: seam.ModuleDiag})
+		c.end(ctx, log, pass)
+		pass.SetOutcome(seam.UnitOutcomePartial)
+		pass.SetEffect(seam.EffectCommitted)
+		pass.End(nil)
+		rows, _, _, badge, _ := ring.Snapshot(0, 50)
+		if len(rows) != c.rows || badge != c.rows {
+			t.Fatalf("%s: %d rows, badge %d: %+v", name, len(rows), badge, rows)
+		}
+		folded := ""
+		for _, r := range rows {
+			if r.Attrs[alsoEndedKey] != "" {
+				folded = r.Attrs["unit_kind"]
+			}
+		}
+		if folded != c.foldsInto {
+			t.Fatalf("%s: folded into %q, want %q: %+v", name, folded, c.foldsInto, rows)
+		}
+		if c.foldsInto == "" && strings.Contains(out.String(), KeyCauseEventID) {
+			t.Fatalf("%s: an event names a cause event: %s", name, out.String())
+		}
+	}
+}
+
+// A plain record that carries cause_event_id is a row of its own; only a
+// unit event folds, and only into a unit event's row of the same trace.
+func TestPlainRecordNamingAnEventDoesNotFold(t *testing.T) {
+	ring, log, _ := ringFor(t)
+	_, u := StartUnit(context.Background(), log, UnitSpec{Kind: "test.offer", Module: seam.ModuleDiag})
+	u.SetOutcome(seam.UnitOutcomeFailed)
+	u.SetCause(seam.Cause{Code: "ERR-SYNTH", Source: "test", Type: "t", Detail: "synthetic failure"})
+	u.End(nil)
+	rows, _, _, _, _ := ring.Snapshot(0, 50)
+	log.Error("synthetic plain error", KeyCauseEventID, rows[0].Attrs["event_id"], "trace_id", rows[0].TraceID)
+	rows, _, _, badge, _ := ring.Snapshot(0, 50)
+	if len(rows) != 2 || badge != 2 {
+		t.Fatalf("rows %d, badge %d: %+v", len(rows), badge, rows)
 	}
 }
