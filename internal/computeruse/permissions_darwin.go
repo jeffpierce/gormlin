@@ -33,6 +33,17 @@ func OSPermissions() int { return int(C.cu_mac_permissions()) }
 // opens Gormlin's permissions window and keeps the rows current until every one is granted,
 // the operator closes the window, or the poll limit is reached.
 func RequestOSPermissions(log *slog.Logger) {
+	// PROBE ONLY (branch probe/mac-mirror, never for the line): Jeff, Mon 2026-11-30 13:53 PT,
+	// 'I'm not giving permissions for an app that's not done yet'. While the mirror probe file
+	// exists this build asks macOS for nothing at launch: no permissions helper (whose
+	// CGRequestScreenCaptureAccess raises the Screen Recording prompt), no permissions window,
+	// no reset of missing rows. The probe only needs typing in a page.
+	if home, homeErr := os.UserHomeDir(); homeErr == nil {
+		if _, statErr := os.Stat(home + "/.gormlin/mac-mirror-probe"); statErr == nil {
+			log.Info("computer use permissions not requested: mirror probe build", "module", "computer", "receipt", true)
+			return
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Warn("computer use permissions not checked", "module", "computer", "cause", err.Error())
