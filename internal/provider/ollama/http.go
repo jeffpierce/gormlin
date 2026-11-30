@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -37,6 +36,15 @@ func (e *HTTPError) DispatchCause() seam.UnderlyingCause {
 		message = fmt.Sprintf("Ollama rejected the request (HTTP %d): %s", e.Code, e.ProviderMessage)
 	}
 	return seam.UnderlyingCause{Source: "provider.ollama", Type: typ, Message: message, ProviderStatus: strconv.Itoa(e.Code)}
+}
+
+// durableDetail is the event's wording of the rejection: Ollama's own text is
+// replaced by its classified code.
+func (e *HTTPError) durableDetail() string {
+	if e.ProviderErrorCode != "" && e.ProviderErrorCode != "model_not_found" {
+		return fmt.Sprintf("Ollama rejected the request (HTTP %d, %s).", e.Code, e.ProviderErrorCode)
+	}
+	return e.DispatchCause().Message
 }
 
 func chatHTTPError(status int, body io.Reader, selectedModel string) *HTTPError {
@@ -89,50 +97,4 @@ func (a *Adapter) request(ctx context.Context, method, endpoint string, body []b
 		return nil, fail("local_policy_applied_authentication")
 	}
 	return r, nil
-}
-
-func (a *Adapter) metadata(ctx context.Context, method, endpoint string, body []byte, c seam.CredentialHandle, target any) (string, error) {
-	r, err := a.request(ctx, method, endpoint, body, c)
-	if err != nil {
-		return "", err
-	}
-	var resp *http.Response
-	if method == http.MethodGet {
-		route := "ollama.metadata"
-		if endpoint == "/api/tags" {
-			route = "ollama.models"
-		} else if endpoint == "/api/status" {
-			route = "ollama.status"
-		}
-		resp, err = readhttp.Do(a.client, r, route)
-	} else {
-		resp, err = a.client.Do(r) // POST metadata is not a read-only GET.
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", transportFail("metadata_transport_failed", dialFailureKind(err))
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &HTTPError{Code: resp.StatusCode}
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, metadataLimit+1))
-	if err != nil {
-		return "", fail("metadata_read_failed")
-	}
-	if len(raw) > metadataLimit {
-		return "", fail("metadata_size_exceeded")
-	}
-	var envelope struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(raw, &envelope) != nil || json.Unmarshal(raw, target) != nil {
-		return "", fail("metadata_invalid_json")
-	}
-	if envelope.Error != "" {
-		return "", fail("metadata_provider_error")
-	}
-	return boundedHeader(resp.Header.Get("x-request-id")), nil
 }

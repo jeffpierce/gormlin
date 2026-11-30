@@ -2,10 +2,10 @@ package ollama
 
 import (
 	"encoding/json"
-	"log/slog"
 	"strings"
 	"unicode"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -64,22 +64,16 @@ func (d *decoder) emitTextToolOutput(parts []textToolPart) error {
 	return nil
 }
 
-// logTextTools records what the text tool protocol produced for one answer.
-// A malformed call is a WARN: the model tried to act and Gormlin could not
-// read the call, so it was shown as text instead of run.
-func logTextTools(log *slog.Logger, f *textToolFilter) {
+// noteTextTools records what the text tool protocol produced for one answer.
+// An unreadable call, a call naming a tool that was not offered, and
+// call-shaped JSON followed by prose are shown as text and were not run; a
+// tool result the model wrote itself is not shown.
+func noteTextTools(u *diag.Unit, f *textToolFilter) {
 	if f == nil {
 		return
 	}
-	if f.malformed > 0 || f.fabricated > 0 || f.prose > 0 || f.unknown > 0 {
-		log.Warn("ollama text tool calls unreadable or invented", "tools_delivery", "text_protocol", "tool_calls_parsed", f.calls,
-			"tool_calls_unreadable", f.malformed, "tool_calls_unknown_tool", f.unknown,
-			"call_shaped_answers_with_prose", f.prose, "invented_tool_results_dropped", f.fabricated,
-			"consequence", "an unreadable call, a call naming a tool that was not offered, and call-shaped JSON followed by prose "+
-				"are shown as text and were not run; a tool result the model wrote itself is not shown")
-		return
-	}
-	log.Info("ollama text tool calls parsed", "tools_delivery", "text_protocol", "tool_calls_parsed", f.calls)
+	note(u, "text_tools", "parsed", f.calls, "unreadable", f.malformed, "unknown_tool", f.unknown,
+		"call_shaped_with_prose", f.prose, "invented_results_dropped", f.fabricated)
 }
 
 func (d *decoder) nativeToolCall(wire wireCall) error {

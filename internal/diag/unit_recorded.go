@@ -1,12 +1,17 @@
 package diag
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // A failure pages once, by identity. A unit whose written event records a
 // failure (a must-record end with a cause) hands out a CauseRef for that
-// event (FailureRef). A parent that ends partial or failed because of that
-// failure says so with SetCauseFrom(ref): its event keeps its outcome, its
-// level and the child's cause, and names the child's event as
+// event (FailureRef). A parent that ends because of that failure says so
+// with SetCauseFrom(ref), taking the child's cause, or LinkCause(ref),
+// keeping its own: when the parent's event is a row an operator sees (WARN or
+// above), it keeps its outcome and its level and names the child's event as
 // cause_event_id. The Recent problems ring folds that event into the child's
 // row (ring_fold.go) instead of adding a second row and a second badge count.
 // Every sink still gets the parent's full event.
@@ -53,9 +58,9 @@ func (u *Unit) FailureRef() CauseRef {
 }
 
 // SetCauseFrom sets u's cause to the failure ref names and records that it
-// is that failure. When u ends partial or failed, its event names ref's
-// event as cause_event_id. A zero ref changes nothing. A ref from another
-// trace sets the cause but names no event, so u pages on its own.
+// is that failure. When u's event is one an operator sees (WARN or above),
+// it names ref's event as cause_event_id. A zero ref changes nothing. A ref
+// from another trace sets the cause but names no event, so u pages on its own.
 func (u *Unit) SetCauseFrom(ref CauseRef) {
 	if u == nil || ref.IsZero() {
 		return
@@ -66,6 +71,21 @@ func (u *Unit) SetCauseFrom(ref CauseRef) {
 	if ref.traceID == u.traceID {
 		u.causeRef = ref.eventID
 	}
+	u.mu.Unlock()
+}
+
+// LinkCause records that u's end comes from the same cause as the event ref
+// names, and keeps u's own cause: when u's event is one an operator sees (WARN
+// or above, such as a retry owner superseded with its send unknown), it names
+// ref's event as cause_event_id, so the Recent problems ring folds u into
+// that event's row. Call it after SetCause, which drops the link. A zero ref,
+// or one from another trace, changes nothing and u pages on its own.
+func (u *Unit) LinkCause(ref CauseRef) {
+	if u == nil || ref.IsZero() || ref.traceID != u.traceID {
+		return
+	}
+	u.mu.Lock()
+	u.causeRef = ref.eventID
 	u.mu.Unlock()
 }
 
@@ -85,10 +105,12 @@ func (u *Unit) noteWritten(ev UnitEvent) {
 	u.mu.Unlock()
 }
 
-// causeEventFor is the event u's cause came from, when u ends partial or
-// failed with the cause SetCauseFrom gave it.
-func causeEventFor(outcome seam.UnitOutcome, ref string) string {
-	if outcome != seam.UnitOutcomePartial && outcome != seam.UnitOutcomeFailed {
+// causeEventFor is the event u's cause came from (SetCauseFrom, LinkCause),
+// when u's event is written at WARN or above: a row an operator would see,
+// whatever its outcome (failed, partial, timeout, or superseded or cancelled
+// with its effect unknown). Below WARN the event is no row, so it names none.
+func causeEventFor(level slog.Level, ref string) string {
+	if level < slog.LevelWarn {
 		return ""
 	}
 	return ref

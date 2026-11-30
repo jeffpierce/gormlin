@@ -126,11 +126,14 @@ func newAdapter(t *testing.T, h *host, kind, name, model string, d compatdialect
 	return a, buf
 }
 
+func dispatchRequest(a *Adapter, stream bool, maxTokens int64) seam.DispatchRequest {
+	return seam.DispatchRequest{Binding: a.binding, MaxTokens: maxTokens, Credential: testCredential{},
+		Command: seam.SendCommand{ModelBindingID: a.binding.ModelBindingID, Stream: stream, Input: seam.TextContent("hello")}}
+}
+
 func dispatch(a *Adapter, stream bool, maxTokens int64) (seam.DispatchOutcome, *recordingSink, error) {
 	sink := &recordingSink{}
-	req := seam.DispatchRequest{Binding: a.binding, MaxTokens: maxTokens, Credential: testCredential{},
-		Command: seam.SendCommand{ModelBindingID: a.binding.ModelBindingID, Stream: stream, Input: seam.TextContent("hello")}}
-	out, err := a.Dispatch(context.Background(), req, sink)
+	out, err := a.Dispatch(context.Background(), dispatchRequest(a, stream, maxTokens), sink)
 	return out, sink, err
 }
 

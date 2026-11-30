@@ -1,10 +1,7 @@
 package message
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -12,37 +9,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// logAttemptRecord writes the "message: provider HTTP attempt" receipt for one
+// logAttemptRecord writes the message.provider_attempt event for one
 // attempt with the retry classification the test supplies, so provider text can
 // be put into the failure and the evidence. It returns the decoded record and
 // the re-encoded JSON an operator reading the log would see.
 func logAttemptRecord(t *testing.T, result seam.DispatchOutcome, failure provider.HTTPRetryFailure,
 	retryable bool, err error) (map[string]any, string) {
 	t.Helper()
-	var logs bytes.Buffer
-	a := &Authority{log: slog.New(slog.NewJSONHandler(&logs, nil))}
 	job := &dispatchJob{op: &opState{operationID: "op-1", traceID: "trace-1", configRevision: seam.ConfigRevisionInt(2)}}
 	decision, cause := retryDecision(result, err, failure, retryable, 1, 0)
-	a.logHTTPAttempt(job, seam.BindingCoordinate{RouteTypeID: "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES"},
-		result, failure, retryable, 1, 0, 0, decision, cause, 0, err)
-	var record map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
-		var decoded map[string]any
-		if json.Unmarshal([]byte(line), &decoded) != nil {
-			t.Fatalf("log line is not JSON: %q", line)
-		}
-		if decoded["msg"] == "message: provider HTTP attempt" {
-			record = decoded
-		}
-	}
-	if record == nil {
-		t.Fatalf("no provider HTTP attempt receipt in %q", logs.String())
-	}
-	encoded, err := json.Marshal(record)
-	if err != nil {
-		t.Fatalf("receipt does not re-encode: %v", err)
-	}
-	return record, string(encoded)
+	return attemptRecord(t, job, seam.BindingCoordinate{RouteTypeID: "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES"},
+		result, failure, retryable, 0, 0, decision, cause, err)
 }
 
 // assertReceiptOmits fails when any field of the receipt still contains the

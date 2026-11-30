@@ -231,9 +231,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, failure *se
 	op := job.op
 	now := time.Now().UTC()
 	settleTurn(job, outcome, failure, job.partialCommitted, now)
-	if err := a.finishInboxDispatch(context.Background(), job, false, string(errCode)); err != nil {
-		a.log.Error("message: inbox terminal retention failed", "module", "message", "operation_id", op.operationID, "cause", typedCauseType(err))
-	}
+	a.settleInboxDispatch(context.Background(), job, false, string(errCode))
 	a.mu.Lock()
 	if _, found := a.inFlight[op.operationID]; found {
 		delete(a.inFlight, op.operationID)

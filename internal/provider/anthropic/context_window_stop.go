@@ -2,7 +2,8 @@ package anthropic
 
 import (
 	"encoding/json"
-	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,19 +18,21 @@ const contextWindowStopReason = "model_context_window_exceeded"
 // markContextWindowStop names a reply Anthropic cut at the context window.
 // stopReasonFromWire already maps it to max_tokens, so the host never runs a
 // cut-off tool call; the marker tells the message authority to show the
-// operator, and the WARN line is the receipt.
-func markContextWindowStop(log *slog.Logger, req seam.DispatchRequest, out seam.DispatchOutcome, wire string) seam.DispatchOutcome {
+// operator, and the attempt's event records the stop.
+func markContextWindowStop(unit *diag.Unit, req seam.DispatchRequest, out seam.DispatchOutcome, wire string) seam.DispatchOutcome {
 	if wire != contextWindowStopReason || len(out.Evidence) == 0 {
 		return out
 	}
 	out.Evidence[0].ProviderErrorCode = seam.ReplyStoppedAtContextWindow
-	log.Info("anthropic: reply stopped at context window", "receipt", true, "request_id", out.Evidence[0].ProviderRequestID,
-		"model", req.Binding.VendorModelID, "stop_reason", wire, "output_tokens", usageFact(out.Usage, "output_tokens"),
-		"input_tokens", usageFact(out.Usage, "input_tokens"), "tool_calls", len(out.ToolCalls))
+	unit.Set("context_window_stop", true)
+	unit.Set("output_tokens", usageFact(out.Usage, "output_tokens"))
+	unit.Set("input_tokens", usageFact(out.Usage, "input_tokens"))
+	unit.SetCause(seam.Cause{Source: "anthropic.messages", Type: seam.ReplyStoppedAtContextWindow, Phase: seam.PhaseStream,
+		Detail: "reply stopped at the model's context window (stop_reason " + wire + ")"})
 	return out
 }
 
-// usageFact reads one reported count for a log line, or nil.
+// usageFact reads one reported count for an event field, or nil.
 func usageFact(usage *seam.Usage, name string) any {
 	if usage == nil {
 		return nil

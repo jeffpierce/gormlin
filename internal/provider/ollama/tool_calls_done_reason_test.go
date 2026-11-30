@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -117,17 +119,13 @@ func TestToolCallsDoneReasonWithoutCallsIsRefused(t *testing.T) {
 		!strings.Contains(cause.Message, "no tool call") {
 		t.Fatalf("cause = %+v", cause)
 	}
-	var buf bytes.Buffer
-	logResponseFailure(slog.New(slog.NewJSONHandler(&buf, nil)), err)
-	var record map[string]any
-	if unmarshalErr := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &record); unmarshalErr != nil {
-		t.Fatalf("WARN is not one record: %v: %s", unmarshalErr, buf.String())
-	}
-	if record["msg"] != "ollama response failed" || record["reason"] != "tool_calls_done_without_calls" ||
-		record["done_reason"] != "tool_calls" || record["done_reason_kind"] != "string" ||
-		record["done_reason_value_omitted"] != false || record["done_reason_bytes"] != float64(len("tool_calls")) ||
-		record["provider_answered"] != true {
-		t.Fatalf("WARN fields = %s", buf.String())
+	ev := recordInUnit(t, err, func(u *diag.Unit) { noteResponseFailure(u, err) })
+	fields := eventFields(ev)
+	if ev.Outcome != seam.UnitOutcomeFailed || fields["response_failure"] != "tool_calls_done_without_calls" ||
+		fields["done_reason"] != "tool_calls" || fields["done_reason_kind"] != "string" ||
+		fields["done_reason_value_omitted"] != "false" || fields["done_reason_bytes"] != fmt.Sprint(len("tool_calls")) ||
+		ev.Cause.Phase != seam.PhaseStream {
+		t.Fatalf("event = %s %v %+v", ev.Outcome, fields, ev.Cause)
 	}
 	if finishErr := d.finishResponseFailure(err); finishErr == nil ||
 		d.out.TerminalEventType != seam.StreamMessageFailed || d.out.StopReason != seam.StopReasonError {

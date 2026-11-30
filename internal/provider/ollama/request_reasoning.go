@@ -1,8 +1,7 @@
 package ollama
 
 import (
-	"log/slog"
-
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,19 +61,14 @@ func (f *foreignReasoning) noteSource(model string) {
 	f.sourceModels = append(f.sourceModels, model)
 }
 
-// logOmitted records the omission once per dispatch, at WARN so it is visible
-// without debug selection. log already carries the operation, trace, route,
-// generation, model, and config revision of this exact dispatch.
-func (f foreignReasoning) logOmitted(log *slog.Logger) {
+// note records the omission on the attempt's event: foreign reasoning blocks
+// cannot be represented to Ollama, so they leave the request, not the
+// durable transcript.
+func (f foreignReasoning) note(u *diag.Unit) {
 	if f.omitted == 0 {
 		return
 	}
-	log.Info("ollama history omitted foreign reasoning blocks", "receipt", true,
-		"decision", "omitted_from_request", "reason", "foreign_reasoning_not_representable",
-		"omitted_count", f.omitted, "openai_encrypted_reasoning_count", f.openAIEncrypted,
-		"anthropic_redacted_thinking_count", f.redactedThinking,
-		"structured_reasoning_data_count", f.structuredData,
-		"omitted_summary_text_bytes", f.summaryTextBytes,
-		"source_vendor_models", f.sourceModels, "source_vendor_models_limit", foreignReasoningSourceLimit,
-		"durable_transcript_changed", false)
+	note(u, "foreign_reasoning", "omitted", f.omitted, "openai_encrypted", f.openAIEncrypted,
+		"anthropic_redacted_thinking", f.redactedThinking, "structured_data", f.structuredData,
+		"summary_text_bytes", f.summaryTextBytes, "source_vendor_models", f.sourceModels)
 }

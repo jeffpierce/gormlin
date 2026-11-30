@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,10 +21,21 @@ func (a *Adapter) dispatchLog(req seam.DispatchRequest) *slog.Logger {
 		"model_observation_id", observationID, "config_revision", req.Command.ConfigRevision)
 }
 
-// dispatchAttrs is the "ollama request dispatch" receipt: every decision that
-// shapes the request Ollama receives, with planned and observed window values
-// kept separate.
-func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []any {
+// noteBinding names the exact route and model this attempt ran on.
+func (a *Adapter) noteBinding(u *diag.Unit, req seam.DispatchRequest) {
+	var observationID seam.OpaqueID
+	if req.RouteModel != nil {
+		observationID = req.RouteModel.ObservationID
+	}
+	note(u, "", "account_id", string(a.binding.AccountID), "route_instance_id", string(a.binding.RouteInstanceID),
+		"route_generation", a.binding.RouteGeneration, "model", a.binding.VendorModelID,
+		"model_observation_id", string(observationID), "config_revision", req.Command.ConfigRevision)
+}
+
+// noteRequest records every decision that shapes the request Ollama receives,
+// with planned and observed window values kept separate. The window's full
+// derivation is on the preparation event.
+func noteRequest(u *diag.Unit, req seam.DispatchRequest, body []byte, plan *requestPlan) {
 	think := decideOllamaThink(req.ReasoningEffort, req.RouteModel)
 	decision, cause := "dispatch_provider_request", "accepted_request_setting"
 	if req.Purpose == "context_compaction" {
@@ -41,43 +53,44 @@ func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []a
 	_ = json.Unmarshal(body, &wire)
 	var wireOutputCap int
 	_ = json.Unmarshal(wire.Options["num_predict"], &wireOutputCap)
-	attrs := []any{"module", "provider.ollama", "receipt", true, "decision", decision, "cause", cause,
-		"stream", req.Command.Stream, "body_bytes", len(body), "purpose", req.Purpose,
-		"max_output_tokens", req.MaxTokens, "wire_output_cap", wireOutputCap, "truncate", false, "shift", false,
-		"input_modalities", imageInputFactName(req),
-		"preparation_instruction_bytes", len(req.ContextPreparationInstructions),
-		"requested_effort", think.requested, "native_effort_decision", encodedOrOmitted(think.encoded),
-		"native_effort_decision_cause", think.cause, "provider_default_applied", think.providerDefault,
-		"thinking_capability_observed", think.capabilityObserved,
-		"advertised_default_observed", think.defaultObserved}
-	if checkpoint := req.ContextCheckpointFact; checkpoint != nil {
-		attrs = append(attrs, "context_checkpoint_id", checkpoint.ID,
-			"context_checkpoint_conversation_matches", checkpoint.ConversationID == req.Command.ConversationID,
-			"context_checkpoint_created_by_operation_id", checkpoint.CreatedByOperationID)
-	}
+	note(u, "", "decision", decision, "cause", cause, "stream", req.Command.Stream, "body_bytes", len(body),
+		"purpose", req.Purpose, "max_output_tokens", req.MaxTokens, "wire_output_cap", wireOutputCap,
+		"input_modalities", imageInputFactName(req), "preparation_instruction_bytes", len(req.ContextPreparationInstructions))
+	note(u, "think", "requested", think.requested, "decision", encodedOrOmitted(think.encoded), "cause", think.cause,
+		"provider_default_applied", think.providerDefault, "capability_observed", think.capabilityObserved,
+		"advertised_default_observed", think.defaultObserved)
 	if think.encoded {
-		attrs = append(attrs, "encoded_think_value_type", think.valueType, "encoded_think_value", think.value)
+		note(u, "think", "value_type", think.valueType, "value", think.value)
 	}
 	if think.defaultObserved && think.defaultValueType != "" {
-		attrs = append(attrs, "advertised_think_default_type", think.defaultValueType,
-			"advertised_think_default_value", think.defaultValue)
+		note(u, "think", "advertised_default_type", think.defaultValueType, "advertised_default", think.defaultValue)
 	}
-	attrs = append(attrs, plan.tools.logAttrs()...)
-	attrs = append(attrs, plan.window.logAttrs()...)
-	attrs = append(attrs, budgetAttrs(req, plan.window)...)
-	return append(attrs, plan.temperature.logAttrs()...)
+	if checkpoint := req.ContextCheckpointFact; checkpoint != nil {
+		note(u, "context_checkpoint", "id", checkpoint.ID,
+			"conversation_matches", checkpoint.ConversationID == req.Command.ConversationID,
+			"created_by_operation_id", checkpoint.CreatedByOperationID)
+	}
+	note(u, "", plan.tools.logAttrs()...)
+	note(u, "", plan.temperature.logAttrs()...)
+	note(u, "window", "num_ctx", plan.window.numCtx, "decision", plan.window.decisionSource,
+		"observed_runner", plan.window.observedTokens)
+	noteBudget(u, req, plan.window)
 }
 
-// budgetAttrs keeps the preparation window distinct from the selected num_ctx
-// and any exact loaded-runner observation.
-func budgetAttrs(req seam.DispatchRequest, window contextWindowPlan) []any {
+// noteBudget keeps the preparation window distinct from the selected num_ctx
+// and any exact loaded-runner observation. above_window_basis says the
+// prepared request may be longer than the window it is checked against:
+// with an observed runner Ollama rejects it (truncate false) and the turn
+// compacts to that window and retries once; against a plan alone the
+// provider may accept or reject it.
+func noteBudget(u *diag.Unit, req seam.DispatchRequest, window contextWindowPlan) {
 	budget := req.ContextBudget
+	basis := window.contextDecisionBasis()
 	if budget == nil {
-		return []any{"preparation_budget_window", "not_budgeted", "context_window_match", "not_budgeted",
-			"context_window_match_basis", window.contextDecisionBasis(),
-			"planned_context_window", window.numCtx, "observed_runner_context_window", window.observedTokens}
+		note(u, "budget", "window", "not_budgeted", "match", "not_budgeted", "match_basis", basis)
+		return
 	}
-	match, basis := "no_provider_window_basis", window.contextDecisionBasis()
+	match := "no_provider_window_basis"
 	if window.observedTokens > 0 {
 		match = "equal_to_observed_runner"
 		if budget.WindowTokens > window.observedTokens {
@@ -93,32 +106,10 @@ func budgetAttrs(req seam.DispatchRequest, window contextWindowPlan) []any {
 			match = "below_plan"
 		}
 	}
-	return []any{"preparation_budget_window", budget.WindowTokens, "budgeted_context_window", budget.WindowTokens,
-		"budget_window_source", budget.WindowSource,
-		"budget_usable_tokens", budget.UsableTokens, "context_window_match", match,
-		"context_window_match_basis", basis, "planned_context_window", window.numCtx,
-		"observed_runner_context_window", window.observedTokens}
-}
-
-// warnBudgetAboveRuntime compares preparation capacity with the best available
-// runner evidence without calling a plan an observed runtime limit.
-func warnPreparationBudgetAboveWindowBasis(log *slog.Logger, req seam.DispatchRequest, window contextWindowPlan) {
-	budget := req.ContextBudget
 	decisionTokens := window.contextTokensForDecision()
-	if budget == nil || decisionTokens <= 0 || budget.WindowTokens <= decisionTokens {
-		return
-	}
-	attrs := []any{"receipt", true, "preparation_budget_window", budget.WindowTokens,
-		"budget_window_source", budget.WindowSource, "planned_context_window", window.numCtx,
-		"observed_runner_context_window", window.observedTokens, "context_window_match_basis", window.contextDecisionBasis(),
-		"num_ctx_sent", window.numCtx > 0}
-	if window.observedTokens > 0 {
-		attrs = append(attrs, "consequence", "Ollama rejects a request longer than its observed runner window (truncate false); the turn then compacts to that window and retries once")
-		log.Info("ollama preparation budget above observed runner context", attrs...)
-		return
-	}
-	attrs = append(attrs, "consequence", "the preparation budget exceeds planned num_ctx, but the actual runner window was not observed; the provider may accept or reject the prepared request")
-	log.Info("ollama preparation budget above planned context", attrs...)
+	note(u, "budget", "window", budget.WindowTokens, "window_source", budget.WindowSource,
+		"usable_tokens", budget.UsableTokens, "match", match, "match_basis", basis,
+		"above_window_basis", decisionTokens > 0 && budget.WindowTokens > decisionTokens)
 }
 
 func encodedOrOmitted(encoded bool) string {

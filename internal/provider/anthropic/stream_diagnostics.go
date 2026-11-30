@@ -3,19 +3,38 @@ package anthropic
 import (
 	"context"
 	"errors"
-	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func logStreamDecodeFailure(log *slog.Logger, ctx context.Context, decodeErr, observeErr error) {
+// noteStreamDecodeFailure settles an attempt whose stream did not finish. A
+// Stop or shutdown that cancelled the read is a cancellation, not a failure;
+// a provider error event is named by its typed failure (failure, when the
+// stream produced one); a lost usage record is recorded beside the stream's
+// own cause.
+func noteStreamDecodeFailure(unit *diag.Unit, ctx context.Context, decodeErr, observeErr error, failure *seam.TypedError) {
 	if isExpectedStreamCancellation(ctx, decodeErr) && observeErr == nil {
-		log.Info("anthropic: stream cancelled", "receipt", true, "cause", "context_canceled")
+		unit.SetOutcome(seam.UnitOutcomeCancelled)
 		return
 	}
+	var cause seam.Cause
+	var typed seam.TypedError
+	switch {
+	case failure != nil:
+		typed = *failure
+	case errors.As(decodeErr, &typed):
+	}
+	if typed.Code != "" || typed.UnderlyingCause.Source != "" || typed.UnderlyingCause.Type != "" {
+		cause = typedCause(typed, decodeErr, seam.PhaseStream)
+		setTypedCause(unit, typed, decodeErr, seam.PhaseStream)
+	} else {
+		setErrorCause(unit, decodeErr, seam.PhaseStream)
+	}
+	unit.SetOutcome(seam.UnitOutcomeFailed)
 	if observeErr != nil {
-		log.Error("anthropic: stream decode failed", "err", decodeErr, "usage_observation_error", observeErr, "effect", "usage for this turn may be missing from the log")
-		return
+		noteUsageFailure(unit, cause, observeErr)
 	}
-	log.Warn("anthropic: stream decode failed", "err", decodeErr, "effect", "turn failed; partial reply discarded")
 }
 
 func isExpectedStreamCancellation(ctx context.Context, err error) bool {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -73,48 +75,62 @@ func (a *Adapter) BindingID() seam.OpaqueID { return a.binding.ModelBindingID }
 // Dispatch sends exactly one /api/chat request. Everything before the effect
 // marker is a definite no-request refusal (preflightFailure); everything
 // after it is Ollama's answer, a definite response failure, or uncertain.
+// Its one event (unit_kind provider.ollama.attempt) is written once the reply
+// is settled or the attempt ends, whatever path it takes.
 func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
+	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
+		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
+	// Ends the unit, or holds it for the retry owner's decision (EndAttempt).
+	defer provider.EndAttempt(ctx, unit, req.Binding, &out, &err, nil)
+	defer func() { noteUsageWriteFailure(unit, err) }()
+	a.noteBinding(unit, req)
+	provider.NoteHTTPAttempt(ctx, unit)
+	out, err = a.dispatch(ctx, unit, req, sink)
+	if out.Started == nil || !*out.Started {
+		unit.SetEffect(seam.EffectNone) // nothing reached /api/chat
+	}
+	return out, err
+}
+
+func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
 	if req.Binding != a.binding || req.Command.ModelBindingID != a.binding.ModelBindingID || req.Command.ExecutionMode != seam.ExecutionModeOrdinary || sink == nil {
 		return out, fail("dispatch_coordinate_mismatch")
 	}
-	log := a.dispatchLog(req)
+	log := a.dispatchLog(req) // DEBUG forensics and once-per-model warnings only
 	if err = a.qualifyCredential(req.Credential); err != nil {
-		return a.preflightFailure(ctx, log, err)
+		return a.preflightFailure(ctx, err)
 	}
 	// Encode once before any network read: a history the adapter cannot
 	// send is refused without touching Ollama.
 	plan := &requestPlan{temperature: decideTemperature(req, dispatchFacts{})}
 	if _, _, err = a.encodeWithPlan(req, false, plan, nil); err != nil {
-		return a.preflightFailure(ctx, log, err)
+		return a.preflightFailure(ctx, err)
 	}
-	facts, err := a.qualifyDispatch(ctx, log, req.Credential)
-	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		return a.preflightFailure(ctx, log, err)
-	}
-	plan.tools.decision = facts.tools
-	plan.window = a.planContextWindow(ctx, log, req, facts)
-	plan.temperature = decideTemperature(req, facts)
+	stopPrepare := unit.Stage("prepare")
+	facts, window, err := a.prepare(ctx, log, req)
+	stopPrepare()
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	warnPreparationBudgetAboveWindowBasis(log, req, plan.window)
+	if err != nil {
+		return a.preflightFailure(ctx, err)
+	}
+	plan.tools.decision, plan.window = facts.tools, window
+	plan.temperature = decideTemperature(req, facts)
 	if err = a.decideToolWindow(log, req, plan); err != nil {
-		return a.preflightFailure(ctx, log, err)
+		return a.preflightFailure(ctx, err)
 	}
 	var reasoning foreignReasoning
 	body, requestObservation, err := a.encodeWithPlan(req, log.Enabled(ctx, slog.LevelDebug), plan, &reasoning)
 	if err != nil {
-		return a.preflightFailure(ctx, log, err)
+		return a.preflightFailure(ctx, err)
 	}
 	httpReq, err := a.request(ctx, http.MethodPost, "/api/chat", body, req.Credential)
 	if err != nil {
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
-		return a.preflightFailure(ctx, log, err)
+		return a.preflightFailure(ctx, err)
 	}
 	if req.UsageObserver != nil {
 		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC(), ObservedDestination: facts.destination}); err != nil {
@@ -132,9 +148,11 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if requestObservation != nil {
 		requestObservation.log(log)
 	}
-	reasoning.logOmitted(log)
-	log.Info("ollama request dispatch", dispatchAttrs(req, body, plan)...)
+	reasoning.note(unit)
+	noteRequest(unit, req, body, plan)
+	stopHeaders := unit.Stage("response_headers")
 	resp, sendErr := a.client.Do(httpReq) // Exactly one reserved effect; never retry.
+	stopHeaders()
 	if sendErr != nil {
 		var observeErr error
 		if req.UsageObserver != nil {
@@ -145,60 +163,32 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if ctx.Err() != nil {
 			return out, errors.Join(ctx.Err(), observeErr)
 		}
-		failed, failure := a.sendFailure(log, out, sendErr)
+		failed, failure := a.sendFailure(unit, out, sendErr)
 		return failed, errors.Join(failure, observeErr)
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
+	unit.SetEffect(seam.EffectObserved)
 	requestID := boundedHeader(resp.Header.Get("x-request-id"))
 	out.Evidence = []seam.Evidence{{Source: "ollama.chat", ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}
-	log.Info("ollama response received", "method", http.MethodPost, "endpoint", "/api/chat", "model", a.binding.VendorModelID, "status", resp.StatusCode, "request_id", requestID)
+	unit.Set("status", resp.StatusCode)
+	unit.Set("request_id", requestID)
+	stopReply := unit.Stage("reply")
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		out, err = a.httpFailure(ctx, log, req, sink, resp, out, plan)
+		out, err = a.httpFailure(ctx, req, sink, resp, out, plan)
 	} else {
 		out, err = a.finishDecode(ctx, log, req, sink, resp, out, plan)
 	}
+	stopReply()
 	out.HostToolsWithheld = a.withheldReport(plan)
 	return out, err
-}
-
-// finishDecode reads Ollama's answer and records usage plus separately
-// qualified planned and observed context-window evidence.
-func (a *Adapter) finishDecode(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, sink seam.StreamSink,
-	resp *http.Response, out seam.DispatchOutcome, plan *requestPlan) (seam.DispatchOutcome, error) {
-	var textTools *textToolFilter
-	if plan.tools.emulated {
-		textTools = newTextToolFilter(plan.tools.text)
-	}
-	decoded, facts, streamObservation, decodeErr := a.decode(ctx, resp.Body, req, sink, log.Enabled(ctx, slog.LevelDebug), textTools)
-	decoded.Started, decoded.Evidence = out.Started, out.Evidence
-	logTextTools(log, textTools)
-	decoded = markContextWindowStop(log, req, decoded, facts)
-	reported := len(facts) != 0
-	facts = withContextWindow(facts, plan.window)
-	observation := observeUsage(facts, out.Evidence[0].ProviderRequestID, decodeErr == nil, plan.window.evidence())
-	if reported {
-		decoded.Usage = &seam.Usage{Source: "ollama.chat", Confidence: "provider_reported", Facts: observation.RawFacts}
-	}
-	if req.UsageObserver != nil {
-		decodeErr = errors.Join(decodeErr, recordUsage(ctx, req.UsageObserver, observation))
-	}
-	if decodeErr != nil && !errors.Is(decodeErr, context.Canceled) {
-		decoded.AssistantContent = nil
-		logResponseFailure(log, decodeErr)
-	}
-	if streamObservation != nil {
-		streamObservation.log(log, decoded)
-	}
-	log.Info("ollama dispatch ended", "terminal", decoded.TerminalEventType, "stop_reason", decoded.StopReason, "tool_calls", len(decoded.ToolCalls), "failed", decodeErr != nil)
-	var response *ResponseError
-	if errors.As(decodeErr, &response) && response.Reason == contextLengthExceeded {
-		return a.overflowOutcome(ctx, log, req, decoded, decodeErr, plan.window)
-	}
-	return decoded, decodeErr
 }
 
 func recordUsage(ctx context.Context, observer seam.UsageObserver, observation seam.UsageObservation) error {
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return observer.Observe(capture, observation)
+	if err := observer.Observe(capture, observation); err != nil {
+		return &usageWriteError{err: err}
+	}
+	return nil
 }

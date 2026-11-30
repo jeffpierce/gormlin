@@ -223,16 +223,20 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 			return s.persistInboxDelivery(ctx, item, durable, state, cause)
 		})
 		if err != nil {
-			s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
-				"item_id", id, "operation_id", operationID, "delivery_attempt_id", r.attempt, "state", state,
-				"delivery_cause", cause, "cause", err.Error(), "append_ms", time.Since(started).Milliseconds())
+			if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
+				s.log.Warn("conversation.inbox.delivery_write_failed", "module", "conversation", "conversation_id", item.ConversationID,
+					"item_id", id, "operation_id", operationID, "delivery_attempt_id", r.attempt, "state", state,
+					"delivery_cause", cause, "cause", err.Error(), "append_ms", time.Since(started).Milliseconds())
+			}
 			return false, seam.InboxItem{}, err
 		}
 	}
 	if f.inbox[id] != r || r.item.Revision != item.Revision {
 		err := inboxClaimBatchChanged()
-		s.log.Warn("conversation.inbox.delivery_owner_changed", "module", "conversation", "conversation_id", item.ConversationID,
-			"item_id", id, "operation_id", operationID, "revision", item.Revision, "cause", err.Error())
+		if !seam.HasInboxDeliveryDiagnosticOwner(ctx) {
+			s.log.Warn("conversation.inbox.delivery_owner_changed", "module", "conversation", "conversation_id", item.ConversationID,
+				"item_id", id, "operation_id", operationID, "revision", item.Revision, "cause", err.Error())
+		}
 		return false, seam.InboxItem{}, err
 	}
 	dropTurn := (state == "pending" || (state == "failed" && !inboxDeliveryUncertain(cause))) && item.State == "preparing" && item.Boundary == "tool_round"

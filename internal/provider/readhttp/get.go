@@ -3,15 +3,15 @@ package readhttp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"log/slog"
 	"math/rand"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
@@ -41,6 +41,9 @@ func (b *cancellingBody) Close() error {
 // Do admits only bodyless GETs. It owns the per-origin pace and transient
 // retries; callers retain status mapping, body bounds, and inventory decoding.
 // The returned body's Close releases the 15-second request budget.
+//
+// Each GET on the wire is one unit (attempt.go) whose canonical event is
+// written when that attempt is settled: answered, retried, or given up.
 func Do(client *http.Client, request *http.Request, route string) (*http.Response, error) {
 	var origin string
 	var validOrigin bool
@@ -51,73 +54,28 @@ func Do(client *http.Client, request *http.Request, route string) (*http.Respons
 		(request.Body != nil && request.Body != http.NoBody) || !validRoute(route) || !validOrigin {
 		return nil, ErrNotReadOnly
 	}
-	started := time.Now()
 	ctx, cancel := context.WithTimeout(request.Context(), maxDuration)
-	gate := gateFor(origin)
 	// Credentials must not follow a redirect to a different destination.
 	safeClient := *client
 	safeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	var queued time.Duration
+	r := &read{ctx: ctx, client: &safeClient, request: request, route: route, origin: origin, gate: gateFor(origin)}
+	if diag.UnitFrom(ctx) == nil {
+		r.trace = seam.NewOpaqueID()
+	}
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		waited, err := gate.wait(ctx)
-		queued += waited
-		if err != nil {
-			cancel()
-			logDone(route, origin, attempt-1, 0, queued, started, errorCode(err))
-			return nil, err
-		}
-		response, err := safeClient.Do(request.Clone(ctx))
-		if err != nil {
-			if ctx.Err() != nil {
-				cancel()
-				logDone(route, origin, attempt, 0, queued, started, "cancelled")
-				return nil, ctx.Err()
-			}
-			delay := retryDelay(attempt)
-			if attempt == maxAttempts || !fitsBudget(ctx, delay) || !waitBackoff(ctx, delay) {
-				contextErr := ctx.Err()
-				cancel()
-				if contextErr != nil {
-					logDone(route, origin, attempt, 0, queued, started, "cancelled")
-					return nil, contextErr
-				}
-				logDone(route, origin, attempt, 0, queued, started, "transport")
-				// Keep the last connection error under ErrTransport so a caller
-				// can tell a refused or unresolvable connection from one that
-				// failed after the request was written.
-				return nil, fmt.Errorf("%w: %w", ErrTransport, err)
-			}
-			logRetry(route, origin, attempt, 0, "transport", delay)
+		response, retry, err := r.attempt(attempt)
+		if retry {
 			continue
 		}
-		if !retryStatus(response.StatusCode) {
-			logDone(route, origin, attempt, response.StatusCode, queued, started, "completed")
-			return finish(response, cancel), nil
-		}
-		delay := retryDelay(attempt)
-		providerDelay := parseRetryAfter(response.Header.Get("Retry-After"))
-		serverError := response.StatusCode >= 500 && response.StatusCode <= 599
-		if providerDelay > delay && (response.StatusCode == http.StatusTooManyRequests || serverError) {
-			delay = providerDelay
-		}
-		if response.StatusCode == http.StatusTooManyRequests || (serverError && providerDelay > 0) {
-			gate.pauseFor(delay)
-			slog.Info("provider read route paused", "module", "provider.readhttp", "route", route, "origin", origin,
-				"attempt", attempt, "status", response.StatusCode, "retry_after_ms", delay.Milliseconds())
-		}
-		if attempt == maxAttempts || !fitsBudget(ctx, delay) {
-			logDone(route, origin, attempt, response.StatusCode, queued, started, "provider_status")
-			return finish(response, cancel), nil
-		}
-		if response.Body != nil {
-			response.Body.Close()
-		}
-		logRetry(route, origin, attempt, response.StatusCode, "provider_status", delay)
-		if !waitBackoff(ctx, delay) {
+		if err != nil || response == nil {
 			cancel()
-			logDone(route, origin, attempt, response.StatusCode, queued, started, "cancelled")
-			return nil, ctx.Err()
+			if err == nil {
+				err = ErrTransport
+			}
+			// The attempt has ended: its event recorded this failure.
+			return nil, withRef(err, r.last)
 		}
+		return finish(response, cancel), nil
 	}
 	cancel()
 	return nil, ErrTransport
@@ -179,22 +137,4 @@ func validRoute(route string) bool {
 		}
 	}
 	return true
-}
-
-func errorCode(err error) string {
-	if errors.Is(err, ErrCoolingDown) {
-		return "cooldown"
-	}
-	return "cancelled"
-}
-
-func logRetry(route, origin string, attempt, status int, cause string, delay time.Duration) {
-	slog.Info("provider read retry", "module", "provider.readhttp", "route", route, "origin", origin,
-		"attempt", attempt, "status", status, "cause", cause, "backoff_ms", delay.Milliseconds())
-}
-
-func logDone(route, origin string, attempts, status int, queued time.Duration, started time.Time, cause string) {
-	slog.Info("provider read finished", "module", "provider.readhttp", "route", route, "origin", origin,
-		"attempts", attempts, "status", status, "queue_ms", queued.Milliseconds(),
-		"duration_ms", time.Since(started).Milliseconds(), "cause", cause)
 }

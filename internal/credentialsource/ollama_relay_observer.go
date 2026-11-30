@@ -1,11 +1,8 @@
 package credentialsource
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -14,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/provider/readhttp"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -134,41 +130,6 @@ func observeRelayAccount(ctx context.Context, client *http.Client, endpoint stri
 		return "", errRelayAccountID
 	}
 	return reply.ID, nil
-}
-
-func relayMetadata(ctx context.Context, client *http.Client, endpoint, method, path string, body []byte, target any) error {
-	if client == nil || endpoint == "" || (method != http.MethodGet && method != http.MethodPost) {
-		return errRelayMetadata
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, ollamaRelayTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(requestCtx, method, endpoint+path, bytes.NewReader(body))
-	if err != nil {
-		return errRelayMetadata
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	var resp *http.Response
-	if method == http.MethodGet {
-		resp, err = readhttp.Do(client, req, "ollama.relay.status")
-	} else {
-		resp, err = client.Do(req)
-	}
-	if err != nil {
-		if requestCtx.Err() != nil {
-			return requestCtx.Err()
-		}
-		return errRelayMetadata
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errRelayStatus
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, ollamaRelayMetadataLimit+1))
-	if err != nil || len(raw) > ollamaRelayMetadataLimit || json.Unmarshal(raw, target) != nil {
-		return errRelayMetadata
-	}
-	return nil
 }
 
 var (

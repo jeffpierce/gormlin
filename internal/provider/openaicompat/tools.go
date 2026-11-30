@@ -74,7 +74,8 @@ func (t *toolAssembler) finish(ctx context.Context, r *run) ([]seam.ToolCall, er
 	for position, index := range indices {
 		part := t.calls[index]
 		if part.name == "" {
-			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "missing function name", "effect", "turn failed")
+			r.u.Set("invalid_tool_call.index", index)
+			r.u.Set("invalid_tool_call.reason", "missing function name")
 			return nil, errors.New("openaicompat: invalid streamed tool call")
 		}
 		if part.id == "" {
@@ -85,19 +86,21 @@ func (t *toolAssembler) finish(ctx context.Context, r *run) ([]seam.ToolCall, er
 			t.repairs["tool_call_empty_arguments"]++
 		}
 		if !openai.JSONObject([]byte(part.arguments)) {
-			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "arguments are not a JSON object", "argument_bytes", len(part.arguments), "effect", "turn failed")
+			r.u.Set("invalid_tool_call.index", index)
+			r.u.Set("invalid_tool_call.reason", "arguments are not a JSON object")
+			r.u.Set("invalid_tool_call.argument_bytes", len(part.arguments))
 			return nil, errors.New("openaicompat: invalid streamed tool call")
 		}
 		id, idSource := seam.ToolCallIdentity(part.id)
 		calls = append(calls, seam.ToolCall{ID: id, IDSource: idSource, Name: part.name, Arguments: json.RawMessage(part.arguments), Index: position})
 	}
 	for kind, n := range t.repairs {
-		r.repaired(ctx, kind, n)
+		r.repaired(kind, n)
 	}
 	return calls, nil
 }
 
-// repaired logs one kind of stream repair at DEBUG.
-func (r *run) repaired(ctx context.Context, kind string, count int) {
-	r.l.DebugContext(ctx, "openaicompat stream repair", "repair", kind, "count", count)
+// repaired counts one kind of stream repair on the attempt.
+func (r *run) repaired(kind string, count int) {
+	r.u.Count("repair."+kind, int64(count))
 }

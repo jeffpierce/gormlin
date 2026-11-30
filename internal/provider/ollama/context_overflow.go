@@ -3,10 +3,10 @@ package ollama
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -43,7 +43,7 @@ func isContextOverflowMessage(lower string) bool {
 // overflowOutcome attaches the one typed context-overflow error. Its limit is
 // a post-failure /api/ps observation, or the exact pre-dispatch runner
 // observation. Planned num_ctx is never a provider limit.
-func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, out seam.DispatchOutcome, rejectErr error, window contextWindowPlan) (seam.DispatchOutcome, error) {
+func (a *Adapter) overflowOutcome(ctx context.Context, req seam.DispatchRequest, out seam.DispatchOutcome, rejectErr error, window contextWindowPlan) (seam.DispatchOutcome, error) {
 	overflow := seam.ContextOverflow{Provider: "ollama", ProviderCode: contextLengthExceeded}
 	preDispatchTokens, preDispatchAt := window.observedTokens, window.observedAt
 	if a.local || a.relay {
@@ -76,10 +76,20 @@ func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req sea
 	if overflow.LimitTokens != nil {
 		limit = *overflow.LimitTokens
 	}
-	log.Info("ollama context overflow classified", "receipt", true, "limit_tokens", limit, "limit_source", overflow.LimitSource,
-		"planned_context_window", window.numCtx, "pre_dispatch_observed_context_window", preDispatchTokens,
-		"pre_dispatch_observed_at", preDispatchAt, "retained_observed_context_window", window.observedTokens,
-		"retained_observed_at", window.observedAt, "context_window_observation_reason", window.observationReason)
+	unit := diag.UnitFrom(ctx)
+	// Ollama refused input longer than its window; the turn compacts and
+	// retries as a new attempt.
+	unit.SetOutcome(seam.UnitOutcomeRefused)
+	cause := provider.DurableCause(typed)
+	if rejectErr != nil {
+		// What Ollama answered, and any sink or usage write that failed with it.
+		cause.Chain = append(cause.Chain, rejectErr.Error())
+	}
+	unit.SetCause(cause)
+	note(unit, "overflow", "limit_tokens", limit, "limit_source", overflow.LimitSource,
+		"pre_dispatch_observed_window", preDispatchTokens, "pre_dispatch_observed_at", preDispatchAt,
+		"retained_observed_window", window.observedTokens, "retained_observed_at", window.observedAt,
+		"observation_reason", window.observationReason)
 	return out, errors.Join(typed, rejectErr)
 }
 
@@ -100,7 +110,7 @@ func (a *Adapter) loadedContextLength(ctx context.Context, cred seam.CredentialH
 // "length" stop before num_predict, or with no num_predict set, can only be
 // the context window. The stop stays max_tokens; the marker lets the message
 // authority show the operator that the reply is cut off.
-func markContextWindowStop(log *slog.Logger, req seam.DispatchRequest, out seam.DispatchOutcome, facts map[string]int64) seam.DispatchOutcome {
+func markContextWindowStop(u *diag.Unit, req seam.DispatchRequest, out seam.DispatchOutcome, facts map[string]int64) seam.DispatchOutcome {
 	if out.StopReason != seam.StopReasonMaxTokens || len(out.Evidence) == 0 {
 		return out
 	}
@@ -109,7 +119,7 @@ func markContextWindowStop(log *slog.Logger, req seam.DispatchRequest, out seam.
 		return out
 	}
 	out.Evidence[0].ProviderErrorCode = seam.ReplyStoppedAtContextWindow
-	log.Info("ollama reply stopped at context window", "receipt", true, "done_reason", "length", "eval_count", eval,
-		"prompt_eval_count", facts["prompt_eval_count"], "num_predict", req.MaxTokens)
+	u.Set("stopped_at_context_window", true)
+	u.Set("num_predict", req.MaxTokens)
 	return out
 }

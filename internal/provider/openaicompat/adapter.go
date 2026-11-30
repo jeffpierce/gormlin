@@ -10,12 +10,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/provider/retryafter"
@@ -45,7 +47,7 @@ func NewAdapter(binding seam.BindingCoordinate, settings providerconfig.CompatSe
 	}
 	settings.Dialect = settings.Dialect.Normalize()
 	if err := settings.Validate(); err != nil {
-		return nil, errors.New("openaicompat: invalid settings: " + err.Error())
+		return nil, fmt.Errorf("openaicompat: invalid settings: %w", err)
 	}
 	u, err := url.Parse(settings.BaseURL)
 	if err != nil {
@@ -68,7 +70,32 @@ func (a *Adapter) name() string {
 	return a.host
 }
 
-func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+// UnitKindAttempt is the unit_kind of one Chat Completions POST: the request,
+// the host's answer, and the decoded reply, settled after the stream ends.
+const UnitKindAttempt = "provider.openaicompat.attempt"
+
+// Dispatch sends one Chat Completions request. Its one canonical event
+// (unit.end, unit_kind provider.openaicompat.attempt) is written when the
+// reply is settled or the attempt fails, whatever path it takes.
+func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (out seam.DispatchOutcome, err error) {
+	ctx, unit := diag.StartUnit(ctx, a.log, diag.UnitSpec{Kind: UnitKindAttempt,
+		OperationID: req.Command.OperationID, TraceID: req.Command.TraceID})
+	// Ends the unit, or holds it for the retry owner's decision (EndAttempt).
+	defer provider.EndAttempt(ctx, unit, req.Binding, &out, &err, nil)
+	unit.Set("account_id", string(a.binding.AccountID))
+	unit.Set("route_instance_id", string(a.binding.RouteInstanceID))
+	unit.Set("route_generation", a.binding.RouteGeneration)
+	unit.Set("route_type_id", string(a.binding.RouteTypeID))
+	unit.Set("model", a.binding.VendorModelID)
+	provider.NoteHTTPAttempt(ctx, unit)
+	out, err = a.dispatch(ctx, unit, req, sink)
+	if out.Started != nil && !*out.Started {
+		unit.SetEffect(seam.EffectNone) // nothing reached the host
+	}
+	return out, err
+}
+
+func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
 	started := false
 	out := seam.DispatchOutcome{Started: &started}
 	if req.Binding != a.binding || req.Command.ModelBindingID != a.binding.ModelBindingID || sink == nil {
@@ -78,21 +105,23 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if !ok {
 		return out, errors.New("openaicompat: HTTP credential required")
 	}
-	l := a.dispatchLog(req)
-	logRoute(ctx, l, a)
-	opts := requestOptions(ctx, l, a.settings.Dialect)
+	noteRoute(unit, a)
+	opts := requestOptions(unit, a.settings.Dialect)
 	opts.Log = a.log // the image record names its own operation, route and model
+	stopEncode := unit.Stage("encode")
 	body, err := openai.EncodeChatRequest(req, a.definitions, opts)
+	stopEncode()
 	if err != nil {
 		var refusal *provider.RequestRefusal
 		if errors.As(err, &refusal) {
-			l.InfoContext(ctx, "openaicompat request refused before sending", "receipt", true, "cause", err.Error())
-		} else {
-			l.ErrorContext(ctx, "openaicompat request refused before sending", "cause", err.Error(), "effect", "request not sent; encoder defect")
-		}
+			unit.SetOutcome(seam.UnitOutcomeRefused)
+		} // an unnamed encoder error is a defect: the event records it as failed
 		return out, err
 	}
-	if err = checkTools(ctx, l, a, body); err != nil {
+	if err = checkTools(unit, a, body); err != nil {
+		// The host cannot call tools: only a change of host or model fixes it.
+		unit.SetOutcome(seam.UnitOutcomeRefused)
+		unit.MarkOperatorActionable()
 		return out, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, bytes.NewReader(body))
@@ -101,6 +130,10 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if err = cred.Apply(httpReq); err != nil {
+		return out, err
+	}
+	if err = sink.Emit(openai.NewStreamEvent(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
+		presendSinkFailed(unit, err)
 		return out, err
 	}
 	if req.UsageObserver != nil {
@@ -114,44 +147,58 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		}
 	}
 	started = true
-	if err = sink.Emit(openai.NewStreamEvent(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
-		return out, err
-	}
 	began := time.Now()
-	l.DebugContext(ctx, "openaicompat request sent", "stream", req.Command.Stream, "body_bytes", len(body))
+	unit.Set("stream", req.Command.Stream)
+	unit.Set("body_bytes", len(body))
+	stopResponse := unit.Stage("response_headers")
 	resp, err := a.client.Do(httpReq)
+	stopResponse()
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			l.InfoContext(ctx, "openaicompat transport cancelled", "receipt", true, "cause", "context_canceled", "elapsed_ms", time.Since(began).Milliseconds())
-		} else {
-			l.WarnContext(ctx, "openaicompat transport error", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds(), "effect", "turn failed; request may have reached the host")
-		}
+		// The request may have reached the host; the event leaves the effect unknown.
 		if status := provider.TransportFailureStatus(err); status != "" {
+			unit.Set("transport_status", status)
 			out.Evidence = []seam.Evidence{{Source: "openaicompat.transport", ProviderStatus: status, RedactionStatus: "body_excluded"}}
 		}
 		return out, err
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
+	unit.SetEffect(seam.EffectObserved) // the host read the request and answered
 	requestID := openai.BoundedRequestID(resp.Header.Get("x-request-id"))
-	l.InfoContext(ctx, "openaicompat response received", "status", resp.StatusCode, "request_id", requestID, "elapsed_ms", time.Since(began).Milliseconds())
+	unit.Set("status", resp.StatusCode)
+	unit.Set("request_id", requestID)
 	out.Evidence = []seam.Evidence{{Source: source, ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode),
 		RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}
-	r := &run{a: a, l: l, req: req, sink: sink, requestID: requestID, began: began}
+	r := &run{a: a, u: unit, req: req, sink: sink, requestID: requestID, began: began}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return r.httpFailure(ctx, resp, out)
 	}
 	var result seam.DispatchOutcome
 	var dispatchErr error
+	stopReply := unit.Stage("reply")
 	if req.Command.Stream {
 		result, dispatchErr = r.stream(ctx, resp.Body, out)
 	} else {
 		result, dispatchErr = r.single(ctx, resp.Body, out)
 	}
+	stopReply()
 	accepted := dispatchErr == nil && result.TerminalEventType == seam.StreamMessageCompleted
 	usageErr := openai.ObserveUsage(ctx, req.UsageObserver, result.Usage, requestID, accepted || r.usageFinal, "", source)
 	finalErr := errors.Join(dispatchErr, usageErr)
-	r.completed(ctx, result, finalErr)
+	r.completed(result, dispatchErr, usageErr)
 	return result, finalErr
+}
+
+// presendSinkFailed names a stream sink that refused message.started before
+// the request was written: nothing reached the host, which an HTTP rejection
+// (the host read the request and answered) never is.
+func presendSinkFailed(unit *diag.Unit, err error) {
+	unit.SetOutcome(seam.UnitOutcomeFailed)
+	unit.SetEffect(seam.EffectNone)
+	unit.Set("request_sent", false)
+	unit.SetCause(seam.Cause{Source: "provider.openaicompat", Type: "stream_sink_failed", Phase: seam.PhaseStream,
+		Detail: "The stream sink refused message.started before the request was sent; nothing reached the host.",
+		Chain:  []string{err.Error()}})
 }
 
 var _ seam.ProviderAdapter = (*Adapter)(nil)

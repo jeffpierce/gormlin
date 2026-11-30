@@ -86,7 +86,7 @@ func TestMidStreamErrorUnder200IsTypedFailure(t *testing.T) {
 	if sink.text(seam.StreamContentDelta) != "partial" {
 		t.Fatal("partial text should have streamed before the error")
 	}
-	mustContain(t, logs.String(), `msg="openaicompat host error"`, "code=server_error")
+	mustContain(t, logs.String(), "msg=unit.end", "outcome=failed", "fields.host_error.code=server_error", "cause.code=")
 }
 
 func TestOnly200ErrorBodyIsTypedFailure(t *testing.T) {
@@ -115,7 +115,7 @@ func TestToolsRefusedBeforeAnyRequestWhenUnsupported(t *testing.T) {
 	if h.count() != 0 || (out.Started != nil && *out.Started) || len(sink.events) != 0 {
 		t.Fatalf("requests=%d started=%v events=%d", h.count(), out.Started, len(sink.events))
 	}
-	mustContain(t, logs.String(), "request_sent=false")
+	mustContain(t, logs.String(), "outcome=refused", "effect_state=none", "cause.detail=")
 
 	// The same dialect without tools in the request sends normally.
 	h2 := newHost(t, func(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +147,7 @@ func TestToolCallDeltaRepairs(t *testing.T) {
 	if second.ID != "call_second" || string(second.Arguments) != "{}" || first.ID == second.ID {
 		t.Fatalf("second call: %+v", second)
 	}
-	mustContain(t, logs.String(), "repair=tool_call_missing_index", "repair=tool_call_missing_id", "repair=tool_call_empty_arguments")
+	mustContain(t, logs.String(), "counts.repair.tool_call_missing_index=", "counts.repair.tool_call_missing_id=", "counts.repair.tool_call_empty_arguments=")
 }
 
 func TestHostRoutedDetection(t *testing.T) {

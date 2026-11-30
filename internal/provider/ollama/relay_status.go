@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -80,8 +81,9 @@ func (a *Adapter) qualifyRelayStatus(ctx context.Context, log *slog.Logger, c se
 	if stop != nil {
 		decision = "send_refused"
 	}
-	log.Info("ollama relay cloud status observed", "model_binding_id", a.binding.ModelBindingID, "source", "status",
-		"observation", observation, "decision", decision)
+	u := diag.UnitFrom(ctx)
+	u.Set("observed.status", observation)
+	u.Set("relay_decision", decision)
 	return stop
 }
 

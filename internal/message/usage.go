@@ -37,6 +37,9 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		if preparingContext || job.policySuspended {
 			return
 		}
+		// Adapters normally settle when the provider acknowledges handoff.
+		// A completed turn also qualifies adapters that emit no handoff hook.
+		delivered := returned.TerminalEventType == seam.StreamMessageCompleted
 		cause := typedCauseType(returnedErr)
 		if !isTypedError(returnedErr) && returned.Failure != nil {
 			cause = typedCauseType(*returned.Failure)
@@ -44,9 +47,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		if ctx.Err() == context.Canceled {
 			cause = "cancelled_before_handoff"
 		}
-		if inboxErr := a.finishInboxDispatch(ctx, job, false, cause); inboxErr != nil {
-			returnedErr = errors.Join(returnedErr, inboxErr)
-		}
+		a.settleInboxDispatch(ctx, job, delivered, cause)
 	}()
 	if !preparingContext {
 		applyAcceptedModelSettings(&req, job)
@@ -185,8 +186,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
 	if store, ok := a.store.(seam.InboxStore); ok && !preparingContext {
 		ids := append(append([]seam.OpaqueID(nil), job.op.inboxStartItems...), job.inboxBoundaryItems...)
-		if err := store.BindInboxAttempt(ctx, ids, job.op.operationID, id); err != nil {
-			return seam.DispatchOutcome{}, err
+		if len(ids) != 0 {
+			a.reportInboxWrite(ctx, job, "bind", store.BindInboxAttempt(ctx, ids, job.op.operationID, id))
 		}
 	}
 	a.mu.Lock()
@@ -209,7 +210,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 	}}
 	if !preparingContext {
-		observer.onDispatched = func(ctx context.Context) error { return a.finishInboxDispatch(ctx, job, true, "") }
+		observer.onHandoff = func(ctx context.Context) { a.settleInboxDispatch(ctx, job, true, "") }
 	}
 	var result seam.DispatchOutcome
 	var err error

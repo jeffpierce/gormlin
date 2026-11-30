@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/outcome"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,7 +20,6 @@ func (r *run) single(ctx context.Context, body io.Reader, out seam.DispatchOutco
 	var resp wireReply
 	if err := openai.DecodeBounded(body, &resp); err != nil {
 		_ = r.sink.Emit(openai.NewStreamEvent(r.req, r.nextSeq(), seam.StreamMessageFailed, nil, true))
-		r.l.WarnContext(ctx, "openaicompat invalid completion response", "cause", err.Error(), "effect", "turn failed")
 		return out, fmt.Errorf("openaicompat: invalid completion response: %w", err)
 	}
 	if resp.Model != "" {
@@ -38,7 +38,7 @@ func (r *run) single(ctx context.Context, body io.Reader, out seam.DispatchOutco
 		return r.fail(ctx, readErrorObject(resp.Error).Status, readErrorObject(resp.Error), out, nil)
 	}
 	if len(resp.Choices) == 0 {
-		r.l.DebugContext(ctx, "openaicompat stream repair", "repair", "ok_without_choices")
+		r.repaired("ok_without_choices", 1)
 		return r.fail(ctx, 0, errInfo{Type: "response_without_choices"}, out, nil)
 	}
 	choice := resp.Choices[0]
@@ -115,8 +115,20 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 		Presentation:    seam.PresentationUserAction,
 		Message:         outcome.ProviderStopMessage(r.a.name(), reason, rep.text.Len() > 0, rep.tools.count()),
 		UnderlyingCause: cause}
-	r.l.InfoContext(ctx, "openaicompat reply stopped by host", "receipt", true, "stop_reason", reason, "visible_text_bytes", rep.text.Len(),
-		"tool_calls_not_run", rep.tools.count())
+	// The host answered and ended the reply on purpose. A safety stop
+	// (refusal, content filter) is the host refusing this reply, as Anthropic's
+	// stop_reason "refusal" is; any other named stop completed the attempt and
+	// the turn's failure is the typed error. The cause stays on the event.
+	if safetyStop(reason) {
+		r.u.SetOutcome(seam.UnitOutcomeRefused)
+	} else {
+		r.u.SetOutcome(seam.UnitOutcomeCompleted)
+	}
+	r.u.SetEffect(seam.EffectCommitted)
+	r.setCause(provider.DurableCause(typed))
+	r.u.Set("host_stop_reason", reason)
+	r.u.Set("visible_text_bytes", rep.text.Len())
+	r.u.Set("tool_calls_not_run", rep.tools.count())
 	out.ToolCalls, out.AssistantContent = nil, nil
 	out.StopReason = seam.StopReasonError
 	out.Failure = &typed
@@ -127,28 +139,41 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 	return out, typed
 }
 
-// completed is the INFO receipt for the end of a dispatch.
-func (r *run) completed(ctx context.Context, out seam.DispatchOutcome, err error) {
-	logServedModel(ctx, r.l, r.a.binding.VendorModelID, r.served)
-	attrs := []any{"receipt", true, "served_model", r.served, "finish_reason", r.finish, "usage_source", firstText(r.usageSource, "none"),
-		"terminal", out.TerminalEventType, "stop_reason", out.StopReason, "tool_calls", len(out.ToolCalls),
-		"failed", err != nil, "elapsed_ms", sinceMS(r.began)}
-	if err != nil {
-		attrs = append(attrs, "error_cause", err.Error())
+// safetyStop reports a finish reason that is the host's safety system
+// refusing the reply.
+func safetyStop(reason string) bool { return reason == "refusal" || reason == "content_filter" }
+
+// completed records the settled reply on the attempt's event. dispatchErr is
+// the attempt's own error and usageErr the usage write's: the write failure is
+// kept on the event's cause whether or not the provider already named the
+// attempt's outcome and cause (provider.UsageWriteCause), because it is a
+// separate durable write that failed.
+func (r *run) completed(out seam.DispatchOutcome, dispatchErr, usageErr error) {
+	err := errors.Join(dispatchErr, usageErr)
+	if usageErr != nil {
+		r.u.Set("usage_observation_error", provider.UsageWriteFact(usageErr))
+		r.u.MarkOperatorActionable() // a usage record was lost; nothing retries it
+		r.setCause(provider.UsageWriteCause(r.cause, dispatchErr, usageErr))
+	}
+	noteServedModel(r.u, r.a.binding.VendorModelID, r.served)
+	r.u.Set("finish_reason", r.finish)
+	r.u.Set("usage_source", firstText(r.usageSource, "none"))
+	r.u.Set("terminal", string(out.TerminalEventType))
+	r.u.Set("stop_reason", string(out.StopReason))
+	r.u.Set("tool_calls", len(out.ToolCalls))
+	r.u.Set("reasoning_bytes_not_replayed", r.reasoningBytes)
+	if err == nil && out.TerminalEventType == seam.StreamMessageCompleted {
+		r.u.SetEffect(seam.EffectCommitted)
 	}
 	if out.Usage != nil {
 		var facts map[string]any
 		if json.Unmarshal(out.Usage.Facts, &facts) == nil {
 			for _, key := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cached_tokens", "host_reported_cost"} {
 				if v, ok := facts[key]; ok {
-					attrs = append(attrs, key, v)
+					r.u.Set(key, v)
 				}
 			}
 		}
-	}
-	r.l.InfoContext(ctx, "openaicompat dispatch ended", attrs...)
-	if r.reasoningBytes > 0 {
-		r.l.DebugContext(ctx, "openaicompat reasoning observed and not replayed", "reasoning_bytes", r.reasoningBytes)
 	}
 }
 

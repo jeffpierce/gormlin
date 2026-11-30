@@ -2,13 +2,9 @@ package anthropic
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -96,6 +92,10 @@ func (a *Adapter) OwnsAssistantContent() bool { return true }
 // Anthropic documents is named on DispatchOutcome.Failure (adapter_failure.go,
 // transport_failure.go); any other non-nil error is transport/adapter evidence
 // that seam.OutcomeClassifier turns into a typed, presented outcome.
+//
+// Each HTTP attempt writes one event (unit_kind provider.anthropic.attempt,
+// attempt.go): a replayed rejection is superseded, and the final attempt's
+// event is written once its reply is settled.
 func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
 	var adjustments []seam.RequestAdjustment
 	out, err := a.dispatch(ctx, req, sink, &adjustments)
@@ -103,130 +103,6 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		out.RequestAdjustments = append(adjustments, out.RequestAdjustments...)
 	}
 	return out, err
-}
-
-func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSink, adjustments *[]seam.RequestAdjustment) (seam.DispatchOutcome, error) {
-	log := a.log.With(
-		seam.LogKeyOperationID, string(req.Command.OperationID),
-		seam.LogKeyTraceID, string(req.Command.TraceID),
-	)
-	started := time.Now()
-
-	// HTTPCredentialHandle, not the resolver's choice of lane: a route bound
-	// to a process-environment credential is a wiring bug this adapter must
-	// refuse rather than silently accept (ports.go:18-20, HTTPCredentialHandle
-	// vs ProcessCredentialHandle split).
-	cred, ok := req.Credential.(seam.HTTPCredentialHandle)
-	if !ok {
-		started := false
-		log.Error("anthropic request preflight refused", "cause_type", "http_credential_required", "provider_effect", false, "effect", "request not sent; wiring defect")
-		return seam.DispatchOutcome{Started: &started}, fmt.Errorf(
-			"anthropic: credential handle does not support HTTP application (auth_class=%s)", req.Credential.AuthClass())
-	}
-
-	body, encoded, err := encodeBody(a.requestCodec, req)
-	if err != nil {
-		return preflightRefused(log, err)
-	}
-	*adjustments = encoded
-
-	// The transport applies the credential while building its HTTP request.
-	// If that fails, BeforeEffect is never reached and no provider request can
-	// have been sent. Preserve that fact for the host's terminal classifier.
-	effectBoundaryReached := false
-	beforeEffect := func(effectCtx context.Context) error {
-		effectBoundaryReached = true
-		if req.UsageObserver == nil {
-			return nil
-		}
-		at := time.Now().UTC()
-		if err := req.UsageObserver.BeforeEffect(effectCtx, seam.UsageEffect{ObservedAt: at}); err != nil {
-			return err
-		}
-		if marker, ok := req.UsageObserver.(seam.UsageDispatchObserver); ok {
-			return marker.DispatchStarted(effectCtx, time.Now().UTC())
-		}
-		return nil
-	}
-	sent := a.sendWithRecovery(ctx, log, req, cred, body, encoded, beforeEffect)
-	*adjustments = append(*adjustments, recoveryAdjustments(body, sent.wire, sent.applied)...)
-	if sent.err != nil {
-		return a.sendFailed(ctx, log, sent, effectBoundaryReached)
-	}
-	if sent.resp == nil {
-		return httpFailed(ctx, log, req, sent)
-	}
-	resp := sent.resp
-	defer resp.Body.Close()
-	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if mediaErr != nil || len(mediaType) > 128 {
-		mediaType = "unavailable"
-	}
-	log.Info("anthropic: response received", "receipt", true, "status", resp.StatusCode, "requested_stream", req.Command.Stream, "response_media_type", mediaType)
-
-	requestID := resp.Header.Get("request-id")
-	status := strconv.Itoa(resp.StatusCode)
-
-	decodeCtx := ctx
-	if req.UsageObserver != nil {
-		decodeCtx = withUsageObserver(ctx, req.UsageObserver, requestID)
-	}
-	allowance := readAllowance(resp.Header)
-	logAllowance(log, allowance, req.Binding.VendorModelID)
-	decodeCtx = withAllowance(decodeCtx, allowance)
-	decodeCtx = WithAssistantBinding(decodeCtx, req.Binding)
-	decodeCtx = withAssistantRouteModel(decodeCtx, req.RouteModel)
-	decodeCtx = withLogIdentity(decodeCtx, req.Command.OperationID, req.Command.TraceID)
-	result, err := a.streamCodec.Decode(decodeCtx, resp.Body, req.StreamID, sink)
-	if result.ThinkingDropped > 0 {
-		*adjustments = append(*adjustments, seam.RequestAdjustment{Setting: "reasoning_replay", Decision: "dropped",
-			Reason: "provider_dropped_replayed_thinking", Count: result.ThinkingDropped})
-	}
-	out := seam.DispatchOutcome{
-		ProviderSession:  result.ProviderSession,
-		AssistantContent: result.AssistantContent,
-		Usage:            result.Usage,
-		Evidence: []seam.Evidence{{
-			Source:            "anthropic.messages",
-			ProviderRequestID: requestID,
-			ProviderStatus:    status,
-			RedactionStatus:   "body_excluded",
-		}},
-		TerminalEventType: result.TerminalEventType,
-		StopReason:        stopReasonFromWire(result.StopReason),
-		ToolCalls:         seamToolCalls(result.ToolCalls),
-	}
-	var observeErr error
-	if req.UsageObserver != nil {
-		reason := "complete"
-		if isExpectedStreamCancellation(decodeCtx, err) {
-			reason = "cancelled"
-		} else if err != nil {
-			reason = "stream_error"
-		}
-		observation := usageObservation(result.Usage, result.ProviderSession, requestID, reason, time.Now())
-		observation.Allowance = allowance
-		observeErr = req.UsageObserver.Observe(context.WithoutCancel(ctx), observation)
-	}
-	if err != nil {
-		return out, decodeFailed(log, decodeCtx, &out, err, observeErr, sent.wire, requestID, req.Purpose)
-	}
-	if observeErr != nil {
-		return out, fmt.Errorf("anthropic: observe usage: %w", observeErr)
-	}
-	if result.StopReason != "" && stopReasonFromWire(result.StopReason) == seam.StopReasonEndTurn &&
-		result.StopReason != "end_turn" && result.StopReason != "stop_sequence" {
-		log.Warn("anthropic: unrecognized stop_reason treated as end_turn", "effect", "reply treated as a normal end of turn", "decision", "unrecognized_stop_reason_end_turn",
-			"stop_reason", boundedToken(result.StopReason))
-	}
-
-	log.Info("anthropic: terminal",
-		"terminal_event_type", string(result.TerminalEventType),
-		"stop_reason", result.StopReason,
-		"tool_calls", len(result.ToolCalls),
-		"elapsed_ms", time.Since(started).Milliseconds(),
-	)
-	return markContextWindowStop(log, req, out, result.StopReason), nil
 }
 
 // stopReasonFromWire maps Anthropic's stop_reason strings onto the
@@ -250,8 +126,7 @@ func stopReasonFromWire(s string) seam.StopReason {
 		return seam.StopReason("")
 	default:
 		// Unknown future stop reasons carry no pending tool calls, so the
-		// host-safe mapping is end_turn; the raw value is already on the
-		// terminal log line above.
+		// host-safe mapping is end_turn.
 		return seam.StopReasonEndTurn
 	}
 }

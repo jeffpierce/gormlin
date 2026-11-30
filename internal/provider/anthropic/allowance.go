@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -92,18 +93,22 @@ func parseFraction(s string) (float64, bool) {
 	return f, err == nil && f >= 0
 }
 
-// logAllowance records what the server said about the subscription. Paid extra
-// usage is a warning: it is the server saying this turn cost cash.
-func logAllowance(log *slog.Logger, a *seam.Allowance, model string) {
+// noteAllowance records what the server said about the subscription. Paid
+// extra usage is operator-actionable (the server saying this turn cost cash),
+// so it rides the attempt's event. The rest of the rate-limit header readout is
+// routine detail and stays on its own DEBUG line, as on main, tied to the
+// attempt by its trace and unit ids, so it never rides a failure into Recent
+// problems.
+func noteAllowance(unit *diag.Unit, log *slog.Logger, a *seam.Allowance, model string) {
 	if a == nil {
 		log.Debug("anthropic: no subscription allowance headers on response", "model", model)
 		return
 	}
-	attrs := []any{"model", model, "representative_claim", a.RepresentativeClaim, "five_hour_reported", a.FiveHour != nil,
-		"seven_day_reported", a.SevenDay != nil, "overage_billed", a.OverageBilled, "suspected_overage", a.SuspectedOverage}
+	log.Debug("anthropic: subscription allowance read", "model", model, "trace_id", unit.TraceID(), "unit_id", unit.UnitID(),
+		"representative_claim", a.RepresentativeClaim, "five_hour_reported", a.FiveHour != nil,
+		"seven_day_reported", a.SevenDay != nil, "overage_billed", a.OverageBilled, "suspected_overage", a.SuspectedOverage)
 	if a.OverageBilled {
-		log.Warn("anthropic: turn billed as paid extra usage (overage), not the included subscription allowance", append(attrs, "effect", "turn billed as cash extra usage")...)
-		return
+		unit.Set("allowance.overage_billed", true)
+		unit.MarkOperatorActionable()
 	}
-	log.Debug("anthropic: subscription allowance read", attrs...)
 }

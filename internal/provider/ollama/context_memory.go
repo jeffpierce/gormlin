@@ -1,9 +1,6 @@
 package ollama
 
-import (
-	"errors"
-	"math"
-)
+import "math"
 
 const contextWindowQuantum int64 = 1024
 const kvMemoryFraction = 0.40
@@ -20,16 +17,19 @@ type contextMemoryEstimate struct {
 	known          bool
 	source         string
 	cause          string
+	// memoryErr is why physical memory could not be read, kept whole so the
+	// event that records this estimate can name it.
+	memoryErr error
 }
 
 func estimateContextMemoryWindow(trained int64, modelSize uint64, profile kvCacheProfile, physical uint64, memoryErr error) contextMemoryEstimate {
 	e := contextMemoryEstimate{trainedContext: trained, modelSizeBytes: modelSize, physicalBytes: physical,
-		source: "trained_context_cap_unreported"}
+		source: "trained_context_cap_unreported", memoryErr: memoryErr}
 	switch {
 	case trained <= 0:
 		e.cause = "trained_context_unavailable"
 	case memoryErr != nil:
-		e.cause = "physical_memory_unavailable:" + safeMemoryError(memoryErr)
+		e.cause = "physical_memory_unavailable"
 	case modelSize == 0:
 		e.cause = "model_size_unavailable"
 	case physical <= modelSize:
@@ -70,14 +70,6 @@ func estimateContextMemoryWindow(trained int64, modelSize uint64, profile kvCach
 	}
 	e.chosenTokens = trained
 	return e
-}
-
-func safeMemoryError(err error) string {
-	if err == nil {
-		return "not_reported"
-	}
-	// OS-provided diagnostics are bounded and do not contain model or user data.
-	return boundedError(errors.New(err.Error()))
 }
 
 func (e contextMemoryEstimate) kvBytesPerTokenLogValue() float64 {

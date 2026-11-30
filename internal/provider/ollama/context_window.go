@@ -51,6 +51,7 @@ type contextWindowPlan struct {
 	memoryCapped      bool
 	decisionCause     string
 	loadProbe         string
+	memoryErr         error
 }
 
 // planContextWindow decides num_ctx and observes the loaded runner before the
@@ -73,6 +74,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 	physical, memoryErr := physicalMemoryBytes()
 	estimate := estimateContextMemoryWindow(plan.trained, uint64(max(facts.modelSize, 0)), facts.kvProfile, physical, memoryErr)
 	plan.physicalMemory, plan.modelSize, plan.memoryCap = estimate.physicalBytes, estimate.modelSizeBytes, estimate.capTokens
+	plan.memoryErr = estimate.memoryErr
 	plan.modelSizeSource = facts.modelSizeSource
 	if plan.modelSizeSource == "" && plan.modelSize == 0 {
 		plan.modelSizeSource = "unavailable"
@@ -131,10 +133,8 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		plan.decisionSource, plan.decisionCause = string(seam.ContextWindowDecisionTrainedUnavailable), estimate.cause
 	}
 	plan.source = plan.decisionSource
-	log.Info("ollama context window resolved", plan.receiptAttrs()...)
-	if probeErr := a.loadModel(ctx, req.Credential, plan.numCtx); probeErr != nil {
+	if probeErr := a.loadModel(ctx, req.Credential, plan.configured, plan.numCtx); probeErr != nil {
 		plan.loadProbe = "failed:" + boundedError(probeErr)
-		warnContextWindowLoad(log, plan, probeErr)
 	} else if loaded, found, err := a.loadedContext(ctx, req.Credential); err != nil {
 		plan.loadProbe = "ps_unavailable:" + boundedError(err)
 	} else if !found {

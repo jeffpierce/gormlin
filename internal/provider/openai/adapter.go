@@ -91,6 +91,9 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if err = cred.Apply(httpReq); err != nil {
 		return out, err
 	}
+	if err = sink.Emit(event(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
+		return out, err
+	}
 	if req.UsageObserver != nil {
 		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC()}); err != nil {
 			return out, err
@@ -103,9 +106,6 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	started = true
 	out.Started = &started
-	if err = sink.Emit(event(req, 0, seam.StreamMessageStarted, nil, false)); err != nil {
-		return out, err
-	}
 	// Only now does the request go out; any refusal above sent nothing.
 	a.logReasoningOmissions(ctx, req, replay)
 	a.logImageReplay(ctx, req, replay)
@@ -120,6 +120,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return out, err
 	}
 	defer resp.Body.Close()
+	seam.ObserveProviderHandoff(ctx, req.UsageObserver)
 	requestID := boundedRequestID(resp.Header.Get("x-request-id"))
 	obs.received(ctx, resp, requestID)
 	out.Evidence = []seam.Evidence{{Source: source, ProviderRequestID: requestID, ProviderStatus: strconv.Itoa(resp.StatusCode), RetryAfterMS: retryafter.FromHeaders(resp.Header, time.Now()), RedactionStatus: "body_excluded"}}

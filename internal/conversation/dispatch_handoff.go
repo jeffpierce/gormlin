@@ -32,10 +32,16 @@ func readDispatchHandoff(ctx context.Context, operation, attempt seam.OpaqueID) 
 		if view.Attribution.OperationID != operation || (attempt != "" && view.Attribution.AttemptID != attempt) {
 			return result, admissionProtocol("inbox_usage_association", "The retained usage markers do not belong to the original operation.")
 		}
-		if view.DispatchedAt != nil {
+		if view.Attribution.Purpose == seam.PurposeContextCompaction || view.Attribution.Purpose == seam.PurposeMCPSampling {
+			continue // This attempt did not carry the inbox input.
+		}
+		// DispatchedAt is a pre-send authorization, not proof of receipt.
+		// Only positive evidence from the item's own attempt proves delivery.
+		// Another turn in the same operation may predate this inbox item.
+		if attempt != "" && view.DispatchedAt != nil && view.FinishedAt != nil && view.Outcome == string(seam.OutcomeCompleted) {
 			result.possibleEffect = true
 			result.state, result.cause, result.attempt = "delivered", "dispatch_observed_during_recovery", view.Attribution.AttemptID
-		} else if result.state != "delivered" && view.EffectAt != nil {
+		} else if result.state != "delivered" && (view.EffectAt != nil || view.DispatchedAt != nil) {
 			result.possibleEffect = true
 			result.state, result.cause, result.attempt = "failed", "provider_handoff_unconfirmed", view.Attribution.AttemptID
 		}

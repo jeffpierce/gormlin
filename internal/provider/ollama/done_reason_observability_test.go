@@ -1,13 +1,13 @@
 package ollama
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -51,20 +51,16 @@ func TestUnsupportedDoneReasonNamesBoundedValue(t *testing.T) {
 			} else if !strings.Contains(cause.Message, `done_reason "`+c.reason+`"`) {
 				t.Fatalf("cause = %q", cause.Message)
 			}
-			var buf bytes.Buffer
-			logResponseFailure(slog.New(slog.NewJSONHandler(&buf, nil)), err)
-			line := buf.String()
-			if c.omitted && strings.Contains(line, c.reason) {
-				t.Fatalf("WARN carries the raw value: %s", line)
+			ev := recordInUnit(t, err, func(u *diag.Unit) { noteResponseFailure(u, err) })
+			fields := eventFields(ev)
+			if c.omitted && strings.Contains(fmt.Sprint(fields, ev.Cause), c.reason) {
+				t.Fatalf("event carries the raw value: %v %+v", fields, ev.Cause)
 			}
-			var record map[string]any
-			if unmarshalErr := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &record); unmarshalErr != nil {
-				t.Fatalf("WARN is not one record: %v: %s", unmarshalErr, line)
-			}
-			if record["msg"] != "ollama response failed" || record["reason"] != "unsupported_done_reason" ||
-				record["done_reason"] != c.logged || record["done_reason_kind"] != "string" ||
-				record["done_reason_value_omitted"] != c.omitted || record["done_reason_bytes"] != float64(len(c.reason)) {
-				t.Fatalf("WARN fields = %s", line)
+			if ev.Outcome != seam.UnitOutcomeFailed || fields["response_failure"] != "unsupported_done_reason" ||
+				fields["done_reason"] != c.logged || fields["done_reason_kind"] != "string" ||
+				fields["done_reason_value_omitted"] != fmt.Sprint(c.omitted) || fields["done_reason_bytes"] != fmt.Sprint(len(c.reason)) ||
+				ev.Cause.Type != "unsupported_done_reason" {
+				t.Fatalf("event = %s %v %+v", ev.Outcome, fields, ev.Cause)
 			}
 		})
 	}

@@ -1,12 +1,9 @@
 package message
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -16,29 +13,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// logAttempt writes the "message: provider HTTP attempt" receipt for one
-// attempt exactly as the retry loop does, and returns the decoded record.
+// logAttempt writes the message.provider_attempt event for one attempt with
+// the fields the retry loop records, and returns the decoded record.
 func logAttempt(t *testing.T, result seam.DispatchOutcome, err error) map[string]any {
 	t.Helper()
-	var logs bytes.Buffer
-	a := &Authority{log: slog.New(slog.NewJSONHandler(&logs, nil))}
 	job := &dispatchJob{op: &opState{operationID: "op-1", traceID: "trace-1", configRevision: seam.ConfigRevisionInt(2)}}
 	decision, cause := retryDecision(result, err, provider.HTTPRetryFailure{}, false, 1, 0)
-	a.logHTTPAttempt(job, seam.BindingCoordinate{RouteTypeID: "RT-OPENAI-SUBSCRIPTION-APPSERVER"},
-		result, provider.HTTPRetryFailure{}, false, 1, 0, 0, decision, cause, 0, err)
-	var record map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
-		var decoded map[string]any
-		if json.Unmarshal([]byte(line), &decoded) != nil {
-			t.Fatalf("log line is not JSON: %q", line)
-		}
-		if decoded["msg"] == "message: provider HTTP attempt" {
-			record = decoded
-		}
-	}
-	if record == nil {
-		t.Fatalf("no provider HTTP attempt receipt in %q", logs.String())
-	}
+	record, _ := attemptRecord(t, job, seam.BindingCoordinate{RouteTypeID: "RT-OPENAI-SUBSCRIPTION-APPSERVER"},
+		result, provider.HTTPRetryFailure{}, false, 0, 0, decision, cause, err)
 	return record
 }
 
@@ -218,12 +200,10 @@ func TestTerminalAttemptRecordsTypedFailureWithoutError(t *testing.T) {
 
 // A successful attempt adds no cause fields, so the receipt stays quiet.
 func TestSuccessAttemptCarriesNoCauseMessage(t *testing.T) {
-	var logs bytes.Buffer
-	a := &Authority{log: slog.New(slog.NewJSONHandler(&logs, nil))}
 	job := &dispatchJob{op: &opState{operationID: "op-1", configRevision: seam.ConfigRevisionInt(2)}}
-	a.logHTTPAttempt(job, seam.BindingCoordinate{}, seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted},
-		provider.HTTPRetryFailure{}, false, 1, time.Second, time.Second, "completed", "provider_response_completed", 0, nil)
-	if strings.Contains(logs.String(), "cause_message") {
-		t.Fatalf("completed receipt grew cause fields: %s", logs.String())
+	_, line := attemptRecord(t, job, seam.BindingCoordinate{}, seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted},
+		provider.HTTPRetryFailure{}, false, time.Second, time.Second, "completed", "provider_response_completed", nil)
+	if strings.Contains(line, "cause_message") {
+		t.Fatalf("completed event grew cause fields: %s", line)
 	}
 }
