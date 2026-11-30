@@ -84,6 +84,12 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 	return e
 }
 
+// recordedFailure reports whether the DAG saved the record of an offer that
+// failed or was never attempted: a save, but no changeset for the operator.
+func (e offerEnd) recordedFailure() bool {
+	return e.dagSave == "saved" && (e.review == "failed" || e.review == "not_attempted")
+}
+
 // reviewKept reports whether the review authority kept a proposal or discard.
 func (e offerEnd) reviewKept() bool {
 	return e.review == "proposal_saved" || e.review == "discarded"

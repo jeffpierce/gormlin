@@ -74,7 +74,7 @@ func TestBusyOfferSaveEventKeepsProposal(t *testing.T) {
 		err := fmt.Errorf("save offer: %w", jobfiles.ErrStoreBusy)
 		_, u := startDAGUnit(context.Background(), log, unitReconcile)
 		defer u.End(&err)
-		settlePass(u, seam.PhaseReconciliation, passCommitted(0, false, offerCounts{kept: 1}), err)
+		settlePass(u, seam.PhaseReconciliation, passCommitted(false, false, offerCounts{kept: 1}), err)
 	}()
 	all := read()
 	if pass := unitLines(all, unitReconcile); len(pass) != 1 || pass[0]["effect_state"] != "committed" || pass[0]["outcome"] != "superseded" || pass[0]["level"] != "INFO" {
@@ -135,7 +135,7 @@ func TestRefusedOfferSaveAfterProposalIsCommitted(t *testing.T) {
 		_, u := startDAGUnit(context.Background(), log, unitReconcile)
 		defer u.End(&passErr)
 		u.Count("offers_kept_by_review", int64(offers.kept))
-		settlePass(u, seam.PhaseReconciliation, passCommitted(0, false, offers), passErr)
+		settlePass(u, seam.PhaseReconciliation, passCommitted(false, false, offers), passErr)
 	}()
 	all := read()
 	if pass := unitLines(all, unitReconcile); len(pass) != 1 || pass[0]["effect_state"] != "committed" || pass[0]["outcome"] != "partial" {
@@ -172,7 +172,7 @@ func TestOfferWithoutAuthorityIsNotUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	offers, err := s.offerFinishedWorktreesCounted(context.Background(), "run")
-	if err != nil || offers.saved != 1 || offers.kept != 0 {
+	if err != nil || offers.saved != 0 || offers.failed != 1 || offers.kept != 0 || offers.failure.Type != causeOfferAuthority {
 		t.Fatalf("offer counts %+v err %v", offers, err)
 	}
 	lines := unitLines(read(), unitWorktreeOffer)

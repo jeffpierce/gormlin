@@ -104,7 +104,7 @@ func TestChildJobNotificationsLeaveOwnerLocks(t *testing.T) {
 		t.Fatalf("refusal fresh=%v err=%v", fresh, saveErr)
 	}
 	newOrigin := seam.NewOpaqueID()
-	if err = s.restoreChildAssignment(ctx, childOriginRecord{Admission: seam.ChildAdmission{WorkOriginID: newOrigin, Producer: producer, Child: child, Destination: parent}}); err != nil {
+	if _, err = s.restoreChildAssignment(ctx, childOriginRecord{Admission: seam.ChildAdmission{WorkOriginID: newOrigin, Producer: producer, Child: child, Destination: parent}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.PreparePendingContextRollovers(ctx); err != nil {

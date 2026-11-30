@@ -19,7 +19,7 @@ func TestWorktreeHeadPassesOnlyValidatedRefs(t *testing.T) {
 	commit := strings.Repeat("a", 40)
 	for _, tc := range []struct {
 		name, gitFile, head string
-		want               headRead
+		want                headRead
 	}{
 		{"branch", "", "ref: refs/heads/dag/run/task-1\n", headRead{ref: "refs/heads/dag/run/task-1"}},
 		{"detached", "", commit + "\n", headRead{commit: commit}},

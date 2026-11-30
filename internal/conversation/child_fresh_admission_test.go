@@ -125,7 +125,7 @@ func TestFreshChildAdmissionAndRestoreQualification(t *testing.T) {
 				if err != nil || !ok {
 					t.Fatalf("origin available=%v err=%v", ok, err)
 				}
-				if err = s.restoreChildAssignment(ctx, record); err != nil {
+				if _, err = s.restoreChildAssignment(ctx, record); err != nil {
 					t.Fatal(err)
 				}
 			} else {

@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,15 +26,21 @@ type observed struct {
 func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) {
 	ctx, unit := startDAGUnit(ctx, s.log, unitReconcile)
 	unit.Set("run_id", string(runID))
-	recovered, saved := 0, false
+	var rec recoveryWrites
+	saved := false
 	var offers offerCounts
-	committed := func() bool { return passCommitted(recovered, saved, offers) }
+	committed := func() bool { return passCommitted(rec.committed(), saved, offers) }
 	defer unit.End(&err)
-	defer func() { settlePass(unit, seam.PhaseReconciliation, committed(), err) }()
+	defer func() {
+		settlePass(unit, seam.PhaseReconciliation, committed(), err)
+		if err != nil && rec.uncertain {
+			unit.SetEffect(seam.EffectUnknown)
+		}
+	}()
 	stop := unit.Stage("recover_admissions")
-	recovered, err = s.recoverAdmissionsCounted(ctx, runID)
+	rec, err = s.recoverAdmissionsCounted(ctx, runID)
 	stop()
-	unit.Count("admissions_recovered", int64(recovered))
+	rec.count(unit)
 	if err != nil {
 		return err
 	}
@@ -56,23 +63,37 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	offers, err = s.offerFinishedWorktreesCounted(ctx, runID)
 	stop()
 	unit.Count("worktrees_offered", int64(offers.saved))
+	unit.Count("worktree_offers_failed", int64(offers.failed))
 	unit.Count("offers_kept_by_review", int64(offers.kept))
 	if err == nil {
-		if committed() {
-			unit.SetEffect(seam.EffectCommitted)
-		} else {
-			unit.SetOutcome(seam.UnitOutcomeNoop)
-			unit.SetEffect(seam.EffectNone)
-		}
+		endCleanPass(unit, committed(), offers)
 	}
 	return err
 }
 
+// endCleanPass ends a Reconcile pass that returned nil. A saved record of a
+// failed offer is a save, but the pass did not get that worktree reviewed: it
+// ends partial with the first such failure's cause, never completed.
+func endCleanPass(u *diag.Unit, committed bool, offers offerCounts) {
+	switch {
+	case offers.failed > 0:
+		u.SetOutcome(seam.UnitOutcomePartial)
+		u.SetEffect(seam.EffectCommitted)
+		u.SetCause(offers.failure)
+	case committed:
+		u.SetEffect(seam.EffectCommitted)
+	default:
+		u.SetOutcome(seam.UnitOutcomeNoop)
+		u.SetEffect(seam.EffectNone)
+	}
+}
+
 // passCommitted reports whether a Reconcile pass saved anything. A proposal or
 // discard the review authority kept is a committed effect of the pass even
-// when the DAG save after it failed or was busy.
-func passCommitted(recovered int, saved bool, offers offerCounts) bool {
-	return recovered > 0 || saved || offers.saved > 0 || offers.kept > 0
+// when the DAG save after it failed or was busy, and so is a saved record of a
+// failed offer.
+func passCommitted(recovered, saved bool, offers offerCounts) bool {
+	return recovered || saved || offers.saved > 0 || offers.failed > 0 || offers.kept > 0
 }
 
 // observeRun gathers what the conversation side says about each admitted

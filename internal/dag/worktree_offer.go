@@ -19,10 +19,14 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 	return err
 }
 
-// offerCounts is what one offer pass did: offer outcomes the DAG saved, and
-// offers whose proposal or discard the review authority kept. The second can
-// exceed the first when a DAG save fails or is busy after review persisted.
-type offerCounts struct{ saved, kept int }
+// offerCounts is what one offer pass did: offers the DAG saved as offered or
+// empty, failed offers whose record the DAG saved (failure is the first one's
+// cause), and offers whose proposal or discard the review authority kept. kept
+// can exceed saved when a DAG save fails or is busy after review persisted.
+type offerCounts struct {
+	saved, failed, kept int
+	failure             seam.Cause
+}
 
 // offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
 // reports what it saved and what the review authority kept.
@@ -54,7 +58,12 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 				continue
 			}
 			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
-			if ok {
+			switch {
+			case ok && end.recordedFailure():
+				if n.failed++; n.failure.IsZero() {
+					n.failure = end.cause
+				}
+			case ok:
 				n.saved++
 			}
 			if end.reviewKept() {

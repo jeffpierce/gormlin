@@ -151,7 +151,7 @@ func TestPendingChildCaptureHidesAResultWhileItsWriteRuns(t *testing.T) {
 	if err = s.JobRestored(job); err == nil {
 		t.Fatal("job restoration ignored pending capture")
 	}
-	if err = s.restoreChildAssignment(ctx, record); err == nil {
+	if _, err = s.restoreChildAssignment(ctx, record); err == nil {
 		t.Fatal("retained adoption ignored pending capture")
 	}
 	h2, err := homes.Open(dir, nil)
