@@ -51,6 +51,9 @@ func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *sl
 				"status", ev.LoadEnd.Status, "shell_document", valid)
 			if valid {
 				sh.NotifyCEFNavigationCompleted(handle, address)
+				// The activation callback runs on its own stream and can land before
+				// a late load start; the finished load replays too (gormlin_bugs:469).
+				sh.FlushCEFPageStateAfterLoad()
 			}
 		case cef.EventLoadError:
 			// CEF aborts the navigation (-3) when an owned attachment download takes

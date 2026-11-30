@@ -3,7 +3,11 @@
 package shell
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -88,4 +92,27 @@ func (s *Shell) FlushCEFPageState() error {
 		return cefPageChannelClosedError("state replay")
 	}
 	return a.pageState.flush(a.host, a.shellHandle, s.logReceipt)
+}
+
+// FlushCEFPageStateAfterLoad replays held state once the shell's main-frame
+// document finished loading (cef_page_state.go flushForLoad). The load number is
+// read here, in load-event order; the replay itself runs off the event stream.
+func (s *Shell) FlushCEFPageStateAfterLoad() {
+	if s == nil || s.pageChannelRetired.Load() {
+		return
+	}
+	attachMu.Lock()
+	a := attachment
+	attachMu.Unlock()
+	if a == nil || a.shell != s || a.shellHandle == 0 {
+		return
+	}
+	load := a.pageState.loadGeneration()
+	go func() {
+		if err := a.pageState.flushForLoad(load, a.host, a.shellHandle, s.logReceipt); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+			slog.Error("shell state replay after load failed", "effect", "window_page_may_show_stale_state",
+				seam.LogKeyModule, string(seam.ModuleShell), "receipt", true,
+				"cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
+		}
+	}()
 }

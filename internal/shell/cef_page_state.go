@@ -32,6 +32,9 @@ type cefPageState struct {
 	pending map[string]string
 	active  bool
 	retired bool
+	// loads counts main-frame load starts. The load-end replay names the load it
+	// belongs to, so a replay for an older document never reactivates a newer one.
+	loads uint64
 }
 
 type cefPagePoster interface {
@@ -91,8 +94,16 @@ func (p *cefPageState) beginActivation() {
 	p.mu.Lock()
 	if !p.retired {
 		p.active = false
+		p.loads++
 	}
 	p.mu.Unlock()
+}
+
+// loadGeneration is the number of the latest main-frame load start.
+func (p *cefPageState) loadGeneration() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loads
 }
 
 func cefPageChannelClosedError(kind string) error {
@@ -183,6 +194,28 @@ func (p *cefPageState) deferStateLocked(schema, operationID string, handle cef.H
 func (p *cefPageState) flush(host cefPagePoster, handle cef.Handle, receipt func(string, ...any)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.flushLocked(host, handle, receipt)
+}
+
+// flushForLoad replays held state when main-frame load number load finished.
+// The renderer's activation callback and the page's load events arrive on
+// separate streams: an activation can run before a late load start, which then
+// left the shell inactive with nothing to activate it again, and every later
+// browser state stayed parked (gormlin_bugs:469). The load that finished last
+// replays; a load superseded by a newer start does not. A renderer that is not
+// ready yet answers ErrShellNotReady and the state stays held for activation.
+func (p *cefPageState) flushForLoad(load uint64, host cefPagePoster, handle cef.Handle, receipt func(string, ...any)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loads != load {
+		slog.Debug("shell.cef.page.load_replay_superseded", seam.LogKeyModule, string(seam.ModuleShell),
+			"handle", handle, "load", load, "current_load", p.loads)
+		return nil
+	}
+	return p.flushLocked(host, handle, receipt)
+}
+
+func (p *cefPageState) flushLocked(host cefPagePoster, handle cef.Handle, receipt func(string, ...any)) error {
 	if p.retired || cefWindowClosing(host) {
 		p.retired = true
 		p.pending = nil
