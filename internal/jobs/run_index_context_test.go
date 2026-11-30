@@ -22,6 +22,10 @@ func TestJobsForRunExpiredContextStopsWithoutItemWarning(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("JobsForRun ignored cancellation: %v", err)
 	}
+	var progress interface{ JobsNotReached() int }
+	if !errors.As(err, &progress) || progress.JobsNotReached() != -1 {
+		t.Fatalf("interrupted enumeration reported jobs_not_reached=%v, want unknown (-1)", progress)
+	}
 	if strings.Contains(logs.String(), "level=WARN") {
 		t.Fatalf("context cancellation produced a retained-job warning:\n%s", logs.String())
 	}

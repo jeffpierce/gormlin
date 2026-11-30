@@ -32,6 +32,7 @@ type runEvidenceRefresh struct {
 	stopStarted time.Time
 	stopSweeps  int
 	stopWarned  bool
+	stopCause   string // cause that owns the current consecutive-stop outage
 }
 
 // A sweep visits every retained run once, including cold-start history; a
@@ -163,23 +164,24 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	}
 	// Context failures are accumulated once by the sweep owner, so a large sweep cannot multiply one outage by run.
 	if isEvidenceContextFailure(err) {
+		cause := evidenceContextCause(err)
 		deadline := "none"
 		if at, ok := ctx.Deadline(); ok {
 			deadline = at.UTC().Format(time.RFC3339Nano)
 		}
 		stopping := r.ctx.Err() != nil
-		r.log.Debug("run evidence refresh stopped", "source", "run_artifacts", "run_id", run, "cause", err.Error(),
+		r.log.Debug("run evidence refresh stopped", "source", "run_artifacts", "run_id", run, "cause", cause,
 			"jobs_not_reached", outcome.JobsNotReached, "deadline", deadline, "service_stopping", stopping)
 		if stopping {
 			return false
 		}
 		r.tally.stoppedRuns++
-		r.tally.jobsNotReached += outcome.JobsNotReached
-		if r.tally.stopCause == "" {
-			r.tally.stopCause = err.Error()
-		} else if r.tally.stopCause != err.Error() {
-			r.tally.stopCause = "multiple context failures"
+		if outcome.JobsNotReached < 0 {
+			r.tally.jobsNotReached, r.tally.jobsNotReachedUnknown = -1, true
+		} else if !r.tally.jobsNotReachedUnknown {
+			r.tally.jobsNotReached += outcome.JobsNotReached
 		}
+		r.tally.addStopCause(cause)
 		return false
 	}
 	prior := r.failures[run]
@@ -199,6 +201,13 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) boo
 	}
 	r.failures[run] = reason
 	return false
+}
+
+func evidenceContextCause(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "context.deadline_exceeded"
+	}
+	return "context.canceled"
 }
 
 func isEvidenceContextFailure(err error) bool {

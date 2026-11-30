@@ -78,8 +78,14 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 			s.noted.Recover(s.log, key, "run transcript evidence recovered", "run_id", run, "conversation_id", target.ConversationID)
 		}
 	}
+	joined := errors.Join(failures...)
+	if isContextFailure(joined) {
+		// This list is a complete Board snapshot, not progress. Keep the previous full list until a later
+		// capture reaches every target; the prefix exported above remains available independently.
+		return joined
+	}
 	s.setTranscriptIssues(run, issues)
-	return errors.Join(failures...)
+	return joined
 }
 
 func (s *Store) captureTranscript(ctx context.Context, info RunInfo, target seam.RunTranscriptTarget) error {

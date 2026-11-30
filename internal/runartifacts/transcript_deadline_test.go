@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,6 +36,11 @@ func TestTranscriptDeadlineStopsTargetsWithoutConversationWarning(t *testing.T) 
 	s, _, _ := stateStore(t, "completed")
 	var logs bytes.Buffer
 	s.log = slog.New(slog.NewTextHandler(&logs, nil))
+	prior := []seam.RunArtifactIssue{
+		{Source: "transcripts", Identity: "conv0001", Code: "source_read_failed"},
+		{Source: "transcripts", Identity: "conv0002", Code: "transcript_too_large"},
+	}
+	s.setTranscriptIssues("r", prior)
 	ctx, cancel := context.WithCancel(context.Background())
 	targets := &expiringTranscriptTargets{cancel: cancel}
 	s.transcripts, s.transcriptTargets = targets, targets
@@ -44,5 +50,8 @@ func TestTranscriptDeadlineStopsTargetsWithoutConversationWarning(t *testing.T) 
 	}
 	if strings.Contains(logs.String(), `level=WARN msg="run transcript evidence unavailable"`) {
 		t.Fatalf("context expiry became a per-conversation WARN:\n%s", logs.String())
+	}
+	if got := s.transcriptIssues("r"); !reflect.DeepEqual(got, prior) {
+		t.Fatalf("deadline published a partial issue list: got %#v, want prior full list %#v", got, prior)
 	}
 }

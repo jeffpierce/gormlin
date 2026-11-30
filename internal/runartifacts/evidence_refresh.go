@@ -17,7 +17,7 @@ type RefreshOutcome struct {
 	Bytes          int64  // bytes this refresh copied into the object store
 	Recorded       bool   // the run ended and its evidence record was written
 	Pending        string // why a run that ended was not recorded (it is exported again at the next start); "" otherwise
-	JobsNotReached int    // output jobs skipped because this run's refresh deadline expired
+	JobsNotReached int    // output jobs not reached; -1 means enumeration was interrupted before a total was known
 }
 
 // outputCloseGrace is how long after a command job ends its output capture may still be closing. An ended job whose

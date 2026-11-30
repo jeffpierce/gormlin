@@ -3,6 +3,8 @@ package dagcontrol
 import (
 	"context"
 	"log/slog"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -44,7 +46,7 @@ type RunEvidenceOutcome struct {
 	Bytes          int64  // bytes the refresh copied
 	Recorded       bool   // the run ended and its evidence record was written
 	Pending        string // why a run that ended was not recorded; it is exported again at the next start
-	JobsNotReached int    // output jobs skipped after this run's evidence deadline
+	JobsNotReached int    // output jobs not reached; -1 means interrupted enumeration made the count unknown
 }
 
 // sweepTally is what one sweep did. considered is every run the scan returned; skipped is a finished run this
@@ -54,8 +56,11 @@ type RunEvidenceOutcome struct {
 // left something pending (runartifacts: "run evidence not recorded" names the cause).
 type sweepTally struct {
 	considered, skipped, unchanged, exported, notRecorded, failed int
-	stoppedRuns, jobsNotReached                                   int
+	stoppedRuns                                                   int // refresh callbacks reached and ended by a per-run context cancellation or deadline
+	jobsNotReached                                                int
+	jobsNotReachedUnknown                                         bool
 	stopCause                                                     string
+	stopCauses                                                    map[string]struct{}
 	complete                                                      bool
 	bytes                                                         int64
 }
@@ -72,15 +77,42 @@ func (t *sweepTally) count(o RunEvidenceOutcome) {
 	}
 }
 
+func (t *sweepTally) addStopCause(cause string) {
+	if t.stopCauses == nil {
+		t.stopCauses = make(map[string]struct{})
+	}
+	t.stopCauses[cause] = struct{}{}
+	causes := make([]string, 0, len(t.stopCauses))
+	for item := range t.stopCauses {
+		causes = append(causes, item)
+	}
+	sort.Strings(causes)
+	t.stopCause = strings.Join(causes, ",")
+}
+
 // logSweep writes the sweep's receipt: always for the catch-up sweep at start, and for a later sweep when it
 // read any run. A sweep that only skipped finished runs is the idle case and stays silent.
 func (r *runEvidenceRefresh) logSweep(began time.Time) {
 	t := r.tally
+	if r.ctx.Err() != nil {
+		return
+	}
+	if t.stoppedRuns == 0 {
+		if t.complete && r.stopSweeps > 0 {
+			r.log.Info("run evidence sweep recovered", "receipt", true, "source", "run_artifacts", "recovered", true, "prior_consecutive_sweeps", r.stopSweeps,
+				"effect", "a complete pass had no run refresh stopped by its 10 second budget")
+		}
+		r.stopStarted, r.stopSweeps, r.stopWarned, r.stopCause = time.Time{}, 0, false, ""
+	}
+	if t.stoppedRuns > 0 && r.stopCause != "" && r.stopCause != t.stopCause {
+		r.stopStarted, r.stopSweeps, r.stopWarned = time.Time{}, 0, false
+	}
 	if r.ctx.Err() != nil || (!t.complete && t.stoppedRuns == 0) ||
 		(r.woken != "catch_up" && t.unchanged+t.exported+t.failed == 0 && t.stoppedRuns == 0 && (r.stopSweeps == 0 || !t.complete)) {
 		return
 	}
 	if t.stoppedRuns > 0 {
+		r.stopCause = t.stopCause
 		if r.stopSweeps == 0 {
 			r.stopStarted = time.Now()
 		}
@@ -93,14 +125,10 @@ func (r *runEvidenceRefresh) logSweep(began time.Time) {
 			level, r.stopWarned = slog.LevelWarn, true
 		}
 		r.log.Log(context.Background(), level, "run evidence sweep incomplete", "receipt", true, "source", "run_artifacts", "woken_by", r.woken,
-			"cause", t.stopCause, "runs_not_reached", t.stoppedRuns, "jobs_not_reached", t.jobsNotReached, "per_run_deadline_ms", runEvidenceBudget.Milliseconds(),
+			"cause", t.stopCause, "runs_stopped", t.stoppedRuns, "jobs_not_reached", t.jobsNotReached,
+			"jobs_not_reached_known", !t.jobsNotReachedUnknown, "per_run_deadline_ms", runEvidenceBudget.Milliseconds(),
 			"consecutive_sweeps", r.stopSweeps, "elapsed_ms", elapsed.Milliseconds(), "retry", "next evidence sweep", "sweep_elapsed_ms", time.Since(began).Milliseconds())
 		return
-	}
-	if t.complete && r.stopSweeps > 0 {
-		r.log.Info("run evidence sweep recovered", "receipt", true, "source", "run_artifacts", "recovered", true, "prior_consecutive_sweeps", r.stopSweeps,
-			"effect", "all runs reached their evidence refresh")
-		r.stopStarted, r.stopSweeps, r.stopWarned = time.Time{}, 0, false
 	}
 	r.log.Info("Jobs run evidence sweep finished", "receipt", true, "source", "run_artifacts", "woken_by", r.woken, "runs_considered", t.considered,
 		"runs_skipped_unchanged", t.unchanged, "runs_skipped_finished", t.skipped, "runs_exported", t.exported, "runs_not_recorded", t.notRecorded,

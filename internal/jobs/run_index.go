@@ -114,27 +114,30 @@ func (s *Store) buildRunIndex(ctx context.Context) error {
 // is left out and forgotten.
 func (s *Store) JobsForRun(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, runJobsIncomplete{cause: err, notReached: -1}
 	}
 	if err := s.buildRunIndex(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, runJobsIncomplete{cause: err, notReached: -1}
+		}
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, runJobsIncomplete{cause: err, notReached: -1}
 	}
 	ids := s.runs.ids(run)
 	jobs := make([]seam.JobRecord, 0, len(ids))
 	s.mu.Lock()
-	for i, id := range ids {
+	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			s.mu.Unlock()
-			return nil, runJobsIncomplete{cause: err, notReached: len(ids) - i}
+			return nil, runJobsIncomplete{cause: err, notReached: -1}
 		}
 		b, err := s.loadRetained(seam.JobTarget{JobID: id})
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				s.mu.Unlock()
-				return nil, runJobsIncomplete{cause: err, notReached: len(ids) - i}
+				return nil, runJobsIncomplete{cause: err, notReached: -1}
 			}
 			var typed *Error
 			if errors.As(err, &typed) && typed.Code == seam.CodeJobMissing {
