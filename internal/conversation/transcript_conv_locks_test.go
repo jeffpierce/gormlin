@@ -29,21 +29,57 @@ func lockTestConversation(t *testing.T, files *TranscriptFiles, id string) {
 }
 
 // finishWithin fails the test when fn does not return in time, which is how a
-// lock-order deadlock shows.
-func finishWithin(t *testing.T, limit time.Duration, what string, fn func()) {
+// lock-order deadlock shows. On a timeout it calls unblock (if any) and waits
+// for fn to return before failing, so the test's cleanup never runs under a
+// worker that is still appending or logging. A worker that will not come back
+// even then is stuck for good: it panics from its own goroutine, which ends the
+// test binary at once instead of tearing down files and hooks beneath it.
+func finishWithin(t *testing.T, limit time.Duration, what string, fn func(), unblock ...func()) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { defer close(done); fn() }()
 	select {
 	case <-done:
+		return
 	case <-time.After(limit):
-		t.Fatalf("%s did not finish within %s", what, limit)
+	}
+	for _, u := range unblock {
+		u()
+	}
+	joinOrAbort(done, what)
+	t.Fatalf("%s did not finish within %s", what, limit)
+}
+
+// workerJoinGrace is how long a timed-out worker gets to return once it has
+// been unblocked before the binary is aborted.
+const workerJoinGrace = 2 * time.Minute
+
+// joinOrAbort waits for done; if it does not close within workerJoinGrace, it
+// panics from a fresh goroutine, which skips every cleanup.
+func joinOrAbort(done <-chan struct{}, what string) {
+	select {
+	case <-done:
+	case <-time.After(workerJoinGrace):
+		stuck := make(chan struct{})
+		go func() {
+			panic(fmt.Sprintf("%s: worker still running %s after it was unblocked; aborting before teardown", what, workerJoinGrace))
+		}()
+		<-stuck
 	}
 }
 
 // A cold parse of a 30+ MB transcript holds only that conversation's lock: an
 // append and a ReadFact in another conversation finish while it runs.
 // GORMLIN_COLD_LOAD_TURNS (default 700, about 31 MB) sizes the fixture.
+//
+// The overlap is made, not hoped for: the cold ReadFact is parked in the middle
+// of its parse, with the file open and every lock the parse takes still held
+// (parkColdParse), the test checks the conversation's lock is held, and the
+// other conversation must finish its appends and reads before the cold call is
+// let go. A shared lock, whether held for the whole call or only while parsing,
+// would hang them, which the watchdog reports; disk speed decides nothing. Both
+// workers are joined before teardown. The rounds' times, split into fsync and
+// the rest, are logged for diagnosis.
 func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 	turns := 700
 	if v := os.Getenv("GORMLIN_COLD_LOAD_TURNS"); v != "" {
@@ -66,54 +102,102 @@ func TestColdLoadOfOneConversationDoesNotDelayAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadsBefore := files.loads.Load()
+	syncs := timeTranscriptSyncs(t)
+	parked, release := parkColdParse(t, cold)
 
 	type loaded struct {
 		took time.Duration
 		err  error
 	}
+	// Looked up before the cold call starts: convEntry takes the store's lock
+	// registry mutex, and a regression that held it while parsing would block
+	// the test here, ahead of the watchdog and with the gate still shut.
+	// Entries are never removed, so this is the lock the cold call takes.
+	coldLock := &files.convEntry(cold).state
 	finished := make(chan loaded, 1)
+	coldDone := make(chan struct{})
+	// Registered after the sync clock and the park, so it runs before either
+	// is undone and before the temp dir goes: the cold worker is let go and
+	// joined first.
+	t.Cleanup(func() { release(); joinOrAbort(coldDone, "cold ReadFact") })
 	go func() {
+		defer close(coldDone)
 		began := time.Now()
 		var h Head
 		_, err := files.ReadFact(ctx, cold, factHead, &h)
 		finished <- loaded{time.Since(began), err}
 	}()
-	var worst time.Duration
-	during := 0
-	var result loaded
-	for generation := int64(1); ; generation++ {
-		began := time.Now()
-		if err := appendProfileTurn(files, other, generation); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := files.ReadFact(ctx, other, factHead, &head); err != nil {
-			t.Fatal(err)
-		}
-		took := time.Since(began)
-		select {
-		case result = <-finished:
-		default:
-			during++
-			if took > worst {
-				worst = took
-			}
-			continue
-		}
-		break
+	select {
+	case <-parked:
+	case result := <-finished:
+		t.Fatalf("cold ReadFact returned (%v after %s) without parsing; the parse never reached its parked point", result.err, result.took)
+	case <-time.After(2 * time.Minute):
+		t.Fatal("cold parse did not reach its parked point within 2m")
 	}
+	if coldLock.TryLock() {
+		coldLock.Unlock()
+		t.Fatal("cold parse is parked but does not hold its conversation's lock; the test would prove nothing")
+	}
+
+	const rounds = 3
+	finishWithin(t, 30*time.Second, "append and read in another conversation while the cold parse holds its lock", func() {
+		for generation := int64(1); generation <= rounds; generation++ {
+			began, before := time.Now(), syncs.read()
+			if err := appendProfileTurn(files, other, generation); err != nil {
+				t.Error(err)
+				return
+			}
+			if _, err := files.ReadFact(ctx, other, factHead, &head); err != nil {
+				t.Error(err)
+				return
+			}
+			took, synced := time.Since(began), syncs.since(before)
+			t.Logf("round %d while the cold parse was held: %s, %s of it in %d fsyncs", generation, took, synced.total, synced.count)
+		}
+	}, release)
+	if t.Failed() {
+		return
+	}
+	select {
+	case result := <-finished:
+		t.Fatalf("cold ReadFact finished while parked (%v)", result.err)
+	default:
+	}
+	release()
+	var result loaded
+	finishWithin(t, 2*time.Minute, "cold ReadFact after release", func() { result = <-finished })
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
 	if got := files.loads.Load() - loadsBefore; got != 1 {
 		t.Fatalf("cold conversation parsed %d times, want once", got)
 	}
-	t.Logf("cold load %s; %d append+read rounds in the other conversation ran meanwhile, slowest %s", result.took, during, worst)
-	if result.took < 40*time.Millisecond {
-		t.Skipf("cold load took only %s; too fast to tell a stall from none", result.took)
+	t.Logf("cold ReadFact %s including the park; %d append+read rounds in the other conversation finished while it held its lock", result.took, rounds)
+}
+
+// parkColdParse stops the first parse of conversation id part-way through its
+// file (after the first line, through transcriptParseHook), while it still
+// holds the conversation's lock and whatever the parse itself takes. parked
+// closes when it stops there; release lets it go. The hook is restored on
+// cleanup; the caller releases and joins its worker before that.
+func parkColdParse(t *testing.T, id string) (parked <-chan struct{}, release func()) {
+	t.Helper()
+	parkedCh, gate := make(chan struct{}), make(chan struct{})
+	var parkOnce, releaseOnce sync.Once
+	previous := transcriptParseHook
+	transcriptParseHook = func(conversationID string) {
+		if conversationID != id {
+			return
+		}
+		first := false
+		parkOnce.Do(func() { first = true; close(parkedCh) })
+		if first {
+			<-gate
+		}
 	}
-	if during < 2 || worst > result.took/2 {
-		t.Fatalf("other conversation was delayed by the cold load: %d rounds meanwhile, slowest %s, cold load %s", during, worst, result.took)
-	}
+	release = func() { releaseOnce.Do(func() { close(gate) }) }
+	t.Cleanup(func() { release(); transcriptParseHook = previous })
+	return parkedCh, release
 }
 
 // Whatever one conversation's locks hold, another conversation commits,
