@@ -39,13 +39,6 @@ func (s *runtimeSession) waitEnded(err error) {
 	}
 }
 
-// lostCause is why the session ended on its own, or "" when it did not.
-func (s *runtimeSession) lostCause() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.lost
-}
-
 func (s *runtimeSession) isRetired() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -76,8 +69,5 @@ func (m *Manager) sessionEnded(entry *serverEntry, session *runtimeSession, wait
 	m.log.Warn("mcp client session ended unexpectedly", "module", "mcp.client", "server", name, "generation", session.generation,
 		"config_revision", session.configRevision, "cause", cause, "process_id", session.processID, "wait_error", safeCause(waitErr),
 		"reconnecting", false, "effect", "MCP server unavailable until Reconnect or Enable")
-	session.mu.Lock()
-	session.lost = cause
-	session.mu.Unlock()
 	session.retire(true)
 }

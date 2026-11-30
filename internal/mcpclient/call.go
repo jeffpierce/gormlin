@@ -159,10 +159,6 @@ func roundsFailure(callCtx context.Context, outcome roundsOutcome, sessionID str
 	case callCtx.Err() != nil && errors.Is(context.Cause(callCtx), context.DeadlineExceeded):
 		// The caller's deadline, not a person: the server took too long.
 		end.outcome, end.cause.Type, end.cause.Phase, end.cause.Retryability = seam.UnitOutcomeTimeout, "timed_out", seam.PhaseTransport, seam.RetryCauseDependent
-	case outcome.cause == "session_ended_during_input":
-		// The server's side ended the call, not a person: it failed, and
-		// what the server did with the earlier rounds is unknown.
-		end.cause.Source, end.cause.Phase, end.cause.Retryability = "mcp_server", seam.PhaseTransport, seam.RetryCauseDependent
 	case outcome.cause == "stopped" || outcome.cause == "stopped_during_input" || callCtx.Err() != nil:
 		end.outcome, end.actionable = seam.UnitOutcomeCancelled, false
 		end.cause.Code, end.cause.Phase, end.cause.Retryability = seam.CodeCancelled, seam.PhaseCancellation, seam.RetryAfterUserAction
