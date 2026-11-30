@@ -37,6 +37,12 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		if preparingContext || job.policySuspended {
 			return
 		}
+		var inboxWriteErr *inboxDispatchWriteError
+		if errors.As(returnedErr, &inboxWriteErr) {
+			// The post-dispatch path already tried to record delivery. A failed
+			// write is not evidence that the delivered inbox items failed.
+			return
+		}
 		cause := typedCauseType(returnedErr)
 		if !isTypedError(returnedErr) && returned.Failure != nil {
 			cause = typedCauseType(*returned.Failure)
@@ -45,7 +51,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 			cause = "cancelled_before_handoff"
 		}
 		if inboxErr := a.finishInboxDispatch(ctx, job, false, cause); inboxErr != nil {
-			returnedErr = errors.Join(returnedErr, inboxErr)
+			returnedErr = joinInboxDispatchWriteError(returnedErr, inboxErr)
 		}
 	}()
 	if !preparingContext {

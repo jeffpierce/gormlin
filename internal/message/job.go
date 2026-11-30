@@ -18,14 +18,17 @@ type dispatchJob struct {
 	outputMediaDecision     string
 	inboxBoundaryItems      []seam.OpaqueID
 	inboxBoundaryHumanInput seam.OpaqueID
-	latestHumanInput        atomic.Pointer[string]
-	working                 *seam.WorkingTurnSequence
-	policyStream            *sequencedSink
-	policyResponseParts     []seam.ContentBlock
-	policyOuterRequest      *seam.DispatchRequest // runtime only; never serialized
-	policySummary           *policySummaryCursor
-	summaryCard             *compactionCard // the live chat card of the compaction being prepared
-	policySuspended         bool
+	// The provider attempt already surfaced a failed delivery-state write.
+	// Finalization must not replace that write with a Failed settlement.
+	inboxDeliveryWriteFailed bool
+	latestHumanInput         atomic.Pointer[string]
+	working                  *seam.WorkingTurnSequence
+	policyStream             *sequencedSink
+	policyResponseParts      []seam.ContentBlock
+	policyOuterRequest       *seam.DispatchRequest // runtime only; never serialized
+	policySummary            *policySummaryCursor
+	summaryCard              *compactionCard // the live chat card of the compaction being prepared
+	policySuspended          bool
 	// policyRestoreCause is the last full cause the restore loop logged for a
 	// saved-summary rebuild failure, so a retry once a second logs it once.
 	policyRestoreCause     string

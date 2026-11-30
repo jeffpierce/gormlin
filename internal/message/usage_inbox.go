@@ -8,6 +8,33 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// inboxDispatchWriteError separates the local inbox write from the adapter's
+// result. Its message is safe for diagnostics; callers can inspect the original
+// error without copying its storage details into the attempt record.
+type inboxDispatchWriteError struct {
+	err          error
+	dispatchErr  error // independent of this write, if dispatch itself also failed
+	markDelivery bool  // attempted FinishInbox(true), not fallback failure settlement
+}
+
+func (e *inboxDispatchWriteError) Error() string {
+	return "provider inbox delivery state could not be saved"
+}
+func (e *inboxDispatchWriteError) Unwrap() error { return e.err }
+
+// joinInboxDispatchWriteError keeps the write failure distinct while preserving
+// an independent earlier dispatch error, if any.
+func joinInboxDispatchWriteError(dispatchErr, writeErr error) error {
+	if writeErr == nil {
+		return dispatchErr
+	}
+	local := &inboxDispatchWriteError{err: writeErr, dispatchErr: dispatchErr}
+	if dispatchErr == nil {
+		return local
+	}
+	return errors.Join(local, dispatchErr)
+}
+
 // Isolated callers can dispatch without an accounting owner. They still must
 // not call an inbox item definitely unsent merely because no usage marker exists.
 func (a *Authority) dispatchWithoutUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
@@ -23,7 +50,9 @@ func (a *Authority) dispatchWithoutUsage(ctx context.Context, job *dispatchJob, 
 		job.currentAttemptEffect, job.possibleProviderEffect = false, previousPossible
 		job.currentAttemptEffectAt = time.Time{}
 	} else if err == nil && result.Failure == nil {
-		err = errors.Join(err, a.finishInboxDispatch(ctx, job, true, ""))
+		if writeErr := a.finishInboxDispatch(ctx, job, true, ""); writeErr != nil {
+			err = &inboxDispatchWriteError{err: writeErr, markDelivery: true}
+		}
 	}
 	return result, err
 }
