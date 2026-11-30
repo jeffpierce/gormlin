@@ -4,6 +4,11 @@
 #include "shim_page_canvas.h"
 #include "include/cef_color_ids.h"
 
+#ifdef _WIN32
+#include "shim_lifecycle.h"
+#include "shim_page_close_destroy_windows.h" /* shim_page_close_destroy_asked */
+#endif
+
 extern void goCefPageCanvas(int handle, int browser_id, int phase, int kind,
                            int outcome, unsigned int before, unsigned int theme,
                            unsigned int applied, const char* cause);
@@ -12,7 +17,7 @@ extern int goCefPageCanvasScheme(const char* result, int size);
 
 enum { CREATED = 1, COMMITTED, RENDERER_PROBE, LOAD_FALLBACK };
 enum { PREPAINT = 1, BLANK, GORMLIN, WEB_PENDING, WEB_LIGHT, WEB_DARK, UNMANAGED_CHROME };
-enum { APPLIED = 1, KEPT, UNAVAILABLE, PROBE_FAILED };
+enum { APPLIED = 1, KEPT, UNAVAILABLE, PROBE_FAILED, PROBE_ABANDONED };
 enum { FRAME_TREE = 1, ISOLATED_WORLD, READ_SCHEME };
 enum { MAX_REPLY_BYTES = 65536 };
 
@@ -68,6 +73,31 @@ static void probe_failed(page_canvas_state_t* state, cef_browser_t* browser, con
   state->failed = 1;
   goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
                  PROBE_FAILED, 0, 0, 0, cause);
+  if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
+}
+
+/* Whether this page's close was asked and has not been declined or finished:
+ * the ask record lives in shim_page_close_owner_windows.c and is retired when
+ * the person chooses Stay and when the window is destroyed. */
+static int close_asked(page_canvas_state_t* state) {
+#ifdef _WIN32
+  return shim_page_close_destroy_asked(state->handle,
+      shim_lifecycle_creation_key(state->handle));
+#else
+  (void)state;
+  return 0;
+#endif
+}
+
+/* A page whose close is in flight loses its DevTools agent before it reports
+ * the probe result (measured 5.5-19 ms after cef.close.page_asked on
+ * 2026-11-29). The close is doing its job: the probe is abandoned with the
+ * page, not failed. */
+static void probe_abandoned(page_canvas_state_t* state, cef_browser_t* browser, const char* cause) {
+  state->pending = 0;
+  state->failed = 1;
+  goCefPageCanvas(state->handle, state->browser_id, RENDERER_PROBE, WEB_PENDING,
+                 PROBE_ABANDONED, 0, 0, 0, cause);
   if (state->loaded) paint(browser, LOAD_FALLBACK, WEB_PENDING, cause);
 }
 
@@ -139,8 +169,10 @@ done:
 static void CEF_CALLBACK detached(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser) {
   page_canvas_state_t* state = (page_canvas_state_t*)self;
-  if (canvas_for(browser) == state && state->pending)
-    probe_failed(state, browser, "paint_probe_target_detached");
+  if (canvas_for(browser) == state && state->pending) {
+    if (close_asked(state)) probe_abandoned(state, browser, "paint_probe_page_closing");
+    else probe_failed(state, browser, "paint_probe_target_detached");
+  }
   if (browser) browser->base.release(&browser->base);
 }
 

@@ -162,8 +162,8 @@ func (l *pipeListener) serveConnection() {
 
 func (l *pipeListener) waitForPeerClose(deadline time.Time, observer pipeIOObserver) {
 	buffer := make([]byte, 1)
-	count, err := readPipeBytes(l.handle, buffer, deadline, l, "response_drain", observer)
-	if errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) || errors.Is(err, windows.ERROR_NO_DATA) {
+	count, err := readPipeBytes(l.handle, buffer, deadline, l, responseDrainPhase, observer)
+	if pipePeerEnded(err) {
 		return
 	}
 	if err != nil {

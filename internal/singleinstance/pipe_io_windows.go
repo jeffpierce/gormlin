@@ -16,6 +16,21 @@ import (
 
 var errPipeListenerClosing = errors.New("singleinstance: pipe listener is closing")
 
+// responseDrainPhase names the read that watches the peer close its end after
+// the response. Its normal end is the peer going away, not an I/O failure.
+const responseDrainPhase = "response_drain"
+
+// pipePeerEnded reports the pipe statuses that mean the peer closed its end of
+// an established pipe: ERROR_BROKEN_PIPE is "The pipe has been ended.", the
+// status an orderly restart leaves behind when the forwarder closes without
+// reading (observed 2026-11-29 15:08:36.841 in the same microsecond as
+// app.restart.requested). ERROR_NO_DATA is the same end arriving as a write
+// status, and ERROR_PIPE_NOT_CONNECTED is the end seen after the peer is gone.
+func pipePeerEnded(err error) bool {
+	return errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_NO_DATA) ||
+		errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED)
+}
+
 type pipeIOState struct {
 	overlapped windows.Overlapped
 	reported   uint32
@@ -254,10 +269,18 @@ func runPipeIO(handle windows.Handle, listener *pipeListener, phase string, dead
 	} else if resultErr != nil && !errors.Is(resultErr, windows.ERROR_MORE_DATA) && !errors.Is(resultErr, errPipeListenerClosing) {
 		var alreadyLogged *pipeIOFailure
 		if !errors.As(resultErr, &alreadyLogged) && observer.log != nil {
-			observer.log.Warn("single instance pipe operation failed", "module", "singleinstance",
-				"root_key", observer.rootKey, "side", observer.side, "phase", phase,
-				"elapsed_ms", time.Since(op.start).Milliseconds(), "bytes", op.state.reported,
-				"completion_observed", true, "error_type", fmt.Sprintf("%T", resultErr), "error", resultErr.Error())
+			if phase == responseDrainPhase && pipePeerEnded(resultErr) {
+				observer.log.Debug("single instance pipe drain ended by peer close", "module", "singleinstance",
+					"root_key", observer.rootKey, "side", observer.side, "phase", phase,
+					"elapsed_ms", time.Since(op.start).Milliseconds(), "bytes", op.state.reported,
+					"completion_observed", true, "cause", "peer_closed",
+					"error_type", fmt.Sprintf("%T", resultErr), "error", resultErr.Error())
+			} else {
+				observer.log.Warn("single instance pipe operation failed", "module", "singleinstance",
+					"root_key", observer.rootKey, "side", observer.side, "phase", phase,
+					"elapsed_ms", time.Since(op.start).Milliseconds(), "bytes", op.state.reported,
+					"completion_observed", true, "error_type", fmt.Sprintf("%T", resultErr), "error", resultErr.Error())
+			}
 		}
 	}
 	return count, resultErr
