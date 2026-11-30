@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
+import { transportDropCause } from '../bridge/transportDropCause';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { HostClient } from '../bridge/client';
 import type { UseShellStateResult } from './useShellState';
@@ -149,9 +150,12 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
       setAmbientTodayStale(ambientReplyRef.current !== null);
       setAmbientTodayError(causeMessage(cause));
       // The strip keeps its last figures and draws nothing for the failure; the next usage push reads again.
-      if (!ambientFailed.current) reportActiveUIEvent({ level: 'warn', event: 'usage.today.read.failed', surface: 'chat',
+      // A dropped socket is recorded once by the reconnect (bridge.transport.closed) and this read
+      // repeats there; anything else is this read's to report.
+      const dropped = transportDropCause(cause) !== null;
+      if (!ambientFailed.current && !dropped) reportActiveUIEvent({ level: 'warn', event: 'usage.today.read.failed', surface: 'chat',
         cause: causeMessage(cause), fields: { effect: 'last figures kept', recovery: 'next usage or global_work push' } });
-      ambientFailed.current = true;
+      if (!dropped) ambientFailed.current = true;
     } finally {
       inFlight.current = false;
       if (generation.current === requestGeneration) setAmbientTodayLoading(false);

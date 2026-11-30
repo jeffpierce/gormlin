@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { bridgeFailureText } from '../bridge/bridgeFailureText';
+import { transportDropCause } from '../bridge/transportDropCause';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -50,11 +51,14 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
             failed = false;
           } catch (cause) {
             if (disposed) return;
-            // The last snapshot stays on screen; nothing is drawn for the failure.
-            if (!failed) reportActiveUIEvent({ level: 'warn', event: 'global_work.read.failed', surface: 'shell',
+            // The last snapshot stays on screen; nothing is drawn for the failure. A dropped socket
+            // is recorded once by the reconnect (bridge.transport.closed) and this read repeats
+            // there; anything else is this read's to report.
+            const dropped = transportDropCause(cause) !== null;
+            if (!failed && !dropped) reportActiveUIEvent({ level: 'warn', event: 'global_work.read.failed', surface: 'shell',
               cause: bridgeFailureText(cause),
               fields: { effect: 'last snapshot kept', recovery: 'next global_work push' } });
-            failed = true;
+            if (!dropped) failed = true;
           }
         } while (again && !disposed);
       })().finally(() => { pending = null; });

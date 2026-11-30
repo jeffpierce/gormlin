@@ -1,5 +1,7 @@
 import type { HostClient } from '../bridge/client';
 import { observeComposerModels, newerInventory, type Inventory } from './composerModelInventory';
+import { ReadInvalidated } from '../bridge/stateTopic';
+import { transportDropCause } from '../bridge/transportDropCause';
 export type ComposerObservation = Awaited<ReturnType<typeof observeComposerModels>>;
 /** One mounted picker owns its initial listing and explicit operator refreshes. */
 export class ComposerModelObserver {
@@ -60,8 +62,13 @@ export class ComposerModelObserver {
         }
         catch (cause) {
             if (this.live) {
-                this.failed(cause);
-                this.warn(this.cause(cause));
+                // A newer refresh owns the listing now (ReadInvalidated), or the socket dropped and
+                // the reconnect re-runs this read: neither is a failure this listing should report.
+                // The picker still leaves busy(false) below, so a live listing never hangs.
+                if (!(cause instanceof ReadInvalidated) && transportDropCause(cause) === null) {
+                    this.failed(cause);
+                    this.warn(this.cause(cause));
+                }
             }
         }
         finally {

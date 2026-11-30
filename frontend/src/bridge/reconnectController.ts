@@ -57,6 +57,10 @@ export interface ReconnectOptions {
   connect(attempt: ReconnectAttempt): Promise<ReconnectConnection>;
   client: HostClient;
   refreshViews(epoch: number, context: RecoveryContext): Promise<void>;
+  /** Called once, with the exact closed attempt's epoch and cause, before the retry runs:
+   * the page's one record of a transport drop. Injected rather than imported so this file
+   * keeps only type imports and stays loadable by Node's strip-only TypeScript mode. */
+  onTransportClosed?(epoch: number, failure: ReconnectFailure): void;
 }
 export interface ReconnectController {
   start(): void;
@@ -165,7 +169,12 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
       const watch = (status: ReconnectStatus): void => {
         if (!attempt.isCurrent() || status.epoch !== attemptEpoch) return;
         if (status.phase === 'closed') {
-          fail(attempt, status.failure ?? new ReconnectFailure('unknown', 'Connection closed without typed evidence'));
+          const failure = status.failure ?? new ReconnectFailure('unknown', 'Connection closed without typed evidence');
+          fail(attempt, failure);
+          // Attempt fencing and the channel dropping its listeners make one closed status
+          // per attempt. The reads this drop rejected repeat on the new connection.
+          try { options.onTransportClosed?.(attemptEpoch, failure); }
+          catch { console.warn('bridge.reconnect', { epoch: attemptEpoch, cause: 'transport observer threw' }); }
         }
       };
       const off = connection.subscribeStatus(watch);

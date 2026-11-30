@@ -3,7 +3,6 @@ import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply } from '../bridge/generated/contextStatus.gen';
 import type { ConversationController } from './conversationControllerState';
 import { contextStatusCause, useContextStatusRead } from './useContextStatusRead';
-import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import './ContextStatusPanel.css';
 
 interface Props {
@@ -70,9 +69,6 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
   const loaded = read.loaded && !read.error;
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => {
-    if (read.error) reportActiveUIEvent({ level: 'warn', event: 'usage.context_status.read_failed', surface: 'shell', cause: read.error, fields: { last_status_shown: read.loaded } });
-  }, [read.error]);
 
   const openSuccessor = (origin: string, commandID: string, successorID: string, offerRetry = false) => {
     const key = JSON.stringify([origin, commandID, successorID]);

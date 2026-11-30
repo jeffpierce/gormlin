@@ -3,6 +3,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply, ContextStatusRequest } from '../bridge/generated/contextStatus.gen';
 import { typedErrorOf } from './transcriptModel';
+import { transportDropCause } from '../bridge/transportDropCause';
 
 interface StatusRead {
   readonly key: string;
@@ -66,7 +67,7 @@ export function useContextStatusRead(client: HostClient, target: ContextStatusRe
           const error = contextStatusCause(reason, 'The host did not provide a cause.');
           setSnapshot((previous) => ({ key: requestKey, status: previous?.key === requestKey ? previous.status : null,
             loaded: previous?.key === requestKey && previous.loaded, error, reading: false, retryOffered: true }));
-          if (!failed) {
+          if (!failed && transportDropCause(reason) === null) {
             failed = true;
             void client.uiEvent({ level: 'warn', event: 'context_status.read_failed', surface: 'chat',
               conversation_id: request.conversation_id, cause: causeCode(reason),

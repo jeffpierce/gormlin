@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
+import { transportDropCause } from '../bridge/transportDropCause';
 import type { HostClient } from '../bridge/client';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
@@ -46,7 +47,10 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
           }
           if (live()) { setRefusals(found); setError(''); }
         } catch (cause) {
-          if (live()) setError(cause instanceof Error ? cause.message : 'Child failure history could not be read.');
+          // A dropped socket is recorded once by the reconnect and this history is read again on the
+          // next push; a host refusal or a cursor defect is still this read's to report.
+          if (live()) setError(transportDropCause(cause) !== null ? ''
+            : cause instanceof Error ? cause.message : 'Child failure history could not be read.');
         }
       } while (live() && session.dirty);
       } finally { if (session.inFlight === task) session.inFlight = null; }

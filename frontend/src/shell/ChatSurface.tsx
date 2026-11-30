@@ -161,7 +161,6 @@ export function ChatSurface({
     'chat.state.model_inventory_reused': modelPicker.inventoryNotice,
     'chat.state.model_inventory_unread': modelPicker.inventoryRefreshNotice,
     'chat.state.chat_models_failed': host.chatModelsError,
-    'chat.state.usage_unavailable': usage.stripProps.error && `${usage.stripProps.stale ? 'stale' : 'unavailable'}: ${usage.stripProps.error}`,
     'chat.state.usage_detail_not_ready': usage.notReadyNotice && 'usage detail was asked for before the host connected',
     'chat.state.saved_tabs_unread': host.windowStateError,
     'chat.state.saved_tabs_unopened': host.unavailableTabs.map((tab) => `${tab.id}: ${tab.reason}`).join('; '),
