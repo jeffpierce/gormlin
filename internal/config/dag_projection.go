@@ -64,6 +64,10 @@ func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agent
 		if out[i].Enabled != nil || out[i].DefinitionRefusal != nil {
 			continue
 		}
+		if a.shouldDeferDAGAgentSummary() {
+			a.standingAgentSummaryPending(out[i].StandingAgentID)
+			continue
+		}
 		prepared, err := a.PrepareStandingAgent(ctx, revision, out[i].StandingAgentID)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -84,11 +88,34 @@ func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agent
 	return out, nil
 }
 
+// shouldDeferDAGAgentSummary reports that the Palace agents reader isn't
+// installed yet. Boot reads the DAG before the Palace is open (observed
+// 2026-11-29 15:08:40.10 for agent:gormwright:main, 408 ms before "palace agents
+// database ready"), so a read here reports a refusal that has not happened.
+// The row stays unresolved and the next read after the install hydrates it.
+func (a *Authority) shouldDeferDAGAgentSummary() bool {
+	return a != nil && a.standingAgentEntries() == nil
+}
+
+func (a *Authority) standingAgentSummaryPending(id seam.OpaqueID) {
+	if a == nil || a.log == nil {
+		return
+	}
+	a.standingPendingOnce.Do(func() {
+		a.log.Debug("standing agent summaries wait for the Palace agents reader", "module", "agents", "standing_agent_id", id,
+			"cause", "palace_agents_reader_not_installed", "effect", "this read leaves the agent unresolved; the next DAG read after the install hydrates it")
+	})
+}
+
 func (a *Authority) dagAgentRefusal(id seam.OpaqueID, revision uint64, err error) *seam.StandingAgentRefusal {
 	refusal := standingReadRefusal(id, revision, err)
 	if a != nil && a.log != nil {
-		a.log.Warn("standing agent summary unavailable", "effect", "this standing agent is missing from the list shown", "module", "agents", "standing_agent_id", id,
-			"definition_revision", revision, "code", refusal.Code, "cause", refusal.Cause)
+		attrs := []any{"effect", "this standing agent is missing from the list shown", "module", "agents", "standing_agent_id", id,
+			"definition_revision", revision, "code", refusal.Code, "cause", refusal.Cause}
+		if causeType := refusalCauseType(err); causeType != "" {
+			attrs = append(attrs, "cause_type", causeType)
+		}
+		a.log.Warn("standing agent summary unavailable", attrs...)
 	}
 	return &refusal
 }

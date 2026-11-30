@@ -48,8 +48,16 @@ func (r *composedGlobalWorkReader) GlobalWorkCounts(ctx context.Context) (seam.G
 	indexElapsed := time.Since(indexStarted)
 	depwait.Record(ctx, "global work: Palace index activity", indexElapsed)
 	if total := time.Since(started); total >= time.Second && r.log != nil {
+		// The observation itself does no I/O: what is left after the two lock
+		// waits is the work, and each wait is named so the cause is the holder
+		// it queued on, not "the palace index".
+		work := indexElapsed.Milliseconds() - activity.StoreLockWaitMS - activity.IndexLockWaitMS
+		if work < 0 {
+			work = 0
+		}
 		r.log.Warn("global work read slow", "module", string(seam.ModulePalace), "total_ms", total.Milliseconds(),
-			"conversation_work_ms", indexStarted.Sub(started).Milliseconds(), "palace_index_ms", indexElapsed.Milliseconds(),
+			"conversation_work_ms", indexStarted.Sub(started).Milliseconds(), "palace_index_ms", work,
+			"store_lock_wait_ms", activity.StoreLockWaitMS, "index_lock_wait_ms", activity.IndexLockWaitMS,
 			"effect", "the top bar, the tray and every window read queued behind this one waited this long")
 	}
 	switch {
