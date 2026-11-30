@@ -24,8 +24,6 @@
 .browser-chrome__pin-mark svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
 .browser-chrome__tab-primitive .tabs__tab-close { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 .browser-chrome__tab-primitive .tabs__item:has([aria-selected='true']) .tabs__tab-close { color: oklch(.86 .03 272); }
-.browser-chrome__tab-primitive .tabs__item--pinned .tabs__tab-close { display: none; }
-.browser-chrome__tab-primitive .tabs__item--pinned:is(:hover, :focus-within) .tabs__tab-close { display: flex; }
 .browser-chrome__tab-primitive .tabs__tab-close:hover { background: oklch(.22 .04 272); }
 .browser-chrome__tab-primitive .tabs__panels { display: none; }
 .browser-chrome__tab-primitive .tabs__overflow-button { height: 44px; padding: 0 9px; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); color: var(--color-text-emphasis); font-size: .75rem; }
