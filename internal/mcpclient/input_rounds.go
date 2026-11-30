@@ -105,6 +105,12 @@ func (s *runtimeSession) callWithInputRounds(ctx, send context.Context, call *tr
 		responses, state = answers, pending.RequestState
 		if ctx.Err() != nil {
 			s.deliverCancel(ctx, call, tool, arguments, responses, state)
+			if lost := s.lostCause(); lost != "" && errors.Is(context.Cause(ctx), errSessionEnded) {
+				// Nobody stopped the call: the server's session ended on its
+				// own while its question was open.
+				out.err, out.cause = fmt.Errorf("MCP server's session ended (%s) while its question was open", lost), "session_ended_during_input"
+				return out
+			}
 			out.err, out.cause = errors.New("MCP call stopped while the server's question was open"), "stopped_during_input"
 			return out
 		}

@@ -55,6 +55,10 @@ type runtimeSession struct {
 	waitDone bool
 	waitErr  error
 	onEnd    func(error)
+	// lost: why the session ended on its own (connection_lost,
+	// process_exited), set before its calls are stopped; under mu. Empty
+	// when the manager ended it (Disable, Reconnect, Close).
+	lost string
 }
 
 func (s *runtimeSession) acquire() bool {
