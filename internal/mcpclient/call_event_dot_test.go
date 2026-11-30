@@ -109,3 +109,39 @@ func TestInvalidLinkAnswerIsNotFollowed(t *testing.T) {
 		}
 	}
 }
+
+// Dot's second review (d20c2ee): JSON-RPC forbids a reply with both a result
+// and an error, but the SDK decodes one and returns the error. Such a reply
+// is the call's failure, typed as malformed: it never asks for a link, never
+// sends the call again, and its result is never the call's.
+func TestReplyWithResultAndErrorIsMalformed(t *testing.T) {
+	const body = `"result":{"content":[{"type":"text","text":"both"}]},"error":{"code":-32042,"message":"open a link",` +
+		`"data":{"elicitations":[{"mode":"url","elicitationId":"el-both","url":"https://example.test/m","message":"x"}]}}}`
+	for _, tc := range []struct {
+		name, contentType string
+		status            int
+	}{
+		{name: "200 json", contentType: "application/json", status: http.StatusOK},
+		{name: "400 json", contentType: "application/json", status: http.StatusBadRequest},
+		{name: "200 event", contentType: "text/event-stream", status: http.StatusOK},
+	} {
+		var calls atomic.Int32
+		rig := newEventRig(t, slog.LevelDebug, onToolsCall(func(w http.ResponseWriter, id json.RawMessage, _ string) {
+			calls.Add(1)
+			reply := `{"jsonrpc":"2.0","id":` + string(id) + `,` + body
+			if tc.contentType == "text/event-stream" {
+				reply = "event: message\ndata: " + reply + "\n\n"
+			}
+			w.Header().Set("Content-Type", tc.contentType)
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(reply))
+		}))
+		err := rig.call(context.Background(), "echo")
+		cause, _ := CallCause(err)
+		event := rig.onlyEvent()
+		t.Logf("%s: err = %v; cause = %+v; outcome = %v; effect = %v; sent %d", tc.name, err, cause, event["outcome"], event["effect_state"], calls.Load())
+		if err == nil || cause.Type != "malformed_response" || event["effect_state"] != "unknown" || calls.Load() != 1 {
+			t.Fatalf("%s: a reply with a result and an error was acted on: %v (sent %d)", tc.name, event, calls.Load())
+		}
+	}
+}

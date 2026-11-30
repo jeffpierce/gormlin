@@ -111,6 +111,11 @@ func classifyWire(ctx context.Context, w wireSnapshot, err error) callEnd {
 // application chose, may come after the tool began: the effect is unknown
 // and a retry may repeat it.
 func serverAnswered(a rpcAnswer, status int) callEnd {
+	if a.malformed {
+		return callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectUnknown, actionable: true, httpStatus: status, rpcCode: a.Code,
+			cause: seam.Cause{Code: seam.CodeProtocolUnqualified, Source: "mcp_server", Type: "malformed_response", Phase: seam.PhaseProvider,
+				Retryability: seam.RetryNever, Detail: fmt.Sprintf("reply carried a result and JSON-RPC error %d: %s", a.Code, a.Message)}}
+	}
 	end := callEnd{outcome: seam.UnitOutcomeFailed, effect: seam.EffectUnknown, actionable: true, httpStatus: status, rpcCode: a.Code,
 		cause: seam.Cause{Code: seam.CodeProviderRejected, Source: "mcp_server", Type: "jsonrpc_error", Phase: seam.PhaseProvider,
 			Retryability: seam.RetryCauseDependent, Detail: fmt.Sprintf("JSON-RPC error %d: %s", a.Code, a.Message)}}

@@ -105,10 +105,15 @@ func (o *rawObserver) inboundOn(frame []byte, owner string) {
 		}
 		return
 	}
+	if message.Error != nil {
+		// The SDK returns the error, so a result beside it is never the
+		// call's: the reply is kept as a malformed answer (rpcAnswer).
+		answer := *message.Error
+		answer.malformed = resultAndError(frame)
+		o.noteAnswer(idKey(message.ID), answer)
+		return
+	}
 	if len(message.Result) == 0 {
-		if message.Error != nil {
-			o.noteAnswer(idKey(message.ID), *message.Error)
-		}
 		return
 	}
 	key := idKey(message.ID)

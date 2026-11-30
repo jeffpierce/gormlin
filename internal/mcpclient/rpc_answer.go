@@ -20,6 +20,22 @@ type rpcAnswer struct {
 	// server's answer to the HTTP request it came on, but it does not say
 	// which call it refused, so nothing is done on its strength.
 	uncorrelated bool
+	// malformed: the reply carried a result as well as the error, which
+	// JSON-RPC forbids. The SDK returns the error, so the call failed, but
+	// what the server meant is not known: it is the cause, never acted on.
+	malformed bool
+}
+
+// resultAndError reports whether a JSON-RPC reply names both a result and an
+// error, by the presence of each member, whatever its value (null included).
+func resultAndError(frame []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(frame, &fields) != nil {
+		return false
+	}
+	_, result := fields["result"]
+	_, failure := fields["error"]
+	return result && failure
 }
 
 // noteAnswer keeps the server's error answer to a call's request, matched by
@@ -71,7 +87,7 @@ func (o *rawObserver) statusAnswer(body []byte, sentID string) {
 			// never taken as the call's, whatever id it names.
 			return
 		}
-		o.noteAnswer(sentID, rpcAnswer{Code: wireErr.Code, Message: wireErr.Message, Data: wireErr.Data})
+		o.noteAnswer(sentID, rpcAnswer{Code: wireErr.Code, Message: wireErr.Message, Data: wireErr.Data, malformed: resultAndError(body)})
 		return
 	}
 	if answer, ok := nullIDError(body); ok {

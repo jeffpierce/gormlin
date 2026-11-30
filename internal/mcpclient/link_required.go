@@ -63,7 +63,7 @@ func (w *linkWaiters) complete(id string) bool {
 // else; failure, when set, is the plain sentence the call ends with.
 func (s *runtimeSession) answerLinkRequired(ctx context.Context, call *trackedCall, refusal *rpcAnswer, sdkErr error) (handled bool, failure error, cause string) {
 	var said *jsonrpc.Error
-	if refusal == nil || refusal.uncorrelated || refusal.Code != mcp.CodeURLElicitationRequired ||
+	if refusal == nil || refusal.uncorrelated || refusal.malformed || refusal.Code != mcp.CodeURLElicitationRequired ||
 		!errors.As(sdkErr, &said) || said.Code != refusal.Code {
 		return false, nil, ""
 	}
