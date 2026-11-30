@@ -55,11 +55,11 @@ Where diagnostic output goes and how much of it. At the default level, warnings 
 
 | Label | What it does |
 | --- | --- |
-| Level | `trace`, `debug`, `info`, `warn` (default) or `error`. Live. A record is written when its level is at or above this. `info` writes INFO from every module regardless of the debug module list; named debug modules still reach DEBUG. Receipts are INFO lines and print only at `info` or lower. Any Level below warn, or any debug module on, is verbose: rolled log segments are kept for the last 6 hours and no more than 256 MiB compressed, whichever is smaller. `gormlin --log-level` seeds it. |
+| Level | `trace`, `debug`, `info`, `warn` (default) or `error`. Live. A record is written when its level is at or above this. `info` writes INFO from every module regardless of the debug module list; named debug modules still reach DEBUG. Receipts are INFO lines and print only at `info` or lower. The level and debug module list do not change log retention; the age limit and compressed-size budget below apply at every level. `gormlin --log-level` seeds it. |
 | Format | `text` or `json`. The log file is switched to the new format live. |
 | File path | The log file. A relative path is under the data root. Blank means `logs/gormlin.log.jsonl`. Live. |
 | Retention budget (MiB) | Total size kept for rotated, compressed logs, 1 to 65536. Logs older than **Keep logs for (days)** are removed too. The active file rotates at 8 MiB. |
-| Keep logs for (days) | How long rotated logs are kept, 1 to 3650 days. Default 30. Live: saving it applies at once, no restart. Shortening it deletes the older logs right away. The retention budget can delete logs sooner, and while Level is below warn only the last 6 hours are kept. |
+| Keep logs for (days) | How long rotated logs are kept, 1 to 3650 days. Default 30. Live: saving it applies at once, no restart. Shortening it deletes the older logs right away. The retention budget can delete logs sooner. Both limits apply at every log level. |
 
 Under the fields a status line tells you what is happening now: the format and path being written, and how much is being kept (`Keeping 3.2 days, 40 MB of 512 MB (30-day age cap).`, where the age cap is **Keep logs for (days)**). If a saved logging setting could not be applied, the line turns into a warning, says what logging continues with, and offers **Retry saved logging settings** (available once your draft is saved or discarded).
 
