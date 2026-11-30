@@ -1,0 +1,67 @@
+package jobfiles
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
+)
+
+// A sidecar read that runs while its job is archived and unarchived over and over must find the sidecar every
+// time. The read used to learn the placement under the jobs-home mutex and open the file outside it, retrying once
+// on "not found"; a job that moved away and back across the two tries made the read say an existing sidecar was
+// missing (seen on Windows CI in TestWindowsSidecarReadRacesReplaceAndMove, and on Linux under this loop). The open
+// is now under the mutex, so no move can come between the placement and the handle.
+func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
+	files, err := filestore.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(files, nil)
+	if err := s.Write(Job{ID: "moving", Kind: "dag", State: StateDone}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteSidecar("moving", ReviewExt, map[string]int{"revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	var stop atomic.Bool
+	var reads atomic.Int64
+	missed := make(chan error, 1)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for !stop.Load() {
+				var got map[string]int
+				if err := s.ReadSidecar("moving", ReviewExt, &got); err != nil {
+					select {
+					case missed <- err:
+					default:
+					}
+					return
+				}
+				reads.Add(1)
+			}
+		}()
+	}
+	for range 1000 {
+		if err := s.Archive("moving"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Unarchive("moving"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+	select {
+	case err := <-missed:
+		t.Fatalf("a read of a job that only moved failed: %v", err)
+	default:
+	}
+	if reads.Load() == 0 {
+		t.Fatal("no read ran while the job moved")
+	}
+}
