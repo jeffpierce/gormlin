@@ -167,8 +167,8 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
     oldAbort?.abort();
     oldOwned?.close();
   };
-  const fail = (attempt: ReconnectAttempt, error: unknown): void => {
-    if (!attempt.isCurrent()) return;
+  const fail = (attempt: ReconnectAttempt, error: unknown): number | undefined => {
+    if (!attempt.isCurrent()) return undefined;
     const failure = normalize(error);
     // Invalidate before teardown: close/abort can synchronously call old callbacks.
     ++epoch;
@@ -189,6 +189,7 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
       epoch, phase: 'offline', action: failure.kind === 'auth' ? 'sign-in' : retry ? 'none' : 'retry',
       cause: failure.message, failure, retryInMs, hostIncarnation: incarnation,
     });
+    return fencedEpoch;
   };
   const begin = async (reconnecting: boolean): Promise<void> => {
     const attemptEpoch = ++epoch;
@@ -213,10 +214,15 @@ export function createReconnectController(options: ReconnectOptions): ReconnectC
         if (!attempt.isCurrent() || status.epoch !== attemptEpoch) return;
         if (status.phase === 'closed') {
           const failure = status.failure ?? new ReconnectFailure('unknown', 'Connection closed without typed evidence');
-          fail(attempt, failure);
+          const offlineEpoch = fail(attempt, failure);
           // Attempt fencing and the channel dropping its listeners make one closed status
           // per attempt. Count closes until exact-channel HostReady restores the route.
-          recordClosedAttempt(failure);
+          if (offlineEpoch !== undefined && running && epoch === offlineEpoch) {
+            recordClosedAttempt(failure);
+          } else if (offlineEpoch !== undefined) {
+            console.info('bridge.reconnect', { epoch: attemptEpoch, current_epoch: epoch, running,
+              cause: 'closed attempt accounting skipped after controller state changed' });
+          }
         }
       };
       const off = connection.subscribeStatus(watch);

@@ -49,6 +49,7 @@ function harness() {
     refreshViews: async () => {},
   });
   return { controller, attempts, events, advanceClock(ms) { clock += ms; },
+    pendingTimers() { return { outage: outageTimer, retry: retryTimer }; },
     fireOutageTimer() { const timer = outageTimer; outageTimer = undefined; timer?.callback(); },
     async retry() { const timer = retryTimer; retryTimer = undefined; timer?.callback(); await tick(); return attempts.at(-1); } };
 }
@@ -114,6 +115,47 @@ test('HostReady resets the outage so the next drop counts from one', async () =>
     attempt.emit(closed(attempt.epoch)); await tick();
   }
   assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].fields.closed_attempts, 3);
+  h.controller.stop();
+});
+
+test('stop from the offline subscriber clears timers and fences the close accounting', async () => {
+  const h = harness();
+  let stopped = false;
+  h.controller.subscribe(() => {
+    if (!stopped && h.controller.snapshot().phase === 'offline' && h.controller.snapshot().failure) {
+      stopped = true;
+      h.controller.stop();
+    }
+  });
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  assert.deepEqual(h.pendingTimers(), { outage: undefined, retry: undefined });
+  assert.equal(h.events.length, 0);
+});
+
+test('stop and start from offline does not count the old close in the new outage', async () => {
+  const h = harness();
+  let restarted = false;
+  h.controller.subscribe(() => {
+    if (!restarted && h.controller.snapshot().phase === 'offline' && h.controller.snapshot().failure) {
+      restarted = true;
+      h.controller.stop();
+      h.controller.start();
+    }
+  });
+  h.controller.start(); await tick();
+  h.attempts[0].emit(closed(h.attempts[0].epoch)); await tick();
+  assert.equal(h.events.length, 0);
+  assert.equal(h.pendingTimers().outage, undefined, 'the old close did not seed the restarted outage');
+
+  let attempt = h.attempts.at(-1);
+  for (let count = 1; count <= 3; count += 1) {
+    attempt.emit(closed(attempt.epoch, transportError(`new outage close ${count}`))); await tick();
+    if (count < 3) attempt = await h.retry();
+  }
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].cause, 'new outage close 3');
   assert.equal(h.events[0].fields.closed_attempts, 3);
   h.controller.stop();
 });
