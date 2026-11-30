@@ -25,7 +25,7 @@
 }
 
 .gormlinTranscript__window { position: relative; flex: 0 0 auto; }
-.gormlinTranscript__windowGroup { display: flex; flex-direction: column; gap: 18px; position: absolute; }
+.gormlinTranscript__windowRow { position: absolute; }
 
 .gormlinTranscript__message {
   display: flex;
