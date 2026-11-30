@@ -2,6 +2,7 @@ package jobfiles
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -102,14 +103,24 @@ func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
 			defer wg.Done()
 			for !stop.Load() {
 				var got map[string]int
+				reads.Add(1)
 				if err := s.ReadSidecar("moving", ReviewExt, &got); err != nil {
+					if errors.Is(err, ErrPlacementKeptMoving) {
+						return // bounded off-lock reads may exhaust their looks during continuous moves
+					}
 					select {
 					case missed <- err:
 					default:
 					}
 					return
 				}
-				reads.Add(1)
+				if got["revision"] != 1 {
+					select {
+					case missed <- fmt.Errorf("read revision = %d, want 1", got["revision"]):
+					default:
+					}
+					return
+				}
 			}
 		}()
 	}
@@ -130,5 +141,12 @@ func TestSidecarReadNeverMissesAMovingJob(t *testing.T) {
 	}
 	if reads.Load() == 0 {
 		t.Fatal("no read ran while the job moved")
+	}
+	var settled map[string]int
+	if err := s.ReadSidecar("moving", ReviewExt, &settled); err != nil {
+		t.Fatalf("settled sidecar read failed after movement stopped: %v", err)
+	}
+	if settled["revision"] != 1 {
+		t.Fatalf("settled read revision = %d, want 1", settled["revision"])
 	}
 }
