@@ -15,7 +15,9 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	if s == nil || s.book == nil || command.CommandID == "" || len(command.CommandID) > 512 || !validRunSetRef(command.SourceSet) {
 		return out, errors.New("review: invalid run review capture command")
 	}
-	if err := s.ready(ctx, "Store.CaptureRunReview"); err != nil {
+	// A capture is a command: it refuses at the short command bound and the page
+	// retries by command_id, instead of holding the lane for the 15 s read wait.
+	if err := s.readyCommand(ctx, "Store.CaptureRunReview"); err != nil {
 		return out, err
 	}
 	var found bool
