@@ -56,13 +56,10 @@ func (s *Service) tick(wokenBy string) {
 			cancelled = true
 			return
 		}
-		if finishedRun(run.State) {
-			s.endHold(run.RunID, "run_ended")
-		}
 		if run.State == "running" {
 			s.startQueuedRetries(run.RunID)
 		}
-		if s.settledRun(run) {
+		if s.skipSettledRun(run) {
 			unit.Count("runs_settled_skipped", 1)
 			continue
 		}
@@ -96,6 +93,16 @@ func (s *Service) tick(wokenBy string) {
 			s.signal("changed_during_sweep", false)
 		}
 	}
+}
+
+// skipSettledRun closes a prior warning only after a finished record has
+// already survived one successful pass and remained unchanged.
+func (s *Service) skipSettledRun(run seam.DAGRunSummary) bool {
+	if !s.settledRun(run) {
+		return false
+	}
+	s.endHold(run.RunID, "run_ended")
+	return true
 }
 
 // runResult is what one run's part of a pass leaves the pass event: the service closed under its store
@@ -210,7 +217,7 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 // recordRun counts one run's part of a pass. A run whose store calls the service closed under is neither
 // passed nor held. A held run whose failed stage was a store write that could not be confirmed is also
 // counted under runs_write_unconfirmed, so the pass event cannot read as observed. A clean pass before
-// the backoff is due may skip the failed stage, so only a due pass ends the hold.
+// the backoff is due may skip the failed stage, so only a due pass recovers an active run's hold.
 func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage string, err error, started time.Time, due bool) runResult {
 	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
 		unit.Count("runs_interrupted", 1)
@@ -220,7 +227,9 @@ func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage strin
 	unit.Count("runs_passed", 1)
 	if err == nil {
 		s.noteSettled(run)
-		if due {
+		if finishedRun(run.State) {
+			s.endHold(run.RunID, "run_ended")
+		} else if due {
 			s.recoverHold(run.RunID)
 		}
 		return runResult{}
@@ -241,12 +250,6 @@ func (s *Service) releaseHolds() {
 	if n := len(s.holds); n > 0 {
 		for run, hold := range s.holds {
 			hold.until = time.Time{}
-			if hold.warned && !hold.ended {
-				s.cfg.Logger.Info("DAG reconciliation hold released", "receipt", true, "run_id", run,
-					"ended_as", "released", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries,
-					"outage_ms", time.Since(hold.first).Milliseconds())
-				hold.ended = true
-			}
 			s.holds[run] = hold
 		}
 		s.cfg.Logger.Debug("held DAG runs released for this pass", "held", n, "effect", "runs retry now; outage episodes remain open until a successful pass")

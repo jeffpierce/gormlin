@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const emptyPageSettle = 100 * time.Millisecond
-
 func readRenderedPage(ctx context.Context, s Session, bound, interval time.Duration) (Page, int64, int64, *failure) {
 	started := time.Now()
 	deadline := started.Add(bound)
@@ -30,9 +28,6 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 		if ctx.Err() != nil {
 			return Page{}, timeoutFailure(ctx, "reading the rendered page")
 		}
-		if page.DocumentReadyState == "complete" {
-			return page, nil
-		}
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
 			return Page{}, renderTimeout(bound)
 		}
@@ -44,10 +39,6 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 	}
 	if renderComplete(page) {
 		return page, readMS, time.Since(started).Milliseconds(), nil
-	}
-	emptyCompleteSince := time.Time{}
-	if completeWithoutText(page) {
-		emptyCompleteSince = time.Now()
 	}
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -74,21 +65,8 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 			if failed != nil {
 				return Page{}, readMS, time.Since(started).Milliseconds(), failed
 			}
-			if page.DocumentReadyState == "complete" && time.Until(deadline) <= 0 {
-				return page, readMS, time.Since(started).Milliseconds(), nil
-			}
 			if renderComplete(page) {
 				return page, readMS, time.Since(started).Milliseconds(), nil
-			}
-			if completeWithoutText(page) {
-				if emptyCompleteSince.IsZero() {
-					emptyCompleteSince = time.Now()
-				}
-				if time.Since(emptyCompleteSince) >= emptyPageSettle {
-					return page, readMS, time.Since(started).Milliseconds(), nil
-				}
-			} else {
-				emptyCompleteSince = time.Time{}
 			}
 		}
 	}
@@ -101,8 +79,4 @@ func renderTimeout(bound time.Duration) *failure {
 
 func renderComplete(page Page) bool {
 	return page.DocumentReadyState == "complete" && (strings.TrimSpace(page.Text) != "" || mediaType(page.ContentType) == pdfMIME)
-}
-
-func completeWithoutText(page Page) bool {
-	return page.DocumentReadyState == "complete" && strings.TrimSpace(page.Text) == "" && mediaType(page.ContentType) != pdfMIME
 }
