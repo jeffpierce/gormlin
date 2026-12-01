@@ -9,15 +9,17 @@ import (
 	"path/filepath"
 )
 
+var transcriptScanOpenFile = openTranscriptScanFile
+
 func openTranscriptScanStream(path string) (io.ReadCloser, bool, error) {
-	file, err := openTranscriptScanFile(path)
+	file, err := transcriptScanOpenFile(path)
 	if err == nil {
 		return file, false, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, false, err
 	}
-	gz, gzErr := openTranscriptScanFile(path + gzSuffix)
+	gz, gzErr := transcriptScanOpenFile(path + gzSuffix)
 	if errors.Is(gzErr, os.ErrNotExist) {
 		return nil, false, err
 	}

@@ -14,7 +14,8 @@ func (s *Store) transcriptWake(ctx context.Context, message Message, delivery De
 	if s.conversations == nil {
 		return nil, nil
 	}
-	return s.conversations.ReadTranscriptWake(ctx, seam.OpaqueID(delivery.ConversationID), teamsInboxSourceRef(message.SenderID, delivery.DeliveryID))
+	notBefore := teamsTranscriptWakeNotBefore(delivery.CreatedAt)
+	return s.conversations.ReadTranscriptWakeSince(ctx, seam.OpaqueID(delivery.ConversationID), teamsInboxSourceRef(message.SenderID, delivery.DeliveryID), notBefore)
 }
 
 // attachTranscriptReply fills a delivery settled by an earlier run: work

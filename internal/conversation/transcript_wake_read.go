@@ -24,19 +24,45 @@ type TranscriptWake struct {
 // ReadTranscriptWake returns the wake whose inbox item carried sourceRef, or
 // nil when the transcript holds no such item.
 func (s *Store) ReadTranscriptWake(ctx context.Context, conversationID seam.OpaqueID, sourceRef string) (*TranscriptWake, error) {
+	return s.ReadTranscriptWakeSince(ctx, conversationID, sourceRef, time.Time{})
+}
+
+// ReadTranscriptWakeSince limits lookup to transcript writes at or after notBefore.
+func (s *Store) ReadTranscriptWakeSince(ctx context.Context, conversationID seam.OpaqueID, sourceRef string, notBefore time.Time) (*TranscriptWake, error) {
 	if s == nil || s.transcriptFiles == nil || conversationID == "" || sourceRef == "" {
 		return nil, nil
 	}
-	return s.transcriptFiles.wakeBySourceRef(ctx, string(conversationID), sourceRef)
+	return s.transcriptFiles.wakeBySourceRef(ctx, string(conversationID), sourceRef, notBefore)
 }
 
-func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, sourceRef string) (*TranscriptWake, error) {
+func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, sourceRef string, notBefore time.Time) (*TranscriptWake, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	unlock := f.lockConv(conversationID, "wake_by_source")
 	defer unlock()
 	if f.openState(conversationID) == nil {
+		if !notBefore.IsZero() {
+			active, _, pathErr := f.path(conversationID)
+			if pathErr != nil {
+				return nil, pathErr
+			}
+			if _, statErr := os.Stat(active); errors.Is(statErr, os.ErrNotExist) {
+				archive, archiveErr := f.archivePath(conversationID)
+				if archiveErr != nil {
+					return nil, archiveErr
+				}
+				skipped, skipErr := skipGzipArchiveBeforeBound(archive, sourceRef, notBefore)
+				if skipErr != nil {
+					return nil, skipErr
+				}
+				if skipped {
+					return nil, nil
+				}
+			} else if statErr != nil {
+				return nil, statErr
+			}
+		}
 		absent, err := f.sourceRefAbsent(conversationID, sourceRef)
 		if err != nil {
 			return nil, err
@@ -48,7 +74,7 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	unlock()
 	// A source ref identifies one committed user message. The reverse reader
 	// finds its exact result/body pair without materializing unrelated history.
-	wake, err := f.historicalWake(ctx, conversationID, sourceRef, time.Time{})
+	wake, err := f.historicalWake(ctx, conversationID, sourceRef, notBefore)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
