@@ -54,7 +54,7 @@ func workStopFixture(t *testing.T) (*Store, *WorkProducer, *WorkDispatch, seam.S
 	if err = s.saveChildOrigin(childOriginRecord{Admission: admission, Command: canonicalChildCommand{ChildCreateCommand: seam.ChildCreateCommand{CommandID: admission.CommandID, ProducerRevision: admission.ProducerRevision, Source: admission.Source, Destination: admission.Destination, Input: seam.TextContent("synthetic input")}}}); err != nil {
 		t.Fatal(err)
 	}
-	s.SetWorkDispatchValidator(func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error { return nil })
+	s.SetWorkDispatchValidator(func(context.Context, seam.WorkBindingIntent, seam.Accepted) error { return nil })
 	command := seam.WorkDispatchCommand{CommandID: seam.NewOpaqueID(), WorkOriginID: origin, ProducerRevision: 1, ExpectedConfigRevision: 1, Target: child}
 	// This local fixture directly constructs the same host-minted child and
 	// executor plan that production admission and planning normally register.

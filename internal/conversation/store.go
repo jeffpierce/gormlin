@@ -26,7 +26,7 @@ type Store struct {
 	log                             *slog.Logger
 	standingAuthority               *config.Authority
 	workBindingValidator            func(context.Context, uint64, seam.WorkBindingIntent) error
-	workDispatchValidator           func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error
+	workDispatchValidator           func(context.Context, seam.WorkBindingIntent, seam.Accepted) error
 	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
 	workRouteModelDispatchValidator func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error
 	qualifyWorkerTarget             func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)

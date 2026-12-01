@@ -24,7 +24,7 @@ func (s *Store) validateWorkDispatchSelection(ctx context.Context, revision uint
 		if s.workDispatchValidator == nil {
 			return configAdmissionError("dispatch_validator_missing", "Work dispatch qualification is unavailable.")
 		}
-		return s.workDispatchValidator(ctx, revision, binding, accepted)
+		return s.workDispatchValidator(ctx, binding, accepted)
 	}
 	if binding != (seam.WorkBindingIntent{}) || s.workRouteModelDispatchValidator == nil {
 		return configAdmissionError("route_model_dispatch_validator_missing", "Work route and model dispatch qualification is unavailable.")

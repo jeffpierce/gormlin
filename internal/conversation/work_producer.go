@@ -44,7 +44,7 @@ func (s *Store) SetWorkBindingValidator(check func(context.Context, uint64, seam
 
 // SetWorkDispatchValidator installs the same-writer runtime/binding fence for
 // provider admission. It is deliberately write-once before host sharing.
-func (s *Store) SetWorkDispatchValidator(check func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error) {
+func (s *Store) SetWorkDispatchValidator(check func(context.Context, seam.WorkBindingIntent, seam.Accepted) error) {
 	if s == nil || check == nil || s.workDispatchValidator != nil {
 		return
 	}

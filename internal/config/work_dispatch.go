@@ -10,7 +10,7 @@ import (
 // ValidateWorkDispatch qualifies the provider coordinates captured by a
 // trusted work acceptance against one live provider snapshot. The accepted
 // revision identifies the original admission and remains part of its receipt.
-func (a *Authority) ValidateWorkDispatch(_ context.Context, expectedRevision uint64, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
+func (a *Authority) ValidateWorkDispatch(_ context.Context, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
 	if a == nil || a.homes == nil {
 		return workBindingMismatch("binding_authority_unavailable")
 	}
@@ -53,7 +53,7 @@ func (a *Authority) ValidateWorkDispatch(_ context.Context, expectedRevision uin
 	}
 	if a.log != nil {
 		a.log.Debug("config: work dispatch qualified", "module", "config", "receipt", true,
-			"operation_id", accepted.OperationID, "planned_config_revision", expectedRevision,
+			"operation_id", accepted.OperationID,
 			"accepted_config_revision", accepted.ConfigRevision.String(), "current_config_revision", snapshot.Revision,
 			"model_binding_id", accepted.SelectedBinding.ModelBindingID,
 			"route_instance_id", accepted.SelectedBinding.RouteInstanceID, "route_generation", accepted.SelectedBinding.RouteGeneration,

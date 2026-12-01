@@ -13,7 +13,7 @@ import (
 func TestWorkStopWinsBeforeAdmissionEffect(t *testing.T) {
 	s, producer, dispatch, command, accepted := workStopFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
-	s.workDispatchValidator = func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error {
+	s.workDispatchValidator = func(context.Context, seam.WorkBindingIntent, seam.Accepted) error {
 		close(entered)
 		<-release
 		return nil
@@ -161,7 +161,7 @@ func TestAdmittedChildStopDoesNotWaitForUnrelatedWorkValidator(t *testing.T) {
 		workAdmissionBoundaries.Delete(origin)
 	})
 	entered, release := make(chan struct{}), make(chan struct{})
-	s.workDispatchValidator = func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error {
+	s.workDispatchValidator = func(context.Context, seam.WorkBindingIntent, seam.Accepted) error {
 		close(entered)
 		<-release
 		return nil
