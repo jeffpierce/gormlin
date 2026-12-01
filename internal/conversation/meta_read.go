@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 
@@ -89,12 +88,9 @@ func (f *TranscriptFiles) tailMeta(ctx context.Context, conversationID, unused s
 		return meta, found, err
 	}
 	unlock()
-	raw, found, err := f.latestFact(ctx, conversationID, factMeta)
 	var meta ConversationMeta
-	if err == nil && found {
-		err = json.Unmarshal(raw, &meta)
-	}
+	found, err := f.ReadFact(ctx, conversationID, factMeta, &meta)
 	slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "path", "tail", "summary_unused", unused, "found", found, "revision", meta.Revision)
+		"conversation_id", conversationID, "path", "cached_parse", "summary_unused", unused, "found", found, "revision", meta.Revision)
 	return meta, found, err
 }

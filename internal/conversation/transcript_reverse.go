@@ -17,7 +17,7 @@ const transcriptReadChunk = 4 << 20
 
 type transcriptScanStats struct {
 	chunks, bytes, lines int64
-	lockWait             time.Duration
+	tornTailIgnored      bool
 	direction, stop      string
 }
 
@@ -25,7 +25,8 @@ type transcriptScanStats struct {
 // into the transcript cache. Plain JSONL is walked backward; gzip archives are
 // streamed forward because their representation cannot seek by decompressed
 // offset. The visitor returns false when it has enough evidence.
-func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcript, sourceRef string, notBefore time.Time, visit func(transcriptFileLine, bool) bool) (stats transcriptScanStats, err error) {
+func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcript, sourceRef string, notBefore time.Time, visit func(transcriptFileLine, bool) bool, strictTail ...bool) (stats transcriptScanStats, err error) {
+	strict := len(strictTail) > 0 && strictTail[0]
 	stats = transcriptScanStats{direction: "backward"}
 	started := time.Now()
 	defer func() {
@@ -34,7 +35,7 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		}
 		slog.Default().Debug("conversation historical transcript scan", "module", "conversation", "conversation_id", id,
 			"source_ref", sourceRef, "chunks", stats.chunks, "bytes_read", stats.bytes, "lines_decoded", stats.lines,
-			"direction", stats.direction, "stop_reason", stats.stop, "wait_ms", stats.lockWait.Milliseconds(),
+			"direction", stats.direction, "stop_reason", stats.stop, "torn_tail_ignored", stats.tornTailIgnored,
 			"elapsed_ms", time.Since(started).Milliseconds())
 	}()
 	path, _, err := f.path(id)
@@ -126,9 +127,10 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				if !errors.Is(readErr, io.EOF) {
 					return stats, readErr
 				}
-				if len(carry) > 0 {
+				if len(carry) > 0 && strict {
 					return stats, fmt.Errorf("compressed transcript %q has an incomplete final line: %w", transcript, io.ErrUnexpectedEOF)
 				}
+				stats.tornTailIgnored = len(carry) > 0
 				stats.stop = "eof"
 				break
 			}
@@ -137,7 +139,7 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		filer := file.(*os.File)
 		cursor := size
 		var carry []byte
-		// Historical wake reads are strict: absence is meaningful only after a complete file.
+		// Tolerant scans discard an incomplete tail before walking complete lines.
 		if size > 0 {
 			var last [1]byte
 			n, tailErr := filer.ReadAt(last[:], size-1)
@@ -147,9 +149,34 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				return stats, readErr
 			}
 			if last[0] != '\n' {
-				return stats, fmt.Errorf("conversation transcript %q has an incomplete final line at byte offset %d: %w", transcript, size, io.ErrUnexpectedEOF)
+				if strict {
+					return stats, fmt.Errorf("conversation transcript %q has an incomplete final line at byte offset %d: %w", transcript, size, io.ErrUnexpectedEOF)
+				}
+				stats.tornTailIgnored = true
+				for cursor > 0 {
+					start := cursor - transcriptReadChunk
+					if start < 0 {
+						start = 0
+					}
+					buf := make([]byte, cursor-start)
+					n, readErr := filer.ReadAt(buf, start)
+					stats.chunks++
+					stats.bytes += int64(n)
+					if readErr = transcriptReadAtError(n, len(buf), readErr); readErr != nil {
+						return stats, readErr
+					}
+					if idx := bytes.LastIndexByte(buf, '\n'); idx >= 0 {
+						cursor = start + int64(idx+1)
+						break
+					}
+					cursor = start
+				}
+				if cursor == size {
+					cursor = 0
+				}
+			} else {
+				cursor = size - 1 // the tail probe already consumed the trailing newline
 			}
-			cursor = size - 1 // the tail probe already consumed the trailing newline
 		}
 		for cursor > 0 {
 			if err := ctx.Err(); err != nil {

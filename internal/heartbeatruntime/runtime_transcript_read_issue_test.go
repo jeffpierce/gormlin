@@ -16,18 +16,17 @@ func TestTranscriptReadIssueLevelsOnlyAfterPersistence(t *testing.T) {
 	start := time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC)
 
 	// A failure that clears before the threshold is DEBUG-only; recovery is silent.
-	reporter.failedAt(log, "transient", "transcript_read_failed", "temporary", 0, start)
+	reporter.failedAt(log, "transient", "transcript_read_failed", "scan", "temporary", start)
 	reporter.recovered(log, "transient")
 
 	for i := 0; i < 3; i++ {
-		wait := int64(0)
 		cause := "transcript_read_failed"
 		if i == 2 {
-			cause, wait = "lock_wait_deadline", 3051
+			cause = "read_deadline"
 		}
-		reporter.failedAt(log, "persistent", cause, "context deadline exceeded", wait, start.Add(time.Duration(i)*time.Second))
+		reporter.failedAt(log, "persistent", cause, "coordinate", "context deadline exceeded", start.Add(time.Duration(i)*time.Second))
 	}
-	reporter.failedAt(log, "persistent", "lock_wait_deadline", "context deadline exceeded", 3200, start.Add(4*time.Second))
+	reporter.failedAt(log, "persistent", "read_deadline", "scan", "context deadline exceeded", start.Add(4*time.Second))
 	reporter.recovered(log, "persistent")
 	reporter.recovered(log, "persistent")
 
@@ -53,13 +52,13 @@ func TestTranscriptReadIssueLevelsOnlyAfterPersistence(t *testing.T) {
 	if strings.Join(levels, ",") != strings.Join(want, ",") || recovery == nil || recovery["level"] != "INFO" || recovery["occurrence_id"] != "persistent" {
 		t.Fatalf("levels=%v recovery=%v; want %v and one INFO recovery for persistent", levels, recovery, want)
 	}
-	if warning["cause"] != "lock_wait_deadline" || warning["wait_ms"] != float64(3051) {
-		t.Fatalf("lock wait warning lacks classification and measured wait: %v", warning)
+	if warning["cause"] != "read_deadline" || warning["phase"] != "coordinate" {
+		t.Fatalf("deadline warning lacks its phase: %v", warning)
 	}
 
 	var timed transcriptReadReporter
-	timed.failedAt(log, "timed", "read_failed", "first", 0, start)
-	timed.failedAt(log, "timed", "read_failed", "persisted for 30s", 0, start.Add(transcriptReadWarnAfter))
+	timed.failedAt(log, "timed", "read_failed", "scan", "first", start)
+	timed.failedAt(log, "timed", "read_failed", "coordinate", "persisted for 30s", start.Add(transcriptReadWarnAfter))
 	var timedWarning bool
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
 		var record map[string]any

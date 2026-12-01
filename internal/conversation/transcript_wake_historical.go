@@ -29,17 +29,17 @@ func (s *Store) ReadHistoricalTranscriptWakeSince(ctx context.Context, parent se
 	}
 	coordinates, err := s.ReadInboxLineageRead(ctx, parent)
 	if err != nil {
-		return nil, err
+		return nil, &historicalWakeReadError{cause: err, phase: "coordinate"}
 	}
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
-		return nil, err
+		return nil, &historicalWakeReadError{cause: err, phase: "setup"}
 	}
 	var found *TranscriptWake
 	for _, coordinate := range coordinates {
 		wake, err := files.historicalWake(ctx, string(coordinate.ConversationID), sourceRef, notBefore)
 		if err != nil {
-			return nil, err
+			return nil, &historicalWakeReadError{cause: err, phase: "scan"}
 		}
 		if wake == nil {
 			continue
@@ -83,7 +83,9 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 				if !newestFirst && pending != nil && pendingItem != nil {
 					if wake, valid := historicalCopiedWakeForMessage(id, *pending, *pendingItem, head, assistants); valid {
 						answer = wake
-						return false
+						if newestFirst {
+							return false
+						}
 					}
 				}
 			}
@@ -120,7 +122,10 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 					answer.Result = &decoded
 				}
 				dropPairedBodies(line.OperationID, assistants, results)
-				return false
+				if newestFirst {
+					return false
+				}
+				return true
 			}
 		case "message":
 			if line.Role == "assistant" {
@@ -149,7 +154,9 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 				if copiedHead != nil {
 					if wake, valid := historicalCopiedWakeForMessage(id, line, *found, *copiedHead, assistants); valid {
 						answer = wake
-						return false
+						if newestFirst {
+							return false
+						}
 					}
 				}
 				dropPairedBodies(line.OperationID, assistants, results)
@@ -184,32 +191,32 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 			return !newestFirst
 		}
 		return true
-	})
+	}, true)
 	if projectionErr != nil {
-		return nil, stats, fmt.Errorf("historical wake projection unavailable for %q: %w", id, projectionErr)
+		return nil, stats, &historicalWakeReadError{cause: fmt.Errorf("historical wake projection unavailable for %q: %w", id, projectionErr), phase: "scan"}
 	}
 	if err != nil {
-		return nil, stats, &historicalWakeReadError{cause: fmt.Errorf("historical wake evidence unavailable for %q: %w", id, err), lockWait: stats.lockWait}
+		return nil, stats, &historicalWakeReadError{cause: fmt.Errorf("historical wake evidence unavailable for %q: %w", id, err), phase: "scan"}
 	}
 	return answer, stats, nil
 }
 
 type historicalWakeReadError struct {
-	cause    error
-	lockWait time.Duration
+	cause error
+	phase string
 }
 
 func (e *historicalWakeReadError) Error() string { return e.cause.Error() }
 func (e *historicalWakeReadError) Unwrap() error { return e.cause }
 
-// HistoricalTranscriptWakeLockWait extracts how long a wake scan waited to
-// acquire its transcript snapshot. It is zero when the read path did not wait.
-func HistoricalTranscriptWakeLockWait(err error) (time.Duration, bool) {
+// HistoricalTranscriptWakeFailurePhase names the phase that failed before a
+// historical wake result was available.
+func HistoricalTranscriptWakeFailurePhase(err error) string {
 	var readErr *historicalWakeReadError
 	if !errors.As(err, &readErr) {
-		return 0, false
+		return "unknown"
 	}
-	return readErr.lockWait, true
+	return readErr.phase
 }
 
 func dropPairedBodies(operation string, assistants map[string][]transcriptFileLine, results map[string]transcriptFileLine) {

@@ -48,7 +48,7 @@ func TestReverseTranscriptReaderRejectsTornTail(t *testing.T) {
 		}
 		got = append(got, line)
 		return true
-	})
+	}, true)
 	if !errors.Is(err, io.ErrUnexpectedEOF) || len(got) != 0 {
 		t.Fatalf("torn tail result lines=%v err=%v; want strict unexpected EOF", got, err)
 	}

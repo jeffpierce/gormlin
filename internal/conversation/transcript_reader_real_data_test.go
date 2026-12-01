@@ -1,9 +1,11 @@
 package conversation
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -45,6 +47,20 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 			}
 			oldElapsed := time.Since(oldStarted)
 			files := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
+			cachedFiles := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
+			var oldRoot, gotRoot ConversationRoot
+			oldRootFound, oldRootErr := readStateFact(id, state, factRoot, &oldRoot)
+			cachedStarted := time.Now()
+			gotRootFound, gotRootErr := cachedFiles.ReadFact(context.Background(), id, factRoot, &gotRoot)
+			var oldMeta ConversationMeta
+			oldMetaFound, oldMetaErr := readStateFact(id, state, factMeta, &oldMeta)
+			gotMeta, gotMetaFound, gotMetaErr := readMetaFrom(context.Background(), cachedFiles, id)
+			cachedElapsed := time.Since(cachedStarted)
+			if oldRootErr != nil || gotRootErr != nil || oldMetaErr != nil || gotMetaErr != nil ||
+				oldRootFound != gotRootFound || oldMetaFound != gotMetaFound || !reflect.DeepEqual(oldRoot, gotRoot) || !reflect.DeepEqual(oldMeta, gotMeta) {
+				t.Fatalf("cached root/meta differ: old=(%+v,%t)/(%+v,%t) new=(%+v,%t,%v)/(%+v,%t,%v)", oldRoot, oldRootFound, oldMeta, oldMetaFound, gotRoot, gotRootFound, gotRootErr, gotMeta, gotMetaFound, gotMetaErr)
+			}
+			t.Logf("root_meta old_parse bytes=%d elapsed_ms=%d; cached_path elapsed_ms=%d loads=%d cache_populated=%t", fileInfo.Size(), oldElapsed.Milliseconds(), cachedElapsed.Milliseconds(), cachedFiles.loads.Load(), cachedFiles.openState(id) != nil)
 			factNames := map[string]bool{}
 			for _, line := range state.ordered {
 				if line.Kind == factKinds && line.Fact != factHead {
@@ -115,7 +131,7 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 					t.Fatalf("source %q mismatch: old=%#v new=%#v", source, old[source], got[source])
 				}
 			}
-			t.Logf("old_parse bytes=%d elapsed_ms=%d cache_populated=%t; chunk_read bytes=%d elapsed_ms=%d chunks=%d decoded=%d cache_populated=%t wait_ms=%d direction=%s stop=%s", fileInfo.Size(), oldElapsed.Milliseconds(), oldFiles.openState(id) != nil, stats.bytes, time.Since(started).Milliseconds(), stats.chunks, stats.lines, files.openState(id) != nil, stats.lockWait.Milliseconds(), stats.direction, stats.stop)
+			t.Logf("old_parse bytes=%d elapsed_ms=%d cache_populated=%t; chunk_read bytes=%d elapsed_ms=%d chunks=%d decoded=%d cache_populated=%t direction=%s stop=%s", fileInfo.Size(), oldElapsed.Milliseconds(), oldFiles.openState(id) != nil, stats.bytes, time.Since(started).Milliseconds(), stats.chunks, stats.lines, files.openState(id) != nil, stats.direction, stats.stop)
 			for index, source := range []string{refs[len(refs)-1], refs[0]} {
 				oneStarted := time.Now()
 				wake, oneStats, err := files.historicalWakeStats(context.Background(), id, source, time.Time{})
@@ -126,8 +142,79 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 				if index == 1 {
 					position = "oldest"
 				}
-				t.Logf("%s source=%s answer=%t elapsed_ms=%d chunks=%d bytes=%d decoded=%d wait_ms=%d direction=%s stop=%s", position, source, wake != nil, time.Since(oneStarted).Milliseconds(), oneStats.chunks, oneStats.bytes, oneStats.lines, oneStats.lockWait.Milliseconds(), oneStats.direction, oneStats.stop)
+				t.Logf("%s source=%s answer=%t elapsed_ms=%d chunks=%d bytes=%d decoded=%d direction=%s stop=%s", position, source, wake != nil, time.Since(oneStarted).Milliseconds(), oneStats.chunks, oneStats.bytes, oneStats.lines, oneStats.direction, oneStats.stop)
 			}
+			duplicateCounts := make(map[string]int)
+			projection, err := projectCommitted(id, state.ordered)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range state.ordered {
+				if line.Kind != "message" || line.Role != "user" || line.Message == nil || !projection.entries[line.EntryID] {
+					continue
+				}
+				for _, item := range line.Message.InboxItems {
+					if item.SourceRef != "" {
+						duplicateCounts[item.SourceRef]++
+					}
+				}
+			}
+			gzipRoot := t.TempDir()
+			gzipFiles, err := NewTranscriptFiles(gzipRoot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gzipPath, _, err := gzipFiles.path(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gzipInput, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gzipOutput, err := os.Create(gzipPath + gzSuffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zipper := gzip.NewWriter(gzipOutput)
+			if _, err = io.Copy(zipper, gzipInput); err != nil {
+				t.Fatal(err)
+			}
+			if err = zipper.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err = gzipOutput.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err = gzipInput.Close(); err != nil {
+				t.Fatal(err)
+			}
+			compressedInfo, err := os.Stat(gzipPath + gzSuffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var gzipBytes int64
+			gzipElapsed := time.Duration(0)
+			gzipReads := 0
+			for source, count := range duplicateCounts {
+				if count < 2 {
+					continue
+				}
+				gzipReads++
+				started := time.Now()
+				got, gzipStats, err := gzipFiles.historicalWakeStats(context.Background(), id, source, time.Time{})
+				elapsed := time.Since(started)
+				if err != nil || !reflect.DeepEqual(old[source], got) {
+					t.Fatalf("gzip source %q differs: old=%#v new=%#v stats=%+v err=%v", source, old[source], got, gzipStats, err)
+				}
+				gzipBytes += gzipStats.bytes
+				gzipElapsed += elapsed
+				t.Logf("gzip source=%s old=%#v new=%#v input_bytes=%d bytes_read=%d elapsed_ms=%d chunks=%d decoded=%d cache_populated=%t stop=%s", source, old[source], got, compressedInfo.Size(), gzipStats.bytes, elapsed.Milliseconds(), gzipStats.chunks, gzipStats.lines, gzipFiles.openState(id) != nil, gzipStats.stop)
+			}
+			if gzipReads == 0 {
+				t.Fatalf("no duplicate committed refs found in %s", name)
+			}
+			t.Logf("gzip_duplicates=%d compressed_input_bytes=%d decompressed_bytes_read=%d elapsed_ms=%d cache_populated=%t", gzipReads, compressedInfo.Size(), gzipBytes, gzipElapsed.Milliseconds(), gzipFiles.openState(id) != nil)
 			t.Logf("matched %d unique source refs in %s", len(refs), name)
 		})
 	}

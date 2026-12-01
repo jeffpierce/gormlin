@@ -1,11 +1,13 @@
 package conversation
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -93,13 +95,119 @@ func TestHistoricalSnapshotReadsWhileTranscriptStateLockIsHeld(t *testing.T) {
 	select {
 	case got := <-done:
 		unlock()
-		if got.err != nil || got.stats.stop != "visitor" || got.stats.lockWait != 0 {
+		if got.err != nil || got.stats.stop != "visitor" {
 			t.Fatalf("snapshot scan = %+v, err=%v", got.stats, got.err)
 		}
 	case <-time.After(500 * time.Millisecond):
 		unlock()
 		got := <-done
 		t.Fatalf("snapshot waited on transcript state lock: stats=%+v err=%v", got.stats, got.err)
+	}
+}
+
+func TestTranscriptScanIgnoresTornTailByDefault(t *testing.T) {
+	files, err := NewTranscriptFiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "torn-tail"
+	_, transcript, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := transcriptFileLine{Version: transcriptFileVersion, EntryID: "complete", Kind: factKinds,
+		ConversationID: id, TranscriptID: transcript, Fact: "marker", Value: json.RawMessage(`{"ready":true}`)}
+	raw, err := json.Marshal(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(append(raw, '\n'), []byte(`{"version":`)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	stats, err := files.scanTranscriptNewest(context.Background(), id, transcript, "torn_tail", time.Time{}, func(line transcriptFileLine, _ bool) bool {
+		seen = append(seen, line.EntryID)
+		return true
+	})
+	if err != nil || len(seen) != 1 || seen[0] != "complete" || stats.stop != "start" || !stats.tornTailIgnored {
+		t.Fatalf("default scan = %v stats=%+v err=%v; want complete lines only", seen, stats, err)
+	}
+	if _, err := files.scanTranscriptNewest(context.Background(), id, transcript, "strict_torn_tail", time.Time{}, func(transcriptFileLine, bool) bool { return true }, true); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("strict scan error = %v, want incomplete tail", err)
+	}
+}
+
+func TestGzipHistoricalWakeKeepsNewestDuplicateSource(t *testing.T) {
+	const id, source = "gzip-duplicate-wake", "teams:sender:duplicate"
+	b := &corpusBuilder{id: id}
+	b.start()
+	b.turn(1)
+	b.turn(2)
+	for i := range b.lines {
+		line := &b.lines[i]
+		if line.Kind == "message" && line.Role == "user" && line.Message != nil {
+			line.Message.InboxItems[0].SourceRef = source
+		}
+	}
+	plainRoot := t.TempDir()
+	writeCorpusFile(t, plainRoot, id, b.lines)
+	plainFiles, err := NewTranscriptFiles(plainRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainPath, transcript, err := plainFiles.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := readTranscriptFile(plainPath, id, transcript, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := canonicalWakeAnswers(id, state)[source]
+	if want == nil || want.WorkOriginID != "item-u-2" {
+		t.Fatalf("canonical duplicate source answer = %+v", want)
+	}
+
+	gzipRoot := t.TempDir()
+	gzipFiles, err := NewTranscriptFiles(gzipRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzipPath, _, err := gzipFiles.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := os.Open(plainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(gzipPath + gzSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipper := gzip.NewWriter(output)
+	if _, err = io.Copy(zipper, input); err != nil {
+		t.Fatal(err)
+	}
+	if err = zipper.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = output.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, stats, err := gzipFiles.historicalWakeStats(context.Background(), id, source, time.Time{})
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("gzip wake = %+v stats=%+v err=%v; want newest %+v", got, stats, err, want)
+	}
+	if stats.direction != "forward_gzip" || stats.stop != "eof" || gzipFiles.openState(id) != nil {
+		t.Fatalf("gzip scan stopped early or populated cache: %+v cache=%v", stats, gzipFiles.openState(id))
 	}
 }
 
@@ -144,5 +252,29 @@ func TestHistoricalWakeLogsWhenMarginStopsTheScan(t *testing.T) {
 	records := logs.records("conversation transcript scan stopped at time bound")
 	if len(records) != 1 || records[0]["source_ref"] != "absent-source" || records[0]["cause"] != "line_older_than_margin" {
 		t.Fatalf("margin receipt = %v", records)
+	}
+}
+
+func TestColdSetOnceFactsShareOneParsedState(t *testing.T) {
+	const id = "cold-set-once"
+	b := &corpusBuilder{id: id}
+	b.start()
+	root := t.TempDir()
+	writeCorpusFile(t, root, id, b.lines)
+	files, err := NewTranscriptFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owner ConversationRoot
+	found, err := files.ReadFact(context.Background(), id, factRoot, &owner)
+	if err != nil || !found {
+		t.Fatalf("root read found=%t err=%v", found, err)
+	}
+	meta, found, err := readMetaFrom(context.Background(), files, id)
+	if err != nil || !found {
+		t.Fatalf("meta read found=%t err=%v", found, err)
+	}
+	if files.loads.Load() != 1 || files.openState(id) == nil || owner.StandingAgentID != "agent:corpus" || meta.RootID != id {
+		t.Fatalf("root/meta reads loaded %d states, cache=%v owner=%+v meta=%+v", files.loads.Load(), files.openState(id), owner, meta)
 	}
 }

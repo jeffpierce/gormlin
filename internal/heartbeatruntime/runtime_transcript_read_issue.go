@@ -27,22 +27,19 @@ type transcriptReadReporter struct {
 }
 
 func (s *Service) transcriptReadFailed(occurrenceID string, err error) {
-	wait, _ := conversation.HistoricalTranscriptWakeLockWait(err)
 	cause := "transcript_read_failed"
+	phase := conversation.HistoricalTranscriptWakeFailurePhase(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		cause = "read_deadline"
-		if wait > 0 {
-			cause = "lock_wait_deadline"
-		}
 	}
-	s.transcriptRead.failed(s.Logger, occurrenceID, cause, err.Error(), wait.Milliseconds())
+	s.transcriptRead.failed(s.Logger, occurrenceID, cause, phase, err.Error())
 }
 
-func (r *transcriptReadReporter) failed(log *slog.Logger, key, cause, detail string, waitMS int64) {
-	r.failedAt(log, key, cause, detail, waitMS, time.Now())
+func (r *transcriptReadReporter) failed(log *slog.Logger, key, cause, phase, detail string) {
+	r.failedAt(log, key, cause, phase, detail, time.Now())
 }
 
-func (r *transcriptReadReporter) failedAt(log *slog.Logger, key, cause, detail string, waitMS int64, now time.Time) {
+func (r *transcriptReadReporter) failedAt(log *slog.Logger, key, cause, phase, detail string, now time.Time) {
 	r.mu.Lock()
 	if r.episodes == nil {
 		r.episodes = make(map[string]*transcriptReadEpisode)
@@ -65,7 +62,7 @@ func (r *transcriptReadReporter) failedAt(log *slog.Logger, key, cause, detail s
 		level = slog.LevelWarn
 	}
 	log.Log(context.Background(), level, "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", key,
-		"cause", cause, "error", detail, "wait_ms", waitMS, "failures", failures,
+		"cause", cause, "phase", phase, "error", detail, "failures", failures,
 		"persistent", warned, "effect", "occurrence stays unresolved; retried on a backoff")
 }
 

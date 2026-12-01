@@ -68,7 +68,12 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 		return false, err
 	}
 	unlock := f.lockConv(conversationID, "read_fact")
-	if state := f.openState(conversationID); state != nil || name == factHead {
+	state := f.openState(conversationID)
+	if state != nil || name == factHead || name == factRoot || name == factMeta {
+		if state == nil && (name == factRoot || name == factMeta) {
+			slog.Default().Debug("conversation set-once fact uses parsed transcript state", "module", string(seam.ModuleConversation),
+				"conversation_id", conversationID, "fact", name, "cause", "fact_is_at_transcript_head", "effect", "parse_once_then_reuse_state")
+		}
 		if state == nil {
 			var err error
 			state, _, _, err = f.state(conversationID)
