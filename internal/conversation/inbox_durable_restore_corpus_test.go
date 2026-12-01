@@ -32,8 +32,8 @@ func TestInboxRestoreBootMatchesWholeReadOnCopies(t *testing.T) {
 		files    *TranscriptFiles
 		archived bool
 	}{archive, true})
-	var filesChecked, oldBytes, newBytes, oldMS, newMS int64
-	var admissionFiles, admissionOldBytes, admissionNewBytes, admissionOldMS, admissionNewMS int64
+	var filesChecked, oldRowsTotal, newRowsTotal, oldBytes, newBytes, oldMS, newMS int64
+	var admissionFiles, oldOpenTotal, newOpenTotal, admissionOldBytes, admissionNewBytes, admissionOldMS, admissionNewMS int64
 	for _, home := range homes {
 		entries, err := home.files.summaries(context.Background())
 		if err != nil {
@@ -57,6 +57,8 @@ func TestInboxRestoreBootMatchesWholeReadOnCopies(t *testing.T) {
 			started = time.Now()
 			newRows, stats, newErr := home.files.readInboxRestoreNewest(context.Background(), entry.id, home.archived, entry.sum)
 			newMS += time.Since(started).Milliseconds()
+			oldRowsTotal += int64(len(oldRows))
+			newRowsTotal += int64(len(newRows))
 			oldReads := int64(1)
 			if oldErr == nil && !home.archived {
 				for _, row := range oldRows {
@@ -92,6 +94,7 @@ func TestInboxRestoreBootMatchesWholeReadOnCopies(t *testing.T) {
 			started = time.Now()
 			newAdmissions, stats, newErr := home.files.readOpenAdmissionsNewest(context.Background(), entry.id, entry.sum.OpenAdmissions)
 			admissionNewMS += time.Since(started).Milliseconds()
+			newOpenTotal += int64(len(newAdmissions))
 			admissionOldBytes += info.Size()
 			admissionNewBytes += stats.bytes
 			admissionFiles++
@@ -105,13 +108,14 @@ func TestInboxRestoreBootMatchesWholeReadOnCopies(t *testing.T) {
 					oldOpen[operation] = oldAdmissions[operation]
 				}
 			}
+			oldOpenTotal += int64(len(oldOpen))
 			if fmt.Sprint(oldErr) != fmt.Sprint(newErr) || !reflect.DeepEqual(oldOpen, newAdmissions) {
 				t.Errorf("conversation %s archived=%t: old open admissions differ from newest scan (old_error=%v new_error=%v old_count=%d new_count=%d)",
 					entry.id, home.archived, oldErr, newErr, len(oldOpen), len(newAdmissions))
 			}
 		}
 	}
-	t.Logf("inbox boot copy comparison: files=%d old_bytes=%d new_bytes=%d old_ms=%d new_ms=%d", filesChecked, oldBytes, newBytes, oldMS, newMS)
-	t.Logf("interrupted-turn boot copy comparison: files=%d old_bytes=%d new_bytes=%d old_ms=%d new_ms=%d", admissionFiles,
+	t.Logf("inbox boot copy comparison: files=%d old_rows=%d new_rows=%d old_bytes=%d new_bytes=%d old_ms=%d new_ms=%d", filesChecked, oldRowsTotal, newRowsTotal, oldBytes, newBytes, oldMS, newMS)
+	t.Logf("interrupted-turn admission scan comparison: files=%d old_open=%d new_open=%d old_bytes=%d new_bytes=%d old_ms=%d new_ms=%d", admissionFiles, oldOpenTotal, newOpenTotal,
 		admissionOldBytes, admissionNewBytes, admissionOldMS, admissionNewMS)
 }

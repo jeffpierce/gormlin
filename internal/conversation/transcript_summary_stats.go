@@ -87,10 +87,11 @@ func (f *TranscriptFiles) noteOpened(id, reason string) {
 	if !parsed {
 		return
 	}
-	f.boot.mu.Lock()
-	if f.boot.pending == nil {
-		f.boot.pending = make(map[string]string)
+	b := f.bootState()
+	b.mu.Lock()
+	if b.pending == nil {
+		b.pending = make(map[string]string)
 	}
-	f.boot.pending[id] = reason
-	f.boot.mu.Unlock()
+	b.pending[id] = reason
+	b.mu.Unlock()
 }

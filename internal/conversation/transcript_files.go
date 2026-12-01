@@ -118,9 +118,17 @@ type TranscriptFiles struct {
 	// registers no Discord routes.
 	quiet bool
 	// boot collects the restart passes' timings for the one boot receipt.
-	boot bootPassTimes
+	boot       bootPassTimes
+	sharedBoot *bootPassTimes // archive views report into their active view's receipt
 	// loads counts transcripts this view parsed into open.
 	loads atomic.Int64
+}
+
+func (f *TranscriptFiles) bootState() *bootPassTimes {
+	if f.sharedBoot != nil {
+		return f.sharedBoot
+	}
+	return &f.boot
 }
 
 // NewTranscriptFiles binds the transcript authority to an explicit absolute

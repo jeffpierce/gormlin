@@ -64,6 +64,9 @@ type transcriptSummary struct {
 	// the queue cannot be read.
 	WaitingInbox []string `json:"waiting_inbox,omitempty"`
 	InboxUnread  string   `json:"inbox_unread,omitempty"`
+	// InboxQueueCounts lets restore stop after reaching each waiting item's
+	// oldest queue line, where its first-arrival order and earlier evidence are known.
+	InboxQueueCounts map[string]int `json:"inbox_queue_counts,omitempty"`
 	// Rollovers are the values of every rollover fact line, in order: the
 	// links this transcript records as a successor.
 	Rollovers []json.RawMessage `json:"rollovers,omitempty"`

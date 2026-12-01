@@ -33,7 +33,8 @@ func (f *TranscriptFiles) archiveView() (*TranscriptFiles, error) {
 	if f.placementRoot != "" {
 		placementRoot = f.placementRoot
 	}
-	return &TranscriptFiles{root: f.archiveRoot(), placementRoot: placementRoot, open: map[string]*transcriptFileState{}, quiet: true}, nil
+	return &TranscriptFiles{root: f.archiveRoot(), placementRoot: placementRoot, open: map[string]*transcriptFileState{},
+		quiet: true, sharedBoot: f.bootState()}, nil
 }
 
 // archiveSizes is what archiving one transcript stored: its bytes as they were and as stored.

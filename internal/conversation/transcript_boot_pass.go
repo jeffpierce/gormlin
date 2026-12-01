@@ -50,7 +50,7 @@ type bootPassTimes struct {
 // (by reason), the transcripts parsed (by why), and each part's milliseconds,
 // so a slow start names its cause.
 func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
-	b := &f.boot
+	b := f.bootState()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for id, openedBy := range b.pending {
@@ -87,11 +87,12 @@ func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
 		"interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(), "interrupted_turns_bytes_read", b.bytesRead["interrupted_turns"],
 		"interrupted_turns_lines_decoded", b.linesRead["interrupted_turns"],
 		"inbox_ms", b.took["inbox"].Milliseconds(), "inbox_bytes_read", b.bytesRead["inbox"],
-		"inbox_lines_decoded", b.linesRead["inbox"], "total_ms", total.Milliseconds())
+		"inbox_lines_decoded", b.linesRead["inbox"], "discord_bytes_read", b.bytesRead["discord"],
+		"discord_lines_decoded", b.linesRead["discord"], "total_ms", total.Milliseconds())
 }
 
 func (f *TranscriptFiles) noteBootPassRead(name string, bytes, lines int64) {
-	b := &f.boot
+	b := f.bootState()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.bytesRead == nil {
@@ -103,7 +104,7 @@ func (f *TranscriptFiles) noteBootPassRead(name string, bytes, lines int64) {
 }
 
 func (f *TranscriptFiles) noteBootParsedRead(id string, bytes int64, lines int) {
-	b := &f.boot
+	b := f.bootState()
 	b.mu.Lock()
 	name := b.pending[id]
 	delete(b.pending, id)
@@ -126,6 +127,8 @@ func bootPassForOpenReason(reason string) string {
 		return "interrupted_turns"
 	case "waiting_message":
 		return "inbox"
+	case "discord":
+		return "discord"
 	case "policy_hold":
 		return "interrupted_turns"
 	default:

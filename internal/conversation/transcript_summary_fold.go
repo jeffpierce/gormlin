@@ -27,6 +27,7 @@ type summaryFold struct {
 	// Inbox queue, as unclaimedInConversation reads it.
 	queued      map[seam.OpaqueID]bool
 	queueOrder  []seam.OpaqueID
+	queueCounts map[seam.OpaqueID]int
 	settled     map[seam.OpaqueID]bool
 	listedBy    map[seam.OpaqueID][]string // message entries that name an item
 	inboxUnread string
@@ -37,7 +38,7 @@ type summaryFold struct {
 func newSummaryFold() *summaryFold {
 	return &summaryFold{lastFact: map[string]int{}, admissionLine: map[string]int{}, closed: map[string]bool{},
 		holds: map[seam.OpaqueID]bool{}, queued: map[seam.OpaqueID]bool{}, settled: map[seam.OpaqueID]bool{},
-		listedBy: map[seam.OpaqueID][]string{}}
+		queueCounts: map[seam.OpaqueID]int{}, listedBy: map[seam.OpaqueID][]string{}}
 }
 
 // summaryOf is the state's summary fold through its last line. The caller
@@ -61,7 +62,7 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 		case line.Fact == factPolicyHold:
 			f.addHold(line)
 		case line.Fact == factInboxQueue:
-			f.addQueue(line)
+			f.addQueue(index, line)
 		case line.Fact == factRollover:
 			f.rollovers = append(f.rollovers, append(json.RawMessage(nil), line.Value...))
 		case isDiscordFact(line.Fact):
@@ -97,7 +98,7 @@ func (f *summaryFold) inboxFault(cause string) {
 	}
 }
 
-func (f *summaryFold) addQueue(line transcriptFileLine) {
+func (f *summaryFold) addQueue(index int, line transcriptFileLine) {
 	var q inboxQueueLine
 	if err := json.Unmarshal(line.Value, &q); err != nil {
 		f.inboxFault(fmt.Sprintf("decode inbox_queue line %s: %v", line.EntryID, err))
@@ -105,9 +106,12 @@ func (f *summaryFold) addQueue(line transcriptFileLine) {
 	}
 	if q.Op == inboxLineSettle {
 		f.settled[q.ItemID] = true
-	} else if q.Item != nil && !f.queued[q.ItemID] {
-		f.queued[q.ItemID] = true
-		f.queueOrder = append(f.queueOrder, q.ItemID)
+	} else if q.Item != nil {
+		f.queueCounts[q.ItemID]++
+		if !f.queued[q.ItemID] {
+			f.queued[q.ItemID] = true
+			f.queueOrder = append(f.queueOrder, q.ItemID)
+		}
 	}
 }
 
@@ -187,6 +191,10 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 		}
 	}
 	out.WaitingInbox, out.InboxUnread = fold.waiting(committed)
+	out.InboxQueueCounts = make(map[string]int, len(fold.queueCounts))
+	for id, n := range fold.queueCounts {
+		out.InboxQueueCounts[string(id)] = n
+	}
 	out.Rollovers = append([]json.RawMessage(nil), fold.rollovers...)
 	if i, ok := fold.lastFact[wakeSequenceFact]; ok {
 		out.Wake = append(json.RawMessage(nil), state.ordered[i].Value...)
