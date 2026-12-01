@@ -61,7 +61,7 @@ type Authority struct {
 	// imageReplayRefused holds the accounts whose provider refused an earlier
 	// generated image sent back as a replayed item (image_replay_rejection.go).
 	imageReplayRefused       sync.Map
-	generatedUnreadRepeats   generatedUnreadRepeats // image_generated_unread.go
+	generatedUnreadRecord    generatedUnreadRecord // image_generated_unread_record.go
 	workspaceRoot            string
 	live                     *liveControlOwner
 	runtime                  *providerruntime.Registry
