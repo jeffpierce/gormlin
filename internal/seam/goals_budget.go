@@ -125,6 +125,9 @@ type GoalContinuationObservation struct {
 	// CheckIn marks the timer boundary of a goal parked on child work: it
 	// continues the goal although that work is still outstanding.
 	CheckIn bool `json:"check_in,omitempty"`
+	// OperatorStop marks a primary turn stopped by the operator. The goal stays
+	// active and parks until the operator sends another message or its check-in.
+	OperatorStop bool `json:"operator_stop,omitempty"`
 	// HostShutdown marks the boundary of a primary turn the host's own
 	// shutdown cut off: no blocker, the goal stays active and records the
 	// interruption. HostRestart marks the continuation a later boot starts
@@ -149,6 +152,7 @@ const (
 	GoalBoundaryContinueReady       = "continuation_ready"
 	GoalBoundaryJoinInbox           = "join_existing_inbox"
 	GoalBoundaryAwaitChildren       = "await_children"
+	GoalBoundaryAwaitOperator       = "await_operator"
 	GoalBoundaryNotActive           = "not_active"
 	GoalBoundaryCoverageUnavailable = "coverage_unavailable"
 )

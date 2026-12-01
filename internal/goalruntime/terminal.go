@@ -84,6 +84,8 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 			// The host's own shutdown cut the turn off; no operator Stop was
 			// seen. The goal is not blocked: it records the interruption.
 			observation.HostShutdown = true
+		} else if outcome == seam.OutcomeCancelled {
+			observation.OperatorStop = true
 		} else {
 			cause := string(code)
 			if failure != nil && failure.Message != "" {
@@ -100,6 +102,12 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	}
 	if outcome == seam.OutcomeCancelled && len(matchedInterrupts) == 0 {
 		logCancellationClassification(snapshot, observation.HostShutdown, decision, view.State)
+		if observation.OperatorStop && decision.Outcome == seam.GoalBoundaryAwaitOperator {
+			slog.Default().Info("goal turn stopped by operator; goal stays active", "module", "goals", "receipt", true,
+				"goal_id", snapshot.GoalID, "operation_id", snapshot.OperationID,
+				"decision_id", decision.DecisionID, "decision", decision.Outcome, "goal_state_observed", view.State,
+				"next_continuation_trigger", "operator's next message in this chat or the 10-minute goal check-in")
+		}
 	}
 	if len(matchedInterrupts) > 0 {
 		sample, omitted, digest := interruptItemEvidence(matchedInterrupts)

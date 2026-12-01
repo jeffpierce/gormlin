@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// CheckInCandidate is an active goal parked on work that has not reported,
+// CheckInCandidate is an active goal parked on child work or an operator Stop,
 // whose agent has made no request since IdleSince.
 type CheckInCandidate struct {
 	GoalID      seam.OpaqueID
@@ -35,8 +35,8 @@ type CheckInCandidate struct {
 	ProviderCause    string
 }
 
-// DueCheckIns lists the active goals whose latest boundary parked them on
-// child work and whose agent has been idle for at least the interval. A goal
+// DueCheckIns lists active goals parked on child work or an operator Stop
+// whose agent has been idle for at least the interval. A goal
 // with a turn in flight, a continuation admitted, or a state other than
 // active is never listed: its own next boundary decides.
 func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Duration) ([]CheckInCandidate, error) {
@@ -83,7 +83,7 @@ func (s *Store) DueCheckIns(ctx context.Context, now time.Time, interval time.Du
 	return out, nil
 }
 
-// NextCheckIn is the earliest moment an active goal parked on child work
+// NextCheckIn is the earliest moment an active parked goal
 // becomes due for a check-in under the same rule as DueCheckIns: its agent
 // idle for interval. False when no goal is parked. A goal's decisions,
 // memberships and state change only through its file's save, which raises
@@ -128,7 +128,11 @@ func (s *Store) NextCheckIn(ctx context.Context, interval time.Duration) (time.T
 // of that boundary and the agent's last request under the goal.
 func parkedSince(g *goal) (time.Time, bool) {
 	n := len(g.body.Decisions)
-	if g.body.State != seam.GoalActive || n == 0 || g.body.Decisions[n-1].Outcome != seam.GoalBoundaryAwaitChildren {
+	if g.body.State != seam.GoalActive || n == 0 {
+		return time.Time{}, false
+	}
+	outcome := g.body.Decisions[n-1].Outcome
+	if outcome != seam.GoalBoundaryAwaitChildren && outcome != seam.GoalBoundaryAwaitOperator {
 		return time.Time{}, false
 	}
 	return agentIdleSince(g, g.body.Decisions[n-1].RecordedAt), true
