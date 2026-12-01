@@ -20,7 +20,9 @@
 .gormlinArtifact__frame--drawing{height:auto}.gormlinArtifact__content--compact .gormlinArtifact__frame--drawing{height:auto}
 .gormlinArtifact__plain,.gormlinArtifact__code{max-width:100%;overflow:auto;padding:12px;background:var(--color-surface-overlay);font-family:var(--font-mono,monospace);font-size:var(--font-size-12-5);white-space:pre}
 .gormlinArtifact__code{margin:0}.gormlinArtifact__text{overflow:auto;padding:8px}.gormlinArtifact audio,.gormlinArtifact video{max-width:100%;color-scheme:dark}
-.gormlinArtifact__pages{display:grid;gap:16px;justify-items:center}.gormlinArtifact__pages img{width:auto!important;max-width:100%;height:auto;box-shadow:0 1px 6px #0003}
+.gormlinArtifact__pages{display:grid;gap:16px;justify-items:center}.gormlinArtifact__pages img{width:auto;max-width:100%;height:auto;box-shadow:0 1px 6px #0003}
+/* The viewer's PDF pages: the zoom is the page's width as a share of the viewer (100% fits it). A zoomed-in page scrolls sideways from its left edge instead of spilling off both sides. */
+.gormlinArtifact__pages--zoom{display:block}.gormlinArtifact__pages--zoom img{display:block;margin:0 auto 16px}
 .gormlinArtifact__sheetWrap{min-width:0}.gormlinArtifact__sheetScroll{max-height:65vh;overflow:auto;position:relative}.gormlinArtifact__sheetScroll table{border-collapse:collapse;min-width:100%;font-size:var(--font-size-12-5)}
 /* A spreadsheet's cells keep their text on one line at its natural width and the table scrolls sideways; a long value stops at 40ch with an ellipsis (the cell's title holds it all). */
 .gormlinArtifact__sheetScroll th,.gormlinArtifact__sheetScroll td{border:1px solid var(--color-border-default);padding:4px 8px;white-space:nowrap}
