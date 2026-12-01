@@ -27,8 +27,12 @@ type PalaceGraphReceipt struct {
 	Bidirectional bool              `json:"bidirectional"`
 	Added         int               `json:"added"`
 	Removed       int               `json:"removed"`
-	GraphRevision uint64            `json:"graph_revision"`
-	SavedAt       string            `json:"saved_at"`
+	// AlreadyPresent is true when a link found every requested direction already
+	// stored (same source, target, relation_type, semantic class): nothing was
+	// written, added is 0 and graph_revision is unchanged.
+	AlreadyPresent bool   `json:"already_present"`
+	GraphRevision  uint64 `json:"graph_revision"`
+	SavedAt        string `json:"saved_at"`
 	// WrittenBy is who issued this command; a replay carries the ORIGINAL stamp.
 	WrittenBy *WrittenBy `json:"written_by,omitempty"`
 }

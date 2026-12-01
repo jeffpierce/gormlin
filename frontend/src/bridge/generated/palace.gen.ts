@@ -277,6 +277,7 @@ export interface PalaceGraphReceipt {
   readonly bidirectional: boolean;
   readonly added: number;
   readonly removed: number;
+  readonly already_present: boolean;
   readonly graph_revision: number;
   readonly saved_at: string;
   readonly written_by?: WrittenBy;

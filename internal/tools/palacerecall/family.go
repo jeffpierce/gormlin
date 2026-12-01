@@ -79,7 +79,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"query":{"type":"string","minLength":1,"maxLength":4096},` +
 	`"archive":{"type":"string","enum":["active","archived","all"]},` +
 	`"authority_intent":{"type":"string","enum":["current","historical"]},` +
-	`"limit":{"type":"integer","minimum":0,"maximum":100},` +
+	`"limit":{"type":"integer","minimum":0,"description":"Values above 100 are clamped to 100; the reply's limit_adjustment reports it."},` +
 	`"graph_expand":{"type":"boolean"},"graph_context":{"type":"boolean"},` +
 	`"graph_top_n":{"type":"integer","minimum":0}}}`
 
