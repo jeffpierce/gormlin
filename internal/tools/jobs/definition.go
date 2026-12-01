@@ -13,7 +13,7 @@ func Definition() tools.ToolDefinition {
 		Name: ToolName,
 		Description: fmt.Sprintf("Inspect and manage background exec commands (exec background=true) and job files. To start multi-task work, use dag action=spec_submit. "+
 			"list returns your jobs on this machine, 50 by default (limit up to 100); pass next_cursor to continue. "+
-			"status and output take job_id and job_attempt_id. status reports accepted, starting, running or terminal, with the outcome once terminal; check it and the output before reporting success. "+
+			"status and output take job_id and optionally job_attempt_id; when omitted, they use the job's current attempt. status reports accepted, starting, running or terminal, with the outcome once terminal; check it and the output before reporting success. "+
 			"output takes cursor (a byte offset, starting at 0) and max_bytes (at most %d) and returns up to %d parts of stdout/stderr as data_base64, with any gaps marked. "+
 			"cancel takes job_id alone and stops the job at once; cancelling again, or a job already stopping or finished, also succeeds (the reply's disposition says which). Check status to see it end. Only the host that started a command can cancel it. Background commands outlive the turn that started them, and a restart never reruns them. "+
 			"archive (job_id) moves a finished job of any kind (command, DAG run, goal, child) out of the active view, unarchive brings it back, and delete removes it and its log for good, including one a goal used (the goal keeps its own record and lists the job by id); a running or held job is refused until it is stopped. Archive also refuses a command job whose result has not reached its conversation. "+

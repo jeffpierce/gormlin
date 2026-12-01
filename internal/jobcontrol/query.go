@@ -29,6 +29,10 @@ func (a *Authority) Status(ctx context.Context, actor seam.JobControlActor, targ
 	if err != nil {
 		return seam.JobStatus{}, err
 	}
+	target, err = a.resolveCurrentAttempt(ctx, actor, target)
+	if err != nil {
+		return seam.JobStatus{}, err
+	}
 	job, err := a.Store.Get(ctx, target)
 	if err != nil {
 		return seam.JobStatus{}, err
@@ -114,8 +118,34 @@ func (a *Authority) Output(ctx context.Context, actor seam.JobControlActor, quer
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
+	query.JobTarget, err = a.resolveCurrentAttempt(ctx, actor, query.JobTarget)
+	if err != nil {
+		return seam.JobOutputPage{}, err
+	}
 	if _, err := a.Store.Get(ctx, query.JobTarget); err != nil {
 		return seam.JobOutputPage{}, err
 	}
 	return a.OutputStore.Read(ctx, query)
+}
+
+func (a *Authority) resolveCurrentAttempt(ctx context.Context, actor seam.JobControlActor, target seam.JobTarget) (seam.JobTarget, error) {
+	if target.JobAttemptID != "" {
+		return target, nil
+	}
+	lookup, ok := a.Store.(interface {
+		Lookup(context.Context, seam.OpaqueID) (seam.JobRecord, error)
+	})
+	if !ok {
+		return target, problem(seam.CodeRouteUnavailable, "job attempt lookup is unavailable")
+	}
+	job, err := lookup.Lookup(ctx, target.JobID)
+	if err != nil {
+		return target, err
+	}
+	if actor.Endpoint.PrincipalID == "" || job.Producer.PrincipalID != actor.Endpoint.PrincipalID {
+		return target, problem(seam.CodeJobMissing, "job target was not found")
+	}
+	target.JobAttemptID = job.JobAttemptID
+	a.Logger.DebugContext(ctx, "jobs query resolved current attempt", "module", "jobs", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "cause", "attempt_id_omitted")
+	return target, nil
 }
