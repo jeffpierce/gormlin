@@ -46,7 +46,9 @@ func (p *IndexCoverage) currentCoverageAttempt(ctx context.Context, source Proje
 				"config_revision", pin.ConfigRevision, "cause", CauseProjectionStale,
 				"effect", "read_again_with_current_view", "receipt", true)
 		}
-		return seam.PalaceIndexCoverageReply{}, true, nil
+		reply := p.reply(database, st, sampleLimit)
+		reply.State = string(ProjectionStale)
+		return reply, true, nil
 	}
 	reply := p.reply(database, st, sampleLimit)
 	if err := ctx.Err(); err != nil {
@@ -78,6 +80,12 @@ func (p *IndexCoverage) readCurrentCoverage(ctx context.Context, source Projecti
 			// inputs. Re-read once to prefer newer host inputs; persistent cache
 			// movement must not turn that read into a refusal.
 			if publicationRetries == 1 {
+				if p.log != nil {
+					p.log.Info("palace current coverage returned last coherent view", "module", string(seam.ModulePalaceIndexCoverage),
+						"operation", "projection_read", "database", coverageLogIdentifier(database),
+						"generation", reply.Generation.Sequence, "config_revision", pin.ConfigRevision,
+						"cause", CauseProjectionStale, "effect", "returned stamped coverage after one reread", "receipt", true)
+				}
 				return reply, nil
 			}
 			publicationRetries++

@@ -1,6 +1,9 @@
 package palace
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ensureCurrent answers a query's freshness requirement: current cached state
 // for exactly this scope, whose member Generations still match what the
@@ -10,7 +13,8 @@ import "context"
 // Generation". Freshness is Stamped once this returns: the reply is built
 // from what was just published, inside this same call.
 func (p *citationProjection) ensureCurrent(ctx context.Context, scope []string) (citationRequestView, error) {
-	for {
+	started := time.Now()
+	for attempt := 1; attempt <= citationProjectionReadAttempts; attempt++ {
 		vocabulary, vocabularyLease, err := p.citationVisibleVocabulary(ctx)
 		if err != nil {
 			return citationRequestView{}, err
@@ -36,10 +40,18 @@ func (p *citationProjection) ensureCurrent(ctx context.Context, scope []string) 
 		result, err := p.citationBuildAfterAdmission(ctx, scope, gate)
 		release()
 		if err == citationRebuildRetry {
+			if attempt == citationProjectionReadAttempts {
+				p.diagnostic("info", "projection_read", scope, nil, started, "refused", CauseProjectionStale,
+					"attempt", attempt, "effect", "stopped_after_one_reread", "receipt", true)
+				return citationRequestView{}, citationInputsChangedError()
+			}
+			p.diagnostic("info", "projection_read", scope, nil, started, "retrying", "citation_inputs_changed",
+				"attempt", attempt, "effect", "read_again_with_current_views", "receipt", true)
 			continue
 		}
 		return result, err
 	}
+	return citationRequestView{}, citationInputsChangedError()
 }
 
 func (p *citationProjection) citationBuildAfterAdmission(ctx context.Context, scope []string, gate *citationRebuildGate) (citationRequestView, error) {

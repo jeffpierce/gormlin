@@ -30,7 +30,7 @@ type RouteResolver interface {
 // bootstrapPreparer resolves once and binds execution to that immutable
 // capture. The closure is host-created and cannot be supplied over the wire.
 type bootstrapPreparer interface {
-	PrepareBootstrap(context.Context, seam.PalaceBootstrapRequest, string, string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error)
+	PrepareBootstrap(context.Context, seam.PalaceBootstrapRequest, string, bool, string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error)
 }
 
 // roleDatabases lists the non-empty resolved role databases in role order,
@@ -63,7 +63,7 @@ func authorizeBootstrap(ctx context.Context, service seam.PalaceBootstrapService
 	}
 	access := seam.PalaceAccessRequest{Family: FamilyName, Action: p.Action, Class: seam.PalaceAccessClassRead}
 	if preparer, ok := service.(bootstrapPreparer); ok {
-		scope, prepared, err := preparer.PrepareBootstrap(ctx, req, personalFallback, "")
+		scope, prepared, err := preparer.PrepareBootstrap(ctx, req, personalFallback, true, "")
 		if err != nil {
 			return req, nil, serviceError(err)
 		}

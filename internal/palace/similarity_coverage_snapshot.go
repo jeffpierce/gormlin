@@ -59,9 +59,8 @@ func similarityApplyCoverage(reply *seam.PalaceSimilarityNeighborsReply, coverag
 	if reply == nil || coverage == nil {
 		return
 	}
-	reply.CohortMemories = *coverage.Embedded
-	reply.CohortArchived = *coverage.EmbeddedArchived
-	reply.UnrecordedProvenance = coverage.LegacyUnrecorded
+	embedded, archived, unrecorded := *coverage.Embedded, *coverage.EmbeddedArchived, coverage.LegacyUnrecorded
+	reply.CohortMemories, reply.CohortArchived, reply.UnrecordedProvenance = &embedded, &archived, &unrecorded
 	if len(coverage.OtherCohorts) > 0 {
 		reply.OtherCohorts = make([]seam.PalaceSimilarityOtherCohort, len(coverage.OtherCohorts))
 		for i, other := range coverage.OtherCohorts {

@@ -18,12 +18,13 @@ type discardAuthorityOnFirstRead struct {
 	ProjectionSource
 	projection *AuthorityProjection
 	reads      int
+	every      bool
 }
 
 func (s *discardAuthorityOnFirstRead) AcquireView(ctx context.Context, database string) (View, error) {
 	s.reads++
 	view, err := s.ProjectionSource.AcquireView(ctx, database)
-	if err != nil || s.reads != 1 {
+	if err != nil || (!s.every && s.reads != 1) {
 		return view, err
 	}
 	return &discardAuthorityView{View: view, projection: s.projection}, nil
@@ -78,6 +79,36 @@ func TestMaintenanceAuditRouteRereadsAfterAuthorityProjectionMoves(t *testing.T)
 	}
 }
 
+func TestMaintenanceAuditRouteRefusesAfterRepeatedAuthorityInvalidation(t *testing.T) {
+	ctx := context.Background()
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	store, err := Open(ctx, t.TempDir(), "main", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "b9-authority-target",
+		Database: "main", Action: "save", Memory: seam.PalaceMemory{MemoryType: "note", Subject: "target", Content: "target"}}); err != nil {
+		t.Fatal(err)
+	}
+	authority := NewAuthorityProjection(store, log)
+	service := NewMaintenanceService(store, authority, nil, log)
+	source := &discardAuthorityOnFirstRead{ProjectionSource: store, projection: authority, every: true}
+	service.source = source
+	result, err := palacemaintenance.Handler(service)(ctx, tools.ToolCall{Name: palacemaintenance.FamilyName,
+		Arguments: json.RawMessage(`{"action":"audit","database":"main"}`)})
+	if err == nil || !strings.Contains(err.Error(), "ERR-GENERATION-STALE") {
+		t.Fatalf("audit route returned success for repeatedly moving authority inputs: result=%+v err=%v", result, err)
+	}
+	if source.reads != maintenanceAuditReadAttempts {
+		t.Fatalf("audit route acquired %d views, want its bounded %d attempts", source.reads, maintenanceAuditReadAttempts)
+	}
+	if !strings.Contains(logs.String(), "cause=projection_stale") || !strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("authority stale-read receipts missing: %s", logs.String())
+	}
+}
+
 type pinMoveCoverageSource struct {
 	*fakeIndexCoverageSource
 	coverage *IndexCoverage
@@ -115,6 +146,20 @@ type coverageToolService struct {
 
 func (s coverageToolService) ReadIndexCoverage(ctx context.Context, query seam.PalaceIndexCoverageQuery) (seam.PalaceIndexCoverageReply, error) {
 	return s.projection.ReadPinned(ctx, s.source, query, s.cohort, s.revision)
+}
+
+type movingCoverageGenerationSource struct {
+	*fakeIndexCoverageSource
+	reads int
+}
+
+func (s *movingCoverageGenerationSource) CurrentGeneration(ctx context.Context, database string) (Generation, error) {
+	gen, err := s.fakeIndexCoverageSource.CurrentGeneration(ctx, database)
+	if err == nil {
+		s.reads++
+		gen.Sequence += uint64(s.reads)
+	}
+	return gen, err
 }
 
 type indexRunNoop struct{}
@@ -158,5 +203,35 @@ func TestIndexCoverageRouteRereadsAfterCoveragePinMoves(t *testing.T) {
 		!strings.Contains(logs.String(), "effect=read_again_with_current_view") ||
 		!strings.Contains(logs.String(), "receipt=true") {
 		t.Fatalf("coverage re-read receipt missing: %s", logs.String())
+	}
+}
+
+func TestIndexCoverageRouteReturnsLastStampedViewAfterRepeatedGenerationMoves(t *testing.T) {
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	projection := NewIndexCoverage(log)
+	projection.SetPinnedCohort(pinnedFixtureCohort, 3)
+	base := &fakeIndexCoverageSource{names: []string{"fixture"}, snap: indexCoverageFixture(),
+		gen: Generation{Database: "fixture", Sequence: 4, Digest: "d4"}}
+	source := &movingCoverageGenerationSource{fakeIndexCoverageSource: base}
+	service := coverageToolService{projection: projection, source: source, cohort: pinnedFixtureCohort, revision: 3}
+	result, err := palaceindex.Handler(indexRunNoop{}, service)(context.Background(), tools.ToolCall{Name: palaceindex.FamilyName,
+		Arguments: json.RawMessage(`{"action":"coverage","database":"fixture","freshness":"current"}`)})
+	if err != nil {
+		t.Fatalf("coverage route refused repeated generation changes: %v", err)
+	}
+	var rendered struct {
+		Coverage seam.PalaceIndexCoverageReply `json:"coverage"`
+	}
+	if err := json.Unmarshal([]byte(result.Content), &rendered); err != nil {
+		t.Fatalf("decode rendered coverage: %v; result=%s", err, result.Content)
+	}
+	if source.reads != 2 || rendered.Coverage.Generation.Sequence != 4 || rendered.Coverage.State != string(ProjectionStale) {
+		t.Fatalf("coverage route did not return its last stamped view after one reread: reads=%d reply=%+v", source.reads, rendered.Coverage)
+	}
+	if !strings.Contains(logs.String(), "cause=projection_stale") ||
+		!strings.Contains(logs.String(), "returned stamped coverage after one reread") ||
+		!strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("last-view receipt missing: %s", logs.String())
 	}
 }

@@ -66,6 +66,8 @@ export interface PalaceBootstrapRequest {
 
 export interface PalaceBootstrapResponse {
   readonly profile?: string;
+  readonly profile_fallback?: string;
+  readonly limit_adjustments?: readonly PalaceLimitAdjustment[];
   readonly profile_revision?: number;
   readonly config_revision?: number;
   readonly scope: PalaceBootstrapScope;
@@ -365,6 +367,12 @@ export interface PalaceIndexStatus {
   readonly run: PalaceIndexRun | null;
 }
 
+export interface PalaceLimitAdjustment {
+  readonly parameter: string;
+  readonly requested: number;
+  readonly applied: number;
+}
+
 export interface PalaceMemory {
   readonly id: number;
   readonly created_at: string;
@@ -497,6 +505,7 @@ export interface PalaceRecallItem {
 
 export interface PalaceRecallPage {
   readonly scope: string;
+  readonly limit_adjustment?: PalaceLimitAdjustment;
   readonly scope_warning?: string;
   readonly results: readonly PalaceRecallItem[];
   readonly count: number;
@@ -603,6 +612,11 @@ export interface PalaceSimilarityCoverageStamp {
   readonly pin_cause?: string;
 }
 
+export interface PalaceSimilarityCoverageUnavailable {
+  readonly note: string;
+  readonly cause: string;
+}
+
 export type PalaceSimilarityFreshness = 'current' | 'stamped';
 
 export interface PalaceSimilarityGeneration {
@@ -613,6 +627,7 @@ export interface PalaceSimilarityGeneration {
 
 export interface PalaceSimilarityNeighborsReply {
   readonly database: string;
+  readonly limit_adjustment?: PalaceLimitAdjustment;
   readonly generation: PalaceSimilarityGeneration;
   readonly cohort: PalaceSimilarityCohort;
   readonly policy: PalaceSimilarityPolicy;
@@ -622,10 +637,11 @@ export interface PalaceSimilarityNeighborsReply {
   readonly records: readonly PalaceSimilarityRecord[];
   readonly total: number;
   readonly returned: number;
-  readonly cohort_memories: number;
-  readonly cohort_archived: number;
-  readonly other_cohorts: readonly PalaceSimilarityOtherCohort[];
-  readonly unrecorded_provenance: number;
+  readonly cohort_memories?: number;
+  readonly cohort_archived?: number;
+  readonly other_cohorts?: readonly PalaceSimilarityOtherCohort[];
+  readonly unrecorded_provenance?: number;
+  readonly coverage_unavailable?: PalaceSimilarityCoverageUnavailable;
   readonly coverage_stamp?: PalaceSimilarityCoverageStamp;
 }
 

@@ -11,7 +11,7 @@ import (
 var errProfileCaptureUnavailable = errors.New("bootstrap profile capture unavailable")
 
 type bootstrapPreparer interface {
-	PrepareBootstrap(context.Context, seam.PalaceBootstrapRequest, string, string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error)
+	PrepareBootstrap(context.Context, seam.PalaceBootstrapRequest, string, bool, string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error)
 }
 
 // prepareRoute pins one profile and revision for both bootstrap and whiff.
@@ -41,7 +41,7 @@ func (s *Service) prepareRoute(ctx context.Context, req seam.PalaceTurnContextRe
 		return route, nil, nil
 	}
 	if preparer, ok := s.bootstrap.(bootstrapPreparer); ok {
-		scope, prepared, err := preparer.PrepareBootstrap(ctx, route.Request, req.Database, excluded)
+		scope, prepared, err := preparer.PrepareBootstrap(ctx, route.Request, req.Database, false, excluded)
 		if err != nil {
 			route.Status, route.PersonalDatabase, route.ResolvedScope = "workspace_route_invalid", "", seam.PalaceBootstrapScope{}
 			return route, nil, err

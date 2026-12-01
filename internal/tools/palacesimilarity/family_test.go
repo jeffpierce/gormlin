@@ -78,6 +78,7 @@ func refusal(t *testing.T, err error) *Error {
 // back unchanged — including the four cohort-coverage counts, which is the fact the
 // 2e verdict recorded as "cohort_* fields hardcoded 0".
 func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
+	cohortMemories, cohortArchived, unrecorded := 113, 4, 6
 	service := &recordingSimilarity{neighbors: seam.PalaceSimilarityNeighborsReply{
 		Database:   "prime",
 		Generation: seam.PalaceSimilarityGeneration{Sequence: 12, Digest: "9ab3c4d5", GraphRevision: 7},
@@ -89,11 +90,11 @@ func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 			{TargetID: 8, Score: 0.94, Rank: 1, Reciprocal: true, Margin: 0.34},
 			{TargetID: 15, Score: 0.71, Rank: 2, Reciprocal: false, Margin: 0.11}},
 		Total: 5, Returned: 2,
-		CohortMemories: 113, CohortArchived: 4,
+		CohortMemories: &cohortMemories, CohortArchived: &cohortArchived,
 		OtherCohorts: []seam.PalaceSimilarityOtherCohort{
 			{Model: "mxbai", InputScheme: "subject+content", ModelDigest: "sha256:bb22",
 				Dimensions: 1024, Memories: 9, Archived: 1}},
-		UnrecordedProvenance: 6,
+		UnrecordedProvenance: &unrecorded,
 	}}
 	result, err := callSimilarity(t, service,
 		`{"action":"neighbors","database":"prime","memory_id":7,"limit":2,`+
@@ -139,8 +140,9 @@ func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	// The four cohort-coverage fields, which are the index-coverage projection's
 	// counts. A leaf that dropped or recomputed one of them is how Admin comes to show
 	// two different coverage numbers for one snapshot.
-	if reply.CohortMemories != 113 || reply.CohortArchived != 4 || reply.UnrecordedProvenance != 6 {
-		t.Fatalf("the cohort-coverage counts changed in the rendering: memories=%d archived=%d unknown=%d",
+	if reply.CohortMemories == nil || *reply.CohortMemories != 113 || reply.CohortArchived == nil || *reply.CohortArchived != 4 ||
+		reply.UnrecordedProvenance == nil || *reply.UnrecordedProvenance != 6 {
+		t.Fatalf("the cohort-coverage counts changed in the rendering: memories=%v archived=%v unknown=%v",
 			reply.CohortMemories, reply.CohortArchived, reply.UnrecordedProvenance)
 	}
 	if len(reply.OtherCohorts) != 1 || reply.OtherCohorts[0].Memories != 9 ||

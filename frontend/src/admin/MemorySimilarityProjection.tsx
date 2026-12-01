@@ -45,7 +45,8 @@ export function MemorySimilarityProjection({ client, memory, busy }: Props) {
     const current = active.current;
     setError('');
     if (reply.state === 'complete') {
-      if (!reply.neighbors || reply.neighbors.database !== memory.database || !reply.neighbors.generation || !reply.neighbors.cohort || !reply.neighbors.coverage_stamp || !Array.isArray(reply.neighbors.records)) {
+      if (!reply.neighbors || reply.neighbors.database !== memory.database || !reply.neighbors.generation || !reply.neighbors.cohort ||
+        (!reply.neighbors.coverage_stamp && !reply.neighbors.coverage_unavailable) || !Array.isArray(reply.neighbors.records)) {
         setError('The host returned an unqualified similarity result. Run it again.');
       } else setSnapshot({ key: current.key, reply: reply.neighbors });
       active.current = null; setOperation(null);
@@ -133,7 +134,8 @@ export function MemorySimilarityProjection({ client, memory, busy }: Props) {
       {error && <p role="alert">{error}</p>}
       {result && <>
         <p>{stale ? 'Earlier result; calculate again for the current selection. ' : ''}Database {result.database}; {result.state}. Generation {result.generation.sequence}, digest {result.generation.digest}.</p>
-        <p>Compatible cohort: {result.cohort_memories} memories ({result.cohort_archived} archived), model {result.cohort.model}, {result.cohort.dimensions} dimensions. {result.unrecorded_provenance} with unrecorded provenance.</p>
+        {result.coverage_unavailable ? <p>{result.coverage_unavailable.note} ({result.coverage_unavailable.cause}).</p> :
+          <p>Compatible cohort: {result.cohort_memories} memories ({result.cohort_archived} archived), model {result.cohort.model}, {result.cohort.dimensions} dimensions. {result.unrecorded_provenance} with unrecorded provenance.</p>}
         {(result.other_cohorts ?? []).length > 0 && <p>{(result.other_cohorts ?? []).length} other indexed {(result.other_cohorts ?? []).length === 1 ? 'cohort is' : 'cohorts are'} excluded from this comparison.</p>}
         <p>{result.total} {result.total === 1 ? 'neighbor' : 'neighbors'}; showing {result.records.length}.</p>
         {result.total > result.records.length && <p>Additional neighbors are not shown.</p>}

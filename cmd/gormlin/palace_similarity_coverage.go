@@ -94,7 +94,16 @@ func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 			if pinUsable && similarityCoverageMatches(reply, attached) {
 				return reply, nil
 			}
-			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_stamp_mismatch")
+			if request.Freshness != seam.PalaceSimilarityFreshnessCurrent {
+				request.Freshness = seam.PalaceSimilarityFreshnessCurrent
+				s.logCoverageReread(in.Database, attempts, "retrying with current similarity read")
+				continue
+			}
+			// Keep the neighborhood and stamp, but do not present counts from a
+			// coverage observation that describes another snapshot.
+			s.logCoverageReread(in.Database, attempts, "returned neighbors without coverage counts")
+			s.logCoverageMismatch(in.Database, reply, attached, attempts)
+			return omitSimilarityCoverageCounts(reply), nil
 		}
 		if s.coverage == nil {
 			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_unwired")
@@ -114,6 +123,7 @@ func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 		}
 		if request.Freshness != seam.PalaceSimilarityFreshnessCurrent {
 			request.Freshness = seam.PalaceSimilarityFreshnessCurrent
+			s.logCoverageReread(in.Database, attempts, "retrying with current similarity and coverage reads")
 			continue
 		}
 		observation := similarityCoverageObservation{
@@ -124,10 +134,11 @@ func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 		}
 		// A current dependency refusal or unusable pin is not evidence of a
 		// generation race. Neither is an identical mismatch on the next read.
-		if !pinUsable || !coverageCompleted(reply.State) || !coverageCompleted(coverage.State) ||
+		if attempts >= 2 || !pinUsable || !coverageCompleted(reply.State) || !coverageCompleted(coverage.State) ||
 			(havePrevious && observation == previous) {
+			s.logCoverageReread(in.Database, attempts, "returned neighbors without coverage counts")
 			s.logCoverageMismatch(in.Database, reply, coverage, attempts)
-			return seam.PalaceSimilarityNeighborsReply{}, similarityCoverageUnavailable("coverage_stamp_mismatch")
+			return omitSimilarityCoverageCounts(attachSimilarityCoverage(reply, coverage)), nil
 		}
 		previous, havePrevious = observation, true
 	}
@@ -148,7 +159,8 @@ type similarityCoverageObservation struct {
 }
 
 func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverage seam.PalaceIndexCoverageReply) seam.PalaceSimilarityNeighborsReply {
-	reply.CohortMemories = coverage.Embedded
+	memories, archived, unrecorded := coverage.Embedded, coverage.EmbeddedArchived, coverage.LegacyUnrecorded
+	reply.CohortMemories = &memories
 	// DIVERGENCE CLOSED 2026-09-22. This field used to carry coverage's SNAPSHOT-WIDE
 	// archived count, because the coverage projection's pinned EachVector pass
 	// received the archived flag and discarded it, and leaving the field 0 would have
@@ -158,12 +170,21 @@ func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverag
 	// the similarity wire shape means by cohort_archived — so this is once
 	// again a straight read of the coverage projection's own number, with no second
 	// count and no substitution.
-	reply.CohortArchived = coverage.EmbeddedArchived
-	reply.UnrecordedProvenance = coverage.LegacyUnrecorded
+	reply.CohortArchived = &archived
+	reply.UnrecordedProvenance = &unrecorded
 	reply.OtherCohorts = similarityOtherCohorts(coverage.OtherCohorts)
 	reply.CoverageStamp = &seam.PalaceSimilarityCoverageStamp{Generation: coverage.Generation, Cohort: coverage.Cohort,
 		ConfigRevision: coverage.ConfigRevision, State: coverage.State, BuiltAt: coverage.BuiltAt,
 		PinStatus: coverage.PinStatus, PinCause: coverage.PinCause}
+	return reply
+}
+
+func omitSimilarityCoverageCounts(reply seam.PalaceSimilarityNeighborsReply) seam.PalaceSimilarityNeighborsReply {
+	reply.CohortMemories, reply.CohortArchived = nil, nil
+	reply.OtherCohorts, reply.UnrecordedProvenance = nil, nil
+	reply.CoverageUnavailable = &seam.PalaceSimilarityCoverageUnavailable{
+		Note: "coverage counts unavailable", Cause: "coverage_stamp_mismatch",
+	}
 	return reply
 }
 

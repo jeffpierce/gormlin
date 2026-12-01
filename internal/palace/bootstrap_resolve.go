@@ -42,7 +42,7 @@ func (b *BootstrapService) ResolveBootstrapScope(ctx context.Context, req seam.P
 // face authorization. The returned function closes over values, not caller-owned
 // pointers, and performs no further profile lookup. It must be invoked only after
 // the caller has authorized the separately returned scope.
-func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.PalaceBootstrapRequest, personalFallback, excludedPersonal string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
+func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.PalaceBootstrapRequest, personalFallback string, allowUnknownProfileFallback bool, excludedPersonal string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
 	started := time.Now()
 	operationID := string(seam.NewOpaqueID())
 	fallbackNote := ""
@@ -54,7 +54,7 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 	}
 	route, revision, err := b.resolveRoute(ctx, req)
 	if err != nil {
-		if personalFallback == "" || !unknownBootstrapProfile(err) {
+		if !allowUnknownProfileFallback || personalFallback == "" || !unknownBootstrapProfile(err) {
 			b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
 			return seam.PalaceBootstrapScope{}, nil, err
 		}

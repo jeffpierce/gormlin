@@ -3,12 +3,15 @@ package palace
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/tools/palacemaintenance"
 )
 
 type mutateAfterPlanSource struct {
@@ -62,12 +65,24 @@ func TestRepairRouteKeepsPerTargetFenceAfterSnapshotMoves(t *testing.T) {
 	f.service.log = slog.New(slog.NewTextHandler(&logs, nil))
 	f.service.source = &mutateAfterPlanSource{ProjectionSource: f.store, store: f.store, ctx: f.ctx, target: target, other: other}
 
-	receipt, err := f.service.RepairPalace(f.ctx, seam.PalaceMaintenanceRepairRequest{
-		Database: "main", Action: seam.PalaceMaintenanceActionRepairSubjects, IDs: []int64{target},
-	})
+	arguments, err := json.Marshal(map[string]any{"action": "repair", "database": "main",
+		"repair_action": seam.PalaceMaintenanceActionRepairSubjects, "ids": []int64{target}})
 	if err != nil {
-		t.Fatalf("repair route refused after unrelated snapshot movement: %v", err)
+		t.Fatal(err)
 	}
+	result, err := palacemaintenance.Handler(f.service)(f.ctx, tools.ToolCall{
+		Name: palacemaintenance.FamilyName, Arguments: arguments,
+	})
+	if err != nil || result.IsError {
+		t.Fatalf("repair handler refused after unrelated snapshot movement: result=%+v err=%v", result, err)
+	}
+	var rendered struct {
+		Receipt seam.PalaceMaintenanceRepairReceipt `json:"receipt"`
+	}
+	if err := json.Unmarshal([]byte(result.Content), &rendered); err != nil {
+		t.Fatalf("decode repair receipt: %v; %s", err, result.Content)
+	}
+	receipt := rendered.Receipt
 	if receipt.Outcome != seam.PalaceMaintenanceOutcomeApplied || receipt.Stale != 1 || receipt.Repaired != 0 ||
 		len(receipt.Targets) != 1 || receipt.Targets[0].Disposition != seam.PalaceMaintenanceDispositionStale {
 		t.Fatalf("repair receipt = %+v, want a successful stale-target skip", receipt)
