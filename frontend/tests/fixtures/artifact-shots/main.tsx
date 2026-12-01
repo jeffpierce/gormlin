@@ -17,6 +17,7 @@ import type { ToolResultBlock } from '../../../src/shell/transcriptModel';
 import { stateFor } from '../../../src/state-vocab';
 import { reviewFixtureModel } from '../reviewFixtureModel';
 import type { ReviewModel } from '../../../src/review/useReview';
+import { readDiagnosticMetadata } from '../../../src/diagnostic/metadataRing';
 import './artifact-shots.css';
 
 interface Card { name: string; block_kind: 'json' | 'text'; text: string; title: string }
@@ -90,6 +91,9 @@ function Loader() {
 const settle = document.createElement('img');
 settle.src = './settle'; settle.alt = ''; settle.hidden = true;
 document.body.appendChild(settle);
+
+// The app's own diagnostic ring, for the measurements (which artifact.* events the surfaces reported).
+(window as unknown as { __shotsDiagnostics: typeof readDiagnosticMetadata }).__shotsDiagnostics = readDiagnosticMetadata;
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('The harness root element is missing.');

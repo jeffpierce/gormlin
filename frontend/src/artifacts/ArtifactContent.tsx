@@ -3,7 +3,7 @@ import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 import { artifactPreviewDocument } from '../shell/artifactDocument';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
-import { artifactFailure } from './artifactHelpers';
+import { artifactContrastLifted, artifactFailure } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
@@ -12,6 +12,8 @@ import { useArtifactFrame } from './artifactFrame';
 import { artifactFrameTheme, svgNaturalSize } from './artifactFrameTheme';
 
 type Fail = (cause: unknown) => string;
+/** The page lifted `changed` colors to 4.5:1 on the app's surface (artifactFrameScript), out of `checked` elements. */
+type Lifted = (changed: number, checked: number) => void;
 
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const valid = hljs.getLanguage(language) ? language : 'plaintext';
@@ -23,9 +25,9 @@ function escapeHTML(text: string): string { return text.replace(/[&<>"']/g, (cha
 /**
  * The sandboxed page for markup an artifact (or its document preview) authored: scripts may run, but the document's own CSP
  * (artifactPreviewDocument) allows no network, no frames and no navigation. A page script error or a blocked navigation
- * is said above the page, logged with its cause, and Download stays available.
+ * is said above the page, logged with its cause, and Download stays available. Colors the page lifted are logged too.
  */
-export function Frame({ html, title, kind = 'html', fail }: { html: string; title: string; kind?: 'html' | 'svg' | 'document'; fail: Fail }) {
+export function Frame({ html, title, kind = 'html', fail, lifted }: { html: string; title: string; kind?: 'html' | 'svg' | 'document'; fail: Fail; lifted?: Lifted }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptNote, setScriptNote] = useState('');
   const [height, setHeight] = useState<number | null>(null);
@@ -35,12 +37,13 @@ export function Frame({ html, title, kind = 'html', fail }: { html: string; titl
       if (event.source !== frame.current?.contentWindow) return;
       // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
       if (event.data?.type === 'gormlin-artifact-size' && typeof event.data.height === 'number' && event.data.height > 0) { setHeight(Math.ceil(Math.max(48, event.data.height))); return; }
+      if (event.data?.type === 'gormlin-artifact-contrast' && typeof event.data.changed === 'number' && typeof event.data.checked === 'number') { lifted?.(event.data.changed, event.data.checked); return; }
       if (event.data?.type !== 'gormlin-artifact-error') return;
       fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
     };
     window.addEventListener('message', onMessage);
     return () => { window.removeEventListener('message', onMessage); };
-  }, [fail]);
+  }, [fail, lifted]);
   const doc = useMemo(() => artifactPreviewDocument(html, kind, artifactFrameTheme()), [html, kind]);
   const style = kind === 'svg' ? drawingFrameStyle(html) : height === null ? undefined : { height };
   const note = blockedNote || scriptNote;
@@ -51,7 +54,7 @@ function drawingFrameStyle(markup: string): CSSProperties | undefined {
   const size = svgNaturalSize(markup);
   return size ? { width: `min(100%, ${size.width}px)`, aspectRatio: `${size.width} / ${size.height}`, height: 'auto' } : undefined;
 }
-function MediaObject({ preview, receipt, compact, fail }: { preview: Extract<ArtifactPreview, { kind: 'object' }>; receipt: ArtifactReceipt; compact: boolean; fail: Fail }) {
+function MediaObject({ preview, receipt, compact, fail, lifted }: { preview: Extract<ArtifactPreview, { kind: 'object' }>; receipt: ArtifactReceipt; compact: boolean; fail: Fail; lifted: Lifted }) {
   const family = receipt.family; const title = receipt.title; const source = artifactImageSrc(preview.uri);
   if (family === 'image' || (family === 'svg' && compact && preview.source === undefined)) {
     // A chat card draws an SVG as a picture: nothing in it can run, and it scales to the card.
@@ -59,9 +62,9 @@ function MediaObject({ preview, receipt, compact, fail }: { preview: Extract<Art
   }
   if (family === 'audio') return <audio controls preload="metadata" src={source} onError={() => { fail('audio_load_failed'); }}>Audio playback is unavailable.</audio>;
   if (family === 'video') return <video controls preload="metadata" src={source} onError={() => { fail('video_load_failed'); }}>Video playback is unavailable.</video>;
-  return <RemoteMarkup source={source} inline={preview.source} family={family} title={title} fail={fail} />;
+  return <RemoteMarkup source={source} inline={preview.source} family={family} title={title} fail={fail} lifted={lifted} />;
 }
-function RemoteMarkup({ source, inline, family, title, fail }: { source: string; inline?: string; family: string; title: string; fail: Fail }) {
+function RemoteMarkup({ source, inline, family, title, fail, lifted }: { source: string; inline?: string; family: string; title: string; fail: Fail; lifted: Lifted }) {
   const [html, setHtml] = useState(inline ?? '');
   const [loaded, setLoaded] = useState(inline !== undefined);
   const [error, setError] = useState('');
@@ -75,7 +78,7 @@ function RemoteMarkup({ source, inline, family, title, fail }: { source: string;
   if (error) return <p role="alert">{error}</p>;
   if (!loaded) return <p role="status">Loading preview…</p>;
   if (family === 'mermaid') return <Mermaid source={html} title={title} fail={fail} />;
-  return <Frame html={html} title={title} kind={family === 'svg' ? 'svg' : 'html'} fail={fail} />;
+  return <Frame html={html} title={title} kind={family === 'svg' ? 'svg' : 'html'} fail={fail} lifted={lifted} />;
 }
 function Mermaid({ source, title, fail }: { source: string; title: string; fail: Fail }) {
   const [svg, setSvg] = useState('');
@@ -101,11 +104,12 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
 }) {
   // Stable, so the effects that report through it do not run again on every redraw.
   const fail: Fail = useCallback((cause) => artifactFailure(receipt, cause, surface), [receipt, surface]);
+  const lifted: Lifted = useCallback((changed, checked) => { artifactContrastLifted(receipt, surface, changed, checked); }, [receipt, surface]);
   const maxLines = compact ? 12 : undefined;
   const note = 'fidelity' in preview && preview.fidelity === 'approximate' ? <p className="gormlinArtifact__note">Approximate preview{preview.notes.length ? `: ${preview.notes.join(' ')}` : '.'}</p> : null;
   let body;
   switch (preview.kind) {
-    case 'object': body = <MediaObject preview={preview} receipt={receipt} compact={compact} fail={fail} />; break;
+    case 'object': body = <MediaObject preview={preview} receipt={receipt} compact={compact} fail={fail} lifted={lifted} />; break;
     case 'text': {
       const lines = preview.text.split('\n');
       const text = maxLines ? lines.slice(0, maxLines).join('\n') : preview.text;
@@ -120,7 +124,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
     case 'pdf': body = <div className="gormlinArtifact__pages">{preview.pages.slice(0, compact ? 1 : undefined).map((uri, index) =>
       <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt={`Page ${preview.first_page + index}`} onError={() => { fail('page_image_load_failed'); }} />)}</div>; break;
     case 'spreadsheet': body = <ArtifactSpreadsheet preview={preview} compact={compact} onPreview={onPreview} />; break;
-    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} kind="document" fail={fail} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
+    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} kind="document" fail={fail} lifted={lifted} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
     case 'presentation': body = preview.slides[0] ? <div>{note}<img className="gormlinArtifact__image" loading="lazy" src={artifactImageSrc(preview.slides[0])} alt={`${receipt.title}, slide 1`} onError={() => { fail('slide_image_load_failed'); }} /></div> : <p>No slides to preview.</p>; break;
     case 'archive': body = <div className="gormlinArtifact__archive"><strong>{archiveSummary(preview)}</strong><ul>{preview.entries.map((entry) => <li key={entry.name}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
     case 'file': body = <p>Preview is unavailable for this file type.</p>; break;

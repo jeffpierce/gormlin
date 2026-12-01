@@ -43,9 +43,21 @@ export function measureDocument(fallback) {
     rows.push({ text: text.slice(0, 48), tag: el.tagName.toLowerCase(), color: s.color, fg: hex(fg), bg: hex(bg), ratio: Math.round(ratio(fg, bg) * 100) / 100, image });
   }
   rows.sort((a, b) => a.ratio - b.ratio);
+  // Every drawn border side against the surface its element sits on.
+  const borders = [];
+  for (const el of document.querySelectorAll('body, body *')) {
+    const s = getComputedStyle(el); if (s.display === 'none') continue;
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      if (!(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0) || /none|hidden/.test(s.getPropertyValue(`border-${side}-style`))) continue;
+      const { bg } = surface(el.parentElement ?? el); const c = over(rgba(s.getPropertyValue(`border-${side}-color`)), bg);
+      borders.push({ tag: el.tagName.toLowerCase(), side, color: hex(c), bg: hex(bg), ratio: Math.round(ratio(c, bg) * 100) / 100 });
+    }
+  }
+  borders.sort((a, b) => a.ratio - b.ratio);
   const root = getComputedStyle(document.documentElement); const body = document.body ? getComputedStyle(document.body) : null;
   return { url: location.href.slice(0, 60), html_bg: root.backgroundColor, body_bg: body?.backgroundColor ?? '', body_color: body?.color ?? '',
-    text_nodes: rows.length, min_ratio: rows[0]?.ratio ?? null, below_4_5: rows.filter((row) => row.ratio < 4.5 && !row.image).length, worst: rows.slice(0, 6), all: rows.length <= 40 ? rows : undefined };
+    text_nodes: rows.length, min_ratio: rows[0]?.ratio ?? null, below_4_5: rows.filter((row) => row.ratio < 4.5 && !row.image).length, worst: rows.slice(0, 6), all: rows.length <= 40 ? rows : undefined,
+    borders: borders.length, border_min_ratio: borders[0]?.ratio ?? null, borders_below_4_5: borders.filter((b) => b.ratio < 4.5).length, worst_borders: borders.slice(0, 4) };
 }
 
 /** Runs in the top page: spreadsheet, code gutter, markdown code blocks and the frames' notes. */
@@ -74,7 +86,9 @@ export function measureShell() {
   const codeBlocks = Array.from(document.querySelectorAll('.gormlinArtifact pre'), (pre) => ({ chars: pre.textContent.trim().length, copy: !!pre.closest('div')?.querySelector('button') }));
   const notes = Array.from(document.querySelectorAll('[role=alert]'), (el) => el.textContent.trim().slice(0, 100));
   const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height) }; });
-  return { sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
+  const ring = typeof window.__shotsDiagnostics === 'function' ? window.__shotsDiagnostics() : [];
+  const events = ring.filter((e) => /^artifact\./.test(e.kind) && e.kind !== 'artifact.shown').slice(-8).map((e) => ({ kind: e.kind, level: e.level, ...e.fields }));
+  return { events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
     surface: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim() };
 }
 

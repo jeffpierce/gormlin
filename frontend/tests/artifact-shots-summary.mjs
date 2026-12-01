@@ -14,11 +14,12 @@ for (const [shot, m] of Object.entries(all).sort(([a], [b]) => a.localeCompare(b
   for (const f of m.frames) {
     if (f.error) { parts.push(`frame ${f.name.slice(-6)} error=${f.error}`); continue; }
     if (f.min_ratio !== null) lowestFrame = Math.min(lowestFrame, f.min_ratio);
-    parts.push(`frame ${f.name.slice(-6)} url=${f.url} body_bg=${f.body_bg} text=${f.text_nodes} min=${f.min_ratio} below4.5=${f.below_4_5}`);
+    parts.push(`frame ${f.name.slice(-6)} url=${f.url} body_bg=${f.body_bg} text=${f.text_nodes} min=${f.min_ratio} below4.5=${f.below_4_5}${f.borders ? ` borders=${f.borders} border_min=${f.border_min_ratio} borders_below4.5=${f.borders_below_4_5}` : ''}`);
   }
   for (const s of m.shell.sheets) parts.push(`sheet cols=${s.columns} scroll=${s.scrollWidth}/${s.clientWidth} sideways=${s.scrolls_sideways} wrapped=${s.wrapped_cells}/${s.cells} max_lines=${s.max_lines_in_a_cell} AA_lines=${s.aa_header_lines} head=${s.header_position} rownum=${s.row_number_position} ws=${s.cell_white_space}`);
   for (const g of m.shell.gutters) parts.push(`gutter numbers=${g.numbers} code_lines=${g.code_lines} marker=${g.list_marker} drift=${g.max_drift_px}px`);
   if (m.shell.markdown_code_blocks.length) parts.push(`code_blocks=${m.shell.markdown_code_blocks.length} empty=${m.shell.empty_code_blocks}`);
+  if (m.shell.events?.length) parts.push(`events=${JSON.stringify(m.shell.events.map((e) => [e.kind, e.cause, e.changed, e.checked].filter((x) => x !== undefined)))}`);
   if (m.shell.notes.length) parts.push(`notes=${JSON.stringify(m.shell.notes)}`);
   if (m.blocked.length || m.allowed.length) parts.push(`nav blocked=${m.blocked.length} allowed=${m.allowed.length} (${m.navigation})`);
   lines.push(`${shot}: ${parts.join(' | ')}`);

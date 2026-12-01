@@ -29,6 +29,15 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
     fields: { ...identity(receipt), surface, form } });
 }
 
+/**
+ * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them
+ * (artifactFrameScript): debug, with how many colors changed out of how many elements were checked.
+ */
+export function artifactContrastLifted(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, changed: number, checked: number): void {
+  reportActiveUIEvent({ level: 'debug', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface',
+    fields: { ...identity(receipt), surface, changed, checked } });
+}
+
 /** The operator, or an auto-open for a text artifact, put an artifact in front of the operator (info receipt). */
 export function artifactOpened(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, cause: string): void {
   reportActiveUIEvent({ level: 'info', event: 'artifact.opened', surface: UI_SURFACE[surface], cause,

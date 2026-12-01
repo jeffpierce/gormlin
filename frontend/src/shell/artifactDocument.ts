@@ -1,4 +1,5 @@
-import { artifactFrameScript, artifactFrameTheme, artifactThemeStyle, type ArtifactFrameTheme } from '../artifacts/artifactFrameTheme';
+import { artifactFrameTheme, artifactThemeStyle, type ArtifactFrameTheme } from '../artifacts/artifactFrameTheme';
+import { artifactFrameScript } from '../artifacts/artifactFrameScript';
 
 export { artifactToolResult, isHostArtifactId } from './artifactResultParse';
 export type { ArtifactToolResult } from './artifactResultParse';
