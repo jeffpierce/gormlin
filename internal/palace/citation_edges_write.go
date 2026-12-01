@@ -56,6 +56,7 @@ func (s *Store) stageCitationEdgesLocked(database string, prior, candidate *snap
 // settleCitationEdgesLocked writes the cross-database part after the memory
 // persisted, logs the per-write receipt and returns the reply's outcome.
 func (s *Store) settleCitationEdgesLocked(commandID, action string, stage citationStage, writer seam.WriterStamp, now time.Time) *seam.PalaceCitationEdgeOutcome {
+	s.cite.settled(now) // the catalog write below carries this write's state and the clean point with it
 	crossAdded, crossRemoved, cause, detail := s.writeCrossCitationsLocked(stage.plan, stampPtr(writer), now)
 	out := citationOutcome(stage.plan, stage.localAdded+crossAdded, stage.localRemoved+crossRemoved, cause)
 	s.citationEdgeDiagnostic("citation_edges_write", commandID, action, stage.plan, out, detail,

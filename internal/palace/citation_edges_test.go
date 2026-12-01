@@ -129,7 +129,8 @@ func TestCitationEdgesFollowSaveEditDeleteAndSpareManualRows(t *testing.T) {
 		}
 	}
 
-	// A cross citation INTO prime:1 survives prime:1's delete as a dangling row.
+	// A cross citation INTO prime:1 goes with prime:1's delete, like the
+	// same-database rows into it: a dangling citation keeps no edge.
 	into := citationSaveMemory(t, ctx, reopened, "into", "vault", 0, "", "cites prime:1", "body")
 	citationSaveMemory(t, ctx, reopened, "resave", "prime", src, "", "cites vault:1", "body")
 	if _, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "del", Database: "prime", Action: "delete", Memory: seam.PalaceMemory{ID: src}}); err != nil {
@@ -138,19 +139,26 @@ func TestCitationEdgesFollowSaveEditDeleteAndSpareManualRows(t *testing.T) {
 	if citations, _ = citationEdgeRows(t, ctx, reopened, "prime", src); len(citations) != 0 {
 		t.Fatalf("after delete: citations from the deleted source %v, want none", citations)
 	}
-	if _, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "del1", Database: "prime", Action: "delete", Memory: seam.PalaceMemory{ID: 1}}); err != nil {
+	if citations, _ = citationEdgeRows(t, ctx, reopened, "vault", into.Memory.ID); strings.Join(citations, ",") != "prime:1" {
+		t.Fatalf("before the target delete: %v, want [prime:1]", citations)
+	}
+	deleted, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "del1", Database: "prime", Action: "delete", Memory: seam.PalaceMemory{ID: 1}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if citations, _ = citationEdgeRows(t, ctx, reopened, "vault", into.Memory.ID); strings.Join(citations, ",") != "prime:1" {
-		t.Fatalf("edge into a deleted memory: %v, want it kept (drift reports it)", citations)
+	if deleted.CitationEdges == nil || deleted.CitationEdges.Removed != 1 {
+		t.Fatalf("target delete receipt = %+v, want the one crosslink into it removed", deleted.CitationEdges)
+	}
+	if citations, _ = citationEdgeRows(t, ctx, reopened, "vault", into.Memory.ID); len(citations) != 0 {
+		t.Fatalf("edge into a deleted memory: %v, want none (quarry DropCrossCitationsFor)", citations)
 	}
 	drift, err := NewCitationsService(reopened, nil).QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "drift", Databases: []string{"prime", "vault"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cross := drift.Drift[len(drift.Drift)-1]
-	if len(cross.Extra) != 1 || cross.Extra[0].Target.ID != 1 || len(cross.Missing) != 0 {
-		t.Fatalf("cross drift after target delete = %+v, want the one dangling row as Extra", cross)
+	if len(cross.Extra) != 0 || len(cross.Missing) != 0 {
+		t.Fatalf("cross drift after target delete = %+v, want no extra and no missing row", cross)
 	}
 }
 

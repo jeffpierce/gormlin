@@ -35,13 +35,17 @@ type citationSourcePlan struct {
 	dangling    int // cited memory absent from a readable database
 	outOfScope  int // refs into an unavailable database
 	selfRefs    int
+	// deleted is set when the source memory no longer exists: its citation
+	// crosslinks INTO it are dropped too, like the same-database rows
+	// deleteMemoryEdges drops (quarry DropCrossCitationsFor).
+	deleted bool
 }
 
 // planCitationSource resolves memory's refs, subject before content, self refs
 // and URLs skipped (ResolveRefs' rules). A nil (deleted) or archived memory
 // asks for no edges. own is the source's database; load reads any other.
 func planCitationSource(source MemoryRef, memory *Memory, vocabulary map[string]bool, own *snapshotData, load func(string) (*snapshotData, error)) citationSourcePlan {
-	plan := citationSourcePlan{source: source, local: map[int64]struct{}{}, cross: map[MemoryRef]struct{}{}, unavailable: map[string]string{}}
+	plan := citationSourcePlan{source: source, local: map[int64]struct{}{}, cross: map[MemoryRef]struct{}{}, unavailable: map[string]string{}, deleted: memory == nil}
 	if memory == nil || memory.IsArchived {
 		return plan
 	}
@@ -158,6 +162,7 @@ func keptEdge(kept []*Edge, edge *Edge) bool {
 
 // applyCrossCitationEdges makes the source's citation crosslinks in state
 // equal plan.cross. Rows into an unavailable database are kept as they are.
+// A deleted source also loses the citation crosslinks that point at it.
 func applyCrossCitationEdges(state *crosslinkState, plan citationSourcePlan, now time.Time, writer *seam.WriterStamp) (added, removed int, err error) {
 	src := plan.source
 	stored := map[MemoryRef]bool{}
@@ -172,6 +177,10 @@ func applyCrossCitationEdges(state *crosslinkState, plan citationSourcePlan, now
 				kept = append(kept, edge)
 				continue
 			}
+			removed++
+			continue
+		}
+		if plan.deleted && isCitationCrosslink(edge) && edge.TargetDB == src.Database && edge.TargetID == src.ID {
 			removed++
 			continue
 		}
@@ -204,13 +213,14 @@ func applyCrossCitationEdges(state *crosslinkState, plan citationSourcePlan, now
 	return added, removed, nil
 }
 
-// removeOrphanCrossCitations drops citation crosslinks whose source memory in
-// database no longer exists (a delete whose follow-up never landed).
+// removeOrphanCrossCitations drops citation crosslinks whose source or target
+// memory in database no longer exists (a delete whose follow-up never landed).
 func removeOrphanCrossCitations(state *crosslinkState, database string, engine *snapshotData) int {
 	kept := make([]*CrossDBEdge, 0, len(state.edges))
 	removed := 0
 	for _, edge := range state.edges {
-		if isCitationCrosslink(edge) && edge.SourceDB == database && !crosslinkMemoryExists(engine, edge.SourceID) {
+		if isCitationCrosslink(edge) && ((edge.SourceDB == database && !crosslinkMemoryExists(engine, edge.SourceID)) ||
+			(edge.TargetDB == database && !crosslinkMemoryExists(engine, edge.TargetID))) {
 			removed++
 			continue
 		}

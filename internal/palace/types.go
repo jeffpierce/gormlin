@@ -221,4 +221,8 @@ type catalogSnapshot struct {
 	// CitationPending lists sources whose citation crosslinks have not landed
 	// yet, so a restart resumes their retry (citation_edges_retry.go).
 	CitationPending []citationPendingRow
+	// CitationCleanAt is the citation clean point: every memory write before
+	// it has its citation crosslinks landed or listed in CitationPending. Open
+	// re-plans the sources written since (citation_edges_sweep.go).
+	CitationCleanAt time.Time
 }

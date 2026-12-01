@@ -72,12 +72,14 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 			return nil, fmt.Errorf("palace: decode legacy catalog: %w", err)
 		}
 	}
+	s.cite.startClean(time.Now().UTC())
 	if _, ok := s.catalog[s.defaultDB]; !ok {
 		if err := s.createLocked(s.defaultDB, "Gormlin memory"); err != nil {
 			return nil, err
 		}
 	}
-	s.kickCitationRetryLocked() // a pending follow-up saved before a restart resumes here
+	s.sweepCitationsSinceLocked("open") // writes since the clean point re-land what a crash lost
+	s.kickCitationRetryLocked()         // a pending follow-up or an unfinished sweep resumes here
 	return s, nil
 }
 
@@ -113,6 +115,7 @@ func (s *Store) loadCatalog(path string) error {
 	}
 	s.crosslinks = state
 	s.cite.adopt(snap.CitationPending)
+	s.cite.adoptClean(snap.CitationCleanAt)
 	crosslinkImportDiagnostic(s.log, report, started)
 	return nil
 }
@@ -135,7 +138,8 @@ func (s *Store) saveCatalogLocked() error {
 		PalaceProfilesInitialized: s.palaceProfilesReady, PalaceProfileRevision: s.palaceProfileRevision,
 		PalaceProfiles: seam.ClonePalaceProfiles(s.palaceProfiles),
 		CrossEdges:     crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
-		CrossReceipts: crosslink.legacyReceipts, CrosslinkReplayV2: crosslink.replay, CitationPending: s.cite.rows()})
+		CrossReceipts: crosslink.legacyReceipts, CrosslinkReplayV2: crosslink.replay, CitationPending: s.cite.rows(),
+		CitationCleanAt: s.cite.cleanPoint()})
 	if err == nil {
 		err = f.Sync()
 	}

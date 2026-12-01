@@ -49,6 +49,10 @@ type citationRetryState struct {
 	cause    string
 	since    time.Time
 	warned   bool
+	// settledAt and sweepFrom are the citation clean point and an owed sweep
+	// (citation_edges_sweep.go).
+	settledAt time.Time
+	sweepFrom time.Time
 }
 
 func (c *citationRetryState) adopt(rows []citationPendingRow) {
@@ -103,7 +107,7 @@ func (c *citationRetryState) set(source MemoryRef, cause string, now time.Time) 
 
 // kickCitationRetryLocked starts the retry loop when something is pending.
 func (s *Store) kickCitationRetryLocked() {
-	if len(s.cite.pending) == 0 || s.cite.running {
+	if (len(s.cite.pending) == 0 && s.cite.sweepFrom.IsZero()) || s.cite.running {
 		return
 	}
 	s.cite.running = true
@@ -127,17 +131,18 @@ func (s *Store) citationRetryLoop() {
 }
 
 // retryPendingCitationsLocked makes one pass over the pending sources from
-// their current stored text and returns how many are still pending.
+// their current stored text, after any owed sweep, and returns how many are
+// still pending (an owed sweep counts as one).
 func (s *Store) retryPendingCitationsLocked() int {
-	rows := s.cite.rows()
-	if len(rows) == 0 {
+	if len(s.cite.pending) == 0 && s.cite.sweepFrom.IsZero() {
 		return 0
 	}
+	firstCause, firstDetail := s.sweepCitationsSinceLocked("retry")
+	rows := s.cite.rows()
 	now := time.Now().UTC()
 	writer := seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "palace.citation_edges_retry"}
 	vocabulary := s.citationVocabularyLocked()
 	load := s.citationLoaderLocked("", nil)
-	firstCause, firstDetail := "", ""
 	for _, row := range rows {
 		engine, err := load(row.Source.Database)
 		var plan citationSourcePlan
@@ -158,6 +163,9 @@ func (s *Store) retryPendingCitationsLocked() int {
 		}
 	}
 	left := len(s.cite.pending)
+	if !s.cite.sweepFrom.IsZero() {
+		left++
+	}
 	s.citationRetryOutcomeLocked(left, firstCause, firstDetail, now)
 	return left
 }
@@ -170,7 +178,7 @@ func (s *Store) citationRetryOutcomeLocked(left int, cause, detail string, now t
 			s.log.Info("palace citation edges recovered", "module", string(seam.ModulePalaceCitations), "operation", "citation_edges_retry",
 				"receipt", true, "cause", c.cause, "attempts", c.attempts, "outage_ms", now.Sub(c.since).Milliseconds())
 		}
-		*c = citationRetryState{pending: c.pending, running: c.running}
+		*c = citationRetryState{pending: c.pending, running: c.running, settledAt: c.settledAt}
 		return
 	}
 	if cause != c.cause || c.since.IsZero() {
