@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -69,17 +68,23 @@ func linkRosterRun(t *testing.T, g *goneRosterHome, origin string) {
 
 func archiveRosterRun(t *testing.T, g *goneRosterHome, body json.RawMessage) {
 	t.Helper()
-	at := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
-	job := jobfiles.Job{ID: rosterRunID, Kind: "dag", State: jobfiles.StateDone, CreatedAt: at, UpdatedAt: at,
+	job := jobfiles.Job{ID: rosterRunID, Kind: "dag", State: jobfiles.StateDone,
 		Owner: jobfiles.Owner{ConversationID: "parent", StandingAgentID: "parent-agent"}, Body: body}
 	if err := g.homes.Jobs.Write(job); err != nil {
 		t.Fatal(err)
 	}
+	written, err := g.homes.Jobs.Read(rosterRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Write stamps the activity time. Compare against that saved timestamp,
+	// not a fixture date or a second clock read that could cross midnight.
+	wantMonth := written.UpdatedAt.Local().Format("2006-01")
 	if err := g.homes.Jobs.Archive(rosterRunID); err != nil {
 		t.Fatal(err)
 	}
-	if _, placement, err := g.homes.Jobs.ReadArchived(context.Background(), rosterRunID); err != nil || placement.Month != "2026-11" {
-		t.Fatalf("fixture archive placement: %+v, %v", placement, err)
+	if _, placement, err := g.homes.Jobs.ReadArchived(context.Background(), rosterRunID); err != nil || placement.Month != wantMonth {
+		t.Fatalf("fixture archive placement: %+v, %v; want month %s", placement, err, wantMonth)
 	}
 }
 
