@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,13 +38,44 @@ func TestAdmissionBusyThreeAttemptsWaitsThirtySecondsThenRecovers(t *testing.T) 
 	if strings.Count(out.String(), "DAG run is stuck") != 1 {
 		t.Fatalf("30-second contention outage did not warn once: %s", out.String())
 	}
+	// gormlin:284 (2): the one WARN names the attempt count AND the outage duration.
+	if ms := outageMsOn(t, out.String(), "DAG run is stuck"); ms < 30000 {
+		t.Fatalf("stuck WARN outage_ms=%d, want >= 30000", ms)
+	}
 	holdPass(t, s, func(unit *diag.Unit) {
 		s.recordRun(unit, run, "admission_recovery", nil, time.Now(), true)
 	})
 	if strings.Count(out.String(), "DAG reconciliation recovered") != 1 {
 		t.Fatalf("contention recovery receipt missing: %s", out.String())
 	}
+	if ms := outageMsOn(t, out.String(), "DAG reconciliation recovered"); ms < 30000 {
+		t.Fatalf("recovered INFO outage_ms=%d, want >= 30000", ms)
+	}
 	t.Logf("observed WARN=%d recovered INFO=%d", strings.Count(out.String(), "DAG run is stuck"), strings.Count(out.String(), "DAG reconciliation recovered"))
+}
+
+var outageMsField = regexp.MustCompile(`outage_ms=(\d+)`)
+
+// outageMsOn is the outage_ms of the first log line carrying msg; it fails the
+// test when the line or the field is missing.
+func outageMsOn(t *testing.T, logs, msg string) int64 {
+	t.Helper()
+	for _, line := range strings.Split(logs, "\n") {
+		if !strings.Contains(line, msg) {
+			continue
+		}
+		m := outageMsField.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("%q has no outage_ms: %s", msg, line)
+		}
+		ms, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			t.Fatalf("%q outage_ms: %v", msg, err)
+		}
+		return ms
+	}
+	t.Fatalf("no %q line in: %s", msg, logs)
+	return 0
 }
 
 func TestNonContentionStillWarnsOnThirdAttempt(t *testing.T) {

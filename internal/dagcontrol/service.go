@@ -177,12 +177,12 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 					operatorAction = "check again if the in-progress admission does not settle; retries continue automatically"
 				}
 				s.cfg.Logger.Warn("DAG run is stuck; inspect its reconciliation hold", append(attrs,
-					"consecutive_attempts", tries,
+					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds(),
 					"operator_action", operatorAction)...)
 			}
 			warned = true
 		} else {
-			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries)...)
+			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
 		}
 	}
 	parkReceipt := prior.parkReceipt || parked
@@ -210,7 +210,7 @@ func (s *Service) endHold(run seam.OpaqueID, outcome string) {
 	delete(s.holds, run)
 	if prior.warned {
 		attrs := []any{"receipt", true, "run_id", run, "ended_as", outcome,
-			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries}
+			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries, "outage_ms", time.Since(prior.first).Milliseconds()}
 		if outcome == "recovered" {
 			s.cfg.Logger.Info("DAG reconciliation recovered", append(attrs, "recovered", true)...)
 		} else {
@@ -242,7 +242,8 @@ func (s *Service) makeHoldRoom(except seam.OpaqueID) {
 		delete(s.holds, victim)
 		if hold.warned {
 			s.cfg.Logger.Info("DAG reconciliation hold tracking evicted", "receipt", true, "run_id", victim,
-				"ended_as", "evicted", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries)
+				"ended_as", "evicted", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries,
+				"outage_ms", time.Since(hold.first).Milliseconds())
 		}
 	}
 }
