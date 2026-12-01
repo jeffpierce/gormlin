@@ -30,10 +30,19 @@ test('opening MCP settings quietly refreshes stale catalogs without a warning ro
   const root = createRoot(document.getElementById('root'));
   try {
     await act(async () => { flushSync(() => root.render(React.createElement(MCPServersSettings, { client, visible: true }))); await settle(); });
+    const refreshButton = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Refresh catalog');
+    for (let wait = 0; refreshButton.disabled && wait < 20; wait += 1)
+      await act(async () => { await settle(); });
+    assert.equal(refreshButton.disabled, false, 'the catalog button is available after the opening read');
+    await act(async () => { refreshButton.click(); await settle(); });
+    for (let wait = 0; !document.querySelector('.mcpServers__catalog') && wait < 20; wait += 1)
+      await act(async () => { await settle(); });
     const text = document.getElementById('root').textContent;
-    assert.doesNotMatch(text, /The tool list may be out of date/);
-    assert.deepEqual(refreshes.map(({ server, offset, refresh }) => [server, offset, refresh]), [['remote-tools', 0, true]]);
+    assert.match(text, /one.*two/);
+    assert.doesNotMatch(text, /The tool list may be out of date|Showing the cached last-known catalog|latest catalog status:\s*stale/);
+    assert.deepEqual(refreshes.map(({ server, offset, refresh }) => [server, offset, refresh]), [['remote-tools', 0, true], ['remote-tools', 0, true], ['remote-tools', 0, undefined]]);
   } finally { await act(async () => { flushSync(() => root.unmount()); }); }
 });
+
 
 test.after(async () => { await vite.close(); dom.window.close(); });

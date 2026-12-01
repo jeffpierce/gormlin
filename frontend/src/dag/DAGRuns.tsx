@@ -240,18 +240,18 @@ export function TaskRow({ client, task, taskById, onControl, onOpenChild, childO
       {canRetry && <button type="button" aria-describedby={abandonment ? retryWarningId : undefined} onClick={() => onControl(task, 'retry')}>{abandonment ? retryLabel(attempt) : retryText}</button>}
     </div>
     {attempt?.operation_id && <WorkerControlsDisclosure client={client} operationId={attempt.operation_id} terminal={['completed', 'failed', 'cancelled'].includes(attempt.state) || abandonment} />}
-    <details><summary>Attempts, dependencies, and source IDs ({task.attempts.length})</summary>
-      <p className="dagRuns__ids">Task {task.task_id} · key {task.spec.key}</p>
-      {task.attempts.map((item) => <AttemptDetail key={item.attempt_id} attempt={item} isCurrent={item.attempt_id === attempt?.attempt_id} taskById={taskById} onOpenChild={onOpenChild} childOpenId={childOpenId} childOpenAvailable={childOpenAvailable} />)}
+    <details><summary>Attempts and dependencies ({task.attempts.length})</summary>
+      <p>{task.spec.title || task.spec.key}</p>
+      {task.attempts.map((item) => <AttemptDetail key={item.attempt_id} attempt={item} taskTitle={task.spec.title || task.spec.key} taskById={taskById} onOpenChild={onOpenChild} childOpenId={childOpenId} childOpenAvailable={childOpenAvailable} />)}
     </details>
   </article>;
 }
-function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId, childOpenAvailable }: { attempt: DAGTaskSnapshot['attempts'][number]; isCurrent: boolean; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
+function AttemptDetail({ attempt, taskTitle, taskById, onOpenChild, childOpenId, childOpenAvailable }: { attempt: DAGTaskSnapshot['attempts'][number]; taskTitle: string; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const childID = attempt.child.conversation_id;
   return <div className="dagRuns__attempt"><p>Attempt {attempt.ordinal} · {attempt.state} · created {attempt.created_at}</p>
-    <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? 'Open child conversation unavailable' : childOpenId === childID ? `Opening child conversation ${childID}` : `Open child conversation ${childID}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
+    <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? `Open child conversation for ${taskTitle} unavailable` : childOpenId === childID ? `Opening child conversation for ${taskTitle}` : `Open child conversation for ${taskTitle}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
     {attempt.cancel_requested && <p>Cancel requested</p>}
-    {attempt.worktree && <p className="dagRuns__ids">Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, attempt.worktree.state)} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
+    {attempt.worktree && <p>Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, attempt.worktree.state)}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p>Dependencies: {attempt.dependencies.map((dependency) => taskById.get(dependency.task_id)?.spec.key || 'completed prerequisite').join('; ')}</p>}

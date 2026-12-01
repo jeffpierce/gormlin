@@ -8,9 +8,8 @@ import type { TurnOutcomeLabel } from './transcriptPresentation';
 const reported = new Set<string>();
 const MAX_REPORTED = 2000;
 
-/** A stopped or interrupted turn's state as one word beside its heading:
- * stopped before it finished. The cause is on hover; the reply gains no extra
- * line or row. */
+/** A stopped or interrupted turn's state as one word beside its heading.
+ * The cause stays available in collapsed technical details. */
 export function TranscriptOutcomeLabel({ label }: { readonly label?: TurnOutcomeLabel }) {
   useEffect(() => {
     if (label === undefined) return;
@@ -21,12 +20,17 @@ export function TranscriptOutcomeLabel({ label }: { readonly label?: TurnOutcome
     reportActiveUIEvent({ level: 'debug', event: 'transcript.turn_outcome_label', surface: 'chat', operation_id: label.operationId, fields: {
       outcome: label.outcome, word: 'Stopped.',
       host_note_omitted: label.hostNoteOmitted, outcome_rows_omitted: label.outcomeRowsOmitted,
-      cause_on_hover: label.cause !== undefined,
+      cause_in_details: label.cause !== undefined,
     } });
   }, [label?.operationId, label?.outcome]);
   if (label === undefined) return null;
   const interrupted = label.outcome === 'interrupted';
-  return <span className="gormlinTranscript__outcome" title={label.cause}>
-    <StatusIndicator state={stateFor(interrupted ? 'interrupted' : 'cancelled')} showWord={false} />Stopped.
-  </span>;
+  return <>
+    <span className="gormlinTranscript__outcome">
+      <StatusIndicator state={stateFor(interrupted ? 'interrupted' : 'cancelled')} showWord={false} />Stopped.
+    </span>
+    {label.cause !== undefined && <details className="gormlinTranscript__outcomeDetails">
+      <summary>Technical details</summary><p>{label.cause}</p>
+    </details>}
+  </>;
 }

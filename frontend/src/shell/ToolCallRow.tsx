@@ -112,7 +112,7 @@ export function ToolCallRow({
   const statusWord = spokenState ?? status.word;
   const spokenStatus = summary.toLowerCase().includes(statusWord.toLowerCase()) ? '' : ` · ${statusWord}`;
   const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== statusWord.toLowerCase() ? visibleStateWord : undefined;
-  const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}${spokenTimes}`;
+  const ariaLabel = `${name ? `${name}: ` : ''}${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}${spokenTimes}`;
   return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}

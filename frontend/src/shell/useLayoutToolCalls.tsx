@@ -49,16 +49,17 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       const status = browserPresentation !== undefined ? stateFor(browserPresentation.status)
         : human?.stateWord === 'denied' ? stateFor('denied') : human?.movedToBackground ? stateFor('accepted')
           : human?.stillRunning ? stateFor('running') : toolCallStatus(toolCall, human?.observedStatus);
+      const stoppedOutcome = toolCall.kind === 'outcome' && (toolCall.outcome === 'cancelled' || toolCall.outcome === 'interrupted');
       // Copy policy: a tool with no result yet shows only its state word, not
       // an invented summary sentence.
-      const name = toolCall.kind === 'live-tool-call' ? toolCall.name : toolCall.outcome;
+      const name = toolCall.kind === 'live-tool-call' ? toolCall.name : stoppedOutcome ? '' : toolCall.outcome;
       const detail = browserPresentation?.detail ?? (toolCall.kind === 'live-tool-call' ? (toolCall.errorMessage ?? toolCall.result ?? toolCall.note ?? '') : toolCall.error ? JSON.stringify(toolCall.error, null, 2) : toolCall.detail);
       // One caption builder (toolResultPresentation) for live and replayed cards; the
       // host's raw action/target text is only a fallback when no arguments were recorded.
       const callSummary = toolCall.kind === 'live-tool-call' && !human?.hostQualified && toolCall.arguments === undefined && (toolCall.action || toolCall.target)
         ? `${toolCall.action ?? ''}${toolCall.action && toolCall.target ? ' ' : ''}${toolCall.target ?? ''}` : undefined;
-      const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
-      const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
+      const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (stoppedOutcome ? 'Stopped.' : toolCall.kind === 'outcome' ? toolCall.detail : detail);
+      const stateWord = stoppedOutcome ? 'Stopped.' : browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
       const durationMs = toolCall.kind === 'live-tool-call' ? toolCall.durationMs : undefined;
       const live = toolCall.kind === 'live-tool-call' && toolCall.status === 'running' && !human?.movedToBackground ? toolCall : undefined;
       const contextMenuInput = toolCall.kind === 'live-tool-call' ? toolInputText(toolCall.arguments) : undefined;
@@ -85,7 +86,7 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
           structuredContent={toolCall.kind === 'live-tool-call' ? toolCall.structuredContent : undefined}
           historyRef={toolCall.kind === 'live-tool-call' ? toolCall.historyRef : undefined}
           action={toolCall.kind === 'live-tool-call' && FOREGROUND_JOB_TOOLS.has(toolCall.name) ? <BackgroundRowAction toolCall={toolCall} /> : undefined}
-          spokenState={human?.movedToBackground ? 'moved to the background' : undefined}
+          spokenState={stoppedOutcome ? 'Stopped.' : human?.movedToBackground ? 'moved to the background' : undefined}
           conversationId={context?.conversationId}
           rowStateKey={context?.rowStateKey ?? segment.id}
         />

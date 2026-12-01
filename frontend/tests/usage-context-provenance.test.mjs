@@ -119,9 +119,20 @@ test('a mounted usage dashboard still shows an observed reading when optional in
   try {
     visible = await usageRequests(async () => missingReceipt).usageSummary(payload);
     const root = createRoot(document.getElementById('root'));
-    flushSync(() => root.render(React.createElement(UsageDashboard, { reply: visible, selectedDateLabel: 'Today' })));
-    assert.match(document.getElementById('root').textContent, /Last observed request: 47,852 input tokens/);
-    flushSync(() => root.unmount());
+    try {
+      flushSync(() => root.render(React.createElement(UsageDashboard, { reply: visible, selectedDateLabel: 'Today' })));
+      assert.match(document.getElementById('root').textContent, /Last observed request: 47,852 input tokens/);
+      for (const reason of ['estimate_coordinate_changed', 'route_inventory_stale', 'binding_inventory_stale']) {
+        const unmeasured = structuredClone(visible);
+        unmeasured.context_window = { ...unmeasured.context_window, status: 'unmeasured', reason,
+          input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null };
+        flushSync(() => root.render(React.createElement(UsageDashboard, { reply: unmeasured, selectedDateLabel: 'Today' })));
+        assert.doesNotMatch(document.getElementById('root').textContent, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
+        const shown = contextMeasurementText(unmeasured.context_window);
+        assert.match(shown, /Until the provider reports usage/);
+        assert.doesNotMatch(shown, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
+      }
+    } finally { flushSync(() => root.unmount()); }
   } finally {
     await vite.close(); dom.window.close();
   }

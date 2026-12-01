@@ -18,16 +18,20 @@ const task = { task_id: 'task-a', spec: { key: 'work', title: 'Do the work', sta
     child_receipt_id: 'child-receipt-private', config_revision: 7, operation_id: 'operation-private', results: [{ result_id: 'result-private', receipt_id: 'result-receipt-private',
       sequence: 1, source: { kind: 'child', operation_id: 'operation-private', receipt_id: 'source-receipt-private' }, outcome: 'completed' }],
     dependencies: [{ task_id: 'dependency-task', attempt_id: 'dependency-attempt', result_id: 'dependency-result', receipt_id: 'dependency-receipt' }],
-    cancel_requested: false, created_at: '2026-10-16T20:00:00Z' }] };
+    cancel_requested: false, created_at: '2026-10-16T20:00:00Z', worktree: { worktree_id: 'worktree-private', state: 'offered',
+      branch: 'private-branch', proposal_id: 'changeset-private' } }] };
 
 test('mounted task details do not dump per-attempt IDs into the operator view', () => {
   const root = createRoot(document.getElementById('root'));
   try {
     flushSync(() => root.render(React.createElement(TaskRow, { client: {}, task, taskById: new Map(), onControl: () => {}, onOpenChild: async () => {}, childOpenId: null, childOpenAvailable: false })));
     const shown = document.getElementById('root').textContent;
-    for (const id of ['attempt-private', 'origin-private', 'child-private', 'head-private', 'child-receipt-private', 'operation-private', 'result-private', 'result-receipt-private', 'dependency-attempt', 'dependency-result', 'dependency-receipt']) {
+    for (const id of ['task-a', 'attempt-private', 'origin-private', 'child-private', 'head-private', 'child-receipt-private', 'operation-private', 'result-private', 'result-receipt-private', 'dependency-attempt', 'dependency-result', 'dependency-receipt', 'worktree-private', 'private-branch', 'changeset-private']) {
       assert.equal(shown.includes(id), false, `unexpected ID in mounted task view: ${id}`);
     }
+    assert.doesNotMatch(document.getElementById('root').innerHTML, /child-private|worktree-private|private-branch|changeset-private/);
+    assert.equal(document.querySelector('button[aria-label*="child-private"]'), null);
+    assert.match(document.querySelector('button[aria-label^="Open child conversation"]').getAttribute('aria-label'), /Do the work/);
     assert.match(shown, /Do the work/);
   } finally {
     flushSync(() => root.unmount());
