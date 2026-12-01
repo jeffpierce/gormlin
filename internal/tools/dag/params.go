@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -47,7 +49,38 @@ func decode(raw []byte) (params, error) {
 	if len(raw) > 1<<20 {
 		return p, errors.New("Jobs system arguments exceed 1 MiB")
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return p, errors.New("Jobs system arguments must be an object")
+	}
+	var action string
+	if err := json.Unmarshal(fields["action"], &action); err != nil {
+		return p, errors.New("invalid Jobs system arguments: action must be a string")
+	}
+	decodeRaw := raw
+	if action != "spec_submit" {
+		used := dagActionFields(action)
+		filtered := make(map[string]json.RawMessage, len(fields))
+		var ignored []string
+		for field, value := range fields {
+			if used[field] {
+				filtered[field] = value
+			} else {
+				ignored = append(ignored, field)
+			}
+		}
+		fields = filtered
+		if len(ignored) > 0 {
+			sort.Strings(ignored)
+			slog.Debug("DAG tool ignored unused arguments", "module", "dag", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+		}
+		var err error
+		decodeRaw, err = json.Marshal(filtered)
+		if err != nil {
+			return p, errors.New("invalid Jobs system arguments")
+		}
+	}
+	d := json.NewDecoder(bytes.NewReader(decodeRaw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&p); err != nil {
 		return p, errors.New("invalid Jobs system arguments: " + err.Error())
@@ -112,14 +145,43 @@ func decode(raw []byte) (params, error) {
 	default:
 		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		return p, errors.New("Jobs system arguments must be an object")
-	}
 	for field := range fields {
 		if !allowed[field] {
 			return p, errors.New("Jobs system field is not valid for " + p.Action + ": " + field)
 		}
 	}
 	return p, nil
+}
+
+func dagActionFields(action string) map[string]bool {
+	fields := map[string]bool{"action": true}
+	add := func(names ...string) {
+		for _, name := range names {
+			fields[name] = true
+		}
+	}
+	switch action {
+	case "status":
+		add("run_id", "limit", "before_sequence", "detail")
+	case "cancel", "retry":
+		add("run_id", "task_id", "expected_attempt_id")
+	case "accept_anyway", "retry_at", "cancel_task":
+		add("run_id", "task_id", "expected_attempt_id", "text")
+		if action == "retry_at" {
+			add("retry_choice")
+		}
+	case "merge_conflict_read", "merge_conflict_refresh":
+		add("run_id", "task_id", "hold_id")
+	case "merge_conflict_resolve":
+		add("run_id", "task_id", "hold_id", "into_commit", "predecessor_tip", "resolution_commit")
+	case "rule_hold":
+		add("run_id", "task_id", "expected_attempt_id", "text")
+	case "stop_run":
+		add("run_id")
+	case "log_completed", "log_suggested":
+		add("text")
+	case "log_verdict":
+		add("text", "decision")
+	}
+	return fields
 }
