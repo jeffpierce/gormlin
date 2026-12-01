@@ -123,10 +123,14 @@ func TestPalaceBootstrapBridgeSyntheticOrientation(t *testing.T) {
 	if missing.Complete || missing.Scope.Shared != "missing_fixture" || missing.Handoff == nil {
 		t.Fatalf("partial route: %+v", missing)
 	}
-	for _, payload := range []string{`{}`, `{"profile":"not_configured"}`, `{"scope":{"personl":"fixture"}}`, `{"scope":{"personal":"fixture"},"recent_limit":26}`} {
+	for _, payload := range []string{`{}`, `{"profile":"not_configured"}`, `{"scope":{"personl":"fixture"}}`} {
 		if _, ok := sendBootstrapWire(t, service, payload).payload.(errorPayload); !ok {
 			t.Fatalf("invalid request succeeded: %s", payload)
 		}
+	}
+	clamped := bootstrapWireReply(t, sendBootstrapWire(t, service, `{"scope":{"personal":"fixture"},"recent_limit":26}`))
+	if len(clamped.LimitAdjustments) != 1 || clamped.LimitAdjustments[0] != (seam.PalaceLimitAdjustment{Parameter: "recent", Requested: 26, Applied: 25}) {
+		t.Fatalf("out-of-range recent limit was not reported as clamped: %+v", clamped.LimitAdjustments)
 	}
 	if !reflect.DeepEqual(before, bootstrapFileHashes(t, dir)) {
 		t.Fatal("orientation changed durable fixture bytes")
