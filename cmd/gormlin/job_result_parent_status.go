@@ -27,11 +27,12 @@ func (r jobResultParentStatusReader) ReadJobResultParentStatus(ctx context.Conte
 		return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "conversation_lookup_failed"}, err
 	}
 	if parent.ParentWorkOriginID == nil {
-		status, err := r.conversations.ReadJobResultParentOperationStatus(ctx, parent.OperationID)
-		if err != nil {
-			return seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "parent_operation_status_failed"}, err
-		}
-		return status, nil
+		// A primary chat (no work origin) never ends while the conversation
+		// exists: the turn that launched the job finishing says nothing about
+		// whether the operator still wants its result (Prime ruling 22:18 PT,
+		// held_review B2). Only a missing conversation (above) ends it.
+		return seam.JobResultParentStatus{State: seam.JobResultParentActive, EvidenceSource: "conversation_lookup",
+			Cause: "primary_conversation_present"}, nil
 	}
 	origin := *parent.ParentWorkOriginID
 	if r.dag != nil {

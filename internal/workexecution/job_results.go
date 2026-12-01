@@ -106,10 +106,16 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 						"operator_action", "Deliver it to the chat or dismiss it in Jobs",
 						"effect", "the parent was not woken with this result and it is not retried; manual delivery may duplicate a wake")
 				case seam.JobResultParentUnreadable:
+					// Still held and still the operator's to resolve: keep the WARN
+					// (jeff:167, held_review B3) and name why the parent could not be read.
 					held = parentRecheckAvailable // retry only the parent-status read, not the held delivery
-					e.log.DebugContext(ctx, "job result remains held because parent status is unreadable", "module", string(seam.ModuleConversation),
-						"result_id", row.ResultID, "job_id", row.Result.Source.JobID, "parent_operation_id", row.Result.Parent.OperationID,
-						"cause", parentStatus.Cause, "delivery_cause", boundedError(deliveryErr), "effect", "held result remains unresolved without a warning")
+					e.log.Warn("job result delivery held for review", "module", string(seam.ModuleConversation), "result_id", row.ResultID,
+						"job_id", row.Result.Source.JobID, "parent_conversation_id", row.Result.Parent.Conversation.ConversationID,
+						"parent_operation_id", row.Result.Parent.OperationID, "parent_work_origin_id", row.Result.Parent.ParentWorkOriginID,
+						"reason", delivery.ReasonCode, "cause", boundedError(deliveryErr),
+						"parent_status", string(parentStatus.State), "parent_status_cause", parentStatus.Cause,
+						"operator_action", "Deliver it to the chat or dismiss it in Jobs",
+						"effect", "the parent was not woken with this result and it is not retried; manual delivery may duplicate a wake")
 				}
 			}
 		}

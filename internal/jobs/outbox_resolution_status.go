@@ -119,7 +119,9 @@ func (s *Store) SettleEndedHeldJobResults(ctx context.Context) (int, error) {
 		if err != nil {
 			return settled, err
 		}
-		if row.Delivery == nil || row.Delivery.State != seam.JobResultHeld {
+		// Only a final hold can be settled here; a retryable one is still owed
+		// a delivery attempt (held_review B2).
+		if row.Delivery == nil || row.Delivery.State != seam.JobResultHeld || !JobResultHoldIsFinal(row.Delivery.ReasonCode) {
 			continue
 		}
 		status := s.parentStatusFor(ctx, row.Delivery.Result.Parent)

@@ -29,7 +29,7 @@ func (s *Store) ListHeldJobResults(ctx context.Context, principal seam.OpaqueID,
 		if err != nil {
 			return seam.HeldJobResultList{}, err
 		}
-		if row.Delivery == nil || row.Delivery.State != seam.JobResultHeld ||
+		if row.Delivery == nil || row.Delivery.State != seam.JobResultHeld || !JobResultHoldIsFinal(row.Delivery.ReasonCode) ||
 			row.Record.Producer.PrincipalID != principal || row.Record.Owner.MachineID != machine {
 			continue
 		}
@@ -65,6 +65,11 @@ func (s *Store) ResolveHeldJobResult(ctx context.Context, command seam.HeldJobRe
 	if row.Delivery.State != seam.JobResultHeld {
 		return seam.HeldJobResultResolveReply{}, jobErr(seam.CodeJobConflict, "job result is not held for review")
 	}
+	if !JobResultHoldIsFinal(row.Delivery.ReasonCode) {
+		// The host still retries this delivery itself; an operator choice now
+		// would race it.
+		return seam.HeldJobResultResolveReply{}, resultResolutionRefusal("result_will_retry")
+	}
 	resolution := seam.JobResultResolution{Choice: command.Choice, Actor: command.Actor, State: seam.JobResultResolutionSettled}
 	if row.Delivery.Resolution != nil {
 		if row.Delivery.Resolution.Choice != command.Choice {
@@ -82,9 +87,9 @@ func (s *Store) ResolveHeldJobResult(ctx context.Context, command seam.HeldJobRe
 				return seam.HeldJobResultResolveReply{}, resultResolutionRefusal("parent_conversation_gone")
 			}
 			return seam.HeldJobResultResolveReply{}, resultResolutionRefusal("parent_work_ended")
-		case seam.JobResultParentUnreadable:
-			return seam.HeldJobResultResolveReply{}, resultResolutionRefusal("parent_status_unreadable")
 		}
+		// An unreadable parent status does not block a manual delivery: the
+		// operator chooses, the duplicate risk is already accepted (held_review B3).
 		_, inbox := s.resolutionDependencies()
 		if inbox == nil {
 			return seam.HeldJobResultResolveReply{}, resultResolutionRefusal("manual_inbox_unavailable")
@@ -95,14 +100,29 @@ func (s *Store) ResolveHeldJobResult(ctx context.Context, command seam.HeldJobRe
 		if err != nil {
 			return seam.HeldJobResultResolveReply{}, err
 		}
+		// A concurrent caller may have saved its resolution first; adopt the
+		// saved one so every caller delivers the same inbox item and the inbox
+		// dedupes it to one wake (held_review B1).
+		if reply, done, adopted := adoptSavedResolution(row, command); done {
+			return reply.reply, reply.err
+		} else {
+			resolution = adopted
+		}
 	} else {
 		resolution.CreatedAt, resolution.ResolvedAt = now(), now()
 		resolution.Cause = "operator_dismissed"
-		row, err = s.saveHeldResultResolution(ctx, command, row, resolution)
+		saved, err := s.saveHeldResultResolution(ctx, command, row, resolution)
 		if err != nil {
 			return seam.HeldJobResultResolveReply{}, err
 		}
-		return resolutionReply(row, resolution, "resolved"), nil
+		if saved.Delivery.Resolution != nil && saved.Delivery.Resolution.InboxItemID != resolution.InboxItemID ||
+			saved.Delivery.Resolution != nil && saved.Delivery.Resolution.CreatedAt != resolution.CreatedAt {
+			// Another caller resolved first (held_review B1).
+			if reply, done, _ := adoptSavedResolution(saved, command); done {
+				return reply.reply, reply.err
+			}
+		}
+		return resolutionReply(saved, resolution, "resolved"), nil
 	}
 
 	if resolution.State == seam.JobResultResolutionPrepared {
