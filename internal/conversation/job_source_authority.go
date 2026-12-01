@@ -93,9 +93,13 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 				binding.CredentialSourceID = full.CredentialSourceID
 			}
 		}
-	} else if err := compareAcceptedRouteModel(accepted, validationAttribution); err != nil {
-		return seam.JobProducer{}, parent, err
 	}
+	// No host-vs-host route/model/payer comparison here: both sides are this
+	// operation's own records, a mismatch is never fixable by the caller, and it
+	// refused every job-producing tool call (exec) after a legitimate late effort
+	// observation updated the dispatch route model (Jeff, gormlin:154 ceremony
+	// rule; 'remove all the useless ceremony', 2026-12-01 00:26 PT). The job's
+	// parent records the ACCEPTED route model below.
 	normalized.Origin = &normalizedOrigin
 	parent = seam.JobParent{
 		OperationID: accepted.OperationID, CommandID: accepted.CommandID, ReceiptID: accepted.ReceiptID,
