@@ -33,14 +33,6 @@ func (a *Authority) ObserveControlCommit(ctx context.Context, r seam.ConfigApply
 	if a == nil || a.homes == nil {
 		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_authority_unavailable")
 	}
-	// The outcome is the caller's own receipt from ApplyPreparedControl: no
-	// receipt is stored anywhere to check it against. An applied outcome must
-	// name the live revision or a later one.
-	if r.Outcome == "applied" {
-		if r.ResultingRevision == nil || *r.ResultingRevision > a.Current().Revision {
-			return r, configError(seam.CodeConfigConflict, "observed_receipt_not_live", "The observed settings receipt is not the live configuration.")
-		}
-	}
 	a.logControlCommit(r)
 	return a.completeApply(ctx, r)
 }
