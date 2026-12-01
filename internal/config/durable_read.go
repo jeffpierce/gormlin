@@ -9,9 +9,8 @@ import (
 )
 
 // activeAuthority is the authority most recently opened in this process. It
-// exists only so the package-level ReadActiveRevision and CheckRevision, which
-// callers in other packages invoke, can reach the live
-// configuration. ReadActiveRevision is called from dag and conversation.
+// exists so the package-level ReadActiveRevision, which callers in other
+// packages invoke, can reach the live configuration.
 var activeAuthority atomic.Pointer[Authority]
 
 func liveAuthority(cause string) (*Authority, error) {
@@ -22,14 +21,23 @@ func liveAuthority(cause string) (*Authority, error) {
 	return a, nil
 }
 
-// ReadActiveRevision returns the live configuration when revision is the live
-// revision. No history is kept.
+// ReadActiveRevision returns configuration only when the requested revision is
+// still active. Callers use it to recover provenance from the accepted
+// snapshot; a later revision must not supply historical identity.
 func ReadActiveRevision(_ context.Context, revision uint64) (Snapshot, error) {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return a.revisionSnapshot(revision)
+	snapshot, err := a.activeSnapshot()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if revision == 0 || snapshot.Revision != revision {
+		a.log.Debug("configuration revision not live", "module", "config", "wanted_revision", revision, "live_revision", snapshot.Revision)
+		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
+	}
+	return snapshot, nil
 }
 
 // ReadCurrent returns the live configuration for work that was started against
@@ -64,29 +72,10 @@ func (a *Authority) readCurrent(observed uint64, operation string) (Snapshot, er
 	return snapshot, nil
 }
 
-// ReadRevision returns the live configuration when revision is the live
-// revision; an older revision is gone.
+// ReadRevision reads current settings and records the revision observed by the
+// caller. Configuration history is not retained.
 func (a *Authority) ReadRevision(_ context.Context, revision uint64) (Snapshot, error) {
-	return a.revisionSnapshot(revision)
-}
-
-// CheckRevision fails with a stale-settings error unless revision is live.
-func CheckRevision(_ context.Context, revision uint64) error {
-	a, err := liveAuthority("revision_authority_unopened")
-	if err != nil {
-		return err
-	}
-	return a.checkRevision(revision)
-}
-
-func (a *Authority) checkRevision(revision uint64) error {
-	a.mu.RLock()
-	live := a.revision
-	a.mu.RUnlock()
-	if revision == 0 || live != revision {
-		return configError(seam.CodeConfigStale, "revision_changed", "Settings changed before this request was accepted. Refresh and send a new request.")
-	}
-	return nil
+	return a.readCurrent(revision, "configuration file preview")
 }
 
 // Read returns the live configuration after its consumers have observed it.

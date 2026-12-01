@@ -81,9 +81,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			status := appliedStatus(configFileStatus{FileDigest: digest, CommandID: commandID}, pending.preview, pending.readIssues, receipt.ResultingRevision)
 			consumerFailed := len(receipt.ConsumerErrors) > 0
-			if consumerFailed {
-				status = consumerEffectFailureStatus(status)
-			}
 			pending = nil
 			lastSeenDigest, lastFailureDigest = digest, ""
 			skipped := make([]string, 0, len(status.Skipped))
@@ -171,8 +168,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					log.Info("configuration file preview is waiting for the current settings revision", "module", "config",
 						"file_digest", input.Digest, "cause", cause)
 					lastFailureDigest = "preview:" + input.Digest
-					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileWaiting,
-						Message: "Settings changed while Gormlin was preparing the gormlin.json result. It will read the current settings and retry."})
+					publish(previewReadFailureStatus(input.Digest, cause))
 				}
 				return true
 			}
@@ -185,7 +181,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			preview := config.PreviewBootstrapFileInput(rawDesired.Config, &input)
 			if legacyFileProvenanceOnly(preview) {
 				status := appliedStatus(configFileStatus{FileDigest: input.Digest}, preview, report.Keys, &rawDesired.Revision)
-				status.Message = "The unchanged gormlin.json has no saved per-key history. Current settings were preserved. To resolve safely, temporarily remove the file keys and save, then add back only the keys the file should override."
+				status.Message = legacyFileProvenanceMessage()
 				lastSeenDigest, lastFailureDigest = input.Digest, ""
 				log.Warn("configuration file values preserved because legacy per-key history is unavailable", "effect", "file_keys_not_reapplied_saved_values_preserved",
 					"module", "config", "cause", "legacy_file_provenance_unknown", "file_digest", input.Digest,

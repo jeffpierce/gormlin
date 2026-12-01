@@ -10,7 +10,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -76,7 +75,6 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		return "", preSurfaceFailure("window-jobs", err)
 	}
 	store.SetStandingAgentAuthority(d.configAuthority)
-	store.SetConfigRevisionCheck(config.CheckRevision)
 	store.SetWorkBindingValidator(d.configAuthority.ValidateWorkBinding)
 	store.SetWorkDispatchValidator(d.configAuthority.ValidateWorkDispatch)
 	store.SetWorkRouteModelValidators(d.configAuthority.ValidateWorkRouteModel, d.configAuthority.ValidateWorkRouteModelDispatch)

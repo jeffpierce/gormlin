@@ -188,14 +188,13 @@ func appliedStatus(base configFileStatus, preview config.FileApplyPreview, readI
 	}
 	base.Skipped = append(append([]config.FileIssue(nil), readIssues...), preview.Skipped...)
 	base.Revision = revision
-	rev := revisionText(revision)
 	switch {
 	case len(base.Skipped) == 0 && len(base.Applied) > 0:
 		base.Outcome = configFileApplied
-		base.Message = fmt.Sprintf("gormlin.json applied (configuration revision %s): %s.", rev, strings.Join(base.Applied, ", "))
+		base.Message = fmt.Sprintf("gormlin.json applied: %s.", strings.Join(base.Applied, ", "))
 	case len(base.Applied) > 0:
 		base.Outcome = configFilePartiallyApplied
-		base.Message = fmt.Sprintf("gormlin.json partly applied (configuration revision %s): %s applied; skipped: %s.", rev, strings.Join(base.Applied, ", "), issueSummary(base.Skipped, 3))
+		base.Message = fmt.Sprintf("gormlin.json partly applied: %s applied; skipped: %s.", strings.Join(base.Applied, ", "), issueSummary(base.Skipped, 3))
 	case len(base.Skipped) > 0:
 		base.Outcome = configFileNotApplied
 		base.Message = "gormlin.json changed, but nothing in it was applied: " + issueSummary(base.Skipped, 3) + "."
@@ -204,9 +203,18 @@ func appliedStatus(base configFileStatus, preview config.FileApplyPreview, readI
 		base.Message = "gormlin.json was removed; the settings in effect are unchanged."
 	default:
 		base.Outcome = configFileApplied
-		base.Message = fmt.Sprintf("gormlin.json read (configuration revision %s); no setting changed.", rev)
+		base.Message = "gormlin.json read; no setting changed."
 	}
 	return base
+}
+
+func previewReadFailureStatus(digest, cause string) configFileStatus {
+	return configFileStatus{FileDigest: digest, Outcome: configFileWaiting,
+		Message: "Could not read current settings for gormlin.json (" + cause + ")."}
+}
+
+func legacyFileProvenanceMessage() string {
+	return "Legacy gormlin.json values were preserved; no per-key history is available."
 }
 
 func configApplyCause(err error, code seam.Code) string {
@@ -250,18 +258,4 @@ func fileIssueKeys(issues []config.FileIssue) []string {
 		keys = append(keys, key+":"+issue.Cause)
 	}
 	return keys
-}
-
-func consumerEffectFailureStatus(status configFileStatus) configFileStatus {
-	status.Skipped = append(status.Skipped, config.FileIssue{Cause: "consumer_effect_failed",
-		Detail: "The file values were saved, but one or more active settings consumers could not confirm the new effect. Effective state may still be older; check Diagnostics."})
-	if status.Outcome == configFileApplied || status.Outcome == configFileCurrent {
-		status.Outcome = configFilePartiallyApplied
-	}
-	if len(status.Applied) > 0 {
-		status.Message = "The file values were saved at configuration revision " + revisionText(status.Revision) + ", but one or more active settings consumers could not confirm the new effect. Effective state may still be older; check Diagnostics."
-	} else {
-		status.Message = "The gormlin.json result was recorded at configuration revision " + revisionText(status.Revision) + ", but one or more active settings consumers could not confirm the latest effect. No file keys were reported as applied; check Diagnostics."
-	}
-	return status
 }
