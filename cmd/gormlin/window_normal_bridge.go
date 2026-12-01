@@ -56,6 +56,7 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		Review:                 c.normal.review,
 		RunArtifacts:           c.normal.runArtifacts,
 		FileOpen:               localFileOpener(d.configAuthority, w.log),
+		Artifacts:              artifactService(d.cfg.DataRoot, w.log),
 		Alerts:                 c.alertsAuthority,
 		RequestTargets:         c.targets,
 		OnboardingAPIKey:       c.normal.onboardingAPIKey,

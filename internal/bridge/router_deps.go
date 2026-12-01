@@ -108,7 +108,8 @@ type Deps struct {
 	Heartbeats            seam.HeartbeatControl
 	Review                seam.ReviewControl
 	RunArtifacts          seam.RunArtifactsControl
-	FileOpen              seam.FileOpener // gormlin.file.open.v1 (route_file_open.go)
+	FileOpen              seam.FileOpener      // gormlin.file.open.v1 (route_file_open.go)
+	Artifacts             seam.ArtifactService // gormlin.artifacts.*.v1 (route_artifacts.go); nil is a valid, unwired state
 	Alerts                seam.AlertsAuthority
 	Palace                seam.PalaceStore
 	PalaceDatabaseCreator seam.PalaceDatabaseCreator

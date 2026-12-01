@@ -112,6 +112,14 @@ func TestSniffMIME(t *testing.T) {
 	if got := SniffMIME([]byte("plain words"), false); got != "text/plain; charset=utf-8" {
 		t.Errorf("text = %q", got)
 	}
+	if got := SniffMIME([]byte("<?xml version=\"1.0\"?>\n<!-- c -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\">"), false); got != SVGMIME {
+		t.Errorf("svg = %q", got)
+	}
+	for _, notSVG := range []string{"<html><svg></svg></html>", "<svgx>", "<svg", "<?xml?><script>"} {
+		if got := SniffMIME([]byte(notSVG), false); got != "application/octet-stream" {
+			t.Errorf("%q labelled %q", notSVG, got)
+		}
+	}
 	cut := append([]byte("caf"), 0xc3) // rune split by the prefix window
 	if got := SniffMIME(cut, false); got != "application/octet-stream" {
 		t.Errorf("complete invalid utf-8 = %q", got)

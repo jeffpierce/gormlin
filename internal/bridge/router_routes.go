@@ -38,6 +38,9 @@ func (r *Router) routeFor(schema string) routeHandler {
 	if handler := r.routeForDiagnostics(schema); handler != nil {
 		return handler
 	}
+	if handler := r.routeForArtifacts(schema); handler != nil {
+		return handler
+	}
 	if handler := r.routeForOnboarding(schema); handler != nil {
 		return handler
 	}

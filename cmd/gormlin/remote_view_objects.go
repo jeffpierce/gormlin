@@ -39,7 +39,11 @@ func (v *remoteView) mediaObject(w http.ResponseWriter, r *http.Request) {
 	defer obj.Close()
 	prefix := obj.Prefix(64 << 10)
 	h := w.Header()
-	h.Set("Content-Type", objectserve.SniffMIME(prefix, obj.Size > int64(len(prefix))))
+	contentType := objectserve.SniffMIME(prefix, obj.Size > int64(len(prefix)))
+	h.Set("Content-Type", contentType)
+	if contentType == objectserve.SVGMIME {
+		h.Set("Content-Security-Policy", objectserve.SVGCSP)
+	}
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Query().Get("download") == "1" {

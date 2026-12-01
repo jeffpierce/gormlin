@@ -5,6 +5,7 @@
 package objectserve
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -174,11 +175,22 @@ func ParseRange(header string, size int64) (Range, bool) {
 	return Range{Start: start, Length: end - start + 1, Partial: true}, true
 }
 
+// SVGMIME is the one markup type the shells label. Responses with it carry a
+// sandboxing Content-Security-Policy (SVGCSP) so a navigated-to SVG cannot run
+// script; inside <img> an SVG never runs script anyway. Slide previews need it.
+const (
+	SVGMIME = "image/svg+xml"
+	SVGCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+)
+
 // SniffMIME maps leading object bytes to the small set of types the shells
 // are willing to label. truncated says prefix is only the start of a larger\n// object. Markup is never labelled as markup; the shell does
 // not render it, the artifact viewer fetches it as text.
 func SniffMIME(prefix []byte, truncated bool) string {
 	const fallback = "application/octet-stream"
+	if looksLikeSVG(prefix) {
+		return SVGMIME
+	}
 	if len(prefix) == 0 || looksLikeMarkup(prefix) {
 		return fallback
 	}
@@ -207,6 +219,40 @@ func looksLikeMarkup(b []byte) bool {
 		b = b[1:]
 	}
 	return len(b) > 0 && b[0] == '<'
+}
+
+// looksLikeSVG reports whether the prefix is an SVG document: after a BOM,
+// whitespace and any XML declaration, comments or DOCTYPE, the root element is
+// <svg. Anything else that starts with "<" stays unlabelled markup.
+func looksLikeSVG(b []byte) bool {
+	b = trimBOM(b)
+	for i := 0; i < 8; i++ {
+		b = bytes.TrimLeft(b, " \t\r\n\f")
+		switch {
+		case bytes.HasPrefix(b, []byte("<?")):
+			end := bytes.Index(b, []byte("?>"))
+			if end < 0 {
+				return false
+			}
+			b = b[end+2:]
+		case bytes.HasPrefix(b, []byte("<!--")):
+			end := bytes.Index(b, []byte("-->"))
+			if end < 0 {
+				return false
+			}
+			b = b[end+3:]
+		case bytes.HasPrefix(b, []byte("<!DOCTYPE")), bytes.HasPrefix(b, []byte("<!doctype")):
+			end := bytes.IndexByte(b, '>')
+			if end < 0 {
+				return false
+			}
+			b = b[end+1:]
+		default:
+			return len(b) > 4 && bytes.EqualFold(b[:4], []byte("<svg")) &&
+				(b[4] == ' ' || b[4] == '>' || b[4] == '\t' || b[4] == '\r' || b[4] == '\n')
+		}
+	}
+	return false
 }
 
 func trimBOM(b []byte) []byte {

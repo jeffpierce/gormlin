@@ -75,6 +75,15 @@ static void CEF_CALLBACK external_headers(cef_resource_handler_t* self,
                               resource->status == 416))
     external_set_header(response, SHIM_UTF16_LITERAL("Accept-Ranges"),
                         SHIM_UTF16_LITERAL("bytes"));
+  if (resource->kind == 2) {
+    external_set_header(response, SHIM_UTF16_LITERAL("X-Content-Type-Options"),
+                        SHIM_UTF16_LITERAL("nosniff"));
+    /* The one labelled markup type: an SVG object may not run script if it is
+     * ever navigated to (objectserve.SVGCSP). */
+    if (strcmp(resource->mime, "image/svg+xml") == 0)
+      external_set_header(response, SHIM_UTF16_LITERAL("Content-Security-Policy"),
+                          SHIM_UTF16_LITERAL("sandbox; default-src 'none'; style-src 'unsafe-inline'"));
+  }
   if (resource->content_range[0] != 0) {
     unsigned short range_units[96];
     int range_length;
