@@ -114,7 +114,7 @@ func (a *Authority) appendWorking(ctx context.Context, working *seam.WorkingTurn
 	}
 	revision, err := journal.AppendWorkingTurns(ctx, seam.WorkingTurnAppend{Target: target, ExpectedRevision: working.Revision, Turns: []seam.WorkingTurn{turn}})
 	if err == nil && revision != turn.Sequence && a.log != nil {
-		a.logWith(target.OperationID, "").Info("message: appended working turn revision differs from sequence", "receipt", true,
+		a.logWith(target.OperationID, "").Warn("message: working turn journal revision differs from sequence", "receipt", true,
 			"decision_point", "working_turn_append", "expected_revision", working.Revision,
 			"turn_sequence", turn.Sequence, "returned_revision", revision, "cause_type", "working_turn_revision_mismatch")
 	}
@@ -134,6 +134,6 @@ func (a *Authority) appendWorking(ctx context.Context, working *seam.WorkingTurn
 		}
 		return err
 	}
-	working.Revision = revision
+	working.Revision = turn.Sequence
 	return nil
 }

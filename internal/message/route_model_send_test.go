@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,49 @@ func TestSendUsesActiveRuntimeForNonNumericConfigRevision(t *testing.T) {
 	}
 }
 
+func TestRouteRevisionMismatchEventuallyRefusesWithBothCoordinates(t *testing.T) {
+	ctx := context.Background()
+	runtime := providerruntime.New(providerruntime.Options{})
+	t.Cleanup(runtime.Close)
+	adapter := &fakeAdapter{}
+	choice := activateSendReadFailureRoute(t, runtime, adapter)
+	conversationID, headID := seam.NewOpaqueID(), seam.NewOpaqueID()
+	store := newFakeStore()
+	store.seed(seam.Conversation{ConversationID: conversationID, HeadID: headID, Generation: 1, StandingAgentID: seam.StandingAgentID})
+	var logs bytes.Buffer
+	configReads, choiceReads := 0, 0
+	a := New(Config{Runtime: runtime, Store: store, Classifier: fakeClassifier{}, ConfigRevision: seam.ConfigRevisionInt(1),
+		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
+			configReads++
+			return seam.ConfigRevisionInt(int64(configReads + 2)), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
+		},
+		ReadRouteModelChoice: func(_ context.Context, _ seam.ConfigRevision, expected seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
+			choiceReads++
+			if expected != choice.RouteModelIntent {
+				t.Errorf("route reader got changed selection: %+v", expected)
+			}
+			return choice, seam.UsageBindingMetadata{VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: "metered-api"}, nil
+		}})
+	t.Cleanup(a.Close)
+	cmd := newTestCommand(conversationID, headID, 1)
+	cmd.ModelBindingID, cmd.RouteModel = "", &choice.RouteModelIntent
+
+	selected := a.selectCurrentRouteModel(ctx, cmd, seam.ConfigRevisionInt(1), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull})
+	if selected.failure == nil || selected.failure.Code != seam.CodeConfigStale ||
+		selected.failure.UnderlyingCause.Type != "runtime_revision_repeated_without_convergence" ||
+		!strings.Contains(selected.failure.UnderlyingCause.Message, "envelope_revision=4 route_revision=2") {
+		t.Fatalf("nonconvergent route revisions were not typed with both coordinates: %+v", selected.failure)
+	}
+	if choiceReads != 3 || configReads != 2 {
+		t.Fatalf("route retry was not bounded: choices=%d config_reads=%d", choiceReads, configReads)
+	}
+	if !strings.Contains(logs.String(), "runtime_revision_repeated_without_convergence") ||
+		!strings.Contains(logs.String(), "envelope_revision") || !strings.Contains(logs.String(), "route_revision") {
+		t.Fatalf("nonconvergence receipt did not name the drift: %s", logs.String())
+	}
+}
+
 func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *testing.T) {
 	ctx := context.Background()
 	conversationID, headID := seam.NewOpaqueID(), seam.NewOpaqueID()
@@ -175,7 +219,7 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 	}
 	done := make(chan seam.OpaqueID, 1)
 	var logs bytes.Buffer
-	configReads := 0
+	configReads, choiceReads := 0, 0
 	authority := New(Config{Runtime: runtime, Store: store, Classifier: fakeClassifier{}, Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		ConfigRevision: seam.ConfigRevisionInt(1), OnTerminal: func(id seam.OpaqueID) { done <- id },
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
@@ -183,13 +227,24 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 			if configReads == 1 {
 				return seam.ConfigRevisionInt(1), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
 			}
-			return seam.ConfigRevisionInt(2), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
+			// Two saves race this send: route choice observes revision 2, then
+			// the atomic config reread sees the second save at revision 3.
+			return seam.ConfigRevisionInt(3), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
 		},
 		ReadRouteModelChoice: func(_ context.Context, revision seam.ConfigRevision, expected seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
-			if revision.String() != "1" || expected != selected {
-				t.Errorf("reader lost selected intent or current revision: %+v", expected)
+			choiceReads++
+			wantRevision := "1"
+			choice := current
+			if choiceReads == 1 {
+				wantRevision = "1"
+				choice.ConfigurationRevision = 2
+			} else {
+				wantRevision = "3"
 			}
-			return current, seam.UsageBindingMetadata{VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: "metered-api"}, nil
+			if revision.String() != wantRevision || expected != selected {
+				t.Errorf("reader lost selected intent or current revision: revision=%s expected=%+v", revision, expected)
+			}
+			return choice, seam.UsageBindingMetadata{VendorID: "anthropic", BillingLaneID: "payer", IntendedClass: "metered-api"}, nil
 		}})
 	t.Cleanup(authority.Close)
 	cmd := newTestCommand(conversationID, headID, 1)
@@ -199,8 +254,9 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 	accepted, err := authority.Send(ctx, cmd, sink)
 	if err != nil || accepted.State != seam.AcceptanceAccepted || accepted.SelectedRouteModel == nil ||
 		accepted.SelectedRouteModel.CredentialGeneration != 6 || accepted.SelectedRouteModel.ConfigurationRevision != 3 ||
-		accepted.Envelope.ConfigRevision.String() != "2" || configReads != 2 {
-		t.Fatalf("refreshed route not accepted: %+v err=%v", accepted, err)
+		accepted.Envelope.ConfigRevision.String() != "3" || accepted.Envelope.ConfigRevision.String() !=
+		strconv.FormatUint(accepted.SelectedRouteModel.ConfigurationRevision, 10) || configReads != 2 || choiceReads != 2 {
+		t.Fatalf("route and accepted envelope did not converge after two saves: %+v err=%v reads=%d/%d", accepted, err, configReads, choiceReads)
 	}
 	waitTerminal(t, done)
 	_, _, results, _ := sink.snapshot()

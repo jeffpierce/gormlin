@@ -192,7 +192,7 @@ func (v *liveInvocation) register(ctx context.Context, handle seam.ProviderLiveC
 		a.logWith(v.target.OperationID, v.target.TraceID).Debug("live provider registration dropped", "module", "message",
 			"decision_point", "live_provider_registration", "registration_id", v.target.RegistrationID,
 			"cause_type", "live_provider_registration_stale")
-		return nil, nil
+		return nil, errors.New("live provider registration stale")
 	}
 	if a.closing || v.op.cancelRequested || v.handle != nil {
 		return nil, errors.New("live invocation cannot register provider control")
@@ -219,14 +219,16 @@ func (v *liveInvocation) Publish(ctx context.Context, state seam.ProviderLiveSta
 		return errors.New("live publication owner unavailable")
 	}
 	old := v.target.Provider
-	if state.ParticipantID != old.ParticipantID || state.Revision < old.Revision {
-		cause := "participant_id_changed"
-		if state.ParticipantID == old.ParticipantID {
-			cause = "provider_revision_regressed"
-		}
+	if state.ParticipantID != old.ParticipantID {
+		a.logWith(v.target.OperationID, v.target.TraceID).Debug("live provider publication rejected", "module", "message",
+			"decision_point", "live_provider_publication", "registration_id", v.target.RegistrationID,
+			"provider_revision", state.Revision, "current_revision", old.Revision, "cause_type", "participant_id_changed")
+		return errors.New("live publication participant changed")
+	}
+	if state.Revision < old.Revision {
 		a.logWith(v.target.OperationID, v.target.TraceID).Debug("live provider publication dropped", "module", "message",
 			"decision_point", "live_provider_publication", "registration_id", v.target.RegistrationID,
-			"provider_revision", state.Revision, "current_revision", old.Revision, "cause_type", cause)
+			"provider_revision", state.Revision, "current_revision", old.Revision, "cause_type", "provider_revision_regressed")
 		return nil
 	}
 	state = cleanProviderLiveState(state)

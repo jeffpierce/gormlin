@@ -25,8 +25,8 @@ func TestStaleProviderLiveCallbacksAreDropped(t *testing.T) {
 		stale := &liveInvocation{authority: a, op: op, target: seam.LiveControlTarget{OperationID: "operation"}}
 		state := seam.ProviderLiveState{ParticipantID: "participant", Revision: 1, Phase: seam.ProviderLiveRunning}
 		registration, err := stale.register(context.Background(), ceremonyProviderLiveControl{state: state})
-		if err != nil || registration != nil {
-			t.Fatalf("stale registration was not dropped: registration=%v err=%v", registration, err)
+		if err == nil || err.Error() != "live provider registration stale" || registration != nil {
+			t.Fatalf("stale registration did not preserve its cause: registration=%v err=%v", registration, err)
 		}
 	})
 	t.Run("publication", func(t *testing.T) {
@@ -38,10 +38,17 @@ func TestStaleProviderLiveCallbacksAreDropped(t *testing.T) {
 		a.live = &liveControlOwner{invocations: map[seam.OpaqueID]*liveInvocation{"operation": v}}
 		older := seam.ProviderLiveState{ParticipantID: "participant", Revision: 1, Phase: seam.ProviderLiveRunning}
 		if err := v.Publish(context.Background(), older); err != nil {
-			t.Fatalf("older publication was not dropped: %v", err)
+			t.Fatalf("older revision was not dropped: %v", err)
 		}
 		if v.target.Provider.Revision != 2 {
 			t.Fatalf("older provider state replaced current revision: %+v", v.target.Provider)
+		}
+		changedParticipant := seam.ProviderLiveState{ParticipantID: "replacement", Revision: 3, Phase: seam.ProviderLiveRunning}
+		if err := v.Publish(context.Background(), changedParticipant); err == nil || err.Error() != "live publication participant changed" {
+			t.Fatalf("participant change was reported as successful: %v", err)
+		}
+		if v.target.Provider.ParticipantID != "participant" || v.target.Provider.Revision != 2 {
+			t.Fatalf("participant change replaced the current provider owner: %+v", v.target.Provider)
 		}
 	})
 }
