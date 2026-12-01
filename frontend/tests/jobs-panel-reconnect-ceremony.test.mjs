@@ -23,6 +23,7 @@ test('JobsPanel refreshes on reconnect without pane warnings and uses one discon
     reason_code: '', command: { command: 'long-task' }, producer: {} };
   const makeClient = (host, list) => ({
     hostState: () => host,
+    subscribeHostReady: () => () => undefined,
     jobsList: list,
     jobsStatus: async () => ({ job, actions: [], output_unavailable: true }),
     jobsOutput: async () => { throw new Error('output should be unavailable'); },

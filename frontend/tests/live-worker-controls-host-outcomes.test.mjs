@@ -84,6 +84,35 @@ test('LiveWorkerControls renders host-shaped control outcomes plainly', async (t
       assert.match(text, /Already ended/);
       assert.doesNotMatch(text, /turn_already_terminal/);
     });
+
+    for (const action of ['stop', 'detach', 'steer']) {
+      await t.test(`${action} during startup says nothing is running yet`, async () => {
+        const text = await mountedOutcome(action, { ...baseResult, state: 'already_done', disposition: 'nothing_running_host_starting', no_effect: true }, 'already_done',
+          action === 'steer' ? async () => {
+            const textarea = document.querySelector('textarea');
+            const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+            setter.call(textarea, 'Please correct the result');
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            await settle();
+          } : action === 'detach' ? async () => {
+            const select = document.querySelector('select');
+            select.value = 'waiter-1';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            await settle();
+          } : undefined);
+        assert.match(text, /Nothing is running yet/);
+        assert.doesNotMatch(text, /Failed:/);
+      });
+    }
+
+    await t.test('all host no-effect dispositions render without a failure prefix', async () => {
+      for (const disposition of ['already_stopping', 'already_ended', 'already_background', 'not_found', 'nothing_running_host_starting']) {
+        const text = await mountedOutcome('stop', { ...baseResult, state: disposition === 'not_found' ? 'refused_no_effect' : 'already_done', disposition, no_effect: true }, disposition === 'not_found' ? 'refused_no_effect' : 'already_done');
+        assert.doesNotMatch(text, /Failed:/, `${disposition} is a no-effect outcome`);
+      }
+      const failedNoEffect = await mountedOutcome('detach', { ...baseResult, no_effect: true, failure: { source: 'native', code: 'detach_failed', message: 'detach failed' } }, 'refused_no_effect');
+      assert.doesNotMatch(failedNoEffect, /Failed:/, 'the no-effect decision takes precedence over a failure detail');
+    });
   } finally {
     await vite.close();
     dom.window.close();

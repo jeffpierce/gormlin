@@ -23,6 +23,7 @@ test('foreground result omits source-evidence bookkeeping text', async () => {
     reason_code: '', command: { command: 'long-task' }, producer: {} };
   const client = {
     hostState: () => 'connected',
+    subscribeHostReady: () => () => undefined,
     jobsList: async () => ({ jobs: [job] }),
     jobsStatus: async () => ({ job, actions: [], result_delivery: { state: 'held', reason_code: 'job_result_source_evidence_unavailable' }, output_unavailable: true }),
     jobsOutput: async () => { throw new Error('output should be unavailable'); },

@@ -19,18 +19,20 @@ function outcome(action: string, result?: LiveControlResult, state?: string): st
   if (action === 'stop' && (result?.terminal_observed || result?.issued)) return 'Stopped';
   if (action === 'stop' && result?.local_cancellation_requested) return 'Stopping';
   switch (result?.disposition) {
+    case 'nothing_running_host_starting': return 'Nothing is running yet';
     case 'already_stopping': return 'Already stopping';
     case 'already_ended': return 'Already ended';
     case 'already_background': return 'Already in background';
     case 'not_found': return 'Not found';
   }
+  if (state === 'already_done') return 'Already done';
   if (action === 'detach' && (result?.state === 'detached' || state === 'detached' || result?.disposition === 'acted')) return 'Detached';
   if (action === 'steer' && result?.request_handed_off) return 'Sent';
-  if (result?.failure) return `Failed: ${reasonText(result.failure.message || result.failure.code)}`;
   if (result?.no_effect || state === 'refused_no_effect' || state === 'rejected' || state === 'failed') {
     if (result?.reason === 'turn_already_terminal') return 'Already ended';
-    return `Failed: ${reasonText(result?.reason || state || 'control_had_no_effect')}`;
+    return reasonText(result?.reason || result?.disposition || state || 'control_had_no_effect');
   }
+  if (result?.failure) return `Failed: ${reasonText(result.failure.message || result.failure.code)}`;
   if (state === 'interrupted') return action === 'steer' && result?.request_handed_off ? 'Sent' : 'Failed: Interrupted';
   if (state === 'queued') return 'Queued';
   if (result?.terminal_observed) return action === 'stop' ? 'Stopped' : 'Finished';

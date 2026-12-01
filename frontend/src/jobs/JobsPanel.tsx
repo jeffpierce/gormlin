@@ -222,6 +222,13 @@ export function useJobsPanel(client: HostClient | undefined, visible = true): Re
     return subscribePushedRead(client, 'jobs', refreshList, { minGapMs: 500 });
   }, [client, open, refreshList]);
   useEffect(() => {
+    if (!open || client === undefined) return;
+    return client.subscribeHostReady(() => {
+      void refreshList();
+      const target = selectedRef.current; if (target !== null) void requestDetail(target, generationRef.current, true, []);
+    });
+  }, [client, open, refreshList, requestDetail]);
+  useEffect(() => {
     if (painted && selected !== null) void requestDetail(selected, generationRef.current, true, ['next'], painted);
   }, [client, painted, requestDetail, selected]);
 

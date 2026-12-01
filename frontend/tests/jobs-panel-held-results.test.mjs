@@ -27,6 +27,7 @@ test('held results are reachable on the Jobs panel with no job selected and thei
   const calls = []; let present = [held('ac19fab970d0dfce', 'result-a'), held('ba59ca648a726cc1', 'result-b')];
   const client = {
     hostState: () => 'connected',
+    subscribeHostReady: () => () => undefined,
     jobsList: async () => ({ jobs: [] }),
     jobsStatus: async () => { throw new Error('no job is selected in this test'); },
     jobsOutput: async () => { throw new Error('no job is selected in this test'); },

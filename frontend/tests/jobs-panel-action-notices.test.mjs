@@ -25,6 +25,7 @@ test('saved cancel receipt shows its outcome without replay identity or prior-pr
     progress_observation: 'prior_progress_unknown', receipt: { action: 'cancel', command_id: 'cmd-1', receipt_id: 'receipt-1', waiter: null } };
   const client = {
     hostState: () => 'connected',
+    subscribeHostReady: () => () => undefined,
     jobsList: async () => ({ jobs: [job] }),
     jobsStatus: async () => ({ job, actions: [action], output_unavailable: true }),
     jobsOutput: async () => { throw new Error('output should be unavailable'); },
