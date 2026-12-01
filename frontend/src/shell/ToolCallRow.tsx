@@ -15,6 +15,7 @@ import './ToolCallRow.css';
 import './ToolCallRowCompact.css';
 import './ToolCallFullOutput.css';
 import { useTranscriptRowValue } from './TranscriptRowState';
+import { ToolResultThumbnails } from './ToolResultThumbnails';
 
 export interface ToolCallRowProps {
   readonly status: PresentationState;
@@ -115,7 +116,8 @@ export function ToolCallRow({
   return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
-    time={time} duration={duration} expanded={expanded} onToggle={() => setExpanded((value) => !value)} action={action}>
+    time={time} duration={duration} expanded={expanded} onToggle={() => setExpanded((value) => !value)} action={action}
+    collapsedContent={<ToolResultThumbnails blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
       ? <ToolResultContent blocks={shownBlocks ?? []} rowStateKey={rowStateKey} conversationId={conversationId} />

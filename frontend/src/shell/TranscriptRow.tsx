@@ -40,11 +40,13 @@ export interface TranscriptRowProps {
   readonly action?: ReactNode;
   /** Detail content, rendered under the row only while expanded. */
   readonly children?: ReactNode;
+  /** Compact independent controls shown with a collapsed row. */
+  readonly collapsedContent?: ReactNode;
 }
 
 export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord, stateColor, time, duration, expanded, onToggle, stateKind,
   toolCallId, contextMenuInput, contextMenuOutput, contextMenuMessageId, contextMenuMarkdown,
-  contextMenuFailed, action, children }: TranscriptRowProps) {
+  contextMenuFailed, action, children, collapsedContent }: TranscriptRowProps) {
   const focusRing = useFocusRing({ className: 'toolCallRow__toggle target-size' });
   const detailId = `transcript-row-detail-${useId().replace(/:/g, '')}`;
   const toggle = <button {...focusRing} type="button" aria-expanded={expanded} aria-controls={detailId} aria-label={ariaLabel} onClick={onToggle}>
@@ -63,6 +65,7 @@ export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord
     data-context-menu-markdown={contextMenuMarkdown}
     data-context-menu-failed={contextMenuFailed === undefined ? undefined : contextMenuFailed ? 'true' : 'false'}>
     {action === undefined || action === null ? toggle : <div className="toolCallRow__line">{toggle}{action}</div>}
+    {!expanded && collapsedContent}
     {expanded && <div className="toolCallRow__detail" id={detailId}>{children}</div>}
   </div>;
 }

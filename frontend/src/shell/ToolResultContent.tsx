@@ -53,8 +53,8 @@ function BlockView({ block, index, rowStateKey, conversationId }: { block: ToolR
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
-    ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentation={{ conversationId, source: 'generated' }} />
-    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentation={{ conversationId, source: 'tool' }} /></div>;
+    ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} />
+    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} /></div>;
   if (block.kind === 'json') return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
   if (block.kind === 'audio') {
     const src = safeObjectURI(block.uri);
