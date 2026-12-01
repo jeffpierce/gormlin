@@ -25,8 +25,8 @@ function outcomeValue(segment: TranscriptSegment): string | undefined {
 /** The outcome row's own operator text. The generic labels the projection
  * writes when it has no cause only repeat the outcome word, so they are not a cause. */
 function outcomeCause(segment: TranscriptSegment, outcome: string): string | undefined {
-  const call = (segment.kind === 'tool-call' ? segment.toolCall ?? {} : {}) as { detail?: string; error?: { message?: string } };
-  if (call.error?.message) return call.error.message;
+  const call = (segment.kind === 'tool-call' ? segment.toolCall ?? {} : {}) as { detail?: string; error?: { code?: string; message?: string } };
+  if (call.error?.message) return call.error.code ? `${call.error.code}: ${call.error.message}` : call.error.message;
   const detail = call.detail?.trim();
   return !detail || detail === `durable outcome: ${outcome}` || detail === `Terminal outcome: ${outcome}.` ? undefined : detail;
 }
@@ -86,7 +86,7 @@ export function compactStoppedMessages<T>(messages: readonly TranscriptMessage<T
   }
   const turns = new Map<string, { -readonly [K in keyof TurnOutcomeLabel]: TurnOutcomeLabel[K] }>();
   for (const [operationId, { outcome, cause }] of latestOutcomes) {
-    if (outcome === 'cancelled' || outcome === 'interrupted') turns.set(operationId, { outcome, operationId, cause: outcome === 'interrupted' ? cause : undefined, hostNoteOmitted: false, outcomeRowsOmitted: 0 });
+    if (outcome === 'cancelled' || outcome === 'interrupted') turns.set(operationId, { outcome, operationId, cause, hostNoteOmitted: false, outcomeRowsOmitted: 0 });
   }
   const output: TranscriptMessage<T>[] = [];
   for (const message of visibleMessages) {
@@ -101,7 +101,7 @@ export function compactStoppedMessages<T>(messages: readonly TranscriptMessage<T
       if (segment.kind !== 'text' || note === undefined) return [segment];
       turn.hostNoteOmitted = true;
       // The host's own sentence about this interruption is the most specific cause.
-      if (turn.outcome === 'interrupted') turn.cause = note.trim();
+      if (turn.cause === undefined) turn.cause = note.trim();
       const text = segment.text.slice(0, -note.length);
       return text ? [{ ...segment, text }] : [];
     });
