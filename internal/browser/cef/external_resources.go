@@ -63,54 +63,38 @@ func canonicalDirectory(raw string) (string, error) {
 	return root, nil
 }
 
+// externalResource serves the small, whole-body shell artifact images
+// (kind 1, https://gormlin-artifacts/<dir>/<name>.png). Content-addressed
+// objects (kind 2) stream with Range support through externalObjectOpen.
 func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 	roots := shellExternalRoots.Load()
-	if roots == nil || !utf8.ValidString(rawURL) {
+	if roots == nil || kind != 1 || !utf8.ValidString(rawURL) {
 		return externalError(404)
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" ||
-		(kind != 2 && (u.RawQuery != "" || u.ForceQuery)) {
+		u.RawQuery != "" || u.ForceQuery {
 		return externalError(404)
 	}
-	var root, mime string
-	download, filename := false, ""
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
-	switch kind {
-	case 1:
-		if u.Host != "gormlin-artifacts" || len(parts) != 2 ||
-			!safeResourcePart(parts[0]) || !safeResourcePart(parts[1]) {
-			return externalError(404)
-		}
-		root = roots.artifacts
-		switch strings.ToLower(filepath.Ext(parts[1])) {
-		case ".png":
-			mime = "image/png"
-		case ".jpg", ".jpeg":
-			mime = "image/jpeg"
-		case ".gif":
-			mime = "image/gif"
-		case ".webp":
-			mime = "image/webp"
-		default:
-			return externalError(404)
-		}
-	case 2:
-		if u.Host != "gormlin-objects" || len(parts) != 4 || parts[0] != "sha256" ||
-			len(parts[1]) != 2 || len(parts[2]) != 2 || len(parts[3]) != 64 ||
-			!lowerHex(parts[3]) || parts[1] != parts[3][:2] || parts[2] != parts[3][2:4] {
-			return externalError(404)
-		}
-		var validQuery bool
-		download, filename, validQuery = externalObjectDownload(u)
-		if !validQuery {
-			return externalError(404)
-		}
-		root, mime = roots.objects, "application/octet-stream"
+	if u.Host != "gormlin-artifacts" || len(parts) != 2 ||
+		!safeResourcePart(parts[0]) || !safeResourcePart(parts[1]) {
+		return externalError(404)
+	}
+	var mime string
+	switch strings.ToLower(filepath.Ext(parts[1])) {
+	case ".png":
+		mime = "image/png"
+	case ".jpg", ".jpeg":
+		mime = "image/jpeg"
+	case ".gif":
+		mime = "image/gif"
+	case ".webp":
+		mime = "image/webp"
 	default:
 		return externalError(404)
 	}
-	path := filepath.Join(append([]string{root}, parts...)...)
+	path := filepath.Join(roots.artifacts, parts[0], parts[1])
 	file, err := os.Open(path)
 	if err != nil {
 		return externalError(404)
@@ -124,25 +108,14 @@ func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 		return externalError(413)
 	}
 	body, err := io.ReadAll(io.LimitReader(file, maxExternalResourceBytes+1))
-	if err != nil || (len(body) == 0 && kind != 2) {
+	if err != nil || len(body) == 0 {
 		return externalError(404)
 	}
 	if len(body) > maxExternalResourceBytes {
 		return externalError(413)
 	}
-	if kind == 2 {
-		mime = externalResourceMIME(body)
-	}
-	disposition := ""
-	if download {
-		disposition = externalDownloadDisposition(filename, mime)
-		if disposition == "" {
-			return externalError(404)
-		}
-	}
-	return body, mime, disposition, 200
+	return body, mime, "", 200
 }
-
 func safeResourcePart(part string) bool {
 	return part != "" && part != "." && part != ".." &&
 		!strings.ContainsAny(part, "/\\:*?\"<>|\x00") && utf8.ValidString(part)

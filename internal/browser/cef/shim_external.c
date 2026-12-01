@@ -13,8 +13,12 @@ typedef struct {
   int status;
   int body_len;
   int offset;
+  /* Streaming objects (kind 2): the body stays in Go and is read per chunk. */
+  unsigned long long handle;
+  long long length;
   char mime[64];
   char disposition[256];
+  char content_range[96];
   unsigned char body[];
 } external_resource_t;
 
@@ -56,7 +60,8 @@ static void CEF_CALLBACK external_headers(cef_resource_handler_t* self,
   unsigned short disposition_units[256];
   cef_string_t mime;
   int i, disposition_length;
-  if (response_length != NULL) *response_length = resource->body_len;
+  if (response_length != NULL)
+    *response_length = resource->handle != 0 ? resource->length : resource->body_len;
   if (redirect_url != NULL) memset(redirect_url, 0, sizeof(*redirect_url));
   if (response == NULL) return;
   response->set_status(response, resource->status);
@@ -66,6 +71,19 @@ static void CEF_CALLBACK external_headers(cef_resource_handler_t* self,
   response->set_mime_type(response, &mime);
   external_set_header(response, SHIM_UTF16_LITERAL("Access-Control-Allow-Origin"),
                       SHIM_UTF16_LITERAL("*"));
+  if (resource->kind == 2 && (resource->status == 200 || resource->status == 206 ||
+                              resource->status == 416))
+    external_set_header(response, SHIM_UTF16_LITERAL("Accept-Ranges"),
+                        SHIM_UTF16_LITERAL("bytes"));
+  if (resource->content_range[0] != 0) {
+    unsigned short range_units[96];
+    int range_length;
+    for (range_length = 0; range_length < 95 && resource->content_range[range_length] != 0;
+         range_length++)
+      range_units[range_length] = (unsigned short)(unsigned char)resource->content_range[range_length];
+    range_units[range_length] = 0;
+    external_set_header(response, SHIM_UTF16_LITERAL("Content-Range"), range_units);
+  }
   if (resource->disposition[0] != 0) {
     for (disposition_length = 0;
          disposition_length < 255 && resource->disposition[disposition_length] != 0;
@@ -87,6 +105,15 @@ static int CEF_CALLBACK external_read(cef_resource_handler_t* self,
   (void)callback;
   if (bytes_read != NULL) *bytes_read = 0;
   if (bytes_read == NULL || data_out == NULL || bytes_to_read <= 0) return 0;
+  if (resource->handle != 0) {
+    int got = goCefExternalRead(resource->handle, data_out, bytes_to_read);
+    if (got <= 0) {
+      resource->handle = 0; /* Go closed the stream at its end or on error. */
+      return 0;
+    }
+    *bytes_read = got;
+    return 1;
+  }
   remaining = resource->body_len - resource->offset;
   if (remaining <= 0) return 0;
   count = remaining < bytes_to_read ? remaining : bytes_to_read;
@@ -97,7 +124,18 @@ static int CEF_CALLBACK external_read(cef_resource_handler_t* self,
 }
 
 static void CEF_CALLBACK external_cancel(cef_resource_handler_t* self) {
-  (void)self;
+  external_resource_t* resource = (external_resource_t*)self;
+  if (resource->handle != 0) {
+    goCefExternalClose(resource->handle, 2);
+    resource->handle = 0;
+  }
+}
+
+/* Runs once when CEF drops the last reference, covering a response CEF
+ * abandoned without calling cancel. Closing an already closed handle is a no-op. */
+static void external_destroy(void* self) {
+  external_resource_t* resource = (external_resource_t*)self;
+  if (resource->handle != 0) goCefExternalClose(resource->handle, 3);
 }
 
 static cef_resource_handler_t* CEF_CALLBACK external_create(
@@ -109,6 +147,9 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
   unsigned char* body = NULL;
   char* mime = NULL;
   char* disposition = NULL;
+  char* content_range = NULL;
+  unsigned long long handle = 0;
+  long long length = 0;
   int body_len = 0, status = 0, ok;
   int kind = self == g_artifacts_factory ? 1 : 2;
   (void)browser;
@@ -121,9 +162,25 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
       p_cef_string_userfree_utf16_free((void*)raw_url);
     return NULL;
   }
-  ok = goCefExternalLookup((const unsigned short*)raw_url->str,
-                           (int)raw_url->length, kind, &body, &body_len,
-                           &mime, &disposition, &status);
+  if (kind == 2) {
+    cef_string_userfree_t range_header = NULL;
+    cef_string_t range_name;
+    if (request->get_header_by_name != NULL) {
+      external_set_str(&range_name, SHIM_UTF16_LITERAL("Range"));
+      range_header = request->get_header_by_name(request, &range_name);
+    }
+    ok = goCefExternalOpen((const unsigned short*)raw_url->str, (int)raw_url->length,
+                           range_header != NULL ? (const unsigned short*)range_header->str : NULL,
+                           range_header != NULL ? (int)range_header->length : 0, &handle,
+                           &length, &body, &body_len, &mime, &disposition, &content_range,
+                           &status);
+    if (range_header != NULL && p_cef_string_userfree_utf16_free != NULL)
+      p_cef_string_userfree_utf16_free((void*)range_header);
+  } else {
+    ok = goCefExternalLookup((const unsigned short*)raw_url->str,
+                             (int)raw_url->length, kind, &body, &body_len,
+                             &mime, &disposition, &status);
+  }
   if (p_cef_string_userfree_utf16_free != NULL)
     p_cef_string_userfree_utf16_free((void*)raw_url);
   if (!ok || body == NULL || body_len < 0 || body_len > EXTERNAL_MAX_BYTES ||
@@ -131,14 +188,19 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
     if (body != NULL) free(body);
     if (mime != NULL) free(mime);
     if (disposition != NULL) free(disposition);
+    if (content_range != NULL) free(content_range);
+    if (handle != 0) goCefExternalClose(handle, 2);
     return NULL;
   }
-  resource = (external_resource_t*)shim_nav_rc_new(
-      sizeof(cef_resource_handler_t), sizeof(external_resource_t) + (size_t)body_len);
+  resource = (external_resource_t*)shim_nav_rc_new_dtor(
+      sizeof(cef_resource_handler_t), sizeof(external_resource_t) + (size_t)body_len,
+      external_destroy);
   if (resource == NULL) {
     free(body);
     free(mime);
     free(disposition);
+    if (content_range != NULL) free(content_range);
+    if (handle != 0) goCefExternalClose(handle, 2);
     return NULL;
   }
   resource->kind = kind;
@@ -148,6 +210,13 @@ static cef_resource_handler_t* CEF_CALLBACK external_create(
   resource->mime[sizeof(resource->mime) - 1] = 0;
   strncpy(resource->disposition, disposition, sizeof(resource->disposition) - 1);
   resource->disposition[sizeof(resource->disposition) - 1] = 0;
+  if (content_range != NULL) {
+    strncpy(resource->content_range, content_range, sizeof(resource->content_range) - 1);
+    resource->content_range[sizeof(resource->content_range) - 1] = 0;
+    free(content_range);
+  }
+  resource->handle = handle;
+  resource->length = length;
   memcpy(resource->body, body, (size_t)body_len);
   free(body);
   free(mime);
