@@ -37,7 +37,7 @@ func isConversationArchiveSchema(schema string) bool {
 func conversationArchiveRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger) (any, error) {
 	store, ok := deps.Conversations.(seam.ConversationArchiveStore)
 	if !ok {
-		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Archiving conversations is unavailable in this host."}
+		return nil, unwiredRouteOwner("Archiving conversations is unavailable in this host.")
 	}
 	if env.SchemaVersion == SchemaConversationArchived {
 		var query struct {
@@ -50,7 +50,7 @@ func conversationArchiveRequest(ctx context.Context, env Envelope, deps Deps, lo
 			return pager.ListArchivedConversationPage(ctx, query.Cursor)
 		}
 		if query.Cursor != "" {
-			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Archive pagination is unavailable in this host."}
+			return nil, unwiredRouteOwner("Archive pagination is unavailable in this host.")
 		}
 		return store.ListArchivedConversations(ctx)
 	}

@@ -18,7 +18,7 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if deps.Usage == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "usage authority is unavailable", log)
+		r.replyUnwired(env, "usage authority is unavailable", log)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {

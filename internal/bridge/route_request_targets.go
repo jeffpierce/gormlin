@@ -14,7 +14,7 @@ func init() {
 
 func (r *Router) routeRequestTargets(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.RequestTargets == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Request targets are unavailable.", log)
+		r.replyUnwired(env, "Request targets are unavailable.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {

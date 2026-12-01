@@ -15,7 +15,7 @@ func (r *Router) routeHostDiagnostics(env Envelope, deps Deps, log *slog.Logger)
 		return
 	}
 	if deps.HostDiagnostics == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "host diagnostics are unavailable", log)
+		r.replyUnwired(env, "host diagnostics are unavailable", log)
 		return
 	}
 	log.Info("bridge: route", "lane", seam.LaneDiagnostic, "schema", SchemaHostDiagnostics)
