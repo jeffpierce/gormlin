@@ -120,7 +120,7 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 		"outcome", "ok", "http_status", out.httpStatus, "loads", out.loads, "popups_refused", out.popupsRefused,
 		"text_chars", textChars, "truncated", out.page.Truncated,
 		"document_ready_state", readyState(out.page.DocumentReadyState), "content_type", mediaType(out.page.ContentType),
-		"load_ms", out.loadMS, "settle_ms", out.settleMS, "read_ms", out.readMS, "duration_ms", time.Since(began).Milliseconds())
+		"load_ms", out.loadMS, "settle_ms", out.settleMS, "render_wait_ms", out.renderWaitMS, "read_ms", out.readMS, "duration_ms", time.Since(began).Milliseconds())
 	meta := fmt.Sprintf(actionName+" ok: fetch_id=%s http_status=%d text_chars=%d text_cap_chars=%d truncated=%t popups_refused=%d",
 		fetchID, out.httpStatus, textChars, TextCapChars, out.page.Truncated, out.popupsRefused)
 	if out.page.Truncated {
@@ -128,7 +128,8 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 	}
 	if textChars == 0 {
 		note := emptyNote(out.page)
-		slog.InfoContext(ctx, "web_fetch empty page", "module", module, "fetch_id", fetchID, "host", host, "effect", "page_returned_without_text", "detail", note)
+		slog.DebugContext(ctx, "web_fetch page empty after render wait", "module", module, "fetch_id", fetchID, "host", host,
+			"document_ready_state", readyState(out.page.DocumentReadyState), "render_wait_ms", out.renderWaitMS, "effect", "agent_received_empty_page_note")
 		meta += "\nnote: " + note
 	}
 	return tools.TextResult(meta + "\n" + frame.Text), nil

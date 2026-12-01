@@ -30,6 +30,7 @@ type outcome struct {
 	loadMS        int64
 	settleMS      int64
 	readMS        int64
+	renderWaitMS  int64
 }
 
 // run loads the page in an already-open session: it waits for load
@@ -76,14 +77,10 @@ func run(ctx context.Context, s Session) (outcome, *failure) {
 		}
 	}
 	out.settleMS = time.Since(settleBegan).Milliseconds()
-	readBegan := time.Now()
-	page, err := s.Read(ctx)
-	out.readMS = time.Since(readBegan).Milliseconds()
-	if err != nil {
-		if ctx.Err() != nil {
-			return out, timeoutFailure(ctx, "reading the rendered page")
-		}
-		return out, &failure{"ERR-WEB-FETCH-READ", "the loaded page could not be read: " + err.Error()}
+	page, readMS, waitMS, f := readRenderedPage(ctx, s, renderWait, renderPoll)
+	out.readMS, out.renderWaitMS = readMS, waitMS
+	if f != nil {
+		return out, f
 	}
 	out.page = page
 	return out, nil

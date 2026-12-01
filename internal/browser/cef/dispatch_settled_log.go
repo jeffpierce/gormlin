@@ -5,9 +5,10 @@ package cef
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
+
+var ErrStageFeedSuperseded = errors.New("browser stage feed superseded")
 
 // slowDispatchSettle is the settle time at which a successful dispatch is
 // worth a line at Info: a browser action that took this long is a page or a
@@ -29,7 +30,7 @@ func (h *Host) logSettled(r *doRequest, err error, started bool) {
 	switch {
 	case err != nil:
 		attrs = append(attrs, "error", err.Error())
-		if strings.Contains(err.Error(), "browser stage feed superseded") {
+		if errors.Is(err, ErrStageFeedSuperseded) {
 			h.log.Debug("cef.dispatch.settled", append(attrs, "cause", "superseded")...)
 			return
 		}

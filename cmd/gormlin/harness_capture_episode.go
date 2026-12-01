@@ -1,9 +1,14 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/capture"
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 const captureWarningAfter = 3
@@ -55,4 +60,20 @@ func reportHarnessCaptureSuccess(log *slog.Logger, feature, callID string) {
 			"feature", feature, "tool_call_id", callID, "prior_cause", cause, "failed_attempts", tries,
 			"outage_ms", time.Since(first).Milliseconds())
 	}
+}
+
+func harnessCaptureWorkerAttrs(err error) []any {
+	var worker *capture.Error
+	if !errors.As(err, &worker) || worker == nil || worker.Stage != "decode_response" {
+		return nil
+	}
+	attrs := make([]any, 0, 4)
+	processError, _ := diag.RedactText(worker.ProcessError)
+	attrs = append(attrs, "process_error", processError)
+	stderr, _ := diag.RedactText(worker.WorkerStderrTail)
+	if len(stderr) > 2048 {
+		stderr = stderr[len(stderr)-2048:]
+	}
+	attrs = append(attrs, "worker_stderr_tail", strings.TrimSpace(stderr))
+	return attrs
 }

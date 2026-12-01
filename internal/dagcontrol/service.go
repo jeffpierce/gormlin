@@ -131,7 +131,7 @@ func (s *Service) QueryDAG(ctx context.Context, q seam.DAGQuery) (seam.DAGSnapsh
 	return s.cfg.Store.QueryDAG(ctx, q)
 }
 
-// hold backs a run off after a failed stage and reports the hold once per reason.
+// hold backs a run off after a failed stage and warns once per uninterrupted outage.
 // It reports whether the hold was recorded: a stage cut short by the
 // service closing is not a hold, and the run is passed again on restart.
 func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapsed time.Duration) bool {
@@ -142,7 +142,9 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	prior := s.holds[run]
 	now := time.Now()
 	tries, first, warned := 1, now, false
-	if prior.reason == reason {
+	if prior.tries > 0 {
+		// A streak ends only when a pass succeeds. Changes in the failing stage
+		// or cause still belong to the same outage for this run.
 		tries, first, warned = prior.tries+1, prior.first, prior.warned
 		if first.IsZero() {
 			first = now
@@ -156,21 +158,15 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		delay = time.Minute
 	}
 	var typed seam.TypedError
-	if prior.reason != reason && errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
-		// The run's conversation is gone (deleted). A finished run owes nothing; an unfinished one cannot
-		// advance. Either way this is a state to report once, not a degradation to warn about.
-		level := slog.LevelInfo
-		if terminalRunState(state) {
-			level = slog.LevelDebug
-		}
-		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "hold_reason", reason, causeAttr(err),
-			"effect", "the run is not advanced or reconciled")
-	} else {
+	parked := errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
+	if !parked {
 		attrs := []any{"run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err), "elapsed", elapsed, "retry_in", delay,
 			"effect", "this run was not advanced at the " + stage + " step; it is tried again after retry_in, other runs continue"}
 		if tries >= 3 || now.Sub(first) >= 30*time.Second {
 			if !warned {
-				s.cfg.Logger.Warn("DAG reconciliation held", attrs...)
+				s.cfg.Logger.Warn("DAG run is stuck; inspect its reconciliation hold", append(attrs,
+					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds(),
+					"operator_action", "inspect the held run and address the cause before retrying")...)
 			}
 			warned = true
 		} else {
@@ -181,7 +177,7 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		clear(s.holds)
 	}
 	s.holds[run] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
-		parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
+		parked: parked}
 	return true
 }
 

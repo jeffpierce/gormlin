@@ -62,9 +62,11 @@ type Result struct {
 	Metadata Metadata `json:"metadata"`
 }
 type Error struct {
-	Code    string `json:"code"`
-	Stage   string `json:"stage"`
-	HRESULT uint32 `json:"hresult"`
+	Code             string `json:"code"`
+	Stage            string `json:"stage"`
+	HRESULT          uint32 `json:"hresult"`
+	ProcessError     string `json:"-"`
+	WorkerStderrTail string `json:"-"`
 }
 
 func (e *Error) Error() string {

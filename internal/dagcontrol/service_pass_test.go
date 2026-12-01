@@ -76,7 +76,7 @@ func TestChildCaptureContentionWarnsOnceAfterThirdAttemptAndRecovers(t *testing.
 		t.Fatalf("first two attempts were not debug only: %s", out.String())
 	}
 	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
-	if strings.Count(out.String(), "level=WARN") != 1 {
+	if strings.Count(out.String(), "level=WARN") != 1 || !strings.Contains(out.String(), "DAG run is stuck") || !strings.Contains(out.String(), "cause.type=child_capture_in_progress") || !strings.Contains(out.String(), "operator_action=") {
 		t.Fatalf("third attempt did not emit exactly one warning: %s", out.String())
 	}
 	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
@@ -101,6 +101,63 @@ func TestChildCaptureContentionWarnsAtThirtySeconds(t *testing.T) {
 	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
 	if strings.Count(out.String(), "level=WARN") != 1 {
 		t.Fatalf("30-second outage did not emit one warning: %s", out.String())
+	}
+}
+
+func TestNotDueCleanPassKeepsDependencyAdmissionOutageStreak(t *testing.T) {
+	var out bytes.Buffer
+	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{}}
+	run := seam.DAGRunSummary{RunID: "run-stuck", State: "running"}
+	for i := 0; i < 6; i++ {
+		if !s.hold(run.RunID, string(run.State), "dependency_admission", errors.New("admission unavailable"), time.Second) {
+			t.Fatal("failure was not held")
+		}
+		s.recordRun(nil, run, "dependency_admission", nil, time.Now(), false)
+	}
+	if state := s.holds[run.RunID]; state.tries != 6 || !state.warned {
+		t.Fatalf("not-due pass erased hold episode: %+v", state)
+	}
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("six failures with not-due clean passes must warn once: %s", out.String())
+	}
+}
+
+func TestConversationMissingRemainsSilentWhenRepeated(t *testing.T) {
+	var out bytes.Buffer
+	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{}}
+	err := seam.TypedError{Code: seam.CodeConversationMissing, Message: "parent conversation missing"}
+	for i := 0; i < 5; i++ {
+		s.hold("deleted-run", "running", "source_reconcile", err, time.Second)
+	}
+	if !s.holds["deleted-run"].parked || out.Len() != 0 {
+		t.Fatalf("deleted conversation hold was not silent and parked: hold=%+v logs=%s", s.holds["deleted-run"], out.String())
+	}
+}
+
+func TestHoldStreakSurvivesCauseFlappingAndRelease(t *testing.T) {
+	var out bytes.Buffer
+	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{}}
+	for i, err := range []error{errors.New("first cause"), errors.New("second cause"), errors.New("first cause")} {
+		stage := "source_reconcile"
+		if i == 1 {
+			stage = "dependency_admission"
+		}
+		s.hold("flapping-run", "running", stage, err, time.Second)
+	}
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("three failures across causes did not warn once: %s", out.String())
+	}
+	s.releaseHolds()
+	if len(s.holds) != 1 || !s.holds["flapping-run"].warned {
+		t.Fatalf("release erased outage episode: %+v", s.holds)
+	}
+	s.hold("flapping-run", "running", "source_reconcile", errors.New("third cause"), time.Second)
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("same outage warned again after release: %s", out.String())
+	}
+	s.recoverHold("flapping-run")
+	if strings.Count(out.String(), "level=INFO") != 1 || !strings.Contains(out.String(), "DAG reconciliation recovered") {
+		t.Fatalf("warned outage recovery receipt missing: %s", out.String())
 	}
 }
 

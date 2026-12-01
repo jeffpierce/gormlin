@@ -63,9 +63,10 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		}
 		result, err := capture.CaptureWithDispatcher(ctx, nativeView, uint32(os.Getpid()), host.DoContext)
 		if err != nil {
-			reportHarnessCaptureFailure(log, "harness screenshot failed", fmt.Sprintf("%T:%v", err, err),
-				"tool_call_id", call.ID, "native_target", nativeView, "cause_type", fmt.Sprintf("%T", err), "cause", err,
-				"elapsed_ms", time.Since(started).Milliseconds())
+			attrs := []any{"tool_call_id", call.ID, "native_target", nativeView, "cause_type", fmt.Sprintf("%T", err), "cause", err,
+				"elapsed_ms", time.Since(started).Milliseconds()}
+			attrs = append(attrs, harnessCaptureWorkerAttrs(err)...)
+			reportHarnessCaptureFailure(log, "harness screenshot failed", fmt.Sprintf("%T:%v", err, err), attrs...)
 			return tools.ToolResult{}, fmt.Errorf("harness_screenshot: capture: %w", err)
 		}
 		reportHarnessCaptureSuccess(log, "harness_screenshot", call.ID)

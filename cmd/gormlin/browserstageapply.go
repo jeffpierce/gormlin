@@ -34,7 +34,7 @@ func (b *browserWiring) applyStageRect(ctx context.Context, ev bridge.StageRectE
 	}
 	activeGuard := func() error {
 		if !b.persistence.stageApply.current(sequence) {
-			return errors.New("browser stage feed superseded")
+			return cef.ErrStageFeedSuperseded
 		}
 		b.mu.Lock()
 		defer b.mu.Unlock()

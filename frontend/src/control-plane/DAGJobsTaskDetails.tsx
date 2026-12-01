@@ -14,6 +14,7 @@ import { controlPlaneError } from './useControlPlane';
 import { reasonText } from './reasonText';
 import { controlDispositionText } from './controlDisposition';
 import { abandonedRetryWarning, retryLabel, taskControlCommand, taskControls } from './taskControls';
+import { worktreeOfferLabel } from '../dag/worktreeOfferLabel.mjs';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
@@ -73,7 +74,7 @@ function Attempt({ client, agentName: name, task, attempt, current, taskById, op
     <button type="button" disabled={!attempt.child.conversation_id || opening !== null} onClick={() => { void onOpen(attempt.child.conversation_id); }}>{opening === attempt.child.conversation_id ? 'Opening child conversation…' : 'Open child conversation'}</button>
     {openError && openError.conversationId === attempt.child.conversation_id && <p className="dagJobs__error" role="alert"><CodedMessage text={openError.message} /></p>}
     {attempt.cancel_requested && <p>Cancellation requested.</p>}
-    {attempt.worktree && <p className="dagJobs__ids">Worktree {reasonText(attempt.worktree.state).toLowerCase()} · branch {attempt.worktree.branch}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
+    {attempt.worktree && <p className="dagJobs__ids">Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, reasonText(attempt.worktree.state).toLowerCase())} · branch {attempt.worktree.branch}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagJobs__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagJobs__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {dateText(report.created_at)}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p className="dagJobs__ids">Uses results from: {attempt.dependencies.map((dependency) => { const source = taskById.get(dependency.task_id); return `${source ? taskTitle(source) : 'a task no longer listed'} (${attemptName(source, dependency.attempt_id)})`; }).join('; ')}</p>}

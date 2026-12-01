@@ -18,6 +18,7 @@ import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
 import { controlDispositionText } from '../control-plane/controlDisposition';
 import { abandonedRetryWarning, isLocalAbandonment, retryLabel, taskControlCommand, taskControls } from '../control-plane/taskControls';
+import { worktreeOfferLabel } from './worktreeOfferLabel.mjs';
 import { adminErrorText } from '../admin/adminErrorText';
 import { useDisclosureOpen } from './useDisclosureOpen';
 import { classifyDAGMutationFailure } from './dagMutationFailure';
@@ -251,7 +252,7 @@ function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId,
     <p className="dagRuns__ids">Child {childID || 'unavailable'} · head {attempt.child.head_id || 'unavailable'} · created {attempt.created_at}</p>
     <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? 'Open child conversation unavailable' : childOpenId === childID ? `Opening child conversation ${childID}` : `Open child conversation ${childID}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
     {attempt.cancel_requested && <p className="dagRuns__ids">Cancel requested{attempt.cancel_response ? ` · response ${attempt.cancel_response}` : ''}</p>}
-    {attempt.worktree && <p className="dagRuns__ids">Worktree {attempt.worktree.state} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
+    {attempt.worktree && <p className="dagRuns__ids">Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, attempt.worktree.state)} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p className="dagRuns__ids">Dependencies: {attempt.dependencies.map((dependency) => `${taskById.get(dependency.task_id)?.spec.key || dependency.task_id} → attempt ${dependency.attempt_id} · result ${dependency.result_id} · receipt ${dependency.receipt_id}`).join('; ')}</p>}
