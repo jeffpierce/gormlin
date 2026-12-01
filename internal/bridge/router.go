@@ -196,7 +196,7 @@ func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	log.Info("bridge: route", "lane", seam.LaneCancel, "target_operation_id", payload.TargetOperationID)
 	ok, rej := deps.Lanes.SubmitRequest(seam.LaneCancel, env, func(ctx context.Context) {
-		outcome, err := deps.Authority.Cancel(ctx, payload.TargetOperationID)
+		outcome, err := deps.Authority.Cancel(seam.WithCancelActor(ctx, seam.CancelActorOperator, "message.cancel"), payload.TargetOperationID)
 		if err != nil {
 			log.Error("bridge: cancel authority error", "error_type", "transport", "error", err.Error(), "target_operation_id", payload.TargetOperationID)
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)

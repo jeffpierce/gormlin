@@ -104,7 +104,8 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 			deliveryCause = "host_reply_records_disagreed"
 		}
 		operation = reply.Invocation.Accepted.OperationID
-		outcome, cancelErr := s.cfg.Messages.Cancel(ctx, operation)
+		// The child's turn records the DAG run that stopped it, never "the operator" (gormlin_bugs:349).
+		outcome, cancelErr := s.cfg.Messages.Cancel(seam.WithCancelActor(ctx, "dag_run:"+string(w.RunID), "dag.stop_delivery."+via), operation)
 		if cancelErr != nil {
 			return "", cancelErr
 		}

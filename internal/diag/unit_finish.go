@@ -157,6 +157,12 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 	shutdownCancellation := hostShutdownCancellation(err) ||
 		(setCause.Code == seam.CodeCancelled && setCause.Type == seam.HostShutdownCauseType)
 	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable, shutdownCancellation)
+	req, requested := u.requestedCancel(ev.Outcome, ev.Panicked)
+	if requested && !actionable {
+		// A requested cancel broke nothing: an INFO receipt whatever the
+		// effect, never a must-record failure a parent names (unit_cancel.go).
+		ev.MustRecord, ev.Level = false, slog.LevelInfo
+	}
 	if durable && !ev.MustRecord {
 		ev.MustRecord = true // at its own level: a durable mark never raises one
 	}
@@ -180,6 +186,15 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.Cause = setCause
 	case err != nil && ev.Outcome != seam.UnitOutcomeCompleted && ev.Outcome != seam.UnitOutcomeNoop:
 		ev.Cause = causeFromError(err)
+	}
+	switch {
+	case ev.Outcome != seam.UnitOutcomeCancelled || ev.Panicked || shutdownCancellation:
+	case requested:
+		ev.Fields = append(ev.Fields, u.cancelFields(req, true)...)
+		ev.Cause = requestedCancelCause(ev.Cause, req)
+	case u.contextEnded():
+		ev.Fields = append(ev.Fields, u.cancelFields(req, false)...)
+		ev.Cause = u.unrequestedCancelCause(ev.Cause)
 	}
 	ev.Cause = boundCause(ev.Cause)
 	if !ev.Panicked {

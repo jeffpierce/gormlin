@@ -67,7 +67,7 @@ func (h *policyParkHost) RulePolicyPark(ctx context.Context, command seam.Policy
 		// A stale ready card can race grant consumption. Reach the actual
 		// current worker immediately as well as retaining the durable fence.
 		// NotFound leaves cold recovery responsible; it is not cancellation proof.
-		outcome, cancelErr := h.messages.Cancel(ctx, receipt.OperationID)
+		outcome, cancelErr := h.messages.Cancel(seam.WithCancelActor(ctx, "policy_park:"+string(receipt.ParkID), "policy_park.cancel"), receipt.OperationID)
 		h.log.Info("policypark.cancel_signalled", "module", "conversation", "operation_id", receipt.OperationID,
 			"park_id", receipt.ParkID, "ruling_command_id", receipt.CommandID, "runtime_outcome", outcome,
 			"terminal_written", false)

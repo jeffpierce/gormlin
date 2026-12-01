@@ -46,7 +46,8 @@ type providerAttemptEnd struct {
 	failure     provider.HTTPRetryFailure
 	dispatchErr error
 	decision    string
-	deliveryErr error // the answer could not be passed downstream
+	deliveryErr error           // the answer could not be passed downstream
+	ctx         context.Context // the unit's own: whether a cancel was requested
 }
 
 // sendEffect is what the adapter's outcome shows about the request: none when
@@ -199,7 +200,7 @@ func (e *providerAttemptEnd) unpagedEnd(err error) seam.UnitOutcome {
 
 func (e *providerAttemptEnd) noErrorOutcome() seam.UnitOutcome {
 	if e.result.Failure == nil && e.result.TerminalEventType == seam.StreamMessageCancelled {
-		return seam.UnitOutcomeCancelled
+		return e.cancelledTerminalOutcome()
 	}
 	return seam.UnitOutcomeFailed
 }
@@ -207,6 +208,9 @@ func (e *providerAttemptEnd) noErrorOutcome() seam.UnitOutcome {
 func (e *providerAttemptEnd) noErrorCause() seam.Cause {
 	if c, ok := durableDispatchCause(nil, e.result.Failure); ok {
 		return c
+	}
+	if e.result.TerminalEventType == seam.StreamMessageCancelled {
+		return e.cancelledTerminalCause()
 	}
 	terminal := string(e.result.TerminalEventType)
 	if terminal == "" {

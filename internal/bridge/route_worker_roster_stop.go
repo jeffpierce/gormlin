@@ -24,7 +24,7 @@ func (r *Router) stopChild(ctx context.Context, env Envelope, deps Deps, log *sl
 	var operation seam.OpaqueID
 	if req.OperationID != "" {
 		var err error
-		if outcome, err = deps.Authority.Cancel(ctx, req.OperationID); err != nil {
+		if outcome, err = deps.Authority.Cancel(seam.WithCancelActor(ctx, seam.CancelActorOperator, "worker_roster.stop"), req.OperationID); err != nil {
 			log.Warn("worker child stop: cancel failed", append(fields, "decision_point", "message_authority_cancel", "cause", err.Error())...)
 		} else {
 			acted, operation = true, req.OperationID
@@ -63,7 +63,7 @@ func (r *Router) stopChild(ctx context.Context, env Envelope, deps Deps, log *sl
 	// The retained stop names the latest accepted operation; it may be newer than the one the page saw.
 	if result.Invocation != nil && result.Invocation.Accepted.OperationID != "" && result.Invocation.Accepted.OperationID != operation {
 		latest := result.Invocation.Accepted.OperationID
-		if latestOutcome, cancelErr := deps.Authority.Cancel(ctx, latest); cancelErr != nil {
+		if latestOutcome, cancelErr := deps.Authority.Cancel(seam.WithCancelActor(ctx, seam.CancelActorOperator, "worker_roster.stop"), latest); cancelErr != nil {
 			log.Warn("worker child stop: cancel of the latest operation failed", append(fields, "target_operation_id", latest, "cause", cancelErr.Error())...)
 		} else {
 			operation, outcome = latest, latestOutcome
