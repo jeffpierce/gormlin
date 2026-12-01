@@ -119,7 +119,7 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 					return
 				}
 				log.Info("plan request cancelled during reversible close", "module", "plan", "schema", env.SchemaVersion,
-					"cause", "reversible_close", "correlation_id", env.CorrelationID, "receipt", true)
+					"cause", "reversible_close", "error", err.Error(), "correlation_id", env.CorrelationID, "receipt", true)
 				r.replyError(env, seam.CodeCancelled, "Plan request was cancelled while the application close remained reversible.", log)
 				return
 			}
