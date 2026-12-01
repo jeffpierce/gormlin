@@ -94,6 +94,7 @@ func (b *requestBuilder) userSideImage(block seam.ContentBlock) bool {
 				note := provider.GeneratedImageAttachedNote(block, sizeReason == provider.ReplayTooLargeDownscaled)
 				b.pending = append(b.pending, wirePart{Text: note, textPresent: true}, wirePart{InlineData: mustRaw(blob)})
 				b.plan.media.bytes += int64(size)
+				b.plan.media.userParts++
 				b.plan.generated.Sent(block, sizeReason)
 				return true
 			}
