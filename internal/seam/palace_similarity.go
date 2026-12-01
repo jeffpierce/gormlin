@@ -105,6 +105,7 @@ type PalaceSimilarityRecord struct {
 // neighbors result if those counts cannot be qualified for its snapshot.
 type PalaceSimilarityNeighborsReply struct {
 	Database             string                        `json:"database"`
+	LimitAdjustment      *PalaceLimitAdjustment        `json:"limit_adjustment,omitempty"`
 	Generation           PalaceSimilarityGeneration    `json:"generation"`
 	Cohort               PalaceSimilarityCohort        `json:"cohort"`
 	Policy               PalaceSimilarityPolicy        `json:"policy"`

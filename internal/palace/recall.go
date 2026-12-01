@@ -167,6 +167,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		recallDone(unit, in.Database, 0, "", "", "refused", "recall_admission_refused")
 		return seam.PalaceRecallPage{}, err
 	}
+	s.logRecallLimitClamp(op, in.Database, normalized)
 	recordRecallAdmission(unit, normalized, 1)
 	if !validName(in.Database) {
 		recallDone(unit, in.Database, 0, "", "", "refused", "recall_database_invalid")
@@ -187,7 +188,11 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, err
 	}
 	defer view.Release()
-	return s.singleOnView(ctx, op, unit, view, normalized, vector, profile)
+	page, err = s.singleOnView(ctx, op, unit, view, normalized, vector, profile)
+	if err == nil {
+		page.LimitAdjustment = recallLimitAdjustment(normalized)
+	}
+	return page, err
 }
 
 // RecallMany is the multi-database call, scope database_global_multi_call. The
@@ -204,6 +209,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		recallDone(unit, "", 0, "", "", "refused", "recall_admission_refused")
 		return seam.PalaceRecallPage{}, err
 	}
+	s.logRecallLimitClamp(op, "", normalized)
 	databases, err := recallNormalizeDatabases(in.Databases)
 	if err != nil {
 		recallDone(unit, "", 0, "", "", "refused", "recall_databases_refused")
@@ -225,7 +231,20 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		return seam.PalaceRecallPage{}, err
 	}
 	defer views.Release()
-	return s.manyOnViews(ctx, op, unit, views, databases, normalized, vector, profile)
+	page, err = s.manyOnViews(ctx, op, unit, views, databases, normalized, vector, profile)
+	if err == nil {
+		page.LimitAdjustment = recallLimitAdjustment(normalized)
+	}
+	return page, err
+}
+
+func (s *RecallService) logRecallLimitClamp(operationID, database string, normalized recallNormalized) {
+	if normalized.LimitClamped && s.log != nil {
+		s.log.Info("palace recall limit clamped", "module", string(seam.ModulePalaceRecall),
+			"operation_id", operationID, "database", database, "decision_point", "recall_limit",
+			"requested_limit", normalized.RequestedLimit, "applied_limit", normalized.Limit,
+			"cause", "recall_limit_out_of_range", "effect", "recall continues", "receipt", true)
+	}
 }
 
 // embedQuery is stage 0's embedding capture. An embedding failure is not an

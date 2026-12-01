@@ -163,6 +163,7 @@ type PalaceRecallItem struct {
 // palace_recall tool and the HTTP/MCP face all return.
 type PalaceRecallPage struct {
 	Scope                  string                    `json:"scope"`
+	LimitAdjustment        *PalaceLimitAdjustment    `json:"limit_adjustment,omitempty"`
 	ScopeWarning           string                    `json:"scope_warning,omitempty"`
 	Results                []PalaceRecallItem        `json:"results"`
 	Count                  int                       `json:"count"`

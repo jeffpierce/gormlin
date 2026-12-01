@@ -60,20 +60,28 @@ const (
 // values every later stage reads. Vector and Cohort are filled by stage 0's
 // embedding capture in recall.go, not here.
 type recallNormalized struct {
-	Query         string
-	Limit         int
-	Filter        RecallPoolFilter
-	Opts          seam.RecallOptions
-	Intent        AuthorityIntent
-	IntentWarning string
+	Query          string
+	Limit          int
+	RequestedLimit int
+	LimitClamped   bool
+	Filter         RecallPoolFilter
+	Opts           seam.RecallOptions
+	Intent         AuthorityIntent
+	IntentWarning  string
+}
+
+func recallLimitAdjustment(normalized recallNormalized) *seam.PalaceLimitAdjustment {
+	if !normalized.LimitClamped {
+		return nil
+	}
+	return &seam.PalaceLimitAdjustment{Parameter: "limit", Requested: normalized.RequestedLimit, Applied: normalized.Limit}
 }
 
 // recallNormalize is stage 0, admission. It validates the request and
 // normalizes every bound before any View is acquired, so an invalid request is
 // ERR-PROTOCOL-UNQUALIFIED with no snapshot read at all. A caller sending
 // limit 0 gets the default rather than an empty page; an out-of-range limit is
-// refused rather than clamped, because silently answering a different question
-// than the one asked is worse than refusing.
+// clamped to the nearest allowed value and reported by the service.
 func recallNormalize(opts seam.RecallOptions) (recallNormalized, error) {
 	out := recallNormalized{Opts: opts}
 	// The query bound and the blank/UTF-8 rules match the semantic surface
@@ -93,11 +101,16 @@ func recallNormalize(opts seam.RecallOptions) (recallNormalized, error) {
 	out.Query = opts.Query
 
 	out.Limit = opts.Limit
+	out.RequestedLimit = opts.Limit
 	if out.Limit == 0 {
 		out.Limit = seam.PalaceRecallDefaultLimit
 	}
-	if out.Limit < seam.PalaceRecallMinLimit || out.Limit > seam.PalaceRecallMaxLimit {
-		return out, projectionRefused("The recall limit is outside the allowed range.", "recall_limit_out_of_range")
+	if out.Limit < seam.PalaceRecallMinLimit {
+		out.Limit = seam.PalaceRecallMinLimit
+		out.LimitClamped = opts.Limit != 0
+	} else if out.Limit > seam.PalaceRecallMaxLimit {
+		out.Limit = seam.PalaceRecallMaxLimit
+		out.LimitClamped = true
 	}
 
 	archive := opts.Archive

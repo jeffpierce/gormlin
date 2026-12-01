@@ -67,6 +67,22 @@ func similarityWirePolicy(p SimilarityPolicy) seam.PalaceSimilarityPolicy {
 // neighbors answers SimilarityNeighbors (similarity_service_unit.go), which
 // owns the read's unit event.
 func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
+	requestedLimit := in.Limit
+	if in.Limit < 0 {
+		in.Limit = 1
+	} else if in.Limit > 100 {
+		in.Limit = 100
+	}
+	if in.Limit != requestedLimit && s.projection != nil && s.projection.log != nil {
+		s.projection.log.Info("palace similarity limit clamped", "module", "palace_similarity",
+			"database", in.Database, "memory_id", in.MemoryID, "decision_point", "similarity_limit",
+			"requested_limit", requestedLimit, "applied_limit", in.Limit,
+			"cause", "projection_limit_invalid", "effect", "neighbors query continues", "receipt", true)
+	}
+	var limitAdjustment *seam.PalaceLimitAdjustment
+	if in.Limit != requestedLimit {
+		limitAdjustment = &seam.PalaceLimitAdjustment{Parameter: "limit", Requested: requestedLimit, Applied: in.Limit}
+	}
 	if err := similarityValidNeighborsRequest(in); err != nil {
 		return seam.PalaceSimilarityNeighborsReply{}, err
 	}
@@ -83,7 +99,7 @@ func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in s
 			return seam.PalaceSimilarityNeighborsReply{}, err
 		}
 		if !ok {
-			return seam.PalaceSimilarityNeighborsReply{Database: in.Database, State: string(ProjectionEmpty)}, nil
+			return seam.PalaceSimilarityNeighborsReply{Database: in.Database, State: string(ProjectionEmpty), LimitAdjustment: limitAdjustment}, nil
 		}
 		all, _, coverage, finishRead, ok, err = s.projection.readSelected(ctx, in.Database, selected, in.MemoryID, unlimited)
 		if err != nil {
@@ -162,16 +178,17 @@ func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in s
 		wire = append(wire, seam.PalaceSimilarityRecord{TargetID: record.Target, Score: record.Score, Rank: record.Rank, Reciprocal: record.Reciprocal, Margin: record.Margin})
 	}
 	reply := seam.PalaceSimilarityNeighborsReply{
-		Database:       in.Database,
-		Generation:     similarityWireGeneration(stamp.generation),
-		Cohort:         similarityWireCohort(stamp.builtUnder.Cohort),
-		Policy:         similarityWirePolicy(stamp.policy),
-		ConfigRevision: stamp.builtUnder.ConfigRevision,
-		State:          string(stamp.state),
-		BuiltAt:        similarityFormatBuiltAt(stamp),
-		Records:        wire,
-		Total:          total,
-		Returned:       len(wire),
+		Database:        in.Database,
+		LimitAdjustment: limitAdjustment,
+		Generation:      similarityWireGeneration(stamp.generation),
+		Cohort:          similarityWireCohort(stamp.builtUnder.Cohort),
+		Policy:          similarityWirePolicy(stamp.policy),
+		ConfigRevision:  stamp.builtUnder.ConfigRevision,
+		State:           string(stamp.state),
+		BuiltAt:         similarityFormatBuiltAt(stamp),
+		Records:         wire,
+		Total:           total,
+		Returned:        len(wire),
 	}
 	similarityApplyCoverage(&reply, coverage)
 	finishRead()
@@ -245,9 +262,6 @@ func similarityValidNeighborsRequest(in seam.PalaceSimilarityNeighborsRequest) e
 	}
 	if in.MemoryID <= 0 {
 		return projectionRefused("A Palace similarity neighbors request must name a positive memory_id.", "projection_memory_id_invalid")
-	}
-	if in.Limit < 0 || in.Limit > 100 {
-		return projectionRefused("A Palace similarity neighbors request's limit must be 1..100.", "projection_limit_invalid")
 	}
 	if in.MinScore != in.MinScore { // NaN check without importing math for one comparison
 		return projectionRefused("A Palace similarity neighbors request's min_score must be finite.", "projection_min_score_invalid")
