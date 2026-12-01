@@ -1,5 +1,6 @@
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { UISurface } from '../bridge/uiEventClient';
+import { reportRenderFailure } from './artifactFailureGate';
 import type { ArtifactReceipt } from './artifactTypes';
 
 /** Where an artifact is drawn: the chat's inline card, the Artifacts stage tab, or the Board's review slot. */
@@ -10,11 +11,10 @@ function identity(receipt: ArtifactReceipt): Record<string, string | number> {
   return { id: receipt.id, version: receipt.version, digest: receipt.digest, family: receipt.family, size: receipt.size };
 }
 
-/** A preview that could not be drawn: warned with its cause. The caller keeps Download on offer. */
+/** A preview that could not be drawn, logged per cause as one outage (artifactFailureGate). The caller keeps Download on offer. */
 export function artifactFailure(receipt: ArtifactReceipt, cause: unknown, surface: ArtifactSurfaceKind = 'chat'): string {
   const code = cause instanceof Error ? cause.message || cause.name || 'render_error' : typeof cause === 'string' ? cause : 'render_error';
-  reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: UI_SURFACE[surface], cause: code,
-    fields: { ...identity(receipt), surface } });
+  reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface });
   return 'This preview could not be shown. You can still download the file.';
 }
 
@@ -39,6 +39,18 @@ export function artifactOpened(receipt: ArtifactReceipt, surface: ArtifactSurfac
 export function artifactAutoOpenDecision(receipt: ArtifactReceipt, decision: string): void {
   reportActiveUIEvent({ level: 'debug', event: 'artifact.auto_open', surface: 'shell', cause: decision,
     fields: { ...identity(receipt), decision } });
+}
+
+/** Who made an artifact, in which run (operation) and when, and its content hash: what lets the operator tell two similar artifacts apart. */
+export function artifactProvenance(receipt: ArtifactReceipt): string {
+  const when = Date.parse(receipt.created_at);
+  const parts = [
+    receipt.author_agent ? `by ${receipt.author_agent.replace(/^agent:/, '')}` : '',
+    Number.isFinite(when) ? new Date(when).toLocaleString() : '',
+    receipt.operation_id ? `run ${receipt.operation_id.slice(0, 8)}` : '',
+    receipt.digest ? `sha256 ${receipt.digest.slice(0, 8)}` : '',
+  ];
+  return parts.filter((part) => part !== '').join(' · ');
 }
 
 export function formatArtifactSize(size: number): string {

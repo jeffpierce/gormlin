@@ -113,7 +113,7 @@ const (
 	// ModuleArtifacts is the Artifacts surface (internal/artifactsvc): list,
 	// read, previews, their cache and engine outages, and open/reveal receipts.
 	// ModuleArtifactPreview is the preview engines under it (PDF, spreadsheet,
-	// Office); rtifactpreview.office is its dotted descendant.
+	// Office); artifactpreview.office is its dotted descendant.
 	ModuleArtifacts       ModuleName = "artifacts"
 	ModuleArtifactPreview ModuleName = "artifactpreview"
 )

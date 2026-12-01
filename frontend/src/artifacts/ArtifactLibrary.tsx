@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { reportRenderFailure } from './artifactFailureGate';
+import { setAutoOpen, useAutoOpen } from './artifactPreferences';
 import type { ArtifactClient, ArtifactFamily, ArtifactReceipt } from './artifactTypes';
 import { ARTIFACT_FAMILIES, isArtifactFamily, parseArtifactReceipt } from './artifactTypes';
 import { formatArtifactSize } from './artifactHelpers';
@@ -23,6 +24,7 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
   const [local, setLocal] = useState<ArtifactReceipt | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const autoOpen = useAutoOpen();
   useEffect(() => {
     let active = true; setLoading(true); setError('');
     if (scope === 'chat' && !conversation) { setItems([]); setLoading(false); return () => { active = false; }; }
@@ -32,14 +34,12 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
       const parsed = rows.map((row) => parseArtifactReceipt(row));
       for (const [index, row] of parsed.entries()) if (!row) {
         const raw = rows[index] as unknown as Record<string, unknown>;
-        reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: 'shell', cause: 'receipt_invalid',
-          fields: { digest: typeof raw?.digest === 'string' ? raw.digest : 'unavailable', family: typeof raw?.family === 'string' ? raw.family : 'unknown', size: typeof raw?.size === 'number' ? raw.size : 0, surface: 'artifacts_tab' } });
+        reportRenderFailure('receipt_invalid', 'shell', { digest: typeof raw?.digest === 'string' ? raw.digest : 'unavailable', family: typeof raw?.family === 'string' ? raw.family : 'unknown', size: typeof raw?.size === 'number' ? raw.size : 0, surface: 'artifacts_tab' });
       }
       setItems(parsed.filter((row): row is ArtifactReceipt => row !== null).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
     }).catch((cause: unknown) => {
       if (!active) return;
-      reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: 'shell', cause: cause instanceof Error ? cause.message || cause.name : 'list_failed',
-        fields: { digest: 'unavailable', family: family || 'all', size: 0, surface: 'artifacts_tab' } });
+      reportRenderFailure(cause instanceof Error ? cause.message || cause.name : 'list_failed', 'shell', { digest: 'unavailable', family: family || 'all', size: 0, surface: 'artifacts_tab' });
       setError('Artifacts could not be loaded. Try again in a moment.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -56,6 +56,7 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
       </div>
       <label>Family <select value={family} onChange={(event) => setFamily(isArtifactFamily(event.target.value) ? event.target.value : '')}>
         <option value="">All families</option>{familyOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <label><input type="checkbox" checked={autoOpen} onChange={(event) => setAutoOpen(event.target.checked)} /> Open text artifacts automatically</label>
       <label>Search artifacts <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Title or filename" /></label>
     </header>
     {error && <p role="alert">{error}</p>}

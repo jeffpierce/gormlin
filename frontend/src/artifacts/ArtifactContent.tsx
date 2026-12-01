@@ -10,6 +10,9 @@ import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
 
 type Fail = (cause: unknown) => string;
 
+/** The CEF shell arms its navigation block on frames with exactly this name (shim_artifact_navigation.c); every artifact iframe carries it. */
+export const ARTIFACT_FRAME_NAME = 'gormlin-artifact-preview';
+
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const valid = hljs.getLanguage(language) ? language : 'plaintext';
   const value = valid === 'plaintext' ? escapeHTML(text) : hljs.highlight(text, { language: valid }).value;
@@ -35,7 +38,7 @@ export function Frame({ html, title, kind = 'html', fail }: { html: string; titl
     window.addEventListener('gormlin-artifact-navigation-blocked', onBlocked);
     return () => { window.removeEventListener('message', onMessage); window.removeEventListener('gormlin-artifact-navigation-blocked', onBlocked); };
   }, [fail]);
-  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className="gormlinArtifact__frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(html, kind)} /></>;
+  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className="gormlinArtifact__frame" title={title} name={ARTIFACT_FRAME_NAME} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(html, kind)} /></>;
 }
 function MediaObject({ preview, receipt, compact, fail }: { preview: Extract<ArtifactPreview, { kind: 'object' }>; receipt: ArtifactReceipt; compact: boolean; fail: Fail }) {
   const family = receipt.family; const title = receipt.title; const source = artifactImageSrc(preview.uri);
@@ -75,7 +78,7 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
     return () => { active = false; };
   }, [source, fail]);
   if (failed) return <p role="alert">Diagram could not be rendered. You can still download the file.</p>;
-  return svg ? <iframe className="gormlinArtifact__frame" title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /> : <p role="status">Rendering diagram…</p>;
+  return svg ? <iframe className="gormlinArtifact__frame" title={title} name={ARTIFACT_FRAME_NAME} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /> : <p role="status">Rendering diagram…</p>;
 }
 
 export function ArtifactContent({ receipt, preview, compact = false, surface = 'chat', onPreview }: {

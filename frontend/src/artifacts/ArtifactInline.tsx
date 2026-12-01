@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
 import { artifactPresentation } from './artifactTypes';
-import { artifactFailure, artifactOpened, artifactShown, formatArtifactSize } from './artifactHelpers';
+import { artifactFailure, artifactOpened, artifactProvenance, artifactShown, formatArtifactSize } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { ArtifactContent } from './ArtifactContent';
+import { reportRenderOk } from './artifactFailureGate';
 
 /**
  * An artifact in a chat card. Image, SVG, HTML, diagram, PDF, spreadsheet, slide, audio and video families draw in place;
@@ -23,13 +24,13 @@ export function ArtifactInline({ receipt, client, onOpen, surface = 'chat' }: {
     if (form === 'card') { artifactShown(receipt, surface, form); return undefined; }
     void client.preview(receipt, { mode: 'inline' }).then((value) => {
       if (!active) return;
-      setPreview(value); artifactShown(receipt, surface, form);
+      setPreview(value); artifactShown(receipt, surface, form); reportRenderOk();
     }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface)); });
     return () => { active = false; };
   }, [client, receipt, form, surface]);
   const download = client.downloadHref(receipt);
   return <article className="gormlinArtifact gormlinArtifact--inline" data-artifact-family={receipt.family} aria-label={`${receipt.title}, ${receipt.family} artifact`}>
-    <header className="gormlinArtifact__header"><div><strong>{receipt.title}</strong><span>{receipt.family} · {formatArtifactSize(receipt.size)}{receipt.version > 1 ? ` · v${receipt.version}` : ''}</span></div></header>
+    <header className="gormlinArtifact__header"><div><strong>{receipt.title}</strong><span>{receipt.family} · {formatArtifactSize(receipt.size)}{receipt.version > 1 ? ` · v${receipt.version}` : ''}</span><span className="gormlinArtifact__provenance">{artifactProvenance(receipt)}</span></div></header>
     {form !== 'card' && !error && <div className="gormlinArtifact__preview">
       {preview ? <ArtifactContent receipt={receipt} preview={preview} compact surface={surface} /> : <p role="status">Loading preview…</p>}
     </div>}

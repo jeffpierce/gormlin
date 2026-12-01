@@ -52,8 +52,8 @@ func (s *Service) handoff(ctx context.Context, c seam.ArtifactsOpenCommand, reve
 	reply.FileName = name
 	if !reveal {
 		if ext, blocked := OpenBlocked(name); blocked {
-			reply.Failure = failureOf(CodeOpenBlocked, fmt.Sprintf("Files of type %s are not launched from Gormlin because the system would run them. Use Show in folder, or download it.", ext),
-				fmt.Errorf("extension %s is on the launch blocklist", ext))
+			reply.Failure = failureOf(CodeOpenBlocked, fmt.Sprintf("Files of type %q are not opened from Gormlin because the system might run them. Use Show in folder, or download it.", ext),
+				fmt.Errorf("extension %q is not on the open allowlist", ext))
 			s.Log.Info("artifact open_external refused", "module", "artifacts", "receipt", true, "id", rc.ID, "version", rc.Version,
 				"family", family, "outcome", "refused", "code", CodeOpenBlocked, "extension", ext)
 			return reply

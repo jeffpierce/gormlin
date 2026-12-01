@@ -34,7 +34,8 @@ export function artifactImageSrc(uri: string): string {
 export function artifactResultOf(toolName: string, blocks: readonly ToolResultBlock[] | undefined): ArtifactToolResult | null {
   if (toolName !== 'artifact' || blocks === undefined) return null;
   for (const block of blocks) {
-    if (block.kind !== 'json') continue;
+    // History cuts a long result to a plain text block (its structured data is dropped), so a text block counts too.
+    if (block.kind !== 'json' && block.kind !== 'text') continue;
     const found = artifactToolResult(toolName, block.text);
     if (found !== null) return found;
   }

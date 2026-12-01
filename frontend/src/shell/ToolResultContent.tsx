@@ -37,8 +37,10 @@ function SourceText({ text }: { text: string }) {
 function BlockView({ block, index, rowStateKey, conversationId, toolName }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string; toolName: string }) {
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   const artifactSurface = useArtifactSurface();
-  const artifact = useMemo(() => block.kind === 'json' ? artifactToolResult(toolName, block.text) : null, [block, toolName]);
-  if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
+  const artifact = useMemo(() => block.kind === 'json' || block.kind === 'text' ? artifactToolResult(toolName, block.text) : null, [block, toolName]);
+  if (block.kind === 'text') return artifact && artifactSurface
+    ? <div key={index} className="toolCallRow__artifact">{artifactSurface.renderCard(artifact)}</div> // a result history cut to a text block
+    : <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
     ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'generated' }} />
     : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} /></div>;

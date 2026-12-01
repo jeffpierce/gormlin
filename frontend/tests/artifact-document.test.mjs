@@ -7,6 +7,7 @@ after(() => server.close());
 const module = await server.ssrLoadModule('/src/shell/artifactDocument.ts');
 const parsing = await server.ssrLoadModule('/src/shell/transcriptToolResultParsing.ts');
 const diagnostics = await server.ssrLoadModule('/src/diagnostic/metadataRing.ts');
+const gate = await server.ssrLoadModule('/src/artifacts/artifactFailureGate.ts');
 
 const digest = 'b'.repeat(64);
 const receipt = {
@@ -40,25 +41,60 @@ test('a result history cut keeps its identity and is read back by id; a cut list
   const cut = full.slice(0, 4096);
   assert.throws(() => JSON.parse(cut));
   const found = module.artifactToolResult('artifact', cut);
-  assert.deepEqual({ ...found }, { kind: 'ref', id: 'a'.repeat(32), version: 1 });
+  assert.equal(found.kind, 'ref'); assert.equal(found.id, 'a'.repeat(32)); assert.equal(found.version, 1); assert.equal(found.digest, digest);
   const cutReceipt = JSON.stringify({ receipt, content: 'y'.repeat(9000) }).slice(0, 4096);
   assert.equal(module.artifactToolResult('artifact', cutReceipt).kind, 'ref');
   assert.equal(module.artifactToolResult('artifact', JSON.stringify({ artifacts: [receipt], total: 1 })), null);
   assert.equal(module.artifactToolResult('artifact', '{"artifacts":[{"id":"' + 'c'.repeat(32) + '","version":3,"tit'), null);
 });
 
-test('a result that is no card at all is warned once, with its size', () => {
-  const before = diagnostics.readDiagnosticMetadata().length;
-  const garbage = '{"unexpected":"shape","filler":"' + 'z'.repeat(40) + '"}';
-  assert.equal(module.artifactToolResult('artifact', garbage), null);
-  assert.equal(module.artifactToolResult('artifact', garbage), null);
-  const events = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
-  assert.equal(events.length, 1);
-  assert.equal(events[0].level, 'warn');
-  assert.equal(events[0].fields.cause, 'card_parse_failed');
-  assert.equal(events[0].fields.size, garbage.length);
+// The shape Jeff's real teapot result had (transcript copy, 2026-12-01): a text block, no id, no family, no uri.
+const teapotDigest = 'a642ddcb552ca39808b7ac46e3963f624932a2f4e400c82426f23b6a079b868b';
+const teapotSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600"><title>Teapot</title>' + '<circle cx="450" cy="300" r="200" fill="#ec9a3c"/>'.repeat(500) + '</svg>';
+const teapot = { version: 1, title: 'Teapot, 4 PM, maximum fluff (hand-drawn SVG by Sandy)', kind: 'svg', digest: teapotDigest, size: new TextEncoder().encode(teapotSvg).length,
+  conversation: '9a3aa7d8407889bfe2721796a2712379', author_agent: 'agent:prime:main', operation_id: '2b3c39767e5706037a79baf9922093b5', content: teapotSvg };
+
+test('Jeff\'s real teapot result, which has no id, is a card with the digest as its identity', () => {
+  const found = module.artifactToolResult('artifact', JSON.stringify(teapot));
+  assert.equal(found.kind, 'legacy');
+  assert.equal(found.receipt.family, 'svg');
+  assert.equal(found.receipt.id, `legacy-${teapotDigest.slice(0, 24)}`);
+  assert.equal(found.receipt.uri, `gormlin-objects://sha256/a6/42/${teapotDigest}`);
+  assert.equal(found.content, teapotSvg);
+  assert.equal(parsing.artifactResultOf('artifact', [{ kind: 'json', text: JSON.stringify(teapot) }]).kind, 'legacy');
 });
 
+test('the teapot after history cut it to a text block (4 KiB head + the shortened note) still yields a card ref', () => {
+  const cut = JSON.stringify(teapot).slice(0, 4096);
+  assert.ok(JSON.stringify(teapot).length > 16 * 1024);
+  const before = diagnostics.readDiagnosticMetadata().length;
+  const blocks = [{ kind: 'text', text: cut }, { kind: 'text', text: '[Output shortened: showing the first 4 KB of 20 KB.]' }];
+  const found = parsing.artifactResultOf('artifact', blocks);
+  assert.equal(found.kind, 'ref');
+  assert.equal(found.id, '');
+  assert.equal(found.digest, teapotDigest);
+  assert.equal(found.version, 1);
+  assert.equal(found.conversation, teapot.conversation);
+  assert.equal(found.fallback.family, 'svg');
+  assert.equal(found.fallback.size, teapot.size);
+  assert.equal(found.fallback.title, teapot.title);
+  assert.equal(diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed').length, 0);
+  assert.equal(module.artifactToolResult('artifact', '[Output shortened: showing the first 4 KB of 20 KB.]'), null);
+  assert.equal(module.artifactToolResult('artifact', 'ERR-ARTIFACT-INVALID: Artifact request is malformed.'), null);
+});
+test('results that are no card at all are one outage: debug each, one WARN after the third, none repeated for the same text', () => {
+  gate.resetRenderFailureGate();
+  const before = diagnostics.readDiagnosticMetadata().length;
+  const garbage = (n) => '{"unexpected":"shape ' + n + '","filler":"' + 'z'.repeat(40) + '"}';
+  for (const n of [1, 2, 3, 3, 3]) assert.equal(module.artifactToolResult('artifact', garbage(n)), null);
+  const events = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
+  assert.equal(events.filter((row) => row.level === 'debug').length, 3);
+  const warns = events.filter((row) => row.level === 'warn');
+  assert.equal(warns.length, 1);
+  assert.equal(warns[0].fields.cause, 'card_parse_failed');
+  assert.equal(warns[0].fields.outage_failures, 3);
+  gate.resetRenderFailureGate();
+});
 test('result blocks yield the artifact only for the artifact tool', () => {
   const blocks = [{ kind: 'text', text: 'ignored' }, { kind: 'json', text: JSON.stringify(receipt) }];
   assert.equal(parsing.artifactResultOf('artifact', blocks).receipt.id, receipt.id);

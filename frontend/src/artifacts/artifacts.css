@@ -36,3 +36,6 @@
 .boardArtifactSlot__panel{flex:1;min-height:0;overflow:auto}.boardArtifactSlot__panel .gormlinArtifact--viewer{border:0;border-radius:0;min-height:100%}
 .boardArtifactSlot__empty{padding:12px;color:var(--color-text-secondary)}.boardReviewLayout__review > .boardArtifactSlot{flex:1 1 0;min-width:0}.boardArtifactSlot__panel{display:flex;flex-direction:column}.boardArtifactSlot__panel > .reviewPane{flex:1 1 0;min-height:0}
 .reviewPane--empty:has(> .reviewPane__artifact){padding:0}.reviewPane__artifact{align-self:stretch;flex:1 1 0;min-height:0;overflow:auto;width:100%}.reviewPane__artifact .gormlinArtifact--viewer{border:0;border-radius:0;min-height:100%}
+.gormlinArtifact__provenance{display:block;font-size:.8em;color:var(--color-text-secondary)}
+.gormlinArtifact__source{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.gormlinArtifact__copied{color:var(--color-text-secondary)}
+.gormlinArtifact__toolbar form{display:inline-flex;gap:4px;align-items:center}.gormlinArtifact__toolbar input[type=number]{width:5em}

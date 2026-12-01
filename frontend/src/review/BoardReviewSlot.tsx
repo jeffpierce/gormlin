@@ -4,7 +4,7 @@ import { artifactOpened } from '../artifacts/artifactHelpers';
 import { useArtifactSurface } from '../artifacts/artifactSurface';
 import type { ArtifactReceipt } from '../artifacts/artifactTypes';
 import { useStableReceipt } from '../artifacts/useStableReceipt';
-import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { reportRenderFailure } from '../artifacts/artifactFailureGate';
 import { ReviewPane, type ReviewAttributionProjection } from './ReviewPane';
 import type { ReviewModel } from './useReview';
 import '../artifacts/artifacts.css';
@@ -34,9 +34,7 @@ export function BoardReviewSlot({ model, projection, onSelectRetained }: {
       if (active) setLatest([...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null);
     }).catch((cause: unknown) => {
       if (!active) return;
-      reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: 'board', conversation_id: conversationId,
-        cause: cause instanceof Error ? cause.message || cause.name : 'list_failed',
-        fields: { digest: 'unavailable', family: 'unknown', size: 0, surface: 'board_slot' } });
+      reportRenderFailure(cause instanceof Error ? cause.message || cause.name : 'list_failed', 'board', { conversation: conversationId, digest: 'unavailable', family: 'unknown', size: 0, surface: 'board_slot' });
     });
     return () => { active = false; };
   }, [client, conversationId, visible, revision]);

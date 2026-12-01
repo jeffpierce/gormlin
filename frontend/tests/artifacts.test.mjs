@@ -7,6 +7,7 @@ after(() => server.close());
 const types = await server.ssrLoadModule('/src/artifacts/artifactTypes.ts');
 const helpers = await server.ssrLoadModule('/src/artifacts/artifactHelpers.ts');
 const diagnostics = await server.ssrLoadModule('/src/diagnostic/metadataRing.ts');
+const gate = await server.ssrLoadModule('/src/artifacts/artifactFailureGate.ts');
 
 const digest = 'a'.repeat(64);
 const receipt = {
@@ -37,11 +38,17 @@ test('spreadsheet paging clamps offsets and bounds the requested window', () => 
   assert.deepEqual(types.spreadsheetPage(99, 20, 8), { offset: 8, limit: 20, end: 8 });
 });
 
-test('failed preview records a warning with digest, family and size', () => {
+test('failed previews are one outage per cause: a debug line each, one WARN with digest, family and size after the third', () => {
+  gate.resetRenderFailureGate();
   const before = diagnostics.readDiagnosticMetadata().length;
   assert.match(helpers.artifactFailure(receipt, new Error('decode_failed')), /still download/);
-  const event = diagnostics.readDiagnosticMetadata().slice(before).find((row) => row.kind === 'artifact.render_failed');
-  assert.ok(event);
-  assert.equal(event.level, 'warn');
-  assert.deepEqual(event.fields, { id: 'artifact-1', version: 2, digest, family: 'code', size: 12, cause: 'decode_failed', surface: 'chat' });
+  helpers.artifactFailure(receipt, new Error('decode_failed')); helpers.artifactFailure(receipt, new Error('decode_failed'));
+  const events = diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed');
+  assert.deepEqual(events.map((row) => row.level), ['debug', 'debug', 'debug', 'warn']);
+  assert.deepEqual(events[3].fields, { id: 'artifact-1', version: 2, digest, family: 'code', size: 12, surface: 'chat', outage_failures: 3, outage_artifacts: 1, outage_ms: events[3].fields.outage_ms, warned_after: 'failures', cause: 'decode_failed' });
+  helpers.artifactFailure(receipt, new Error('decode_failed'));
+  assert.equal(diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_failed' && row.level === 'warn').length, 1);
+  gate.reportRenderOk();
+  assert.equal(diagnostics.readDiagnosticMetadata().slice(before).filter((row) => row.kind === 'artifact.render_recovered').length, 1);
+  gate.resetRenderFailureGate();
 });

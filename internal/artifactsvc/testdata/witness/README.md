@@ -29,3 +29,18 @@ Make each call from a chat (the agent calls the `artifact` tool). `W` is this di
 | file | `title:"Blob", path:"W\blob.bin"` | a title card |
 
 Text families can also be sent as `content` instead of `path` (up to 1 MiB).
+
+## Also check (round 2)
+
+- **Jeff's old teapot (bug 506).** Scroll to the 2026-11-30 22:10 `artifact` call whose result carries `"kind":"svg"` and no id. The
+  collapsed row must show the teapot, with Download, after an app reload too (history cuts that 20 KB result to a plain text
+  block; the card is rebuilt from its digest). Log: `artifact.record_missing` (debug) only if the host has no record for it, and
+  then the card is drawn from the stored object.
+- **Hostile page containment.** The hostile.html frame's `location.href` must be blocked, not navigated: look for
+  DEBUG `artifact iframe navigation blocked` (module browser, cause `artifact_frame_navigation`; run with `--debug=browser`) and `artifact.render_failed` cause `navigation_blocked` (debug per card; WARN once after 3 or 30 s).
+- **Viewer extras.** In the Artifacts tab: svg/html/mermaid/markdown have Source + Copy source; image/svg/pdf/mermaid/slides zoom;
+  image has Copy image; spreadsheets have Copy table; PDF has Go to page; text and markdown have Copy. The header shows who, when,
+  which run and the sha256. Library header: "Open text artifacts automatically" off stops the Board-slot / badge behaviour
+  (`artifact.auto_open` cause `auto_open_turned_off`, `artifact.pref_changed` INFO).
+- **Open in app** refuses anything outside the allowlist (documents, pictures, sound, video, plain data, web pages, zip):
+  a `file` artifact named `x.rdp` or `report.pdf.exe` logs INFO `artifact open_external refused` with `code=ERR-ARTIFACT-OPEN-BLOCKED`.

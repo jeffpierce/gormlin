@@ -15,6 +15,12 @@ const inline = await server.ssrLoadModule('/src/artifacts/ArtifactInline.tsx');
 const surface = await server.ssrLoadModule('/src/artifacts/artifactSurface.ts');
 const slot = await server.ssrLoadModule('/src/review/BoardReviewSlot.tsx');
 const tabs = await server.ssrLoadModule('/src/shell/StageTabBar.tsx');
+const content = await server.ssrLoadModule('/src/artifacts/ArtifactContent.tsx');
+const toolReceipt = await server.ssrLoadModule('/src/shell/useArtifactToolReceipt.ts');
+const clipboard = await server.ssrLoadModule('/src/artifacts/artifactClipboard.ts');
+const prefs = await server.ssrLoadModule('/src/artifacts/artifactPreferences.ts');
+const toolbar = await server.ssrLoadModule('/src/artifacts/ArtifactToolbar.tsx');
+const helpers = await server.ssrLoadModule('/src/artifacts/artifactHelpers.ts');
 
 const digest = 'c'.repeat(64);
 const receipt = (family, extra = {}) => ({
@@ -124,4 +130,55 @@ test('a pending change keeps the slot: Change | Artifact tabs, Change selected, 
   assert.match(html, /proposed/);
   assert.match(html, /aria-label="Changeset review"/);
   assert.doesNotMatch(html, /aria-label="Artifact viewer"/);
+});
+
+
+test('every artifact iframe carries the name the CEF shell arms its navigation block on', () => {
+  assert.equal(content.ARTIFACT_FRAME_NAME, 'gormlin-artifact-preview');
+  const frame = renderToStaticMarkup(createElement(content.Frame, { html: '<p>hi</p>', title: 'T', fail: () => '' }));
+  assert.match(frame, /<iframe[^>]* name="gormlin-artifact-preview"/);
+  assert.match(frame, /sandbox="allow-scripts"/);
+  const doc = renderToStaticMarkup(createElement(content.ArtifactContent, { receipt: receipt('document'), preview: { kind: 'document', html: '<p>d</p>', images: [], fidelity: 'faithful', notes: [] } }));
+  assert.match(doc, /name="gormlin-artifact-preview"/);
+});
+
+test('an older result with no id is matched to the host record by digest and version, or reported missing', async () => {
+  const mine = receipt('svg', { id: 'd'.repeat(32), version: 2 });
+  const client = { list: async (query) => { assert.equal(query.conversation, 'conv'); return [receipt('svg'), mine]; } };
+  assert.equal(await toolReceipt.findByDigest(client, 'conv', digest, 2), mine);
+  await assert.rejects(toolReceipt.findByDigest(client, 'conv', digest, 9), /artifact_record_missing/);
+});
+
+test('a legacy result with no host record and no content draws the stored object from its address; one with content draws from it', async () => {
+  const stand = receipt('svg', { id: `legacy-${digest.slice(0, 24)}` });
+  const never = { ...bridge.bridgeArtifactClient(requests([])), preview: async () => { throw new Error('must not ask the host about a stand-in id'); } };
+  const bare = legacy.withLegacyContent(never, stand, undefined);
+  assert.deepEqual({ ...(await bare.preview(stand)) }, { kind: 'object', uri: stand.uri });
+  const withContent = legacy.withLegacyContent(never, stand, '<svg/>');
+  assert.deepEqual({ ...(await withContent.preview(stand)) }, { kind: 'object', uri: stand.uri, source: '<svg/>' });
+});
+test('the viewer toolbar offers Source for markup, zoom for pictures, page jump for PDFs, Copy table for sheets', () => {
+  const client = bridge.bridgeArtifactClient(requests([]));
+  const noop = () => undefined;
+  const bar = (family, preview) => renderToStaticMarkup(createElement(toolbar.ArtifactToolbar, { receipt: receipt(family), preview, client, zoom: 1, onZoom: noop, page: 1, onPage: noop, source: false, onSource: noop, wrap: false, onWrap: noop, slide: 0, onSlide: noop, onFailure: noop }));
+  const svg = bar('svg', { kind: 'object', uri: receipt('svg').uri });
+  assert.match(svg, />Source</); assert.match(svg, /aria-label="Zoom in"/);
+  assert.match(bar('image', { kind: 'object', uri: receipt('image').uri }), />Copy image</);
+  assert.match(bar('pdf', { kind: 'pdf', page_count: 9, first_page: 1, pages: ['x'] }), /Go to page/);
+  assert.match(bar('spreadsheet', { kind: 'spreadsheet', sheets: [], sheet: 'S', row_offset: 0, rows: [['a']], col_count: 1, columns: ['A'], truncated: false }), />Copy table</);
+  assert.match(bar('markdown', { kind: 'text', text: '# t', truncated: false, language: '' }), />Copy<\/button>/);
+  assert.doesNotMatch(bar('code', { kind: 'text', text: 'x', truncated: false, language: 'go' }), />Source</);
+});
+
+test('a sheet copies as tab-separated rows, provenance names who, when, which run and which bytes, and auto-open is a stored switch', () => {
+  assert.equal(clipboard.sheetAsTSV({ kind: 'spreadsheet', sheets: [], sheet: 'S', row_offset: 0, rows: [['a', 'b\tc'], ['1', 'x\ny']], col_count: 2, columns: ['A', 'B'], truncated: false }), 'a\tb c\n1\tx y');
+  const line = helpers.artifactProvenance(receipt('pdf', { author_agent: 'agent:prime:main', operation_id: '2b3c39767e5706037a79baf9922093b5' }));
+  assert.match(line, /by prime:main/); assert.match(line, /run 2b3c3976/); assert.match(line, /sha256 cccccccc/);
+  const store = new Map();
+  globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => { store.set(key, value); } };
+  try {
+    assert.equal(prefs.getAutoOpen(), true);
+    prefs.setAutoOpen(false); assert.equal(prefs.getAutoOpen(), false);
+    prefs.setAutoOpen(true); assert.equal(prefs.getAutoOpen(), true);
+  } finally { delete globalThis.localStorage; }
 });

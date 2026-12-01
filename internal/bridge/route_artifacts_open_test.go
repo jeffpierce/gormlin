@@ -74,7 +74,7 @@ func TestArtifactsOpenExternalSanitizesHostileFilenames(t *testing.T) {
 		{`..\..\..\Windows\evil.txt`, "evil.txt"},
 		{"../../outside.txt", "outside.txt"},
 		{"CON.txt", "_CON.txt"},
-		{"NUL", "_NUL"},
+		{"NUL.md", "_NUL.md"},
 		{"com3.log", "_com3.log"},
 		{"invoice\u202Etxt.pdf", "invoicetxt.pdf"},
 		{"notes.txt . . ", "notes.txt"},
@@ -121,6 +121,22 @@ func TestArtifactsOpenExternalRefusesLaunchableTypes(t *testing.T) {
 	disguised := h.seed("conv-1", "file", "application/octet-stream", "report\u202Egnp.exe", "RTLO", []byte("x"))
 	if r := h.open(seam.SchemaArtifactsOpenExternal, disguised.ID, 1); r.OK || r.Failure == nil || r.Failure.Code != "ERR-ARTIFACT-OPEN-BLOCKED" {
 		t.Fatalf("bidi-disguised exe: %+v", r)
+	}
+}
+
+// The agent chooses a "file" artifact's name, so the launch rule is an allowlist: types the OS would run that no list
+// of bad extensions could keep complete (found by probing: rdp, msc, iso, jnlp, ...) and names with no or a doubled
+// extension are refused too.
+func TestArtifactsOpenExternalRefusesEverythingOutsideTheAllowlist(t *testing.T) {
+	h := newArtifactHarness(t)
+	for _, name := range []string{"x.rdp", "x.msc", "x.iso", "x.jnlp", "x.xbap", "x.settingcontent-ms", "x.library-ms", "x.slk", "x.iqy", "x.xlam", "x.vhd", "x.cab", "report.pdf.exe", "README"} {
+		rc := h.seed("conv-1", "file", "application/octet-stream", name, "probe", []byte("x"))
+		if r := h.open(seam.SchemaArtifactsOpenExternal, rc.ID, 1); r.OK || r.Failure == nil || r.Failure.Code != "ERR-ARTIFACT-OPEN-BLOCKED" {
+			t.Errorf("%s must not launch: %+v", name, r)
+		}
+	}
+	if n := len(h.launcher.snapshot()); n != 0 {
+		t.Fatalf("%d launches for refused names", n)
 	}
 }
 

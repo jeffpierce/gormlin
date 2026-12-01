@@ -99,22 +99,28 @@ func capFileName(name string) string {
 	return stem + ext
 }
 
-// blockedOpenExtensions are file types the OS would run or install rather than
-// show. An agent-made file with one of them can still be revealed, downloaded
-// and previewed as bytes, but never launched from the Artifacts panel.
-var blockedOpenExtensions = map[string]bool{
-	".exe": true, ".com": true, ".scr": true, ".pif": true, ".msi": true, ".msp": true, ".msix": true, ".appx": true,
-	".bat": true, ".cmd": true, ".ps1": true, ".psm1": true, ".psd1": true, ".vbs": true, ".vbe": true, ".js": true,
-	".jse": true, ".wsf": true, ".wsh": true, ".hta": true, ".cpl": true, ".reg": true, ".lnk": true, ".url": true,
-	".scf": true, ".inf": true, ".dll": true, ".sys": true, ".jar": true, ".sh": true, ".bash": true, ".command": true,
-	".app": true, ".appimage": true, ".desktop": true, ".gadget": true, ".application": true, ".chm": true,
-	".mjs": true, ".cjs": true, ".py": true, ".pyw": true, ".rb": true, ".pl": true, ".mht": true, ".mhtml": true,
-	".xll": true, ".wll": true, ".docm": true, ".xlsm": true, ".pptm": true, ".dotm": true, ".xltm": true, ".potm": true,
+// openAllowedExtensions are the only file types Open in app will hand to the OS
+// default handler: documents, pictures, sound and video, plain data and web
+// pages (which open in the browser, not as a program). It is an allowlist
+// because the agent chooses the file name for a "file" artifact, and the set of
+// Windows/macOS/Linux types that run or install code (.exe .rdp .msc .iso .jnlp
+// .xbap .wsc .appinstaller .library-ms .diagcab .slk .iqy .xlam .theme .ocx .vhd
+// .cab and many more) cannot be listed completely. Anything else, including a
+// name with no extension or a doubled one like report.pdf.exe, can still be
+// revealed, downloaded and previewed as bytes, but is never launched.
+var openAllowedExtensions = map[string]bool{
+	".pdf": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true, ".ico": true, ".avif": true,
+	".svg": true, ".html": true, ".htm": true,
+	".txt": true, ".md": true, ".markdown": true, ".csv": true, ".tsv": true, ".json": true, ".xml": true, ".yaml": true, ".yml": true, ".log": true, ".rtf": true,
+	".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true, ".odt": true, ".ods": true, ".odp": true,
+	".mp3": true, ".wav": true, ".ogg": true, ".oga": true, ".flac": true, ".m4a": true, ".aac": true, ".opus": true,
+	".mp4": true, ".webm": true, ".mov": true, ".mkv": true, ".avi": true, ".m4v": true,
+	".zip": true,
 }
 
-// OpenBlocked reports whether the sanitized name has an extension that must not
-// be launched with the OS default handler.
+// OpenBlocked reports whether the sanitized name's extension is outside the
+// launch allowlist, and the extension it judged ("" when there is none).
 func OpenBlocked(sanitized string) (string, bool) {
 	ext := strings.ToLower(filepath.Ext(sanitized))
-	return ext, blockedOpenExtensions[ext]
+	return ext, !openAllowedExtensions[ext]
 }

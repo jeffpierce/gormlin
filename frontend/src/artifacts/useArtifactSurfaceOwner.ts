@@ -2,9 +2,12 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState, type 
 import { ArtifactToolCard } from '../shell/ArtifactToolCard';
 import type { ShellMessage } from '../shell/transcriptModel';
 import { artifactResultOf } from '../shell/transcriptToolResultParsing';
+import { isHostArtifactId } from '../shell/artifactDocument';
 import type { ArtifactToolResult } from '../shell/artifactDocument';
+import { findByDigest } from '../shell/useArtifactToolReceipt';
 import { bridgeArtifactClient } from './bridgeArtifactClient';
-import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { reportRenderFailure } from './artifactFailureGate';
+import { getAutoOpen } from './artifactPreferences';
 import { artifactAutoOpenDecision, artifactOpened } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import type { ArtifactSelection, ArtifactSurfaceValue } from './artifactSurface';
@@ -19,7 +22,12 @@ const LIVE_WINDOW_MS = 15_000;
 interface Scan { conversationId: string | undefined; seeded: boolean; running: Set<string>; handled: Set<string> }
 
 async function receiptOf(client: ArtifactClient, found: ArtifactToolResult): Promise<ArtifactReceipt> {
-  return found.kind === 'ref' ? client.read(found.id, found.version) : found.receipt;
+  if (found.kind === 'ref') return found.id !== '' ? client.read(found.id, found.version) : findByDigest(client, found.conversation, found.digest, found.version);
+  if (found.kind === 'legacy' && !isHostArtifactId(found.receipt.id)) {
+    // An older result has no id: use the host's record when it has one, else the result's own stand-in.
+    try { return await findByDigest(client, found.receipt.conversation, found.receipt.digest, found.receipt.version); } catch { return found.receipt; }
+  }
+  return found.receipt;
 }
 
 /**
@@ -61,6 +69,7 @@ export function useArtifactSurfaceOwner({ requests, activeId, messages, stageTab
   const created = useCallback((receipt: ArtifactReceipt, conversationId: string) => {
     setRevision((value) => value + 1);
     if (!opensAutomatically(receipt.family)) { artifactAutoOpenDecision(receipt, 'drawn_inline_in_chat'); return; }
+    if (!getAutoOpen()) { artifactAutoOpenDecision(receipt, 'auto_open_turned_off'); return; }
     const now = latest.current;
     if (now.activeId !== conversationId) { artifactAutoOpenDecision(receipt, 'conversation_no_longer_active'); return; }
     // Someone reading in the Artifacts tab keeps their place; the new artifact is in the list they can reach.
@@ -99,9 +108,8 @@ export function useArtifactSurfaceOwner({ requests, activeId, messages, stageTab
     for (const { found } of fresh) {
       void receiptOf(client, found).then((receipt) => created(receipt, activeId)).catch((cause: unknown) => {
         // The receipt could not be read back: the card in chat shows its own error; this says why nothing opened.
-        reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: 'shell', conversation_id: activeId,
-          cause: cause instanceof Error ? cause.message || cause.name : 'auto_open_receipt_unreadable',
-          fields: { id: found.kind === 'ref' ? found.id : found.receipt.id, version: found.kind === 'ref' ? found.version : found.receipt.version, family: 'unknown', size: 0, digest: 'unavailable', surface: 'artifacts_tab' } });
+        reportRenderFailure(cause instanceof Error ? cause.message || cause.name : 'auto_open_receipt_unreadable', 'shell',
+          { conversation: activeId, id: found.kind === 'ref' ? found.id : found.receipt.id, version: found.kind === 'ref' ? found.version : found.receipt.version, family: 'unknown', size: 0, digest: 'unavailable', surface: 'artifacts_tab' });
       });
     }
   }, [messages, activeId, client, created]);
