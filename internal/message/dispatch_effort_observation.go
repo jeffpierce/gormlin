@@ -21,9 +21,18 @@ func (a *Authority) resolveEffortFromLateObservation(ctx context.Context, job *d
 	if a.readRouteModelChoice != nil && job.routeModel != nil {
 		latest, _, failure := a.readRouteModelChoice(ctx, op.configRevision, job.routeModel.RouteModelIntent)
 		if failure == nil && sameObservedRoute(job.routeModel, &latest) && !effortFactsUnknown(&latest) {
+			resolved := seam.CloneModelRequestSettings(settings)
+			resolveConfiguredEffort(resolved, latest.Capabilities.Effort)
 			job.routeModel = seam.CloneRouteModelCoordinate(&latest)
+			// Other goroutines read op.routeModel and op.requestSettings under a.mu
+			// (the context meter's acceptedContextBudget, context_budget.go:148-171;
+			// the continuation claim): publish the new values under the same lock,
+			// built outside it so the reader call and logging hold nothing.
+			a.mu.Lock()
 			op.routeModel = seam.CloneRouteModelCoordinate(&latest)
-			resolveConfiguredEffort(settings, latest.Capabilities.Effort)
+			op.requestSettings = resolved
+			a.mu.Unlock()
+			settings = resolved
 			levels := seam.AdvertisedEffortLevels(latest.Capabilities.Effort).Levels
 			if settings.Effort == settings.ConfiguredEffort {
 				log.Info("message: configured effort resolved from late capabilities", "receipt", true,
