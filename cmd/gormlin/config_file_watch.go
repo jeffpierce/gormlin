@@ -171,8 +171,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					log.Info("configuration file preview is waiting for the current settings revision", "module", "config",
 						"file_digest", input.Digest, "cause", cause)
 					lastFailureDigest = "preview:" + input.Digest
-					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileWaiting,
-						Message: "Settings changed while Gormlin was preparing the gormlin.json result. It will read the current settings and retry."})
+					publish(previewReadFailureStatus(input.Digest, cause))
 				}
 				return true
 			}

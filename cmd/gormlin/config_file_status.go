@@ -209,6 +209,11 @@ func appliedStatus(base configFileStatus, preview config.FileApplyPreview, readI
 	return base
 }
 
+func previewReadFailureStatus(digest, cause string) configFileStatus {
+	return configFileStatus{FileDigest: digest, Outcome: configFileWaiting,
+		Message: "Could not read current settings for gormlin.json (" + cause + ")."}
+}
+
 func configApplyCause(err error, code seam.Code) string {
 	if code != "" {
 		return string(code)
