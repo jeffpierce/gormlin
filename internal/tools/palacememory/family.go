@@ -128,7 +128,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if p.Action == "edit" {
 				editsApplied = len(edits)
 			}
-			slog.InfoContext(ctx, "Palace memory tool receipt", "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", editsApplied, "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior)
+			slog.InfoContext(ctx, "Palace memory tool receipt", "module", "tools", "family", FamilyName, "receipt", true, "action", p.Action, "database", receipt.Database, "memory_id", *p.MemoryID, "new_memory_id", receipt.Memory.ID, "edits_applied", editsApplied, "content_bytes_before", before, "content_bytes_after", len([]byte(receipt.Memory.Content)), "prior_version", prior)
 			sourceID := int64(0)
 			if p.Action == "copy_forward" {
 				sourceID = *p.MemoryID

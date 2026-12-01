@@ -224,6 +224,11 @@ func TestMemoryEditAndCopyForwardRegisteredToolProbe(t *testing.T) {
 			if record["action"] == "copy_forward" {
 				copyReceipts++
 			}
+			// module: the diag handler WARNs 'diagnostic record missing module attribute' for a record without one
+			// (gormlin_bugs:491, seen 17:52:51 PT 2026-11-30 on every edit and copy_forward).
+			if record["module"] != "tools" || record["family"] != palacememory.FamilyName {
+				t.Fatalf("receipt lacks module=tools family=%s: %s", palacememory.FamilyName, line)
+			}
 			for _, key := range []string{"database", "memory_id", "new_memory_id", "edits_applied", "content_bytes_before", "content_bytes_after", "prior_version"} {
 				if _, ok := record[key]; !ok {
 					t.Fatalf("receipt lacks %s: %s", key, line)

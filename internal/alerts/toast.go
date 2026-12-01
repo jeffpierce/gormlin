@@ -136,7 +136,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 	d.sinkState()
 	events, err := d.store.Events(ctx)
 	if err != nil {
-		d.log.Warn("alerts toast read failed", "effect", "toasts skipped this pass", "error_type", "event_projection", "error", err.Error())
+		d.log.Warn("alerts toast read failed", "module", "alerts", "effect", "toasts skipped this pass", "error_type", "event_projection", "error", err.Error())
 		return
 	}
 	for _, event := range events {
@@ -144,7 +144,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		// recorded as skipped below, never silently passed over.
 		state, found, stateErr := d.store.DeliveryState(ctx, event.ID, seam.AlertOSToast)
 		if stateErr != nil {
-			d.log.Warn("alerts toast state failed", "effect", "this toast was skipped this pass", "event_id", event.ID, "error", stateErr.Error())
+			d.log.Warn("alerts toast state failed", "module", "alerts", "effect", "this toast was skipped this pass", "event_id", event.ID, "error", stateErr.Error())
 			continue
 		}
 		if found && toastSettled(state) {
@@ -152,7 +152,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		}
 		enabled, prefErr := d.store.PreferenceEnabled(ctx, event.EventKind, seam.AlertOSToast)
 		if prefErr != nil {
-			d.log.Warn("alerts toast preference failed", "effect", "this toast was skipped this pass", "event_id", event.ID, "error", prefErr.Error())
+			d.log.Warn("alerts toast preference failed", "module", "alerts", "effect", "this toast was skipped this pass", "event_id", event.ID, "error", prefErr.Error())
 			continue
 		}
 		if !enabled {
@@ -188,7 +188,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		sendErr := d.sender.Send(ctx, notice)
 		if sendErr != nil {
 			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "failed", sendErr.Error())
-			d.log.Warn("alerts toast failed", "effect", "this toast was not shown; in-app alert still shows", "event_id", event.ID, "event_kind", event.EventKind,
+			d.log.Warn("alerts toast failed", "module", "alerts", "effect", "this toast was not shown; in-app alert still shows", "event_id", event.ID, "event_kind", event.EventKind,
 				"toast_tag", notice.Tag(), "error_type", "native_sink", "error", sendErr.Error())
 			continue
 		}
@@ -203,7 +203,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 			d.ceilingToasts[stop.key()] = event.ID
 		}
 		if recordErr := d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "delivered", ""); recordErr != nil {
-			d.log.Warn("alerts toast receipt failed", "event_id", event.ID, "error", recordErr.Error())
+			d.log.Warn("alerts toast receipt failed", "module", "alerts", "event_id", event.ID, "error", recordErr.Error())
 		}
 	}
 }
