@@ -13,7 +13,7 @@ func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels m
 	if master != "" {
 		themePart, _ := relatedPart(z, masterRels, master, "theme")
 		pptThemePart(z, z.entries[themePart])
-		if masterRoot, err := readNode(z.entries[master]); err == nil {
+		if masterRoot, err := parsePPTPart(z, master); err == nil {
 			z.colorMap = map[string]string{"tx1": "dk1", "tx2": "dk2", "bg1": "lt1", "bg2": "lt2"}
 			if cm := masterRoot.child("clrMap"); cm.Name != "" {
 				for key, value := range cm.Attr {
@@ -33,7 +33,7 @@ func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels m
 	var masterShapes []node
 	if master != "" {
 		renderPartShapes(b, z.entries[master], z, nil, master, nil, nil, used, notes, false)
-		if root, err := readNode(z.entries[master]); err == nil {
+		if root, err := parsePPTPart(z, master); err == nil {
 			masterShapes = pptShapeTree(root).Kids
 		}
 	}
@@ -42,6 +42,9 @@ func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels m
 		renderPartShapes(b, z.entries[layout], z, layoutRels, layout, slideTree.Kids, masterShapes, used, notes, true)
 	}
 	for _, n := range slideTree.Kids {
+		if checkPPTContext(z) {
+			return
+		}
 		if z.outputErr != nil {
 			return
 		}
@@ -79,11 +82,14 @@ func relationshipsFor(z *archive, part string) (map[string]relationship, error) 
 }
 
 func renderPartShapes(b *strings.Builder, data []byte, z *archive, rels map[string]relationship, part string, slideShapes, masterShapes []node, used map[string]bool, notes *[]string, allowPlaceholder bool) {
-	root, err := readNode(data)
+	root, err := parsePPTPart(z, part)
 	if err != nil {
 		return
 	}
 	for _, n := range pptShapeTree(root).Kids {
+		if checkPPTContext(z) {
+			return
+		}
 		if z.outputErr != nil {
 			return
 		}
@@ -107,7 +113,7 @@ func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node)
 	if layoutPart == "" || len(z.entries[layoutPart]) == 0 {
 		return node{}, false
 	}
-	layoutRoot, err := readNode(z.entries[layoutPart])
+	layoutRoot, err := parsePPTPart(z, layoutPart)
 	if err != nil {
 		return node{}, false
 	}
@@ -118,7 +124,7 @@ func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node)
 	merged := *layoutShape
 	styleKey := placeholderKey(slide)
 	if masterPart != "" {
-		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
+		if masterRoot, e := parsePPTPart(z, masterPart); e == nil {
 			if masterShape := matchingPlaceholder(pptShapeTree(masterRoot).Kids, placeholderKey(slide)); masterShape != nil {
 				merged = inheritMasterPlaceholder(merged, *masterShape)
 				if key := placeholderKey(*masterShape); key != "" {
@@ -129,7 +135,7 @@ func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node)
 	}
 	merged = withTextBody(merged, slide.child("txBody"))
 	if masterPart != "" {
-		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
+		if masterRoot, e := parsePPTPart(z, masterPart); e == nil {
 			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), styleKey)
 		}
 	}
@@ -152,6 +158,10 @@ func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]re
 	case "pic":
 		renderPPTPicture(b, n, z, rels, part, notes)
 	case "graphicFrame":
+		if table := n.child("graphic").child("graphicData").child("tbl"); table.Name != "" {
+			renderPPTTable(b, n, table, z)
+			return
+		}
 		label := "Chart"
 		uri := n.child("graphic").child("graphicData").attr("uri")
 		if strings.Contains(uri, "diagram") {
@@ -180,6 +190,9 @@ func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]re
 			b.WriteString("<g>")
 		}
 		for _, child := range n.Kids {
+			if checkPPTContext(z) {
+				break
+			}
 			if z.outputErr != nil {
 				break
 			}

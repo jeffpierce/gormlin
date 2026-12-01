@@ -122,20 +122,17 @@ func renderPPTShape(b *strings.Builder, n node, z *archive, notes *[]string) {
 		unsupported(notes, "shape rotation approximated")
 	}
 	off, ext := xf.child("off"), xf.child("ext")
-	x, y, cx, cy := float64(0), float64(0), float64(1800000), float64(600000)
-	if v := atoi64(off.attr("x")); v != 0 {
-		x = float64(v)
-	}
-	if v := atoi64(off.attr("y")); v != 0 {
-		y = float64(v)
-	}
-	if v := atoi64(ext.attr("cx")); v > 0 {
-		cx = float64(v)
-	}
-	if v := atoi64(ext.attr("cy")); v > 0 {
-		cy = float64(v)
-	}
 	geom := pr.child("prstGeom").attr("prst")
+	isLine := geom == "line" || geom == "lineInv"
+	x, y, cx, cy := float64(atoi64(off.attr("x"))), float64(atoi64(off.attr("y"))), float64(atoi64(ext.attr("cx"))), float64(atoi64(ext.attr("cy")))
+	if !isLine {
+		if cx <= 0 {
+			cx = 1800000
+		}
+		if cy <= 0 {
+			cy = 600000
+		}
+	}
 	fill := pptColor(pr.child("solidFill"), z)
 	if fill == "" {
 		fill = pptStyleReference(n, "fillRef", z)
@@ -153,8 +150,23 @@ func renderPPTShape(b *strings.Builder, n node, z *archive, notes *[]string) {
 	switch geom {
 	case "ellipse", "oval":
 		b.WriteString(fmt.Sprintf("<ellipse cx=\"%.2f\" cy=\"%.2f\" rx=\"%.2f\" ry=\"%.2f\" fill=\"%s\" stroke=\"%s\"/>", px(x+cx/2), px(y+cy/2), px(cx/2), px(cy/2), fill, stroke))
-	case "line", "lineInv", "leftRightArrow", "rightArrow":
-		b.WriteString(fmt.Sprintf("<line x1=\"%.2f\" y1=\"%.2f\" x2=\"%.2f\" y2=\"%.2f\" stroke=\"%s\" marker-end=\"url(#arrow)\"/>", px(x), px(y), px(x+cx), px(y+cy), stroke))
+	case "line", "lineInv":
+		x2, y2 := x+cx, y+cy
+		if xf.attr("flipH") == "1" {
+			x, x2 = x2, x
+		}
+		if xf.attr("flipV") == "1" {
+			y, y2 = y2, y
+		}
+		markers := ""
+		line := pr.child("ln")
+		if end := line.child("headEnd"); end.Name != "" && end.attr("type") != "none" {
+			markers += ` marker-start="url(#arrow)"`
+		}
+		if end := line.child("tailEnd"); end.Name != "" && end.attr("type") != "none" {
+			markers += ` marker-end="url(#arrow)"`
+		}
+		b.WriteString(fmt.Sprintf("<line x1=\"%.2f\" y1=\"%.2f\" x2=\"%.2f\" y2=\"%.2f\" stroke=\"%s\"%s/>", px(x), px(y), px(x2), px(y2), stroke, markers))
 	default:
 		if geom == "" && pr.child("ln").Name == "" && pr.child("solidFill").Name == "" && n.child("style").Name == "" {
 			break
