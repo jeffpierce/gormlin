@@ -14,7 +14,6 @@ import (
 
 var uiCredentialValue = regexp.MustCompile(`(?i)(bearer\s+\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,})`)
 var uiEventName = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
-var imageObjectDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var uiSensitiveField = regexp.MustCompile(`(?i)(token|secret|password|credential|authorization|api[_-]?key|cookie)`)
 
 func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
@@ -77,7 +76,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		if validImageFailure && deps.ImageNotPresented != nil {
-			var queued bool
+			queued := "unavailable"
 			var queueErr error
 			owner, ownsAttachments := deps.Conversations.(sendAttachmentOwner)
 			if !ownsAttachments {
@@ -87,7 +86,8 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 				if err != nil {
 					queueErr = err
 				} else {
-					queued, queueErr = deps.ImageNotPresented(ctx, coordinate, imageFailure.note, imageFailure.digest, imageFailure.cause)
+					note := fmt.Sprintf("Host: the operator did not see image %s (%s) on %s: %s", imageFailure.digest[:12], imageFailure.source, trustedSurfaceKind(deps.SurfaceKind), imageFailure.cause)
+					queued, queueErr = deps.ImageNotPresented(ctx, coordinate, note, imageFailure.digest, imageFailure.cause)
 				}
 			}
 			warnAttrs := append(uiEventAttrs(event), "receipt", true, "host_note_queued", queued)
@@ -96,7 +96,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			}
 			log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface)).WarnContext(ctx,
 				scrubUIValue(event.Event), warnAttrs...)
-			if queueErr == nil && queued {
+			if queueErr == nil && queued == "queued" {
 				log.Info("chat image failure note queued", "module", string(seam.ModuleUIEvents), "conversation_id", event.ConversationID,
 					"object_digest", imageFailure.digest, "source", imageFailure.source, "cause", imageFailure.cause)
 			}
@@ -126,30 +126,6 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			"cause", "diagnostic_lane_rejected")
 		r.replyRejection(env, rejection, log)
 	}
-}
-
-type imageNotPresented struct{ digest, source, cause, note string }
-
-func imageNotPresentedReport(event seam.UIEvent) (imageNotPresented, bool) {
-	if event.Event != "chat.image.not_presented" || event.Level != seam.UIEventWarn || event.Surface != seam.UISurfaceChat || event.ConversationID == "" {
-		return imageNotPresented{}, false
-	}
-	get := func(key string) string { value, _ := event.Fields[key].(string); return value }
-	digest, source, cause := get("object_digest"), get("source"), scrubUIValue(event.Cause)
-	size, sizeOK := event.Fields["size_bytes"].(float64)
-	if len(digest) != 64 || !imageObjectDigest.MatchString(digest) || cause == "" ||
-		(sizeOK && (size < 0 || size != float64(int64(size)))) || (!sizeOK && event.Fields["size_bytes"] != nil) {
-		return imageNotPresented{}, false
-	}
-	if source != "child_result" && source != "generated" && source != "tool" {
-		return imageNotPresented{}, false
-	}
-	where := "desktop"
-	if kind := get("surface_kind"); kind == "phone" {
-		where = "phone"
-	}
-	return imageNotPresented{digest: digest, source: source, cause: cause,
-		note: fmt.Sprintf("Host: the operator did not see image %s (%s) on %s: %s", digest[:12], source, where, cause)}, true
 }
 
 // chatFirstPaintEvent is emitted by the chat view after the open conversation's
@@ -248,7 +224,14 @@ func validateUIEvent(event seam.UIEvent) string {
 func uiEventAttrs(event seam.UIEvent) []any {
 	attrs := []any{"event", scrubUIValue(event.Event)}
 	if event.Cause != "" {
-		attrs = append(attrs, "cause", scrubUIValue(event.Cause))
+		cause := scrubUIValue(event.Cause)
+		if event.Event == "chat.image.not_presented" {
+			cause = uiImageFailureCause(event.Cause)
+			if cause == "" {
+				cause = "invalid_image_failure_report"
+			}
+		}
+		attrs = append(attrs, "cause", cause)
 	}
 	if event.ConversationID != "" {
 		attrs = append(attrs, "conversation_id", event.ConversationID)

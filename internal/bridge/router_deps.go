@@ -179,6 +179,8 @@ type Deps struct {
 	// must return at once.
 	ChatFirstPaint    ChatFirstPaintHandler
 	ImageNotPresented ImageNotPresentedHandler
+	// SurfaceKind is stamped by host composition; page fields cannot select it.
+	SurfaceKind string
 	// ChatOnly serves saved history while the live model owners are starting.
 	ChatOnly bool
 }
@@ -189,4 +191,4 @@ type Deps struct {
 type ChatFirstPaintHandler func(conversationID seam.OpaqueID, fields map[string]any)
 
 // ImageNotPresentedHandler queues a host-authored observation for the conversation.
-type ImageNotPresentedHandler func(context.Context, seam.AttachmentCoordinate, string, string, string) (bool, error)
+type ImageNotPresentedHandler func(context.Context, seam.AttachmentCoordinate, string, string, string) (string, error)

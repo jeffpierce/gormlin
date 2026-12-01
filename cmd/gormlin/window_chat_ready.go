@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/hostwire"
+	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -43,6 +44,9 @@ func (w *windowStartup) prepareChatReadiness() bridge.Deps {
 	return bridge.Deps{
 		ChatOnly: true, ChatFirstPaint: w.chatPaint.Paint, Endpoint: &w.surface.Endpoint,
 		Conversations: w.store, Journal: w.store, Lanes: w.lanes, Log: w.log, GoalAuthority: w.startupGoalAuthority(),
+		ImageNotPresented: func(ctx context.Context, coordinate seam.AttachmentCoordinate, note, digest, cause string) (string, error) {
+			return message.QueueImagePresentationNotice(ctx, w.store, coordinate, note, digest, cause)
+		},
 	}
 }
 

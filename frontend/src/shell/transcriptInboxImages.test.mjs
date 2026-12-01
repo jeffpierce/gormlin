@@ -13,7 +13,8 @@ const digest = createHash('sha256').update(png).digest('hex');
 const uri = 'gormlin-objects://sha256/' + digest.slice(0, 2) + '/' + digest.slice(2, 4) + '/' + digest;
 const server = await createServer({ root: fileURLToPath(new URL('../../', import.meta.url)), configFile: false, plugins: [reactPlugin()], server: { middlewareMode: true } });
 const { inboxSegment } = await server.ssrLoadModule('/src/shell/transcriptInbox.ts');
-const { responseRows } = await server.ssrLoadModule('/src/shell/transcriptCanonical.ts');
+const { responseRows, contentRows } = await server.ssrLoadModule('/src/shell/transcriptCanonical.ts');
+const { imageURIHash } = await server.ssrLoadModule('/src/shell/imagePresentationReceipt.ts');
 const { ChildResultCard } = await server.ssrLoadModule('/src/shell/ChildResultInput.tsx');
 const { GeneratedImageView } = await server.ssrLoadModule('/src/shell/GeneratedImageView.tsx');
 const { TranscriptRowStateProvider } = await server.ssrLoadModule('/src/shell/TranscriptRowState.tsx');
@@ -106,4 +107,19 @@ test('generation failures keep generation wording and malformed image blocks get
   assert.doesNotMatch(document.querySelector('[role="alert"]')?.textContent ?? '', /not shown to the operator/);
   await act(async () => root.unmount());
   dom.window.close();
+});
+
+test('an image with a valid address and an empty filename remains an image', () => {
+  const rows = responseRows({ blocks: [{ type: 'image', media_type: 'image/png', uri, filename: '', size: png.length }] });
+  assert.equal(rows[0]?.segments[0]?.kind, 'image');
+  assert.equal(rows[0]?.segments[0]?.block.filename, '');
+  const inputRows = contentRows({ blocks: [{ type: 'image', media_type: 'image/png', uri, filename: '', size: png.length }] });
+  assert.equal(inputRows[0]?.segments[0]?.kind, 'image');
+});
+
+test('non-object image references are reported by hash without exposing their URI', async () => {
+  const legacyURI = 'https://example.test/private-image?token=secret';
+  const hash = await imageURIHash(legacyURI);
+  assert.equal(hash, createHash('sha256').update(legacyURI).digest('hex'));
+  assert.doesNotMatch(hash, /secret|private-image/);
 });

@@ -54,13 +54,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		cmd.Input = seam.InboxContent(items)
 		cmd.Origin = &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: coord}
 		cmd.Origin.Transport = inboxTransport(items)
-		operator := true
-		for _, item := range items {
-			if item.Origin != "operator" {
-				operator = false
-				break
-			}
-		}
+		operator := inboxBatchHasOperator(items)
 		cmd.Origin.InboxOperator = &operator
 		choice := seam.ConversationModelChoice{Source: "none"}
 		// The route is resolved again at delivery, so only that host read may
@@ -115,6 +109,15 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 		}
 	}
 
+}
+
+func inboxBatchHasOperator(items []seam.InboxItem) bool {
+	for _, item := range items {
+		if item.Origin == seam.InboxOriginOperator {
+			return true
+		}
+	}
+	return false
 }
 
 func selectInboxModelChoice(cmd *seam.SendCommand, choice seam.ConversationModelChoice) (source, derivedSource string, preserved bool) {

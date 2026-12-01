@@ -3,6 +3,7 @@ package seam
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -10,10 +11,35 @@ import (
 // two or more child results opens with their digest (inbox_digest.go).
 func InboxContent(items []InboxItem) Content {
 	var content Content
+	var imageFailures []string
+	imageFailuresAdded := false
+	addImageFailures := func() {
+		if imageFailuresAdded || len(imageFailures) == 0 {
+			return
+		}
+		imageFailuresAdded = true
+		var note strings.Builder
+		note.WriteString("Host: the operator did not see these images:\n")
+		for i, line := range imageFailures {
+			if i == 10 {
+				fmt.Fprintf(&note, "and %d more image failures\n", len(imageFailures)-10)
+				break
+			}
+			note.WriteString(line)
+			note.WriteByte('\n')
+		}
+		content.Blocks = append(content.Blocks, ContentBlock{Type: ContentBlockText, Text: note.String(), HostPromptMetadata: true})
+	}
 	if digest, ok := ChildResultDigest(items); ok {
 		content.Blocks = append(content.Blocks, digest)
 	}
 	for _, item := range items {
+		if item.Origin == InboxOriginWake && item.SourceRef == "Host" && len(item.Content.Blocks) == 1 &&
+			item.Content.Blocks[0].Type == ContentBlockText && strings.HasPrefix(item.Content.Blocks[0].Text, "Host: the operator did not see image ") {
+			imageFailures = append(imageFailures, strings.TrimPrefix(item.Content.Blocks[0].Text, "Host: "))
+			continue
+		}
+		addImageFailures()
 		if message := item.AgentMessage; message != nil {
 			label := fmt.Sprintf("Message from %s (%s), another standing agent. Urgency: %s. Sent: %s. Inbox item: %s.",
 				message.SenderName, message.SenderID, message.Urgency, item.CreatedAt.UTC().Format(time.RFC3339Nano), item.ItemID)
@@ -31,6 +57,7 @@ func InboxContent(items []InboxItem) Content {
 
 		content.Blocks = append(content.Blocks, item.Content.Blocks...)
 	}
+	addImageFailures()
 	return content
 }
 
