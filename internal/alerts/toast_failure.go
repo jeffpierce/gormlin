@@ -24,9 +24,12 @@ type toastSendOutage struct {
 
 func (d *ToastDelivery) noteToastFailure(event seam.AlertEvent, notice ToastNotice, err error, cause string, now time.Time) {
 	raw := err.Error()
-	if d.toastOutage.cause != cause {
-		d.toastOutage = toastSendOutage{cause: cause, started: now}
+	if d.toastOutage.attempts == 0 {
+		d.toastOutage.started = now
 	}
+	// A changed native error message is diagnostic detail, not a new sink
+	// outage. Keep the retry threshold attached to the sink's down interval.
+	d.toastOutage.cause = cause
 	d.toastOutage.attempts++
 	duration := now.Sub(d.toastOutage.started)
 	d.log.Debug("alerts toast send failed", "module", "alerts", "event_id", event.ID, "event_kind", event.EventKind,

@@ -55,6 +55,74 @@ func TestToastOutageWarnsOnceAndClosesAfterRecovery(t *testing.T) {
 	}
 }
 
+func TestToastOutageCauseChangeKeepsOneSinkOutage(t *testing.T) {
+	var logs bytes.Buffer
+	d := NewToastDelivery(nil, nil, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	event := seam.AlertEvent{ID: "hold:cause-change", EventKind: seam.AlertTaskHolding}
+	notice := ToastNotice{Event: event}
+	start := time.Date(2026, 11, 30, 20, 33, 0, 0, time.UTC)
+
+	for attempt := 0; attempt < 3; attempt++ {
+		d.noteToastFailure(event, notice, errors.New("cause A"), "cause A", start.Add(time.Duration(attempt)*time.Second))
+	}
+	for attempt := 0; attempt < 4; attempt++ {
+		d.noteToastFailure(event, notice, errors.New("cause B"), "cause B", start.Add(time.Duration(attempt+3)*time.Second))
+	}
+	d.noteToastSuccess(event, notice, start.Add(8*time.Second))
+
+	assertToastLogCounts(t, logs.String(), 1, 1, 7)
+	records := toastLogRecords(t, logs.String())
+	last := records[len(records)-1]
+	if last["cause"] != "cause B" || last["receipt"] != true {
+		t.Fatalf("recovery INFO = %v, want cause B and receipt=true", last)
+	}
+}
+
+func TestToastOutageAlternatingCausesStillWarns(t *testing.T) {
+	var logs bytes.Buffer
+	d := NewToastDelivery(nil, nil, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	event := seam.AlertEvent{ID: "hold:alternating-causes", EventKind: seam.AlertTaskHolding}
+	notice := ToastNotice{Event: event}
+	start := time.Date(2026, 11, 30, 20, 33, 0, 0, time.UTC)
+	for attempt := 0; attempt < 20; attempt++ {
+		cause := "cause A"
+		if attempt%2 == 1 {
+			cause = "cause B"
+		}
+		d.noteToastFailure(event, notice, errors.New(cause), cause, start.Add(time.Duration(attempt)*time.Second))
+	}
+	d.noteToastSuccess(event, notice, start.Add(21*time.Second))
+
+	assertToastLogCounts(t, logs.String(), 1, 1, 20)
+	records := toastLogRecords(t, logs.String())
+	last := records[len(records)-1]
+	if last["cause"] != "cause B" || last["receipt"] != true {
+		t.Fatalf("recovery INFO = %v, want cause B and receipt=true", last)
+	}
+}
+
+func assertToastLogCounts(t *testing.T, text string, wantWarn, wantInfo, wantDebug int) {
+	t.Helper()
+	warn, info, debug := 0, 0, 0
+	for _, record := range toastLogRecords(t, text) {
+		if record["module"] != "alerts" {
+			t.Errorf("record module = %v, want alerts: %v", record["module"], record)
+		}
+		switch record["level"] {
+		case "WARN":
+			warn++
+		case "INFO":
+			info++
+		case "DEBUG":
+			debug++
+		}
+	}
+	t.Logf("observed WARN=%d INFO=%d DEBUG=%d", warn, info, debug)
+	if warn != wantWarn || info != wantInfo || debug != wantDebug {
+		t.Fatalf("WARN=%d INFO=%d DEBUG=%d, want %d %d %d", warn, info, debug, wantWarn, wantInfo, wantDebug)
+	}
+}
+
 func TestToastTransientFailureDoesNotWarn(t *testing.T) {
 	var logs bytes.Buffer
 	d := NewToastDelivery(nil, nil, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
