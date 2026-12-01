@@ -28,7 +28,7 @@ func (f *TranscriptFiles) latestFact(ctx context.Context, conversationID, name s
 			value = append(value[:0], line.Value...)
 			return !newestFirst // backward scans stop at the newest exact value
 		}
-		if name == factRoot && line.Kind == "result" {
+		if (name == factRoot || name == factMeta) && line.Kind == "result" {
 			var result struct {
 				StandingAgentID string `json:"standing_agent_id"`
 			}

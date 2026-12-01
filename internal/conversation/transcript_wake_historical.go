@@ -3,11 +3,15 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+const HistoricalTranscriptWakeMargin = 5 * time.Minute
 
 // ReadHistoricalTranscriptWake reads committed wake evidence along the retained
 // inbox lineage, including archived transcripts. Missing/unreadable files never
@@ -63,10 +67,26 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 	var answer *TranscriptWake
 	var pending *transcriptFileLine
 	var pendingItem *seam.InboxItem
+	var copiedHead *Head
 	var projectionErr error
 	stats, err := f.scanTranscriptNewest(ctx, id, transcript, source, notBefore, func(line transcriptFileLine, newestFirst bool) bool {
 		if !notBefore.IsZero() && !line.At.IsZero() && line.At.Before(notBefore) {
+			logTranscriptScanBound(source, line.At, notBefore, "backward")
 			return !newestFirst
+		}
+		if line.Kind == factKinds && line.Fact == factHead {
+			var head Head
+			if json.Unmarshal(line.Value, &head) == nil {
+				if !newestFirst || copiedHead == nil {
+					copiedHead = &head
+				}
+				if !newestFirst && pending != nil && pendingItem != nil {
+					if wake, valid := historicalCopiedWakeForMessage(id, *pending, *pendingItem, head, assistants); valid {
+						answer = wake
+						return false
+					}
+				}
+			}
 		}
 		switch line.Kind {
 		case "result":
@@ -99,6 +119,8 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 				if json.Unmarshal(line.Result, &decoded) == nil {
 					answer.Result = &decoded
 				}
+				dropPairedBodies(line.OperationID, assistants, results)
+				return false
 			}
 		case "message":
 			if line.Role == "assistant" {
@@ -115,6 +137,22 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 				}
 			}
 			if found == nil {
+				dropPairedBodies(line.OperationID, assistants, results)
+				return true
+			}
+			if line.OperationID == "" && line.Message.OperationID == "" {
+				if !newestFirst {
+					copyLine, copyItem := line, *found
+					pending, pendingItem = &copyLine, &copyItem
+					return true
+				}
+				if copiedHead != nil {
+					if wake, valid := historicalCopiedWakeForMessage(id, line, *found, *copiedHead, assistants); valid {
+						answer = wake
+						return false
+					}
+				}
+				dropPairedBodies(line.OperationID, assistants, results)
 				return true
 			}
 			if !newestFirst {
@@ -128,17 +166,21 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 			}
 			result, ok := results[string(operation)]
 			if !ok {
+				dropPairedBodies(string(operation), assistants, results)
 				return true
 			}
 			wake, valid, pairErr := historicalWakeForMessage(id, line, *found, result, assistants[string(operation)])
 			if pairErr != nil {
+				dropPairedBodies(string(operation), assistants, results)
 				projectionErr = pairErr
 				return false
 			}
 			if !valid {
+				dropPairedBodies(string(operation), assistants, results)
 				return true
 			}
 			answer = wake
+			dropPairedBodies(string(operation), assistants, results)
 			return !newestFirst
 		}
 		return true
@@ -147,9 +189,55 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 		return nil, stats, fmt.Errorf("historical wake projection unavailable for %q: %w", id, projectionErr)
 	}
 	if err != nil {
-		return nil, stats, fmt.Errorf("historical wake evidence unavailable for %q: %w", id, err)
+		return nil, stats, &historicalWakeReadError{cause: fmt.Errorf("historical wake evidence unavailable for %q: %w", id, err), lockWait: stats.lockWait}
 	}
 	return answer, stats, nil
+}
+
+type historicalWakeReadError struct {
+	cause    error
+	lockWait time.Duration
+}
+
+func (e *historicalWakeReadError) Error() string { return e.cause.Error() }
+func (e *historicalWakeReadError) Unwrap() error { return e.cause }
+
+// HistoricalTranscriptWakeLockWait extracts how long a wake scan waited to
+// acquire its transcript snapshot. It is zero when the read path did not wait.
+func HistoricalTranscriptWakeLockWait(err error) (time.Duration, bool) {
+	var readErr *historicalWakeReadError
+	if !errors.As(err, &readErr) {
+		return 0, false
+	}
+	return readErr.lockWait, true
+}
+
+func dropPairedBodies(operation string, assistants map[string][]transcriptFileLine, results map[string]transcriptFileLine) {
+	delete(assistants, operation)
+	delete(results, operation)
+}
+
+func historicalCopiedWakeForMessage(id string, user transcriptFileLine, item seam.InboxItem, head Head, assistants map[string][]transcriptFileLine) (*TranscriptWake, bool) {
+	if head.ConversationID != id || head.Generation != user.ConversationGeneration {
+		return nil, false
+	}
+	for _, assistant := range assistants[""] {
+		if assistant.Message == nil || assistant.ConversationGeneration != head.Generation || assistant.Message.MessageID != head.MessageID {
+			continue
+		}
+		bodies := transcriptBodyIndex{assistants: map[string][]transcriptFileLine{"": {assistant}}, users: map[int64][]transcriptFileLine{user.ConversationGeneration: {user}}, byMessageID: map[string][]transcriptFileLine{}}
+		pair, found, err := pairForAssistant(bodies, assistant)
+		if err == nil && found && pair[0].EntryID == user.EntryID {
+			return &TranscriptWake{WorkOriginID: item.ItemID, OperationID: item.OperationID}, true
+		}
+	}
+	return nil, false
+}
+
+func logTranscriptScanBound(source string, at, bound time.Time, direction string) {
+	slog.Default().Debug("conversation transcript scan stopped at time bound", "module", "conversation",
+		"source_ref", source, "line_at", at.UTC().Format(time.RFC3339Nano), "not_before", bound.UTC().Format(time.RFC3339Nano),
+		"direction", direction, "cause", "line_older_than_margin", "effect", "scan_stops_at_boundary")
 }
 
 func historicalWakeForMessage(id string, line transcriptFileLine, item seam.InboxItem, result transcriptFileLine, assistants []transcriptFileLine) (*TranscriptWake, bool, error) {

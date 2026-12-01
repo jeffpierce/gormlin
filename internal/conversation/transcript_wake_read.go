@@ -34,6 +34,18 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	unlock := f.lockConv(conversationID, "wake_by_source")
+	defer unlock()
+	if f.openState(conversationID) == nil {
+		absent, err := f.sourceRefAbsent(conversationID, sourceRef)
+		if err != nil {
+			return nil, err
+		}
+		if absent {
+			return nil, nil
+		}
+	}
+	unlock()
 	// A source ref identifies one committed user message. The reverse reader
 	// finds its exact result/body pair without materializing unrelated history.
 	wake, err := f.historicalWake(ctx, conversationID, sourceRef, time.Time{})

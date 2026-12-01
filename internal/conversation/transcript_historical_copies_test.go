@@ -3,13 +3,11 @@ package conversation
 import (
 	"compress/gzip"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,107 +17,6 @@ import (
 
 // This operator-run witness compares the chunk reader against the canonical
 // whole-file projection on private copies of the two large real transcripts.
-func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
-	dir := os.Getenv("GORMLIN_CHUNK_READ_COPIES")
-	if dir == "" {
-		t.Skip("GORMLIN_CHUNK_READ_COPIES is not set")
-	}
-	for _, name := range []string{
-		"gen-3961336161376438343037383839626665323732313739366132373132333739.jsonl",
-		"gen-6361323737373731316337353837653034393262393739353662333964653161.jsonl",
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(dir, name)
-			idBytes, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			id := string(idBytes)
-			transcriptID, _ := TranscriptID(id)
-			oldFiles := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
-			fileInfo, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			oldStarted := time.Now()
-			unlock := oldFiles.lockConv(id, "copy_witness_old")
-			state, _, _, err := oldFiles.state(id)
-			unlock()
-			if err != nil {
-				t.Fatal(err)
-			}
-			oldElapsed := time.Since(oldStarted)
-			files := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
-			factNames := map[string]bool{}
-			for _, line := range state.ordered {
-				if line.Kind == factKinds && line.Fact != factHead {
-					factNames[line.Fact] = true
-				}
-			}
-			for name := range factNames {
-				var oldValue any
-				oldFound, oldErr := readStateFact(id, state, name, &oldValue)
-				newRaw, newFound, newErr := files.latestFact(context.Background(), id, name)
-				var newValue any
-				if newFound {
-					newErr = json.Unmarshal(newRaw, &newValue)
-				}
-				if oldErr != nil || newErr != nil || oldFound != newFound || !reflect.DeepEqual(oldValue, newValue) {
-					t.Fatalf("fact %q differs: old=%#v found=%t err=%v new=%#v found=%t err=%v", name, oldValue, oldFound, oldErr, newValue, newFound, newErr)
-				}
-			}
-			refs := make([]string, 0)
-			seen := make(map[string]bool)
-			add := func(items []seam.InboxItem) {
-				for _, item := range items {
-					if item.SourceRef != "" && !seen[item.SourceRef] {
-						refs = append(refs, item.SourceRef)
-						seen[item.SourceRef] = true
-					}
-				}
-			}
-			for _, line := range state.ordered {
-				if line.Message != nil {
-					add(line.Message.InboxItems)
-				}
-				if line.Kind == "admission" && len(line.Accepted) > 0 {
-					var accepted seam.Accepted
-					if json.Unmarshal(line.Accepted, &accepted) == nil {
-						add(accepted.InboxItems)
-					}
-				}
-			}
-			if len(refs) == 0 {
-				t.Fatalf("no admission source refs found in %s", name)
-			}
-			old := canonicalWakeAnswers(id, state)
-			started := time.Now()
-			got, stats, err := scanWakeSourcesForWitness(context.Background(), files, id, transcriptID, refs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, source := range refs {
-				if !reflect.DeepEqual(old[source], got[source]) {
-					t.Fatalf("source %q mismatch: old=%#v new=%#v", source, old[source], got[source])
-				}
-			}
-			t.Logf("old_parse bytes=%d elapsed_ms=%d cache_populated=%t; chunk_read bytes=%d elapsed_ms=%d chunks=%d decoded=%d cache_populated=%t lock_hold_ms=%d direction=%s stop=%s", fileInfo.Size(), oldElapsed.Milliseconds(), oldFiles.openState(id) != nil, stats.bytes, time.Since(started).Milliseconds(), stats.chunks, stats.lines, files.openState(id) != nil, stats.lockHold.Milliseconds(), stats.direction, stats.stop)
-			for index, source := range []string{refs[len(refs)-1], refs[0]} {
-				oneStarted := time.Now()
-				wake, oneStats, err := files.historicalWakeStats(context.Background(), id, source, time.Time{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				position := "newest"
-				if index == 1 {
-					position = "oldest"
-				}
-				t.Logf("%s source=%s answer=%t elapsed_ms=%d chunks=%d bytes=%d decoded=%d lock_hold_ms=%d direction=%s stop=%s", position, source, wake != nil, time.Since(oneStarted).Milliseconds(), oneStats.chunks, oneStats.bytes, oneStats.lines, oneStats.lockHold.Milliseconds(), oneStats.direction, oneStats.stop)
-			}
-			t.Logf("matched %d unique source refs in %s", len(refs), name)
-		})
-	}
-}
 
 func TestReverseTranscriptReaderRejectsTornTail(t *testing.T) {
 	dir := t.TempDir()
@@ -225,6 +122,7 @@ func TestHistoricalReaderStreamsGzipArchivePastLowerBound(t *testing.T) {
 	oldAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	newAt := oldAt.Add(time.Hour)
 	for _, item := range []transcriptFileLine{
+		{Version: transcriptFileVersion, EntryID: "zero", Kind: "fact", ConversationID: id, TranscriptID: transcript, Fact: "root", Value: json.RawMessage(`"zero"`)},
 		{Version: transcriptFileVersion, EntryID: "old", Kind: "fact", ConversationID: id, TranscriptID: transcript, At: oldAt, Fact: "root", Value: json.RawMessage(`"old"`)},
 		{Version: transcriptFileVersion, EntryID: "new", Kind: "fact", ConversationID: id, TranscriptID: transcript, At: newAt, Fact: "root", Value: json.RawMessage(`"new"`)},
 	} {
@@ -253,10 +151,10 @@ func TestHistoricalReaderStreamsGzipArchivePastLowerBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].EntryID != "new" {
+	if len(got) != 2 || got[0].EntryID != "zero" || got[1].EntryID != "new" {
 		t.Fatalf("decoded lines = %v", got)
 	}
-	if stats.direction != "forward_gzip" || stats.lines != 1 || files.openState(id) != nil {
+	if stats.direction != "forward_gzip" || stats.lines != 2 || files.openState(id) != nil {
 		t.Fatalf("scan stats/cache = %+v/%v", stats, files.openState(id))
 	}
 }

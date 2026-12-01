@@ -17,7 +17,7 @@ const transcriptReadChunk = 4 << 20
 
 type transcriptScanStats struct {
 	chunks, bytes, lines int64
-	lockHold             time.Duration
+	lockWait             time.Duration
 	direction, stop      string
 }
 
@@ -34,28 +34,23 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		}
 		slog.Default().Debug("conversation historical transcript scan", "module", "conversation", "conversation_id", id,
 			"source_ref", sourceRef, "chunks", stats.chunks, "bytes_read", stats.bytes, "lines_decoded", stats.lines,
-			"direction", stats.direction, "stop_reason", stats.stop, "lock_hold_ms", stats.lockHold.Milliseconds(),
+			"direction", stats.direction, "stop_reason", stats.stop, "wait_ms", stats.lockWait.Milliseconds(),
 			"elapsed_ms", time.Since(started).Milliseconds())
 	}()
-	unlock := f.lockConv(id, "historical_wake_chunk")
-	openedAt := time.Now()
 	path, _, err := f.path(id)
 	if err != nil {
-		unlock()
 		return stats, err
 	}
 	file, compressed, err := openTranscriptScanStream(path)
 	if errors.Is(err, os.ErrNotExist) {
 		archive, pathErr := f.archivePath(id)
 		if pathErr != nil {
-			unlock()
 			return stats, pathErr
 		}
 		file, compressed, err = openTranscriptScanStream(archive)
 		path = archive
 	}
 	if err != nil {
-		unlock()
 		return stats, fmt.Errorf("open historical transcript %q: %w", transcript, err)
 	}
 	var size int64
@@ -63,13 +58,13 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		info, statErr := file.(*os.File).Stat()
 		if statErr != nil {
 			_ = file.Close()
-			unlock()
 			return stats, statErr
 		}
 		size = info.Size()
 	}
-	stats.lockHold += time.Since(openedAt)
-	unlock()
+	// The opened handle and captured size are this read's snapshot. Transcript
+	// writes append only; the Windows handle shares delete so archive and replace
+	// can proceed without waiting for a multi-chunk historical read.
 	defer file.Close()
 	gzipLine := 0
 	decode := func(raw []byte, byteOffset int64, backward bool) (bool, error) {
@@ -89,16 +84,13 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		reader := bufio.NewReaderSize(file, transcriptReadChunk)
 		carry := make([]byte, 0, transcriptReadChunk)
 		chunk := make([]byte, transcriptReadChunk)
+		boundLogged := false
 		for {
 			if err := ctx.Err(); err != nil {
 				stats.stop = "context"
 				return stats, err
 			}
-			unlock = f.lockConv(id, "historical_wake_chunk")
-			lockAcquired := time.Now()
 			n, readErr := reader.Read(chunk)
-			unlock()
-			stats.lockHold += time.Since(lockAcquired)
 			stats.chunks++
 			stats.bytes += int64(n)
 			data := append(carry, chunk[:n]...)
@@ -111,7 +103,11 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				raw := data[:newline+1]
 				gzipLine++
 				if !notBefore.IsZero() {
-					if at, ok := transcriptLineAt(raw); ok && at.Before(notBefore) {
+					if at, ok := transcriptLineAt(raw); ok && !at.IsZero() && at.Before(notBefore) {
+						if !boundLogged {
+							logTranscriptScanBound(sourceRef, at, notBefore, stats.direction)
+							boundLogged = true
+						}
 						data = data[newline+1:]
 						continue
 					}
@@ -144,15 +140,11 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		// Historical wake reads are strict: absence is meaningful only after a complete file.
 		if size > 0 {
 			var last [1]byte
-			unlock = f.lockConv(id, "historical_wake_chunk")
-			lockAcquired := time.Now()
 			n, tailErr := filer.ReadAt(last[:], size-1)
-			unlock()
-			stats.lockHold += time.Since(lockAcquired)
 			stats.chunks++
 			stats.bytes += int64(n)
-			if tailErr != nil {
-				return stats, tailErr
+			if readErr := transcriptReadAtError(n, len(last), tailErr); readErr != nil {
+				return stats, readErr
 			}
 			if last[0] != '\n' {
 				return stats, fmt.Errorf("conversation transcript %q has an incomplete final line at byte offset %d: %w", transcript, size, io.ErrUnexpectedEOF)
@@ -169,14 +161,10 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				start = 0
 			}
 			buf := make([]byte, cursor-start)
-			unlock = f.lockConv(id, "historical_wake_chunk")
-			lockAcquired := time.Now()
-			_, readErr := filer.ReadAt(buf, start)
-			unlock()
-			stats.lockHold += time.Since(lockAcquired)
+			n, readErr := filer.ReadAt(buf, start)
 			stats.chunks++
-			stats.bytes += int64(len(buf))
-			if readErr != nil && !errors.Is(readErr, io.EOF) {
+			stats.bytes += int64(n)
+			if readErr = transcriptReadAtError(n, len(buf), readErr); readErr != nil {
 				return stats, readErr
 			}
 			joined := append(buf, carry...)
@@ -221,6 +209,16 @@ done:
 		stats.stop = "eof"
 	}
 	return stats, nil
+}
+
+func transcriptReadAtError(n, want int, err error) error {
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if n != want {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }
 
 // transcriptLineAt reads the envelope timestamp without decoding its message

@@ -56,14 +56,21 @@ func TestWakeLookupAnswersAbsentSourceFromBytesWithoutParsing(t *testing.T) {
 	}
 	store := &Store{transcriptFiles: files}
 	ctx := context.Background()
+	logs := captureLog(t)
 
 	wake, err := store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:never-sent")
 	if err != nil || wake != nil || files.loads.Load() != 0 {
 		t.Fatalf("absent source: wake=%v err=%v loads=%d (want nil, nil, 0)", wake, err, files.loads.Load())
 	}
+	if got := logs.records("conversation historical transcript scan"); len(got) != 0 {
+		t.Fatalf("absent source reached chunk decoder: %v", got)
+	}
 	wake, err = store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:delivery-1")
 	if err != nil || wake == nil || wake.OperationID != "op-1" || files.loads.Load() != 0 {
 		t.Fatalf("present source: wake=%+v err=%v loads=%d (want op-1, no parse)", wake, err, files.loads.Load())
+	}
+	if got := logs.records("conversation historical transcript scan"); len(got) != 1 {
+		t.Fatalf("present source should reach chunk decoder once, got %d receipts", len(got))
 	}
 	// Neither present nor absent lookups populate the parse cache.
 	if wake, err = store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:never-sent"); err != nil || wake != nil || files.loads.Load() != 0 {

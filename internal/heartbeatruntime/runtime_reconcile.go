@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -86,13 +87,13 @@ func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam
 // occurrence takes that outcome; otherwise it stays held as interrupted until
 // the operator releases it. Nothing is re-run.
 func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
-	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-5*time.Minute))
+	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-conversation.HistoricalTranscriptWakeMargin))
 	if err != nil {
 		s.retryLater()
-		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
+		s.transcriptReadFailed(string(o.OccurrenceID), err)
 		return false
 	}
-	s.notes.Recover(s.Logger, "transcript:"+string(o.OccurrenceID), "heartbeat.transcript_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
+	s.transcriptRead.recovered(s.Logger, string(o.OccurrenceID))
 	if wake == nil || wake.Result == nil || wake.Result.ReceiptID == "" {
 		return false
 	}

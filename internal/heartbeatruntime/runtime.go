@@ -19,11 +19,12 @@ var schedulerGap = time.Second
 
 type Service struct {
 	Config
-	cancel    context.CancelFunc
-	done      chan struct{}
-	once      sync.Once
-	notes     diag.Transition
-	ownership chan struct{}
+	cancel         context.CancelFunc
+	done           chan struct{}
+	once           sync.Once
+	notes          diag.Transition
+	transcriptRead transcriptReadReporter
+	ownership      chan struct{}
 	// failed is set by a pass step that must be retried (retryLater).
 	failed atomic.Bool
 	// awaiting is whether a last occurrence waits on its wake's result.
