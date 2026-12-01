@@ -51,6 +51,7 @@ export function HeldJobResults({ client, jobId, enabled = true }: { readonly cli
     <h2 id="held-results-heading">Results needing a choice</h2>
     {readError ? <p role="alert">Held results could not be refreshed: {readError}</p> : null}
     {visibleResults.map((row) => <article className="jobs__held-result" key={row.result_id} aria-busy={busyId === row.result_id || undefined}>
+      {jobId === undefined ? <p className="jobs__held-result-job">Result of job {row.job_id.slice(0, 8)}</p> : null}
       <p>The chat may already have this result. Delivering it can add a duplicate.</p>
       {row.parent_status.state === 'ended' ? <p>The conversation has ended; delivery may be refused.</p> : null}
       <div className="jobs__held-result-actions">
