@@ -14,7 +14,10 @@ import (
 // reconcile settles an enrolled occurrence from the real inbox result. It
 // reports true when the occurrence is already settled from that result.
 func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
-	ctx, cancel := context.WithTimeout(s.Lifetime, 700*time.Millisecond)
+	// Historical transcript recovery may walk older bounded chunks. Real
+	// 195 MB transcripts needed 1.124 s for the oldest wake in the copy
+	// witness, while recent wakes stopped after 1–2 chunks; allow cold-I/O headroom.
+	ctx, cancel := context.WithTimeout(s.Lifetime, 3*time.Second)
 	defer cancel()
 	o, err := s.Store.ReadOccurrence(ctx, schedule.PrincipalID, schedule.LastOccurrenceID)
 	if err == nil && o.Resolution != seam.HeartbeatResolutionCompleted && o.Resolution != seam.HeartbeatResolutionOperatorReleased {
@@ -83,7 +86,7 @@ func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam
 // occurrence takes that outcome; otherwise it stays held as interrupted until
 // the operator releases it. Nothing is re-run.
 func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
-	wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
+	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt)
 	if err != nil {
 		s.retryLater()
 		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried on a backoff", "cause", err.Error())
