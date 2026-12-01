@@ -62,7 +62,6 @@ function topologyStateIndicator(value: ProviderTopology['runtime_state']) {
   if (value === 'held') return stateFor('holding');
   if (value === 'closed') return stateFor('cancelled');
   if (value === 'unavailable') return stateFor('unavailable');
-  if (value === 'revision_mismatch') return stateFor('stale');
   return stateFor('pending');
 }
 

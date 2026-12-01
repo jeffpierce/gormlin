@@ -63,6 +63,12 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 		return seam.ProviderTopology{}, adminReadFailure(ctx.Err(), "topology_context_cancelled")
 	}
 	stateName := runtimeState(snapshot.Revision, diagnostics)
+	if stateName == seam.TopologyStateRevisionMismatch && r.log != nil {
+		r.log.Info("provider topology runtime revision differs", "module", "providerhost", "receipt", true,
+			"operation_id", readOperationID, "cause", "topology_runtime_revision_mismatch",
+			"configuration_revision", snapshot.Revision, "runtime_revision", diagnostics.ActiveRevision,
+			"outcome", "reported")
+	}
 	if !runtimeAvailable {
 		stateName = seam.TopologyStateUnavailable
 	}
