@@ -149,9 +149,11 @@ func TestCreatePathListPagingAndBinaryIncludeRefusal(t *testing.T) {
 func TestRefusedPathAnd128MiBCap(t *testing.T) {
 	s := testStore(t)
 	ctx := testContext(t.TempDir())
-	missing := call(t, s, ctx, map[string]any{"action": "create", "title": "Missing", "path": filepath.Join(t.TempDir(), "absent")})
-	if !missing.IsError || !strings.Contains(missing.Content, "ERR-ARTIFACT-PATH") {
-		t.Fatalf("missing path accepted: %+v", missing)
+	missingPath := filepath.Join(t.TempDir(), "absent")
+	missing := call(t, s, ctx, map[string]any{"action": "create", "title": "Missing", "path": missingPath})
+	if !missing.IsError || !strings.Contains(missing.Content, "ERR-ARTIFACT-PATH") ||
+		!strings.Contains(missing.Content, "file_not_found") || strings.Contains(missing.Content, missingPath) {
+		t.Fatalf("missing path cause was not reported safely: %+v", missing)
 	}
 	large := filepath.Join(t.TempDir(), "large.bin")
 	f, err := os.Create(large)

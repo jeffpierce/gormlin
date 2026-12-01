@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -259,19 +258,6 @@ func isActionableStoreFailure(err error) bool {
 	}
 	return errors.Is(err, os.ErrPermission)
 }
-func causeName(err error) string {
-	var objectErr *objects.Error
-	if errors.As(err, &objectErr) {
-		return "objects." + objectErr.Code
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return "file_not_found"
-	}
-	if errors.Is(err, os.ErrPermission) {
-		return "permission_denied"
-	}
-	return fmt.Sprintf("%T", err)
-}
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -287,6 +273,9 @@ func typedCause(code, msg string, cause error) error {
 	if cause != nil {
 		underlying.Message = causeName(cause)
 		underlying.CauseChain = []string{underlying.Message}
+		if !strings.Contains(msg, underlying.Message) {
+			msg += " Cause: " + underlying.Message + "."
+		}
 	}
 	return seam.TypedError{Code: seam.Code(code), Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: msg, UnderlyingCause: underlying}
 }
