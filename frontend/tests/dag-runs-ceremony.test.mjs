@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { createServer } from 'vite';
+
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
+for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver', 'localStorage', 'sessionStorage']) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : key === 'document' ? dom.window.document : dom.window[key] });
+}
+const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+const React = await import('react');
+const { TaskRow } = await vite.ssrLoadModule('/src/dag/DAGRuns.tsx');
+const { createRoot } = await import('react-dom/client');
+const { flushSync } = await import('react-dom');
+const task = { task_id: 'task-a', spec: { key: 'work', title: 'Do the work', standing_agent_id: 'agent', instructions: '', depends_on: [] },
+  state: 'completed', current_attempt_id: 'attempt-private', attempts: [{ attempt_id: 'attempt-private', ordinal: 1, state: 'completed',
+    work_origin_id: 'origin-private', child: { conversation_id: 'child-private', standing_agent_id: 'agent', head_id: 'head-private', generation: 2 },
+    child_receipt_id: 'child-receipt-private', config_revision: 7, operation_id: 'operation-private', results: [{ result_id: 'result-private', receipt_id: 'result-receipt-private',
+      sequence: 1, source: { kind: 'child', operation_id: 'operation-private', receipt_id: 'source-receipt-private' }, outcome: 'completed' }],
+    dependencies: [{ task_id: 'dependency-task', attempt_id: 'dependency-attempt', result_id: 'dependency-result', receipt_id: 'dependency-receipt' }],
+    cancel_requested: false, created_at: '2026-10-16T20:00:00Z' }] };
+
+test('mounted task details do not dump per-attempt IDs into the operator view', () => {
+  const root = createRoot(document.getElementById('root'));
+  try {
+    flushSync(() => root.render(React.createElement(TaskRow, { client: {}, task, taskById: new Map(), onControl: () => {}, onOpenChild: async () => {}, childOpenId: null, childOpenAvailable: false })));
+    const shown = document.getElementById('root').textContent;
+    for (const id of ['attempt-private', 'origin-private', 'child-private', 'head-private', 'child-receipt-private', 'operation-private', 'result-private', 'result-receipt-private', 'dependency-attempt', 'dependency-result', 'dependency-receipt']) {
+      assert.equal(shown.includes(id), false, `unexpected ID in mounted task view: ${id}`);
+    }
+    assert.match(shown, /Do the work/);
+  } finally {
+    flushSync(() => root.unmount());
+    void vite.close(); dom.window.close();
+  }
+});

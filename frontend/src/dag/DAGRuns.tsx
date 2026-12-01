@@ -227,7 +227,7 @@ function RunDetail({ client, run, focusRef, onControl, onOpenChild, childOpenId,
     </details>
   </section>;
 }
-function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; task: DAGTaskSnapshot; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry') => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
+export function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, childOpenAvailable }: { client: HostClient; task: DAGTaskSnapshot; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onControl: (task: DAGTaskSnapshot, action: 'cancel' | 'retry') => void; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const { current: attempt, abandonment, canCancel, canRetry } = taskControls({ task });
   const retryWarningId = useId();
   const retryText = attempt && ['failed', 'cancelled', 'interrupted'].includes(attempt.state) ? `Retry ${attempt.state} attempt` : 'Retry task';
@@ -241,23 +241,22 @@ function TaskRow({ client, task, taskById, onControl, onOpenChild, childOpenId, 
     </div>
     {attempt?.operation_id && <WorkerControlsDisclosure client={client} operationId={attempt.operation_id} terminal={['completed', 'failed', 'cancelled'].includes(attempt.state) || abandonment} />}
     <details><summary>Attempts, dependencies, and source IDs ({task.attempts.length})</summary>
-      <p className="dagRuns__ids">Task {task.task_id} · key {task.spec.key} · current attempt {task.current_attempt_id || 'none'}</p>
+      <p className="dagRuns__ids">Task {task.task_id} · key {task.spec.key}</p>
       {task.attempts.map((item) => <AttemptDetail key={item.attempt_id} attempt={item} isCurrent={item.attempt_id === attempt?.attempt_id} taskById={taskById} onOpenChild={onOpenChild} childOpenId={childOpenId} childOpenAvailable={childOpenAvailable} />)}
     </details>
   </article>;
 }
 function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId, childOpenAvailable }: { attempt: DAGTaskSnapshot['attempts'][number]; isCurrent: boolean; taskById: ReadonlyMap<string, DAGTaskSnapshot>; onOpenChild: (conversationId: string) => Promise<void>; childOpenId: string | null; childOpenAvailable: boolean }) {
   const childID = attempt.child.conversation_id;
-  return <div className="dagRuns__attempt"><p className="dagRuns__ids">Attempt {attempt.attempt_id} · ordinal {attempt.ordinal} · {attempt.state} · operation {attempt.operation_id || 'unavailable'} · work origin {attempt.work_origin_id || 'unavailable'} · child receipt {attempt.child_receipt_id || 'unavailable'} · config {attempt.config_revision}</p>
-    <p className="dagRuns__ids">Child {childID || 'unavailable'} · head {attempt.child.head_id || 'unavailable'} · created {attempt.created_at}</p>
+  return <div className="dagRuns__attempt"><p>Attempt {attempt.ordinal} · {attempt.state} · created {attempt.created_at}</p>
     <div className="dagRuns__actions"><button type="button" onClick={() => { if (childID) void onOpenChild(childID); }} disabled={!childID || !childOpenAvailable || childOpenId !== null} aria-label={!childID ? 'Open child conversation unavailable' : childOpenId === childID ? `Opening child conversation ${childID}` : `Open child conversation ${childID}`}>{childOpenId === childID ? 'Opening child conversation…' : 'Open child conversation'}</button></div>
-    {attempt.cancel_requested && <p className="dagRuns__ids">Cancel requested{attempt.cancel_response ? ` · response ${attempt.cancel_response}` : ''}</p>}
+    {attempt.cancel_requested && <p>Cancel requested</p>}
     {attempt.worktree && <p className="dagRuns__ids">Worktree {worktreeOfferLabel(attempt.worktree.state, attempt.worktree.error, attempt.worktree.state)} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
-    {attempt.dependencies.length > 0 && <p className="dagRuns__ids">Dependencies: {attempt.dependencies.map((dependency) => `${taskById.get(dependency.task_id)?.spec.key || dependency.task_id} → attempt ${dependency.attempt_id} · result ${dependency.result_id} · receipt ${dependency.receipt_id}`).join('; ')}</p>}
+    {attempt.dependencies.length > 0 && <p>Dependencies: {attempt.dependencies.map((dependency) => taskById.get(dependency.task_id)?.spec.key || 'completed prerequisite').join('; ')}</p>}
     {isLocalAbandonment(attempt) && !isCurrent && <p className="dagRuns__warning">This request was abandoned locally. Its outcome is unknown.</p>}
-    <p className="dagRuns__ids">Results: {attempt.results.length === 0 ? 'none' : attempt.results.map((result) => `${result.result_id} · ${result.outcome} · ${result.source.kind} · op ${result.source.operation_id} · receipt ${result.receipt_id}`).join('; ')}</p>
+    {attempt.results.length > 0 && <p>Results: {attempt.results.map((result) => `${result.source.kind} · ${result.outcome}`).join('; ')}</p>}
   </div>;
 }
 
