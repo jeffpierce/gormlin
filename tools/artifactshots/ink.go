@@ -12,7 +12,9 @@ import (
 )
 
 const inkHTML = `<!doctype html><html><head><style>body{font-family:Georgia,serif;color:#333;max-width:640px;margin:24px auto}h1{color:#1a1a2e}</style></head>` +
-	`<body><h1>Dark ink page</h1><p>This page sets dark text and no background, as many generated pages do.</p><p><a href="#x">A link</a></p></body></html>`
+	`<body><h1>Dark ink page</h1><p>This page sets dark text and no background, as many generated pages do.</p><p><a href="#x">A link</a></p>` +
+	`<p style="color:#1F3864;border-bottom:2px solid #2b2b2b">A run in dark blue 1F3864 over a dark rule.</p>` +
+	`<p style="background:#fff3cd;color:#664d03;padding:8px">A callout that paints its own light background keeps its own dark text.</p></body></html>`
 
 // A Word document whose heading run names a dark blue (1F3864, Word's "Dark Blue, Text 2") and whose body text is auto.
 const inkDocument = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +

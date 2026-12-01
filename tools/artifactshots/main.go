@@ -106,7 +106,7 @@ func run(out, witness, legacyPath string) error {
 		d.Cards = append(d.Cards, Card{Name: f.name, Kind: "json", Text: res.Content, Title: f.title})
 	}
 	// Two pages that name dark text and no background (common in generated pages and in Word documents): they must stay
-	// readable on the dark app (the frame gives them their own light page).
+	// readable on the dark app, on the app's own surface (artifactFrameScript lifts their colors).
 	ink, err := darkInkCards(ctx, handle, scratch)
 	if err != nil {
 		return err
