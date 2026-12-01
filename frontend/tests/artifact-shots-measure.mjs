@@ -62,7 +62,19 @@ export function measureDocument(fallback) {
 
 /** Runs in the top page: spreadsheet, code gutter, markdown code blocks and the frames' notes. */
 export function measureShell() {
-  const lines = (el) => { const range = document.createRange(); range.selectNodeContents(el); const tops = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))); return tops.size; };
+  // Lines of text in el: the distinct tops of its text nodes' line boxes (element boxes inside it are not counted).
+  const lines = (el) => {
+    const tops = new Set(); const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) { const range = document.createRange(); range.selectNodeContents(node); for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top)); }
+    return tops.size;
+  };
+  // Scrolled 300px right and 60px down (then back): do the header row and the row numbers stay at the scroller's edges?
+  const stuck = (scroll) => {
+    const head = scroll.querySelector('thead th:nth-child(2)'); const num = scroll.querySelector('tbody tr:nth-child(3) th'); if (!head || !num) return {};
+    const left = scroll.scrollLeft; const top = scroll.scrollTop; scroll.scrollLeft = 300; scroll.scrollTop = 60;
+    const box = scroll.getBoundingClientRect(); const out = { scrolled_by: [scroll.scrollLeft, scroll.scrollTop], header_top_offset: Math.round(head.getBoundingClientRect().top - box.top), row_number_left_offset: Math.round(num.getBoundingClientRect().left - box.left) };
+    scroll.scrollLeft = left; scroll.scrollTop = top; return out;
+  };
   const sheets = Array.from(document.querySelectorAll('.gormlinArtifact__sheetScroll'), (scroll) => {
     const cells = Array.from(scroll.querySelectorAll('th,td')).filter((cell) => cell.textContent.trim());
     const counts = cells.map(lines); const head = scroll.querySelector('thead');
@@ -71,7 +83,7 @@ export function measureShell() {
       cells: cells.length, wrapped_cells: counts.filter((n) => n > 1).length, max_lines_in_a_cell: Math.max(0, ...counts), aa_header_lines: aa ? lines(aa) : null,
       header_position: head ? getComputedStyle(head).position : null, row_number_position: (() => { const th = scroll.querySelector('tbody th'); return th ? getComputedStyle(th).position : null; })(),
       cell_white_space: (() => { const td = scroll.querySelector('td'); return td ? getComputedStyle(td).whiteSpace : null; })(),
-      titled_cells: scroll.querySelectorAll('td[title]').length };
+      titled_cells: scroll.querySelectorAll('td[title]').length, ...stuck(scroll) };
   });
   const gutters = Array.from(document.querySelectorAll('.gormlinArtifact__lineNumbers'), (ol) => {
     const items = Array.from(ol.querySelectorAll('li')); const code = ol.parentElement?.querySelector('pre');
