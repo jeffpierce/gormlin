@@ -68,7 +68,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		targetStarted := time.Now()
-		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID, log)
+		target, err := goalTargetForConversation(ctx, deps.Conversations, endpoint, req.ConversationID, req.StandingAgentID)
 		if took := time.Since(targetStarted); took >= 250*time.Millisecond {
 			log.Info("goal request conversation lookup slow", "module", "goals", "correlation_id", env.CorrelationID,
 				"conversation_id", req.ConversationID, "took_ms", took.Milliseconds(), "effect", "the goal request waited for its chat's head")
@@ -149,7 +149,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 	}
 }
 
-func goalTargetForConversation(ctx context.Context, store seam.ConversationCatalogStore, endpoint seam.SurfaceEndpoint, conversationID, standingAgentID seam.OpaqueID, log *slog.Logger) (seam.GoalTarget, error) {
+func goalTargetForConversation(ctx context.Context, store seam.ConversationCatalogStore, endpoint seam.SurfaceEndpoint, conversationID, standingAgentID seam.OpaqueID) (seam.GoalTarget, error) {
 	if reader, ok := store.(interface {
 		ReadConversationCoordinate(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)
 	}); ok {
@@ -180,8 +180,7 @@ func goalTargetForConversation(ctx context.Context, store seam.ConversationCatal
 			break
 		}
 		if _, exists := seen[*page.NextCursor]; exists {
-			log.Info("goal conversation scan stopped on repeating cursor", "module", "bridge", "receipt", true, "cause", "repeating_cursor", "conversation_id", conversationID)
-			break
+			return seam.GoalTarget{}, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Conversation history returned a repeating cursor; refresh the conversation list."}
 		}
 		seen[*page.NextCursor] = struct{}{}
 		cursor = *page.NextCursor

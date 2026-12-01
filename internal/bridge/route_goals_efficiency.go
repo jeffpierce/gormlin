@@ -27,7 +27,7 @@ func init() {
 
 func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.GoalEfficiency == nil || deps.Endpoint == nil || deps.Lanes == nil || deps.Conversations == nil {
-		r.replyUnwired(env, "Goal efficiency comparisons are unavailable on this host.", log)
+		r.replyError(env, seam.CodeRouteUnavailable, "Goal efficiency comparisons are unavailable on this host.", log)
 		return
 	}
 	lane := seam.LaneDiagnostic
@@ -45,7 +45,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 		case SchemaGoalEfficiencyRubric:
 			var req seam.GoalEfficiencyRubricRequest
 			if err = continuityDecode(env, &req); err == nil {
-				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID, log)
+				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
 			}
 			if err == nil {
 				body, err = deps.GoalEfficiency.RecordRubricVersion(ctx, req.Command, seam.GoalEfficiencyOperatorContext{PrincipalID: principal, Actor: seam.GoalActorOperator, SourceConversationID: req.ConversationID})
@@ -54,7 +54,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 			var req seam.GoalEfficiencyAcceptanceRequest
 			var target seam.GoalTarget
 			if err = continuityDecode(env, &req); err == nil {
-				target, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID, log)
+				target, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
 			}
 			if err == nil && deps.GoalAuthority != nil {
 				var reply seam.GoalReadReply
@@ -84,10 +84,10 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 		case SchemaGoalEfficiencyAssess:
 			var req seam.GoalEfficiencyAssessRequest
 			if err = continuityDecode(env, &req); err == nil {
-				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID, log)
+				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
 			}
 			if err == nil {
-				err = ensureEfficiencyConversation(ctx, deps, principal, req.StandingAgentID, req.ConversationID, req.Command.AcceptanceID, log)
+				err = ensureEfficiencyConversation(ctx, deps, principal, req.StandingAgentID, req.ConversationID, req.Command.AcceptanceID)
 			}
 			if err == nil {
 				body, err = deps.GoalEfficiency.Assess(ctx, req.Command, seam.GoalEfficiencyOperatorContext{PrincipalID: principal, Actor: seam.GoalActorOperator, SourceConversationID: req.ConversationID})
@@ -121,7 +121,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 	}
 }
 
-func ensureEfficiencyConversation(ctx context.Context, deps Deps, principal, standing, conversation, acceptanceID seam.OpaqueID, log *slog.Logger) error {
+func ensureEfficiencyConversation(ctx context.Context, deps Deps, principal, standing, conversation, acceptanceID seam.OpaqueID) error {
 	if deps.GoalAuthority == nil {
 		return seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Goal authority is unavailable."}
 	}
@@ -143,8 +143,7 @@ func ensureEfficiencyConversation(ctx context.Context, deps Deps, principal, sta
 			break
 		}
 		if _, ok := seen[page.NextCursor]; ok {
-			log.Info("goal efficiency scan stopped on repeating cursor", "module", "bridge", "receipt", true, "cause", "repeating_cursor", "conversation_id", conversation)
-			break
+			return seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Efficiency history returned a repeating cursor."}
 		}
 		seen[page.NextCursor] = struct{}{}
 		cursor = page.NextCursor
