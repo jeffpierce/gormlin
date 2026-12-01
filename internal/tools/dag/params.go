@@ -77,9 +77,6 @@ func decode(raw []byte) (params, error) {
 				if isHarmlessUnusedDAGField(field) {
 					continue
 				}
-				if reason := dagActionSelectorRefusal(action, field); reason != "" {
-					return p, errors.New(reason)
-				}
 				return p, errors.New("Jobs system field is not valid for " + action + ": " + field)
 			}
 		}
@@ -95,7 +92,7 @@ func decode(raw []byte) (params, error) {
 		fields = filtered
 		if len(ignored) > 0 {
 			sort.Strings(ignored)
-			slog.Debug("DAG tool ignored unused arguments", "module", "dag", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+			slog.Debug("DAG tool ignored unused arguments", "module", "dag", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action", "receipt", true)
 		}
 		var err error
 		decodeRaw, err = json.Marshal(filtered)
@@ -174,37 +171,6 @@ func decode(raw []byte) (params, error) {
 		}
 	}
 	return p, nil
-}
-
-func dagActionSelectorRefusal(action, field string) string {
-	switch field {
-	case "task_id":
-		return "task_id narrows the target to one task: use cancel, retry, accept_anyway, retry_at, cancel_task, rule_hold or a merge_conflict action"
-	case "expected_attempt_id":
-		return "expected_attempt_id scopes the task attempt: use cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
-	case "attempt_id", "current_attempt_id":
-		return field + " selects a task attempt but is not a request field: use expected_attempt_id with cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
-	case "hold_id":
-		return "hold_id scopes a merge-conflict decision: use merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve"
-	case "retry_choice":
-		return "retry_choice selects a retry route: use retry_at"
-	case "operation_id":
-		return "operation_id selects a worker operation: use worker_control query, stop, steer or detach"
-	case "command_id":
-		return "command_id selects a worker-control receipt: use worker_control read"
-	case "job_id", "job_attempt_id":
-		return field + " selects a command job or attempt: use jobs status/output, or worker_control detach by job_id"
-	case "waiter_id":
-		return "waiter_id selects one command waiter: use worker_control detach"
-	case "usage_attempt_id":
-		return "usage_attempt_id selects worker-control history: use worker_control history"
-	case "version", "expected_version", "revision", "run_revision", "task_revision":
-		return field + " selects a Jobs revision, but no DAG action accepts version selectors: refresh with status and use the selected action's supported run/task/hold fields"
-	case "route_model", "route_model_id", "route_id", "pool_id", "route_instance_id", "route_generation", "route_type_id", "credential_reference_id", "credential_generation", "configuration_revision", "billing_lane_id", "vendor_model_id", "account_id", "execution_mode":
-		return field + " selects a route or billing lane: use spec_submit, or retry_at with retry_choice"
-	default:
-		return ""
-	}
 }
 
 func isHarmlessUnusedDAGField(field string) bool {

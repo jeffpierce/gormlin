@@ -23,23 +23,23 @@ func TestDecodeControlActionsIgnoreUnusedFields(t *testing.T) {
 
 func TestDecodeStopRefusesJobAndWaiterSelectors(t *testing.T) {
 	for _, field := range []string{"job_id", "waiter_id"} {
-		if _, err := decode([]byte(`{"action":"stop","operation_id":"op","` + field + `":"selected"}`)); err == nil || !strings.Contains(err.Error(), "use detach") {
+		if _, err := decode([]byte(`{"action":"stop","operation_id":"op","` + field + `":"selected"}`)); err == nil || !strings.Contains(err.Error(), "worker_control field is not valid for stop: "+field) {
 			t.Fatalf("stop with %s must be refused as a broad target: %v", field, err)
 		}
 	}
 }
 
 func TestDecodeReadRefusesOperationSelector(t *testing.T) {
-	if _, err := decode([]byte(`{"action":"read","command_id":"command","operation_id":"operation"}`)); err == nil || !strings.Contains(err.Error(), "use query") {
+	if _, err := decode([]byte(`{"action":"read","command_id":"command","operation_id":"operation"}`)); err == nil || !strings.Contains(err.Error(), "worker_control field is not valid for read: operation_id") {
 		t.Fatalf("read with operation_id must preserve the target selector refusal: %v", err)
 	}
 }
 
 func TestDecodeRefusesModeAndVersionSelectorsOutsideTheirAction(t *testing.T) {
 	for _, tc := range []struct{ action, field, want string }{
-		{"stop", "mode", "use steer"},
-		{"query", "version", "use query"},
-		{"stop", "attempt_id", "expected_attempt_id"},
+		{"stop", "mode", "worker_control field is not valid for stop: mode"},
+		{"query", "version", "worker_control field is not valid for query: version"},
+		{"stop", "attempt_id", "worker_control field is not valid for stop: attempt_id"},
 	} {
 		raw := `{"action":"` + tc.action + `","operation_id":"op","` + tc.field + `":"selected"}`
 		if _, err := decode([]byte(raw)); err == nil || !strings.Contains(err.Error(), tc.want) {

@@ -29,7 +29,7 @@ func (c *selectorRouteControl) LiveControlHistory(context.Context, seam.LiveCont
 func TestControlRoutesRejectUnlistedSelectorsAndCaseVariants(t *testing.T) {
 	for _, tc := range []struct{ name, args, want string }{
 		{"stop_job_case", `{"action":"stop","operation_id":"operation-1","Job_ID":"job-1"}`, "use job_id"},
-		{"stop_task_id", `{"action":"stop","operation_id":"operation-1","task_id":"task-1"}`, "task_id"},
+		{"stop_task_id", `{"action":"stop","operation_id":"operation-1","task_id":"task-1"}`, "field is not valid for stop: task_id"},
 		{"steer_mode_case", `{"action":"steer","operation_id":"operation-1","text":"fix it","MODE":"forceful"}`, "use mode"},
 		{"history_attempt_case", `{"action":"history","operation_id":"operation-1","Usage_Attempt_ID":"attempt-1"}`, "use usage_attempt_id"},
 	} {

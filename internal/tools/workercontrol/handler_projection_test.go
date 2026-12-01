@@ -140,7 +140,7 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 			log := logs.String()
 			if result.Content == "" || strings.Contains(result.Content, "field is not allowed") ||
 				strings.Contains(result.Content, "unused") || strings.Count(log, "worker_control ignored unused arguments") != 1 ||
-				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") {
+				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") || !strings.Contains(log, "receipt=true") {
 				t.Fatalf("%s route returned ignored-field cause or failed to log it once: result=%+v log=%s", tc.action, result, log)
 			}
 		})
@@ -158,11 +158,11 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 
 func TestControlRoutesRefuseSelectorsOnStop(t *testing.T) {
 	for _, tc := range []struct{ field, want string }{
-		{"job_id", "use detach"},
-		{"waiter_id", "use detach"},
-		{"mode", "use steer"},
-		{"attempt_id", "expected_attempt_id"},
-		{"version", "use query"},
+		{"job_id", "worker_control field is not valid for stop: job_id"},
+		{"waiter_id", "worker_control field is not valid for stop: waiter_id"},
+		{"mode", "worker_control field is not valid for stop: mode"},
+		{"attempt_id", "worker_control field is not valid for stop: attempt_id"},
+		{"version", "worker_control field is not valid for stop: version"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			field := tc.field

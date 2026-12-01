@@ -69,15 +69,12 @@ func decode(raw []byte) (request, error) {
 			ignored = append(ignored, key)
 			continue
 		}
-		if reason := controlSelectorRefusal(action, key); reason != "" {
-			return p, errors.New(reason)
-		}
 		return p, errors.New("worker_control field is not valid for " + action + ": " + key)
 	}
 	fields = filtered
 	if len(ignored) > 0 {
 		sort.Strings(ignored)
-		slog.Debug("worker_control ignored unused arguments", "module", "worker_control", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+		slog.Debug("worker_control ignored unused arguments", "module", "worker_control", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action", "receipt", true)
 	}
 	decodeRaw, err := json.Marshal(filtered)
 	if err != nil {
@@ -176,44 +173,6 @@ func harmlessUnusedField(field string) bool {
 	default:
 		return false
 	}
-}
-
-func controlSelectorRefusal(action, field string) string {
-	switch field {
-	case "job_id":
-		if action != "detach" {
-			return "worker_control job_id selects a job waiter and is not valid for " + action + ": use detach"
-		}
-	case "waiter_id":
-		if action != "detach" {
-			return "worker_control waiter_id selects a waiter and is not valid for " + action + ": use detach"
-		}
-	case "usage_attempt_id":
-		if action != "history" {
-			return "worker_control usage_attempt_id narrows history and is not valid for " + action + ": use history"
-		}
-	case "command_id":
-		if action != "read" {
-			return "worker_control command_id selects a control receipt and is not valid for " + action + ": use read"
-		}
-	case "operation_id":
-		if action == "read" {
-			return "worker_control operation_id selects a worker operation and is not valid for read: use query, history, stop, steer or detach"
-		}
-	case "mode":
-		if action != "steer" {
-			return "worker_control mode selects steer delivery and is not valid for " + action + ": use steer"
-		}
-	case "job_attempt_id":
-		return "worker_control job_attempt_id selects a job attempt but is not accepted: use jobs status/output; detach takes job_id or waiter_id"
-	case "attempt_id", "current_attempt_id":
-		return "worker_control " + field + " selects a task attempt: use DAG expected_attempt_id with cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
-	case "version", "expected_version", "revision", "run_revision", "task_revision":
-		return "worker_control " + field + " selects a version that this action does not accept: use query for the current worker operation"
-	case "route_model", "route_model_id", "route_id", "pool_id", "route_instance_id", "route_generation", "route_type_id", "credential_reference_id", "credential_generation", "configuration_revision", "billing_lane_id", "vendor_model_id", "account_id", "execution_mode":
-		return "worker_control " + field + " selects a model route or billing lane; worker_control does not change model routing"
-	}
-	return ""
 }
 
 func actorFrom(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor, error) {

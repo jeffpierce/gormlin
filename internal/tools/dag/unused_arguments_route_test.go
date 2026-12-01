@@ -72,7 +72,7 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 			if err != nil || result.Content == "" || strings.Contains(result.Content, "field is not valid") ||
 				strings.Contains(result.Content, "unused") ||
 				strings.Count(log, "DAG tool ignored unused arguments") != tc.logLines ||
-				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") ||
+				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") || !strings.Contains(log, "receipt=true") ||
 				(tc.action == "log_completed" || tc.action == "log_suggested") && !strings.Contains(log, "cause=caller_run_id_repeated") {
 				t.Fatalf("route returned ignored-field cause or failed to log it once: result=%+v err=%v log=%s", result, err, log)
 			}
@@ -107,11 +107,11 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 
 func TestActionRoutesRefuseSelectorsThatWouldBroadenTheAction(t *testing.T) {
 	for _, tc := range []struct{ name, raw, want string }{
-		{"stop_run_task_id", `{"action":"stop_run","run_id":"run-1","task_id":"task-1"}`, "task_id narrows the target to one task"},
-		{"retry_choice", `{"action":"retry","run_id":"run-1","task_id":"task-1","retry_choice":"pool-member"}`, "retry_choice selects a retry route"},
-		{"status_attempt_id", `{"action":"status","run_id":"run-1","attempt_id":"attempt-1"}`, "attempt_id selects a task attempt"},
-		{"stop_run_version", `{"action":"stop_run","run_id":"run-1","version":3}`, "version selects a Jobs revision"},
-		{"retry_route", `{"action":"retry","run_id":"run-1","task_id":"task-1","route_model":{"pool_id":"other"}}`, "route_model selects a route"},
+		{"stop_run_task_id", `{"action":"stop_run","run_id":"run-1","task_id":"task-1"}`, "field is not valid for stop_run: task_id"},
+		{"retry_choice", `{"action":"retry","run_id":"run-1","task_id":"task-1","retry_choice":"pool-member"}`, "field is not valid for retry: retry_choice"},
+		{"status_attempt_id", `{"action":"status","run_id":"run-1","attempt_id":"attempt-1"}`, "field is not valid for status: attempt_id"},
+		{"stop_run_version", `{"action":"stop_run","run_id":"run-1","version":3}`, "field is not valid for stop_run: version"},
+		{"retry_route", `{"action":"retry","run_id":"run-1","task_id":"task-1","route_model":{"pool_id":"other"}}`, "field is not valid for retry: route_model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			control := &unusedDAGControl{}
@@ -202,7 +202,7 @@ func TestActionRoutesStillRefuseMissingOrInvalidUsedFields(t *testing.T) {
 	for _, tc := range []struct{ raw, want string }{
 		{`{}`, "Jobs system action is required; must be"},
 		{`{"action":"log_completed","run_id":"run-1"}`, "requires text"},
-		{`{"action":"log_completed","text":"finished","task_id":"task-1"}`, "task_id narrows the target"},
+		{`{"action":"log_completed","text":"finished","task_id":"task-1"}`, "field is not valid for log_completed: task_id"},
 		{`{"action":"log_completed","text":false}`, "invalid Jobs system arguments"},
 		{`{"action":"spec_submit","title":"strict","tasks":[{"key":"task","standing_agent_id":"agent","instructions":"do","depends_on":[]}],"run_id":"not-used"}`, "field is not valid for spec_submit"},
 	} {
