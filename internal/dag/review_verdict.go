@@ -18,9 +18,11 @@ func (s *Store) LogReviewVerdict(ctx context.Context, actor seam.LiveControlActo
 	if decision != seam.DAGVerdictAccept && decision != seam.DAGVerdictReject {
 		return seam.DAGReviewVerdict{}, invalid("verdict_decision", "A review verdict is accept or reject.")
 	}
-	if !utf8.ValidString(reasons) || len(reasons) > maxReportText || (decision == seam.DAGVerdictReject && reasons == "") {
+	if !utf8.ValidString(reasons) || (decision == seam.DAGVerdictReject && reasons == "") {
 		return seam.DAGReviewVerdict{}, invalid("verdict_reasons", "A reject verdict needs 1 to 4096 bytes of reasons.")
 	}
+	originalBytes := len(reasons)
+	reasons = truncateDAGWorkerText(reasons)
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
 	if err != nil {
@@ -52,6 +54,10 @@ func (s *Store) LogReviewVerdict(ctx context.Context, actor seam.LiveControlActo
 	})
 	if err != nil {
 		return seam.DAGReviewVerdict{}, err
+	}
+	if len(reasons) != originalBytes {
+		s.log.Info("DAG worker text truncated", "module", "dag", "receipt", true, "field", "verdict_reasons", "run_id", target.RunID,
+			"task_id", target.TaskID, "original_bytes", originalBytes, "kept_bytes", len(reasons))
 	}
 	s.log.Info("DAG review verdict logged", "module", "dag", "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID,
 		"decision", decision, "reviewed_task_id", out.ReviewedTaskID, "reviewed_attempt_id", out.ReviewedAttemptID, "reason_bytes", len(reasons))

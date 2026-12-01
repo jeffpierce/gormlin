@@ -25,7 +25,7 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 		cmd.ExpectedGeneration < 0 || cmd.ExpectedConfigRevision > uint64(^uint64(0)>>1) {
 		return invalid("identity", "DAG command and endpoint identities are incomplete")
 	}
-	if !utf8.ValidString(cmd.Definition.Title) || utf8.RuneCountInString(cmd.Definition.Title) > 200 {
+	if !utf8.ValidString(cmd.Definition.Title) {
 		return invalid("title_bound", "DAG title exceeds its bound")
 	}
 	// A run has as many tasks as its work needs; only an empty run is refused.
@@ -95,6 +95,17 @@ func containsKey(keys []string, key string) bool {
 
 func boundedDAGText(value string, limit int) bool {
 	return value != "" && utf8.ValidString(value) && len(value) <= limit
+}
+
+func truncateDAGTitle(title string, limit int) string {
+	runes := []rune(title)
+	if len(runes) <= limit {
+		return title
+	}
+	if limit <= 1 {
+		return "…"
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 func hasCycle(d seam.DAGDefinition) bool {

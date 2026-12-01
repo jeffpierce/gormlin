@@ -141,13 +141,20 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 		}
 	}
 	stage = "build_run"
+	runID := seam.NewOpaqueID()
+	if marker != nil {
+		runID = marker.Result.RunID
+	}
+	originalTitleRunes := utf8.RuneCountInString(cmd.Definition.Title)
+	if originalTitleRunes > 200 {
+		cmd.Definition.Title = truncateDAGTitle(cmd.Definition.Title, 200)
+	}
 	definitionJSON, _ := json.Marshal(cmd.Definition)
-	run := &runDoc{RunID: seam.NewOpaqueID(), Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,
+	run := &runDoc{RunID: runID, Principal: string(cmd.Endpoint.PrincipalID), Endpoint: cmd.Endpoint,
 		AttachmentID: string(attachment.AttachmentID), AttachmentRevision: int64(attachment.Revision), Parent: parent,
 		ParentBinding: dagSelection{Binding: binding, RouteModel: cloneDAGRouteModel(cmd.ParentRouteModel)}, DefinitionDigest: rawDigest(definitionJSON),
 		Definition: definitionJSON, Title: cmd.Definition.Title, State: "pending", Revision: 1, CreatedAt: now(), Workspace: runWorkspace}
 	if marker != nil {
-		run.RunID = marker.Result.RunID
 		run.CreateReplay = marker
 	}
 	attemptedRunID = run.RunID
@@ -189,6 +196,10 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 		out = marker.Result
 	} else {
 		out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: run.RunID, Revision: s.catalogRevision(), Disposition: "created"}
+	}
+	if originalTitleRunes > 200 {
+		s.log.Info("DAG run title truncated", "module", "dag", "receipt", true, "run_id", run.RunID, "field", "title",
+			"original_runes", originalTitleRunes, "kept_runes", utf8.RuneCountInString(run.Title))
 	}
 	s.log.Info("DAG run created", "module", "dag", "run_id", run.RunID, "sequence", run.Sequence, "tasks", len(run.Tasks), "config_revision", cmd.ExpectedConfigRevision)
 	return out, nil

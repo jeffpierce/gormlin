@@ -2,8 +2,10 @@ package dag
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +71,33 @@ func TestCreateDAGDetachesAcceptedInput(t *testing.T) {
 		Definition: seam.DAGDefinition{Title: "test", Tasks: []seam.DAGTaskSpec{{Key: "first", Title: "First", StandingAgentID: seam.StandingAgentID, Instructions: "first", RouteModel: pool}, {Key: "second", Title: "Second", StandingAgentID: seam.StandingAgentID, Instructions: "second", RouteModel: pool, DependsOn: deps}}}}
 	out, err := s.CreateDAG(ctx, cmd)
 	if err != nil {
+		t.Fatal(err)
+	}
+	longTitle := cmd
+	longTitle.CommandID = seam.NewOpaqueID()
+	longTitle.Definition.Title = strings.Repeat("界", 201)
+	titleLogs := &lockedBuffer{}
+	priorLogger := s.log
+	s.log = slog.New(slog.NewTextHandler(titleLogs, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	titleRun, err := s.CreateDAG(ctx, longTitle)
+	s.log = priorLogger
+	if err != nil {
+		t.Fatalf("long title refused the whole DAG submission: %v", err)
+	}
+	if !strings.Contains(titleLogs.String(), "DAG run title truncated") || !strings.Contains(titleLogs.String(), "original_runes=201") || !strings.Contains(titleLogs.String(), "kept_runes=200") {
+		t.Fatalf("title truncation receipt missing exact sizes: %s", titleLogs.String())
+	}
+	if err = s.read(titleRun.RunID, func(r *runDoc) error {
+		want := strings.Repeat("界", 199) + "…"
+		var definition seam.DAGDefinition
+		if decodeErr := json.Unmarshal(r.Definition, &definition); decodeErr != nil {
+			return decodeErr
+		}
+		if r.Title != want || definition.Title != want {
+			t.Fatalf("saved title=%q definition title=%q, want 199 original runes followed by ellipsis", r.Title, definition.Title)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	// An exact replay returns the original receipt before current route or

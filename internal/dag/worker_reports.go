@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,9 +20,11 @@ func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor
 	if kind != "completed" && kind != "suggested" {
 		return seam.DAGWorkerReport{}, invalid("report_kind", "A worker report is either completed or suggested.")
 	}
-	if text == "" || !utf8.ValidString(text) || len(text) > maxReportText {
+	if text == "" || !utf8.ValidString(text) {
 		return seam.DAGWorkerReport{}, invalid("report_text", "A worker report needs 1 to 4096 bytes of text.")
 	}
+	originalBytes := len(text)
+	text = truncateDAGWorkerText(text)
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
 	if err != nil {
@@ -43,7 +46,33 @@ func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor
 	if err != nil {
 		return seam.DAGWorkerReport{}, err
 	}
+	if len(text) != originalBytes {
+		s.log.Info("DAG worker text truncated", "module", "dag", "receipt", true, "field", "report_text", "run_id", target.RunID,
+			"task_id", target.TaskID, "original_bytes", originalBytes, "kept_bytes", len(text))
+	}
 	s.log.Info("DAG worker report logged", "module", "dag", "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID,
 		"kind", kind, "sequence", out.Sequence, "bytes", len(text))
 	return seam.DAGWorkerReport{Sequence: out.Sequence, Kind: seam.DAGWorkerReportKind(kind), Text: text, CreatedAt: parseTime(out.CreatedAt)}, nil
+}
+
+func truncateDAGWorkerText(text string) string {
+	originalBytes := len(text)
+	if originalBytes <= maxReportText {
+		return text
+	}
+	prefixBytes := maxReportText
+	for prefixBytes > 0 && !utf8.RuneStart(text[prefixBytes]) {
+		prefixBytes--
+	}
+	for {
+		marker := fmt.Sprintf("[cut at %d of %d bytes]", prefixBytes, originalBytes)
+		if prefixBytes > 0 {
+			marker = " " + marker
+		}
+		if prefixBytes+len(marker) <= maxReportText {
+			return text[:prefixBytes] + marker
+		}
+		_, size := utf8.DecodeLastRuneInString(text[:prefixBytes])
+		prefixBytes -= size
+	}
 }
