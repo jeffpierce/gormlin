@@ -56,6 +56,30 @@ test('mounted heartbeat panel omits restart provenance hedges and keeps release 
     assert.doesNotMatch(document.getElementById('root').textContent, /saved route fields remain historical provenance/);
   } finally {
     await act(async () => { flushSync(() => root.unmount()); });
-    await vite.close(); dom.window.close();
   }
 });
+
+test('mounted heartbeat panel uses Held instead of the provenance fallback for an unknown execution state', async () => {
+  const unknown = structuredClone(occurrence);
+  unknown.execution.state = 'unrecognized';
+  const client = {
+    heartbeatList: async () => [schedule],
+    heartbeatOccurrences: async () => ({ occurrences: [unknown], has_more: false }),
+    subscribeEvents: () => () => undefined,
+    uiEvent: async () => undefined,
+  };
+  const root = createRoot(document.getElementById('root'));
+  try {
+    await act(async () => { flushSync(() => root.render(React.createElement(HeartbeatPanel, { client, agentID: 'agent', topology: {} }))); await settle(); });
+    const history = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Read occurrence history');
+    await act(async () => { history.click(); await settle(); });
+    const shown = document.getElementById('root').textContent;
+    assert.match(shown, /Held/);
+    assert.doesNotMatch(shown, /Historical provenance unavailable; prior effects unknown/);
+    assert.ok([...document.querySelectorAll('button')].some((button) => button.textContent === 'Release occurrence 1'));
+  } finally {
+    await act(async () => { flushSync(() => root.unmount()); });
+  }
+});
+
+test.after(async () => { await vite.close(); dom.window.close(); });

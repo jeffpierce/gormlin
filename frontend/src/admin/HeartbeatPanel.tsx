@@ -36,7 +36,7 @@ const createIntentKey = (agentID: string, timing: object, prompt: string, enable
 const when = (v: string) => new Date(v).toLocaleString();
 const causeText = (cause: string | undefined): string => cause && cause !== 'failed' ? cause.replace(/_/g, ' ') : '';
 const occurrenceLabel = (o: HeartbeatOccurrence): string => {
-  if (o.resolution !== 'completed' && o.resolution !== 'operator_released' && o.execution?.reason === 'restart_historical_provenance_unavailable') return executionLabel(o) ?? 'Historical provenance unavailable; prior effects unknown';
+  if (o.resolution !== 'completed' && o.resolution !== 'operator_released' && o.execution?.reason === 'restart_historical_provenance_unavailable') return executionLabel(o) ?? 'Held';
   const cause = causeText(o.hold_reason);
   switch (o.resolution) {
     case 'completed': return 'Completed';
