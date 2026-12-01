@@ -44,6 +44,11 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 			OperationID: op.operationID, MessageID: cmd.MessageID,
 			Sink: wrapped, Registry: a.toolRegistry, Log: log, Loader: job.toolLoad,
 			UnitLog: a.log, TraceID: op.traceID,
+			HostShutdownStarted: func() bool {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				return op.shutdownCancellation
+			},
 			BeforeRedispatch: func(boundaryCtx context.Context, parts []seam.ContentBlock, round seam.DispatchOutcome) error {
 				var newBlocks []seam.ContentBlock
 				if ordinaryWorking {

@@ -28,6 +28,7 @@ type GlobalWorkIssue struct {
 	Reader  string   `json:"reader"`
 	AgentID OpaqueID `json:"agent_id,omitempty"`
 	Cause   string   `json:"cause"`
+	Closing bool     `json:"closing,omitempty"`
 }
 
 type GlobalWorkReader interface {

@@ -94,7 +94,11 @@ func (r *Router) handleEnvelope(env Envelope, deps Deps) {
 		var admitted bool
 		env, finish, admitted = deps.Lanes.beginRequest(env)
 		if !admitted {
-			r.replyError(env, seam.CodeCancelled, "The application is closing.", r.log)
+			if deps.Lanes.HostShutdownStarted() {
+				r.replyHostShutdownCancellation(env, r.log)
+			} else {
+				r.replyError(env, seam.CodeCancelled, "The application is closing.", r.log)
+			}
 			return
 		}
 		defer finish()

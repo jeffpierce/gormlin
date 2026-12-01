@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -41,6 +42,16 @@ func (r *agentPresenceRuntime) mutate(ctx context.Context, id seam.OpaqueID, a *
 		}
 		return false
 	}
+	if a.action == "register" {
+		if failure, found := r.failures[id]; found {
+			if failure.warned {
+				r.log.Info("agent.presence.recovered", "module", "agents", "receipt", true,
+					"standing_agent_id", id, "previous_cause", failure.warningCause,
+					"failed_reconciles", failure.count, "effect", "agent_registered")
+			}
+			delete(r.failures, id)
+		}
+	}
 	r.log.Debug("agent.presence.mutation", "module", "shell", "action", a.action,
 		"command_id", result.CommandID, "receipt_id", result.ReceiptID,
 		"agent_id", id, "registration_id", result.Registration.RegistrationID,
@@ -64,7 +75,44 @@ func (r *agentPresenceRuntime) withdraw(ctx context.Context, id seam.OpaqueID, a
 }
 
 func (r *agentPresenceRuntime) failure(action string, id seam.OpaqueID, err error) {
+	if action == "register" && id != "" {
+		now := time.Now()
+		failure := r.failures[id]
+		cause := err.Error()
+		if failure.count == 0 {
+			failure.since = now
+		}
+		failure.count++
+		failure.cause = cause
+		if !failure.warned && (failure.count >= 3 || now.Sub(failure.since) >= 30*time.Second) {
+			failure.warned = true
+			failure.warningCause = failure.cause
+			r.log.Warn("agent.presence.failed", "effect", "agent cannot be reached", "module", "agents",
+				"action", action, "agent_id", id, "endpoint_id", r.endpoint.EndpointID,
+				"cause", err.Error(), "failed_reconciles", failure.count,
+				"unregistered_for_ms", now.Sub(failure.since).Milliseconds(),
+				"operator_action", "Check the agent route and retry registration.")
+		} else if !failure.warned {
+			r.log.Debug("agent.presence.retry_scheduled", "module", "agents", "receipt", true,
+				"action", action, "agent_id", id, "endpoint_id", r.endpoint.EndpointID,
+				"cause", err.Error(), "failed_reconciles", failure.count,
+				"retry_at", now.Add(presenceRetryDelay(failure.count)))
+		}
+		r.failures[id] = failure
+		return
+	}
 	r.log.Warn("agent.presence.failed", "effect", "agent_presence_change_not_applied", "module", "shell", "action", action,
 		"agent_id", id, "endpoint_id", r.endpoint.EndpointID,
 		"cause", err.Error())
+}
+
+func presenceRetryDelay(failedReconciles int) time.Duration {
+	delay := time.Second
+	for i := 1; i < failedReconciles && delay < 30*time.Second; i++ {
+		delay *= 2
+	}
+	if delay > 30*time.Second {
+		return 30 * time.Second
+	}
+	return delay
 }

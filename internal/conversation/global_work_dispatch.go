@@ -34,7 +34,7 @@ func (s *Store) readGlobalWorkActivity(ctx context.Context) globalWorkActivity {
 		return activity
 	}
 	if !snapshot.Available || snapshot.Closing {
-		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t)", snapshot.Available, snapshot.Closing)})
+		activity.issues = append(activity.issues, seam.GlobalWorkIssue{Reader: "agent_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t)", snapshot.Available, snapshot.Closing), Closing: snapshot.Closing})
 		return activity
 	}
 	activity.snapshot, activity.available = snapshot, true

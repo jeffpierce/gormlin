@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { CodedMessage } from '../shell/CodedMessage';
 import { useAnnouncer } from '../shell/useAnnouncer';
-import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { RunArtifactAgentAttribution } from '../bridge/generated/review.gen';
 import { getFocusRingProps } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
@@ -64,8 +63,8 @@ const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonl
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
-/** A group is drawn only with files in it (or, for uncommitted work, when the host counted some). Parts of the
- * catalog the host could not read are not drawn: they go to the log once, and the list is read again on its own. */
+/** A group is drawn only with files in it (or, for uncommitted work, when the host counted some). Incomplete
+ * sources stay visible as issue text, and the list is read again on its own. */
 function groupHeading(group: DAGJobsArtifactGroup): { readonly label: string; readonly note: string } {
   if (group.kind === 'committed' && group.rows.some((row) => row.state?.kind !== 'committed')) return { label: groups.committed.label, note: '' };
   return groups[group.kind];
@@ -75,10 +74,6 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllPending, review
   // Review as one change is offered only when it can be used; a disabled button with a reason is not drawn.
   const reviewShown = (canReviewAll === true && onReviewAll !== undefined) || reviewAllPending === true;
   const { announce } = useAnnouncer();
-  const issueKey = model.issues.join('\n');
-  useEffect(() => {
-    if (issueKey) reportActiveUIEvent({ level: 'warn', event: 'jobs.artifacts.partial_read', surface: 'jobs', cause: issueKey, fields: { run_id: model.runId, groups: model.incompleteGroups.join(',') } });
-  }, [issueKey, model.runId]);
   // Rows that appeared since the last read of this run are announced once, politely. The first read of a run is silent.
   const seen = useRef<{ readonly runId: string; readonly ids: ReadonlySet<string> } | null>(null);
   useEffect(() => {

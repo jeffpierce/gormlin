@@ -79,3 +79,21 @@ func TestProducerAdmissionPreservesRedactedCause(t *testing.T) {
 		t.Fatalf("receipt: %s", logs.String())
 	}
 }
+
+func TestGlobalWorkShutdownCancellationHasNoRecoveryReceipt(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s := &Store{log: log}
+	checked := map[string]bool{"agent_activity": true}
+	issue := seam.GlobalWorkIssue{Reader: "agent_activity", Cause: "snapshot unavailable (available=false closing=true)", Closing: true}
+
+	s.noteGlobalWorkDependencies([]seam.GlobalWorkIssue{issue}, checked)
+	if got := logs.String(); !strings.Contains(got, "level=DEBUG") || strings.Contains(got, "level=WARN") || strings.Contains(got, "level=INFO") {
+		t.Fatalf("shutdown cancellation levels: %s", got)
+	}
+	logs.Reset()
+	s.noteGlobalWorkDependencies(nil, checked)
+	if got := logs.String(); strings.Contains(got, "global work dependency recovered") {
+		t.Fatalf("shutdown-only cancellation produced recovery: %s", got)
+	}
+}

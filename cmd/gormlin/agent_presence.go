@@ -26,6 +26,7 @@ type agentPresenceRuntime struct {
 	once          sync.Once
 	assignments   map[seam.OpaqueID]*agentPresenceAssignment // loop-owned
 	reported      map[seam.OpaqueID]string                   // loop-owned
+	failures      map[seam.OpaqueID]agentPresenceFailure     // loop-owned
 	mu            sync.RWMutex
 	published     map[seam.OpaqueID]seam.AgentPresenceView
 }
@@ -37,11 +38,19 @@ type agentPresenceAssignment struct {
 	action       string
 }
 
+type agentPresenceFailure struct {
+	count        int
+	since        time.Time
+	cause        string
+	warningCause string
+	warned       bool
+}
+
 func startAgentPresence(lifetime context.Context, configuration *config.Authority, store *conversation.Store, endpoint seam.SurfaceEndpoint, log *slog.Logger) *agentPresenceRuntime {
 	ctx, cancel := context.WithCancel(lifetime)
 	r := &agentPresenceRuntime{configuration: configuration, store: store, endpoint: endpoint, log: log,
 		cancel: cancel, done: make(chan struct{}), assignments: make(map[seam.OpaqueID]*agentPresenceAssignment),
-		reported: make(map[seam.OpaqueID]string)}
+		reported: make(map[seam.OpaqueID]string), failures: make(map[seam.OpaqueID]agentPresenceFailure)}
 	go r.loop(ctx)
 	return r
 }
@@ -188,6 +197,11 @@ func (r *agentPresenceRuntime) reconcile(lifetime context.Context) (failed bool)
 	if err != nil {
 		r.failure("assignment_read", "", err)
 		return true
+	}
+	for id := range r.failures {
+		if _, wanted := desired[id]; !wanted {
+			delete(r.failures, id)
+		}
 	}
 	for id, a := range r.assignments {
 		route, found := desired[id]

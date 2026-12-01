@@ -11,6 +11,8 @@ import { ARTIFACT_TOPICS, focusReadDue, observesWorkingTree, PUSHED_READ_GAP_MS,
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
 import { adminErrorText } from '../admin/adminErrorText';
+import { typedErrorOf } from '../shell/transcriptModel';
+import { noteArtifactReadFailed, noteArtifactReadSucceeded } from './artifactReadLifecycle';
 
 export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
   | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string }
@@ -18,6 +20,7 @@ export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: R
 export type ArtifactPreview = { readonly command: RunArtifactsOpenCommand; readonly receipt: RunArtifactsOpenReceipt };
 interface Observation {
   readonly scope: string; readonly snapshot?: RunArtifactsSnapshot; readonly loading: boolean; readonly error: string;
+  readonly errorLifecycle?: 'host_shutdown';
   readonly commands: readonly ArtifactCommandRecord[]; readonly preview?: ArtifactPreview;
 }
 const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
@@ -45,6 +48,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     epoch: previous.epoch + (previous.scope !== scope || previous.active !== active || previous.client !== client ? 1 : 0),
     readGeneration: previous.readGeneration + (previous.scope !== scope || previous.showing !== showing ? 1 : 0) };
   const mounted = useRef(true);
+  const hostClosing = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [stored, setStored] = useState<Observation>(() => empty(''));
   const reader = useRef<PushedReadController | null>(null);
@@ -69,6 +73,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     const current = () => guard.isCurrent() && lifetimeCurrent() && live.current.readGeneration === readGeneration
       && (!automatic || live.current.showing);
     guard.check();
+    if (hostClosing.current) throw ARTIFACT_READ_SUPERSEDED;
     if (!live.current.qualified || !lifetimeCurrent() || (automatic && !live.current.showing)) throw new ReadInvalidated();
     const tree = observesWorkingTree(reason);
     if (tree) lastTreeRead.current = Date.now();
@@ -78,14 +83,21 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     try {
       const snapshot = await request;
       guard.check();
-      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, snapshot, error: '' }));
+      if (current()) {
+        noteArtifactReadSucceeded(hostClosing);
+        patch(capturedScope, current, (previous) => ({ ...previous, snapshot, error: '', errorLifecycle: undefined }));
+      }
     } catch (cause) {
       if (cause === ARTIFACT_READ_SUPERSEDED) throw new ReadInvalidated();
-      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.') }));
-      void currentClient.uiEvent({ level: 'warn', event: 'jobs.artifacts.read_failed', surface: 'jobs', fields: {
-        reader: 'dag.artifacts', run_id: currentRunId, reason, epoch: guard.epoch ?? 0,
-        cause: cause instanceof ReadInvalidated ? 'superseded' : 'required-read-failed',
-      } }).catch(() => undefined);
+      const typed = typedErrorOf(cause);
+      const hostShutdown = typed?.code === 'ERR-CANCELLED' && typed.causeDetail === 'host_shutdown';
+      noteArtifactReadFailed(hostClosing, hostShutdown);
+      if (current()) patch(capturedScope, current, (previous) => ({ ...previous,
+        error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.'),
+        errorLifecycle: hostShutdown ? 'host_shutdown' : undefined }));
+      if (!hostShutdown) void currentClient.uiEvent({ level: 'warn', event: 'jobs.artifacts.read_failed', surface: 'jobs',
+        fields: { reader: 'dag.artifacts', run_id: currentRunId, reason, epoch: guard.epoch ?? 0,
+          cause: cause instanceof ReadInvalidated ? 'superseded' : 'required-read-failed' } }).catch(() => undefined);
       throw cause;
     } finally {
       if (current()) patch(capturedScope, current, (previous) => ({ ...previous, loading: false }));
@@ -111,6 +123,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   }, [active, client, qualified, scope, showing]);
 
   const refreshRequired = useCallback((context?: RecoveryContext) => {
+    if (hostClosing.current) return Promise.reject(new ReadInvalidated());
     const controller = reader.current;
     if (!controller || !live.current.qualified || !live.current.active) return Promise.reject(new ReadInvalidated());
     if (context && (context.signal.aborted || !context.isCurrent())) return Promise.reject(new ReadInvalidated());

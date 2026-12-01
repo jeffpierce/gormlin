@@ -111,7 +111,7 @@ export function browserNavigationReceipt(value: unknown): BrowserNavigationRecei
 }
 
 /** Read a typed error's operator text and bounded, backend-redacted detail. */
-export function typedErrorOf(value: unknown): { code: string; message: string; causeType?: string; cause?: TypedFailureCause; references?: TypedFailureReferences } | null {
+export function typedErrorOf(value: unknown): { code: string; message: string; causeType?: string; causeDetail?: string; cause?: TypedFailureCause; references?: TypedFailureReferences } | null {
   if (!isObject(value)) return null;
   const envelope = isObject(value.error) ? value : null;
   const error = envelope === null ? value : envelope.error as Record<string, unknown>;

@@ -45,18 +45,32 @@ func globalWorkIssueKey(issue seam.GlobalWorkIssue) string {
 // is reported recovered; an agent no longer requested is silently retired.
 func (s *Store) noteGlobalWorkDependencies(issues []seam.GlobalWorkIssue, checked map[string]bool) {
 	current := make(map[string]string, len(issues))
+	closing := make(map[string]bool)
 	for _, issue := range issues {
-		current[globalWorkIssueKey(issue)] = issue.Cause
+		key := globalWorkIssueKey(issue)
+		if issue.Closing {
+			closing[key] = true
+			continue
+		}
+		current[key] = issue.Cause
 	}
 	s.globalWorkMu.Lock()
 	defer s.globalWorkMu.Unlock()
 	for _, issue := range issues {
 		key := globalWorkIssueKey(issue)
+		if issue.Closing {
+			s.log.Debug("global work dependency cancelled by host shutdown", "module", "conversation", "reader", issue.Reader, "agent_id", safeLogID(issue.AgentID), "cause", issue.Cause, "lifecycle", "host_shutdown", "receipt", true)
+			continue
+		}
 		if s.globalWorkFailures[key] != issue.Cause {
 			s.log.Warn("global work dependency unavailable", "module", "conversation", "reader", issue.Reader, "agent_id", safeLogID(issue.AgentID), "cause", issue.Cause, "effect", "work snapshot is incomplete")
 		}
 	}
-	for key := range s.globalWorkFailures {
+	for key, cause := range s.globalWorkFailures {
+		if closing[key] {
+			current[key] = cause
+			continue
+		}
 		if checked[key] && current[key] == "" {
 			s.log.Info("global work dependency recovered", "module", "conversation", "reader_identity", key)
 		}

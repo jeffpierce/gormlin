@@ -98,7 +98,9 @@ type ToolLoopParams struct {
 	// unit already in ctx instead; with none, this one is used when it is
 	// W3C-shaped and a fresh one is minted otherwise (diag.StartUnit).
 	TraceID seam.OpaqueID
-	Loader  *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
+	// HostShutdownStarted reads the operation authority's cancellation marker at tool completion.
+	HostShutdownStarted func() bool
+	Loader              *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
 }
 
 // RunToolLoop drains one or more tool round-trips for a single operation

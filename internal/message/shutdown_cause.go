@@ -23,7 +23,7 @@ func (a *Authority) hostShutdownCause(op *opState, outcome seam.Outcome, cause *
 	if !shutdown || (cause != nil && cause.Type != "execution_cancelled") {
 		return cause
 	}
-	log.Info("message: operation cut off by host shutdown", "decision_point", "shutdown", "receipt", true,
+	log.Debug("message: operation cut off by host shutdown", "decision_point", "shutdown", "receipt", true,
 		"cause_type", seam.HostShutdownCauseType, "effect", "recorded as cancelled with the host_shutdown cause; a child result built from it is interrupted, not cancelled")
 	return &seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType,
 		Message: "Gormlin shut down while this operation was running"}
