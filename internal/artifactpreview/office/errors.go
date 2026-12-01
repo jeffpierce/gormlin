@@ -32,4 +32,5 @@ const (
 	ErrXMLInvalid     = "ERR-PREVIEW-XML-INVALID"
 	ErrUnsupported    = "ERR-PREVIEW-UNSUPPORTED"
 	ErrDeadline       = "ERR-PREVIEW-DEADLINE"
+	ErrOutputLimit    = "ERR-PREVIEW-OUTPUT-LIMIT"
 )

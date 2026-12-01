@@ -20,11 +20,18 @@ func renderRTF(ctx context.Context, data []byte) (Document, error) {
 	if !strings.HasPrefix(strings.TrimSpace(string(data)), "{\\rtf") {
 		return Document{}, previewError(ErrInvalidInput, fmt.Errorf("missing RTF header"))
 	}
-	html, notes := parseRTF(string(data))
-	return Document{HTML: documentShell(html), Fidelity: Approximate, Notes: notes}, nil
+	html, notes, err := parseRTF(ctx, string(data))
+	if err != nil {
+		return Document{}, err
+	}
+	result := documentShell(html)
+	if err := checkOutputSize(len(result)); err != nil {
+		return Document{}, err
+	}
+	return Document{HTML: result, Fidelity: Approximate, Notes: notes}, nil
 }
 
-func parseRTF(src string) (string, []string) {
+func parseRTF(ctx context.Context, src string) (string, []string, error) {
 	colors := []string{""}
 	if i := strings.Index(src, "\\colortbl"); i >= 0 {
 		if end := strings.Index(src[i:], "}"); end > 0 {
@@ -45,6 +52,7 @@ func parseRTF(src string) (string, []string) {
 	notes := []string{}
 	paragraph := false
 	uc, skipFallback := 1, 0
+	var outputErr error
 	flush := func(text string) {
 		if text == "" || stack[len(stack)-1].skip {
 			return
@@ -77,6 +85,9 @@ func parseRTF(src string) (string, []string) {
 			text = "<span style=\"" + css + "\">" + text + "</span>"
 		}
 		out.WriteString(text)
+		if out.Len() > maxOutputBytes {
+			outputErr = previewError(ErrOutputLimit, fmt.Errorf("RTF rendered output exceeds %d bytes", maxOutputBytes))
+		}
 	}
 	closeP := func() {
 		if paragraph {
@@ -84,9 +95,36 @@ func parseRTF(src string) (string, []string) {
 			paragraph = false
 		}
 	}
+	emitText := func(s string) {
+		if skipFallback > 0 {
+			runes := []rune(s)
+			n := skipFallback
+			if n > len(runes) {
+				n = len(runes)
+			}
+			skipFallback -= n
+			s = string(runes[n:])
+		}
+		if out.Len()+escapedHTMLSize(s)+128 > maxOutputBytes {
+			outputErr = previewError(ErrOutputLimit, fmt.Errorf("RTF rendered output exceeds %d bytes", maxOutputBytes))
+			return
+		}
+		flush(esc(s))
+	}
 	for i := 0; i < len(src); {
+		if outputErr != nil {
+			return "", nil, outputErr
+		}
+		if i&0x3fff == 0 {
+			if err := checkDocumentContext(ctx); err != nil {
+				return "", nil, err
+			}
+		}
 		c := src[i]
 		if c == '{' {
+			if len(stack) >= 256 {
+				return "", nil, previewError(ErrArchiveLimit, fmt.Errorf("RTF group nesting exceeds 256"))
+			}
 			stack = append(stack, stack[len(stack)-1])
 			i++
 			continue
@@ -107,9 +145,7 @@ func parseRTF(src string) (string, []string) {
 			for j < len(src) && src[j] != '\\' && src[j] != '{' && src[j] != '}' && src[j] != '\r' && src[j] != '\n' {
 				j++
 			}
-			if skipFallback == 0 {
-				flush(esc(src[i:j]))
-			}
+			emitText(src[i:j])
 			i = j
 			continue
 		}
@@ -119,17 +155,16 @@ func parseRTF(src string) (string, []string) {
 		}
 		sym := src[i]
 		if sym == '\\' || sym == '{' || sym == '}' {
-			flush(esc(string(sym)))
+			emitText(string(sym))
 			i++
 			continue
 		}
 		if sym == '\'' && i+2 < len(src) {
 			v, e := strconv.ParseUint(src[i+1:i+3], 16, 8)
 			if e == nil {
-				flush(esc(string(rune(v))))
+				emitText(string(rune(v)))
 			}
 			i += 3
-			skipFallback = 0
 			continue
 		}
 		if sym == '*' {
@@ -218,5 +253,5 @@ func parseRTF(src string) (string, []string) {
 		}
 	}
 	closeP()
-	return out.String(), notes
+	return out.String(), notes, nil
 }

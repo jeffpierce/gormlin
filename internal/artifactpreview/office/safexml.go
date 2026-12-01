@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-const maxXMLBytes = 16 << 20
+const maxXMLBytes = 4 << 20
 
 func xmlDecoder(data []byte) (*xml.Decoder, error) {
 	if len(data) > maxXMLBytes {

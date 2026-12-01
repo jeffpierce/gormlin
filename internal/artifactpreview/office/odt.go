@@ -1,13 +1,14 @@
 package office
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
 )
 
 func renderODT(ctx context.Context, data []byte) (Document, error) {
-	z, err := readArchive(ctx, strings.NewReader(string(data)))
+	z, err := readArchive(ctx, bytes.NewReader(data))
 	if err != nil {
 		return Document{}, err
 	}
@@ -19,11 +20,14 @@ func renderODT(ctx context.Context, data []byte) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	styles := map[string]string{}
+	styles := parseODTStyles(content)
 	if b := z.entries["styles.xml"]; len(b) > 0 {
-		styles = parseODTStyles(b)
+		for k, v := range parseODTStyles(b) {
+			styles[k] = v
+		}
 	}
 	var images []Image
+	imageBytes := 0
 	imageIndex := map[string]int{}
 	for _, im := range findNodes(root, "image") {
 		href := im.attr("href")
@@ -34,6 +38,10 @@ func renderODT(ctx context.Context, data []byte) (Document, error) {
 		b, ok := z.entries[name]
 		if !ok {
 			continue
+		}
+		imageBytes += len(b)
+		if imageBytes > maxOutputBytes {
+			return Document{}, previewError(ErrOutputLimit, fmt.Errorf("embedded ODT images exceed output limit"))
 		}
 		if _, seen := imageIndex[href]; seen {
 			continue
@@ -48,7 +56,13 @@ func renderODT(ctx context.Context, data []byte) (Document, error) {
 		if err := checkDocumentContext(ctx); err != nil {
 			return Document{}, err
 		}
-		out.WriteString(renderODTNode(c, styles, imageIndex, &notes))
+		out.WriteString(renderODTNode(ctx, c, styles, imageIndex, &notes))
+		if err := checkDocumentContext(ctx); err != nil {
+			return Document{}, err
+		}
+		if err := checkOutputSize(out.Len() + imageBytes); err != nil {
+			return Document{}, err
+		}
 	}
 	return Document{HTML: documentShell(out.String()), Images: images, Fidelity: Approximate, Notes: notes}, nil
 }
@@ -74,19 +88,33 @@ func parseODTStyles(data []byte) map[string]string {
 		if c := normalizedColor(p.attr("color")); c != "" {
 			css += "color:" + c + ";"
 		}
-		if size := p.attr("font-size"); strings.HasSuffix(size, "pt") {
-			css += "font-size:" + esc(size) + ";"
+		if size := p.attr("font-size"); validCSSMeasure(size) {
+			css += "font-size:" + size + ";"
 		}
 		if name != "" && css != "" {
 			out[name] = css
 		}
 	}
+	for _, ls := range findNodes(root, "list-style") {
+		name := ls.attr("name")
+		if name == "" {
+			continue
+		}
+		kind := "ul"
+		for _, c := range ls.Kids {
+			if c.Name == "list-level-style-number" {
+				kind = "ol"
+				break
+			}
+		}
+		out["list:"+name] = kind
+	}
 	return out
 }
-func renderODTNode(n node, styles map[string]string, images map[string]int, notes *[]string) string {
+func renderODTNode(ctx context.Context, n node, styles map[string]string, images map[string]int, notes *[]string) string {
 	switch n.Name {
 	case "p", "h":
-		content := renderODTInline(n, styles, images, notes)
+		content := renderODTInline(ctx, n, styles, images, notes)
 		if n.Name == "h" {
 			level := atoi(n.attr("outline-level"))
 			if level < 1 || level > 6 {
@@ -99,16 +127,19 @@ func renderODTNode(n node, styles map[string]string, images map[string]int, note
 		}
 		return "<p>" + content + "</p>"
 	case "list":
-		tag := "ul"
-		if n.attr("style-name") != "" {
-			tag = "ol"
+		tag := styles["list:"+n.attr("style-name")]
+		if tag != "ol" {
+			tag = "ul"
 		}
 		var b strings.Builder
 		b.WriteString("<" + tag + ">")
 		for _, i := range n.children("list-item") {
+			if ctx.Err() != nil {
+				break
+			}
 			b.WriteString("<li>")
 			for _, c := range i.Kids {
-				b.WriteString(renderODTNode(c, styles, images, notes))
+				b.WriteString(renderODTNode(ctx, c, styles, images, notes))
 			}
 			b.WriteString("</li>")
 		}
@@ -118,6 +149,9 @@ func renderODTNode(n node, styles map[string]string, images map[string]int, note
 		var b strings.Builder
 		b.WriteString("<table>")
 		for _, row := range findNodes(n, "table-row") {
+			if ctx.Err() != nil {
+				break
+			}
 			b.WriteString("<tr>")
 			for _, cell := range row.Kids {
 				if cell.Name != "table-cell" && cell.Name != "covered-table-cell" {
@@ -140,7 +174,7 @@ func renderODTNode(n node, styles map[string]string, images map[string]int, note
 				}
 				b.WriteString(">")
 				for _, c := range cell.Kids {
-					b.WriteString(renderODTNode(c, styles, images, notes))
+					b.WriteString(renderODTNode(ctx, c, styles, images, notes))
 				}
 				b.WriteString("</td>")
 			}
@@ -152,7 +186,7 @@ func renderODTNode(n node, styles map[string]string, images map[string]int, note
 		var b strings.Builder
 		for _, c := range findNodes(n, "note-body") {
 			for _, p := range c.Kids {
-				b.WriteString(renderODTNode(p, styles, images, notes))
+				b.WriteString(renderODTNode(ctx, p, styles, images, notes))
 			}
 		}
 		if b.Len() > 0 {
@@ -168,15 +202,30 @@ func renderODTNode(n node, styles map[string]string, images map[string]int, note
 		return ""
 	}
 }
-func renderODTInline(n node, styles map[string]string, images map[string]int, notes *[]string) string {
+func renderODTInline(ctx context.Context, n node, styles map[string]string, images map[string]int, notes *[]string) string {
 	var b strings.Builder
-	if n.Text != "" {
-		b.WriteString(esc(n.Text))
+	parts := n.Content
+	if len(parts) == 0 {
+		if n.Text != "" {
+			b.WriteString(esc(n.Text))
+		}
+		for i := range n.Kids {
+			c := n.Kids[i]
+			parts = append(parts, nodeContent{child: &c})
+		}
 	}
-	for _, c := range n.Kids {
+	for _, part := range parts {
+		if ctx.Err() != nil {
+			break
+		}
+		if part.child == nil {
+			b.WriteString(esc(part.text))
+			continue
+		}
+		c := *part.child
 		switch c.Name {
 		case "span":
-			s := renderODTInline(c, styles, images, notes)
+			s := renderODTInline(ctx, c, styles, images, notes)
 			css := styles[c.attr("style-name")]
 			if css != "" {
 				b.WriteString("<span style=\"" + css + "\">" + s + "</span>")
@@ -184,7 +233,7 @@ func renderODTInline(n node, styles map[string]string, images map[string]int, no
 				b.WriteString(s)
 			}
 		case "a":
-			b.WriteString(renderODTInline(c, styles, images, notes))
+			b.WriteString(renderODTInline(ctx, c, styles, images, notes))
 		case "image":
 			if i, ok := images[c.attr("href")]; ok {
 				b.WriteString(fmt.Sprintf("<img src=\"gormlin-image:%d\" alt=\"Embedded image\">", i))
@@ -207,7 +256,7 @@ func renderODTInline(n node, styles map[string]string, images map[string]int, no
 		case "soft-page-break":
 			b.WriteString("<hr class=\"page-break\">")
 		default:
-			b.WriteString(renderODTInline(c, styles, images, notes))
+			b.WriteString(renderODTInline(ctx, c, styles, images, notes))
 		}
 	}
 	return b.String()

@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -31,11 +35,22 @@ func TestGeneratedPPTXThreeSlides(t *testing.T) {
 	if len(got.Slides) != 3 {
 		t.Fatalf("slides=%d", len(got.Slides))
 	}
-	for _, want := range []string{"Quarterly Review", "• First bullet", "• Second bullet", "ellipse", "Grouped label", "Chart", "SmartArt", "Video", "3D model", "<g transform=", "preserveAspectRatio=\"none\"", "x=\"2000000\" y=\"3000000\" width=\"1200000\" height=\"700000\"", "data:image/png;base64", "linearGradient", "336699"} {
+	for _, want := range []string{"Quarterly Review", "• First bullet", "• Second bullet", "ellipse", "Grouped", "label", "Chart", "SmartArt", "Video", "3D model", "<g transform=", "viewBox=\"0 0 960 540\"", "preserveAspectRatio=\"none\"", "x=\"2000000\" y=\"3000000\" width=\"1200000\" height=\"700000\"", "data:image/png;base64", "linearGradient", "336699"} {
 		joined := strings.Join(got.Slides, "")
 		if !strings.Contains(joined, want) {
 			t.Fatalf("PPTX missing %q: %s", want, joined)
 		}
+	}
+	fontStart := strings.Index(got.Slides[0], `font-size="`)
+	if fontStart < 0 {
+		t.Fatalf("slide text has no font size: %s", got.Slides[0])
+	}
+	fontStart += len(`font-size="`)
+	fontEnd := strings.IndexByte(got.Slides[0][fontStart:], '"')
+	fontEMU, parseErr := strconv.ParseFloat(got.Slides[0][fontStart:fontStart+fontEnd], 64)
+	effectivePX := fontEMU / 9525
+	if parseErr != nil || effectivePX < 12 || effectivePX > 96 || strings.Contains(strings.Join(got.Slides, ""), "Click to add title") {
+		t.Fatalf("slide font size is outside readable pixel range or inherited prompt leaked: px=%g err=%v svg=%s", effectivePX, parseErr, got.Slides[0])
 	}
 	if strings.Contains(got.Slides[0], "Click to add title") {
 		t.Fatal("slide placeholder did not replace inherited layout title")
@@ -68,9 +83,9 @@ func containsNote(notes []string, want string) bool {
 
 func TestGeneratedODPOneSlide(t *testing.T) {
 	data := newTestZip(t, map[string][]byte{
-		"content.xml":        []byte(`<office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:xlink="urn:x"><office:body><office:presentation><draw:page draw:master-page-name="Default"><draw:frame svg:x="2cm" svg:y="3cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Budget Overview</text:p><text:list><text:list-item><text:p>Top bullet</text:p></text:list-item></text:list></draw:text-box><draw:image xlink:href="Pictures/pixel.png"/></draw:frame><draw:ellipse svg:x="3cm" svg:y="4cm" svg:width="2cm" svg:height="2cm"/></draw:page></office:presentation></office:body></office:document-content>`),
+		"content.xml":        []byte(`<office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:xlink="urn:x"><office:body><office:presentation><draw:page draw:master-page-name="Default"><draw:frame draw:style-name="blue" svg:x="2cm" svg:y="3cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Budget Overview</text:p><text:list><text:list-item><text:p>Top bullet</text:p></text:list-item></text:list></draw:text-box><draw:image xlink:href="Pictures/pixel.png"/></draw:frame><draw:ellipse svg:x="3cm" svg:y="4cm" svg:width="2cm" svg:height="2cm"/></draw:page></office:presentation></office:body></office:document-content>`),
 		"Pictures/pixel.png": mustFixturePNG(t),
-		"styles.xml":         []byte(`<office:document-styles xmlns:office="urn:o" xmlns:style="urn:s" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:fo="urn:fo"><office:styles><style:page-layout style:name="PM1"><style:page-layout-properties fo:page-width="20cm" fo:page-height="10cm"/></style:page-layout></office:styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="1cm"><draw:text-box><text:p>Master Header</text:p></draw:text-box></draw:frame></style:master-page></office:master-styles></office:document-styles>`),
+		"styles.xml":         []byte(`<office:document-styles xmlns:office="urn:o" xmlns:style="urn:s" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:fo="urn:fo"><office:styles><style:style style:name="blue"><style:graphic-properties draw:fill="solid" draw:fill-color="#123456"/><style:text-properties fo:font-size="18pt" fo:color="#654321"/></style:style><style:page-layout style:name="PM1"><style:page-layout-properties fo:page-width="20cm" fo:page-height="10cm"/></style:page-layout></office:styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="1cm"><draw:text-box><text:p>Master Header</text:p></draw:text-box></draw:frame></style:master-page></office:master-styles></office:document-styles>`),
 	})
 	got, err := RenderPresentation(context.Background(), "odp", bytes.NewReader(data))
 	if err != nil {
@@ -82,7 +97,55 @@ func TestGeneratedODPOneSlide(t *testing.T) {
 	if got.Width < 755 || got.Width > 757 || got.Height < 377 || got.Height > 379 {
 		t.Fatalf("ODP size not inherited from layout: %gx%g", got.Width, got.Height)
 	}
+	if !strings.Contains(got.Slides[0], `fill="#123456"`) || !strings.Contains(got.Slides[0], `font-size="24"`) || !strings.Contains(got.Slides[0], `fill="#654321"`) {
+		t.Fatalf("ODP automatic style omitted: %s", got.Slides[0])
+	}
 	saveSlide(t, "odp", 0, got.Slides[0])
+}
+
+func TestRepeatedPPTXImagesStopAtOutputCap(t *testing.T) {
+	imageBytes := make([]byte, 1<<20)
+	_, _ = rand.New(rand.NewSource(1)).Read(imageBytes)
+	files := map[string][]byte{"ppt/presentation.xml": []byte(`<p:presentation xmlns:p="urn:p"><p:sldSz cx="9144000" cy="5143500"/></p:presentation>`), "ppt/media/repeated.png": imageBytes}
+	for i := 1; i <= 100; i++ {
+		name := fmt.Sprintf("ppt/slides/slide%d.xml", i)
+		rel := fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", i)
+		files[name] = []byte(`<p:sld xmlns:p="urn:p" xmlns:a="urn:a" xmlns:r="urn:r"><p:cSld><p:spTree><p:pic><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="1000000"/></a:xfrm></p:spPr><p:blipFill><a:blip r:embed="image"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>`)
+		files[rel] = []byte(`<Relationships><Relationship Id="image" Target="../media/repeated.png"/></Relationships>`)
+	}
+	_, err := RenderPresentation(context.Background(), "pptx", bytes.NewReader(makeZip(t, files)))
+	var preview *Error
+	if !errors.As(err, &preview) || preview.Code != ErrOutputLimit {
+		t.Fatalf("expected bounded presentation output, got %v", err)
+	}
+}
+
+func TestPPTThemeAndIndexOnlyPlaceholderResolution(t *testing.T) {
+	z := &archive{entries: map[string][]byte{"ppt/theme/theme1.xml": []byte(`<a:theme xmlns:a="urn:a"><a:themeElements><a:clrScheme><a:accent1><a:srgbClr val="12ABEF"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`)}}
+	if got := pptTheme(z)["accent1"]; got != "#12ABEF" {
+		t.Fatalf("theme accent not resolved: %q", got)
+	}
+	layout, err := readNode([]byte(`<p:sp xmlns:p="urn:p"><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr></p:sp>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slide, err := readNode([]byte(`<p:sp xmlns:p="urn:p"><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr></p:sp>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matchingPlaceholder([]node{layout}, placeholderKey(slide)) == nil {
+		t.Fatal("index-only slide placeholder failed to match layout geometry")
+	}
+	layoutShape, _ := readNode([]byte(`<p:sp xmlns:p="urn:p"><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p xmlns:a="urn:a"><a:r><a:t>layout text</a:t></a:r></a:p></p:txBody></p:sp>`))
+	masterShape, _ := readNode([]byte(`<p:sp xmlns:p="urn:p" xmlns:a="urn:a"><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="123000" y="456000"/><a:ext cx="700000" cy="300000"/></a:xfrm></p:spPr><p:txBody><a:p><a:pPr><a:defRPr sz="3600"/></a:pPr></a:p></p:txBody></p:sp>`))
+	merged := withTextBody(inheritMasterPlaceholder(layoutShape, masterShape), node{Name: "txBody", Kids: []node{{Name: "p", Kids: []node{{Name: "r", Kids: []node{{Name: "t", Text: "inherited"}}}}}}})
+	if x, _, _, _ := pptShapeBox(merged); x != 123000 {
+		t.Fatalf("master placeholder geometry not inherited: x=%g", x)
+	}
+	runs := findNodes(merged, "rPr")
+	if len(runs) == 0 || runs[0].attr("sz") != "3600" {
+		t.Fatalf("master placeholder font size not inherited: %#v", runs)
+	}
 }
 
 func newTestZip(t *testing.T, files map[string][]byte) []byte { t.Helper(); return makeZip(t, files) }

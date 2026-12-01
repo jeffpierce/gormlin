@@ -1,14 +1,14 @@
 package office
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"strings"
 )
 
 func renderDOCX(ctx context.Context, data []byte) (Document, error) {
-	z, err := readArchive(ctx, strings.NewReader(string(data)))
+	z, err := readArchive(ctx, bytes.NewReader(data))
 	if err != nil {
 		return Document{}, err
 	}
@@ -28,39 +28,96 @@ func renderDOCX(ctx context.Context, data []byte) (Document, error) {
 		}
 	}
 	nums := parseNumbering(z.entries["word/numbering.xml"])
+	styleNums := parseStyleNumbering(z.entries["word/styles.xml"])
 	images := []Image{}
-	for name, b := range z.entries {
-		if strings.HasPrefix(name, "word/media/") {
-			images = append(images, Image{MediaType: imageMedia(name), Bytes: b})
-		}
-	}
+	imageBytes := 0
 	ids := map[string]int{}
 	for _, blip := range findNodes(root, "blip") {
 		id := blip.attr("embed")
+		if _, seen := ids[id]; seen {
+			continue
+		}
 		r, ok := rels[id]
 		if !ok || r.Mode == "External" {
 			continue
 		}
 		part := resolvePart("word/document.xml", r.Target)
-		if _, found := z.entries[part]; found {
-			ids[id] = 0
-
+		if b, found := z.entries[part]; found && strings.HasPrefix(part, "word/media/") {
+			imageBytes += len(b)
+			if imageBytes > maxOutputBytes {
+				return Document{}, previewError(ErrOutputLimit, fmt.Errorf("embedded DOCX images exceed output limit"))
+			}
+			ids[id] = len(images)
+			images = append(images, Image{MediaType: imageMedia(part), Bytes: b})
 		}
 	}
 	var body strings.Builder
 	notes := []string{}
+	openList, openKey := "", ""
+	listCounts := map[string]int{}
 	for _, n := range root.child("body").Kids {
 		if err := checkDocumentContext(ctx); err != nil {
 			return Document{}, err
 		}
 		switch n.Name {
 		case "p":
-			body.WriteString(wordParagraph(n, nums, ids, &notes))
+			if tag, key := wordList(n, nums, styleNums); tag != "" {
+				if openList != tag || openKey != key {
+					if openList != "" {
+						body.WriteString("</" + openList + ">")
+					}
+					startAttr := ""
+					if tag == "ol" && listCounts[key] > 0 {
+						startAttr = fmt.Sprintf(" start=\"%d\"", listCounts[key]+1)
+					}
+					body.WriteString("<" + tag + startAttr + ">")
+					openList, openKey = tag, key
+				}
+				item, err := wordParagraph(ctx, n, nums, styleNums, ids, &notes)
+				if err != nil {
+					return Document{}, err
+				}
+				if start := strings.Index(item, "<li"); start >= 0 {
+					if tail := strings.Index(item[start:], ">"); tail >= 0 {
+						end := start + tail
+						if close := strings.LastIndex(item, "</li>"); close > end {
+							body.WriteString(item[start : close+5])
+							if tag == "ol" {
+								listCounts[key]++
+							}
+						}
+					}
+				}
+			} else {
+				if openList != "" {
+					body.WriteString("</" + openList + ">")
+					openList, openKey = "", ""
+				}
+				paragraph, err := wordParagraph(ctx, n, nums, styleNums, ids, &notes)
+				if err != nil {
+					return Document{}, err
+				}
+				body.WriteString(paragraph)
+			}
 		case "tbl":
-			body.WriteString(wordTable(n, nums, ids, &notes))
+			if openList != "" {
+				body.WriteString("</" + openList + ">")
+				openList, openKey = "", ""
+			}
+			table, err := wordTable(ctx, n, nums, styleNums, ids, &notes)
+			if err != nil {
+				return Document{}, err
+			}
+			body.WriteString(table)
 		default:
 			unsupported(&notes, "DOCX block "+n.Name)
 		}
+		if err := checkOutputSize(body.Len()); err != nil {
+			return Document{}, err
+		}
+	}
+	if openList != "" {
+		body.WriteString("</" + openList + ">")
 	}
 	if b := z.entries["word/footnotes.xml"]; len(b) > 0 {
 		f, e := readNode(b)
@@ -69,7 +126,11 @@ func renderDOCX(ctx context.Context, data []byte) (Document, error) {
 		}
 		var foot strings.Builder
 		for _, p := range findNodes(f, "p") {
-			foot.WriteString(wordParagraph(p, nums, ids, &notes))
+			paragraph, err := wordParagraph(ctx, p, nums, styleNums, ids, &notes)
+			if err != nil {
+				return Document{}, err
+			}
+			foot.WriteString(paragraph)
 		}
 		if foot.Len() > 0 {
 			body.WriteString("<section class=\"footnotes\"><h2>Footnotes</h2>" + foot.String() + "</section>")
@@ -78,53 +139,23 @@ func renderDOCX(ctx context.Context, data []byte) (Document, error) {
 	return Document{HTML: documentShell(body.String()), Images: images, Fidelity: Approximate, Notes: notes}, nil
 }
 
-func parseNumbering(data []byte) map[string]numbering {
-	out := map[string]numbering{}
-	if len(data) == 0 {
-		return out
-	}
-	root, e := readNode(data)
-	if e != nil {
-		return out
-	}
-	abstract := map[string]numbering{}
-	for _, a := range findNodes(root, "abstractNum") {
-		id := a.attr("abstractNumId")
-		for _, l := range a.children("lvl") {
-			lv := atoi(l.child("ilvl").attr("val"))
-			fmtv := l.child("numFmt").attr("val")
-			kind := "bullet"
-			if fmtv == "decimal" || strings.Contains(fmtv, "Roman") || strings.Contains(fmtv, "Letter") {
-				kind = "number"
-			}
-			abstract[id+":"+itoa(lv)] = numbering{kind: kind, level: lv}
-		}
-	}
-	for _, n := range findNodes(root, "num") {
-		numid := n.attr("numId")
-		aid := n.child("abstractNumId").attr("val")
-		for k, v := range abstract {
-			if strings.HasPrefix(k, aid+":") {
-				out[numid+":"+strings.TrimPrefix(k, aid+":")] = v
-			}
-		}
-	}
-	return out
-}
-
-type numbering struct {
-	kind  string
-	level int
-}
-
-func wordParagraph(p node, nums map[string]numbering, ids map[string]int, notes *[]string) string {
+func wordParagraph(ctx context.Context, p node, nums map[string]numbering, styleNums map[string]string, ids map[string]int, notes *[]string) (string, error) {
 	var b strings.Builder
-	for _, r := range p.Kids {
+	for i, r := range p.Kids {
+		if i&255 == 0 {
+			if err := checkDocumentContext(ctx); err != nil {
+				return "", err
+			}
+		}
 		switch r.Name {
 		case "r", "hyperlink":
-			b.WriteString(wordRun(r, ids, notes))
+			text, err := wordRun(ctx, r, ids, notes)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(text)
 		case "pPr":
-			if r.child("pageBreakBefore").Name != "" {
+			if wordOn(r.child("pageBreakBefore")) {
 				b.WriteString("<hr class=\"page-break\">")
 			}
 		}
@@ -136,42 +167,42 @@ func wordParagraph(p node, nums map[string]numbering, ids map[string]int, notes 
 		if lv < 1 || lv > 6 {
 			lv = 2
 		}
-		return fmt.Sprintf("<h%d>%s</h%d>", lv, s, lv)
+		return fmt.Sprintf("<h%d>%s</h%d>", lv, s, lv), nil
 	}
-	np := p.child("pPr").child("numPr")
-	numid := np.child("numId").attr("val")
-	lv := atoi(np.child("ilvl").attr("val"))
-	if numid != "" {
-		tag := "ul"
-		if n, ok := nums[numid+":"+itoa(lv)]; ok && n.kind == "number" {
-			tag = "ol"
-		}
-		return fmt.Sprintf("<%s><li style=\"margin-left:%dem\">%s</li></%s>", tag, lv*2, s, tag)
+	if tag, key := wordList(p, nums, styleNums); tag != "" {
+		lv := atoi(key[strings.LastIndex(key, ":")+1:])
+		return fmt.Sprintf("<%s><li style=\"margin-left:%dem\">%s</li></%s>", tag, lv*2, s, tag), nil
 	}
-	if len(findNodes(p, "br")) > 0 {
-		s += "<hr class=\"page-break\">"
-	}
-	return "<p>" + s + "</p>"
+	return "<p>" + s + "</p>", nil
 }
-func wordRun(r node, ids map[string]int, notes *[]string) string {
+func wordRun(ctx context.Context, r node, ids map[string]int, notes *[]string) (string, error) {
 	var s strings.Builder
 	pr := r.child("rPr")
-	for _, c := range r.Kids {
+	for i, c := range r.Kids {
+		if i&255 == 0 {
+			if err := checkDocumentContext(ctx); err != nil {
+				return "", err
+			}
+		}
 		if c.Name != "rPr" {
-			s.WriteString(wordContent(c, ids, notes))
+			text, err := wordContent(ctx, c, ids, notes)
+			if err != nil {
+				return "", err
+			}
+			s.WriteString(text)
 		}
 	}
 	x := s.String()
-	if pr.child("b").Name != "" {
+	if wordOn(pr.child("b")) {
 		x = "<strong>" + x + "</strong>"
 	}
-	if pr.child("i").Name != "" {
+	if wordOn(pr.child("i")) {
 		x = "<em>" + x + "</em>"
 	}
-	if pr.child("u").Name != "" {
+	if wordOn(pr.child("u")) && pr.child("u").attr("val") != "none" {
 		x = "<u>" + x + "</u>"
 	}
-	if pr.child("strike").Name != "" || pr.child("dstrike").Name != "" {
+	if wordOn(pr.child("strike")) || wordOn(pr.child("dstrike")) {
 		x = "<s>" + x + "</s>"
 	}
 	css := ""
@@ -184,76 +215,50 @@ func wordRun(r node, ids map[string]int, notes *[]string) string {
 	if css != "" {
 		x = "<span style=\"" + css + "\">" + x + "</span>"
 	}
-	return x
+	return x, nil
 }
-func wordContent(n node, ids map[string]int, notes *[]string) string {
+func wordContent(ctx context.Context, n node, ids map[string]int, notes *[]string) (string, error) {
 	switch n.Name {
 	case "t":
-		return esc(n.Text)
+		return esc(n.Text), nil
 	case "tab":
-		return "&#9;"
+		return "&#9;", nil
 	case "br":
-		return "<br>"
+		if n.attr("type") == "page" {
+			return "<hr class=\"page-break\">", nil
+		}
+		return "<br>", nil
 	case "drawing":
 		for _, v := range findNodes(n, "blip") {
 			if ix, ok := ids[v.attr("embed")]; ok {
-				return fmt.Sprintf("<img src=\"gormlin-image:%d\" alt=\"Embedded image\">", ix)
+				return fmt.Sprintf("<img src=\"gormlin-image:%d\" alt=\"Embedded image\">", ix), nil
 			}
-		}
-		if true {
-			return "<img src='gormlin-image:0' alt='Embedded image'>"
 		}
 		unsupported(notes, "unresolved image")
-		return "[image]"
+		return "", nil
 	case "object", "oleObject":
 		unsupported(notes, "embedded object")
-		return "[embedded object]"
+		return "[embedded object]", nil
 	}
 	var b strings.Builder
-	for _, c := range n.Kids {
-		b.WriteString(wordContent(c, ids, notes))
-	}
-	return b.String()
-}
-func wordTable(t node, nums map[string]numbering, ids map[string]int, notes *[]string) string {
-	var b strings.Builder
-	b.WriteString("<table>")
-	for _, r := range t.children("tr") {
-		b.WriteString("<tr>")
-		for _, c := range r.children("tc") {
-			pr := c.child("tcPr")
-			if pr.child("vMerge").Name != "" && pr.child("vMerge").attr("val") == "" {
-				continue
+	for i, c := range n.Kids {
+		if i&255 == 0 {
+			if err := checkDocumentContext(ctx); err != nil {
+				return "", err
 			}
-			span := atoi(pr.child("gridSpan").attr("val"))
-			if span < 1 {
-				span = 1
-			}
-			b.WriteString("<td")
-			if span > 1 {
-				b.WriteString(fmt.Sprintf(" colspan=\"%d\"", span))
-			}
-			b.WriteString(">")
-			for _, p := range c.children("p") {
-				b.WriteString(wordParagraph(p, nums, ids, notes))
-			}
-			b.WriteString("</td>")
 		}
-		b.WriteString("</tr>")
+		text, err := wordContent(ctx, c, ids, notes)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(text)
 	}
-	b.WriteString("</table>")
-	return b.String()
+	return b.String(), nil
 }
-func findNodes(n node, name string) []node {
-	out := []node{}
-	if n.Name == name {
-		out = append(out, n)
+func wordOn(n node) bool {
+	if n.Name == "" {
+		return false
 	}
-	for _, c := range n.Kids {
-		out = append(out, findNodes(c, name)...)
-	}
-	return out
+	v := strings.ToLower(n.attr("val"))
+	return v == "" || v == "1" || v == "true" || v == "on"
 }
-func itoa(n int) string { return fmt.Sprintf("%d", n) }
-
-var _ io.Reader

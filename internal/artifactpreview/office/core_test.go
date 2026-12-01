@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"testing"
+	"time"
 )
 
 func makeZip(t *testing.T, files map[string][]byte) []byte {
@@ -70,5 +71,29 @@ func TestSVGColorValuesRejectMarkup(t *testing.T) {
 		if pptRGB(input) != "" || odpColor(input) != "" {
 			t.Fatalf("accepted non-hex color %q", input)
 		}
+	}
+}
+
+func TestWideOfficeXMLRejectedBeforeTreeExpansion(t *testing.T) {
+	_, err := readNode(bytes.Repeat([]byte("x"), 6<<20))
+	var preview *Error
+	if !errors.As(err, &preview) || preview.Code != ErrArchiveLimit {
+		t.Fatalf("expected typed XML-size bound, got %v", err)
+	}
+}
+
+func TestLargeRunTraversalHonorsDeadline(t *testing.T) {
+	runs := make([]node, 400_000)
+	content := make([]nodeContent, len(runs))
+	for i := range runs {
+		runs[i] = node{Text: "x"}
+		content[i] = nodeContent{child: &runs[i]}
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Millisecond))
+	defer cancel()
+	_, err := nodeTextContext(ctx, node{Content: content})
+	var preview *Error
+	if !errors.As(err, &preview) || preview.Code != ErrDeadline {
+		t.Fatalf("expected deadline during 400k-run traversal, got %v", err)
 	}
 }

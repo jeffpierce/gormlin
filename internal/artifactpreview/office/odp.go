@@ -30,6 +30,9 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 			return Presentation{}, err
 		}
 	}
+	for _, automatic := range findNodes(root, "automatic-styles") {
+		styles.Kids = append(styles.Kids, automatic.Kids...)
+	}
 	out := Presentation{Width: 1024, Height: 768, Fidelity: Approximate}
 	for _, layout := range findNodes(styles, "page-layout") {
 		props := layout.child("page-layout-properties")
@@ -42,12 +45,22 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 		if err := checkDocumentContext(ctx); err != nil {
 			return Presentation{}, err
 		}
+		z.outputBytes = 0
+		for _, previous := range out.Slides {
+			z.outputBytes += len(previous)
+		}
 		var b strings.Builder
 		b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g\" height=\"%g\" viewBox=\"0 0 %g %g\"><rect width=\"100%%\" height=\"100%%\" fill=\"white\"/>", out.Width, out.Height, out.Width, out.Height))
 		master := odpMaster(styles, page.attr("master-page-name"))
-		renderODPShapes(&b, master.Kids, z, "styles.xml", &out.Notes)
-		renderODPShapes(&b, page.Kids, z, "content.xml", &out.Notes)
+		renderODPShapes(ctx, &b, master.Kids, styles, z, "styles.xml", &out.Notes)
+		renderODPShapes(ctx, &b, page.Kids, styles, z, "content.xml", &out.Notes)
+		if z.outputErr != nil {
+			return Presentation{}, z.outputErr
+		}
 		b.WriteString("</svg>")
+		if err := checkOutputSize(z.outputBytes + b.Len()); err != nil {
+			return Presentation{}, err
+		}
 		out.Slides = append(out.Slides, b.String())
 	}
 	if len(out.Slides) == 0 {
@@ -66,13 +79,24 @@ func odpMaster(styles node, name string) node {
 	return node{}
 }
 
-func renderODPShapes(b *strings.Builder, shapes []node, z *archive, base string, notes *[]string) {
+func renderODPShapes(ctx context.Context, b *strings.Builder, shapes []node, styles node, z *archive, base string, notes *[]string) {
 	for _, shape := range shapes {
+		if err := checkDocumentContext(ctx); err != nil {
+			z.outputErr = err
+			return
+		}
 		if shape.Name != "frame" && shape.Name != "custom-shape" && shape.Name != "rect" && shape.Name != "ellipse" {
 			continue
 		}
 		x, y, w, h := unitPX(shape.attr("x")), unitPX(shape.attr("y")), unitPX(shape.attr("width")), unitPX(shape.attr("height"))
 		fill := "none"
+		style := odpStyle(styles, shape.attr("style-name"))
+		graphic := style.child("graphic-properties")
+		if strings.EqualFold(graphic.attr("fill"), "solid") {
+			if c := odpColor(graphic.attr("fill-color")); c != "" {
+				fill = c
+			}
+		}
 		if c := odpColor(shape.child("fill-color").Text); c != "" {
 			fill = c
 		}
@@ -84,7 +108,17 @@ func renderODPShapes(b *strings.Builder, shapes []node, z *archive, base string,
 		}
 		if text := odpText(shape); text != "" {
 			lines := strings.Split(text, "\n")
-			b.WriteString(fmt.Sprintf("<text x=\"%g\" y=\"%g\" font-size=\"20\">", x+8, y+24))
+			fontSize := 20.0
+			if value := style.child("text-properties").attr("font-size"); validCSSMeasure(value) {
+				if px := odpFontPX(value); px > 0 {
+					fontSize = px
+				}
+			}
+			textColor := "#222"
+			if c := odpColor(style.child("text-properties").attr("color")); c != "" {
+				textColor = c
+			}
+			b.WriteString(fmt.Sprintf("<text x=\"%g\" y=\"%g\" font-size=\"%g\" fill=\"%s\">", x+8, y+fontSize, fontSize, textColor))
 			for i, line := range lines {
 				dy := 0
 				if i > 0 {
@@ -102,12 +136,40 @@ func renderODPShapes(b *strings.Builder, shapes []node, z *archive, base string,
 			}
 			part := resolvePart(base, href)
 			if raw := z.entries[part]; len(raw) > 0 {
+				if !reserveSVGImage(z, b.Len(), len(raw)) {
+					return
+				}
 				b.WriteString(fmt.Sprintf("<image x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", x, y, w, h, imageMedia(part), base64.StdEncoding.EncodeToString(raw)))
 			} else {
 				unsupported(notes, "unresolved ODP picture omitted")
 			}
 		}
+		if z.outputBytes+b.Len() > maxOutputBytes {
+			z.outputErr = previewError(ErrOutputLimit, fmt.Errorf("ODP slide exceeds rendered output limit"))
+			return
+		}
 	}
+}
+
+func odpStyle(styles node, name string) node {
+	for _, s := range findNodes(styles, "style") {
+		if s.attr("name") == name {
+			return s
+		}
+	}
+	return node{}
+}
+func odpFontPX(value string) float64 {
+	n, _ := strconv.ParseFloat(strings.TrimRight(value, "ptpx%"), 64)
+	switch {
+	case strings.HasSuffix(value, "pt"):
+		return n * 96 / 72
+	case strings.HasSuffix(value, "px"):
+		return n
+	case strings.HasSuffix(value, "%"):
+		return n * 0.16
+	}
+	return 0
 }
 
 func odpText(n node) string {

@@ -21,8 +21,12 @@ const (
 )
 
 type archive struct {
-	entries  map[string][]byte
-	expanded int64
+	ctx         context.Context
+	entries     map[string][]byte
+	expanded    int64
+	theme       map[string]string
+	outputBytes int
+	outputErr   error
 }
 
 func readArchive(ctx context.Context, src io.Reader) (*archive, error) {

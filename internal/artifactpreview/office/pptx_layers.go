@@ -9,6 +9,9 @@ import (
 )
 
 func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels map[string]relationship, slide string, w, h float64, notes *[]string) {
+	if z.theme == nil {
+		z.theme = pptTheme(z)
+	}
 	layout, layoutRels := relatedPart(z, slideRels, slide, "slideLayout")
 	master, _ := relatedPart(z, layoutRels, layout, "slideMaster")
 	bg, bgPart := firstBackground(slideRoot, slide, layout, master, z)
@@ -16,14 +19,21 @@ func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels m
 	b.WriteString(svgBackground(bg, w, h, z, bgRels, bgPart, notes))
 	slideTree := pptShapeTree(slideRoot)
 	used := map[string]bool{}
+	var masterShapes []node
 	if master != "" {
-		renderPartShapes(b, z.entries[master], z, nil, master, nil, used, notes, false)
+		renderPartShapes(b, z.entries[master], z, nil, master, nil, nil, used, notes, false)
+		if root, err := readNode(z.entries[master]); err == nil {
+			masterShapes = pptShapeTree(root).Kids
+		}
 	}
 	if layout != "" {
 		layoutRels, _ := relationshipsFor(z, layout)
-		renderPartShapes(b, z.entries[layout], z, layoutRels, layout, slideTree.Kids, used, notes, true)
+		renderPartShapes(b, z.entries[layout], z, layoutRels, layout, slideTree.Kids, masterShapes, used, notes, true)
 	}
 	for _, n := range slideTree.Kids {
+		if z.outputErr != nil {
+			return
+		}
 		if key := placeholderKey(n); key != "" && used[key] {
 			continue
 		}
@@ -87,20 +97,28 @@ func relationshipsFor(z *archive, part string) (map[string]relationship, error) 
 	return nil, nil
 }
 
-func renderPartShapes(b *strings.Builder, data []byte, z *archive, rels map[string]relationship, part string, slideShapes []node, used map[string]bool, notes *[]string, allowPlaceholder bool) {
+func renderPartShapes(b *strings.Builder, data []byte, z *archive, rels map[string]relationship, part string, slideShapes, masterShapes []node, used map[string]bool, notes *[]string, allowPlaceholder bool) {
 	root, err := readNode(data)
 	if err != nil {
 		return
 	}
 	for _, n := range pptShapeTree(root).Kids {
+		if z.outputErr != nil {
+			return
+		}
 		key := placeholderKey(n)
 		if key != "" {
 			if !allowPlaceholder {
 				continue
 			}
 			if slide := matchingPlaceholder(slideShapes, key); slide != nil {
+				if master := matchingPlaceholder(masterShapes, key); master != nil {
+					n = inheritMasterPlaceholder(n, *master)
+				}
 				n = withTextBody(n, slide.child("txBody"))
 				used[key] = true
+			} else {
+				continue
 			}
 		}
 		renderPPTElement(b, n, z, rels, part, notes)
@@ -118,7 +136,7 @@ func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]re
 			renderPPTPlaceholder(b, n, "3D model", notes)
 			return
 		}
-		renderPPTShape(b, n, notes)
+		renderPPTShape(b, n, z, notes)
 	case "pic":
 		renderPPTPicture(b, n, z, rels, part, notes)
 	case "graphicFrame":
@@ -150,6 +168,9 @@ func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]re
 			b.WriteString("<g>")
 		}
 		for _, child := range n.Kids {
+			if z.outputErr != nil {
+				break
+			}
 			renderPPTElement(b, child, z, rels, part, notes)
 		}
 		b.WriteString("</g>")
@@ -165,57 +186,22 @@ func placeholderKey(n node) string {
 }
 
 func matchingPlaceholder(nodes []node, key string) *node {
+	parts := strings.SplitN(key, "/", 2)
+	wantType, wantIdx := parts[0], ""
+	if len(parts) == 2 {
+		wantIdx = parts[1]
+	}
 	for i := range nodes {
-		if placeholderKey(nodes[i]) == key {
+		got := strings.SplitN(placeholderKey(nodes[i]), "/", 2)
+		gotType, gotIdx := got[0], ""
+		if len(got) == 2 {
+			gotIdx = got[1]
+		}
+		if gotIdx == wantIdx && (gotType == wantType || wantType == "") {
 			return &nodes[i]
 		}
 	}
 	return nil
-}
-
-func withTextBody(layout, slideBody node) node {
-	for i := range layout.Kids {
-		if layout.Kids[i].Name == "txBody" && slideBody.Name != "" {
-			layout.Kids[i] = slideBody
-			return layout
-		}
-	}
-	return layout
-}
-
-func pptShapeBox(n node) (x, y, w, h float64) {
-	xf := n.child("spPr").child("xfrm")
-	if xf.Name == "" {
-		xf = n.child("xfrm")
-	}
-	off, ext := xf.child("off"), xf.child("ext")
-	x, y, w, h = float64(atoi64(off.attr("x"))), float64(atoi64(off.attr("y"))), 1800000, 600000
-	if v := atoi64(ext.attr("cx")); v > 0 {
-		w = float64(v)
-	}
-	if v := atoi64(ext.attr("cy")); v > 0 {
-		h = float64(v)
-	}
-	return
-}
-
-func pptRGB(value string) string {
-	if len(value) != 6 {
-		return ""
-	}
-	for _, c := range value {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return ""
-		}
-	}
-	return "#" + value
-}
-
-func pptShapeTree(root node) node {
-	if tree := root.child("cSld").child("spTree"); tree.Name != "" {
-		return tree
-	}
-	return root.child("spTree")
 }
 
 func firstBackground(slide node, slidePart, layout, master string, z *archive) (node, string) {
@@ -237,7 +223,7 @@ func firstBackground(slide node, slidePart, layout, master string, z *archive) (
 func svgBackground(bg node, w, h float64, z *archive, rels map[string]relationship, part string, notes *[]string) string {
 	fill := "white"
 	props := bg.child("bgPr")
-	if c := pptColor(props.child("solidFill")); c != "" {
+	if c := pptColor(props.child("solidFill"), z); c != "" {
 		fill = c
 	}
 	if grad := props.child("gradFill").child("gsLst"); len(grad.Kids) > 0 {
@@ -245,7 +231,7 @@ func svgBackground(bg node, w, h float64, z *archive, rels map[string]relationsh
 		var b strings.Builder
 		b.WriteString("<defs><linearGradient id=\"officeBackground\" x1=\"0\" y1=\"0\" x2=\"100%\" y2=\"0\">")
 		for _, stop := range grad.Kids {
-			color := pptColor(stop)
+			color := pptColor(stop, z)
 			if color == "" {
 				continue
 			}
@@ -262,6 +248,11 @@ func svgBackground(bg node, w, h float64, z *archive, rels map[string]relationsh
 		if rel, ok := rels[blip.attr("embed")]; ok && rel.Mode != "External" {
 			image := resolvePart(part, rel.Target)
 			if data := z.entries[image]; len(data) > 0 {
+				encodedLen := base64.StdEncoding.EncodedLen(len(data))
+				if z.outputBytes+encodedLen+1024 > maxOutputBytes {
+					z.outputErr = previewError(ErrOutputLimit, fmt.Errorf("slide background image exceeds rendered output limit"))
+					return ""
+				}
 				return fmt.Sprintf("<image x=\"0\" y=\"0\" width=\"%.0f\" height=\"%.0f\" preserveAspectRatio=\"none\" href=\"data:%s;base64,%s\"/>", w, h, imageMedia(image), base64.StdEncoding.EncodeToString(data))
 			}
 		}
