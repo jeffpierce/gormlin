@@ -162,6 +162,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	job.working = workingTurns
 	providerCommand := cmd
 	providerCommand.Envelope = envelopeFor(job.op.configRevision, op, cmd, cmd.SchemaVersion)
+	a.resolveEffortFromLateObservation(dispatchCtx, job, log)
 	settings := seam.CloneModelRequestSettings(op.requestSettings)
 	if settings == nil {
 		settings = seam.CaptureModelRequestSettings(op.generalSettings)

@@ -34,10 +34,17 @@ func unsentEffortDecision(op *opState) (reason string, warn bool) {
 	if settings.Effort != "" {
 		return "level_not_offered_by_model", true
 	}
+	if effortFactsUnknown(op.routeModel) {
+		return "capabilities_not_yet_observed", false
+	}
 	if settings.ConfiguredEffortSource == "admin" && knownWithoutEffort(op.routeModel) {
 		return "admin_default_not_applicable_to_model", false
 	}
 	return "model_has_no_effort_control", true
+}
+
+func effortFactsUnknown(route *seam.RouteModelCoordinate) bool {
+	return route == nil || route.Capabilities == nil || route.Capabilities.Effort == nil
 }
 
 // knownWithoutEffort reports a model whose facts positively say it takes no
@@ -57,13 +64,17 @@ func knownWithoutEffort(route *seam.RouteModelCoordinate) bool {
 // accepted request does not carry as configured: another of the model's
 // levels is sent, or nothing is sent where the setting could matter.
 func warnUnsentConfiguredEffort(log *slog.Logger, op *opState, reason string) {
+	warnUnsentConfiguredEffortAt(log, op, reason, "acceptance")
+}
+
+func warnUnsentConfiguredEffortAt(log *slog.Logger, op *opState, reason, decisionPoint string) {
 	settings := op.requestSettings
 	var levels []string
 	if op.routeModel != nil && op.routeModel.Capabilities != nil {
 		levels = seam.AdvertisedEffortLevels(op.routeModel.Capabilities.Effort).Levels
 	}
 	kind, model := effortBasisOf(op.routeModel)
-	log.Warn("message: configured effort not sent as configured", "effect", "the provider receives a different effort than the one configured", "decision_point", "acceptance",
+	log.Warn("message: configured effort not sent as configured", "effect", "the provider receives a different effort than the one configured", "decision_point", decisionPoint,
 		"reason", reason, "configured_effort", settings.ConfiguredEffort,
 		"configured_effort_source", settings.ConfiguredEffortSource, "native_effort", settings.Effort,
 		"effort_source", settings.EffortSource, "offered_levels", levels,
