@@ -11,8 +11,10 @@ import { reportImageUnavailable, type ImagePresentationContext } from './imagePr
 /** An image the model produced, inline in its reply: verified against the
  * stored object's digest, opened full size on click, and downloadable. A
  * generation that produced no stored image is a named failure row. */
-export function GeneratedImageView({ block, info, rowStateKey, presentation, presentationRowKey, thumbnail = false }: {
+export function GeneratedImageView({ block, info, rowStateKey, presentation, presentationRowKey, thumbnail = false, alt: altOverride }: {
   readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly info: GeneratedImageInfo; readonly rowStateKey?: string;
+  /** Overrides the prompt-derived label, e.g. a thumbnail's 'image 2 of 3'. */
+  readonly alt?: string;
   readonly presentation?: ImagePresentationContext;
   readonly presentationRowKey?: string;
   readonly thumbnail?: boolean;
@@ -28,7 +30,7 @@ export function GeneratedImageView({ block, info, rowStateKey, presentation, pre
       <span title={failure.code}>{presentation ? 'Image was not shown to the operator: ' : 'Image generation failed: '}{failure.message}</span>
     </div>;
   }
-  const alt = generatedImageAlt(info);
+  const alt = altOverride ?? generatedImageAlt(info);
   const download = objectDownloadURI(block.uri, block.filename);
   return <figure className="generatedImage">
     <VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={alt} className="generatedImage__image" rowStateKey={rowStateKey} presentation={presentation} presentationRowKey={presentationRowKey} thumbnail={thumbnail} />

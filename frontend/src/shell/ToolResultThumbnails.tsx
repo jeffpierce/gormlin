@@ -18,7 +18,7 @@ export function ToolResultThumbnails({ blocks, toolName, rowStateKey, conversati
       const alt = `${toolName} image ${imageIndex + 1} of ${images.length}: ${description}`;
       return <div className="toolResultThumbnails__item" key={`${block.uri}:${index}`}>
         {block.generated
-          ? <GeneratedImageView block={block} info={block.generated} rowStateKey={imageKey} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'generated' }} thumbnail />
+          ? <GeneratedImageView block={block} info={block.generated} rowStateKey={imageKey} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'generated' }} alt={alt} thumbnail />
           : <VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={alt}
             rowStateKey={imageKey} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} thumbnail />}
       </div>;

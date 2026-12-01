@@ -139,3 +139,31 @@ test('several thumbnails have unique labels and show an image overflow count', a
     assert.equal(group.querySelector('.toolResultThumbnails__more')?.textContent, '+2');
   } finally { globalThis.fetch = originalFetch; await f.close(); }
 });
+
+// Review of thumbs2 (59a13bcef), F4: generated images ignored the unique label,
+// so two generated thumbnails with no revised prompt both read
+// 'View full size: Generated image'.
+test('several generated thumbnails have unique labels too', async () => {
+  const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const uri = `gormlin-objects://sha256/${digest.slice(0, 2)}/${digest.slice(2, 4)}/${digest}`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(bytes);
+  const renderToolCall = (segment, context) => h(ToolCallRow, {
+    status: stateFor('completed'), name: segment.toolCall.name, summary: 'Completed', detail: '',
+    blocks: segment.toolCall.blocks, rowStateKey: context.rowStateKey,
+  });
+  const f = fixture(1, renderToolCall);
+  try {
+    const messages = makeRows(1);
+    const blocks = Array.from({ length: 2 }, () => ({ kind: 'image', uri, mediaType: 'image/png', filename: '', size: bytes.length,
+      generated: { tool: 'image', model: 'model-x' } }));
+    messages[0].segments = [{ kind: 'tool-call', id: 'call-1', toolCall: { kind: 'live-tool-call', toolCallId: 'call-1', name: 'image', status: 'done', blocks } }];
+    f.show(messages);
+    await settle();
+    const labels = [...document.querySelectorAll('.toolResultThumbnails button')].map((button) => button.getAttribute('aria-label'));
+    assert.equal(labels.length, 2, `two generated thumbnail buttons, got ${JSON.stringify(labels)}`);
+    assert.equal(new Set(labels).size, 2, `generated thumbnails need unique labels, got ${JSON.stringify(labels)}`);
+    assert.ok(labels[0].includes('image 1 of 2') && labels[1].includes('image 2 of 2'), `labels carry the position: ${JSON.stringify(labels)}`);
+  } finally { globalThis.fetch = originalFetch; await f.close(); }
+});
