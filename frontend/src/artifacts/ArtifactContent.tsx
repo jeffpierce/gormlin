@@ -87,11 +87,12 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
   useEffect(() => {
     let active = true;
     void import('mermaid').then(({ default: mermaid }) => {
+      // A rejected import is the script not loading (ERROR once per page load); a rejected render is this diagram's source (fallout).
       // The dark theme: light labels and lines on the app's surface (neutral drew black on the dark frame). Its edge-label
       // chip (#585858 under #ccc text, 4.4:1) is darkened to pass AA.
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark', themeVariables: { edgeLabelBackground: '#2b2f36' } });
       return mermaid.render(`artifact-${Math.random().toString(36).slice(2)}`, source);
-    }).then((result) => { if (active) setSvg(result.svg); }).catch((cause: unknown) => { if (active) { fail(cause); setFailed(true); } });
+    }, (cause: unknown) => { throw Object.assign(new Error('mermaid_script_load_failed'), { detail: cause instanceof Error ? cause.message : String(cause) }); }).then((result) => { if (active) setSvg(result.svg); }).catch((cause: unknown) => { if (active) { fail(cause); setFailed(true); } });
     return () => { active = false; };
   }, [source, fail]);
   if (failed) return <p role="alert">Diagram could not be rendered. You can still download the file.</p>;

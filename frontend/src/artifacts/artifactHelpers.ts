@@ -16,7 +16,9 @@ function identity(receipt: ArtifactReceipt): Record<string, string | number> {
  * `stage` is what failed: the host's preview answer (`preview`) or drawing what the host sent (`draw`, the default). */
 export function artifactFailure(receipt: ArtifactReceipt, cause: unknown, surface: ArtifactSurfaceKind = 'chat', stage: OutageStage = 'draw'): string {
   const code = cause instanceof Error ? cause.message || cause.name || 'render_error' : typeof cause === 'string' ? cause : 'render_error';
-  reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface }, stage);
+  // An error that carries a `detail` (the mermaid script failing to load) keeps the underlying reason in the line.
+  const reason = cause instanceof Error ? (cause as { detail?: unknown }).detail : undefined;
+  reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface, ...(typeof reason === 'string' ? { detail: reason.slice(0, 200) } : {}) }, stage);
   return 'This preview could not be shown. You can still download the file.';
 }
 
