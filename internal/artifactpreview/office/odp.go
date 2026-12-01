@@ -1,14 +1,17 @@
 package office
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
 
 func renderODP(ctx context.Context, data []byte) (Presentation, error) {
-	z, err := readArchive(ctx, strings.NewReader(string(data)))
+	z, err := readArchive(ctx, bytes.NewReader(data))
 	if err != nil {
 		return Presentation{}, err
 	}
@@ -33,7 +36,7 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 			}
 			x, y, w, h := unitPX(shape.attr("x")), unitPX(shape.attr("y")), unitPX(shape.attr("width")), unitPX(shape.attr("height"))
 			fill := "none"
-			if c := shape.child("fill-color").Text; c != "" && len(c) == 7 {
+			if c := odpColor(shape.child("fill-color").Text); c != "" {
 				fill = c
 			}
 			tag := "rect"
@@ -47,6 +50,19 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 			if text != "" {
 				b.WriteString(fmt.Sprintf("<text x=\"%g\" y=\"%g\" font-size=\"20\">%s</text>", x+8, y+24, esc(text)))
 			}
+			for _, img := range findNodes(shape, "image") {
+				href := img.attr("href")
+				if strings.Contains(href, "://") || strings.HasPrefix(href, "//") {
+					unsupported(&out.Notes, "external ODP picture omitted")
+					continue
+				}
+				part := resolvePart("content.xml", href)
+				if raw := z.entries[part]; len(raw) > 0 {
+					b.WriteString(fmt.Sprintf("<image x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", x, y, w, h, imageMedia(part), base64.StdEncoding.EncodeToString(raw)))
+				} else {
+					unsupported(&out.Notes, "unresolved ODP picture omitted")
+				}
+			}
 		}
 		b.WriteString("</svg>")
 		out.Slides = append(out.Slides, b.String())
@@ -54,13 +70,26 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 	if len(out.Slides) == 0 {
 		return Presentation{}, previewError(ErrArchiveInvalid, fmt.Errorf("ODP contains no slides"))
 	}
-	out.Notes = append(out.Notes, "ODP master inheritance, gradients, and picture positioning are approximated")
+	out.Notes = append(out.Notes, "ODP page dimensions, inherited styles, and gradient backgrounds are approximated")
 	return out, nil
 }
 func unitPX(s string) float64 {
 	n, _ := strconv.ParseFloat(strings.TrimSuffix(s, "cm"), 64)
 	if strings.HasSuffix(s, "cm") {
-		return n * 37.795
+		n *= 37.795
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 1000000 {
+		return 0
 	}
 	return n
+}
+
+func odpColor(value string) string {
+	if len(value) != 7 || value[0] != '#' {
+		return ""
+	}
+	if pptRGB(value[1:]) == "" {
+		return ""
+	}
+	return value
 }

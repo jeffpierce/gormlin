@@ -1,29 +1,40 @@
 package office
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-func RenderPresentation(ctx context.Context, format string, src io.Reader) (Presentation, error) {
+func RenderPresentation(ctx context.Context, format string, src io.Reader) (out Presentation, err error) {
 	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	inputBytes := 0
+	defer func() {
+		outputBytes := 0
+		for _, slide := range out.Slides {
+			outputBytes += len(slide)
+		}
+		debugRender(strings.ToLower(format), inputBytes, outputBytes, start, "presentation", err)
+	}()
 	data, err := io.ReadAll(io.LimitReader(src, maxArchiveBytes+1))
 	if err != nil {
 		return Presentation{}, previewError(ErrInvalidInput, err)
 	}
+	inputBytes = len(data)
 	if len(data) > maxArchiveBytes {
 		return Presentation{}, previewError(ErrArchiveLimit, fmt.Errorf("presentation exceeds input cap"))
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	var out Presentation
+	if err = checkDocumentContext(ctx); err != nil {
+		return Presentation{}, err
+	}
 	switch strings.ToLower(strings.TrimPrefix(format, ".")) {
 	case "pptx":
 		out, err = renderPPTX(ctx, data)
@@ -32,12 +43,11 @@ func RenderPresentation(ctx context.Context, format string, src io.Reader) (Pres
 	default:
 		err = previewError(ErrUnsupported, fmt.Errorf("unsupported presentation format %q", format))
 	}
-	debugRender(strings.ToLower(format), len(data), start, "presentation", err)
 	return out, err
 }
 
 func renderPPTX(ctx context.Context, data []byte) (Presentation, error) {
-	z, err := readArchive(ctx, strings.NewReader(string(data)))
+	z, err := readArchive(ctx, bytes.NewReader(data))
 	if err != nil {
 		return Presentation{}, err
 	}
@@ -55,14 +65,8 @@ func renderPPTX(ctx context.Context, data []byte) (Presentation, error) {
 			h = float64(n)
 		}
 	}
-	names := []string{}
-	for n := range z.entries {
-		if strings.HasPrefix(n, "ppt/slides/slide") && strings.HasSuffix(n, ".xml") {
-			names = append(names, n)
-		}
-	}
-	sort.Slice(names, func(i, j int) bool { return slideNumber(names[i]) < slideNumber(names[j]) })
-	out := Presentation{Width: w, Height: h, Fidelity: Approximate, Notes: []string{"Master/layout inheritance and group transforms are approximated"}}
+	names := pptSlideParts(z)
+	out := Presentation{Width: w, Height: h, Fidelity: Approximate}
 	for _, name := range names {
 		if err := checkDocumentContext(ctx); err != nil {
 			return Presentation{}, err
@@ -88,46 +92,17 @@ func renderPPTX(ctx context.Context, data []byte) (Presentation, error) {
 }
 func renderPPTSlide(root node, w, h float64, z *archive, rels map[string]relationship, slide string, notes *[]string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%.0f\" height=\"%.0f\" viewBox=\"0 0 %.0f %.0f\"><rect width=\"100%%\" height=\"100%%\" fill=\"white\"/>", w, h, w, h))
-	for _, rel := range rels {
-		if strings.Contains(rel.Type, "slideLayout") {
-			if raw, ok := z.entries[resolvePart(slide, rel.Target)]; ok {
-				if layout, e := readNode(raw); e == nil {
-					for _, item := range layout.child("spTree").Kids {
-						if item.Name == "sp" {
-							renderPPTShape(&b, item)
-						}
-					}
-				}
-			}
-		}
-	}
-	tree := root.child("spTree")
-	for _, shape := range tree.Kids {
-		switch shape.Name {
-		case "sp":
-			renderPPTShape(&b, shape)
-		case "pic":
-			renderPPTPicture(&b, shape, z, rels, slide, notes)
-		case "graphicFrame":
-			renderPPTPlaceholder(&b, shape, "Chart", notes)
-		case "cxnSp":
-			renderPPTShape(&b, shape)
-		case "grpSp":
-			for _, child := range shape.Kids {
-				if child.Name == "sp" {
-					renderPPTShape(&b, child)
-				}
-			}
-			unsupported(notes, "group transform approximated")
-		}
-	}
+	b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%.0f\" height=\"%.0f\" viewBox=\"0 0 %.0f %.0f\"><defs><marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"3\" orient=\"auto\"><path d=\"M0,0 L0,6 L9,3 z\" fill=\"#333\"/></marker></defs>", w, h, w, h))
+	renderPPTLayers(&b, root, z, rels, slide, w, h, notes)
 	b.WriteString("</svg>")
 	return b.String()
 }
-func renderPPTShape(b *strings.Builder, n node) {
+func renderPPTShape(b *strings.Builder, n node, notes *[]string) {
 	pr := n.child("spPr")
 	xf := pr.child("xfrm")
+	if xf.attr("rot") != "" {
+		unsupported(notes, "shape rotation approximated")
+	}
 	off, ext := xf.child("off"), xf.child("ext")
 	x, y, cx, cy := float64(0), float64(0), float64(1800000), float64(600000)
 	if v := atoi64(off.attr("x")); v != 0 {
@@ -179,8 +154,10 @@ func renderPPTShape(b *strings.Builder, n node) {
 				italic = " font-style=\"italic\""
 			}
 		}
-		if c := findNodes(n, "srgbClr"); len(c) > 0 && len(c[0].attr("val")) == 6 {
-			color = "#" + c[0].attr("val")
+		if c := findNodes(n, "srgbClr"); len(c) > 0 {
+			if safe := pptRGB(c[0].attr("val")); safe != "" {
+				color = safe
+			}
 		}
 		align := "start"
 		if p := findNodes(n, "pPr"); len(p) > 0 && p[0].attr("algn") == "ctr" {
@@ -192,9 +169,13 @@ func renderPPTShape(b *strings.Builder, n node) {
 	}
 }
 func renderPPTPicture(b *strings.Builder, n node, z *archive, rels map[string]relationship, slide string, notes *[]string) {
+	x, y, width, height := pptShapeBox(n)
 	for _, blip := range findNodes(n, "blip") {
 		rel, ok := rels[blip.attr("embed")]
 		if !ok || rel.Mode == "External" {
+			if ok {
+				unsupported(notes, "external presentation picture omitted")
+			}
 			continue
 		}
 		part := resolvePart(slide, rel.Target)
@@ -204,14 +185,15 @@ func renderPPTPicture(b *strings.Builder, n node, z *archive, rels map[string]re
 		}
 		mime := imageMedia(part)
 		encoded := base64.StdEncoding.EncodeToString(data)
-		b.WriteString(fmt.Sprintf("<image x=\"0\" y=\"0\" width=\"3200000\" height=\"1800000\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", mime, encoded))
+		b.WriteString(fmt.Sprintf("<image x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", x, y, width, height, mime, encoded))
 		return
 	}
 	unsupported(notes, "unresolved presentation picture")
 }
 func renderPPTPlaceholder(b *strings.Builder, n node, label string, notes *[]string) {
 	unsupported(notes, label+" placeholder")
-	b.WriteString(fmt.Sprintf("<rect x=\"0\" y=\"0\" width=\"1800000\" height=\"600000\" fill=\"#eee\" stroke=\"#555\"/><text x=\"30000\" y=\"200000\" font-size=\"160000\">%s</text>", label))
+	x, y, width, height := pptShapeBox(n)
+	b.WriteString(fmt.Sprintf("<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" fill=\"#eee\" stroke=\"#555\"/><text x=\"%.0f\" y=\"%.0f\" font-size=\"160000\">%s</text>", x, y, width, height, x+30000, y+200000, label))
 	_ = n
 }
 func presentationText(n node) string {
@@ -233,8 +215,10 @@ func presentationText(n node) string {
 }
 func pptColor(n node) string {
 	for _, c := range n.Kids {
-		if c.Name == "srgbClr" && len(c.attr("val")) == 6 {
-			return "#" + c.attr("val")
+		if c.Name == "srgbClr" {
+			if safe := pptRGB(c.attr("val")); safe != "" {
+				return safe
+			}
 		}
 		if c.Name == "schemeClr" {
 			return "#333"

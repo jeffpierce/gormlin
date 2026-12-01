@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 var rtfColorRE = regexp.MustCompile("\\\\red([0-9]+)\\\\green([0-9]+)\\\\blue([0-9]+)")
@@ -15,7 +14,6 @@ func renderRTF(ctx context.Context, data []byte) (Document, error) {
 	if len(data) > maxArchiveBytes {
 		return Document{}, previewError(ErrArchiveLimit, fmt.Errorf("RTF exceeds input limit"))
 	}
-	start := time.Now()
 	if err := checkDocumentContext(ctx); err != nil {
 		return Document{}, err
 	}
@@ -23,7 +21,6 @@ func renderRTF(ctx context.Context, data []byte) (Document, error) {
 		return Document{}, previewError(ErrInvalidInput, fmt.Errorf("missing RTF header"))
 	}
 	html, notes := parseRTF(string(data))
-	debugRender("rtf", len(data), start, "document", nil)
 	return Document{HTML: documentShell(html), Fidelity: Approximate, Notes: notes}, nil
 }
 

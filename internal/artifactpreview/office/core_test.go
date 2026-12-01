@@ -64,3 +64,11 @@ func TestXMLRejectsEntityDeclarationsAndHonorsContext(t *testing.T) {
 		t.Fatalf("expected deadline error, got %v", err)
 	}
 }
+
+func TestSVGColorValuesRejectMarkup(t *testing.T) {
+	for _, input := range []string{`"/><script`, `#"><x>`, `javascript`, `NaN123`} {
+		if pptRGB(input) != "" || odpColor(input) != "" {
+			t.Fatalf("accepted non-hex color %q", input)
+		}
+	}
+}

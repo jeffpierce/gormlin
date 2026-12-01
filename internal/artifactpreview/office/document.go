@@ -17,16 +17,27 @@ var colorHex = regexp.MustCompile(`(?i)^#?[0-9a-f]{6}$`)
 
 func RenderDocument(ctx context.Context, format string, src io.Reader) (out Document, err error) {
 	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	inputBytes := 0
+	defer func() {
+		outputBytes := len(out.HTML)
+		for _, img := range out.Images {
+			outputBytes += len(img.Bytes)
+		}
+		debugRender(strings.ToLower(format), inputBytes, outputBytes, start, "document", err)
+	}()
 	data, err := io.ReadAll(io.LimitReader(src, maxArchiveBytes+1))
 	if err != nil {
 		return out, previewError(ErrInvalidInput, err)
 	}
+	inputBytes = len(data)
 	if len(data) > maxArchiveBytes {
 		return out, previewError(ErrArchiveLimit, fmt.Errorf("document exceeds %d bytes", maxArchiveBytes))
 	}
-	defer func() { debugRender(strings.ToLower(format), len(data), start, "document", err) }()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+	if err = checkDocumentContext(ctx); err != nil {
+		return out, err
+	}
 	switch strings.ToLower(strings.TrimPrefix(format, ".")) {
 	case "docx":
 		out, err = renderDOCX(ctx, data)

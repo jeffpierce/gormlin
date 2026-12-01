@@ -26,15 +26,10 @@ func TestGeneratedDOCXPreview(t *testing.T) {
 	data := documentFixture(t, map[string][]byte{
 		"word/document.xml":      xml,
 		"word/document.xml.rels": []byte(`<Relationships><Relationship Id="img1" Target="media/pixel.png"/><Relationship Id="link1" Target="https://example.invalid" TargetMode="External"/></Relationships>`),
-		"word/media/pixel.png":   []byte("PNG fixture"),
+		"word/media/pixel.png":   mustFixturePNG(t),
 		"word/numbering.xml":     []byte(`<numbering><abstractNum abstractNumId="0"><lvl ilvl="0"><numFmt val="bullet"/></lvl><lvl ilvl="1"><numFmt val="bullet"/></lvl></abstractNum><num numId="1"><abstractNumId val="0"/></num></numbering>`),
 		"word/footnotes.xml":     []byte(`<footnotes xmlns:w="urn:w"><footnote w:id="1"><w:p><w:r><w:t>Source note</w:t></w:r></w:p></footnote></footnotes>`),
 	})
-	z, _ := readArchive(context.Background(), bytes.NewReader(data))
-	t.Logf("image len=%d target=%q", len(z.entries["word/media/pixel.png"]), resolvePart("word/document.xml", "media/pixel.png"))
-	rels, relErr := parseRelationships([]byte(`<Relationships><Relationship Id="img1" Target="media/pixel.png"/></Relationships>`))
-	root, rootErr := readNode(xml)
-	t.Logf("rels=%#v err=%v blips=%#v treeerr=%v", rels, relErr, findNodes(root, "blip"), rootErr)
 	got, err := RenderDocument(context.Background(), "docx", bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +56,7 @@ func TestGeneratedODTAndRTFPreviews(t *testing.T) {
 <table:table><table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>Merged</text:p></table:table-cell><table:covered-table-cell/></table:table-row></table:table>
 <text:p><draw:image xlink:href="Pictures/pixel.png"/></text:p><text:note><text:note-body><text:p>ODT footnote</text:p></text:note-body></text:note>
 </office:text></office:body></office:document-content>`),
-		"Pictures/pixel.png": []byte("PNG fixture"),
+		"Pictures/pixel.png": mustFixturePNG(t),
 		"styles.xml":         []byte(`<office:document-styles xmlns:style="urn:s" xmlns:text="urn:t" xmlns:fo="urn:fo"><style:style style:name="strong"><style:text-properties fo:font-weight="bold"/></style:style></office:document-styles>`),
 	})
 	got, err := RenderDocument(context.Background(), "odt", bytes.NewReader(odt))
