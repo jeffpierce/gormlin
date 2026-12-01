@@ -74,7 +74,7 @@ func (r *Runtime) recoverChildJobWake(ctx, lifetime context.Context, store comma
 	}
 	if d.Outcome != seam.GoalBoundaryContinueReady {
 		switch d.Outcome {
-		case seam.GoalBoundaryJoinInbox, seam.GoalBoundaryAwaitChildren, seam.GoalBoundaryAwaitProvider, seam.GoalBoundaryNotActive, seam.GoalBoundaryCoverageUnavailable, seam.GoalBoundaryInterruptedByHostShutdown:
+		case seam.GoalBoundaryJoinInbox, seam.GoalBoundaryAwaitChildren, seam.GoalBoundaryAwaitOperator, seam.GoalBoundaryAwaitProvider, seam.GoalBoundaryNotActive, seam.GoalBoundaryCoverageUnavailable, seam.GoalBoundaryInterruptedByHostShutdown:
 			return r.store.FinishChildJobWake(ctx, candidate.GoalID, candidate.Job)
 		default:
 			return fmt.Errorf("goal child wake decision outcome %q is not recognized; inspect it before retrying", d.Outcome)

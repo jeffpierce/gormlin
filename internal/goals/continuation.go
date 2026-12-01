@@ -147,6 +147,10 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	switch {
 	case state != seam.GoalActive:
 		decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, string(state)
+	case obs.OperatorStop:
+		// Stop ended only this turn. Park without admitting a continuation;
+		// the next chat message or regular idle check-in will continue the goal.
+		decision.Outcome, decision.Reason = seam.GoalBoundaryAwaitOperator, "operator_stop"
 	case target.ChainState == "unavailable":
 		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, "target_chain_unavailable"
 		blocker = &seam.GoalBlocker{Kind: "target_chain_unavailable", Cause: target.ChainReason, MissingCoverage: []string{"controlled compaction successor chain"}}

@@ -11,9 +11,9 @@ import (
 // and the evidence for it: the message authority marks an operation its own
 // shutdown cancelled, and an operator Stop clears that mark.
 func logCancellationClassification(snapshot seam.GoalExecutionSnapshot, hostShutdown bool, decision seam.GoalContinuationDecision, goalState seam.GoalState) {
-	classification, evidence, effect := "operator_or_explicit_cancel",
+	classification, evidence, effect := "operator_turn_stop",
 		"no host shutdown cancellation was recorded for this operation",
-		"goal blocked with primary_operation_cancelled unless an operator Stop already moved it"
+		"turn stops; goal stays active and parks until the operator's next chat message or regular goal check-in"
 	if hostShutdown {
 		classification, evidence, effect = "host_shutdown",
 			"the message authority was shutting down and no operator cancel was recorded for this operation",

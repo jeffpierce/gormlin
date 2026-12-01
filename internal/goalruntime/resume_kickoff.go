@@ -120,6 +120,8 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 			parts = append(parts, "Jobs run "+string(run.RunID))
 		}
 		return resumeWaiting(receipt, d, "waiting_for_child_work", "No turn started: the goal is waiting for running work to finish ("+strings.Join(parts, ", ")+"). It continues when that ends.")
+	case seam.GoalBoundaryAwaitOperator:
+		return resumeWaiting(receipt, d, "waiting_for_operator", "No turn started: the goal is waiting for your next message in this chat or its regular check-in.")
 	case seam.GoalBoundaryAwaitProvider:
 		return resumeWaiting(receipt, d, "waiting_for_provider", "No turn started: the model provider was unavailable on the last turn and the goal is waiting to try again; it continues by itself.")
 	case seam.GoalBoundaryJoinInbox:

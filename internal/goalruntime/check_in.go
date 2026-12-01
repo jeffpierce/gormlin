@@ -105,7 +105,7 @@ func goalHostRestartInput() seam.Content {
 // of the operation carries the goal itself; this says why the turn started and
 // what it is for.
 func goalCheckInInput() seam.Content {
-	return seam.TextContent(fmt.Sprintf("Goal check-in: the work this goal is waiting on has not reported for %d minutes. "+
-		"Check the actual state of each piece, act on anything stuck or finished, and continue the goal. If all of it is running as it should, say so in one line.",
+	return seam.TextContent(fmt.Sprintf("Goal check-in: this goal has been idle for %d minutes. "+
+		"Check the actual state of its work, act on anything stuck or finished, and continue the goal. If everything is running as it should, say so in one line.",
 		int(seam.GoalCheckInInterval/time.Minute)))
 }
