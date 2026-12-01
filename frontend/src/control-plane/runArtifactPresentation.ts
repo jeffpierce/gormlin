@@ -12,6 +12,7 @@ function state(file: RunArtifactFile): DAGJobsArtifactState | undefined {
     case 'committed': return file.short_commit ? { kind: 'committed', shortCommit: file.short_commit } : undefined;
     case 'outside_by_design': return { kind: 'outside_by_design' };
     case 'command_exit': return file.exit_code === undefined ? undefined : { kind: 'command_exit', exitCode: file.exit_code };
+    case 'deleted': return { kind: 'deleted' };
     case 'absent': return undefined;
     case 'retained': return undefined;
   }
@@ -40,7 +41,7 @@ export function projectRunArtifacts(snapshot: RunArtifactsSnapshot): { readonly 
       }));
       return { id, path: file.group === 'evidence' && file.display_path !== undefined ? file.display_path : file.path, ...(file.repository === undefined ? {} : { repository: file.repository }), kind: file.kind, ...(file.agent_name === undefined ? {} : { agentName: file.agent_name }),
         ...(agentAttributions === undefined ? {} : { agentAttributions }),
-        ...(observedState === undefined ? {} : { state: observedState }), ...(file.action === undefined ? {} : { action: file.action.kind }),
+        ...(observedState === undefined ? {} : { state: observedState }), ...(file.action === undefined || file.state === 'deleted' ? {} : { action: file.action.kind }),
         ...(file.revert === undefined ? {} : { revert: true }) };
     }) })) };
   return { model, rows };

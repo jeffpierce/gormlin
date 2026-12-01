@@ -64,10 +64,10 @@ type exportRecord struct {
 	ExitObserved         bool
 	ExitCode             *int
 	Created              time.Time
-	// Referenced marks a transcript export of a run that has not ended: it points at the live
-	// conversation (Resource at Head/Generation) and holds no copy, so Digest, Size and Path are
-	// empty. transcript_refs.go makes the copy when the run ends or the operator opens it.
+	// References identify owner-retained data; settled ones persist on disk.
 	Referenced bool
+	Settled    bool
+	Deleted    bool
 	Head       string
 	Generation int
 	Target     seam.RunTranscriptTarget
@@ -96,6 +96,10 @@ func cloneArtifactFiles(files []seam.RunArtifactFile) []seam.RunArtifactFile {
 		if file.Action != nil {
 			action := *file.Action
 			out[i].Action = &action
+		}
+		if file.ReferenceCoordinate != nil {
+			c := *file.ReferenceCoordinate
+			out[i].ReferenceCoordinate = &c
 		}
 		if file.ExitCode != nil {
 			exitCode := *file.ExitCode
@@ -166,10 +170,27 @@ func (m *memory) opensFor(principal, run seam.OpaqueID) []seam.RunArtifactsOpenR
 	return out
 }
 
-func (m *memory) addExport(rec *exportRecord) {
+func (m *memory) outputExports(run seam.OpaqueID) []exportRecord {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.exports = append(m.exports, rec)
+	var out []exportRecord
+	for _, rec := range m.exports {
+		if rec.Run == run && rec.Kind == "job_output" {
+			out = append(out, *rec)
+		}
+	}
+	return out
+}
+
+func (m *memory) markReferenceDeleted(run, source seam.OpaqueID) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, rec := range m.exports {
+		if rec.Source == source && rec.Run == run && rec.Referenced {
+			rec.Deleted = true
+			return
+		}
+	}
 }
 
 func (m *memory) export(principal, run seam.OpaqueID, kind string, resource, attempt seam.OpaqueID) (exportRecord, bool) {
@@ -197,19 +218,6 @@ func (m *memory) transcriptExports(principal, run seam.OpaqueID) []exportRecord 
 	return out
 }
 
-func (m *memory) hasTranscriptDigest(principal, run, conversation, attempt seam.OpaqueID, digest string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, rec := range m.exports {
-		if rec.Run == run && rec.Kind == "transcript" && rec.Resource == conversation && rec.Attempt == attempt && rec.Digest == digest {
-			return true
-		}
-	}
-	return false
-}
-
-// exportBySource finds the evidence export (job output or transcript) with
-// the exact source version, for a snapshot's run and principal.
 func (m *memory) exportBySource(principal, run, source seam.OpaqueID) (exportRecord, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

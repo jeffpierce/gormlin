@@ -15,6 +15,7 @@ import (
 type expiringTranscriptTargets struct {
 	cancel context.CancelFunc
 	loads  int
+	truthTranscripts
 }
 
 func (e *expiringTranscriptTargets) ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error) {
@@ -26,10 +27,10 @@ func (e *expiringTranscriptTargets) ResolveRunTranscriptTargets(context.Context,
 func (*expiringTranscriptTargets) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
 	return nil
 }
-func (e *expiringTranscriptTargets) LoadTranscript(context.Context, seam.OpaqueID) (seam.Transcript, error) {
+func (e *expiringTranscriptTargets) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	e.loads++
 	e.cancel()
-	return seam.Transcript{}, context.DeadlineExceeded
+	return c, 0, context.DeadlineExceeded
 }
 
 func TestTranscriptDeadlineStopsTargetsWithoutConversationWarning(t *testing.T) {

@@ -30,10 +30,12 @@ func (m *movingTranscripts) ResolveRunTranscriptTargets(context.Context, seam.Op
 func (*movingTranscripts) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
 	return nil
 }
-func (m *movingTranscripts) LoadTranscript(_ context.Context, id seam.OpaqueID) (seam.Transcript, error) {
+func (m *movingTranscripts) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	m.reads++
-	entries := make([]seam.TranscriptEntry, m.reads)
-	return seam.Transcript{Conversation: seam.Conversation{ConversationID: id, StandingAgentID: "a", HeadID: seam.OpaqueID("head" + string(rune('a'+m.reads))), Generation: 1}, Entries: entries}, nil
+	return c, 195 << 20, nil
+}
+func (m *movingTranscripts) ReadArtifactTranscript(_ context.Context, id seam.OpaqueID, offset int64) ([]byte, bool, error) {
+	return []byte("one bounded page"), offset == 0, nil
 }
 
 func countFiles(t *testing.T, dir string) (n int) {
@@ -66,67 +68,58 @@ func TestLiveRunTranscriptIsReferencedNotCopied(t *testing.T) {
 	if n := countFiles(t, filepath.Dir(s.objects.Root)); n != 0 {
 		t.Fatalf("a live run wrote %d files", n)
 	}
-	if reader.reads != 1 {
-		t.Fatalf("the transcript was read %d times; only the first reference proves it exists", reader.reads)
+	if reader.reads != 6 {
+		t.Fatalf("got %d metadata reads, want one per capture", reader.reads)
 	}
 	got := truthQuery(t, s)
-	if len(got.Files) != 1 || got.Files[0].DisplayPath != "transcript-conv0001-live.json" {
+	if len(got.Files) != 1 || got.Files[0].ReferenceCoordinate == nil {
 		t.Fatalf("catalog: %+v", got.Files)
 	}
 }
 
-// The copy is taken once, when the run ends, in place of the reference, and keeps its source id.
-func TestEndedRunTranscriptIsCopiedOnceInPlaceOfItsReference(t *testing.T) {
+func TestEndedRunTranscriptFreezesReferenceInPlace(t *testing.T) {
 	s, src, _ := stateStore(t, "running")
-	if err := s.CaptureRunTranscripts(context.Background(), "r"); err != nil {
+	ctx := context.Background()
+	if err := s.CaptureRunTranscripts(ctx, "r"); err != nil {
 		t.Fatal(err)
 	}
 	live := truthQuery(t, s)
 	src.state = "completed"
-	if err := s.CaptureRunTranscripts(context.Background(), "r"); err != nil {
+	if err := s.CaptureRunTranscripts(ctx, "r"); err != nil {
 		t.Fatal(err)
 	}
 	ended := truthQuery(t, s)
 	if len(ended.Files) != 1 || ended.Files[0].Action.SourceID != live.Files[0].Action.SourceID {
-		t.Fatalf("the reference was not upgraded in place: live %+v ended %+v", live.Files, ended.Files)
+		t.Fatalf("source changed: live %+v ended %+v", live.Files, ended.Files)
 	}
-	if n := countFiles(t, filepath.Join(filepath.Dir(s.objects.Root), "run-artifacts")); n != 0 {
-		t.Fatalf("export wrote %d readable files; the object store alone holds the copy", n)
+	frozen := *ended.Files[0].ReferenceCoordinate
+	if frozen.HeadID == live.Files[0].ReferenceCoordinate.HeadID {
+		t.Fatal("end did not advance coordinate")
 	}
-	if n := countFiles(t, s.objects.Root); n != 1 {
-		t.Fatalf("object store holds %d objects, want the one copy", n)
+	if err := s.CaptureRunTranscripts(ctx, "r"); err != nil {
+		t.Fatal(err)
 	}
-	// The prune pass recognises what this package writes: the header is read from the real export bytes.
-	var objectPath string
-	_ = filepath.WalkDir(s.objects.Root, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			objectPath = p
-		}
-		return nil
-	})
-	target, generation, err := readCopyHeader(objectPath)
-	if err != nil || target.RunID != "r" || target.ConversationID != "conv0001" || generation != 1 {
-		t.Fatalf("header of a real export: %+v %d %v", target, generation, err)
+	if got := *truthQuery(t, s).Files[0].ReferenceCoordinate; got != frozen {
+		t.Fatalf("coordinate moved after finish: %+v", got)
+	}
+	if n := countFiles(t, s.objects.Root); n != 0 {
+		t.Fatalf("stored %d objects", n)
 	}
 }
 
-// Opening a live run's transcript is the explicit export: it makes the copy then.
-func TestOpeningALiveTranscriptTakesTheCopy(t *testing.T) {
+func TestOpeningALiveTranscriptReadsOnePageWithoutCopy(t *testing.T) {
 	s, _, _ := stateStore(t, "running")
 	if err := s.CaptureRunTranscripts(context.Background(), "r"); err != nil {
 		t.Fatal(err)
 	}
 	got := truthQuery(t, s)
 	file := got.Files[0]
-	receipt, err := s.OpenRunArtifact(context.Background(), seam.SurfaceEndpoint{PrincipalID: "p"}, seam.RunArtifactsOpenCommand{CommandID: "open", RunID: "r", SnapshotID: got.SnapshotID, ArtifactID: file.ArtifactID, SourceID: file.Action.SourceID, VersionID: file.Action.VersionID, Action: "open"})
-	if err != nil || receipt.ErrorCode != "editor_unconfigured" {
+	receipt, err := s.OpenRunArtifact(context.Background(), seam.SurfaceEndpoint{PrincipalID: "p"}, evidenceOpenCommand(got, file))
+	if err != nil || receipt.State != "loaded" || receipt.TranscriptPage == nil || !receipt.TranscriptPage.HasMore {
 		t.Fatalf("open: %+v %v", receipt, err)
 	}
-	if n := countFiles(t, s.objects.Root); n != 1 {
-		t.Fatalf("object store holds %d objects after open, want 1", n)
-	}
-	if n := countFiles(t, filepath.Join(filepath.Dir(s.objects.Root), "run-artifacts", "retained")); n != 1 {
-		t.Fatalf("open made %d readable files, want 1", n)
+	if n := countFiles(t, filepath.Dir(s.objects.Root)); n != 0 {
+		t.Fatalf("open wrote %d files", n)
 	}
 }
 

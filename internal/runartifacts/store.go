@@ -28,7 +28,6 @@ type Store struct {
 	transcriptCapture  sync.Mutex
 	transcriptStatusMu sync.Mutex
 	transcriptStatus   map[seam.OpaqueID][]seam.RunArtifactIssue
-	tally              transcriptTally // transcript_refs.go
 	mem                *memory
 	records            evidenceRecords // evidence_record.go: finished runs' exports, on disk
 	sources            RunSources
@@ -74,7 +73,8 @@ type ReviewDiffReader interface {
 }
 
 type TranscriptReader interface {
-	LoadTranscript(context.Context, seam.OpaqueID) (seam.Transcript, error)
+	ArtifactTranscript(context.Context, seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error)
+	ReadArtifactTranscript(context.Context, seam.OpaqueID, int64) ([]byte, bool, error)
 }
 
 type RunArtifactCallerRequalifier interface {

@@ -15,9 +15,10 @@ import { adminErrorText } from '../admin/adminErrorText';
 export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
   | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string }
   | { readonly kind: 'revert'; readonly command: ReviewCommand; readonly receipt?: ReviewActionReceipt; readonly pending: boolean; readonly error: string };
+export type ArtifactPreview = { readonly command: RunArtifactsOpenCommand; readonly receipt: RunArtifactsOpenReceipt };
 interface Observation {
   readonly scope: string; readonly snapshot?: RunArtifactsSnapshot; readonly loading: boolean; readonly error: string;
-  readonly commands: readonly ArtifactCommandRecord[];
+  readonly commands: readonly ArtifactCommandRecord[]; readonly preview?: ArtifactPreview;
 }
 const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
 /** Commands with the same target: a newer command for it replaces the earlier settled one. */
@@ -162,6 +163,9 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
         const receipt = await client.openRunArtifact(record.command);
         saveCommand({ ...record, pending: false, error: receipt.state === 'failed' || receipt.state === 'interrupted'
           ? [receipt.error_message || receipt.error_code || 'The artifact action failed.', receipt.error_remedy].filter(Boolean).join(' ') : '', receipt });
+        if (receipt.transcript_page || receipt.output_page || receipt.state === 'deleted') {
+          patch(scope, () => live.current.epoch === epoch && live.current.active, (previous) => ({ ...previous, preview: { command: record.command, receipt } }));
+        }
         if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active && receipt.effect === 'review_diff_loaded' && receipt.state === 'loaded') {
           live.current.onReviewProposal?.(receipt.proposal_id!, { path: receipt.path, location_id: receipt.location_id, digest: receipt.digest, revision: receipt.revision });
         }
@@ -215,7 +219,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     if (!canReviewAll || !sourceSet) return;
     void execute({ kind: 'capture', command: { command_id: crypto.randomUUID(), source_set: sourceSet }, pending: false, error: '' });
   };
-  return { ...observation, model: presentation?.model, canReviewAll, reviewAll, reviewAllUnavailable,
+  return { ...observation, closePreview: () => patch(scope, () => true, (previous) => ({ ...previous, preview: undefined })), model: presentation?.model, canReviewAll, reviewAll, reviewAllUnavailable,
     reviewAllPending: capture?.pending === true, reviewAllError: capture?.error ?? '',
     onDiff: onReviewProposal && !observation.error ? (id: string) => open(id, 'diff') : undefined, onOpen: !observation.error ? (id: string) => open(id, 'open') : undefined,
     onRevert: !observation.error ? revert : undefined, reverting,

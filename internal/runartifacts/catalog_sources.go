@@ -130,55 +130,59 @@ func (s *Store) logExportFiles(rows []LogExportRow, err error, run seam.OpaqueID
 	return err
 }
 
-func (s *Store) readTranscriptExports(_ context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
-	for _, rec := range s.mem.transcriptExports(seam.OpaqueID(principal), run) {
-		conversation, attempt, source, path, coverageRaw, created := string(rec.Resource), string(rec.Attempt), string(rec.Source), rec.Path, rec.Coverage, rec.Created.UTC().Format(time.RFC3339Nano)
-		var coverage struct {
-			Generation int `json:"generation"`
+func (s *Store) readTranscriptExports(exports []exportRecord, out *catalogSnapshot) {
+	for _, rec := range exports {
+		generation := rec.Generation
+		if !rec.Referenced {
+			var coverage struct {
+				Generation int `json:"generation"`
+			}
+			_ = json.Unmarshal([]byte(rec.Coverage), &coverage)
+			generation = coverage.Generation
 		}
-		_ = json.Unmarshal([]byte(coverageRaw), &coverage)
-		ref := sourceRef(seam.OpaqueID(source), "conversation_transcript", "", "", seam.OpaqueID(attempt), int64(coverage.Generation), created)
-		resource := seam.RunArtifactResource{ResourceID: seam.OpaqueID(conversation), Kind: "transcript", Label: "Conversation transcript", Sources: []seam.RunArtifactSourceRef{ref}}
-		out.Resources = mergeResource(out.Resources, resource)
-		location := digestString("transcript" + conversation)
-		artifact := logicalArtifactID(location, "transcript-"+shortIdentity(seam.OpaqueID(conversation))+".json")
-		file := seam.RunArtifactFile{ArtifactID: artifact, Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: filepath.Base(path), State: "retained", VersionID: seam.OpaqueID(source), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: seam.OpaqueID(source), VersionID: seam.OpaqueID(source)}}
+		ref := sourceRef(rec.Source, "conversation_transcript", "", rec.Target.TaskID, rec.Attempt, int64(generation), rec.Created.UTC().Format(time.RFC3339Nano))
+		out.Resources = mergeResource(out.Resources, seam.RunArtifactResource{ResourceID: rec.Resource, Kind: "transcript", Label: "Conversation transcript", Sources: []seam.RunArtifactSourceRef{ref}})
+		location := digestString("transcript" + string(rec.Resource))
+		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, "transcript-"+shortIdentity(rec.Resource)+".json"), Group: seam.RunArtifactEvidence,
+			Kind: "log", LocationID: location, Path: rec.Path, DisplayPath: filepath.Base(rec.Path), State: seam.RunArtifactStateRetained,
+			VersionID: rec.Source, Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: rec.Source, VersionID: rec.Source}}
+		if rec.Referenced {
+			c := rec.coordinate()
+			file.ReferenceCoordinate = &c
+		}
+		if rec.Deleted {
+			file.State = seam.RunArtifactStateDeleted
+		}
 		out.Files = mergeFile(out.Files, file)
 	}
-	return nil
 }
 
-// jobOutputFiles lists the output of the run's command jobs as resources, and
-// each exported output as an evidence file.
-func (s *Store) jobOutputFiles(jobs []seam.JobRecord, err error, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
-	if err != nil {
-		return err
-	}
+func (s *Store) jobOutputFiles(jobs []seam.JobRecord, err error, run seam.OpaqueID, out *catalogSnapshot) error {
+	current := map[seam.JobTarget]bool{}
 	for _, record := range jobs {
 		if record.Output == nil {
 			continue
 		}
-		job, attempt, coverage := string(record.JobID), string(record.JobAttemptID), record.Output
-		resource := seam.RunArtifactResource{ResourceID: seam.OpaqueID(job), Kind: "job_output", Label: "Command output", Coverage: coverage, Sources: []seam.RunArtifactSourceRef{sourceRef(seam.OpaqueID(job), "job_output", "", "", seam.OpaqueID(attempt), 0, "")}}
-		out.Resources = append(out.Resources, resource)
-		export, exported := s.mem.export(seam.OpaqueID(principal), run, "job_output", seam.OpaqueID(job), seam.OpaqueID(attempt))
-		if !exported {
-			continue
+		target := seam.JobTarget{JobID: record.JobID, JobAttemptID: record.JobAttemptID}
+		current[target] = true
+		out.Resources = append(out.Resources, seam.RunArtifactResource{ResourceID: target.JobID, Kind: "job_output", Label: "Command output",
+			Coverage: record.Output, Sources: []seam.RunArtifactSourceRef{sourceRef(target.JobID, "job_output", "", "", target.JobAttemptID, 0, "")}})
+	}
+	for _, rec := range s.mem.outputExports(run) {
+		state, exit := seam.RunArtifactStateRetained, rec.ExitCode
+		if rec.ExitObserved && exit != nil {
+			state = seam.RunArtifactStateCommandExit
 		}
-		artifact, source, path := string(export.Artifact), string(export.Source), export.Path
-		state := "retained"
-		var exit *int
-		if export.ExitObserved && export.ExitCode != nil {
-			n := *export.ExitCode
-			exit = &n
-			state = "command_exit"
+		if rec.Referenced && (rec.Deleted || (err == nil && !current[seam.JobTarget{JobID: rec.Resource, JobAttemptID: rec.Attempt}])) {
+			state, exit = seam.RunArtifactStateDeleted, nil
 		}
-		location := digestString("evidence" + path)
-		ref := sourceRef(seam.OpaqueID(source), "job_output_export", "", "", seam.OpaqueID(attempt), 0, "")
-		file := seam.RunArtifactFile{ArtifactID: seam.OpaqueID(artifact), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: filepath.Base(path), State: seam.RunArtifactState(state), ExitCode: exit, VersionID: seam.OpaqueID(source), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: seam.OpaqueID(source)}}
+		ref := sourceRef(rec.Source, "job_output_export", "", "", rec.Attempt, 0, "")
+		file := seam.RunArtifactFile{ArtifactID: rec.Artifact, Group: seam.RunArtifactEvidence, Kind: "log", LocationID: digestString("evidence" + rec.Path),
+			Path: rec.Path, DisplayPath: filepath.Base(rec.Path), State: state, ExitCode: exit, VersionID: rec.Source,
+			Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: rec.Source}}
 		out.Files = mergeFile(out.Files, file)
 	}
-	return nil
+	return err
 }
 
 func mergeFile(files []seam.RunArtifactFile, item seam.RunArtifactFile) []seam.RunArtifactFile {

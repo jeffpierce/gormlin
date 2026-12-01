@@ -32,3 +32,16 @@ func (s *Store) transcriptIssues(run seam.OpaqueID) []seam.RunArtifactIssue {
 	}
 	return append([]seam.RunArtifactIssue{}, issues...)
 }
+
+// A v2 record was saved only after the metadata pass settled. It does not
+// start with an artificial transcript read failure on the next process.
+func (s *Store) restoreTranscriptStatus(run seam.OpaqueID) {
+	s.transcriptStatusMu.Lock()
+	defer s.transcriptStatusMu.Unlock()
+	if s.transcriptStatus == nil {
+		s.transcriptStatus = make(map[seam.OpaqueID][]seam.RunArtifactIssue)
+	}
+	if _, known := s.transcriptStatus[run]; !known {
+		s.transcriptStatus[run] = nil
+	}
+}

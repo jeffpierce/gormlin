@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { DAGJobsArtifacts } from './DAGJobsArtifacts';
+import { RunArtifactPreview } from './RunArtifactPreview';
 import { ArtifactCommandFailures } from './DAGJobsArtifactsEvidence';
 import type { DAGJobsArtifactsController } from './useDAGJobsArtifacts';
 import type { DAGRunSnapshot, DAGRunSummariesPage, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
@@ -69,7 +70,7 @@ function RunStarted({ createdAt, live }: { readonly createdAt: string; readonly 
 
 /** The run's artifacts once a read returned them; before that nothing is drawn. A failed read is not drawn: it is
  * reported once per cause, and the list is read again on the next pushed change or window focus. */
-function RunArtifacts({ artifacts, runId }: { readonly artifacts: DAGJobsArtifactsController; readonly runId: string }) {
+function RunArtifacts({ artifacts, runId, client }: { readonly artifacts: DAGJobsArtifactsController; readonly runId: string; readonly client: HostClient }) {
   const readError = artifacts.error;
   const hadList = artifacts.model !== undefined;
   useEffect(() => {
@@ -78,7 +79,7 @@ function RunArtifacts({ artifacts, runId }: { readonly artifacts: DAGJobsArtifac
   const failed = artifacts.commands.some((record) => record.kind !== 'capture' && record.error !== '');
   const failures = failed ? <div className="dagJobs__artifacts"><ArtifactCommandFailures artifacts={artifacts} kinds={['open', 'revert']} /></div> : null;
   if (!artifacts.model) return failures;
-  return <><DAGJobsArtifacts model={artifacts.model} canReviewAll={artifacts.canReviewAll} reviewAllPending={artifacts.reviewAllPending} reviewAllError={artifacts.reviewAllError} onReviewAll={artifacts.reviewAll} onDiff={artifacts.onDiff} onOpen={artifacts.onOpen} onRevert={artifacts.onRevert} reverting={artifacts.reverting} />{failures}</>;
+  return <><DAGJobsArtifacts model={artifacts.model} canReviewAll={artifacts.canReviewAll} reviewAllPending={artifacts.reviewAllPending} reviewAllError={artifacts.reviewAllError} onReviewAll={artifacts.reviewAll} onDiff={artifacts.onDiff} onOpen={artifacts.onOpen} onRevert={artifacts.onRevert} reverting={artifacts.reverting} />{artifacts.preview && <RunArtifactPreview key={artifacts.preview.command.command_id} client={client} preview={artifacts.preview} onClose={artifacts.closePreview} />}{failures}</>;
 }
 
 function RunView({ active, artifacts, client, plane, taskActions, run, task, stopDisabled, view, onView, compact, onOpenConversation, onOpenBoard }: { readonly active: boolean; readonly artifacts: DAGJobsArtifactsController; readonly client: HostClient; readonly plane: ControlPlane; readonly taskActions: DAGTaskActions; readonly run: DAGRunSnapshot; readonly task?: DAGTaskSnapshot; readonly stopDisabled: boolean; readonly view: 'graph' | 'table'; readonly onView: (view: 'graph' | 'table') => void; readonly compact: boolean; readonly onOpenConversation: (id: string) => Promise<void>; readonly onOpenBoard: () => void }) {
@@ -97,7 +98,7 @@ function RunView({ active, artifacts, client, plane, taskActions, run, task, sto
     <div className="dagJobs__graphTable"><div className={view === 'graph' ? '' : 'dagJobs__viewHidden'}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} menuFor={menuFor} /></div><div className={view === 'table' || !compact ? '' : 'dagJobs__viewHidden'}><DAGJobsTaskTable client={client} active={active && (view === 'table' || !compact)} run={run} agents={agents} holds={plane.snapshot?.holds ?? []} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} onOpenBoard={onOpenBoard} onOpenConversation={onOpenConversation} search="" details={details} menuFor={menuFor} /></div></div>
     {compact && <button ref={graphTrigger} type="button" className="dagJobs__openGraph" onClick={() => setGraphOpen(true)}>Open graph full screen</button>}
     {compact && <Modal className="dagJobs__graphModal" open={graphOpen} onClose={() => setGraphOpen(false)} title={`${run.title || 'Untitled run'} · dependency graph`} returnFocusRef={graphTrigger}><DAGJobsGraph run={run} agents={agents} selectedTaskId={plane.selectedTaskId} onSelectTask={plane.selectTask} menuFor={menuFor} /></Modal>}
-    <RunArtifacts artifacts={artifacts} runId={run.run_id} />
+    <RunArtifacts artifacts={artifacts} runId={run.run_id} client={client} />
     <div className="dagJobs__goalTag"><JobGoalTag client={client} jobId={run.run_id} running={!terminal.has(run.state)} /></div>
   </div>;
 }

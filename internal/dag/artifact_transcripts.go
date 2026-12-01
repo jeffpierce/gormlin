@@ -18,7 +18,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 	if err != nil {
 		return nil, err
 	}
-	lineage, err := s.conversations.ReadInboxLineageRead(ctx, doc.Parent)
+	lineage, err := s.conversations.ArtifactTranscriptLineage(ctx, doc.Parent)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 				// earlier run is exported from the child conversation its
 				// admission names.
 				out = append(out, seam.RunTranscriptTarget{RunID: run, TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID,
-					ConversationID: ad.Child.ConversationID, StandingAgentID: ad.Child.StandingAgentID})
+					ConversationID: ad.Child.ConversationID, StandingAgentID: ad.Child.StandingAgentID, HeadID: ad.Child.HeadID, Generation: ad.Child.Generation})
 				continue
 			}
 			operations, err := s.joinInvocationOperations(ctx, a.WorkOriginID)

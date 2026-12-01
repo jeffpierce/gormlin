@@ -50,17 +50,18 @@ type workPart struct {
 }
 
 type evidencePart struct {
-	version    uint64
-	files      []seam.RunArtifactFile
-	resources  []seam.RunArtifactResource
-	receipts   []seam.RunArtifactsOpenReceipt
-	issues     []seam.RunArtifactIssue
-	generation uint64
-	logs       string
-	jobsStamp  string
-	jobsPrint  string
-	jobs       []seam.JobRecord
-	jobsErr    error
+	version         uint64
+	files           []seam.RunArtifactFile
+	resources       []seam.RunArtifactResource
+	receipts        []seam.RunArtifactsOpenReceipt
+	issues          []seam.RunArtifactIssue
+	generation      uint64
+	logs            string
+	jobsStamp       string
+	jobsPrint       string
+	jobs            []seam.JobRecord
+	jobsErr         error
+	transcriptPrint string
 }
 
 func (s *Store) jobsStamp() string {

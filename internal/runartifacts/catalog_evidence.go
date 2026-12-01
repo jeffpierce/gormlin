@@ -3,6 +3,7 @@ package runartifacts
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -29,6 +30,7 @@ func (s *Store) currentEvidence(ctx context.Context, run seam.OpaqueID, principa
 		jobsPrinted = jobsPrint(jobs, jobsErr)
 		trace.stage("command_jobs", started)
 	}
+	transcripts, transcriptPrint, transcriptErr := s.transcriptPresence(ctx, run, principal)
 	reason := ""
 	switch {
 	case prior == nil:
@@ -39,6 +41,8 @@ func (s *Store) currentEvidence(ctx context.Context, run seam.OpaqueID, principa
 		reason = "evidence"
 	case logPrint != prior.logs:
 		reason = "log_exports"
+	case transcriptPrint != prior.transcriptPrint:
+		reason = "transcript_placement"
 	case jobsPrinted != prior.jobsPrint:
 		reason = "command_jobs"
 	}
@@ -53,12 +57,12 @@ func (s *Store) currentEvidence(ctx context.Context, run seam.OpaqueID, principa
 	out := catalogSnapshot{Files: []seam.RunArtifactFile{}, Resources: []seam.RunArtifactResource{}, OpenReceipts: []seam.RunArtifactsOpenReceipt{}, Issues: []seam.RunArtifactIssue{}}
 	out.Issues = append(out.Issues, s.transcriptIssues(run)...)
 	s.readSource(run, "dag_logs", &out, func() error { return s.logExportFiles(logs, logErr, run, &out) })
-	s.readSource(run, "job_output", &out, func() error { return s.jobOutputFiles(jobs, jobsErr, run, principal, &out) })
-	s.readSource(run, "transcripts", &out, func() error { return s.readTranscriptExports(ctx, run, principal, &out) })
+	s.readSource(run, "job_output", &out, func() error { return s.jobOutputFiles(jobs, jobsErr, run, &out) })
+	s.readSource(run, "transcripts", &out, func() error { s.readTranscriptExports(transcripts, &out); return transcriptErr })
 	s.readSource(run, "open_actions", &out, func() error { return s.readOpenReceipts(ctx, run, principal, &out) })
 	trace.stage("evidence_files", started)
 	return &evidencePart{version: s.cache.nextVersion(), files: out.Files, resources: out.Resources, receipts: out.OpenReceipts, issues: out.Issues,
-		generation: generation, logs: logPrint, jobsStamp: stamp, jobsPrint: jobsPrinted, jobs: jobs, jobsErr: jobsErr}
+		generation: generation, transcriptPrint: transcriptPrint, logs: logPrint, jobsStamp: stamp, jobsPrint: jobsPrinted, jobs: jobs, jobsErr: jobsErr}
 }
 
 func (s *Store) runJobs(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecord, error) {
@@ -66,4 +70,28 @@ func (s *Store) runJobs(ctx context.Context, run seam.OpaqueID) ([]seam.JobRecor
 		return nil, errors.New("run artifacts: command jobs are not connected")
 	}
 	return s.jobs.JobsForRun(ctx, run)
+}
+
+func (s *Store) transcriptPresence(ctx context.Context, run seam.OpaqueID, principal string) ([]exportRecord, string, error) {
+	exports := s.mem.transcriptExports(seam.OpaqueID(principal), run)
+	var fingerprint strings.Builder
+	var failures []error
+	for i := range exports {
+		rec := &exports[i]
+		if !rec.Referenced || s.transcripts == nil {
+			continue
+		}
+		_, _, err := s.transcripts.ArtifactTranscript(ctx, rec.coordinate())
+		rec.Deleted = transcriptDeleted(err)
+		switch {
+		case rec.Deleted:
+			fingerprint.WriteByte('d')
+		case err != nil:
+			fingerprint.WriteByte('e')
+			failures = append(failures, err)
+		default:
+			fingerprint.WriteByte('p')
+		}
+	}
+	return exports, fingerprint.String(), errors.Join(failures...)
 }

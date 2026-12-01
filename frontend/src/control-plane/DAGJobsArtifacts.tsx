@@ -12,7 +12,8 @@ export type DAGJobsArtifactState =
   | { readonly kind: 'uncommitted' }
   | { readonly kind: 'committed'; readonly shortCommit: string }
   | { readonly kind: 'outside_by_design' }
-  | { readonly kind: 'command_exit'; readonly exitCode: number };
+  | { readonly kind: 'command_exit'; readonly exitCode: number }
+  | { readonly kind: 'deleted' };
 
 export interface DAGJobsArtifactRow {
   readonly id: string;
@@ -137,7 +138,7 @@ function ArtifactAttribution({ attributions = [], legacyName }: { readonly attri
 function ArtifactState({ state }: { readonly state: DAGJobsArtifactState }) {
   const label = state.kind === 'uncommitted' ? 'uncommitted'
     : state.kind === 'committed' ? `commit ${state.shortCommit}`
-      : state.kind === 'outside_by_design' ? 'by design' : `exit ${state.exitCode}`;
+      : state.kind === 'outside_by_design' ? 'by design' : state.kind === 'deleted' ? 'Source deleted' : `exit ${state.exitCode}`;
   return <span className="dagArtifacts__state" data-state={state.kind} data-failed={state.kind === 'command_exit' && state.exitCode !== 0 ? 'true' : undefined}><span>{label}</span></span>;
 }
 
