@@ -38,6 +38,8 @@ type ToastDelivery struct {
 	// ceilingToasts maps a ceiling stop's key to the event whose toast reported
 	// it (loop goroutine only).
 	ceilingToasts map[string]string
+	// toastOutage tracks consecutive native send failures in the loop goroutine.
+	toastOutage toastSendOutage
 }
 
 func NewToastDelivery(store *Store, sender ToastSender, log *slog.Logger) *ToastDelivery {
@@ -187,11 +189,12 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		}
 		sendErr := d.sender.Send(ctx, notice)
 		if sendErr != nil {
-			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "failed", sendErr.Error())
-			d.log.Warn("alerts toast failed", "module", "alerts", "effect", "this toast was not shown; in-app alert still shows", "event_id", event.ID, "event_kind", event.EventKind,
-				"toast_tag", notice.Tag(), "error_type", "native_sink", "error", sendErr.Error())
+			cause := nativeToastCause(sendErr.Error())
+			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "failed", cause)
+			d.noteToastFailure(event, notice, sendErr, cause, time.Now())
 			continue
 		}
+		d.noteToastSuccess(event, notice, time.Now())
 		// The receipt names the identity the toast actually carries, so a later
 		// activation can be matched against what was delivered.
 		d.log.Debug("alerts toast delivered", "module", "alerts", "receipt", true,

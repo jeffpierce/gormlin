@@ -52,7 +52,7 @@ func TestToastFailedRecordCarriesModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs lockedBuffer
-	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	store := NewStore(h, quietLog())
 	toast := NewToastDelivery(store, refusingToasts{}, log)
 	if err := toast.Start(context.Background()); err != nil {
@@ -64,13 +64,16 @@ func TestToastFailedRecordCarriesModule(t *testing.T) {
 	eventually(t, 2*time.Second, func() bool {
 		for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 			var record map[string]any
-			if json.Unmarshal([]byte(line), &record) == nil && record["msg"] == "alerts toast failed" {
+			if json.Unmarshal([]byte(line), &record) == nil && record["msg"] == "alerts toast send failed" {
 				failed = record
 				return true
 			}
 		}
 		return false
 	}, "no 'alerts toast failed' record")
+	if failed["level"] != "DEBUG" {
+		t.Fatalf("one transient toast failure logged at %v, want DEBUG: %v", failed["level"], failed)
+	}
 	if failed["module"] != "alerts" {
 		t.Fatalf("alerts toast failed has module %v, want alerts: %v", failed["module"], failed)
 	}
