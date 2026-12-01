@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { ChatStateCauses } from './chatStateReports';
+import { reconcileChatStateEpisode } from './chatStateDiagnosticEpisode';
 
 const persistenceWindowMs = 30_000;
-interface Episode { readonly cause: string; readonly since: number; readonly conversationId?: string; warned: boolean }
+interface Episode { cause: string; readonly since: number; readonly conversationId?: string; warned: boolean }
 interface Observation { readonly conversationId?: string; readonly causes: ChatStateCauses }
 
-/** Chat state misses stay below WARN until the same cause remains for 30 seconds. */
+/** Chat state misses stay below WARN until the failure remains present for 30 seconds. */
 export function useChatStateDiagnostics(conversationId: string | undefined, causes: ChatStateCauses): void {
   const episodes = useRef(new Map<string, Episode>());
   const observation = useRef<Observation>({ conversationId, causes });
@@ -22,16 +23,14 @@ export function useChatStateDiagnostics(conversationId: string | undefined, caus
         episodes.current.delete(event);
         continue;
       }
-      const cause = values[event] || '';
-      if (cause === episode.cause) {
-        if (!episode.warned && now - episode.since >= persistenceWindowMs) {
-          episode.warned = true;
-          reportActiveUIEvent({ level: 'warn', event, cause, ...(episode.conversationId ? { conversation_id: episode.conversationId } : {}),
-            fields: { decision: 'persistent_failure', persistence_ms: now - episode.since, operator_action: 'Retry the affected read from its surface.' } });
-        }
+      const update = reconcileChatStateEpisode(episode, values[event] || '', now, persistenceWindowMs);
+      if (update.warningCause) reportActiveUIEvent({ level: 'warn', event, cause: update.warningCause,
+        ...(episode.conversationId ? { conversation_id: episode.conversationId } : {}),
+        fields: { decision: 'persistent_failure', persistence_ms: now - episode.since, operator_action: 'Retry the affected read from its surface.' } });
+      if (update.active) {
         continue;
       }
-      if (episode.warned) reportActiveUIEvent({ level: 'info', event, cause: episode.cause,
+      if (update.recoveredCause) reportActiveUIEvent({ level: 'info', event, cause: update.recoveredCause,
         ...(episode.conversationId ? { conversation_id: episode.conversationId } : {}),
         fields: { decision: 'recovered', persistence_ms: now - episode.since } });
       episodes.current.delete(event);

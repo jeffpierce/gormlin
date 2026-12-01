@@ -139,6 +139,7 @@ func TestUnitHostShutdownCancellationIsDebug(t *testing.T) {
 	log, sink := unitLogger(slog.LevelDebug)
 	_, u := StartUnit(context.Background(), log, UnitSpec{Kind: "tool.call", Module: seam.ModuleMessage})
 	u.SetOutcome(seam.UnitOutcomeCancelled)
+	u.SetEffect(seam.EffectNone)
 	u.SetCause(seam.Cause{Code: seam.CodeCancelled, Source: "internal/message", Type: seam.HostShutdownCauseType, Detail: "context canceled"})
 	u.Set("cancellation_cause_source", "context")
 	u.Set("cancellation_cause_type", "canceled")
@@ -150,6 +151,28 @@ func TestUnitHostShutdownCancellationIsDebug(t *testing.T) {
 	wantField(t, ev, "fields.cancellation_cause_type", "canceled")
 	if lvl := unitRecords(sink)[0].Level; lvl != slog.LevelDebug {
 		t.Fatalf("level = %v, want DEBUG", lvl)
+	}
+}
+
+func TestHostShutdownCancellationDoesNotHideActionableOrUnknownEffect(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		effect     seam.EffectState
+		actionable bool
+		wantLevel  slog.Level
+		wantRecord bool
+	}{
+		{name: "known effect receipt", effect: seam.EffectNone, wantLevel: slog.LevelDebug},
+		{name: "unknown effect stays actionable", effect: seam.EffectUnknown, wantLevel: slog.LevelWarn, wantRecord: true},
+		{name: "unset effect is not a debug receipt", effect: seam.EffectUnset, wantLevel: slog.LevelInfo},
+		{name: "operator action stays visible", effect: seam.EffectNone, actionable: true, wantLevel: slog.LevelWarn, wantRecord: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			must, level := unitSeverity(seam.UnitOutcomeCancelled, tc.effect, false, tc.actionable, true)
+			if must != tc.wantRecord || level != tc.wantLevel {
+				t.Fatalf("unitSeverity = (%v, %v), want (%v, %v)", must, level, tc.wantRecord, tc.wantLevel)
+			}
+		})
 	}
 }
 

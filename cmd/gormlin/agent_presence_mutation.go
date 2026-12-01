@@ -79,8 +79,7 @@ func (r *agentPresenceRuntime) failure(action string, id seam.OpaqueID, err erro
 		now := time.Now()
 		failure := r.failures[id]
 		cause := err.Error()
-		if failure.count == 0 || (!failure.warned && failure.cause != cause) {
-			failure.count = 0
+		if failure.count == 0 {
 			failure.since = now
 		}
 		failure.count++

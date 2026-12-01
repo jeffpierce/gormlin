@@ -12,6 +12,7 @@ import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
 import { adminErrorText } from '../admin/adminErrorText';
 import { typedErrorOf } from '../shell/transcriptModel';
+import { noteArtifactReadFailed, noteArtifactReadSucceeded } from './artifactReadLifecycle';
 
 export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
   | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string }
@@ -81,12 +82,15 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     try {
       const snapshot = await request;
       guard.check();
-      if (current()) patch(capturedScope, current, (previous) => ({ ...previous, snapshot, error: '', errorLifecycle: undefined }));
+      if (current()) {
+        noteArtifactReadSucceeded(hostClosing);
+        patch(capturedScope, current, (previous) => ({ ...previous, snapshot, error: '', errorLifecycle: undefined }));
+      }
     } catch (cause) {
       if (cause === ARTIFACT_READ_SUPERSEDED) throw new ReadInvalidated();
       const typed = typedErrorOf(cause);
       const hostShutdown = typed?.code === 'ERR-CANCELLED' && typed.causeDetail === 'host_shutdown';
-      if (hostShutdown) hostClosing.current = true;
+      noteArtifactReadFailed(hostClosing, hostShutdown);
       if (current()) patch(capturedScope, current, (previous) => ({ ...previous,
         error: adminErrorText(cause, 'The artifact observation is unavailable. Refresh to try again.'),
         errorLifecycle: hostShutdown ? 'host_shutdown' : undefined }));

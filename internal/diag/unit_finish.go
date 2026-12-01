@@ -262,7 +262,7 @@ func hostShutdownCancellation(err error) bool {
 }
 
 func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked, actionable, shutdownCancellation bool) (must bool, level slog.Level) {
-	if shutdownCancellation && o == seam.UnitOutcomeCancelled {
+	if shutdownCancellation && o == seam.UnitOutcomeCancelled && !actionable && e.Valid() && e != seam.EffectUnknown {
 		return false, slog.LevelDebug
 	}
 	switch {
