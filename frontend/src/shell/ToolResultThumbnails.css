@@ -6,4 +6,5 @@
 .toolResultThumbnails__item .generatedImage__caption { display: none; }
 .toolResultThumbnails__item .generatedImage__image { height: 30px; max-height: 30px; max-width: 54px; object-fit: cover; width: 54px; }
 .toolResultThumbnails__item:has(.verifiedImageView__status) { flex: 1 1 100%; height: auto; max-width: none; overflow: visible; }
+.toolResultThumbnails__item:has(.generatedImage__failure) { flex: 1 1 100%; height: auto; max-width: none; overflow: visible; }
 .toolResultThumbnails__more { color: var(--color-text-secondary); font-size: 0.75rem; }
