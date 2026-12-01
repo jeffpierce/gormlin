@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -72,7 +73,11 @@ func harnessCaptureWorkerAttrs(err error) []any {
 	attrs = append(attrs, "process_error", processError)
 	stderr, _ := diag.RedactText(worker.WorkerStderrTail)
 	if len(stderr) > 2048 {
-		stderr = stderr[len(stderr)-2048:]
+		start := len(stderr) - 2048
+		for start < len(stderr) && !utf8.RuneStart(stderr[start]) {
+			start++
+		}
+		stderr = stderr[start:]
 	}
 	attrs = append(attrs, "worker_stderr_tail", strings.TrimSpace(stderr))
 	return attrs

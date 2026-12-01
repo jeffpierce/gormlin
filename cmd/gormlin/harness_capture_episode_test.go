@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 )
@@ -33,6 +34,15 @@ func TestHarnessCaptureLogsOnlyPersistentFailureAsWarning(t *testing.T) {
 	reportHarnessCaptureSuccess(log, "harness_screenshot", "call")
 	if !strings.Contains(out.String(), "harness screenshot capture recovered") || !strings.Contains(out.String(), "level=INFO") {
 		t.Fatalf("recovery receipt missing: %s", out.String())
+	}
+}
+
+func TestHarnessCaptureStderrTailKeepsUTF8Boundary(t *testing.T) {
+	workerErr := &capture.Error{Code: "worker_protocol", Stage: "decode_response", WorkerStderrTail: strings.Repeat("a", 2047) + "é"}
+	attrs := harnessCaptureWorkerAttrs(workerErr)
+	got := attrs[len(attrs)-1].(string)
+	if !utf8.ValidString(got) || !strings.HasSuffix(got, "é") {
+		t.Fatalf("stderr tail cut a UTF-8 rune: %q valid=%v", got, utf8.ValidString(got))
 	}
 }
 
