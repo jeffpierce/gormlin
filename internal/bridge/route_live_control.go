@@ -86,6 +86,11 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 		if encodeErr != nil || len(raw) > 16<<20 {
 			trimLiveControlReply(&reply)
 			raw, encodeErr = json.Marshal(reply)
+			if encodeErr != nil || len(raw) > 16<<20 {
+				reply = liveControlReply{CommandID: reply.CommandID, Error: &liveControlReplyError{
+					Code: seam.CodeProtocolUnqualified, Message: "The retained control reply exceeds its read limit or could not be encoded. Read the command by command_id or request a smaller history; delivery failure does not establish no effect."}}
+				raw, encodeErr = json.Marshal(reply)
+			}
 			log.Warn("worker control reply bounded", "receipt", true, "schema", env.SchemaVersion,
 				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID, "cause", "reply_too_large", "truncated", true)
 		}
