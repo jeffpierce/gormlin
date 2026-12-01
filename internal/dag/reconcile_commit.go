@@ -36,6 +36,9 @@ func (s *Store) commitReconciledSaved(ctx context.Context, runID seam.OpaqueID, 
 		if s.settleVerdicts(rec, r) {
 			changed = true
 		}
+		if settleImpossibleDependents(rec, r) {
+			changed = true
+		}
 		if refreshReadyTasks(r) {
 			changed = true
 		}
