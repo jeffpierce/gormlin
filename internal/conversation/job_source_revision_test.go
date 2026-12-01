@@ -2,9 +2,10 @@ package conversation
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,17 +29,16 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	if _, err := config.ReadActiveRevision(ctx, revision); err == nil {
 		t.Fatal("fixture requires the accepted revision to be unavailable")
 	}
-	choice := seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{
-		AccountID: "account", RouteInstanceID: "route", RouteTypeID: "type", RouteGeneration: 1,
-		CredentialReference: "credential", CredentialGeneration: 3, ConfigurationRevision: revision,
-		BillingLaneID: "payer", VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary,
-		ObservationID: "observation"}, ObservationAt: time.Now().UTC()}
+	selectedBinding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "type",
+		RouteGeneration: 1, VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}
 	metadata := seam.UsageBindingMetadata{VendorID: "vendor", BillingLaneID: "payer"}
+	acceptedMetadata := metadata
+	acceptedMetadata.BillingLaneID = "accepted-payer"
 	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: "job-source-revision-op", ConfigRevision: seam.ConfigRevisionInt(revision)},
 		CommandID: "command", ReceiptID: "receipt", MessageID: "message", ConversationID: "conversation", StandingAgentID: "agent",
 		ConversationHeadID: "head", ExpectedConversationGeneration: 2, State: seam.AcceptanceAccepted,
-		SelectedBinding: choice.BindingProjection(), SelectedRouteModel: &choice,
-		ProviderSnapshot: &seam.AcceptedProviderSnapshot{Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}
+		SelectedBinding:  selectedBinding,
+		ProviderSnapshot: &seam.AcceptedProviderSnapshot{Metadata: acceptedMetadata, CredentialReferenceID: "accepted-credential", CredentialGeneration: 2}}
 	origin := seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "conversation", Endpoint: seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}}}
 	if err := admitDispatchIntent(dispatchIntent{OperationID: string(accepted.OperationID), Accepted: accepted, Origin: origin}); err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	usageSource.mu.Lock()
 	previous := usageSource.source
 	usageSource.source = jobSourceUsageFixture{seam.UsageAttemptView{Attribution: seam.UsageAttribution{AttemptID: "attempt", OperationID: accepted.OperationID,
-		SelectedBinding: choice.BindingProjection(), SelectedRouteModel: &choice, Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}}
+		SelectedBinding: selectedBinding, Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}}
 	usageSource.mu.Unlock()
 	t.Cleanup(func() {
 		usageSource.mu.Lock()
@@ -60,12 +60,15 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	})
 	producer := seam.JobProducer{PrincipalID: "principal", OperationID: accepted.OperationID, UsageAttemptID: "attempt", ToolCallID: "tool",
 		ConversationID: "conversation", StandingAgentID: "agent", ConfigRevision: accepted.ConfigRevision, Origin: &origin}
-	qualified, parent, err := (&Store{}).qualifyJobProducer(ctx, producer)
-	if err != nil || !reflect.DeepEqual(qualified, producer) || !seam.EqualRouteModelCoordinates(parent.RouteModel, &choice) || parent.UsageAttemptID != "attempt" || parent.ConfigRevision.String() != "987654321" {
-		t.Fatalf("source qualification changed or refused: producer=%+v parent=%+v err=%v", qualified, parent, err)
+	store := &Store{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	qualified, parent, err := store.QualifyJobProducer(ctx, producer)
+	if err != nil || !reflect.DeepEqual(qualified, producer) || parent.RouteModel != nil ||
+		parent.Binding.CredentialReferenceID != "credential" || parent.Binding.BillingLaneID != "payer" ||
+		parent.UsageAttemptID != "attempt" || parent.ConfigRevision.String() != "987654321" {
+		t.Fatalf("usage-derived legacy authority changed or refused: producer=%+v parent=%+v err=%v", qualified, parent, err)
 	}
 	producer.ToolCallID = "other-tool"
-	if _, _, err = (&Store{}).qualifyJobProducer(ctx, producer); err == nil {
+	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
 		t.Fatal("unobserved tool call accepted")
 	}
 }
@@ -92,8 +95,11 @@ func TestLegacyJobSourceRetainsKnownEvidenceWithoutSourceRow(t *testing.T) {
 		t.Fatal("non-job wake accepted an incomplete binding")
 	}
 	usage.Metadata.BillingLaneID = "other"
-	if _, err := legacyJobSourceBinding(accepted, usage); err == nil {
-		t.Fatal("mismatched accepted payer was accepted")
+	usage.CredentialReferenceID = "usage-credential"
+	usage.CredentialGeneration = 4
+	usageBinding, err := legacyJobSourceBinding(accepted, usage)
+	if err != nil || usageBinding.BillingLaneID != "other" || usageBinding.CredentialReferenceID != "usage-credential" {
+		t.Fatalf("legacy usage authority was refused or replaced by the accepted snapshot: binding=%+v err=%v", usageBinding, err)
 	}
 	retained, live := seam.JobParent{Binding: binding}, seam.JobParent{Binding: binding}
 	retained.Binding.CredentialSourceID = "retained-source"
