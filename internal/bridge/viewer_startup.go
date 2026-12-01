@@ -149,10 +149,21 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 	}
 	if !startupChatRequest(env) && (env.Kind == KindQuery || env.SchemaVersion == seam.SchemaUIEvent) {
 		s.mu.Lock()
-		if s.ingress.Load().phase == viewerFull {
-			route := s.ingress.Load()
+		route := s.ingress.Load()
+		if route.phase == viewerFull {
 			s.mu.Unlock()
 			s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), route.deps)
+			return
+		}
+		if route.phase != viewerEarly {
+			s.mu.Unlock()
+			cause := "viewer_not_early"
+			if route.phase == viewerClosed {
+				cause = "viewer_retired"
+			}
+			s.log.Info("viewer startup request dropped", "module", "bridge", "receipt", true,
+				"correlation_id", env.CorrelationID, "schema_version", env.SchemaVersion,
+				"cause", cause, "queue_wait_ms", time.Since(arrived).Milliseconds())
 			return
 		}
 		s.waitSeq++

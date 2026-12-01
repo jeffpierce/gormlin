@@ -270,3 +270,38 @@ func TestStartupExpiryRemovesTheRequestWhoseTimerFired(t *testing.T) {
 		t.Fatalf("expiration removed the wrong queued request: %#v", session.waiting)
 	}
 }
+
+func TestStartupHandlerDoesNotQueueAfterViewerRetires(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	lanes := NewLanes(log)
+	defer lanes.Close(context.Background())
+	normal := startupNormalDeps(lanes, &fakeAuthority{})
+	ready := hostwire.HostReady{Schema: hostwire.SchemaHostReady, HostIncarnation: "incarnation", Endpoint: normal.Endpoint}
+	earlyReady := ready
+	earlyReady.ChatOnly = true
+	early := Deps{Conversations: normal.Conversations, Journal: normal.Journal, Lanes: lanes, Endpoint: normal.Endpoint, Log: log}
+	page := &viewerPromotionPage{postingFull: make(chan struct{}), allowFull: make(chan struct{})}
+	viewer, err := NewStartupViewerSession(page, early, earlyReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Retire(context.Background())
+	if err := viewer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	viewer.mu.Lock()
+	viewer.fenceLocked(ErrViewerRetired)
+	viewer.mu.Unlock()
+
+	viewer.handleEarly("query", catalogEnvelope(t, "late-read", ""), early)
+	if len(viewer.waiting) != 0 {
+		if viewer.waiting[0].timer != nil {
+			viewer.waiting[0].timer.Stop()
+		}
+		t.Fatalf("retired viewer queued a startup request: %#v", viewer.waiting)
+	}
+	if !strings.Contains(logs.String(), "cause=viewer_retired") {
+		t.Fatalf("retired request drop cause missing: %s", logs.String())
+	}
+}
