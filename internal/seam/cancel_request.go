@@ -43,6 +43,11 @@ func (r CancelRequest) Error() string { return r.Describe() }
 // Unwrap returns the owning layer's typed cause.
 func (r CancelRequest) Unwrap() error { return r.Cause }
 
+// Is makes a request read as context.Canceled: net/http and other callers
+// return context.Cause(ctx) itself, and a requested cancel must still be
+// classified as a cancellation there, never as a failure.
+func (r CancelRequest) Is(target error) bool { return target == context.Canceled }
+
 // Describe is the one sentence a receipt shows: who cancelled, how, and why.
 func (r CancelRequest) Describe() string {
 	actor := r.Actor

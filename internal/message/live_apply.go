@@ -84,7 +84,7 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 	if claim.disposition != seam.LiveDispositionActed {
 		return a.settleControl(command, noOpResult(claim.disposition, "operation_already_stopping"), arrived, nil), nil
 	}
-	result := a.applyStop(ctx, claim, command)
+	result := a.applyStop(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "live_control.stop"), claim, command)
 	return a.settleControl(command, result, arrived, func(recorded seam.LiveControlCommand) {
 		if result.LocalCancellationRequested && !result.TerminalObserved && claim.v != nil {
 			a.observeStopSettlement(claim.v, claim.handle, recorded, result)
@@ -99,7 +99,8 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 func (a *Authority) applyStop(ctx context.Context, claim stopClaim, command seam.LiveControlCommand) seam.LiveControlResult {
 	result := seam.LiveControlResult{Target: command.Target, Disposition: seam.LiveDispositionActed, LocalCancellationRequested: true}
 	if claim.cancelCause != nil {
-		claim.cancelCause(CancellationCauseOperatorStop)
+		request, _ := cancelRequest(ctx, CancellationCauseOperatorStop)
+		claim.cancelCause(request)
 	} else if claim.cancel != nil {
 		claim.cancel()
 	}
