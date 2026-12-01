@@ -38,10 +38,13 @@ func (s *Store) supersedeForAdmission(ctx context.Context, run *runDoc, task *ta
 		return err
 	}
 	if receipt.Outcome == "inputs_current" {
+		// The task's own status says it is waiting, with this hold and cause, not ready.
+		waitErr := s.recordMergeAdmissionWait(ctx, run.RunID, task.ID, receipt.HoldID)
 		s.admissionLogger(ctx).Error("DAG admission found the merge inputs current again", "module", "dag", "receipt", true,
 			"run_id", run.RunID, "task_id", task.ID, "hold_id", receipt.HoldID, "input_cause", mergeResolutionCause(cause),
-			"cause", "merge_conflict_inputs_recurred", "effect", "no replacement was written; this task was not admitted and the run is held, retried at backoff")
-		return held("merge_conflict_inputs_recurred", "A predecessor ref moved during admission and moved back; no replacement merge hold was written, so admission is retried.")
+			"cause", causeMergeInputsRecurred, "task_shown_as", "pending", "wait_recorded", waitErr == nil,
+			"effect", "no replacement was written; this task was not admitted and the run is held, retried at backoff")
+		return errors.Join(held(causeMergeInputsRecurred, "A predecessor ref moved during admission and moved back; no replacement merge hold was written, so admission is retried."), waitErr)
 	}
 	return errMergeSuperseded
 }
