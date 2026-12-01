@@ -61,6 +61,7 @@ func (w *WorkDispatch) CompleteRetainedWorkDispatch(operation seam.OpaqueID) err
 		}
 		b.lastAcknowledged, b.lastCommand, b.lastProducer = operation, w.command.CommandID, w.producer.identity
 		b.pending = nil
+		signalWorkAdmissionBoundaryLocked(b)
 		b.mu.Unlock()
 		return nil
 	}

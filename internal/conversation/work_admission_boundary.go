@@ -13,6 +13,7 @@ var workAdmissionBoundaries sync.Map // map[seam.OpaqueID]*workAdmissionBoundary
 
 type workAdmissionBoundary struct {
 	mu               sync.Mutex
+	changed          chan struct{}
 	pending          *pendingWorkAdmission
 	lastAcknowledged seam.OpaqueID
 	lastCommand      seam.OpaqueID
@@ -39,8 +40,30 @@ type pendingWorkAdmission struct {
 }
 
 func workAdmissionBoundaryFor(origin seam.OpaqueID) *workAdmissionBoundary {
-	value, _ := workAdmissionBoundaries.LoadOrStore(origin, &workAdmissionBoundary{})
+	value, _ := workAdmissionBoundaries.LoadOrStore(origin, &workAdmissionBoundary{changed: make(chan struct{})})
 	return value.(*workAdmissionBoundary)
+}
+
+func signalWorkAdmissionBoundaryLocked(b *workAdmissionBoundary) {
+	if b.changed != nil {
+		close(b.changed)
+	}
+	b.changed = make(chan struct{})
+}
+
+func waitForWorkAdmissionChange(ctx context.Context, changed <-chan struct{}, operation seam.OpaqueID) error {
+	if err := ctx.Err(); err != nil {
+		return unsettledWorkAdmission(operation, err)
+	}
+	select {
+	case <-changed:
+		if err := ctx.Err(); err != nil {
+			return unsettledWorkAdmission(operation, err)
+		}
+		return nil
+	case <-ctx.Done():
+		return unsettledWorkAdmission(operation, ctx.Err())
+	}
 }
 
 func unsettledWorkAdmission(operation seam.OpaqueID, cause error) error {
@@ -66,10 +89,12 @@ func (w *WorkDispatch) admitAtWorkBoundary(ctx context.Context, cmd seam.SendCom
 	}
 	b.pending = &pendingWorkAdmission{operation: accepted.OperationID, producer: w.producer.identity, stop: stop,
 		entry: entry, send: cmd, sendJSON: sendJSON, accepted: accepted, acceptedJSON: acceptedJSON, retainUntilHandoff: retainedOwner}
+	signalWorkAdmissionBoundaryLocked(b)
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		// The journal rejected before publication. A panic, however, leaves
 		// the exact pending operation held because its effect is unknown.
 		b.pending = nil
+		signalWorkAdmissionBoundaryLocked(b)
 		return err
 	}
 	return nil
@@ -115,6 +140,7 @@ func finishWorkAdmission(ctx context.Context, origin seam.OpaqueID, entry workIn
 		}
 		if !pending.retainUntilHandoff {
 			b.pending = nil
+			signalWorkAdmissionBoundaryLocked(b)
 		}
 		b.mu.Unlock()
 		return nil

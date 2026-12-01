@@ -94,7 +94,7 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		if !recovered || saved == nil || saved.Producer != producer.identity || assignment.state != jobfiles.StateCancelled {
 			return out, admissionConflict("child_archived_recovery", "The retained child assignment is archived. Unarchive it before requesting new child control.")
 		}
-		if err := checkChildControlGuard(ctx, origin, guard); err != nil {
+		if err := s.checkChildControlGuard(ctx, origin, guard); err != nil {
 			return out, err
 		}
 		return seam.ChildStopReply{Disposition: "stopped", Stop: saved}, nil
@@ -105,7 +105,7 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	if saved != nil {
-		if err := checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
+		if err := s.checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
 			return out, err
 		}
 		if err := s.settleStoppedChildAssignment(ctx, origin, assignment); err != nil {
@@ -120,7 +120,7 @@ func (s *Store) stopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 			return out, err
 		}
-		if err := checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
+		if err := s.checkChildControlGuard(ctx, command.ChildWorkOriginID, guard); err != nil {
 			return out, err
 		}
 		out = seam.ChildStopReply{Disposition: "already_admitted", Invocation: &invocation.Invocation}
