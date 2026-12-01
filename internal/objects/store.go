@@ -29,7 +29,19 @@ type Ref struct {
 }
 
 // Root is the exact absolute <DataRoot>/objects directory.
-type Store struct{ Root string }
+type Store struct {
+	Root string
+	// Limit is an optional per-store override. Ordinary object callers retain
+	// the global 32 MiB bound; artifact storage opts into its own 128 MiB cap.
+	Limit int64
+}
+
+func (s Store) maxSize() int64 {
+	if s.Limit > 0 {
+		return s.Limit
+	}
+	return MaxSize
+}
 
 // Error reports metadata only. Cause remains available through errors.Is/As;
 // its text is deliberately not copied into ordinary object-store diagnostics.
@@ -52,8 +64,8 @@ func validMediaType(value string) bool {
 		strings.Count(value, "/") == 1 && !strings.Contains(value, "*")
 }
 
-func validateRef(ref Ref) error {
-	if ref.Size > MaxSize {
+func validateRef(ref Ref, maxSize int64) error {
+	if ref.Size > maxSize {
 		return failure("validate", CodeTooLarge, nil)
 	}
 	if ref.Size < 0 || len(ref.Digest) != 64 || ref.Digest != strings.ToLower(ref.Digest) || !validMediaType(ref.MediaType) {
@@ -66,7 +78,7 @@ func validateRef(ref Ref) error {
 }
 
 func (s Store) Path(ref Ref) (string, error) {
-	if err := validateRef(ref); err != nil {
+	if err := validateRef(ref, s.maxSize()); err != nil {
 		return "", err
 	}
 	if s.Root == "" || !filepath.IsAbs(s.Root) {
@@ -76,7 +88,7 @@ func (s Store) Path(ref Ref) (string, error) {
 }
 
 func (s Store) URI(ref Ref) string {
-	if validateRef(ref) != nil {
+	if validateRef(ref, s.maxSize()) != nil {
 		return ""
 	}
 	return "gormlin-objects://sha256/" + ref.Digest[:2] + "/" + ref.Digest[2:4] + "/" + ref.Digest

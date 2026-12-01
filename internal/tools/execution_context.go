@@ -66,6 +66,9 @@ type ExecutionContext struct {
 	// was accepted. nil admits every tool (no list, or Prime). Registry.Run
 	// refuses anything outside it.
 	Admitted *AdmittedTools
+	// AuthorizeAction lets a composite host tool apply the registry's ordinary
+	// admission checks to a nested host action before performing its effect.
+	AuthorizeAction func(context.Context, string, string, map[string]any) error
 	// IsDelegatedConversation reads the accepted conversation's host-owned
 	// lineage when a protected write needs to distinguish an inbox turn.
 	IsDelegatedConversation func(context.Context) (bool, error)

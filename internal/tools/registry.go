@@ -235,6 +235,10 @@ func (r *Registry) run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 	}
 	return runWithStopResult(ctx, call, func(runCtx context.Context) (ToolResult, error) {
+		execution.AuthorizeAction = func(actionCtx context.Context, nestedFamily, nestedAction string, nestedArgs map[string]any) error {
+			return r.authorizeNestedAction(actionCtx, call, execution, origin, workspaceRoots, nestedFamily, nestedAction, nestedArgs)
+		}
+		runCtx = WithExecutionContext(runCtx, execution)
 		return r.invokePermissionHandler(runCtx, h, call, complete, execution, origin, family, args)
 	})
 }
@@ -277,18 +281,6 @@ func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, comp
 	return result, nil
 }
 
-type tierAdmissionKey struct{}
-
-type tierAdmission struct{ callID, family, action string }
-
-func withTierAdmission(ctx context.Context, callID, family, action string) context.Context {
-	return context.WithValue(ctx, tierAdmissionKey{}, tierAdmission{callID, family, action})
-}
-
-func tierAdmissionMatches(ctx context.Context, callID, family, action string) bool {
-	value, _ := ctx.Value(tierAdmissionKey{}).(tierAdmission)
-	return value.callID == callID && value.family == family && value.action == action
-}
 func errorToolResult(toolCallID, message string) ToolResult {
 	result := TextResult(message)
 	result.ToolCallID = toolCallID

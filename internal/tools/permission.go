@@ -62,7 +62,8 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		req.Subjects = toolperm.SubjectChain(family, action, "", "")
 	}
 	req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
-	return settlePermission(ctx, authority, execution, call, req, authority.Evaluate(req))
+	verdict := authority.Evaluate(req)
+	return settlePermission(ctx, authority, execution, call, req, verdict)
 }
 
 func settlePermission(ctx context.Context, authority PermissionAuthority, execution ExecutionContext, call ToolCall, req toolperm.Request, verdict toolperm.Verdict) *ToolResult {
