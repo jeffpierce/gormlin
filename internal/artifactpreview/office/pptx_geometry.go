@@ -245,14 +245,17 @@ func withSlideGeometry(layout, slide node) node {
 		if layout.Kids[i].Name != "spPr" {
 			continue
 		}
-		sp := &layout.Kids[i]
+		// layout.Kids[i] may be the shared cached spPr: replace it with a copy.
+		sp := layout.Kids[i]
+		sp.Kids = append([]node(nil), sp.Kids...)
+		layout.Kids[i] = sp
 		for j := range sp.Kids {
 			if sp.Kids[j].Name == "xfrm" {
 				sp.Kids[j] = slideXfrm
 				return layout
 			}
 		}
-		sp.Kids = append(sp.Kids, slideXfrm)
+		layout.Kids[i].Kids = append(sp.Kids, slideXfrm)
 		return layout
 	}
 	layout.Kids = append(layout.Kids, node{Name: "spPr", Kids: []node{slideXfrm}})

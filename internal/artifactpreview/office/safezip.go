@@ -21,16 +21,18 @@ const (
 )
 
 type archive struct {
-	ctx         context.Context
-	entries     map[string][]byte
-	parsedParts map[string]node
-	expanded    int64
-	theme       map[string]string
-	colorMap    map[string]string
-	styleFills  map[int]string
-	styleLines  map[int]string
-	outputBytes int
-	outputErr   error
+	ctx               context.Context
+	entries           map[string][]byte
+	parsedParts       map[string]node
+	layoutMerges      map[string]mergedPlaceholder
+	layoutMergeBuilds int
+	expanded          int64
+	theme             map[string]string
+	colorMap          map[string]string
+	styleFills        map[int]string
+	styleLines        map[int]string
+	outputBytes       int
+	outputErr         error
 }
 
 func readArchive(ctx context.Context, src io.Reader) (*archive, error) {

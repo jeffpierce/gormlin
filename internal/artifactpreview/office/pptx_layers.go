@@ -110,40 +110,33 @@ func renderPartShapes(b *strings.Builder, data []byte, z *archive, rels map[stri
 }
 
 func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node) (node, bool) {
-	if layoutPart == "" || len(z.entries[layoutPart]) == 0 {
+	cached := layoutPlaceholder(z, layoutPart, masterPart, placeholderKey(slide))
+	if !cached.found {
 		return node{}, false
 	}
-	layoutRoot, err := parsePPTPart(z, layoutPart)
-	if err != nil {
-		return node{}, false
-	}
-	layoutShape := matchingPlaceholder(pptShapeTree(layoutRoot).Kids, placeholderKey(slide))
-	if layoutShape == nil {
-		return node{}, false
-	}
-	// Parsed parts are cached and shared by every slide: merge into clones only.
-	merged := cloneNode(*layoutShape)
-	styleKey := placeholderKey(slide)
-	if masterPart != "" {
-		if masterRoot, e := parsePPTPart(z, masterPart); e == nil {
-			if masterShape := matchingPlaceholder(pptShapeTree(masterRoot).Kids, placeholderKey(slide)); masterShape != nil {
-				merged = inheritMasterPlaceholder(merged, cloneNode(*masterShape))
-				if key := placeholderKey(*masterShape); key != "" {
-					styleKey = key
-				}
+	// cached.shape is shared by every slide with this placeholder. Copy the
+	// shape's child list so the merges below never write into it; the nodes
+	// beneath are only replaced, never edited (mergeTextBody, withSlideGeometry),
+	// except a layout text body no slide text replaces, which is cloned.
+	merged := cached.shape
+	merged.Kids = append([]node(nil), cached.shape.Kids...)
+	slideBody := slide.child("txBody")
+	if slideBody.Name == "" {
+		for i := range merged.Kids {
+			if merged.Kids[i].Name == "txBody" {
+				merged.Kids[i] = cloneNode(merged.Kids[i])
 			}
 		}
 	}
-	merged = withTextBody(merged, slide.child("txBody"))
+	merged = withTextBody(merged, slideBody)
 	if masterPart != "" {
 		if masterRoot, e := parsePPTPart(z, masterPart); e == nil {
-			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), styleKey)
+			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), cached.styleKey)
 		}
 	}
 	merged = withSlideGeometry(merged, slide)
 	return merged, true
 }
-
 func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]relationship, part string, notes *[]string) {
 	switch n.Name {
 	case "sp", "cxnSp":
