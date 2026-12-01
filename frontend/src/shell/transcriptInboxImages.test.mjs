@@ -13,7 +13,9 @@ const digest = createHash('sha256').update(png).digest('hex');
 const uri = 'gormlin-objects://sha256/' + digest.slice(0, 2) + '/' + digest.slice(2, 4) + '/' + digest;
 const server = await createServer({ root: fileURLToPath(new URL('../../', import.meta.url)), configFile: false, plugins: [reactPlugin()], server: { middlewareMode: true } });
 const { inboxSegment } = await server.ssrLoadModule('/src/shell/transcriptInbox.ts');
+const { responseRows } = await server.ssrLoadModule('/src/shell/transcriptCanonical.ts');
 const { ChildResultCard } = await server.ssrLoadModule('/src/shell/ChildResultInput.tsx');
+const { GeneratedImageView } = await server.ssrLoadModule('/src/shell/GeneratedImageView.tsx');
 const { TranscriptRowStateProvider } = await server.ssrLoadModule('/src/shell/TranscriptRowState.tsx');
 
 test('the real child-result inbox envelope renders its nested response image without expanding the card', async () => {
@@ -88,4 +90,20 @@ test('the real child-result inbox envelope renders its nested response image wit
     dom.window.close();
     await server.close();
   }
+});
+
+test('generation failures keep generation wording and malformed image blocks get a placeholder', async () => {
+  const rows = responseRows({ blocks: [{ type: 'image', media_type: 'image/png', uri: '' }] });
+  assert.match(rows[0]?.segments.map((segment) => segment.text ?? '').join(' '), /image block missing its name or address/);
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>');
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const root = createRoot(document.getElementById('root'));
+  await act(async () => root.render(React.createElement(GeneratedImageView, { block: { kind: 'image', uri: '', mediaType: 'image/png', filename: '', size: null },
+    info: { failure: { code: 'provider_failed', message: 'provider stopped' } }, presentation: { conversationId: 'conv', source: 'generated' } })));
+  assert.match(document.querySelector('[role="alert"]')?.textContent ?? '', /Image generation failed: provider stopped/);
+  assert.doesNotMatch(document.querySelector('[role="alert"]')?.textContent ?? '', /not shown to the operator/);
+  await act(async () => root.unmount());
+  dom.window.close();
 });

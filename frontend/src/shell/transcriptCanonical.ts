@@ -28,6 +28,7 @@ import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 type ObjectValue = Record<string, unknown>;
 const emptyReasoningReported = new Set<string>();
+const missingImageReported = new Set<string>();
 const objectValue = (value: unknown): ObjectValue | null => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as ObjectValue : null;
 const field = (row: ObjectValue, ...names: string[]): unknown => { for (const name of names) if (name in row) return row[name]; return undefined; };
 const blocksOf = (value: unknown): readonly unknown[] => {
@@ -91,11 +92,21 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
     }
     const generated = type === 'image' ? generatedImageSegment(block) : null;
     if (generated !== null) { message = { ...message, segments: [...message.segments, generated] }; continue; }
-    if (type === 'image' && typeof field(block, 'uri', 'URI') === 'string' && typeof field(block, 'media_type', 'MediaType') === 'string') {
-      const uri = field(block, 'uri', 'URI') as string; const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
-      if (uri !== '' && typeof filename === 'string') {
-        const segment: TranscriptImageSegment = { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType: field(block, 'media_type', 'MediaType') as string, filename, size: typeof size === 'number' ? size : null } };
+    if (type === 'image') {
+      const uriValue = field(block, 'uri', 'URI'); const uri = typeof uriValue === 'string' ? uriValue : '';
+      const mediaType = field(block, 'media_type', 'MediaType'); const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
+      if (uri !== '' && typeof mediaType === 'string' && typeof filename === 'string' && filename !== '') {
+        const segment: TranscriptImageSegment = { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType, filename, size: typeof size === 'number' ? size : null } };
         message = { ...message, segments: [...message.segments, segment] };
+      } else {
+        const warningKey = `${filename ?? ''}:${uri}`;
+        if (!missingImageReported.has(warningKey)) {
+          if (missingImageReported.size >= 128) missingImageReported.delete(missingImageReported.values().next().value!);
+          missingImageReported.add(warningKey);
+          reportActiveUIEvent({ level: 'debug', event: 'transcript.image_block_missing_fields', surface: 'chat',
+            fields: { module: 'shell.transcript', decision: 'show_placeholder', cause: 'missing_name_or_address' } });
+        }
+        message = { ...message, segments: [...message.segments, { kind: 'text', id: mintRowId('image-missing'), text: 'image block missing its name or address' }] };
       }
       continue;
     }

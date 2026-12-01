@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import type { ToolResultBlock } from './transcriptModel';
 import { VerifiedImageView } from './VerifiedImageView';
 import { objectDownloadURI } from './ToolResultContent';
@@ -6,7 +5,7 @@ import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import { generatedImageAlt, generatedImageCaption, type GeneratedImageInfo } from './generatedImage';
 import './GeneratedImageView.css';
-import { reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
+import type { ImagePresentationContext } from './imagePresentationReceipt';
 
 /** An image the model produced, inline in its reply: verified against the
  * stored object's digest, opened full size on click, and downloadable. A
@@ -15,15 +14,11 @@ export function GeneratedImageView({ block, info, rowStateKey, presentation }: {
   readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly info: GeneratedImageInfo; readonly rowStateKey?: string;
   readonly presentation?: ImagePresentationContext;
 }) {
-  useEffect(() => {
-    if (presentation && (info.failure || block.uri === '')) reportImageUnavailable(presentation, block.uri, block.size,
-      info.failure?.message ?? 'The image result did not include a stored object.');
-  }, [block.size, block.uri, info.failure, presentation]);
   if (info.failure || block.uri === '') {
     const failure = info.failure ?? { code: 'not_reported', message: 'The image was not generated.' };
     return <div className="generatedImage__failure" role={presentation ? 'alert' : 'note'} data-failure-code={failure.code}>
       <StatusIndicator state={stateFor('failed')} />
-      <span title={failure.code}>{presentation ? 'Image was not shown to the operator: ' : 'Image generation failed: '}{failure.message}</span>
+      <span title={failure.code}>Image generation failed: {failure.message}</span>
     </div>;
   }
   const alt = generatedImageAlt(info);

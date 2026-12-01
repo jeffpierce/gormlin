@@ -14,6 +14,7 @@ import (
 
 var uiCredentialValue = regexp.MustCompile(`(?i)(bearer\s+\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,})`)
 var uiEventName = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
+var imageObjectDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var uiSensitiveField = regexp.MustCompile(`(?i)(token|secret|password|credential|authorization|api[_-]?key|cookie)`)
 
 func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
@@ -44,6 +45,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		r.routeChatFirstPaint(env, event, deps, log)
 		return
 	}
+	imageFailure, validImageFailure := imageNotPresentedReport(event)
 	var focusObservation *ShellFocusDOMObservation
 	focusDebugSelected := false
 	if event.Event == shellFocusObservationEvent {
@@ -74,6 +76,33 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyUIEvent(env)
 			return
 		}
+		if validImageFailure && deps.ImageNotPresented != nil {
+			var queued bool
+			var queueErr error
+			owner, ownsAttachments := deps.Conversations.(sendAttachmentOwner)
+			if !ownsAttachments {
+				queueErr = fmt.Errorf("current conversation attachment owner is unavailable")
+			} else {
+				coordinate, err := owner.CurrentSendAttachment(ctx, *deps.Endpoint, seam.OpaqueID(event.ConversationID))
+				if err != nil {
+					queueErr = err
+				} else {
+					queued, queueErr = deps.ImageNotPresented(ctx, coordinate, imageFailure.note, imageFailure.digest, imageFailure.cause)
+				}
+			}
+			warnAttrs := append(uiEventAttrs(event), "receipt", true, "host_note_queued", queued)
+			if queueErr != nil {
+				warnAttrs = append(warnAttrs, "host_note_queue_cause", scrubUIValue(queueErr.Error()))
+			}
+			log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface)).WarnContext(ctx,
+				scrubUIValue(event.Event), warnAttrs...)
+			if queueErr == nil && queued {
+				log.Info("chat image failure note queued", "module", string(seam.ModuleUIEvents), "conversation_id", event.ConversationID,
+					"object_digest", imageFailure.digest, "source", imageFailure.source, "cause", imageFailure.cause)
+			}
+			r.replyUIEvent(env)
+			return
+		}
 		uiModule := seam.ModuleUIEvents
 		if strings.HasPrefix(event.Event, "state.push.") {
 			uiModule = seam.ModulePoll // the page reporting a push gap belongs with the pushes it concerns
@@ -97,6 +126,30 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			"cause", "diagnostic_lane_rejected")
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+type imageNotPresented struct{ digest, source, cause, note string }
+
+func imageNotPresentedReport(event seam.UIEvent) (imageNotPresented, bool) {
+	if event.Event != "chat.image.not_presented" || event.Level != seam.UIEventWarn || event.Surface != seam.UISurfaceChat || event.ConversationID == "" {
+		return imageNotPresented{}, false
+	}
+	get := func(key string) string { value, _ := event.Fields[key].(string); return value }
+	digest, source, cause := get("object_digest"), get("source"), scrubUIValue(event.Cause)
+	size, sizeOK := event.Fields["size_bytes"].(float64)
+	if len(digest) != 64 || !imageObjectDigest.MatchString(digest) || cause == "" ||
+		(sizeOK && (size < 0 || size != float64(int64(size)))) || (!sizeOK && event.Fields["size_bytes"] != nil) {
+		return imageNotPresented{}, false
+	}
+	if source != "child_result" && source != "generated" && source != "tool" {
+		return imageNotPresented{}, false
+	}
+	where := "desktop"
+	if kind := get("surface_kind"); kind == "phone" {
+		where = "phone"
+	}
+	return imageNotPresented{digest: digest, source: source, cause: cause,
+		note: fmt.Sprintf("Host: the operator did not see image %s (%s) on %s: %s", digest[:12], source, where, cause)}, true
 }
 
 // chatFirstPaintEvent is emitted by the chat view after the open conversation's

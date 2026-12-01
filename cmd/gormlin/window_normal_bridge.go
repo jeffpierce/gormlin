@@ -43,7 +43,10 @@ func (c *normalComposition) bridgeDeps(ctx context.Context) error {
 		AgentLifecycle:         c.agentLifecycle,
 		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store, ChildResultLabels: w.store,
 		ChatFirstPaint: c.normal.browser.chatFirstPaint(),
-		Lanes:          w.lanes, Log: w.log, StageRect: c.normal.browser.StageRect,
+		ImageNotPresented: func(ctx context.Context, coordinate seam.AttachmentCoordinate, note, digest, cause string) (bool, error) {
+			return c.normal.authority.QueueImagePresentationNotice(ctx, coordinate, note, digest, cause)
+		},
+		Lanes: w.lanes, Log: w.log, StageRect: c.normal.browser.StageRect,
 		WindowControl: windowControlHandler(w.sh), BrowserControl: c.normal.browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
 		ShellZoom: c.normal.browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh), ShellPointerDown: c.normal.browser.ShellPointerDown,
 		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority),

@@ -12,6 +12,7 @@ package bridge
 // read-only after Attach returns — Router mutates none of them.
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
@@ -176,7 +177,8 @@ type Deps struct {
 	// browser's startup gate waits on it (cmd/gormlin). Nil is valid: the event
 	// is logged and acknowledged only. It runs on the request goroutine, so it
 	// must return at once.
-	ChatFirstPaint ChatFirstPaintHandler
+	ChatFirstPaint    ChatFirstPaintHandler
+	ImageNotPresented ImageNotPresentedHandler
 	// ChatOnly serves saved history while the live model owners are starting.
 	ChatOnly bool
 }
@@ -185,3 +187,6 @@ type Deps struct {
 // page attached to chat.first_paint (strings, numbers, bools; credential-named
 // fields are already dropped).
 type ChatFirstPaintHandler func(conversationID seam.OpaqueID, fields map[string]any)
+
+// ImageNotPresentedHandler queues a host-authored observation for the conversation.
+type ImageNotPresentedHandler func(context.Context, seam.AttachmentCoordinate, string, string, string) (bool, error)

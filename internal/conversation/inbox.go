@@ -133,10 +133,18 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	}
 	sequence := f.nextInboxSequence()
 	now := time.Now().UTC()
+	operator := true
+	origin := &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: cmd.AttachmentCoordinate}
+	itemOrigin := seam.InboxOriginOperator
+	sourceRef := ""
+	if cmd.HostAuthored {
+		operator, itemOrigin, sourceRef = false, seam.InboxOriginWake, "Host"
+	}
+	origin.InboxOperator = &operator
 	command := seam.SendCommand{CommandID: cmd.ItemID, StandingAgentID: coord.StandingAgentID,
 		ConversationID: coord.ConversationID, ConversationHeadID: coord.HeadID, ExpectedConversationGeneration: int(coord.Generation),
 		MessageID: seam.NewOpaqueID(), MessageGeneration: seam.FirstMessageGeneration, Input: cmd.Content,
-		RouteModel: cmd.RouteModel, Stream: true, Origin: &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: cmd.AttachmentCoordinate}}
+		RouteModel: cmd.RouteModel, Stream: true, Origin: origin}
 	command.SchemaVersion = seam.SchemaSendCommand
 	if cmd.FallbackBinding != nil {
 		command.ModelBindingID = cmd.FallbackBinding.ModelBindingID
@@ -149,7 +157,7 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		command.ExecutionMode = command.RouteModel.ExecutionMode
 		command.ModelBindingID = ""
 	}
-	item := seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: "operator", InterruptOperationID: cmd.InterruptOperationID,
+	item := seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: itemOrigin, SourceRef: sourceRef, InterruptOperationID: cmd.InterruptOperationID,
 		Content: cmd.Content, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: now, Send: &command}
 	pending := &inboxSubmissionAttempt{item: item, principal: cmd.Endpoint.PrincipalID, mode: cmd.Mode, requestIdentity: identity}
 	if f.inboxSubmissions == nil {
