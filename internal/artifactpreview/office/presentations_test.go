@@ -68,15 +68,19 @@ func containsNote(notes []string, want string) bool {
 
 func TestGeneratedODPOneSlide(t *testing.T) {
 	data := newTestZip(t, map[string][]byte{
-		"content.xml":        []byte(`<office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:xlink="urn:x"><office:body><office:presentation><draw:page><draw:frame svg:x="2cm" svg:y="3cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Budget Overview</text:p></draw:text-box><draw:image xlink:href="Pictures/pixel.png"/></draw:frame><draw:ellipse svg:x="3cm" svg:y="4cm" svg:width="2cm" svg:height="2cm"/></draw:page></office:presentation></office:body></office:document-content>`),
+		"content.xml":        []byte(`<office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:xlink="urn:x"><office:body><office:presentation><draw:page draw:master-page-name="Default"><draw:frame svg:x="2cm" svg:y="3cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Budget Overview</text:p><text:list><text:list-item><text:p>Top bullet</text:p></text:list-item></text:list></draw:text-box><draw:image xlink:href="Pictures/pixel.png"/></draw:frame><draw:ellipse svg:x="3cm" svg:y="4cm" svg:width="2cm" svg:height="2cm"/></draw:page></office:presentation></office:body></office:document-content>`),
 		"Pictures/pixel.png": mustFixturePNG(t),
+		"styles.xml":         []byte(`<office:document-styles xmlns:office="urn:o" xmlns:style="urn:s" xmlns:draw="urn:d" xmlns:text="urn:t" xmlns:svg="urn:svg" xmlns:fo="urn:fo"><office:styles><style:page-layout style:name="PM1"><style:page-layout-properties fo:page-width="20cm" fo:page-height="10cm"/></style:page-layout></office:styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="1cm"><draw:text-box><text:p>Master Header</text:p></draw:text-box></draw:frame></style:master-page></office:master-styles></office:document-styles>`),
 	})
 	got, err := RenderPresentation(context.Background(), "odp", bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Slides) != 1 || !strings.Contains(got.Slides[0], "Budget Overview") || !strings.Contains(got.Slides[0], "data:image/png;base64") {
+	if len(got.Slides) != 1 || !strings.Contains(got.Slides[0], "Budget Overview") || !strings.Contains(got.Slides[0], "Top bullet") || !strings.Contains(got.Slides[0], "Master Header") || !strings.Contains(got.Slides[0], "data:image/png;base64") {
 		t.Fatalf("ODP output: %#v", got)
+	}
+	if got.Width < 755 || got.Width > 757 || got.Height < 377 || got.Height > 379 {
+		t.Fatalf("ODP size not inherited from layout: %gx%g", got.Width, got.Height)
 	}
 	saveSlide(t, "odp", 0, got.Slides[0])
 }
