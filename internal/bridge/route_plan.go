@@ -111,10 +111,16 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		reply, err := run(ctx)
 		if err != nil {
-			if ctx.Err() != nil && deps.Lanes.HostShutdownStarted() {
-				log.Debug("plan request cancelled by host shutdown", "module", "plan", "schema", env.SchemaVersion,
-					"cause", seam.HostShutdownCauseType, "correlation_id", env.CorrelationID, "receipt", true)
-				r.replyHostShutdownCancellation(env, log)
+			if ctx.Err() != nil {
+				if deps.Lanes.HostShutdownStarted() {
+					log.Debug("plan request cancelled by host shutdown", "module", "plan", "schema", env.SchemaVersion,
+						"cause", seam.HostShutdownCauseType, "correlation_id", env.CorrelationID, "receipt", true)
+					r.replyHostShutdownCancellation(env, log)
+					return
+				}
+				log.Info("plan request cancelled during reversible close", "module", "plan", "schema", env.SchemaVersion,
+					"cause", "reversible_close", "correlation_id", env.CorrelationID, "receipt", true)
+				r.replyError(env, seam.CodeCancelled, "Plan request was cancelled while the application close remained reversible.", log)
 				return
 			}
 			log.Warn("plan request did not settle", "module", "plan", "schema", env.SchemaVersion, "cause", err.Error())
