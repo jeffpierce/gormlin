@@ -129,7 +129,7 @@ func samePath(a, b string) bool {
 	b, _ = filepath.Abs(b)
 	a, b = filepath.Clean(a), filepath.Clean(b)
 	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
+		return strings.EqualFold(a, b) || strings.EqualFold(longWorktreePath(a), longWorktreePath(b))
 	}
 	return a == b
 }
