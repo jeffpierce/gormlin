@@ -635,6 +635,9 @@ export interface JobProcessExit {
   readonly group_empty: boolean;
   readonly output_drain_complete: boolean;
   readonly observed_at: string;
+  readonly escaped_seen?: readonly string[];
+  readonly escaped_killed?: readonly string[];
+  readonly escaped_survived?: readonly string[];
 }
 
 export interface JobProducer {
