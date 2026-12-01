@@ -15,6 +15,7 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -52,8 +53,24 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 	}
 	route, revision, err := b.resolveRoute(ctx, req)
 	if err != nil {
-		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
-		return seam.PalaceBootstrapScope{}, nil, err
+		if personalFallback == "" || !unknownBootstrapProfile(err) {
+			b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
+			return seam.PalaceBootstrapScope{}, nil, err
+		}
+		registry, revision, registryErr := b.profileRegistry(ctx)
+		if registryErr != nil {
+			return seam.PalaceBootstrapScope{}, nil, registryErr
+		}
+		route = (ScopeProfile{Personal: personalFallback}).overlay(scopeFromWire(req.Scope))
+		if err := route.validate(); err != nil {
+			return seam.PalaceBootstrapScope{}, nil, projectionRefused(err.Error(), "bootstrap_scope_invalid")
+		}
+		route, revision = b.fillSetupAbout(ctx, route, registry, revision)
+		b.log.Info("palace bootstrap unknown profile; using personal and setup about roles",
+			"module", "palace", "operation_id", operationID, "decision_point", "bootstrap_profile_fallback",
+			"requested_profile", req.Profile, "cause_type", "bootstrap_unknown_profile",
+			"personal_database", route.Personal, "about_database", route.About, "effect", "bootstrap continues")
+		req.Profile = ""
 	}
 	if route.Personal == "" && personalFallback != "" {
 		route.Personal = personalFallback
@@ -75,6 +92,11 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 		}
 		return b.bootstrapResolved(callCtx, req, route, revision, started, operationID)
 	}, nil
+}
+
+func unknownBootstrapProfile(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.UnderlyingCause.Type == "bootstrap_unknown_profile"
 }
 
 func copyBootstrapRequest(req seam.PalaceBootstrapRequest) seam.PalaceBootstrapRequest {
