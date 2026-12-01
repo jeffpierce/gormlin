@@ -78,6 +78,7 @@ func warnUnsentConfiguredEffortAt(log *slog.Logger, op *opState, reason, decisio
 		"reason", reason, "configured_effort", settings.ConfiguredEffort,
 		"configured_effort_source", settings.ConfiguredEffortSource, "native_effort", settings.Effort,
 		"effort_source", settings.EffortSource, "offered_levels", levels,
+		"thinking_disposition", settings.ThinkingDisposition, "thinking_reason", settings.ThinkingReason,
 		"account_id", op.binding.AccountID, "route_instance_id", op.binding.RouteInstanceID,
 		"vendor_model_id", op.binding.VendorModelID, "effort_basis", kind, "effort_basis_model", model,
 		"config_revision", op.configRevision)
