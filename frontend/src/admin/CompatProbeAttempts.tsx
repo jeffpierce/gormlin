@@ -36,8 +36,7 @@ export function CompatProbeAttempts({ attempts }: { readonly attempts: readonly 
           {attempt.stream_complete ? ' Stream completed.' : ` Stream incomplete${attempt.terminal ? `; observed ${attempt.terminal}` : '; terminal not observed'}.`}
           {attempt.provider_error && ' The response reported a provider error.'}
           {attempt.cause && ` ${hostCauseWords(attempt.cause)}.`}</p>
-        <p className="providerAccounts__meta">Input: {count(attempt.counters.input_tokens)}; output: {count(attempt.counters.output_tokens)}; total: {count(attempt.counters.total_tokens)}.
-          {!attempt.usage_complete && ' These are retained numeric observations, not qualified final totals. A later partial or unavailable field does not erase earlier evidence.'}</p>
+        <p className="providerAccounts__meta">Input: {count(attempt.counters.input_tokens)}; output: {count(attempt.counters.output_tokens)}; total: {count(attempt.counters.total_tokens)}.</p>
         <p className="providerAccounts__meta">{accountingWords[attempt.accounting_state] ?? attempt.accounting_state}.
           {attempt.accounting_cause && ` ${hostCauseWords(attempt.accounting_cause)}. No request was repeated to repair accounting.`}</p>
         {(attempt.accounting_state === 'capturing' || attempt.accounting_state === 'settling') && <p className="providerAccounts__meta">The host retains this command until the writer returns. Filesystem waits cannot be interrupted here; there is no five-second completion guarantee.</p>}

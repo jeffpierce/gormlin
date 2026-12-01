@@ -26,7 +26,7 @@ export function CompatProbeResult({ report }: { readonly report: CompatProbeRepo
       : report.save_state === 'pending'
         ? 'The probe ran. The host has not confirmed whether it saved the observations.'
         : report.save_state === 'unavailable' ? 'The final save status of this earlier probe is unavailable.'
-          : 'This command ended without saving probe observations. Request evidence below shows what actually ran; no extra probe was run to repair it.'}
+          : 'Probe observations were not saved.'}
       {!running && !report.complete && ' Command execution was interrupted; any completed provider observations remain shown below.'}
       {report.complete && !report.steps_succeeded && ' Probe execution finished, but some steps failed.'}
       {saveCause && ` ${saveCause}`}
