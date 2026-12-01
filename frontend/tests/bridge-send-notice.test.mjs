@@ -17,8 +17,8 @@ test('classified send refusal stays visible through local notice refresh', () =>
   const second = mergeNoticeHistory({ ...item, notices: first }, [noticeFromRow(item, row)]);
   const failure = second[0].segments[0].toolCall;
   assert.equal(failure.causeType, 'revision-conflict');
-  assert.equal(toolCallStatus(failure).kind, 'failed');
+  assert.equal(toolCallStatus(failure).kind, 'stale');
   const html = renderFailure(failure);
-  assert.match(html, /Failed/);
+  assert.match(html, /Changed underneath/);
   assert.match(html, /does not match its original request/);
 });
