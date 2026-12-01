@@ -218,4 +218,7 @@ type catalogSnapshot struct {
 	// separate pair-scoped key and an exact rendered-result snapshot.
 	CrossReceipts     map[string]crosslinkMutationReceipt
 	CrosslinkReplayV2 map[crosslinkReplayKey]crosslinkReplayRecord
+	// CitationPending lists sources whose citation crosslinks have not landed
+	// yet, so a restart resumes their retry (citation_edges_retry.go).
+	CitationPending []citationPendingRow
 }

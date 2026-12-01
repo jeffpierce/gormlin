@@ -122,6 +122,7 @@ func TestCitationProjectionResolvesDanglingAndOutOfScope(t *testing.T) {
 		}
 	}
 
+	stripCitationEdges(t, store) // drift on a Palace written before writes kept citation edges
 	drift, err := service.QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "drift", Databases: scope})
 	if err != nil {
 		t.Fatalf("drift: %v", err)

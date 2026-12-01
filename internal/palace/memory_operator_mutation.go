@@ -143,6 +143,10 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
+	cite, citeFrame, err := s.stageCitationEdgesLocked(in.Database, engine, candidate, result.ID, now, writer)
+	if err != nil {
+		return seam.PalaceMemoryReceipt{}, err
+	}
 	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer), ReplacedUpdatedAt: replaced}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
@@ -151,7 +155,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if frameAction == "edit" {
 		frameAction = "save"
 	}
-	frame := journalFrame{Action: frameAction, Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
+	frame := journalFrame{Action: frameAction, Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID, CitationEdges: citeFrame}
 	if in.Action == "save" || in.Action == "edit" {
 		job := candidate.AutoEmbeds[result.ID]
 		frame.AutoEmbed = &job
@@ -180,6 +184,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, replaced, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted", append([]any{"content", contentMode, "content_bytes", len(result.Content)}, fieldModes...)...)
 	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
+	out.CitationEdges = s.settleCitationEdgesLocked(in.CommandID, string(in.Action), cite, writer, now)
 	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
 	out.EmbeddingState, out.EmbeddingCause = seam.PalaceEmbeddingState(embeddingState), embeddingCause
 	wake = in.Action == "save" || in.Action == "edit" || in.Action == "copy_forward"
