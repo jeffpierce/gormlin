@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: JobsListRequest, JobTarget, JobOutputQuery, JobActionPageQuery, JobActionPage, JobCancelCommand, JobResolveResourcesCommand, JobAdmission, JobList, JobStatus, JobOutputPage, JobCancelAdmission, JobGoalChoicesRequest, JobGoalChoices, JobGoalTagRequest, GoalJobTagReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AcceptedOrigin, AcceptedWorkOrigin, ConversationCoordinate, ExecutionMode, FrameCoordinate, HostProcessIdentity, HostProcessObservation, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AcceptedOrigin, AcceptedWorkOrigin, ConversationCoordinate, ExecutionMode, FrameCoordinate, HostProcessIdentity, HostProcessObservation, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
+import type { AcceptedOrigin, AcceptedWorkOrigin, ConversationCoordinate, ExecutionMode, FrameCoordinate, HostProcessIdentity, HostProcessObservation, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobOutputPage, JobOutputPart, JobOutputSource, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AcceptedOrigin, AcceptedWorkOrigin, ConversationCoordinate, ExecutionMode, FrameCoordinate, HostProcessIdentity, HostProcessObservation, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobOutputPage, JobOutputPart, JobOutputSource, JobParent, JobProcessExit, JobProducer, JobRecord, JobResourceResolution, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
 
 export const SchemaJobsList = "gormlin.jobs.list.v1";
 export const SchemaJobsStatus = "gormlin.jobs.status.v1";
@@ -83,33 +83,12 @@ export interface JobList {
   readonly next_cursor?: string;
 }
 
-export interface JobOutputPage {
-  readonly coverage: JobOutputCoverage;
-  readonly requested_cursor: number;
-  readonly next_cursor: number;
-  readonly parts: readonly JobOutputPart[];
-  readonly has_more: boolean;
-  readonly redacted_bytes?: number;
-  readonly redaction_context_incomplete?: boolean;
-}
-
-export interface JobOutputPart {
-  readonly start: number;
-  readonly end: number;
-  readonly source?: JobOutputSource;
-  readonly data_base64?: string;
-  readonly gap: boolean;
-  readonly gap_reason?: string;
-}
-
 export interface JobOutputQuery {
   readonly job_id: string;
   readonly job_attempt_id: string;
   readonly cursor: number;
   readonly max_bytes: number;
 }
-
-export type JobOutputSource = 'stdout' | 'stderr';
 
 export interface JobResolveResourcesCommand {
   readonly job_id: string;

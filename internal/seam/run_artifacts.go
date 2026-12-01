@@ -58,12 +58,13 @@ type RunArtifactFile struct {
 	DisplayPath string           `json:"display_path,omitempty"`
 	State       RunArtifactState `json:"state"`
 	// AgentName remains for older consumers when one observed attribution is unambiguous.
-	AgentName         string                        `json:"agent_name,omitempty"`
-	AgentAttributions []RunArtifactAgentAttribution `json:"agent_attributions,omitempty"`
-	ShortCommit       string                        `json:"short_commit,omitempty"`
-	ExitCode          *int                          `json:"exit_code,omitempty"`
-	VersionID         OpaqueID                      `json:"version_id,omitempty"`
-	Action            *RunArtifactAction            `json:"action,omitempty"`
+	AgentName           string                        `json:"agent_name,omitempty"`
+	AgentAttributions   []RunArtifactAgentAttribution `json:"agent_attributions,omitempty"`
+	ShortCommit         string                        `json:"short_commit,omitempty"`
+	ExitCode            *int                          `json:"exit_code,omitempty"`
+	ReferenceCoordinate *ConversationCoordinate       `json:"reference_coordinate,omitempty"`
+	VersionID           OpaqueID                      `json:"version_id,omitempty"`
+	Action              *RunArtifactAction            `json:"action,omitempty"`
 	// Revert is the landed change a committed file came from, present while
 	// that change is one the review host reverts.
 	Revert  *RunArtifactRevert     `json:"revert,omitempty"`
@@ -124,32 +125,43 @@ type RunArtifactsReply struct {
 }
 
 type RunArtifactsOpenCommand struct {
-	CommandID  OpaqueID              `json:"command_id"`
-	RunID      OpaqueID              `json:"run_id"`
-	SnapshotID OpaqueID              `json:"snapshot_id"`
-	ArtifactID OpaqueID              `json:"artifact_id"`
-	SourceID   OpaqueID              `json:"source_id"`
-	Action     RunArtifactActionKind `json:"action"`
-	VersionID  OpaqueID              `json:"version_id,omitempty"`
-	LocationID string                `json:"location_id,omitempty"`
+	CommandID        OpaqueID              `json:"command_id"`
+	RunID            OpaqueID              `json:"run_id"`
+	SnapshotID       OpaqueID              `json:"snapshot_id"`
+	ArtifactID       OpaqueID              `json:"artifact_id"`
+	SourceID         OpaqueID              `json:"source_id"`
+	Action           RunArtifactActionKind `json:"action"`
+	TranscriptOffset *int64                `json:"transcript_offset,omitempty"`
+	OutputCursor     *int64                `json:"output_cursor,omitempty"`
+	VersionID        OpaqueID              `json:"version_id,omitempty"`
+	LocationID       string                `json:"location_id,omitempty"`
 }
 
 type RunArtifactsOpenReceipt struct {
-	CommandID    OpaqueID              `json:"command_id"`
-	RunID        OpaqueID              `json:"run_id"`
-	ArtifactID   OpaqueID              `json:"artifact_id"`
-	SourceID     OpaqueID              `json:"source_id"`
-	LocationID   string                `json:"location_id,omitempty"`
-	Effect       RunArtifactOpenEffect `json:"effect"`
-	State        RunArtifactOpenState  `json:"state"`
-	ProposalID   OpaqueID              `json:"proposal_id,omitempty"`
-	Revision     int64                 `json:"revision,omitempty"`
-	Digest       string                `json:"digest,omitempty"`
-	Path         string                `json:"path,omitempty"`
-	ErrorCode    string                `json:"error_code,omitempty"`
-	ErrorMessage string                `json:"error_message,omitempty"`
-	ErrorRemedy  string                `json:"error_remedy,omitempty"`
-	Diff         *ReviewFileDiff       `json:"diff,omitempty"`
+	CommandID      OpaqueID                   `json:"command_id"`
+	RunID          OpaqueID                   `json:"run_id"`
+	ArtifactID     OpaqueID                   `json:"artifact_id"`
+	SourceID       OpaqueID                   `json:"source_id"`
+	LocationID     string                     `json:"location_id,omitempty"`
+	Effect         RunArtifactOpenEffect      `json:"effect"`
+	State          RunArtifactOpenState       `json:"state"`
+	ProposalID     OpaqueID                   `json:"proposal_id,omitempty"`
+	Revision       int64                      `json:"revision,omitempty"`
+	Digest         string                     `json:"digest,omitempty"`
+	Path           string                     `json:"path,omitempty"`
+	ErrorCode      string                     `json:"error_code,omitempty"`
+	ErrorMessage   string                     `json:"error_message,omitempty"`
+	ErrorRemedy    string                     `json:"error_remedy,omitempty"`
+	Diff           *ReviewFileDiff            `json:"diff,omitempty"`
+	TranscriptPage *RunArtifactTranscriptPage `json:"transcript_page,omitempty"`
+	OutputPage     *JobOutputPage             `json:"output_page,omitempty"`
+}
+
+// RunArtifactTranscriptPage is an on-demand view, not durable evidence.
+type RunArtifactTranscriptPage struct {
+	Text       string `json:"text"`
+	NextOffset int64  `json:"next_offset"`
+	HasMore    bool   `json:"has_more"`
 }
 
 type RunArtifactFileInput struct {

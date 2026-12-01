@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ReviewQuery, ReviewCommand, ReviewReply, ReviewActionReceipt, RunReviewCaptureCommand, RunReviewCaptureReply, RunArtifactsQuery, RunArtifactsReply, RunArtifactsOpenCommand, RunArtifactsOpenReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { ConversationCoordinate, JobOutputCoverage, SurfaceEndpoint } from './common.gen';
-export type { ConversationCoordinate, JobOutputCoverage, SurfaceEndpoint };
+import type { ConversationCoordinate, JobOutputCoverage, JobOutputPage, JobOutputPart, JobOutputSource, SurfaceEndpoint } from './common.gen';
+export type { ConversationCoordinate, JobOutputCoverage, JobOutputPage, JobOutputPart, JobOutputSource, SurfaceEndpoint };
 
 export const SchemaReviewQuery = "gormlin.review.query.v1";
 export const SchemaReviewCommand = "gormlin.review.command.v1";
@@ -215,6 +215,7 @@ export interface RunArtifactFile {
   readonly agent_attributions?: readonly RunArtifactAgentAttribution[];
   readonly short_commit?: string;
   readonly exit_code?: number;
+  readonly reference_coordinate?: ConversationCoordinate;
   readonly version_id?: string;
   readonly action?: RunArtifactAction;
   readonly revert?: RunArtifactRevert;
@@ -233,7 +234,7 @@ export type RunArtifactKind = 'code' | 'document' | 'log';
 
 export type RunArtifactOpenEffect = '' | 'editor_launched' | 'review_diff_loaded' | 'external_effect_unconfirmed';
 
-export type RunArtifactOpenState = 'launched' | 'loaded' | 'failed' | 'interrupted';
+export type RunArtifactOpenState = 'launched' | 'loaded' | 'failed' | 'interrupted' | 'deleted';
 
 export interface RunArtifactResource {
   readonly resource_id: string;
@@ -259,7 +260,13 @@ export interface RunArtifactSourceRef {
   readonly observed_at?: string;
 }
 
-export type RunArtifactState = 'uncommitted' | 'committed' | 'outside_by_design' | 'command_exit' | 'retained' | 'absent';
+export type RunArtifactState = 'uncommitted' | 'committed' | 'outside_by_design' | 'command_exit' | 'retained' | 'absent' | 'deleted';
+
+export interface RunArtifactTranscriptPage {
+  readonly text: string;
+  readonly next_offset: number;
+  readonly has_more: boolean;
+}
 
 export interface RunArtifactsOpenCommand {
   readonly command_id: string;
@@ -268,6 +275,8 @@ export interface RunArtifactsOpenCommand {
   readonly artifact_id: string;
   readonly source_id: string;
   readonly action: RunArtifactActionKind;
+  readonly transcript_offset?: number;
+  readonly output_cursor?: number;
   readonly version_id?: string;
   readonly location_id?: string;
 }
@@ -288,6 +297,8 @@ export interface RunArtifactsOpenReceipt {
   readonly error_message?: string;
   readonly error_remedy?: string;
   readonly diff?: ReviewFileDiff;
+  readonly transcript_page?: RunArtifactTranscriptPage;
+  readonly output_page?: JobOutputPage;
 }
 
 export interface RunArtifactsQuery {

@@ -46,11 +46,18 @@ func (s *truthTranscripts) ResolveRunTranscriptTargets(context.Context, seam.Opa
 func (*truthTranscripts) ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error {
 	return nil
 }
-func (s *truthTranscripts) LoadTranscript(_ context.Context, id seam.OpaqueID) (seam.Transcript, error) {
-	if id == "first" && s.missing {
-		return seam.Transcript{}, os.ErrNotExist
+func (s *truthTranscripts) ArtifactTranscript(_ context.Context, c seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
+	if c.ConversationID == "first" && s.missing {
+		return c, 0, os.ErrNotExist
 	}
-	return seam.Transcript{Conversation: seam.Conversation{ConversationID: id, StandingAgentID: "a", HeadID: "head", Generation: 1}}, nil
+	c.HeadID, c.Generation = "head", 1
+	return c, 100, nil
+}
+func (s *truthTranscripts) ReadArtifactTranscript(_ context.Context, id seam.OpaqueID, _ int64) ([]byte, bool, error) {
+	if id == "first" && s.missing {
+		return nil, false, os.ErrNotExist
+	}
+	return []byte("original transcript"), false, nil
 }
 func truthStore(t *testing.T) *Store {
 	t.Helper()
@@ -70,11 +77,11 @@ func TestCatalogTruthTranscriptPartialRecovery(t *testing.T) {
 	reader := &truthTranscripts{missing: true}
 	s.transcripts = reader
 	s.transcriptTargets = reader
-	if err := s.CaptureRunTranscripts(context.Background(), "r"); !errors.Is(err, os.ErrNotExist) {
+	if err := s.CaptureRunTranscripts(context.Background(), "r"); err != nil {
 		t.Fatalf("capture: %v", err)
 	}
 	got := truthQuery(t, s)
-	if len(got.Files) != 1 || got.FileCount != nil || got.ResourceCount != nil || len(got.Issues) != 1 || got.Issues[0].Identity != "first" {
+	if len(got.Files) != 2 || got.FileCount == nil || got.ResourceCount == nil || len(got.Issues) != 0 || !anyDeleted(got.Files) {
 		t.Fatalf("partial: %+v", got)
 	}
 	reader.missing = false
@@ -103,13 +110,13 @@ func TestCatalogTruthIndependentSourcesAndOpenFailure(t *testing.T) {
 		t.Fatalf("partial sources: %+v", got)
 	}
 	file := got.Files[0]
-	// No process launch: missing editor configuration fails before procspawn.
+	// The preview does not need an editor and stays out of action history.
 	receipt, err := s.OpenRunArtifact(context.Background(), seam.SurfaceEndpoint{PrincipalID: "p"}, seam.RunArtifactsOpenCommand{CommandID: "open", RunID: "r", SnapshotID: got.SnapshotID, ArtifactID: file.ArtifactID, SourceID: file.Action.SourceID, VersionID: file.Action.VersionID, Action: "open"})
-	if err != nil || receipt.State != "failed" || receipt.ErrorCode != "editor_unconfigured" || receipt.ErrorMessage == "" || receipt.ErrorRemedy == "" {
+	if err != nil || receipt.State != "loaded" || receipt.TranscriptPage == nil || receipt.TranscriptPage.Text != "original transcript" {
 		t.Fatalf("open failure: %+v %v", receipt, err)
 	}
 	refreshed := truthQuery(t, s)
-	if len(refreshed.OpenReceipts) != 1 || refreshed.OpenReceipts[0].ErrorCode != receipt.ErrorCode {
+	if len(refreshed.OpenReceipts) != 0 {
 		t.Fatalf("lost failed receipt: %+v", refreshed.OpenReceipts)
 	}
 	sources.publicationErr = nil
@@ -151,4 +158,13 @@ func TestCatalogTruthLiveDiffRefresh(t *testing.T) {
 	if after := truthQuery(t, s); after.OpenReceipts[0].State != "failed" {
 		t.Fatalf("completion: %+v", after.OpenReceipts)
 	}
+}
+
+func anyDeleted(files []seam.RunArtifactFile) bool {
+	for _, file := range files {
+		if file.State == seam.RunArtifactStateDeleted {
+			return true
+		}
+	}
+	return false
 }

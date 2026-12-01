@@ -24,8 +24,11 @@ import (
 // run's record moves it (dag runDoc.touch), and the exported evidence is built from that record (its parent, tasks,
 // attempts and their accepted invocations, dag/artifact_transcripts.go) and from the command jobs started under it,
 // which all end before the run does. The parent conversation going on after the run ended is not a change of the
-// run: its copy is what the run's evidence was when it ended.
-const evidenceRecordSchema = "gormlin.run_artifacts.evidence-record.v1"
+// run: its coordinate stays fixed after the run ended.
+const (
+	evidenceRecordSchema       = "gormlin.run_artifacts.evidence-record.v2"
+	legacyEvidenceRecordSchema = "gormlin.run_artifacts.evidence-record.v1"
+)
 
 type evidenceRecord struct {
 	Schema      string         `json:"schema"`
@@ -90,9 +93,14 @@ func (s *Store) loadEvidenceRecords() {
 				continue
 			}
 			exports += s.mem.restore(rec.Exports)
-			s.records.mu.Lock()
-			s.records.revisions[rec.RunID] = rec.RunRevision
-			s.records.mu.Unlock()
+			if rec.Schema == evidenceRecordSchema {
+				s.records.mu.Lock()
+				s.records.revisions[rec.RunID] = rec.RunRevision
+				s.records.mu.Unlock()
+				s.restoreTranscriptStatus(rec.RunID)
+			}
+			// v1 may have omitted oversized sources. Restore its copies
+			// immediately; one metadata-only refresh fills in the omissions.
 			runs++
 		}
 		s.log.Info("run evidence records loaded", "receipt", true, "dir", dir, "runs", runs, "exports", exports, "unreadable", unreadable,
@@ -109,12 +117,13 @@ func readEvidenceRecord(path string) (evidenceRecord, error) {
 	if err = json.Unmarshal(raw, &rec); err != nil {
 		return rec, err
 	}
-	if rec.Schema != evidenceRecordSchema || rec.RunID == "" {
+	if (rec.Schema != evidenceRecordSchema && rec.Schema != legacyEvidenceRecordSchema) || rec.RunID == "" {
 		return rec, errors.New("not a run evidence record of schema " + evidenceRecordSchema)
 	}
 	for _, e := range rec.Exports {
-		if e.Run != rec.RunID || e.Referenced || e.Digest == "" {
-			return rec, errors.New("an export in the record is not a retained copy of this run")
+		if e.Run != rec.RunID || (!e.Referenced && e.Digest == "") ||
+			(e.Referenced && (rec.Schema != evidenceRecordSchema || !e.Settled || e.Digest != "" || e.Resource == "" || (e.Kind != "transcript" && (e.Kind != "job_output" || e.Attempt == "")))) {
+			return rec, errors.New("an export in the record is not retained evidence of this run")
 		}
 	}
 	return rec, nil
@@ -180,13 +189,13 @@ func (m *memory) restore(recs []exportRecord) int {
 	return added
 }
 
-// runExports is every retained copy this process holds for the run (references of a live run are not copies).
+// runExports is the retained copies and settled references of a finished run.
 func (m *memory) runExports(run seam.OpaqueID) []exportRecord {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []exportRecord{}
 	for _, r := range m.exports {
-		if r.Run == run && !r.Referenced {
+		if r.Run == run && (!r.Referenced || r.Settled) {
 			out = append(out, *r)
 		}
 	}

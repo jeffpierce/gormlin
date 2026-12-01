@@ -157,6 +157,7 @@ const (
 	RunArtifactStateCommandExit     RunArtifactState = "command_exit"
 	RunArtifactStateRetained        RunArtifactState = "retained"
 	RunArtifactStateAbsent          RunArtifactState = "absent"
+	RunArtifactStateDeleted         RunArtifactState = "deleted"
 )
 
 type RunArtifactActionKind string
@@ -182,4 +183,5 @@ const (
 	RunArtifactOpenLoaded      RunArtifactOpenState = "loaded"
 	RunArtifactOpenFailed      RunArtifactOpenState = "failed"
 	RunArtifactOpenInterrupted RunArtifactOpenState = "interrupted"
+	RunArtifactOpenDeleted     RunArtifactOpenState = "deleted"
 )

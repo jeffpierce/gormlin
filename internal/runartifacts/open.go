@@ -50,10 +50,22 @@ func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 	}
 	snapshotID := snap.Snapshot.SnapshotID
 	if action.SourceID != command.SourceID {
+		if command.TranscriptOffset != nil || command.OutputCursor != nil {
+			return receipt, objects.Ref{}, nil, artifactError("evidence_cursor", "This page belongs to a different evidence source.")
+		}
 		receipt.SourceID, receipt.LocationID = action.SourceID, action.LocationID
 	}
 	var ref objects.Ref
 	if command.Action == "open" {
+		if rec, ok := s.mem.exportBySource(snap.Principal, command.RunID, action.SourceID); ok && rec.Referenced {
+			if endpoint.PrincipalID == "" || endpoint.PrincipalID != snap.Principal || endpoint.PrincipalID != rec.Principal {
+				return receipt, ref, nil, artifactError("evidence_scope", "The evidence does not belong to this endpoint.")
+			}
+			return s.openEvidenceReference(ctx, command, rec, receipt), ref, nil, nil
+		}
+		if command.TranscriptOffset != nil || command.OutputCursor != nil {
+			return receipt, ref, nil, artifactError("evidence_cursor", "Only an original evidence reference can be paged.")
+		}
 		ref, err = s.sourceObject(ctx, snap.Principal, command.RunID, snapshotID, action)
 		if err != nil {
 			return receipt, ref, nil, err
@@ -113,14 +125,7 @@ func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsO
 func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
 	// Independent evidence must remain usable when publication records are unreadable.
 	if e, ok := s.mem.exportBySource(principal, runID, action.SourceID); ok {
-		if e.Referenced {
-			// The run has not ended, so no copy exists yet; opening is the explicit export.
-			copied, err := s.snapshotReference(ctx, e)
-			if err != nil {
-				return objects.Ref{}, err
-			}
-			e = copied
-		}
+
 		return objects.Ref{Digest: e.Digest, MediaType: e.Media, Size: e.Size}, nil
 	}
 	v, ok, versionErr := s.publishedVersion(ctx, runID, action.VersionID)

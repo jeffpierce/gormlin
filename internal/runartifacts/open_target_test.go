@@ -20,9 +20,9 @@ func TestOpenFromEvictedSnapshotUsesCurrentCatalog(t *testing.T) {
 	}
 	file := truthQuery(t, s).Files[0]
 	command := seam.RunArtifactsOpenCommand{CommandID: "open", RunID: "r", SnapshotID: "evicted", ArtifactID: file.ArtifactID, SourceID: file.Action.SourceID, VersionID: file.Action.VersionID, Action: "open"}
-	// No editor is configured, so a found target fails at launch, never at lookup.
+	// A found reference opens its bounded preview without an editor.
 	receipt, err := s.OpenRunArtifact(context.Background(), seam.SurfaceEndpoint{PrincipalID: "p"}, command)
-	if err != nil || receipt.ErrorCode != "editor_unconfigured" {
+	if err != nil || receipt.State != "loaded" || receipt.TranscriptPage == nil {
 		t.Fatalf("open from evicted snapshot: %+v %v", receipt, err)
 	}
 	command.CommandID, command.ArtifactID = "gone", "no-such-file"

@@ -18,9 +18,9 @@ type countedTranscripts struct {
 	loads int
 }
 
-func (c *countedTranscripts) LoadTranscript(ctx context.Context, id seam.OpaqueID) (seam.Transcript, error) {
+func (c *countedTranscripts) ArtifactTranscript(ctx context.Context, coordinate seam.ConversationCoordinate) (seam.ConversationCoordinate, int64, error) {
 	c.loads++
-	return c.truthTranscripts.LoadTranscript(ctx, id)
+	return c.truthTranscripts.ArtifactTranscript(ctx, coordinate)
 }
 
 // startedStore is one process's run artifacts over a data root that outlives it.
@@ -41,7 +41,7 @@ func TestFinishedRunEvidenceIsRecordedAcrossStarts(t *testing.T) {
 	sources := &stateSources{state: "completed"}
 	first, _ := startedStore(root, sources, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	out, err := first.RefreshRunEvidence(ctx, "r")
-	if err != nil || !out.Recorded || out.Unchanged || out.Bytes == 0 {
+	if err != nil || !out.Recorded || out.Unchanged || out.Bytes != 0 {
 		t.Fatalf("first export: %+v %v", out, err)
 	}
 	before := truthQuery(t, first)

@@ -262,3 +262,10 @@
   .dagArtifacts .dagArtifacts__review:disabled { color: GrayText; }
   .dagArtifacts svg { fill: none; stroke: currentColor; }
 }
+
+.dagArtifacts__preview pre {
+  max-block-size: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

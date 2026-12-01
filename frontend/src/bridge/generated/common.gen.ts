@@ -595,6 +595,27 @@ export interface JobOutputCoverage {
   readonly loss_reasons: readonly string[];
 }
 
+export interface JobOutputPage {
+  readonly coverage: JobOutputCoverage;
+  readonly requested_cursor: number;
+  readonly next_cursor: number;
+  readonly parts: readonly JobOutputPart[];
+  readonly has_more: boolean;
+  readonly redacted_bytes?: number;
+  readonly redaction_context_incomplete?: boolean;
+}
+
+export interface JobOutputPart {
+  readonly start: number;
+  readonly end: number;
+  readonly source?: JobOutputSource;
+  readonly data_base64?: string;
+  readonly gap: boolean;
+  readonly gap_reason?: string;
+}
+
+export type JobOutputSource = 'stdout' | 'stderr';
+
 export interface JobParent {
   readonly operation_id: string;
   readonly command_id: string;
