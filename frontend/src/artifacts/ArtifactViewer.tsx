@@ -59,9 +59,11 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
           : preview.kind === 'presentation' ? <Presentation preview={preview} slide={slide} onSelect={setSlide} title={receipt.title} receipt={receipt} surface={surface} />
             : <ArtifactContent receipt={receipt} preview={preview} surface={surface} onPreview={(options) => more(options)} />;
   return <section className="gormlinArtifact gormlinArtifact--viewer" data-artifact-family={receipt.family} aria-label="Artifact viewer">
-    <header className="gormlinArtifact__header"><div><strong>{receipt.title}</strong><span>{receipt.filename} · {formatArtifactSize(receipt.size)} · {receipt.family}</span><span className="gormlinArtifact__provenance">{artifactProvenance(receipt)}</span></div>
-      <label>Version <select aria-label="Artifact version" value={receipt.version} onChange={(event) => { void switchVersion(Number(event.target.value)); }}>
-        {versions.map((version) => <option key={version} value={version}>v{version}</option>)}</select></label></header>
+    {/* The version picker sits on the title's line, not at the far edge of the viewer. */}
+    <header className="gormlinArtifact__header"><div><span className="gormlinArtifact__titleLine"><strong>{receipt.title}</strong>
+      <label className="gormlinArtifact__version">Version <select aria-label="Artifact version" value={receipt.version} onChange={(event) => { void switchVersion(Number(event.target.value)); }}>
+        {versions.map((version) => <option key={version} value={version}>v{version}</option>)}</select></label></span>
+      <span>{receipt.filename} · {formatArtifactSize(receipt.size)} · {receipt.family}</span><span className="gormlinArtifact__provenance">{artifactProvenance(receipt)}</span></div></header>
     <ArtifactToolbar receipt={receipt} preview={preview} client={client} zoom={zoom} onZoom={setZoom} page={page} onPage={setPage} source={source} onSource={setSource}
       wrap={wrap} onWrap={setWrap} slide={slide} onSlide={setSlide} onFailure={actionFailed} />
     {error && <p className="gormlinArtifact__error" role="alert">{error}</p>}

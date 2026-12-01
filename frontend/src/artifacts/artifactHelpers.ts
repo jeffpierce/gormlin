@@ -46,7 +46,9 @@ export function artifactProvenance(receipt: ArtifactReceipt): string {
   const when = Date.parse(receipt.created_at);
   const parts = [
     receipt.author_agent ? `by ${receipt.author_agent.replace(/^agent:/, '')}` : '',
-    Number.isFinite(when) ? new Date(when).toLocaleString() : '',
+    // A record from before artifacts kept their time carries the host's 1970-01-01 sentinel: that is "not known", so no
+    // date is shown rather than 12/31/1969.
+    Number.isFinite(when) && when > 0 ? new Date(when).toLocaleString() : '',
     receipt.operation_id ? `run ${receipt.operation_id.slice(0, 8)}` : '',
     receipt.digest ? `sha256 ${receipt.digest.slice(0, 8)}` : '',
   ];

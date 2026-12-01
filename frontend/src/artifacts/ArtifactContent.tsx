@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 import { artifactPreviewDocument } from '../shell/artifactDocument';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
@@ -9,6 +9,7 @@ import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
 import { archiveSummary } from './archiveSummary';
 import { useArtifactFrame } from './artifactFrame';
+import { artifactFrameTheme, svgNaturalSize } from './artifactFrameTheme';
 
 type Fail = (cause: unknown) => string;
 
@@ -24,20 +25,31 @@ function escapeHTML(text: string): string { return text.replace(/[&<>"']/g, (cha
  * (artifactPreviewDocument) allows no network, no frames and no navigation. A page script error or a blocked navigation
  * is said above the page, logged with its cause, and Download stays available.
  */
-export function Frame({ html, title, kind = 'html', fail }: { html: string; title: string; kind?: 'html' | 'svg'; fail: Fail }) {
+export function Frame({ html, title, kind = 'html', fail }: { html: string; title: string; kind?: 'html' | 'svg' | 'document'; fail: Fail }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptNote, setScriptNote] = useState('');
+  const [height, setHeight] = useState<number | null>(null);
   const { name, note: blockedNote } = useArtifactFrame(fail);
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
-      if (event.source !== frame.current?.contentWindow || event.data?.type !== 'gormlin-artifact-error') return;
+      if (event.source !== frame.current?.contentWindow) return;
+      // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
+      if (event.data?.type === 'gormlin-artifact-size' && typeof event.data.height === 'number' && event.data.height > 0) { setHeight(Math.ceil(Math.max(48, event.data.height))); return; }
+      if (event.data?.type !== 'gormlin-artifact-error') return;
       fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
     };
     window.addEventListener('message', onMessage);
     return () => { window.removeEventListener('message', onMessage); };
   }, [fail]);
+  const doc = useMemo(() => artifactPreviewDocument(html, kind, artifactFrameTheme()), [html, kind]);
+  const style = kind === 'svg' ? drawingFrameStyle(html) : height === null ? undefined : { height };
   const note = blockedNote || scriptNote;
-  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className="gormlinArtifact__frame" title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(html, kind)} /></>;
+  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className={`gormlinArtifact__frame${kind === 'svg' ? ' gormlinArtifact__frame--drawing' : ''}`} style={style} title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} /></>;
+}
+/** A drawing's frame takes the drawing's shape: its natural size, scaled down to the width and the max height it has. */
+function drawingFrameStyle(markup: string): CSSProperties | undefined {
+  const size = svgNaturalSize(markup);
+  return size ? { width: `min(100%, ${size.width}px)`, aspectRatio: `${size.width} / ${size.height}`, height: 'auto' } : undefined;
 }
 function MediaObject({ preview, receipt, compact, fail }: { preview: Extract<ArtifactPreview, { kind: 'object' }>; receipt: ArtifactReceipt; compact: boolean; fail: Fail }) {
   const family = receipt.family; const title = receipt.title; const source = artifactImageSrc(preview.uri);
@@ -72,13 +84,15 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
   useEffect(() => {
     let active = true;
     void import('mermaid').then(({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
+      // The dark theme: light labels and lines on the app's surface (neutral drew black on the dark frame). Its edge-label
+      // chip (#585858 under #ccc text, 4.4:1) is darkened to pass AA.
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark', themeVariables: { edgeLabelBackground: '#2b2f36' } });
       return mermaid.render(`artifact-${Math.random().toString(36).slice(2)}`, source);
     }).then((result) => { if (active) setSvg(result.svg); }).catch((cause: unknown) => { if (active) { fail(cause); setFailed(true); } });
     return () => { active = false; };
   }, [source, fail]);
   if (failed) return <p role="alert">Diagram could not be rendered. You can still download the file.</p>;
-  return svg ? <>{note && <p role="alert">{note}</p>}<iframe className="gormlinArtifact__frame" title={title} name={name} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /></> : <p role="status">Rendering diagram…</p>;
+  return svg ? <>{note && <p role="alert">{note}</p>}<iframe className="gormlinArtifact__frame gormlinArtifact__frame--drawing" style={drawingFrameStyle(svg)} title={title} name={name} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /></> : <p role="status">Rendering diagram…</p>;
 }
 
 export function ArtifactContent({ receipt, preview, compact = false, surface = 'chat', onPreview }: {
@@ -106,7 +120,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
     case 'pdf': body = <div className="gormlinArtifact__pages">{preview.pages.slice(0, compact ? 1 : undefined).map((uri, index) =>
       <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt={`Page ${preview.first_page + index}`} onError={() => { fail('page_image_load_failed'); }} />)}</div>; break;
     case 'spreadsheet': body = <ArtifactSpreadsheet preview={preview} compact={compact} onPreview={onPreview} />; break;
-    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} fail={fail} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
+    case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} kind="document" fail={fail} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
     case 'presentation': body = preview.slides[0] ? <div>{note}<img className="gormlinArtifact__image" loading="lazy" src={artifactImageSrc(preview.slides[0])} alt={`${receipt.title}, slide 1`} onError={() => { fail('slide_image_load_failed'); }} /></div> : <p>No slides to preview.</p>; break;
     case 'archive': body = <div className="gormlinArtifact__archive"><strong>{archiveSummary(preview)}</strong><ul>{preview.entries.map((entry) => <li key={entry.name}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
     case 'file': body = <p>Preview is unavailable for this file type.</p>; break;
