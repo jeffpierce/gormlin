@@ -2,18 +2,22 @@ package heartbeatruntime
 
 import (
 	"context"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Service) observeRestartedExecution(ctx context.Context, o seam.HeartbeatOccurrence, exact bool, now time.Time) *seam.HeartbeatExecutionObservation {
 	if !exact {
 		return executionObservation("held", "restart_historical_provenance_unavailable", now)
 	}
-	wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
+	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-conversation.HistoricalTranscriptWakeMargin))
 	if err != nil {
+		s.transcriptReadFailed(string(o.OccurrenceID), err)
 		return executionObservation("observation_failed", "restart_transcript_read_failed", now)
 	}
+	s.transcriptRead.recovered(s.Logger, string(o.OccurrenceID))
 	if wake == nil || wake.Result == nil {
 		return executionObservation("held", "restart_operator_release_available", now)
 	}

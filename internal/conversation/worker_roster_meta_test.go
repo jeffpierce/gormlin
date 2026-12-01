@@ -126,10 +126,9 @@ func TestRosterOverChildrenWithSavedSummariesParsesNoTranscript(t *testing.T) {
 	}
 }
 
-// A summary that is missing (or saved before the transcript changed) is
-// answered by one parse, which saves the summary; a renamed title is in the
-// summary the rename saved, so the next cold read neither parses nor shows
-// the old title.
+// A summary that is missing (or saved before the transcript changed) falls
+// back to the parsed cache; a renamed title is in the summary the rename saved,
+// so the next cold read neither parses nor shows the old title.
 func TestConversationMetaParsesOnceWithoutASummaryAndFollowsARename(t *testing.T) {
 	s, _ := rosterMetaFixture(t, 2)
 	ctx := context.Background()
@@ -147,7 +146,7 @@ func TestConversationMetaParsesOnceWithoutASummaryAndFollowsARename(t *testing.T
 		t.Fatalf("meta without a summary: %+v %v", meta, err)
 	}
 	if parsed := s.transcriptFiles.loads.Load() - before; parsed != 1 {
-		t.Fatalf("meta without a summary parsed %d times, want 1", parsed)
+		t.Fatalf("meta without a summary parsed %d times, want one cached parse", parsed)
 	}
 	if err = setManualTitle(ctx, child, "renamed"); err != nil {
 		t.Fatal(err)

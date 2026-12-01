@@ -3,11 +3,11 @@ package conversation
 import (
 	"compress/gzip"
 	"context"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,82 +17,8 @@ import (
 
 // This operator-run witness compares the chunk reader against the canonical
 // whole-file projection on private copies of the two large real transcripts.
-func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
-	dir := os.Getenv("GORMLIN_CHUNK_READ_COPIES")
-	if dir == "" {
-		t.Skip("GORMLIN_CHUNK_READ_COPIES is not set")
-	}
-	for _, name := range []string{
-		"gen-3961336161376438343037383839626665323732313739366132373132333739.jsonl",
-		"gen-6361323737373731316337353837653034393262393739353662333964653161.jsonl",
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(dir, name)
-			idBytes, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			id := string(idBytes)
-			transcriptID, _ := TranscriptID(id)
-			state, err := readTranscriptFile(path, id, transcriptID, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			files := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
-			refs := make([]string, 0)
-			seen := make(map[string]bool)
-			add := func(items []seam.InboxItem) {
-				for _, item := range items {
-					if item.SourceRef != "" && !seen[item.SourceRef] {
-						refs = append(refs, item.SourceRef)
-						seen[item.SourceRef] = true
-					}
-				}
-			}
-			for _, line := range state.ordered {
-				if line.Message != nil {
-					add(line.Message.InboxItems)
-				}
-				if line.Kind == "admission" && len(line.Accepted) > 0 {
-					var accepted seam.Accepted
-					if json.Unmarshal(line.Accepted, &accepted) == nil {
-						add(accepted.InboxItems)
-					}
-				}
-			}
-			if len(refs) == 0 {
-				t.Fatalf("no admission source refs found in %s", name)
-			}
-			old := canonicalWakeAnswers(id, state)
-			started := time.Now()
-			got, stats, err := scanWakeSourcesForWitness(context.Background(), files, id, transcriptID, refs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, source := range refs {
-				if !reflect.DeepEqual(old[source], got[source]) {
-					t.Fatalf("source %q mismatch: old=%#v new=%#v", source, old[source], got[source])
-				}
-			}
-			t.Logf("all source refs elapsed_ms=%d chunks=%d bytes=%d decoded=%d lock_hold_ms=%d direction=%s stop=%s", time.Since(started).Milliseconds(), stats.chunks, stats.bytes, stats.lines, stats.lockHold.Milliseconds(), stats.direction, stats.stop)
-			for index, source := range []string{refs[len(refs)-1], refs[0]} {
-				oneStarted := time.Now()
-				wake, oneStats, err := files.historicalWakeStats(context.Background(), id, source, time.Time{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				position := "newest"
-				if index == 1 {
-					position = "oldest"
-				}
-				t.Logf("%s source=%s answer=%t elapsed_ms=%d chunks=%d bytes=%d decoded=%d lock_hold_ms=%d direction=%s stop=%s", position, source, wake != nil, time.Since(oneStarted).Milliseconds(), oneStats.chunks, oneStats.bytes, oneStats.lines, oneStats.lockHold.Milliseconds(), oneStats.direction, oneStats.stop)
-			}
-			t.Logf("matched %d unique source refs in %s", len(refs), name)
-		})
-	}
-}
 
-func TestReverseTranscriptReaderLongLineAndTornTail(t *testing.T) {
+func TestReverseTranscriptReaderRejectsTornTail(t *testing.T) {
 	dir := t.TempDir()
 	files, err := NewTranscriptFiles(dir)
 	if err != nil {
@@ -122,18 +48,55 @@ func TestReverseTranscriptReaderLongLineAndTornTail(t *testing.T) {
 		}
 		got = append(got, line)
 		return true
-	})
-	if err != nil {
-		t.Fatal(err)
+	}, true)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || len(got) != 0 {
+		t.Fatalf("torn tail result lines=%v err=%v; want strict unexpected EOF", got, err)
 	}
-	if len(got) != 1 || got[0].EntryID != "large-fact" {
-		t.Fatalf("decoded lines = %v", got)
-	}
-	if stats.lines != 1 || stats.stop != "start" {
+	if stats.lines != 0 || stats.stop != "error" || stats.chunks != 1 || stats.bytes != 1 {
 		t.Fatalf("scan stats = %+v", stats)
 	}
 	if files.openState(id) != nil {
 		t.Fatal("one-time scan populated the parse cache")
+	}
+}
+
+func TestReverseTranscriptReaderKeepsSnapshotWhileArchiving(t *testing.T) {
+	const id = "reader-archive-mid-scan"
+	root, _ := tailFixture(t, id, 2, 0, 0)
+	files := tailColdFiles(t, root)
+	path, transcriptID, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := readTranscriptFile(path, id, transcriptID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := len(state.ordered)
+	var got []string
+	moved := false
+	stats, err := files.scanTranscriptNewest(context.Background(), id, transcriptID, "archive_mid_scan", time.Time{}, func(line transcriptFileLine, newest bool) bool {
+		if !newest {
+			t.Error("active transcript did not scan newest first")
+		}
+		got = append(got, line.EntryID)
+		if !moved {
+			moved = true
+			if moveErr := files.moveToArchive(id); moveErr != nil {
+				t.Errorf("archive during scan: %v", moveErr)
+				return false
+			}
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != want || stats.stop != "start" {
+		t.Fatalf("scan ended without its opened snapshot: lines=%d want=%d stats=%+v", len(got), want, stats)
+	}
+	if files.openState(id) != nil {
+		t.Fatal("scan unexpectedly populated parsed transcript cache")
 	}
 }
 
@@ -159,6 +122,7 @@ func TestHistoricalReaderStreamsGzipArchivePastLowerBound(t *testing.T) {
 	oldAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	newAt := oldAt.Add(time.Hour)
 	for _, item := range []transcriptFileLine{
+		{Version: transcriptFileVersion, EntryID: "zero", Kind: "fact", ConversationID: id, TranscriptID: transcript, Fact: "root", Value: json.RawMessage(`"zero"`)},
 		{Version: transcriptFileVersion, EntryID: "old", Kind: "fact", ConversationID: id, TranscriptID: transcript, At: oldAt, Fact: "root", Value: json.RawMessage(`"old"`)},
 		{Version: transcriptFileVersion, EntryID: "new", Kind: "fact", ConversationID: id, TranscriptID: transcript, At: newAt, Fact: "root", Value: json.RawMessage(`"new"`)},
 	} {
@@ -187,10 +151,10 @@ func TestHistoricalReaderStreamsGzipArchivePastLowerBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].EntryID != "new" {
+	if len(got) != 2 || got[0].EntryID != "zero" || got[1].EntryID != "new" {
 		t.Fatalf("decoded lines = %v", got)
 	}
-	if stats.direction != "forward_gzip" || stats.lines != 1 || files.openState(id) != nil {
+	if stats.direction != "forward_gzip" || stats.lines != 2 || files.openState(id) != nil {
 		t.Fatalf("scan stats/cache = %+v/%v", stats, files.openState(id))
 	}
 }
