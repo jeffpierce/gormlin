@@ -261,6 +261,7 @@ func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *gen
 		appendMessage(&messages, turn.Role, current)
 		images.flush(&messages)
 	}
+	images.finish(&messages)
 	return messages, nil
 }
 

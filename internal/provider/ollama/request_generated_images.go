@@ -23,7 +23,8 @@ type generatedImages struct {
 	tally   provider.GeneratedImageReplay
 	notes   []string
 	images  []json.RawMessage
-	results int // tool results seen, against len(requestBuilder.calls)
+	held    []provider.HeldGeneratedImage // the images held, counted once placed
+	results int                           // tool results seen, against len(requestBuilder.calls)
 }
 
 // DeliversAssistantImage: an earlier generated image, whatever model, account
@@ -47,7 +48,7 @@ func (b *requestBuilder) assistantImage(block seam.ContentBlock, current *wireMe
 			value, _ := json.Marshal(data)
 			g.notes = append(g.notes, provider.GeneratedImageAttachedNote(block, sizeReason == provider.ReplayTooLargeDownscaled))
 			g.images = append(g.images, value)
-			g.tally.Sent(block, sizeReason)
+			g.held = append(g.held, provider.HeldGeneratedImage{Block: block, SizeReason: sizeReason})
 			return
 		}
 	}
@@ -62,7 +63,25 @@ func (b *requestBuilder) flushGeneratedImages() {
 		return
 	}
 	b.messages = append(b.messages, wireMessage{Role: "user", Content: strings.Join(g.notes, "\n"), Images: g.images})
-	g.notes, g.images = nil, nil
+	g.tally.Placed(g.held)
+	g.notes, g.images, g.held = nil, nil, nil
+}
+
+// finishGeneratedImages runs after the last turn. Images still held wait on a
+// tool call that never got its result: each goes as the note (reason
+// call_without_result) in a user message at the end instead of being dropped.
+func (b *requestBuilder) finishGeneratedImages() {
+	g := &b.generated
+	if len(g.held) == 0 {
+		return
+	}
+	note := strings.Join(g.tally.Unplaced(g.held), "\n")
+	if n := len(b.messages); n > 0 && b.messages[n-1].Role == "user" {
+		b.messages[n-1].Content += "\n" + note
+	} else {
+		b.messages = append(b.messages, wireMessage{Role: "user", Content: note})
+	}
+	g.notes, g.images, g.held = nil, nil, nil
 }
 
 // logGeneratedImages writes the per-dispatch replay line for the request

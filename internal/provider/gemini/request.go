@@ -72,6 +72,8 @@ type requestBuilder struct {
 	// content once every call so far has its response (request_model_images.go).
 	route    *seam.RouteModelCoordinate
 	pending  []wirePart
+	held     []provider.HeldGeneratedImage // the images in pending, counted once placed
+	heldSize int64
 	answered int
 }
 
@@ -137,6 +139,7 @@ func buildRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinitio
 	} else if err := b.turn("user", req.CurrentPromptInput()); err != nil {
 		return nil, plan, err
 	}
+	b.finishPending()
 	generation := &wireGenerationConfig{CandidateCount: 1}
 	if req.MaxTokens > 0 {
 		generation.MaxOutputTokens = int(req.MaxTokens)

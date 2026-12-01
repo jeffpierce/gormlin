@@ -16,6 +16,10 @@ import (
 // message's images, after the tool result, and is the note when the model
 // takes no images or its support is unknown (never guessed from the name).
 func encodeWithForeignImage(t *testing.T, modalities []string) (wireRequest, string) {
+	return encodeForeignImage(t, modalities, true)
+}
+
+func encodeForeignImage(t *testing.T, modalities []string, answered bool) (wireRequest, string) {
 	t.Helper()
 	hydrated, _ := json.Marshal(map[string]string{"encoding": "base64", "data": base64.StdEncoding.EncodeToString([]byte("png!"))})
 	image := seam.ContentBlock{Type: seam.ContentBlockImage, MediaType: "image/png", Size: 4, Data: hydrated,
@@ -32,6 +36,9 @@ func encodeWithForeignImage(t *testing.T, modalities []string) (wireRequest, str
 			{Role: seam.WorkingTurnUser, Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockToolResult,
 				ToolResult: &seam.ToolResult{ToolCallID: "call-1", Content: seam.TextContent("seen")}}}}},
 			{Role: seam.WorkingTurnUser, Content: seam.TextContent("what is in it?")}}}}
+	if !answered {
+		req.WorkingTurns.Turns = append(req.WorkingTurns.Turns[:2], req.WorkingTurns.Turns[3])
+	}
 	if modalities != nil {
 		req.RouteModel = &seam.RouteModelCoordinate{Capabilities: &seam.ModelCapabilities{InputModalities: modalities}}
 	}
@@ -69,6 +76,21 @@ func TestEarlierOpenAIImageReachesOllamaVisionModel(t *testing.T) {
 	}
 	for _, want := range []string{"history carried earlier generated images", "adapter=ollama", "receiving_model=gemma4:27b",
 		`made_by_models="gpt-6.2-sol=1"`, "replayed_as_input_image=1"} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("log missing %q: %s", want, log)
+		}
+	}
+}
+
+// imggate review 3: an image held behind a tool call that never got its
+// result is the note (call_without_result), never dropped and counted sent.
+func TestOllamaHeldImageBehindUnansweredCallIsTheNote(t *testing.T) {
+	wire, log := encodeForeignImage(t, []string{"text", "image"}, false)
+	raw, _ := json.Marshal(wire.Messages)
+	if strings.Contains(string(raw), `"images"`) || !strings.Contains(string(raw), "It is not re-sent") {
+		t.Fatalf("want the note: %s", raw)
+	}
+	for _, want := range []string{"replayed_as_input_image=0", "sent_as_text_note=1", `reasons="call_without_result=1"`} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("log missing %q: %s", want, log)
 		}

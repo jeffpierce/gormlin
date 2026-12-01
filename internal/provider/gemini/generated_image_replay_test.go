@@ -14,6 +14,10 @@ import (
 // user-role inlineData, never between a functionCall and its response, and
 // is the model-turn note when the model takes no images or support is unknown.
 func buildWithForeignImage(t *testing.T, modalities []string) (wireRequest, *requestPlan) {
+	return buildForeignImageRequest(t, modalities, true)
+}
+
+func buildForeignImageRequest(t *testing.T, modalities []string, answered bool) (wireRequest, *requestPlan) {
 	t.Helper()
 	hydrated, _ := json.Marshal(map[string]string{"encoding": "base64", "data": base64.StdEncoding.EncodeToString([]byte("png!"))})
 	image := seam.ContentBlock{Type: seam.ContentBlockImage, MediaType: "image/png", Size: 4, Data: hydrated,
@@ -28,6 +32,9 @@ func buildWithForeignImage(t *testing.T, modalities []string) (wireRequest, *req
 			{Sequence: 0, Role: seam.WorkingTurnUser, Content: seam.TextContent("draw a cat")},
 			{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.Content{Blocks: []seam.ContentBlock{image, call}}},
 			{Sequence: 2, Role: seam.WorkingTurnUser, Content: seam.Content{Blocks: []seam.ContentBlock{result}}}}}}
+	if !answered {
+		req.WorkingTurns.Turns[2].Content = seam.TextContent("what is in it?")
+	}
 	if modalities != nil {
 		req.RouteModel = &seam.RouteModelCoordinate{Capabilities: &seam.ModelCapabilities{InputModalities: modalities}}
 	}
@@ -67,6 +74,18 @@ func TestEarlierOpenAIImageReachesGeminiAsUserInlineData(t *testing.T) {
 	if imageAt < 0 || responseAt < 0 || imageAt <= responseAt || !strings.Contains(string(raw), "by gpt-6.2-sol") ||
 		strings.Contains(string(raw), "It is not re-sent") || plan.generated.InputImages != 1 {
 		t.Fatalf("image at %d, function response at %d, tally %+v: %s", imageAt, responseAt, plan.generated, raw)
+	}
+}
+
+// imggate review 3: an image held behind a functionCall that never got its
+// response is the note (call_without_result), never dropped and counted sent.
+func TestGeminiHeldImageBehindUnansweredCallIsTheNote(t *testing.T) {
+	wire, plan := buildForeignImageRequest(t, []string{"text", "image"}, false)
+	raw, _ := json.Marshal(wire.Contents)
+	g := plan.generated
+	if strings.Contains(string(raw), "inlineData") || !strings.Contains(string(raw), "It is not re-sent") ||
+		g.InputImages != 0 || g.Notes != 1 || g.Reasons["call_without_result"] != 1 || plan.media.userParts != 0 {
+		t.Fatalf("tally %+v media %+v: %s", g, plan.media, raw)
 	}
 }
 

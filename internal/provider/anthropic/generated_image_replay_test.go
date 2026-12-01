@@ -67,6 +67,26 @@ func TestEarlierOpenAIImageReachesClaudeAsUserImage(t *testing.T) {
 	}
 }
 
+// imggate review 3: an image held behind a tool call that never got its
+// result is the note (call_without_result), never dropped and counted sent.
+func TestHeldImageBehindUnansweredCallIsTheNote(t *testing.T) {
+	call := seam.ContentBlock{Type: seam.ContentBlockToolUse, ToolCall: &seam.ToolCall{ID: "toolu_1", Name: "look", Arguments: json.RawMessage(`{}`)}}
+	body, report, err := buildAPIRequest(RequestInput{Model: "claude-opus-5-5", MaxTokens: 1024,
+		Capabilities: &seam.ModelCapabilities{InputModalities: []string{"text", "image"}},
+		Messages: []Turn{{Role: "user", Content: seam.TextContent("draw a cat")},
+			{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{openAIGeneratedImage(), call}}},
+			{Role: "user", Content: seam.TextContent("what is in the picture?")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(body.Messages)
+	g := report.GeneratedImages
+	if strings.Contains(string(raw), `"type":"image"`) || !strings.Contains(string(raw), "It is not re-sent") ||
+		g.InputImages != 0 || g.Notes != 1 || g.Reasons["call_without_result"] != 1 {
+		t.Fatalf("report %+v body %s", g, raw)
+	}
+}
+
 func TestEarlierOpenAIImageIsTheNoteWithoutRecordedImageInput(t *testing.T) {
 	for reason, modalities := range map[string][]string{"model_no_image_input": {"text"}, "capability_unknown": nil} {
 		body, report := buildWithHistoryImage(t, modalities)

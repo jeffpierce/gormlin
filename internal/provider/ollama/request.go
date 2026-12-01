@@ -120,6 +120,7 @@ func (a *Adapter) encodeWithPlan(req seam.DispatchRequest, observe bool, plan *r
 			return nil, nil, err
 		}
 	}
+	b.finishGeneratedImages()
 	body := wireRequest{Model: req.Binding.VendorModelID, Messages: b.messages, Stream: req.Command.Stream}
 	if req.Purpose == "context_compaction" {
 		body.Think = false

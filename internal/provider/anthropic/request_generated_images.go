@@ -22,6 +22,7 @@ type generatedImages struct {
 	route   *seam.RouteModelCoordinate
 	tally   provider.GeneratedImageReplay
 	pending []apiContentBlock
+	held    []provider.HeldGeneratedImage // the images in pending, counted once placed
 	open    map[seam.OpaqueID]bool
 }
 
@@ -49,7 +50,7 @@ func (g *generatedImages) assistantImage(block seam.ContentBlock) (seam.ContentB
 			note := provider.GeneratedImageAttachedNote(block, sizeReason == provider.ReplayTooLargeDownscaled)
 			g.pending = append(g.pending, apiContentBlock{Type: "text", Text: &note},
 				apiContentBlock{Type: "image", Source: &apiImageSource{Type: "base64", MediaType: mediaType, Data: data}})
-			g.tally.Sent(block, sizeReason)
+			g.held = append(g.held, provider.HeldGeneratedImage{Block: block, SizeReason: sizeReason})
 			return block, false
 		}
 		reason = sizeReason
@@ -69,5 +70,26 @@ func (g *generatedImages) flush(messages *[]apiMessage) {
 	} else {
 		appendMessage(messages, "user", g.pending)
 	}
-	g.pending = nil
+	g.tally.Placed(g.held)
+	g.pending, g.held = nil, nil
+}
+
+// finish runs after the last turn. Images still held wait on a tool call that
+// never got its result: placing them would split that call from its result,
+// so each goes as the note (reason call_without_result) at the end of the
+// request instead of being dropped.
+func (g *generatedImages) finish(messages *[]apiMessage) {
+	if len(g.held) == 0 {
+		return
+	}
+	notes := make([]apiContentBlock, 0, len(g.held))
+	for _, note := range g.tally.Unplaced(g.held) {
+		notes = append(notes, apiContentBlock{Type: "text", Text: &note})
+	}
+	if n := len(*messages); n > 0 && (*messages)[n-1].Role == "user" {
+		(*messages)[n-1].Content = append((*messages)[n-1].Content, notes...)
+	} else {
+		appendMessage(messages, "user", notes)
+	}
+	g.pending, g.held = nil, nil
 }

@@ -93,9 +93,8 @@ func (b *requestBuilder) userSideImage(block seam.ContentBlock) bool {
 			if refusal == nil {
 				note := provider.GeneratedImageAttachedNote(block, sizeReason == provider.ReplayTooLargeDownscaled)
 				b.pending = append(b.pending, wirePart{Text: note, textPresent: true}, wirePart{InlineData: mustRaw(blob)})
-				b.plan.media.bytes += int64(size)
-				b.plan.media.userParts++
-				b.plan.generated.Sent(block, sizeReason)
+				b.held = append(b.held, provider.HeldGeneratedImage{Block: block, SizeReason: sizeReason})
+				b.heldSize += int64(size)
 				return true
 			}
 			reason = provider.ReplayBytesMissing
@@ -115,5 +114,29 @@ func (b *requestBuilder) flushPending() {
 		return
 	}
 	b.contents = append(b.contents, wireContent{Role: "user", Parts: b.pending})
-	b.pending = nil
+	b.plan.media.bytes += b.heldSize
+	b.plan.media.userParts += len(b.held)
+	b.plan.generated.Placed(b.held)
+	b.pending, b.held, b.heldSize = nil, nil, 0
+}
+
+// finishPending runs after the last turn. Images still held wait on a
+// function call that never got its response: placing them would split that
+// call from its response, so each goes as the note (reason
+// call_without_result) in a user-role content at the end instead of being
+// dropped.
+func (b *requestBuilder) finishPending() {
+	if len(b.held) == 0 {
+		return
+	}
+	parts := []wirePart{}
+	for _, note := range b.plan.generated.Unplaced(b.held) {
+		parts = append(parts, wirePart{Text: note, textPresent: true})
+	}
+	if n := len(b.contents); n > 0 && b.contents[n-1].Role == "user" {
+		b.contents[n-1].Parts = append(b.contents[n-1].Parts, parts...)
+	} else {
+		b.contents = append(b.contents, wireContent{Role: "user", Parts: parts})
+	}
+	b.pending, b.held, b.heldSize = nil, nil, 0
 }

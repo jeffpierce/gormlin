@@ -22,7 +22,23 @@ const (
 	ReplayTooLargeNote       = "too_large_note"
 	ReplayBytesMissing       = "bytes_missing"
 	ReplayFailureImage       = "failure_image"
+	// ReplayProviderRefused: the provider refused this account's earlier
+	// generated image as replayed input, so the host withholds the bytes for
+	// the rest of the process (message/images.go, WithheldGeneratedImageData).
+	ReplayProviderRefused = "provider_refused_replay"
+	// ReplayCallWithoutResult: the image was held for a user-side message
+	// after a tool call that never got its result, so it could not be placed
+	// without splitting that call from its result.
+	ReplayCallWithoutResult = "call_without_result"
 )
+
+// WithheldGeneratedImageData is the detached provider-view payload the host
+// puts on an earlier generated image it deliberately did not read, naming
+// why, so the adapter's note carries that reason rather than bytes_missing.
+func WithheldGeneratedImageData(reason string) json.RawMessage {
+	raw, _ := json.Marshal(map[string]string{"encoding": "withheld", "reason": reason})
+	return raw
+}
 
 // ModelImageInputFact reads the selected model's recorded input modalities.
 // A reported list is known (with or without "image"); none reported is
@@ -73,6 +89,11 @@ func GeneratedImageBytes(block seam.ContentBlock, maxBytes int) (data, mediaType
 	var payload struct {
 		Encoding string `json:"encoding"`
 		Data     string `json:"data"`
+		Reason   string `json:"reason"`
+	}
+	if len(block.Data) > 0 && json.Unmarshal(block.Data, &payload) == nil && payload.Encoding == "withheld" &&
+		payload.Reason == ReplayProviderRefused {
+		return "", "", ReplayProviderRefused, false
 	}
 	if len(block.Data) == 0 || json.Unmarshal(block.Data, &payload) != nil || payload.Encoding != "base64" || payload.Data == "" {
 		return "", "", ReplayBytesMissing, false
@@ -151,6 +172,33 @@ func (r *GeneratedImageReplay) Noted(block seam.ContentBlock, reason string) {
 	}
 	r.Notes++
 	r.record(block, reason)
+}
+
+// HeldGeneratedImage is one earlier generated image an encoder holds for a
+// user-side message until every tool call so far has its result. It is
+// counted when placed (Placed) or, if a call never gets its result, sent as
+// the note instead (Unplaced), so the count matches what the request carries.
+type HeldGeneratedImage struct {
+	Block      seam.ContentBlock
+	SizeReason string // "" or ReplayTooLargeDownscaled
+}
+
+// Placed counts held images that went into the request as image input.
+func (r *GeneratedImageReplay) Placed(held []HeldGeneratedImage) {
+	for _, h := range held {
+		r.Sent(h.Block, h.SizeReason)
+	}
+}
+
+// Unplaced counts held images that could not be placed and returns their
+// notes, which the encoder sends in their place.
+func (r *GeneratedImageReplay) Unplaced(held []HeldGeneratedImage) []string {
+	notes := make([]string, 0, len(held))
+	for _, h := range held {
+		r.Noted(h.Block, ReplayCallWithoutResult)
+		notes = append(notes, GeneratedMediaNote(h.Block))
+	}
+	return notes
 }
 
 func (r *GeneratedImageReplay) record(block seam.ContentBlock, reason string) {

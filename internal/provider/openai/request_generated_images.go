@@ -48,7 +48,7 @@ func (b *requestBuilder) generatedImageMessage(block seam.ContentBlock) (wireMes
 	b.replay.images++
 	b.replay.generated.Sent(block, reason)
 	return wireMessage{Role: "user", Content: note,
-		Parts: []wirePart{{Type: "text", Text: note}, {Type: "image", ImageURL: "data:" + mediaType + ";base64," + data}}}, true
+		Parts: []wirePart{{Type: "text", Text: note}, {Type: "image", ImageURL: "data:" + mediaType + ";base64," + data, generated: true}}}, true
 }
 
 // flushGeneratedImages places the held image messages once every function
