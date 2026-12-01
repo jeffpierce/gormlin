@@ -62,6 +62,48 @@ func TestDiscardedHoldIsNotCounted(t *testing.T) {
 	requireFields(t, settle(admissionsPerScan, false, false), "outcome=completed", "effect_state=observed")
 }
 
+func TestChildCaptureContentionWarnsOnceAfterThirdAttemptAndRecovers(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s := &Service{cfg: Config{Logger: log}, holds: map[seam.OpaqueID]holdState{}}
+	err := seam.TypedError{Code: seam.CodeRouteUnavailable, Retryability: seam.RetrySafeAfterBackoff,
+		Message:         "A child result is being saved right now. Retry in a moment.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "child_capture_in_progress"}}
+	for i := 0; i < 2; i++ {
+		s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
+	}
+	if strings.Count(out.String(), "level=WARN") != 0 || strings.Count(out.String(), "level=DEBUG") != 2 {
+		t.Fatalf("first two attempts were not debug only: %s", out.String())
+	}
+	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("third attempt did not emit exactly one warning: %s", out.String())
+	}
+	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("repeat emitted another warning: %s", out.String())
+	}
+	s.recoverHold("run-synthetic")
+	if strings.Count(out.String(), "DAG reconciliation recovered") != 1 || !strings.Contains(out.String(), "level=INFO") {
+		t.Fatalf("persistent hold recovery missing: %s", out.String())
+	}
+}
+
+func TestChildCaptureContentionWarnsAtThirtySeconds(t *testing.T) {
+	var out bytes.Buffer
+	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{}}
+	err := seam.TypedError{Code: seam.CodeRouteUnavailable, Retryability: seam.RetrySafeAfterBackoff,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "child_capture_in_progress"}}
+	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
+	state := s.holds["run-synthetic"]
+	state.first = time.Now().Add(-30 * time.Second)
+	s.holds["run-synthetic"] = state
+	s.hold("run-synthetic", "running", "source_reconcile", err, time.Second)
+	if strings.Count(out.String(), "level=WARN") != 1 {
+		t.Fatalf("30-second outage did not emit one warning: %s", out.String())
+	}
+}
+
 // passUnit runs f against one dag.pass unit and returns every record the
 // logger wrote, the pass event last.
 func passUnit(t *testing.T, s *Service, f func(*diag.Unit)) string {

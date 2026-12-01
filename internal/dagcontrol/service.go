@@ -73,6 +73,9 @@ type holdState struct {
 	reason string
 	until  time.Time
 	delay  time.Duration
+	first  time.Time
+	tries  int
+	warned bool
 	parked bool // its conversation no longer exists: it waits for one to come back, not for a timer
 }
 
@@ -137,6 +140,14 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	}
 	reason := stage + ":" + causeKey(err)
 	prior := s.holds[run]
+	now := time.Now()
+	tries, first, warned := 1, now, false
+	if prior.reason == reason {
+		tries, first, warned = prior.tries+1, prior.first, prior.warned
+		if first.IsZero() {
+			first = now
+		}
+	}
 	delay := prior.delay * 2
 	if delay < time.Second {
 		delay = time.Second
@@ -154,14 +165,36 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		}
 		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "hold_reason", reason, causeAttr(err),
 			"effect", "the run is not advanced or reconciled")
-	} else if prior.reason != reason {
-		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err), "elapsed", elapsed, "retry_in", delay, "effect", "this run was not advanced at the "+stage+" step; it is tried again after retry_in, other runs continue")
+	} else {
+		attrs := []any{"run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err), "elapsed", elapsed, "retry_in", delay,
+			"effect", "this run was not advanced at the " + stage + " step; it is tried again after retry_in, other runs continue"}
+		if tries >= 3 || now.Sub(first) >= 30*time.Second {
+			if !warned {
+				s.cfg.Logger.Warn("DAG reconciliation held", attrs...)
+			}
+			warned = true
+		} else {
+			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
+		}
 	}
 	if len(s.holds) >= 4096 {
 		clear(s.holds)
 	}
-	s.holds[run] = holdState{reason: reason, until: time.Now().Add(delay), delay: delay, parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
+	s.holds[run] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
+		parked: errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing}
 	return true
+}
+
+func (s *Service) recoverHold(run seam.OpaqueID) {
+	prior, ok := s.holds[run]
+	if !ok {
+		return
+	}
+	delete(s.holds, run)
+	if prior.warned {
+		s.cfg.Logger.Info("DAG reconciliation recovered", "receipt", true, "recovered", true, "run_id", run,
+			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries, "outage_ms", time.Since(prior.first).Milliseconds())
+	}
 }
 
 var _ seam.DAGControl = (*Service)(nil)

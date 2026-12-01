@@ -14,7 +14,7 @@ import (
 // than report no effect, because the next pass re-offers this attempt and the
 // review authority hands back the proposal it already holds.
 type offerEnd struct {
-	review  string // proposal_saved, discarded, failed, not_attempted
+	review  string // proposal_saved, discarded, failed, refused, not_attempted
 	dagSave string // saved, already_recorded, busy, unknown, failed
 	outcome seam.UnitOutcome
 	effect  seam.EffectState
@@ -33,6 +33,11 @@ const causeOfferAuthority = "worktree_offer_authority"
 func offerNotAttempted(err error) bool {
 	var typedErr seam.TypedError
 	return errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == causeOfferAuthority
+}
+
+func offerRefusedForRunOwner(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.UnderlyingCause.Source == "internal/review" && typed.UnderlyingCause.Type == "changeset_too_large"
 }
 
 func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved bool, saveErr error) offerEnd {
@@ -71,6 +76,9 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 		e.dagSave = "saved"
 		if offerCause != nil {
 			e.outcome = seam.UnitOutcomeFailed
+			if offerRefusedForRunOwner(offerCause) {
+				e.review, e.outcome, e.effect = "refused", seam.UnitOutcomeRefused, seam.EffectNone
+			}
 		}
 		if e.review == "not_attempted" {
 			e.effect = seam.EffectCommitted // only the DAG's record of the failure
@@ -91,6 +99,8 @@ func classifyOffer(state string, proposal seam.OpaqueID, offerCause error, saved
 func (e offerEnd) recordedFailure() bool {
 	return e.dagSave == "saved" && (e.review == "failed" || e.review == "not_attempted")
 }
+
+func (e offerEnd) runOwnerRefusal() bool { return e.review == "refused" }
 
 // reviewKept reports whether the review authority kept a proposal or discard.
 func (e offerEnd) reviewKept() bool {

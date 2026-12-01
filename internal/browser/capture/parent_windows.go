@@ -76,6 +76,7 @@ func Capture(ctx context.Context, childHWND uintptr, ownerPID uint32) (Result, e
 	dec := json.NewDecoder(bytes.NewReader(out.Bytes()))
 	dec.DisallowUnknownFields()
 	if decodeErr := dec.Decode(&reply); decodeErr != nil {
+		logUndecodableResponse(out.Bytes())
 		return Result{}, &Error{Code: "worker_protocol", Stage: "decode_response"}
 	}
 	var trailing any

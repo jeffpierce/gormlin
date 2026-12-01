@@ -216,9 +216,8 @@ func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage strin
 	}
 	unit.Count("runs_passed", 1)
 	if err == nil {
-		if s.noteSettled(run); due {
-			delete(s.holds, run.RunID)
-		}
+		s.noteSettled(run)
+		s.recoverHold(run.RunID)
 		return runResult{}
 	}
 	unit.Count("runs_held", 1) // counted only once hold recorded it

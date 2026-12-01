@@ -11,7 +11,7 @@ import (
 // offerFinishedWorktrees offers each completed attempt's worktree through the
 // review flow, one changeset per task. A worktree is offered once: its state
 // moves out of "active" whatever the outcome, and a failed offer is recorded
-// on the attempt for the operator rather than retried on every reconcile; a
+// on the attempt for the run owner rather than retried on every reconcile; a
 // transient failure is first retried a bounded number of times in place
 // (offerWithRetry). A
 // refused discard (the branch or worktree holds work) is such a failure.
@@ -25,9 +25,9 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 // cause), and offers whose proposal or discard the review authority kept. kept
 // can exceed saved when a DAG save fails or is busy after review persisted.
 type offerCounts struct {
-	saved, failed, kept int
-	failure             seam.Cause
-	failureUnit         *diag.Unit // the first failure's unit, ended once its notice is released
+	saved, failed, kept, refused int
+	failure                      seam.Cause
+	failureUnit                  *diag.Unit // the first failure's unit, ended once its notice is released
 }
 
 // offerFinishedWorktreesCounted offers as offerFinishedWorktrees does and
@@ -61,6 +61,8 @@ func (s *Store) offerFinishedWorktreesCounted(ctx context.Context, runID seam.Op
 			}
 			end, ok, err := s.offerAttemptWorktree(ctx, run, t, a)
 			switch {
+			case ok && end.runOwnerRefusal():
+				n.refused++
 			case ok && end.recordedFailure():
 				if n.failed++; n.failure.IsZero() {
 					n.failure, n.failureUnit = end.cause, end.unit

@@ -56,7 +56,12 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 		return "", nil
 	}
 	if len(paths) > MaxFiles {
-		return "", fmt.Errorf("review: worktree %s changed %d files since base %s; a changeset holds at most %d", offer.Worktree.Branch, len(paths), base, MaxFiles)
+		return "", seam.TypedError{Code: "ERR-REVIEW-CHANGESET-TOO-LARGE", Phase: seam.PhaseValidation,
+			Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+			Presentation: seam.PresentationUserAction,
+			Message:      fmt.Sprintf("not offered for review: %d files, the limit is %d; the branch is kept", len(paths), MaxFiles),
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "changeset_too_large",
+				Reason: fmt.Sprintf("files=%d;limit=%d;base=%s", len(paths), MaxFiles, base)}}
 	}
 	snapshot, err := s.captureWorktreePublication(ctx, offer.Worktree.Path, offer.Worktree)
 	if err != nil {

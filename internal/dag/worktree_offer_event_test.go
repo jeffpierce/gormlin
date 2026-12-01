@@ -55,6 +55,27 @@ func TestClassifyOfferKeepsBothOutcomes(t *testing.T) {
 	}
 }
 
+func TestOversizedChangesetIsKnownRunOwnerRefusal(t *testing.T) {
+	err := seam.TypedError{Code: "ERR-REVIEW-CHANGESET-TOO-LARGE", Phase: seam.PhaseValidation,
+		Message:         "not offered for review: 65 files, the limit is 64; the branch is kept",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "changeset_too_large", Reason: "files=65;limit=64;base=base-sha"}}
+	end := classifyOffer("offer_failed", "", err, true, nil)
+	if !end.runOwnerRefusal() || end.recordedFailure() || end.outcome != seam.UnitOutcomeRefused || end.effect != seam.EffectNone {
+		t.Fatalf("oversized changeset classification: %+v", end)
+	}
+	if !passCommitted(false, false, offerCounts{refused: 1}) {
+		t.Fatal("saved refusal record was not counted as a committed pass effect")
+	}
+	log, _, read := realDiagLogger(t, slog.LevelInfo)
+	_, unit := startDAGUnit(context.Background(), log, unitWorktreeOffer)
+	end.apply(unit)
+	unit.End(nil)
+	lines := unitLines(read(), unitWorktreeOffer)
+	if len(lines) != 1 || lines[0]["outcome"] != "refused" || lines[0]["effect_state"] != "none" || lines[0]["level"] != "INFO" {
+		t.Fatalf("refusal diagnostics: %v", lines)
+	}
+}
+
 // Through the real logger with a synthetic busy save after a proposal: the
 // event is superseded with a committed effect, not effect none, and names
 // both outcomes and the proposal.
