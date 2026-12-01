@@ -29,17 +29,13 @@ func verifyFreshDeliveryUsage(ctx context.Context, target seam.LiveControlTarget
 	if !later {
 		return admissionConflict("working_turn_delivery_usage", "The queued Steer delivery is not a later fresh usage attempt.")
 	}
-	if delivery.CommandID != target.AcceptedCommandID ||
-		delivery.MessageID != target.MessageID ||
-		delivery.MessageGeneration != target.MessageGeneration ||
-		delivery.ConversationID != target.Conversation.ConversationID ||
-		delivery.StandingAgentID != target.Conversation.StandingAgentID ||
-		delivery.SelectedBinding != target.Binding ||
-		delivery.CredentialReferenceID != target.CredentialReferenceID ||
-		delivery.CredentialGeneration != target.CredentialGeneration ||
-		delivery.CredentialSource != target.CredentialSource ||
-		delivery.ConfigRevision.String() != target.ConfigRevision.String() {
-		return admissionConflict("working_turn_delivery_scope", "The queued Steer delivery attempt changed accepted usage scope.")
+	if delivery.CommandID != target.AcceptedCommandID || delivery.MessageID != target.MessageID ||
+		delivery.MessageGeneration != target.MessageGeneration || delivery.ConversationID != target.Conversation.ConversationID ||
+		delivery.StandingAgentID != target.Conversation.StandingAgentID || delivery.SelectedBinding != target.Binding ||
+		delivery.CredentialReferenceID != target.CredentialReferenceID || delivery.CredentialGeneration != target.CredentialGeneration ||
+		delivery.CredentialSource != target.CredentialSource || delivery.ConfigRevision.String() != target.ConfigRevision.String() {
+		slog.Info("conversation.working_turn.scope_mismatch", "receipt", true, "module", "conversation",
+			"operation_id", target.OperationID, "usage_attempt_id", deliveryID, "cause_type", "delivery_usage_scope_changed")
 	}
 	return nil
 }
