@@ -21,8 +21,8 @@ Make each call from a chat (the agent calls the `artifact` tool). `W` is this di
 | video | `title:"Clip", path:"W\clip.mp4"` | a video player (2 s, moving colour, 32x32) |
 | markdown | `title:"Notes", path:"W\notes.md"` | the first lines rendered; the artifact also opens in the Board slot or badges the Artifacts tab |
 | code | `title:"Widget", path:"W\widget.go"` | highlighted Go |
-| code (toml) | `title:"Config", path:"W\config.toml", family:"code", language:"toml"` | highlighted TOML |
-| code (bash) | `title:"Build script", path:"W\build.sh", family:"code", language:"bash"` | highlighted shell |
+| code (toml) | `title:"Config", path:"W\config.toml"` (no family or language hint) | highlighted TOML; the header says `config.toml`, not `config.txt` |
+| code (bash) | `title:"Build script", path:"W\build.sh"` (no hint) | highlighted shell; the header says `build.sh` |
 | text | `title:"Plain notes", path:"W\notes.txt", family:"text"` | the text |
 | document | `title:"Plan", path:"W\plan.docx"` | a title card (no preview in chat); opens in the Board slot / badges the tab |
 | archive | `title:"Bundle", path:"W\bundle.zip"` | a title card |
@@ -42,5 +42,10 @@ Text families can also be sent as `content` instead of `path` (up to 1 MiB).
   image has Copy image; spreadsheets have Copy table; PDF has Go to page; text and markdown have Copy. The header shows who, when,
   which run and the sha256. Library header: "Open text artifacts automatically" off stops the Board-slot / badge behaviour
   (`artifact.auto_open` cause `auto_open_turned_off`, `artifact.pref_changed` INFO).
-- **Open in app** refuses anything outside the allowlist (documents, pictures, sound, video, plain data, web pages, zip):
+- **Blocked navigation is per frame.** Show the hostile page and a second html artifact (page.html) in the Artifacts tab, then click a link in
+  hostile.html. Only the hostile frame shows "attempted to navigate away"; page.html shows nothing and logs nothing. Each frame is named
+  `gormlin-artifact-preview-<16 hex>` and the shell addresses the event to that name.
+- **Truncation is said.** A text artifact over 1 MiB (e.g. `path` to a 3 MiB log) shows "Showing only the start of this ... file" in the viewer and
+  Copy reports "Copied only the shown start of the text"; a spreadsheet with more rows than loaded says "Copied only the N loaded rows of M".
+- **Open in app** refuses anything outside the allowlist (OOXML/ODF documents, raster pictures, sound, video, plain data, zip). html, htm, svg, xml, rtf, doc, xls and ppt are refused too (the default browser would show markup from file:// with no CSP; legacy Office files carry no mark-of-the-web); use Download or Reveal:
   a `file` artifact named `x.rdp` or `report.pdf.exe` logs INFO `artifact open_external refused` with `code=ERR-ARTIFACT-OPEN-BLOCKED`.
