@@ -144,7 +144,11 @@ test('a mounted usage dashboard still shows an observed reading when optional in
         flushSync(() => noticeRoot.render(React.createElement(UsageStrip, { windowNotice: notice?.text,
           contextWindowSource: 'gormlin_default', onUsageDetail: () => undefined })));
         const noticeRow = noticeHost.querySelector('.usage-strip__notice');
-        if (notice === undefined) assert.equal(noticeRow, null, `${reason} has no notice`);
+        if (reason === 'route_inventory_stale' || reason === 'binding_inventory_stale') {
+          assert.equal(noticeRow?.textContent,
+            `${selection.vendor_model_id}: compacting at Gormlin's default (50,000 tokens) until its limit is read.`,
+            `${reason} shows the window used while inventory refreshes`);
+        } else if (notice === undefined) assert.equal(noticeRow, null, `${reason} has no notice`);
         else {
           assert.equal(noticeRow?.textContent, notice.text, `${reason} notice is complete`);
           assert.match(notice.text, /[.!?]$/);

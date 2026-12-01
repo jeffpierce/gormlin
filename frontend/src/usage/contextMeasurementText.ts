@@ -160,6 +160,8 @@ export function contextWindowNotice(measurement: ContextWindowMeasurement): { re
   if (measurement.window_source === 'gormlin_default') {
     const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
     const tokens = measurement.window_tokens?.toLocaleString() ?? 'not reported';
+    if (quietRefreshReasons.has(reason)) return { key: `default:${reason}`,
+      text: `${model}: compacting at Gormlin's default (${tokens} tokens) until its limit is read.` };
     const cause = windowCause(measurement);
     if (cause === undefined) return undefined;
     return { key: `default:${reason}`, text: unreportedReasons.has(reason)
