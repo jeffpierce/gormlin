@@ -138,7 +138,7 @@ func (s *Store) refillOutboxCounted(ctx context.Context, bound int, st *refillSt
 					return
 				}
 				notices = append(notices, func() {
-					s.log.Warn("job result not queued: parent transcript unreadable", "job_id", r.JobTarget.JobID,
+					s.log.Debug("job result not queued: parent transcript unreadable", "module", "jobs", "job_id", r.JobTarget.JobID,
 						"conversation_id", parent, "cause", cause, "effect", "result remains retained; a later scan retries")
 				})
 				return

@@ -56,6 +56,9 @@ type Store struct {
 	rebuildAt     int
 	observerMu    sync.RWMutex
 	committed     ResultCommitted
+	resolutionMu  sync.RWMutex
+	parentStatus  seam.JobResultParentStatusReader
+	manualInbox   seam.JobResultManualInbox
 	deliveryEpoch seam.OpaqueID
 	queued        resultObservers // told when a result enters the outbox (outbox_signal.go)
 

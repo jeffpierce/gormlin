@@ -12,8 +12,8 @@ func init() {
 		Surface{
 			Name:    "jobs",
 			Pkg:     seamPkg,
-			Roots:   []string{"JobsListRequest", "JobTarget", "JobOutputQuery", "JobActionPageQuery", "JobActionPage", "JobCancelCommand", "JobResolveResourcesCommand", "JobAdmission", "JobList", "JobStatus", "JobOutputPage", "JobCancelAdmission", "JobGoalChoicesRequest", "JobGoalChoices", "JobGoalTagRequest", "GoalJobTagReceipt"},
-			Schemas: []string{"SchemaJobsList", "SchemaJobsStatus", "SchemaJobsOutput", "SchemaJobsActions", "SchemaJobsCancel", "SchemaJobsResolveResources", "SchemaJobsGoalChoices", "SchemaJobsGoalTag"},
+			Roots:   []string{"JobsListRequest", "JobTarget", "JobOutputQuery", "JobActionPageQuery", "JobActionPage", "JobCancelCommand", "JobResolveResourcesCommand", "JobAdmission", "JobList", "JobStatus", "JobOutputPage", "JobCancelAdmission", "JobGoalChoicesRequest", "JobGoalChoices", "JobGoalTagRequest", "GoalJobTagReceipt", "HeldJobResultsRequest", "HeldJobResultResolveRequest", "HeldJobResultList", "HeldJobResultResolveReply"},
+			Schemas: []string{"SchemaJobsList", "SchemaJobsStatus", "SchemaJobsOutput", "SchemaJobsActions", "SchemaJobsCancel", "SchemaJobsResolveResources", "SchemaJobsGoalChoices", "SchemaJobsGoalTag", "SchemaJobsHeldResults", "SchemaJobsHeldResultResolve"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{

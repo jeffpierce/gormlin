@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
@@ -72,7 +73,7 @@ func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) error {
 // transcripts it consults belong to the conversation store. Installing it is cheap and
 // synchronous. The recovery pass that reads parent transcripts is recoverCommandJobResults,
 // which composition starts in the background once the host is published.
-func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, conversations *conversation.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
+func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, conversations *conversation.Store, dagStore *dag.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
 	store, ok := authority.Store.(*jobs.Store)
 	if !ok {
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
@@ -80,6 +81,7 @@ func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, con
 	if err := store.InstallResultObserver(conversations.HoldsInboxSource); err != nil {
 		return nil, nil, fmt.Errorf("command jobs: result observer: %w", err)
 	}
+	store.SetJobResultResolutionDependencies(jobResultParentStatusReader{conversations: conversations, dag: dagStore}, conversations)
 	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil
 }
 

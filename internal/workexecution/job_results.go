@@ -39,6 +39,9 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 	}
 	e.notes.Recover(e.log, "job_results", "job result reconciliation recovered")
 	for _, row := range rows {
+		if row.State == seam.JobResultHeld && jobs.JobResultHoldIsFinal(row.ReasonCode) {
+			continue // lifecycle checks may settle it later; never repeat an uncertain wake
+		}
 		if err := ctx.Err(); err != nil {
 			return held
 		}
@@ -52,6 +55,25 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 			held = held || !(conversationMissing(deliveryErr) || jobs.JobResultHoldIsFinal(delivery.ReasonCode))
 		}
 		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
+		parentStatus := seam.JobResultParentStatus{State: seam.JobResultParentUnreadable, Cause: "parent_status_reader_unavailable"}
+		parentRecheckAvailable := false
+		if recordErr == nil && deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {
+			if evaluator, ok := e.jobResults.(interface {
+				EvaluateHeldJobResult(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobResultParentStatus, error)
+			}); ok {
+				parentRecheckAvailable = true
+				evaluated, status, evalErr := evaluator.EvaluateHeldJobResult(ctx, row.ResultID)
+				if evalErr != nil {
+					e.log.DebugContext(ctx, "job result hold parent status could not be evaluated", "module", "workexecution",
+						"result_id", row.ResultID, "job_id", row.Result.Source.JobID, "cause", boundedError(evalErr))
+				} else {
+					parentStatus = status
+					if evaluated.State == seam.JobResultDismissed {
+						delivery.State, delivery.ReasonCode = evaluated.State, evaluated.ReasonCode
+					}
+				}
+			}
+		}
 		if recordErr != nil {
 			held = true
 			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), boundedError(recordErr), "job result delivery retention incomplete",
@@ -74,9 +96,21 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 			}
 			e.log.Info("job result delivery observed", fields...)
 			if deliveryErr != nil && jobs.JobResultHoldIsFinal(delivery.ReasonCode) {
-				e.log.Warn("job result delivery held for review", "module", string(seam.ModuleConversation), "result_id", row.ResultID,
-					"job_id", row.Result.Source.JobID, "parent_operation_id", row.Result.Parent.OperationID, "reason", delivery.ReasonCode,
-					"cause", boundedError(deliveryErr), "effect", "the parent was not woken with this result and it is not retried; inspect the parent conversation")
+				switch parentStatus.State {
+				case seam.JobResultParentActive:
+					held = true // keep lifecycle rechecks armed; this never retries delivery
+					e.log.Warn("job result delivery held for review", "module", string(seam.ModuleConversation), "result_id", row.ResultID,
+						"job_id", row.Result.Source.JobID, "parent_conversation_id", row.Result.Parent.Conversation.ConversationID,
+						"parent_operation_id", row.Result.Parent.OperationID, "parent_work_origin_id", row.Result.Parent.ParentWorkOriginID,
+						"reason", delivery.ReasonCode, "cause", boundedError(deliveryErr),
+						"operator_action", "Deliver it to the chat or dismiss it in Jobs",
+						"effect", "the parent was not woken with this result and it is not retried; manual delivery may duplicate a wake")
+				case seam.JobResultParentUnreadable:
+					held = parentRecheckAvailable // retry only the parent-status read, not the held delivery
+					e.log.DebugContext(ctx, "job result remains held because parent status is unreadable", "module", string(seam.ModuleConversation),
+						"result_id", row.ResultID, "job_id", row.Result.Source.JobID, "parent_operation_id", row.Result.Parent.OperationID,
+						"cause", parentStatus.Cause, "delivery_cause", boundedError(deliveryErr), "effect", "held result remains unresolved without a warning")
+				}
 			}
 		}
 	}
@@ -116,8 +150,20 @@ func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
 	}
 	e.notes.Recover(e.log, "job_recovery", "job result recovery recovered")
 	held := e.deliverJobResults(ctx, revision)
-	e.log.Debug("job result recovery pass", "queued", queued, "unreadable_parents", unreadable, "held", held)
-	if unreadable > 0 || held {
+	parentRechecks := 0
+	if checker, ok := e.jobResults.(interface {
+		PendingHeldJobResultParentChecks(context.Context) (int, error)
+	}); ok {
+		var checkErr error
+		parentRechecks, checkErr = checker.PendingHeldJobResultParentChecks(ctx)
+		if checkErr != nil {
+			e.notes.Fail(e.log, slog.LevelWarn, "job_parent_rechecks", boundedError(checkErr), "held job parent recheck failed", "effect", "held results remain unchanged and parent checks retry at backoff", "cause", boundedError(checkErr))
+			parentRechecks = 1
+		}
+	}
+	e.log.Debug("job result recovery pass", "queued", queued, "unreadable_parents", unreadable,
+		"held_parent_rechecks", parentRechecks, "held", held)
+	if unreadable > 0 || held || parentRechecks > 0 {
 		delay := e.retry.arm(owed{recovery: true})
 		e.log.Debug("job result recovery retry armed", "retry_in", delay, "unreadable_parents", unreadable, "held", held)
 		return

@@ -165,6 +165,9 @@ func (s *Store) queuedRowsLocked(limit int) ([]seam.JobResultOutboxRecord, error
 // closed) and the retry of results that were held or whose parent could not be read. It reports how many it
 // queued and how many parents could not be read for a reason other than no longer existing.
 func (s *Store) RecoverJobResults(ctx context.Context) (queued, unreadable int, err error) {
+	if _, err = s.SettleEndedHeldJobResults(ctx); err != nil {
+		return 0, 0, err
+	}
 	queued, unreadable, _, err = s.refillOutboxBounded(ctx, 0)
 	return queued, unreadable, err
 }

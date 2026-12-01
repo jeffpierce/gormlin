@@ -33,7 +33,8 @@ func inboxRequestIdentity(cmd seam.InboxSubmit) ([]byte, error) {
 		Content         seam.Content            `json:"content"`
 		RouteModel      *seam.RouteModelIntent  `json:"route_model"`
 		FallbackBinding *seam.BindingCoordinate `json:"fallback_binding"`
-	}{cmd.Endpoint.PrincipalID, cmd.Mode, cmd.Content, cmd.RouteModel, cmd.FallbackBinding})
+		HostSourceRef   string                  `json:"host_source_ref"`
+	}{cmd.Endpoint.PrincipalID, cmd.Mode, cmd.Content, cmd.RouteModel, cmd.FallbackBinding, cmd.HostSourceRef})
 }
 
 func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.InboxItem, error) {
@@ -44,6 +45,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	}
 	if cmd.Mode != "accumulate" && cmd.Mode != "interrupt" {
 		return seam.InboxItem{}, admissionProtocol("inbox_mode", "Unknown inbox delivery mode.")
+	}
+	if (!cmd.HostAuthored && cmd.HostSourceRef != "") || len(cmd.HostSourceRef) > 512 || strings.ContainsAny(cmd.HostSourceRef, "\\r\\n") {
+		return seam.InboxItem{}, admissionProtocol("inbox_host_source", "The host inbox source reference is invalid.")
 	}
 	identity, err := inboxRequestIdentity(cmd)
 	if err != nil {
@@ -139,6 +143,9 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	sourceRef := ""
 	if cmd.HostAuthored {
 		operator, itemOrigin, sourceRef = false, seam.InboxOriginWake, "Host"
+		if cmd.HostSourceRef != "" {
+			sourceRef = cmd.HostSourceRef
+		}
 	}
 	origin.InboxOperator = &operator
 	command := seam.SendCommand{CommandID: cmd.ItemID, StandingAgentID: coord.StandingAgentID,

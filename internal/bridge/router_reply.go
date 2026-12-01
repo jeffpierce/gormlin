@@ -123,7 +123,17 @@ func typedCauseDetail(err error) string {
 		return outcome
 	}
 	value, ok := typedErrorValue(err)
-	if !ok || value.Code != seam.CodeOrphanHeld {
+	if !ok {
+		return ""
+	}
+	if value.Code == seam.CodeJobConflict && value.UnderlyingCause.Source == "internal/jobs" {
+		switch value.UnderlyingCause.Type {
+		case "parent_work_ended", "parent_conversation_gone", "parent_status_unreadable", "manual_inbox_unavailable", "resolution_in_progress":
+			return value.UnderlyingCause.Type
+		}
+		return ""
+	}
+	if value.Code != seam.CodeOrphanHeld {
 		return ""
 	}
 	cause := value.UnderlyingCause.Type

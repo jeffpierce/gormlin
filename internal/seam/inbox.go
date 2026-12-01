@@ -146,6 +146,8 @@ type InboxSubmit struct {
 	ExactTarget bool `json:"-"`
 	// HostAuthored is set only by host code, never by the inbox wire request.
 	HostAuthored bool `json:"-"`
+	// HostSourceRef is a host-owned retained source label for ordinary inbox items.
+	HostSourceRef string `json:"-"`
 	AttachmentCoordinate
 	ItemID     OpaqueID          `json:"item_id"`
 	Content    Content           `json:"content"`
