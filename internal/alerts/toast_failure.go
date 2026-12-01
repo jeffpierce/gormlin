@@ -110,11 +110,14 @@ func plainPowerShellCause(record string) string {
 	line := strings.SplitN(record, "\r", 2)[0]
 	line = strings.SplitN(line, "\n", 2)[0]
 	if _, message, ok := strings.Cut(line, ": \""); ok {
+		// Windows splits the record over several Error elements and puts the
+		// closing quote alone in a later one (seen 2026-11-30 20:33 PT), so the
+		// first line often has no closing quote: the message is still the cause.
 		if end := strings.LastIndex(message, "\""); end >= 0 {
 			message = message[:end]
-			if message != "" {
-				return message
-			}
+		}
+		if message = strings.TrimSpace(message); message != "" {
+			return message
 		}
 	}
 	if line == "" {
