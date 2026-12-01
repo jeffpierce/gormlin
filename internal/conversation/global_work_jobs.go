@@ -17,7 +17,7 @@ func (s *Store) readCommandJobActivity(ctx context.Context) (seam.CommandJobActi
 		return seam.CommandJobActivitySnapshot{ObservedAt: time.Now().UTC()}, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: safeDependencyCause(err)}
 	}
 	if !snapshot.Available || snapshot.Closing {
-		return snapshot, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t)", snapshot.Available, snapshot.Closing)}
+		return snapshot, &seam.GlobalWorkIssue{Reader: "command_job_activity", Cause: fmt.Sprintf("snapshot unavailable (available=%t closing=%t)", snapshot.Available, snapshot.Closing), Closing: snapshot.Closing}
 	}
 	return snapshot, nil
 }

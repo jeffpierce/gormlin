@@ -24,7 +24,7 @@ function boundedText(value: unknown, max: number): string | undefined {
 
 /** Read only the host's bounded typed cause and correlation identifiers. */
 export function typedFailureDetails(envelope: Record<string, unknown>, error: Record<string, unknown>): {
-  causeType?: string; cause?: TypedFailureCause; references?: TypedFailureReferences;
+  causeType?: string; causeDetail?: string; cause?: TypedFailureCause; references?: TypedFailureReferences;
 } {
   const underlying = object(error.underlying_cause) ? error.underlying_cause : null;
   const code = typeof error.code === 'string' ? error.code : '';
@@ -33,6 +33,7 @@ export function typedFailureDetails(envelope: Record<string, unknown>, error: Re
     && underlying.message.startsWith('ERR-TOOL-ITERATIONS: tool loop exceeded');
   const causeType = oldToolLimit ? 'tool_iterations_exceeded'
     : underlying && typeof underlying.type === 'string' && underlying.type.length <= 128 ? underlying.type : undefined;
+  const causeDetail = boundedText(error.cause_detail, 128);
   const cause = underlying === null ? undefined : {
     ...(boundedText(underlying.source, 128) ? { source: boundedText(underlying.source, 128) } : {}),
     ...(boundedText(underlying.type, 128) ? { type: boundedText(underlying.type, 128) } : {}),
@@ -50,5 +51,5 @@ export function typedFailureDetails(envelope: Record<string, unknown>, error: Re
   const references = operationId || receiptId || attemptIds?.length
     ? { ...(operationId ? { operationId } : {}), ...(receiptId ? { receiptId } : {}), ...(attemptIds?.length ? { attemptIds } : {}) }
     : undefined;
-  return { ...(causeType ? { causeType } : {}), ...(cause ? { cause } : {}), ...(references ? { references } : {}) };
+  return { ...(causeType ? { causeType } : {}), ...(causeDetail ? { causeDetail } : {}), ...(cause ? { cause } : {}), ...(references ? { references } : {}) };
 }

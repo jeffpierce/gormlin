@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 
+	reviewstate "github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,6 +20,11 @@ func (s *Store) readRunAgentNames(ctx context.Context, run seam.OpaqueID, review
 		return out
 	}
 	if review.err != nil {
+		if reviewstate.IsLoading(review.err) {
+			s.log.DebugContext(ctx, "run artifact agent attribution waiting for review load", "module", "jobs", "run_id", run,
+				"cause", fmt.Sprintf("%T", review.err), "decision", "attribution_deferred")
+			return out
+		}
 		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", review.err))
 		return out
 	}

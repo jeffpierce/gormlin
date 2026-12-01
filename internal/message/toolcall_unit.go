@@ -87,6 +87,20 @@ func (p ToolLoopParams) runToolCall(ctx context.Context, call tools.ToolCall, it
 	}
 	result = withToolTiming(result, started, time.Since(started))
 	tools.RecordCall(unit, call, result)
+	if p.HostShutdownStarted != nil && p.HostShutdownStarted() && result.Failure != nil && result.Failure.Kind == tools.FailureCancelled {
+		_, _, originalCause := tools.CallOutcome(call, result)
+		if originalCause.Source != "" {
+			unit.Set("cancellation_cause_source", originalCause.Source)
+		}
+		if originalCause.Type != "" {
+			unit.Set("cancellation_cause_type", originalCause.Type)
+		}
+		if originalCause.Detail != "" {
+			unit.Set("cancellation_cause_detail", originalCause.Detail)
+		}
+		unit.SetCause(seam.Cause{Code: seam.CodeCancelled, Source: "internal/message",
+			Type: seam.HostShutdownCauseType, Detail: originalCause.Detail})
+	}
 
 	stopRetain := unit.Stage("retain")
 	result, oversize, retentionErr := p.retainToolCompleted(call, result)

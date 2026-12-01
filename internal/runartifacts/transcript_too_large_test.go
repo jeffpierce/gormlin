@@ -30,15 +30,14 @@ func (h *hugeTranscripts) LoadTranscript(ctx context.Context, id seam.OpaqueID) 
 	return h.truthTranscripts.LoadTranscript(ctx, id)
 }
 
-// A finished run whose transcript is too large to copy is recorded with a transcript_too_large issue and a receipt,
-// not left pending: before 2026-11-29 it was decoded and refused again at every start, and each time warned
-// 'run transcript evidence unavailable' with only '*objects.Error' for a cause.
+// A finished run whose transcript is too large to copy is recorded with a transcript_too_large issue and a DEBUG receipt,
+// not left pending or reported as a failed read.
 func TestFinishedRunWithATranscriptTooLargeToCopyIsRecordedOnce(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	sources := &stateSources{state: "completed"}
 	logs := &bytes.Buffer{}
-	first, _ := startedStore(root, sources, slog.New(slog.NewTextHandler(logs, nil)))
+	first, _ := startedStore(root, sources, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	reader := &hugeTranscripts{}
 	first.transcripts, first.transcriptTargets = reader, reader
 
@@ -50,7 +49,7 @@ func TestFinishedRunWithATranscriptTooLargeToCopyIsRecordedOnce(t *testing.T) {
 	if strings.Contains(text, "level=WARN") {
 		t.Fatalf("a transcript that is too large to copy warned; it is a receipt:\n%s", text)
 	}
-	if !strings.Contains(text, "run transcript evidence not copied") || !strings.Contains(text, "objects_code=too_large") || !strings.Contains(text, "conversation_id=first") {
+	if !strings.Contains(text, "level=DEBUG") || !strings.Contains(text, "run transcript evidence not copied") || !strings.Contains(text, "objects_code=too_large") || !strings.Contains(text, "conversation_id=first") {
 		t.Fatalf("no receipt naming the conversation and the object store's too_large refusal:\n%s", text)
 	}
 	got := truthQuery(t, first)

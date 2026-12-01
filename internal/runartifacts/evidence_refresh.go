@@ -43,10 +43,8 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 			out.Unchanged = true
 			return out, nil
 		} else if recorded {
-			// Not a warning: a run's record moved after its evidence was recorded (a late result, a retry, a cancellation
-			// settling), so its evidence is refreshed, which is the design (evidence_record.go). It was a WARN until
-			// 2026-11-29 and filled Diagnostics with ~30 lines at a start that nobody could act on (Jeff, 13:16 PT:
-			// 'fix it or kill the log').
+			// A late result, retry, or settled cancellation moved the run after its evidence record;
+			// refresh the evidence to match the current revision.
 			s.log.DebugContext(ctx, "run evidence export", "run_id", runID, "cause", "run_changed_after_export", "recorded_revision", revision,
 				"run_revision", info.Revision, "run_state", info.State)
 		} else {
@@ -104,7 +102,7 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	}
 	if pending != "" {
 		out.Pending = pending
-		s.log.InfoContext(ctx, "run evidence not recorded", "run_id", runID, "cause", pending, "run_revision", info.Revision, "run_state", info.State,
+		s.log.DebugContext(ctx, "run evidence not recorded", "run_id", runID, "cause", pending, "run_revision", info.Revision, "run_state", info.State,
 			"effect", "what was exported shows on the Board; the run is exported again at the next start")
 		return out, nil
 	}
@@ -140,9 +138,7 @@ func (s *Store) refreshOutputJobs(ctx context.Context, runID seam.OpaqueID, jobs
 				// cause_type=evidence_exit_unobserved) that nobody could act on.
 				s.settleOutput(key, "run output evidence not copied", attrs...)
 			} else if cause := outputUnsettled(job, err); cause == "command_job_not_ended" || cause == "command_output_closing" {
-				// The job is still running or its output is still closing: the next sweep exports it. This was a WARN
-				// in Diagnostics every few minutes ('Run output evidence refresh incomplete: The command output is not
-				// a terminal resource owned by this run', Mon 2026-11-30 15:02-15:07 PT) that nobody could act on.
+				// The job is still running or its output is still closing; the next sweep tries again.
 				s.deferOnMove(key, "run output evidence refresh incomplete", append(attrs, "pending", cause)...)
 			} else {
 				s.warnOnTransition(key, "run output evidence refresh incomplete", attrs...)

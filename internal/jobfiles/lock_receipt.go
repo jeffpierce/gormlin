@@ -2,8 +2,7 @@ package jobfiles
 
 import "time"
 
-// lockSlow is when a hold of the jobs-home mutex is logged as a warning: every reader and every control write of
-// every job waits behind it for that long.
+// lockSlow is when a hold of the jobs-home mutex is logged as long-hold timing telemetry.
 const lockSlow = 50 * time.Millisecond
 
 // lockNoted is the least wait or hold that is logged at all (Debug), so a quick placement check is not a log line
@@ -24,13 +23,12 @@ func (s *Store) lockFor(site string) (unlock func()) {
 }
 
 // lockReceipt says how long one caller waited for the jobs-home mutex and, separately, how long it then held it,
-// and for what (site) on whose behalf (caller). A hold over lockSlow is an INFO receipt naming the holder, never
-// a warning: Jeff ruled (Mon 2026-11-30 10:11 PT, prime:496) that lock holds reach the log and metrics only,
-// never Diagnostics, at any threshold - he cannot act on them. The caller must not hold mu.
+// and for what (site) on whose behalf (caller). Long holds are developer timing telemetry, so they stay at DEBUG.
+// The caller must not hold mu.
 func (s *Store) lockReceipt(site string, wait, held time.Duration) {
 	switch {
 	case held > lockSlow:
-		s.log.Info("jobs home lock held long", "receipt", true, "module", "jobs", "site", site, "caller", callerOutsideJobfiles(),
+		s.log.Debug("jobs home lock held long", "receipt", true, "module", "jobs", "site", site, "caller", callerOutsideJobfiles(),
 			"lock_wait_us", wait.Microseconds(), "lock_held_us", held.Microseconds(),
 			"effect", "every other job read and write, control writes included, waited for this hold")
 	case held >= lockNoted || wait >= lockNoted:

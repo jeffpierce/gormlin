@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"errors"
 	"log/slog"
 	"time"
 
@@ -153,7 +154,9 @@ func (u *Unit) build(err error, p any, ended time.Time) (UnitEvent, unitRoute) {
 		ev.EffectInvalid = boundText(string(setEffect), maxKeyBytes)
 	}
 	ev.OperatorActionable, ev.Durable = actionable, durable
-	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable)
+	shutdownCancellation := hostShutdownCancellation(err) ||
+		(setCause.Code == seam.CodeCancelled && setCause.Type == seam.HostShutdownCauseType)
+	ev.MustRecord, ev.Level = unitSeverity(ev.Outcome, ev.Effect, ev.Panicked, actionable, shutdownCancellation)
 	if durable && !ev.MustRecord {
 		ev.MustRecord = true // at its own level: a durable mark never raises one
 	}
@@ -249,7 +252,19 @@ func resolveEffect(set seam.EffectState, outcome seam.UnitOutcome) seam.EffectSt
 // system working) and follows the floor at INFO unless its producer marked
 // it operator-actionable; then, like an unknown effect, it is a WARN that
 // every floor writes.
-func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked, actionable bool) (must bool, level slog.Level) {
+func hostShutdownCancellation(err error) bool {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return typed.Code == seam.CodeCancelled && typed.UnderlyingCause.Type == seam.HostShutdownCauseType
+	}
+	var pointer *seam.TypedError
+	return errors.As(err, &pointer) && pointer != nil && pointer.Code == seam.CodeCancelled && pointer.UnderlyingCause.Type == seam.HostShutdownCauseType
+}
+
+func unitSeverity(o seam.UnitOutcome, e seam.EffectState, panicked, actionable, shutdownCancellation bool) (must bool, level slog.Level) {
+	if shutdownCancellation && o == seam.UnitOutcomeCancelled {
+		return false, slog.LevelDebug
+	}
 	switch {
 	case panicked, o.MustRecord():
 		return true, slog.LevelError

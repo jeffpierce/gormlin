@@ -73,8 +73,9 @@ function RunArtifacts({ artifacts, runId }: { readonly artifacts: DAGJobsArtifac
   const readError = artifacts.error;
   const hadList = artifacts.model !== undefined;
   useEffect(() => {
-    if (readError) reportActiveUIEvent({ level: 'warn', event: 'jobs.artifacts.read_failed', surface: 'jobs', cause: readError, fields: { run_id: runId, earlier_list_shown: hadList } });
-  }, [readError, runId]);
+    if (readError && artifacts.errorLifecycle !== 'host_shutdown') reportActiveUIEvent({ level: 'warn', event: 'jobs.artifacts.read_failed', surface: 'jobs',
+      cause: readError, fields: { run_id: runId, earlier_list_shown: hadList } });
+  }, [artifacts.errorLifecycle, readError, runId]);
   const failed = artifacts.commands.some((record) => record.kind !== 'capture' && record.error !== '');
   const failures = failed ? <div className="dagJobs__artifacts"><ArtifactCommandFailures artifacts={artifacts} kinds={['open', 'revert']} /></div> : null;
   if (!artifacts.model) return failures;

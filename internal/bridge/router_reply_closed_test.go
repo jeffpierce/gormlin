@@ -23,17 +23,17 @@ func TestReplyAfterPageCloseIsObservedWithoutErrorNoise(t *testing.T) {
 		name, wantLevel, wantMessage string
 		err                          error
 	}{
-		{"closed", "INFO", "bridge.page_closed", fmt.Errorf("retired: %w", io.ErrClosedPipe)},
+		{"closed", "DEBUG", "bridge.page_closed", fmt.Errorf("retired: %w", io.ErrClosedPipe)},
 		{"live failure", "ERROR", "bridge: post failed", errors.New("transport failed")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
 			r := &Router{ch: replyChannelFailure{err: tc.err},
-				log: slog.New(slog.NewTextHandler(&output, nil))}
+				log: slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 			r.post("reply", struct{}{}, "corr")
 			got := output.String()
 			if !strings.Contains(got, "level="+tc.wantLevel) || !strings.Contains(got, tc.wantMessage) ||
-				(tc.wantLevel == "INFO" && (!strings.Contains(got, "decision=page_closed") || !strings.Contains(got, "cause=io.ErrClosedPipe"))) {
+				(tc.wantLevel == "DEBUG" && (!strings.Contains(got, "decision=page_closed") || !strings.Contains(got, "cause=io.ErrClosedPipe"))) {
 				t.Fatalf("unexpected post receipt: %s", got)
 			}
 		})

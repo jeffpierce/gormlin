@@ -135,6 +135,24 @@ func TestUnitTypedErrorInEitherFormKeepsCauseAndSeverity(t *testing.T) {
 	}
 }
 
+func TestUnitHostShutdownCancellationIsDebug(t *testing.T) {
+	log, sink := unitLogger(slog.LevelDebug)
+	_, u := StartUnit(context.Background(), log, UnitSpec{Kind: "tool.call", Module: seam.ModuleMessage})
+	u.SetOutcome(seam.UnitOutcomeCancelled)
+	u.SetCause(seam.Cause{Code: seam.CodeCancelled, Source: "internal/message", Type: seam.HostShutdownCauseType, Detail: "context canceled"})
+	u.Set("cancellation_cause_source", "context")
+	u.Set("cancellation_cause_type", "canceled")
+	u.Set("cancellation_cause_detail", "context canceled")
+	u.End(nil)
+	ev := onlyUnit(t, sink)
+	wantField(t, ev, "outcome", "cancelled")
+	wantField(t, ev, "cause.type", seam.HostShutdownCauseType)
+	wantField(t, ev, "fields.cancellation_cause_type", "canceled")
+	if lvl := unitRecords(sink)[0].Level; lvl != slog.LevelDebug {
+		t.Fatalf("level = %v, want DEBUG", lvl)
+	}
+}
+
 // An effect the producer set to something unnamed is unknown and visible at
 // WARN; an omitted effect keeps its outcome-based default.
 func TestUnitInvalidEffectIsUnknownAtWarn(t *testing.T) {
