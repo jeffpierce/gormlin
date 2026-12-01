@@ -53,6 +53,12 @@ func TestHandlerUnknownProfileUsesPersonalAndSetupAbout(t *testing.T) {
 		len(got.Recent) != 1 || got.Recent[0].Subject != "PERSONAL" || len(got.About) != 1 || got.About[0].Subject != "ABOUT" {
 		t.Fatalf("unknown-profile fallback = %+v", got)
 	}
+	if got.ProfileFallback != "unknown profile typo; used personal and about" {
+		t.Fatalf("fallback explanation = %q", got.ProfileFallback)
+	}
+	if got.ProfileRevision != 1 || got.ConfigRevision != 1 {
+		t.Fatalf("fallback revisions = profile/config %d/%d, want 1/1", got.ProfileRevision, got.ConfigRevision)
+	}
 	if !strings.Contains(logs.String(), `requested_profile=typo`) || !strings.Contains(logs.String(), `cause_type=bootstrap_unknown_profile`) {
 		t.Fatalf("fallback log does not name the unknown profile and cause: %s", logs.String())
 	}
