@@ -14,9 +14,11 @@ func legacyJobSourceBinding(accepted seam.Accepted, usage seam.UsageAttribution)
 	selected := accepted.SelectedBinding
 	if selected.ModelBindingID == "" || selected.AccountID == "" || selected.RouteInstanceID == "" ||
 		selected.RouteTypeID == "" || selected.VendorModelID == "" || !selected.ExecutionMode.Valid() ||
-		usage.SelectedBinding != selected ||
-		usage.CredentialReferenceID == "" || usage.CredentialGeneration <= 0 || usage.Metadata.BillingLaneID == "" {
+		usage.SelectedBinding == (seam.BindingCoordinate{}) || usage.CredentialReferenceID == "" || usage.CredentialGeneration <= 0 || usage.Metadata.BillingLaneID == "" {
 		return seam.WorkBindingIntent{}, admissionConflict("job_source_binding_authority", "The producing binding, credential, or payer evidence is unavailable.")
+	}
+	if usage.SelectedBinding != selected {
+		return seam.WorkBindingIntent{}, admissionConflict("job_source_binding_mismatch", "The producing binding differs from the accepted binding.")
 	}
 	return seam.WorkBindingIntent{ModelBindingID: selected.ModelBindingID, AccountID: selected.AccountID,
 		RouteInstanceID: selected.RouteInstanceID, RouteTypeID: selected.RouteTypeID, VendorModelID: selected.VendorModelID,

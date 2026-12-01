@@ -55,7 +55,7 @@ func (s *Store) checkChildControlGuard(ctx context.Context, origin seam.OpaqueID
 			return admissionProtocol("child_control_guard_missing", "The child control revision is unavailable.")
 		}
 		if b.pending != nil {
-			changed, operation := b.changed, b.pending.operation
+			changed, operation, ceiling := b.changed, b.pending.operation, b.controlWaitCeiling
 			b.mu.Unlock()
 			unlock()
 			if release != nil {
@@ -63,7 +63,7 @@ func (s *Store) checkChildControlGuard(ctx context.Context, origin seam.OpaqueID
 			}
 			childLog(s).Info("conversation.child.control_wait", "receipt", true, "module", "conversation",
 				"work_origin_id", origin, "pending_operation_id", operation, "cause_type", "child_control_pending")
-			if err := waitForWorkAdmissionChange(ctx, changed, operation); err != nil {
+			if err := waitForWorkAdmissionChange(ctx, changed, origin, operation, ceiling, childLog(s)); err != nil {
 				return err
 			}
 			continue

@@ -3,7 +3,9 @@ package conversation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,12 +14,13 @@ import (
 var workAdmissionBoundaries sync.Map // map[seam.OpaqueID]*workAdmissionBoundary
 
 type workAdmissionBoundary struct {
-	mu               sync.Mutex
-	changed          chan struct{}
-	pending          *pendingWorkAdmission
-	lastAcknowledged seam.OpaqueID
-	lastCommand      seam.OpaqueID
-	lastProducer     seam.WorkProducerIdentity
+	mu                 sync.Mutex
+	changed            chan struct{}
+	controlWaitCeiling time.Duration
+	pending            *pendingWorkAdmission
+	lastAcknowledged   seam.OpaqueID
+	lastCommand        seam.OpaqueID
+	lastProducer       seam.WorkProducerIdentity
 }
 
 type pendingWorkAdmission struct {
@@ -51,10 +54,17 @@ func signalWorkAdmissionBoundaryLocked(b *workAdmissionBoundary) {
 	b.changed = make(chan struct{})
 }
 
-func waitForWorkAdmissionChange(ctx context.Context, changed <-chan struct{}, operation seam.OpaqueID) error {
+const childControlWaitCeiling = 10 * time.Second
+
+func waitForWorkAdmissionChange(ctx context.Context, changed <-chan struct{}, origin, operation seam.OpaqueID, ceiling time.Duration, logger *slog.Logger) error {
 	if err := ctx.Err(); err != nil {
 		return unsettledWorkAdmission(operation, err)
 	}
+	if ceiling <= 0 {
+		ceiling = childControlWaitCeiling
+	}
+	timer := time.NewTimer(ceiling)
+	defer timer.Stop()
 	select {
 	case <-changed:
 		if err := ctx.Err(); err != nil {
@@ -63,6 +73,12 @@ func waitForWorkAdmissionChange(ctx context.Context, changed <-chan struct{}, op
 		return nil
 	case <-ctx.Done():
 		return unsettledWorkAdmission(operation, ctx.Err())
+	case <-timer.C:
+		if logger != nil {
+			logger.Warn("conversation.child.control_wait_ceiling", "module", "conversation", "receipt", true,
+				"work_origin_id", origin, "pending_operation_id", operation, "ceiling", ceiling.String())
+		}
+		return unsettledWorkAdmission(operation, admissionProtocol("child_control_pending", "The child admission is still settling."))
 	}
 }
 

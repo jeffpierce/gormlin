@@ -1,10 +1,12 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
-	"io"
+	"errors"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -60,7 +62,8 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	})
 	producer := seam.JobProducer{PrincipalID: "principal", OperationID: accepted.OperationID, UsageAttemptID: "attempt", ToolCallID: "tool",
 		ConversationID: "conversation", StandingAgentID: "agent", ConfigRevision: accepted.ConfigRevision, Origin: &origin}
-	store := &Store{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	var logs bytes.Buffer
+	store := &Store{log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	qualified, parent, err := store.QualifyJobProducer(ctx, producer)
 	if err != nil || !reflect.DeepEqual(qualified, producer) || parent.RouteModel != nil ||
 		parent.Binding.CredentialReferenceID != "credential" || parent.Binding.BillingLaneID != "payer" ||
@@ -71,6 +74,9 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
 		t.Fatal("unobserved tool call accepted")
 	}
+	if !strings.Contains(logs.String(), "conversation.job_source.legacy_usage_authority") || !strings.Contains(logs.String(), "level=INFO") || !strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("accepted usage/snapshot difference lacks INFO receipt: %s", logs.String())
+	}
 	producer.ToolCallID = "tool"
 	usageSource.mu.Lock()
 	usageSource.source = jobSourceUsageFixture{seam.UsageAttemptView{Attribution: seam.UsageAttribution{AttemptID: "attempt", OperationID: accepted.OperationID,
@@ -79,6 +85,15 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	usageSource.mu.Unlock()
 	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
 		t.Fatal("usage binding from another route/account/model produced a hybrid job binding")
+	} else {
+		var typed seam.TypedError
+		if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "job_source_binding_mismatch" || !strings.Contains(typed.Message, "differs from the accepted binding") {
+			t.Fatalf("binding mismatch cause/message: %#v (%v)", typed, err)
+		}
+	}
+	if !strings.Contains(logs.String(), "conversation.job_source.binding_mismatch") || !strings.Contains(logs.String(), "cause=job_source_binding_mismatch") ||
+		!strings.Contains(logs.String(), "accepted_binding_id=binding") || !strings.Contains(logs.String(), "usage_binding_id=other-binding") {
+		t.Fatalf("binding mismatch lacks both binding ids in warning: %s", logs.String())
 	}
 }
 

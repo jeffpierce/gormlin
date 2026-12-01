@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -20,6 +21,7 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 	for {
 		var pendingChanged <-chan struct{}
 		var pendingOperation seam.OpaqueID
+		var pendingCeiling time.Duration
 		release, err := func() (func(), error) {
 			st, err := s.childStateEntry()
 			if err != nil {
@@ -73,6 +75,7 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 			if b.pending != nil {
 				pendingChanged = b.changed
 				pendingOperation = b.pending.operation
+				pendingCeiling = b.controlWaitCeiling
 				b.mu.Unlock()
 				if releaseScope != nil {
 					releaseScope()
@@ -129,7 +132,7 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 		}
 		childLog(s).Info("conversation.child.control_wait", "receipt", true, "module", "conversation",
 			"work_origin_id", origin, "operation_id", operation, "pending_operation_id", pendingOperation, "cause_type", "child_control_pending")
-		if err := waitForWorkAdmissionChange(ctx, pendingChanged, pendingOperation); err != nil {
+		if err := waitForWorkAdmissionChange(ctx, pendingChanged, origin, pendingOperation, pendingCeiling, childLog(s)); err != nil {
 			return nil, err
 		}
 	}
