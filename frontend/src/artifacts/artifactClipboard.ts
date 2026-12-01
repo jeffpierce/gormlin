@@ -12,6 +12,13 @@ export function sheetAsTSV(preview: Extract<ArtifactPreview, { kind: 'spreadshee
   return preview.rows.map((row) => row.map(clean).join('\t')).join('\n');
 }
 
+/** What Copy table says it copied: all of the sheet, or only the rows loaded so far (the rest load from the viewer). */
+export function tableCopied(preview: Extract<ArtifactPreview, { kind: 'spreadsheet' }>): string {
+  const total = preview.sheets.find((sheet) => sheet.name === preview.sheet)?.total_rows ?? preview.rows.length;
+  if (!preview.truncated && preview.rows.length >= total) return 'Copied table.';
+  return `Copied only the ${preview.rows.length.toLocaleString()} loaded rows of ${total.toLocaleString()}. Load more rows, or download the file, for the rest.`;
+}
+
 /** A picture on the clipboard as PNG (the only image type browsers accept), converted through a canvas when it is not one. */
 export async function copyImage(uri: string): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.clipboard || typeof ClipboardItem === 'undefined') throw new Error('clipboard_unavailable');

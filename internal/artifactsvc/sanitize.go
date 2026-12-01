@@ -100,8 +100,11 @@ func capFileName(name string) string {
 }
 
 // openAllowedExtensions are the only file types Open in app will hand to the OS
-// default handler: documents, pictures, sound and video, plain data and web
-// pages (which open in the browser, not as a program). It is an allowlist
+// default handler: OOXML/ODF documents, raster pictures, sound and video and
+// plain data. Markup that renders (.svg .html .htm .xml) is excluded because the
+// default browser would show it from file:// with no CSP, and .doc .xls .ppt .rtf
+// are excluded because app-written files carry no mark-of-the-web. Those can
+// still be previewed in the viewer, revealed or downloaded. It is an allowlist
 // because the agent chooses the file name for a "file" artifact, and the set of
 // Windows/macOS/Linux types that run or install code (.exe .rdp .msc .iso .jnlp
 // .xbap .wsc .appinstaller .library-ms .diagcab .slk .iqy .xlam .theme .ocx .vhd
@@ -110,9 +113,8 @@ func capFileName(name string) string {
 // revealed, downloaded and previewed as bytes, but is never launched.
 var openAllowedExtensions = map[string]bool{
 	".pdf": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true, ".ico": true, ".avif": true,
-	".svg": true, ".html": true, ".htm": true,
-	".txt": true, ".md": true, ".markdown": true, ".csv": true, ".tsv": true, ".json": true, ".xml": true, ".yaml": true, ".yml": true, ".log": true, ".rtf": true,
-	".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true, ".odt": true, ".ods": true, ".odp": true,
+	".txt": true, ".md": true, ".markdown": true, ".csv": true, ".tsv": true, ".json": true, ".yaml": true, ".yml": true, ".log": true,
+	".docx": true, ".xlsx": true, ".pptx": true, ".odt": true, ".ods": true, ".odp": true,
 	".mp3": true, ".wav": true, ".ogg": true, ".oga": true, ".flac": true, ".m4a": true, ".aac": true, ".opus": true,
 	".mp4": true, ".webm": true, ".mov": true, ".mkv": true, ".avi": true, ".m4v": true,
 	".zip": true,

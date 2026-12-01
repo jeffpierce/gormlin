@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { copyImage, copyText, sheetAsTSV } from './artifactClipboard';
+import { copyImage, copyText, sheetAsTSV, tableCopied } from './artifactClipboard';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
 import { hasSource } from './ArtifactSource';
 
@@ -32,10 +32,10 @@ export function ArtifactToolbar({ receipt, preview, client, zoom, onZoom, page, 
     {preview?.kind === 'presentation' && <><button type="button" onClick={() => onSlide(Math.max(0, slide - 1))} disabled={slide === 0}>Previous slide</button><span>Slide {slide + 1} of {preview.slides.length}</span><button type="button" onClick={() => onSlide(Math.min(preview.slides.length - 1, slide + 1))} disabled={slide >= preview.slides.length - 1}>Next slide</button></>}
     {hasSource(receipt) && <button type="button" onClick={() => onSource(!source)} aria-pressed={source}>{source ? 'Preview' : 'Source'}</button>}
     {preview?.kind === 'text' && receipt.family === 'code' && <button type="button" onClick={() => onWrap(!wrap)} aria-pressed={wrap}>Wrap lines</button>}
-    {preview?.kind === 'text' && <button type="button" onClick={() => copy('text', () => copyText(preview.text))}>Copy</button>}
-    {preview?.kind === 'object' && receipt.family === 'image' && <button type="button" onClick={() => copy('image', () => copyImage(preview.uri))}>Copy image</button>}
-    {preview?.kind === 'spreadsheet' && <button type="button" onClick={() => copy('table', () => copyText(sheetAsTSV(preview)))}>Copy table</button>}
-    {copied && <span role="status" className="gormlinArtifact__copied">Copied {copied}.</span>}
+    {preview?.kind === 'text' && <button type="button" onClick={() => copy(preview.truncated ? 'Copied only the shown start of the text: the file is longer. Download it for the rest.' : 'Copied text.', () => copyText(preview.text))}>Copy</button>}
+    {preview?.kind === 'object' && receipt.family === 'image' && <button type="button" onClick={() => copy('Copied image.', () => copyImage(preview.uri))}>Copy image</button>}
+    {preview?.kind === 'spreadsheet' && <button type="button" onClick={() => copy(tableCopied(preview), () => copyText(sheetAsTSV(preview)))}>Copy table</button>}
+    {copied && <span role="status" className="gormlinArtifact__copied">{copied}</span>}
     {download !== null && <a href={download} download={receipt.filename || undefined}>Download</a>}
     <button type="button" onClick={() => { void client.openExternal(receipt).catch(onFailure); }}>Open in app</button>
     <button type="button" onClick={() => { void client.reveal(receipt).catch(onFailure); }}>Reveal</button>

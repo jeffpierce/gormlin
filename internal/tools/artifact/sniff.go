@@ -96,7 +96,7 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 		if legacyTextKind(kindHint) {
 			d = legacyDetected(kindHint)
 		} else {
-			d = sniffText(data, byExt, known, familyHint, kindHint, languageHint)
+			d = keepTextExtension(sniffText(data, byExt, known, familyHint, kindHint, languageHint), name)
 		}
 	}
 	overridden := false
@@ -124,7 +124,7 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 func sniffContent(data []byte, name, familyHint, kindHint, languageHint string) (detected, bool) {
 	ext := strings.ToLower(filepath.Ext(name))
 	byExt, known := extensions[ext]
-	d := sniffText(data, byExt, known, familyHint, kindHint, languageHint)
+	d := keepTextExtension(sniffText(data, byExt, known, familyHint, kindHint, languageHint), name)
 	if legacyTextKind(kindHint) {
 		d = legacyDetected(kindHint)
 	}
@@ -181,7 +181,7 @@ func sniffPath(f *os.File, size int64, name, familyHint, kindHint, languageHint 
 	if textOK && !isBinary {
 		ext := strings.ToLower(filepath.Ext(name))
 		byExt, known := extensions[ext]
-		d := sniffText([]byte(text), byExt, known, familyHint, kindHint, languageHint)
+		d := keepTextExtension(sniffText([]byte(text), byExt, known, familyHint, kindHint, languageHint), name)
 		return d, (familyHint != "" && familyHint != d.family) || (kindHint != "" && kindHint != d.family) ||
 			(languageHint != "" && d.family != "code") || (known && byExt.family != d.family), nil
 	}

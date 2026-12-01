@@ -7,11 +7,9 @@ import { artifactFailure } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
+import { useArtifactFrame } from './artifactFrame';
 
 type Fail = (cause: unknown) => string;
-
-/** The CEF shell arms its navigation block on frames with exactly this name (shim_artifact_navigation.c); every artifact iframe carries it. */
-export const ARTIFACT_FRAME_NAME = 'gormlin-artifact-preview';
 
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const valid = hljs.getLanguage(language) ? language : 'plaintext';
@@ -27,18 +25,18 @@ function escapeHTML(text: string): string { return text.replace(/[&<>"']/g, (cha
  */
 export function Frame({ html, title, kind = 'html', fail }: { html: string; title: string; kind?: 'html' | 'svg'; fail: Fail }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [note, setNote] = useState('');
+  const [scriptNote, setScriptNote] = useState('');
+  const { name, note: blockedNote } = useArtifactFrame(fail);
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (event.source !== frame.current?.contentWindow || event.data?.type !== 'gormlin-artifact-error') return;
-      fail('page_script_exception'); setNote('The artifact page reported a script error. You can still download the file.');
+      fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
     };
-    const onBlocked = (): void => { fail('navigation_blocked'); setNote('The artifact attempted to navigate away and was blocked.'); };
     window.addEventListener('message', onMessage);
-    window.addEventListener('gormlin-artifact-navigation-blocked', onBlocked);
-    return () => { window.removeEventListener('message', onMessage); window.removeEventListener('gormlin-artifact-navigation-blocked', onBlocked); };
+    return () => { window.removeEventListener('message', onMessage); };
   }, [fail]);
-  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className="gormlinArtifact__frame" title={title} name={ARTIFACT_FRAME_NAME} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(html, kind)} /></>;
+  const note = blockedNote || scriptNote;
+  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className="gormlinArtifact__frame" title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(html, kind)} /></>;
 }
 function MediaObject({ preview, receipt, compact, fail }: { preview: Extract<ArtifactPreview, { kind: 'object' }>; receipt: ArtifactReceipt; compact: boolean; fail: Fail }) {
   const family = receipt.family; const title = receipt.title; const source = artifactImageSrc(preview.uri);
@@ -69,6 +67,7 @@ function RemoteMarkup({ source, inline, family, title, fail }: { source: string;
 function Mermaid({ source, title, fail }: { source: string; title: string; fail: Fail }) {
   const [svg, setSvg] = useState('');
   const [failed, setFailed] = useState(false);
+  const { name, note } = useArtifactFrame(fail);
   useEffect(() => {
     let active = true;
     void import('mermaid').then(({ default: mermaid }) => {
@@ -78,7 +77,7 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
     return () => { active = false; };
   }, [source, fail]);
   if (failed) return <p role="alert">Diagram could not be rendered. You can still download the file.</p>;
-  return svg ? <iframe className="gormlinArtifact__frame" title={title} name={ARTIFACT_FRAME_NAME} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /> : <p role="status">Rendering diagram…</p>;
+  return svg ? <>{note && <p role="alert">{note}</p>}<iframe className="gormlinArtifact__frame" title={title} name={name} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /></> : <p role="status">Rendering diagram…</p>;
 }
 
 export function ArtifactContent({ receipt, preview, compact = false, surface = 'chat', onPreview }: {

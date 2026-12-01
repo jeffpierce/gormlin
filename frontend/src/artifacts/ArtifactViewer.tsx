@@ -65,6 +65,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
     <ArtifactToolbar receipt={receipt} preview={preview} client={client} zoom={zoom} onZoom={setZoom} page={page} onPage={setPage} source={source} onSource={setSource}
       wrap={wrap} onWrap={setWrap} slide={slide} onSlide={setSlide} onFailure={actionFailed} />
     {error && <p className="gormlinArtifact__error" role="alert">{error}</p>}
+    {preview?.kind === 'text' && preview.truncated && <p className="gormlinArtifact__note" role="status">Showing only the start of this {formatArtifactSize(receipt.size)} file. Download it for the rest.</p>}
     {/* CSS zoom scales whatever the family drew; PDF pages scale by width instead. */}
     <div className="gormlinArtifact__viewerBody" style={receipt.family === 'pdf' || source ? undefined : { zoom }}>{body}</div>
   </section>;

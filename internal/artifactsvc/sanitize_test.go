@@ -87,12 +87,12 @@ func TestSanitizeFileNameInvariants(t *testing.T) {
 func TestOpenAllowlist(t *testing.T) {
 	for _, name := range []string{"setup.exe", "run.BAT", "x.ps1", "page.hta", "link.lnk", "s.js", "a.docm", "m.jar", "x.command",
 		"a.rdp", "a.msc", "a.iso", "a.jnlp", "a.xbap", "a.wsc", "a.ps1xml", "a.psc1", "a.settingcontent-ms", "a.appinstaller", "a.library-ms",
-		"a.diagcab", "a.slk", "a.iqy", "a.xlam", "a.theme", "a.ocx", "a.vhd", "a.cab", "noext", "report.pdf.exe", "x.unknownthing"} {
+		"page.html", "p.HTM", "t.svg", "d.xml", "d.rtf", "d.doc", "d.xls", "d.ppt", "a.diagcab", "a.slk", "a.iqy", "a.xlam", "a.theme", "a.ocx", "a.vhd", "a.cab", "noext", "report.pdf.exe", "x.unknownthing"} {
 		if _, blocked := OpenBlocked(name); !blocked {
 			t.Errorf("%s must not be launched", name)
 		}
 	}
-	for _, name := range []string{"report.pdf", "data.xlsx", "deck.pptx", "notes.md", "image.png", "archive.zip", "page.HTML", "clip.mp4", "tone.wav", "t.svg"} {
+	for _, name := range []string{"report.pdf", "data.xlsx", "deck.pptx", "notes.md", "image.png", "archive.zip", "clip.mp4", "tone.wav", "d.docx", "data.csv"} {
 		if ext, blocked := OpenBlocked(name); blocked {
 			t.Errorf("%s blocked by %s", name, ext)
 		}

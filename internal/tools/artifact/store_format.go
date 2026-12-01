@@ -122,6 +122,9 @@ func compatibleFilename(name, family, media string) string {
 	if info, ok := extensions[ext]; ok && info.family == family && info.mediaType == media {
 		return name
 	}
+	if family == "text" && keepTextExtension(detected{family: family}, name).extension != "" {
+		return name
+	}
 	preferred := extensionFor(detected{family: family, mediaType: media})
 	switch media {
 	case "image/jpeg":

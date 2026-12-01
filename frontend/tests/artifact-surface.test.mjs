@@ -16,6 +16,7 @@ const surface = await server.ssrLoadModule('/src/artifacts/artifactSurface.ts');
 const slot = await server.ssrLoadModule('/src/review/BoardReviewSlot.tsx');
 const tabs = await server.ssrLoadModule('/src/shell/StageTabBar.tsx');
 const content = await server.ssrLoadModule('/src/artifacts/ArtifactContent.tsx');
+const frameModule = await server.ssrLoadModule('/src/artifacts/artifactFrame.ts');
 const toolReceipt = await server.ssrLoadModule('/src/shell/useArtifactToolReceipt.ts');
 const clipboard = await server.ssrLoadModule('/src/artifacts/artifactClipboard.ts');
 const prefs = await server.ssrLoadModule('/src/artifacts/artifactPreferences.ts');
@@ -133,15 +134,29 @@ test('a pending change keeps the slot: Change | Artifact tabs, Change selected, 
 });
 
 
-test('every artifact iframe carries the name the CEF shell arms its navigation block on', () => {
-  assert.equal(content.ARTIFACT_FRAME_NAME, 'gormlin-artifact-preview');
-  const frame = renderToStaticMarkup(createElement(content.Frame, { html: '<p>hi</p>', title: 'T', fail: () => '' }));
-  assert.match(frame, /<iframe[^>]* name="gormlin-artifact-preview"/);
-  assert.match(frame, /sandbox="allow-scripts"/);
+test('every artifact iframe carries its own name under the prefix the CEF shell arms its navigation block on', () => {
+  assert.equal(frameModule.ARTIFACT_FRAME_PREFIX, 'gormlin-artifact-preview-');
+  const names = [];
+  for (let i = 0; i < 3; i += 1) {
+    const frame = renderToStaticMarkup(createElement(content.Frame, { html: '<p>hi</p>', title: 'T', fail: () => '' }));
+    const name = /<iframe[^>]* name="(gormlin-artifact-preview-[0-9a-f]{16})"/.exec(frame)?.[1];
+    assert.ok(name, frame); names.push(name);
+    assert.match(frame, /sandbox="allow-scripts"/);
+  }
+  assert.equal(new Set(names).size, 3, 'frames must not share a name, or one blocked navigation would be reported by all');
   const doc = renderToStaticMarkup(createElement(content.ArtifactContent, { receipt: receipt('document'), preview: { kind: 'document', html: '<p>d</p>', images: [], fidelity: 'faithful', notes: [] } }));
-  assert.match(doc, /name="gormlin-artifact-preview"/);
+  assert.match(doc, /name="gormlin-artifact-preview-[0-9a-f]{16}"/);
 });
 
+test('a blocked-navigation event is for exactly the frame it names', () => {
+  const mine = frameModule.newArtifactFrameName();
+  const event = (detail) => new CustomEvent(frameModule.ARTIFACT_NAVIGATION_BLOCKED, { detail });
+  assert.equal(frameModule.blockedForFrame(event({ frame: mine }), mine), true);
+  assert.equal(frameModule.blockedForFrame(event({ frame: frameModule.newArtifactFrameName() }), mine), false);
+  assert.equal(frameModule.blockedForFrame(event({ frame: '' }), mine), false);
+  assert.equal(frameModule.blockedForFrame(event(null), mine), false);
+  assert.equal(frameModule.blockedForFrame(new Event(frameModule.ARTIFACT_NAVIGATION_BLOCKED), mine), false);
+});
 test('an older result with no id is matched to the host record by digest and version, or reported missing', async () => {
   const mine = receipt('svg', { id: 'd'.repeat(32), version: 2 });
   const client = { list: async (query) => { assert.equal(query.conversation, 'conv'); return [receipt('svg'), mine]; } };
@@ -181,4 +196,9 @@ test('a sheet copies as tab-separated rows, provenance names who, when, which ru
     prefs.setAutoOpen(false); assert.equal(prefs.getAutoOpen(), false);
     prefs.setAutoOpen(true); assert.equal(prefs.getAutoOpen(), true);
   } finally { delete globalThis.localStorage; }
+});
+test('Copy table says when it copied only the loaded rows of a longer sheet', () => {
+  const sheet = (rows, total, truncated) => ({ kind: 'spreadsheet', sheets: [{ name: 'S', total_rows: total, total_cols: 1 }], sheet: 'S', row_offset: 0, rows: rows.map((r) => [r]), col_count: 1, columns: ['A'], truncated });
+  assert.equal(clipboard.tableCopied(sheet(['a', 'b'], 2, false)), 'Copied table.');
+  assert.match(clipboard.tableCopied(sheet(['a', 'b'], 5000, true)), /Copied only the 2 loaded rows of 5,?000/);
 });
