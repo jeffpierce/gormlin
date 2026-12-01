@@ -68,3 +68,34 @@ func TestResumeRestoresExactDurableContinuation(t *testing.T) {
 		t.Fatal("stale resume restored a binding")
 	}
 }
+
+func TestResumeAfterOperatorStopAndPauseCanStartFreshTurn(t *testing.T) {
+	ctx := context.Background()
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h, originalTarget{}, nil)
+	caller := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p", DirectHumanRequest: true}
+	spec := seam.GoalSpec{Objective: "continue after stop", Target: seam.GoalTarget{StandingAgentID: "a", Original: seam.ConversationCoordinate{ConversationID: "c", StandingAgentID: "a", HeadID: "h"}}}
+	created, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "create-stop-resume", Action: seam.GoalCreate, Spec: &spec}, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := s.EvaluateGoalBoundary(ctx, seam.GoalContinuationObservation{GoalID: created.GoalID, BoundaryOperationID: "stopped-turn", OperatorStop: true})
+	if err != nil || stopped.Outcome != seam.GoalBoundaryAwaitOperator {
+		t.Fatalf("stop boundary: %+v %v", stopped, err)
+	}
+	paused, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "pause-after-stop", Action: seam.GoalPause, GoalID: created.GoalID, GoalRevision: created.Revision}, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := s.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "resume-after-stop", Action: seam.GoalResume, GoalID: created.GoalID, GoalRevision: paused.Revision}, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := s.ResumeRecoveryCandidate(ctx, "p", resumed)
+	if err != nil || candidate != nil {
+		t.Fatalf("Resume must start a fresh turn after a stopped turn: candidate=%+v err=%v", candidate, err)
+	}
+}

@@ -102,10 +102,11 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	}
 	if outcome == seam.OutcomeCancelled && len(matchedInterrupts) == 0 {
 		logCancellationClassification(snapshot, observation.HostShutdown, decision, view.State)
-		if observation.OperatorStop {
+		if observation.OperatorStop && decision.Outcome == seam.GoalBoundaryAwaitOperator {
 			slog.Default().Info("goal turn stopped by operator; goal stays active", "module", "goals", "receipt", true,
 				"goal_id", snapshot.GoalID, "operation_id", snapshot.OperationID,
-				"next_continuation_trigger", "operator's next message in this chat or the regular goal check-in")
+				"decision_id", decision.DecisionID, "decision", decision.Outcome, "goal_state_observed", view.State,
+				"next_continuation_trigger", "operator's next message in this chat or the 10-minute goal check-in")
 		}
 	}
 	if len(matchedInterrupts) > 0 {
