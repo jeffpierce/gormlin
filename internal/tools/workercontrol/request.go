@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -34,12 +36,46 @@ func decode(raw []byte) (request, error) {
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return p, errors.New("worker_control arguments must be an object")
 	}
-	for _, key := range []string{"target", "waiter"} {
-		if _, present := fields[key]; present {
-			return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
+	var action string
+	if err := json.Unmarshal(fields["action"], &action); err != nil {
+		return p, errors.New("invalid worker_control arguments")
+	}
+	decodeRaw := raw
+	if action == "stop" || action == "steer" || action == "detach" {
+		used := map[string]bool{"action": true, "operation_id": true}
+		switch action {
+		case "steer":
+			used["text"], used["mode"] = true, true
+		case "detach":
+			used["job_id"], used["waiter_id"] = true, true
+		}
+		filtered := make(map[string]json.RawMessage, len(fields))
+		var ignored []string
+		for key, value := range fields {
+			if used[key] {
+				filtered[key] = value
+			} else {
+				ignored = append(ignored, key)
+			}
+		}
+		fields = filtered
+		if len(ignored) > 0 {
+			sort.Strings(ignored)
+			slog.Debug("worker_control ignored unused arguments", "module", "worker_control", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+		}
+		var err error
+		decodeRaw, err = json.Marshal(filtered)
+		if err != nil {
+			return p, errors.New("invalid worker_control arguments")
+		}
+	} else {
+		for _, key := range []string{"target", "waiter"} {
+			if _, present := fields[key]; present {
+				return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
+			}
 		}
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
+	d := json.NewDecoder(bytes.NewReader(decodeRaw))
 	d.DisallowUnknownFields()
 	if d.Decode(&p) != nil || d.Decode(&struct{}{}) != io.EOF {
 		return p, errors.New("invalid worker_control arguments")

@@ -1,9 +1,11 @@
 package workercontrol
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -111,6 +113,43 @@ func invokeWorkerTool(t *testing.T, control Control, args string) tools.ToolResu
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
+	for _, tc := range []struct {
+		action, args, ignored string
+	}{
+		{"stop", `{"action":"stop","operation_id":"operation-1","text":"unused","job_id":"unused-job","typo":true}`, "[job_id text typo]"},
+		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","job_id":"unused-job","waiter_id":"unused-waiter","typo":true}`, "[job_id typo waiter_id]"},
+		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","mode":"unused","typo":true}`, "[mode text typo]"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			var logs bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			t.Cleanup(func() { slog.SetDefault(old) })
+
+			target := projectionTarget()
+			control := projectionControl{command: seam.LiveControlCommand{Action: seam.LiveControlAction(tc.action), Target: target,
+				Result: &seam.LiveControlResult{State: seam.LiveControlAcknowledged, Target: target}}}
+			result := invokeWorkerTool(t, control, tc.args)
+			log := logs.String()
+			if result.Content == "" || strings.Contains(result.Content, "field is not allowed") ||
+				strings.Contains(result.Content, "unused") || strings.Count(log, "worker_control ignored unused arguments") != 1 ||
+				!strings.Contains(log, tc.ignored) || !strings.Contains(log, "cause=field_not_used_by_action") {
+				t.Fatalf("%s route returned ignored-field cause or failed to log it once: result=%+v log=%s", tc.action, result, log)
+			}
+		})
+	}
+	var schema struct {
+		AdditionalProperties bool `json:"additionalProperties"`
+	}
+	if err := json.Unmarshal(Definition().InputSchema, &schema); err != nil || !schema.AdditionalProperties {
+		t.Fatalf("worker_control schema blocks unused fields: schema=%s err=%v", Definition().InputSchema, err)
+	}
+	if !strings.Contains(Definition().Description, "Fields unused by stop, steer or detach are ignored and logged.") {
+		t.Fatalf("worker_control description omits ignored-field behavior: %s", Definition().Description)
+	}
 }
 
 func projectionTarget() seam.LiveControlTarget {
