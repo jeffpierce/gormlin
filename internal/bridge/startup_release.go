@@ -83,6 +83,19 @@ func (s *StartupSession) takeReadyLocked() []startupRequest {
 // router is stateless per call (handleEnvelope takes Deps by value), so there is
 // no order or head of line to keep: a slow request delays no other, and a request
 // that arrives meanwhile is not queued behind these.
+//
+// Released requests start in no guaranteed order (the sort in takeReadyLocked
+// only fixes the order the goroutines are launched), and a read can start as
+// late as its owner's release (queue_wait_ms in the dispatch line). A page that
+// gives up on a queued read and re-sends it gets it run twice. That is only safe
+// because no query-kind schema mutates (audited 2026-12-01, gormlin_bugs:522
+// item 6): schemas registered as both query and command (heartbeat.control,
+// conversation workspace/selection/window-state/agent-route/model_choice,
+// onboarding.local-models/workspace, palace.similarity.task, storage,
+// secure_browsing, routing.pools, worker.roster, computer-use, codex.install,
+// subscription.charge.*) accept the query kind only for a read action and refuse
+// it for the mutating one. A query that mutates, or costs money per run, must not be added without making a
+// queued re-send run once (e.g. dedupe by correlation_id here).
 func (s *StartupSession) dispatch(reqs []startupRequest, normal Deps) {
 	for _, q := range reqs {
 		go func(q startupRequest) {
