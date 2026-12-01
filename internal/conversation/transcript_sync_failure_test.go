@@ -154,6 +154,59 @@ func TestArchiveAndConfirmAfterSyncFailure(t *testing.T) {
 	}
 }
 
+// Archiving can remove the active path while a retry holds its writable handle.
+// The retry syncs that moved file and never recreates the old path.
+func TestArchiveWhileSyncRetryHandleOpen(t *testing.T) {
+	ctx := context.Background()
+	files, err := NewTranscriptFiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.AppendFact(ctx, "conv", factRoot, ConversationRoot{StandingAgentID: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	active, _, err := files.path("conv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSync, oldBackoff := transcriptFileSync, transcriptSyncBackoff
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	transcriptSyncBackoff = []time.Duration{5 * time.Millisecond}
+	transcriptFileSync = func(file *os.File) error {
+		switch calls.Add(1) {
+		case 1:
+			return errors.New("injected sync failure")
+		case 2:
+			close(entered)
+			<-release
+		}
+		return oldSync(file)
+	}
+	t.Cleanup(func() { transcriptFileSync, transcriptSyncBackoff = oldSync, oldBackoff })
+	if err := files.AppendFact(ctx, "conv", FactPlan, map[string]string{"n": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("sync retry did not reach the held file handle")
+	}
+	archiveErr := files.moveToArchive("conv")
+	close(release)
+	if archiveErr != nil {
+		t.Fatalf("archive while sync retry held its file = %v", archiveErr)
+	}
+	waitSyncRetryDone(t, files, "conv")
+	if _, err := os.Stat(active); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("retry recreated the active transcript: stat error = %v", err)
+	}
+	if _, err := statTranscript(mustArchivePath(t, files, "conv")); err != nil {
+		t.Fatalf("archived file missing after retry: %v", err)
+	}
+}
+
 // Building work history after a failed Sync reads what is there: the pin, the
 // admission read and the command scan all succeed.
 func TestWorkReplayBuildsHistoryAfterSyncFailure(t *testing.T) {

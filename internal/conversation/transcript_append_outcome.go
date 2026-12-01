@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 )
 
@@ -39,7 +38,7 @@ func sameTranscriptJSON(a, b json.RawMessage) bool {
 }
 
 func syncTranscript(path string) error {
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	file, err := openTranscriptSyncFile(path)
 	if err != nil {
 		return err
 	}
