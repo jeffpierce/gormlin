@@ -146,6 +146,21 @@ func inheritMasterPlaceholder(layout, master node) node {
 
 func mergeTextBody(layoutBody, slideBody node) node {
 	out := layoutBody
+	out.Kids = append([]node(nil), layoutBody.Kids...)
+	if slideBodyPr := slideBody.child("bodyPr"); slideBodyPr.Name != "" {
+		found := false
+		for i := range out.Kids {
+			if out.Kids[i].Name == "bodyPr" {
+				out.Kids[i] = cloneNode(out.Kids[i])
+				overrideBodyPr(&out.Kids[i], slideBodyPr)
+				found = true
+				break
+			}
+		}
+		if !found {
+			out.Kids = append(out.Kids, cloneNode(slideBodyPr))
+		}
+	}
 	paragraphs := slideBody.children("p")
 	layoutParagraphs := layoutBody.children("p")
 	for pi := range paragraphs {
