@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const expectedShape = `Expected {"action":"publish","run_id":"<run id>","intent":"<why>","files":[{"path":"...","location_intent":"workspace|outside"}] and/or "commits" and/or "resources"}.`
+const expectedShape = `Expected {"action":"publish","run_id":"<run id>" (omit for a DAG worker),"intent":"<why>","files":[{"path":"...","location_intent":"workspace|outside"}] and/or "commits" and/or "resources"}.`
 
 type publishRequest struct {
 	Action string `json:"action"`
@@ -33,9 +33,6 @@ func decodePublishRequest(arguments []byte) (publishRequest, string) {
 	var problems []string
 	if request.Action != "publish" {
 		problems = append(problems, `"action" must be "publish"`)
-	}
-	if request.RunID == "" {
-		problems = append(problems, `"run_id" is missing or empty`)
 	}
 	if request.Intent == "" {
 		problems = append(problems, `"intent" is missing or empty`)
