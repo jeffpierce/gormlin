@@ -100,12 +100,14 @@ func jobFilesRequestForPrincipal(ctx context.Context, env Envelope, files JobFil
 			return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "The archive page request is invalid."}
 		}
 		page, err := reader.ListArchivedPage(ctx, principal, q)
-		if q.Cursor == "" && errors.Is(err, jobfiles.ErrArchiveChanged) {
-			log.Info("archive changed during first page read", "module", "bridge", "cause", err.Error())
-			page, err = reader.ListArchivedPage(ctx, principal, q)
-		}
 		if errors.Is(err, jobfiles.ErrArchiveChanged) {
-			return nil, seam.TypedError{Code: seam.CodeGenerationStale, CauseType: seam.RefusalGenerationStale, Message: "The archive changed. Refresh it to see what remains."}
+			log.Info("archive changed during page read; restarting at top", "module", "bridge", "receipt", true, "cause", err.Error())
+			q.Cursor = ""
+			page, err = reader.ListArchivedPage(ctx, principal, q)
+			if errors.Is(err, jobfiles.ErrArchiveChanged) {
+				log.Info("archive changed during restart; returning empty page", "module", "bridge", "receipt", true, "cause", err.Error())
+				return seam.ArchivedJobPage{Jobs: []seam.ArchivedJob{}, OrphanSidecars: []seam.OrphanJobSidecars{}}, nil
+			}
 		}
 		if err != nil {
 			return nil, err
