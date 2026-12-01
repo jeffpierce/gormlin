@@ -1,0 +1,7 @@
+.artifactCard{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface-overlay)}
+.artifactCard div,.artifactPanel header div{display:grid;gap:3px;min-width:0}.artifactCard span,.artifactPanel header span{font-size:.75rem;color:var(--color-text-secondary)}
+.artifactPanel{position:absolute;z-index:8;inset:48px 8px 8px auto;width:48%;display:flex;flex-direction:column;background:var(--color-surface-base);border:1px solid var(--color-border);border-radius:10px;box-shadow:0 8px 36px #0005;overflow:hidden}
+.artifactPanel header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--color-border)}.artifactPanel iframe{border:0;flex:1;background:white}
+.artifactPanel__text{overflow:auto;padding:16px}.artifactPanel__mermaid{margin:0;padding:18px;overflow:auto;white-space:pre-wrap}
+.layout__chat-surface{position:relative}.layout__chat-surface--artifact .layout__transcript,.layout__chat-surface--artifact .gormlinComposer{width:48%;max-width:48%}
+@media (max-width:700px){.artifactPanel{inset:48px 8px 78px 8px;width:auto}}

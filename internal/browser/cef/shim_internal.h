@@ -83,6 +83,14 @@ extern void goCefNavigation(int handle, int phase, int browser_id,
                             const unsigned short* frame_id, int frame_len,
                             const unsigned short* url, int url_len,
                             int truncated);
+extern void goCefArtifactNavigationBlocked(int handle, int browser_id,
+                                           const unsigned short* frame_id,
+                                           int frame_len);
+int shim_artifact_navigation_before_browse(cef_browser_t* browser,
+                                           cef_frame_t* frame,
+                                           cef_request_t* request);
+void shim_artifact_navigation_frame_destroyed(cef_browser_t* browser,
+                                               cef_frame_t* frame);
 extern void goCefSchedulePump(long long delay_ms);
 extern void goCefWindowDestroyed(void);
 extern void goCefWindowClosing(void);

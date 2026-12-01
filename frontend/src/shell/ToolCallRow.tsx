@@ -120,7 +120,7 @@ export function ToolCallRow({
     collapsedContent={<ToolResultThumbnails blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
-      ? <ToolResultContent blocks={shownBlocks ?? []} rowStateKey={rowStateKey} conversationId={conversationId} />
+      ? <ToolResultContent blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />
       : <pre className="toolCallRow__sourceText">{outputFallback}</pre>}
     {shortened && <div className="toolCallRow__fullOutput">
       <button type="button" className="target-size toolCallRow__copyButton" disabled={loadingFull} onClick={showFull}>{loadingFull ? 'Loading…' : 'Show full output'}</button>

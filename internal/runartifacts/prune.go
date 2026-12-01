@@ -49,6 +49,10 @@ func (s *Store) PruneTranscriptSnapshots(ctx context.Context, minAge, pause time
 	if err != nil {
 		return report, err
 	}
+	artifactDigests, err := s.artifactReferencedDigests()
+	if err != nil {
+		return report, err
+	}
 	s.loadEvidenceRecords() // so held names the recorded exports of earlier starts too
 	held := s.mem.heldDigests()
 	runState := map[seam.OpaqueID]string{} // per run: "ended", "live" or "unknown"
@@ -115,7 +119,7 @@ func (s *Store) PruneTranscriptSnapshots(ctx context.Context, minAge, pause time
 		if ctx.Err() != nil {
 			return report, ctx.Err()
 		}
-		s.removeCopy(f, keep[f.digest], &report)
+		s.removeCopy(f, keep[f.digest] || artifactDigests[f.digest], &report)
 		restFor(ctx, pause)
 	}
 	for _, f := range dedupe {

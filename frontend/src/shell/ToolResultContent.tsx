@@ -8,6 +8,8 @@ import { withoutUntrustedFrames } from './untrustedFrameText';
 import { GeneratedImageView } from './GeneratedImageView';
 import { prettyJSON, ToolResultStreams } from './ToolResultStreams';
 import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
+import { artifactToolResultDocument } from './artifactDocument';
+import { ArtifactCard } from './ArtifactCard';
 
 function safeObjectURI(uri: string | undefined): string | null {
   if (!uri) return null;
@@ -49,13 +51,17 @@ function SourceText({ text }: { text: string }) {
   return <pre className="toolCallRow__sourceText">{withoutUntrustedFrames(text)}</pre>;
 }
 
-function BlockView({ block, index, rowStateKey, conversationId }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string }) {
+function BlockView({ block, index, rowStateKey, conversationId, toolName }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string; toolName: string }) {
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
     ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} />
     : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} /></div>;
-  if (block.kind === 'json') return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
+  if (block.kind === 'json') {
+    const artifact = artifactToolResultDocument(toolName, block.text);
+    if (artifact) return <ArtifactCard key={index} document={artifact} />;
+    return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
+  }
   if (block.kind === 'audio') {
     const src = safeObjectURI(block.uri);
     return <div key={index} className="toolCallRow__sourceMedia">{block.text && <SourceText text={block.text} />}{src ? <audio controls preload="none" aria-label={block.filename || 'Audio result'} src={src} /> : <span>Audio result is retained but has no playable host object.</span>}</div>;
@@ -88,9 +94,9 @@ function unsupportedNotice(block: Extract<ToolResultBlock, { kind: 'opaque' }>):
   return `The source block “${sourceType}” is unsupported here. It remains recoverable in the complete original result.`;
 }
 
-export function ToolResultContent({ blocks, rowStateKey = 'tool-result', conversationId }: { blocks: readonly ToolResultBlock[]; rowStateKey?: string; conversationId?: string }) {
+export function ToolResultContent({ blocks, toolName, rowStateKey = 'tool-result', conversationId }: { blocks: readonly ToolResultBlock[]; toolName: string; rowStateKey?: string; conversationId?: string }) {
   return <>
-    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} rowStateKey={rowStateKey} conversationId={conversationId} />)}</div>}
+    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} rowStateKey={rowStateKey} conversationId={conversationId} toolName={toolName} />)}</div>}
   </>;
 }
 
