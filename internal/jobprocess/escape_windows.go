@@ -4,10 +4,8 @@ package jobprocess
 
 import (
 	"fmt"
-	"path/filepath"
 	"sync"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -65,12 +63,20 @@ type escapeTracker struct {
 	truncated bool
 	scans     int
 	scanTime  time.Duration
+	// retired holds the creation time of members dropped after they ended.
+	// While any handle keeps an ended process's object, the walk still lists
+	// it under its parent; it is the same process, not a new child.
+	retired map[uint32]int64
+	rejects []string // walk matches that were not the parent's child, to be logged
 }
+
+// maxRejectsPending bounds the rejected matches kept until they are logged.
+const maxRejectsPending = 8
 
 // newEscapeTracker roots the tree at the job root. The caller still holds the
 // root's own handle, so pid names exactly that process here.
 func newEscapeTracker(pid uint32) *escapeTracker {
-	t := &escapeTracker{nodes: map[uint32]*treeNode{}}
+	t := &escapeTracker{nodes: map[uint32]*treeNode{}, retired: map[uint32]int64{}}
 	if n := openNode(pid, 0, "", 0); n != nil {
 		t.nodes[pid] = n
 	}
@@ -123,10 +129,11 @@ func (t *escapeTracker) scanLocked(job windows.Handle) ([]*treeNode, error) {
 			ended = append(ended, n)
 		}
 	}
-	children, err := processChildren()
+	children, err := listChildren()
 	if err != nil {
 		return nil, err
 	}
+	t.pruneRetired(children)
 	var found []*treeNode
 	queue := make([]*treeNode, 0, len(t.nodes))
 	for _, n := range t.nodes {
@@ -143,15 +150,14 @@ func (t *escapeTracker) scanLocked(job windows.Handle) ([]*treeNode, error) {
 				t.truncated = true
 				break
 			}
-			n := openNode(c.pid, parent.pid, c.image, parent.depth+1)
+			n := t.verifiedChild(parent, c)
 			if n == nil {
-				continue // ended since the snapshot, or not ours to open
-			}
-			if n.created < parent.created {
-				windows.CloseHandle(n.handle) // older than the parent: a reused parent pid
 				continue
 			}
-			n.escaped = !inJob(n.handle, job)
+			// An ended process is in no job's list any more, so whether it left
+			// this one cannot be told, and it cannot be ended. It is kept only
+			// to match the children it started; those are judged themselves.
+			n.escaped = !inJob(n.handle, job) && n.running()
 			t.nodes[n.pid] = n
 			queue = append(queue, n)
 			if n.escaped {
@@ -166,6 +172,7 @@ func (t *escapeTracker) scanLocked(job windows.Handle) ([]*treeNode, error) {
 	}
 	for _, n := range ended {
 		delete(t.nodes, n.pid)
+		t.retired[n.pid] = n.created
 		if !n.listed && !n.pinned {
 			windows.CloseHandle(n.handle)
 		}
@@ -173,60 +180,59 @@ func (t *escapeTracker) scanLocked(job windows.Handle) ([]*treeNode, error) {
 	return found, nil
 }
 
-var procNtGetNextProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtGetNextProcess")
-
-// processChildren lists the processes this user can open by parent pid. It
-// walks them with NtGetNextProcess, about 1-3 ms for 400 processes, where a
-// Toolhelp32 snapshot, which also copies every thread, took 12-60 ms
-// (measured 2026-12-01). A process this user cannot open is not one it could
-// end either. Toolhelp32 remains the fallback. Neither needs admin rights.
-func processChildren() (map[uint32][]procEntry, error) {
-	if procNtGetNextProcess.Find() != nil {
-		return snapshotChildren()
+// verifiedChild opens the walk's child c of parent and keeps it only if the
+// opened process is that child: the walk is stale by now, and a pid it names
+// may since belong to an unrelated process, which must never be ended. The
+// parent's handle is held, so its pid names it alone; a process created after
+// it and naming it as parent is its child.
+func (t *escapeTracker) verifiedChild(parent *treeNode, c procEntry) *treeNode {
+	n := openNode(c.pid, parent.pid, c.image, parent.depth+1)
+	if n == nil {
+		return nil // ended since the walk, or not ours to open
 	}
-	children := make(map[uint32][]procEntry, 64)
-	var h windows.Handle
-	for {
-		var next windows.Handle
-		status, _, _ := procNtGetNextProcess.Call(uintptr(h), uintptr(windows.PROCESS_QUERY_LIMITED_INFORMATION), 0, 0, uintptr(unsafe.Pointer(&next)))
-		if h != 0 {
-			windows.CloseHandle(h)
-		}
-		if status == 0x8000001A { // STATUS_NO_MORE_ENTRIES
-			break
-		}
-		if status != 0 {
-			return nil, failure("escape_process_walk", fmt.Errorf("NtGetNextProcess status 0x%08X", uint32(status)))
-		}
-		h = next
-		var info windows.PROCESS_BASIC_INFORMATION
-		if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil) != nil {
-			continue
-		}
-		pid, ppid := uint32(info.UniqueProcessId), uint32(info.InheritedFromUniqueProcessId)
-		if pid != ppid {
-			children[ppid] = append(children[ppid], procEntry{pid: pid})
-		}
+	if created, ok := t.retired[n.pid]; ok && created == n.created {
+		windows.CloseHandle(n.handle) // an ended member already matched
+		return nil
 	}
-	return children, nil
+	_, ppid, ok := processParent(n.handle)
+	switch {
+	case !ok || ppid != parent.pid:
+		if len(t.rejects) < maxRejectsPending {
+			t.rejects = append(t.rejects, fmt.Sprintf("%s<-%d is not its child (its parent is %d)", n.name(), parent.pid, ppid))
+		}
+	case n.created < parent.created:
+		// older than the parent: a child of an earlier holder of the parent's pid
+	default:
+		return n
+	}
+	windows.CloseHandle(n.handle)
+	return nil
 }
 
-// snapshotChildren lists every process by parent pid (Toolhelp32; no admin).
-func snapshotChildren() (map[uint32][]procEntry, error) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return nil, failure("escape_snapshot", err)
+// pruneRetired forgets ended members the walk no longer lists: their process
+// object is gone, and a later process with their pid has another creation time.
+func (t *escapeTracker) pruneRetired(children map[uint32][]procEntry) {
+	if len(t.retired) == 0 {
+		return
 	}
-	defer windows.CloseHandle(snap)
-	children := make(map[uint32][]procEntry, 64)
-	var e windows.ProcessEntry32
-	e.Size = uint32(unsafe.Sizeof(e))
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if e.ProcessID != e.ParentProcessID {
-			children[e.ParentProcessID] = append(children[e.ParentProcessID], procEntry{e.ProcessID, filepath.Base(windows.UTF16ToString(e.ExeFile[:]))})
+	listed := make(map[uint32]bool, len(children)*2)
+	for _, list := range children {
+		for _, c := range list {
+			listed[c.pid] = true
 		}
 	}
-	return children, nil
+	for pid := range t.retired {
+		if !listed[pid] {
+			delete(t.retired, pid)
+		}
+	}
+}
+
+// takeRejectsLocked returns the rejected walk matches not yet logged.
+func (t *escapeTracker) takeRejectsLocked() []string {
+	out := t.rejects
+	t.rejects = nil
+	return out
 }
 
 // runningEscapes names the escapees still running, deepest first.

@@ -23,6 +23,7 @@ func (p *process) jobHandle() windows.Handle {
 // first time it is seen. Observer goroutine only.
 func (p *process) watchEscapes(w *escapeWatch) {
 	found, err := p.escapes.scan(p.jobHandle())
+	p.logRejects(p.escapes.takeRejects())
 	if err != nil {
 		if !w.scanFailed {
 			w.scanFailed = true
@@ -62,6 +63,38 @@ func (p *process) escapesEnded(w *escapeWatch) bool {
 			"effect", "the job stays running until they end or it is terminated")
 	}
 	return false
+}
+
+// logRejects records walk matches dropped because the opened process was not
+// the tree member's child: its pid was reused after the walk listed it.
+func (p *process) logRejects(rejected []string) {
+	if len(rejected) > 0 {
+		p.log.Debug("job escape check skipped a process that is not a tree member's child", "module", "jobs", "pid", p.id.PID,
+			"creation_token", p.id.CreationToken, "rejected", rejected,
+			"cause", "the process walk named it under a member, but the process opened by that pid names another parent (the pid was reused after the walk)",
+			"effect", "not tracked and never terminated as an escapee")
+	}
+}
+
+// escapeScanDue reports whether the observer looks for escapees on this 25 ms
+// tick: every tick for the first 2 s, then on the census cadence (250 ms to
+// 10 s, then 2 s). Residual window: an escapee is only found while it or a
+// tracked ancestor's process object exists. A middle process that leaves the
+// job, starts a child and is gone within one interval (and whose parent has
+// closed its handle) leaves that child unreachable by parent pid: such a child
+// is neither reported nor terminated. The fast start covers the usual case, a
+// launcher that hands off and exits within its first second.
+func escapeScanDue(tick int) bool {
+	return tick < 80 || tick%censusTicks(tick) == 0
+}
+
+func (t *escapeTracker) takeRejects() []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.takeRejectsLocked()
 }
 
 func (t *escapeTracker) seenCount() int {

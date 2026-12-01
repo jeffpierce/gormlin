@@ -81,15 +81,16 @@ func (p *process) observe() {
 			peakActive = max(peakActive, counts.ActiveProcesses)
 			lastActive = counts.ActiveProcesses
 		}
-		// Descendants that left the job are looked for on the census cadence;
-		// the group has not ended while one of them runs.
+		// Descendants that left the job are looked for every tick for 2 s, then
+		// on the census cadence (escapeScanDue); the group has not ended while
+		// one of them runs.
 		censusTick := tick%censusTicks(tick) == 0
 		if counts.ActiveProcesses == 0 && result.RootExited {
 			if p.escapesEnded(&escapes) {
 				result.GroupEmpty = true
 				break
 			}
-		} else if censusTick {
+		} else if escapeScanDue(tick) {
 			p.watchEscapes(&escapes)
 		}
 		// After the root exits, other jobs' processes counted in this job (a

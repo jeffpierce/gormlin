@@ -15,6 +15,7 @@ const escapeKillWait = time.Second
 type escapeOutcome struct {
 	seen             int
 	killed, survived []string
+	rejected         []string // walk matches that were not a member's child
 	scanErr          error
 }
 
@@ -59,6 +60,7 @@ func (t *escapeTracker) terminate(job windows.Handle, endGroup func()) escapeOut
 	t.killed = append(t.killed, out.killed...)
 	t.survived = append(t.survived, out.survived...)
 	out.seen = t.seen
+	out.rejected = t.takeRejectsLocked()
 	return out
 }
 
@@ -71,6 +73,7 @@ func (p *process) terminateWithEscapes(endGroup func()) func() {
 	}
 	out := p.escapes.terminate(p.job, endGroup)
 	return func() {
+		p.logRejects(out.rejected)
 		base := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken,
 			"escaped_seen", out.seen, "escaped_killed", out.killed, "escaped_survived", out.survived}
 		if out.scanErr != nil {
