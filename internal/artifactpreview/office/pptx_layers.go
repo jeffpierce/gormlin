@@ -121,12 +121,13 @@ func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node)
 	if layoutShape == nil {
 		return node{}, false
 	}
-	merged := *layoutShape
+	// Parsed parts are cached and shared by every slide: merge into clones only.
+	merged := cloneNode(*layoutShape)
 	styleKey := placeholderKey(slide)
 	if masterPart != "" {
 		if masterRoot, e := parsePPTPart(z, masterPart); e == nil {
 			if masterShape := matchingPlaceholder(pptShapeTree(masterRoot).Kids, placeholderKey(slide)); masterShape != nil {
-				merged = inheritMasterPlaceholder(merged, *masterShape)
+				merged = inheritMasterPlaceholder(merged, cloneNode(*masterShape))
 				if key := placeholderKey(*masterShape); key != "" {
 					styleKey = key
 				}
