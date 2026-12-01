@@ -110,9 +110,9 @@ func renderPPTX(ctx context.Context, data []byte) (Presentation, error) {
 }
 func renderPPTSlide(root node, w, h float64, z *archive, rels map[string]relationship, slide string, notes *[]string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%.0f\" height=\"%.0f\" viewBox=\"0 0 %.0f %.0f\"><defs><marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"3\" orient=\"auto\"><path d=\"M0,0 L0,6 L9,3 z\" fill=\"#333\"/></marker></defs><g transform=\"scale(0.00010498687664)\">", w/9525, h/9525, w/9525, h/9525))
+	b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%.0f\" height=\"%.0f\" viewBox=\"0 0 %.0f %.0f\"><defs><marker id=\"arrow\" markerWidth=\"10\" markerHeight=\"10\" refX=\"8\" refY=\"3\" orient=\"auto\"><path d=\"M0,0 L0,6 L9,3 z\" fill=\"#333\"/></marker></defs>", px(w), px(h), px(w), px(h)))
 	renderPPTLayers(&b, root, z, rels, slide, w, h, notes)
-	b.WriteString("</g></svg>")
+	b.WriteString("</svg>")
 	return b.String()
 }
 func renderPPTShape(b *strings.Builder, n node, z *archive, notes *[]string) {
@@ -138,82 +138,34 @@ func renderPPTShape(b *strings.Builder, n node, z *archive, notes *[]string) {
 	geom := pr.child("prstGeom").attr("prst")
 	fill := pptColor(pr.child("solidFill"), z)
 	if fill == "" {
+		fill = pptStyleReference(n, "fillRef", z)
+	}
+	if fill == "" {
 		fill = "none"
 	}
 	stroke := pptColor(pr.child("ln").child("solidFill"), z)
+	if stroke == "" {
+		stroke = pptStyleReference(n, "lnRef", z)
+	}
 	if stroke == "" {
 		stroke = "none"
 	}
 	switch geom {
 	case "ellipse", "oval":
-		b.WriteString(fmt.Sprintf("<ellipse cx=\"%.0f\" cy=\"%.0f\" rx=\"%.0f\" ry=\"%.0f\" fill=\"%s\" stroke=\"%s\"/>", x+cx/2, y+cy/2, cx/2, cy/2, fill, stroke))
+		b.WriteString(fmt.Sprintf("<ellipse cx=\"%.2f\" cy=\"%.2f\" rx=\"%.2f\" ry=\"%.2f\" fill=\"%s\" stroke=\"%s\"/>", px(x+cx/2), px(y+cy/2), px(cx/2), px(cy/2), fill, stroke))
 	case "line", "lineInv", "leftRightArrow", "rightArrow":
-		b.WriteString(fmt.Sprintf("<line x1=\"%.0f\" y1=\"%.0f\" x2=\"%.0f\" y2=\"%.0f\" stroke=\"%s\" marker-end=\"url(#arrow)\"/>", x, y, x+cx, y+cy, stroke))
+		b.WriteString(fmt.Sprintf("<line x1=\"%.2f\" y1=\"%.2f\" x2=\"%.2f\" y2=\"%.2f\" stroke=\"%s\" marker-end=\"url(#arrow)\"/>", px(x), px(y), px(x+cx), px(y+cy), stroke))
 	default:
-		if geom == "" && pr.child("ln").Name == "" && pr.child("solidFill").Name == "" {
+		if geom == "" && pr.child("ln").Name == "" && pr.child("solidFill").Name == "" && n.child("style").Name == "" {
 			break
 		}
 		rx := "0"
 		if strings.Contains(geom, "roundRect") {
 			rx = "100000"
 		}
-		b.WriteString(fmt.Sprintf("<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" rx=\"%s\" fill=\"%s\" stroke=\"%s\"/>", x, y, cx, cy, rx, fill, stroke))
+		b.WriteString(fmt.Sprintf("<rect x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\" rx=\"%.2f\" fill=\"%s\" stroke=\"%s\"/>", px(x), px(y), px(cx), px(cy), px(float64(atoi(rx))), fill, stroke))
 	}
-	paragraphs := presentationParagraphs(z, n.child("txBody"))
-	if z.outputErr != nil {
-		return
-	}
-	text := strings.Join(paragraphs, " ")
-	if text != "" {
-		size := float64(18 * 12700)
-		color := "#222"
-		bold, italic := "", ""
-		if r := findNodes(n, "rPr"); len(r) > 0 {
-			if v := atoi(r[0].attr("sz")); v > 0 {
-				size = float64(v) * 127
-			}
-			if r[0].attr("b") == "1" {
-				bold = " font-weight=\"bold\""
-			}
-			if r[0].attr("i") == "1" {
-				italic = " font-style=\"italic\""
-			}
-		}
-		if c := findNodes(n, "srgbClr"); len(c) > 0 {
-			if resolved := pptColorNode(c[0], z); resolved != "" {
-				color = resolved
-			}
-		} else if c := findNodes(n, "schemeClr"); len(c) > 0 {
-			if resolved := pptColorNode(c[0], z); resolved != "" {
-				color = resolved
-			}
-		}
-		align := "start"
-		textX := x + 60000
-		if p := findNodes(n, "pPr"); len(p) > 0 && p[0].attr("algn") == "ctr" {
-			align = "middle"
-			textX = x + cx/2
-		} else if len(p) > 0 && p[0].attr("algn") == "r" {
-			align = "end"
-			textX = x + cx - 60000
-		}
-		b.WriteString(fmt.Sprintf("<text x=\"%.0f\" y=\"%.0f\" font-family=\"Arial\" font-size=\"%.0f\" fill=\"%s\" text-anchor=\"%s\"%s%s>", textX, y+size+40000, size, color, align, bold, italic))
-		maxChars := int(cx / (size * .55))
-		if maxChars < 1 {
-			maxChars = 1
-		}
-		for pi, line := range paragraphs {
-			wrapped := wrapOfficeText(line, maxChars)
-			for wi, piece := range wrapped {
-				dy := 0
-				if pi > 0 || wi > 0 {
-					dy = int(size * 1.2)
-				}
-				b.WriteString(fmt.Sprintf("<tspan x=\"%.0f\" dy=\"%d\">%s</tspan>", textX, dy, esc(piece)))
-			}
-		}
-		b.WriteString("</text>")
-	}
+	renderPPTText(b, n, x, y, cx, cy, z)
 }
 func renderPPTPicture(b *strings.Builder, n node, z *archive, rels map[string]relationship, slide string, notes *[]string) {
 	x, y, width, height := pptShapeBox(n)
@@ -235,7 +187,7 @@ func renderPPTPicture(b *strings.Builder, n node, z *archive, rels map[string]re
 		}
 		mime := imageMedia(part)
 		encoded := base64.StdEncoding.EncodeToString(data)
-		b.WriteString(fmt.Sprintf("<image x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", x, y, width, height, mime, encoded))
+		b.WriteString(fmt.Sprintf("<image x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:%s;base64,%s\"/>", px(x), px(y), px(width), px(height), mime, encoded))
 		return
 	}
 	unsupported(notes, "unresolved presentation picture")
@@ -252,6 +204,6 @@ func reserveSVGImage(z *archive, current, rawBytes int) bool {
 func renderPPTPlaceholder(b *strings.Builder, n node, label string, notes *[]string) {
 	unsupported(notes, label+" placeholder")
 	x, y, width, height := pptShapeBox(n)
-	b.WriteString(fmt.Sprintf("<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"%.0f\" fill=\"#eee\" stroke=\"#555\"/><text x=\"%.0f\" y=\"%.0f\" font-size=\"160000\">%s</text>", x, y, width, height, x+30000, y+200000, label))
+	b.WriteString(fmt.Sprintf("<rect x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\" fill=\"#eee\" stroke=\"#555\"/><text x=\"%.2f\" y=\"%.2f\" font-size=\"16\">%s</text>", px(x), px(y), px(width), px(height), px(x)+3, px(y)+20, label))
 	_ = n
 }

@@ -4,16 +4,27 @@ import (
 	"encoding/base64"
 	"fmt"
 	"path"
-	"sort"
 	"strings"
 )
 
 func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels map[string]relationship, slide string, w, h float64, notes *[]string) {
-	if z.theme == nil {
-		z.theme = pptTheme(z)
-	}
 	layout, layoutRels := relatedPart(z, slideRels, slide, "slideLayout")
-	master, _ := relatedPart(z, layoutRels, layout, "slideMaster")
+	master, masterRels := relatedPart(z, layoutRels, layout, "slideMaster")
+	if master != "" {
+		themePart, _ := relatedPart(z, masterRels, master, "theme")
+		pptThemePart(z, z.entries[themePart])
+		if masterRoot, err := readNode(z.entries[master]); err == nil {
+			z.colorMap = map[string]string{"tx1": "dk1", "tx2": "dk2", "bg1": "lt1", "bg2": "lt2"}
+			if cm := masterRoot.child("clrMap"); cm.Name != "" {
+				for key, value := range cm.Attr {
+					z.colorMap[key] = value
+				}
+			}
+		}
+	} else if z.theme == nil {
+		z.theme = pptTheme(z)
+		z.colorMap = map[string]string{"tx1": "dk1", "tx2": "dk2", "bg1": "lt1", "bg2": "lt2"}
+	}
 	bg, bgPart := firstBackground(slideRoot, slide, layout, master, z)
 	bgRels, _ := relationshipsFor(z, bgPart)
 	b.WriteString(svgBackground(bg, w, h, z, bgRels, bgPart, notes))
@@ -34,44 +45,14 @@ func renderPPTLayers(b *strings.Builder, slideRoot node, z *archive, slideRels m
 		if z.outputErr != nil {
 			return
 		}
-		if key := placeholderKey(n); key != "" && used[key] {
-			continue
+		if placeholderKey(n) != "" {
+			if inherited, ok := pptLayoutPlaceholder(z, layout, master, n); ok {
+				renderPPTElement(b, inherited, z, layoutRels, layout, notes)
+				continue
+			}
 		}
 		renderPPTElement(b, n, z, slideRels, slide, notes)
 	}
-}
-
-func pptSlideParts(z *archive) []string {
-	available := map[string]bool{}
-	for name := range z.entries {
-		if strings.HasPrefix(name, "ppt/slides/slide") && strings.HasSuffix(name, ".xml") {
-			available[name] = true
-		}
-	}
-	if raw := z.entries["ppt/presentation.xml"]; len(raw) > 0 {
-		if root, err := readNode(raw); err == nil {
-			if rels, e := relationshipsFor(z, "ppt/presentation.xml"); e == nil {
-				ordered := []string{}
-				for _, id := range root.child("sldIdLst").Kids {
-					if rel, ok := rels[id.attr("id")]; ok && rel.Mode != "External" {
-						part := resolvePart("ppt/presentation.xml", rel.Target)
-						if available[part] {
-							ordered = append(ordered, part)
-						}
-					}
-				}
-				if len(ordered) > 0 {
-					return ordered
-				}
-			}
-		}
-	}
-	ordered := make([]string, 0, len(available))
-	for name := range available {
-		ordered = append(ordered, name)
-	}
-	sort.Slice(ordered, func(i, j int) bool { return slideNumber(ordered[i]) < slideNumber(ordered[j]) })
-	return ordered
 }
 
 func relatedPart(z *archive, rels map[string]relationship, base, suffix string) (string, map[string]relationship) {
@@ -112,17 +93,44 @@ func renderPartShapes(b *strings.Builder, data []byte, z *archive, rels map[stri
 				continue
 			}
 			if slide := matchingPlaceholder(slideShapes, key); slide != nil {
-				if master := matchingPlaceholder(masterShapes, key); master != nil {
-					n = inheritMasterPlaceholder(n, *master)
-				}
-				n = withTextBody(n, slide.child("txBody"))
-				used[key] = true
+				// Render this merged placeholder at its slide-tree position to preserve z-order.
+				continue
 			} else {
 				continue
 			}
 		}
 		renderPPTElement(b, n, z, rels, part, notes)
 	}
+}
+
+func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node) (node, bool) {
+	if layoutPart == "" || len(z.entries[layoutPart]) == 0 {
+		return node{}, false
+	}
+	layoutRoot, err := readNode(z.entries[layoutPart])
+	if err != nil {
+		return node{}, false
+	}
+	layoutShape := matchingPlaceholder(pptShapeTree(layoutRoot).Kids, placeholderKey(slide))
+	if layoutShape == nil {
+		return node{}, false
+	}
+	merged := *layoutShape
+	if masterPart != "" {
+		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
+			if masterShape := matchingPlaceholder(pptShapeTree(masterRoot).Kids, placeholderKey(slide)); masterShape != nil {
+				merged = inheritMasterPlaceholder(merged, *masterShape)
+			}
+		}
+	}
+	merged = withTextBody(merged, slide.child("txBody"))
+	if masterPart != "" {
+		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
+			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), placeholderKey(slide))
+		}
+	}
+	merged = withSlideGeometry(merged, slide)
+	return merged, true
 }
 
 func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]relationship, part string, notes *[]string) {
@@ -162,7 +170,7 @@ func renderPPTElement(b *strings.Builder, n node, z *archive, rels map[string]re
 		if !valid {
 			unsupported(notes, "group transform missing child extent")
 		} else {
-			b.WriteString(fmt.Sprintf("<g transform=\"translate(%.0f %.0f) scale(%g %g) translate(%.0f %.0f)\">", float64(atoi64(off.attr("x"))), float64(atoi64(off.attr("y"))), float64(atoi64(ext.attr("cx")))/float64(cx), float64(atoi64(ext.attr("cy")))/float64(cy), -float64(atoi64(chOff.attr("x"))), -float64(atoi64(chOff.attr("y")))))
+			b.WriteString(fmt.Sprintf("<g transform=\"translate(%.2f %.2f) scale(%g %g) translate(%.2f %.2f)\">", px(float64(atoi64(off.attr("x")))), px(float64(atoi64(off.attr("y")))), float64(atoi64(ext.attr("cx")))/float64(cx), float64(atoi64(ext.attr("cy")))/float64(cy), -px(float64(atoi64(chOff.attr("x")))), -px(float64(atoi64(chOff.attr("y"))))))
 		}
 		if !valid {
 			b.WriteString("<g>")
@@ -242,7 +250,7 @@ func svgBackground(bg node, w, h float64, z *archive, rels map[string]relationsh
 			b.WriteString(fmt.Sprintf("<stop offset=\"%g%%\" stop-color=\"%s\"/>", float64(pos)/1000, color))
 		}
 		b.WriteString("</linearGradient></defs>")
-		return b.String() + fmt.Sprintf("<rect width=\"%.0f\" height=\"%.0f\" fill=\"url(#officeBackground)\"/>", w, h)
+		return b.String() + fmt.Sprintf("<rect width=\"%.2f\" height=\"%.2f\" fill=\"url(#officeBackground)\"/>", px(w), px(h))
 	}
 	if blip := props.child("blipFill").child("blip"); blip.Name != "" {
 		if rel, ok := rels[blip.attr("embed")]; ok && rel.Mode != "External" {
@@ -253,10 +261,10 @@ func svgBackground(bg node, w, h float64, z *archive, rels map[string]relationsh
 					z.outputErr = previewError(ErrOutputLimit, fmt.Errorf("slide background image exceeds rendered output limit"))
 					return ""
 				}
-				return fmt.Sprintf("<image x=\"0\" y=\"0\" width=\"%.0f\" height=\"%.0f\" preserveAspectRatio=\"none\" href=\"data:%s;base64,%s\"/>", w, h, imageMedia(image), base64.StdEncoding.EncodeToString(data))
+				return fmt.Sprintf("<image x=\"0\" y=\"0\" width=\"%.2f\" height=\"%.2f\" preserveAspectRatio=\"none\" href=\"data:%s;base64,%s\"/>", px(w), px(h), imageMedia(image), base64.StdEncoding.EncodeToString(data))
 			}
 		}
 		unsupported(notes, "unresolved slide background image")
 	}
-	return fmt.Sprintf("<rect width=\"%.0f\" height=\"%.0f\" fill=\"%s\"/>", w, h, fill)
+	return fmt.Sprintf("<rect width=\"%.2f\" height=\"%.2f\" fill=\"%s\"/>", px(w), px(h), fill)
 }

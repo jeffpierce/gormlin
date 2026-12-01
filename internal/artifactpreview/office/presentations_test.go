@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func TestGeneratedPPTXThreeSlides(t *testing.T) {
 	if len(got.Slides) != 3 {
 		t.Fatalf("slides=%d", len(got.Slides))
 	}
-	for _, want := range []string{"Quarterly Review", "• First bullet", "• Second bullet", "ellipse", "Grouped", "label", "Chart", "SmartArt", "Video", "3D model", "<g transform=", "viewBox=\"0 0 960 540\"", "preserveAspectRatio=\"none\"", "x=\"2000000\" y=\"3000000\" width=\"1200000\" height=\"700000\"", "data:image/png;base64", "linearGradient", "336699"} {
+	for _, want := range []string{"Quarterly Review", "First bullet", "Second bullet", "• </tspan>", "ellipse", "Grouped", "label", "Chart", "SmartArt", "Video", "3D model", "<g transform=", "viewBox=\"0 0 960 540\"", "preserveAspectRatio=\"none\"", "x=\"209.97\" y=\"314.96\" width=\"125.98\" height=\"73.49\"", "data:image/png;base64", "linearGradient", "336699"} {
 		joined := strings.Join(got.Slides, "")
 		if !strings.Contains(joined, want) {
 			t.Fatalf("PPTX missing %q: %s", want, joined)
@@ -52,9 +53,14 @@ func TestGeneratedPPTXThreeSlides(t *testing.T) {
 	fontStart += len(`font-size="`)
 	fontEnd := strings.IndexByte(got.Slides[0][fontStart:], '"')
 	fontEMU, parseErr := strconv.ParseFloat(got.Slides[0][fontStart:fontStart+fontEnd], 64)
-	effectivePX := fontEMU / 9525
-	if parseErr != nil || effectivePX < 12 || effectivePX > 96 || strings.Contains(strings.Join(got.Slides, ""), "Click to add title") {
-		t.Fatalf("slide font size is outside readable pixel range or inherited prompt leaked: px=%g err=%v svg=%s", effectivePX, parseErr, got.Slides[0])
+	if parseErr != nil || fontEMU < 12 || fontEMU > 96 || strings.Contains(strings.Join(got.Slides, ""), "Click to add title") {
+		t.Fatalf("slide font size is not emitted in readable pixel units or inherited prompt leaked: px=%g err=%v svg=%s", fontEMU, parseErr, got.Slides[0])
+	}
+	for _, match := range regexp.MustCompile(`font-size="([0-9.]+)"`).FindAllStringSubmatch(strings.Join(got.Slides, ""), -1) {
+		value, e := strconv.ParseFloat(match[1], 64)
+		if e != nil || value > 2000 {
+			t.Fatalf("font-size is not bounded pixel-ish units: %q", match[1])
+		}
 	}
 	if strings.Contains(got.Slides[0], "Click to add title") {
 		t.Fatal("slide placeholder did not replace inherited layout title")
@@ -156,6 +162,12 @@ func newTestZip(t *testing.T, files map[string][]byte) []byte { t.Helper(); retu
 func saveSlide(t *testing.T, format string, index int, svg string) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), format+"-"+itoa(index+1)+".svg")
+	if dir := os.Getenv("GORMLIN_OFFICE_PREVIEW_DIR"); dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		p = filepath.Join(dir, format+"-"+itoa(index+1)+".svg")
+	}
 	if err := os.WriteFile(p, []byte(svg), 0600); err != nil {
 		t.Fatal(err)
 	}

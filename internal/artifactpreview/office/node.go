@@ -25,7 +25,12 @@ func (n *node) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	n.Name = start.Name.Local
 	n.Attr = make(map[string]string, len(start.Attr))
 	for _, a := range start.Attr {
-		n.Attr[a.Name.Local] = a.Value
+		n.Attr[a.Name.Space+"|"+a.Name.Local] = a.Value
+		if a.Name.Space == "" {
+			n.Attr[a.Name.Local] = a.Value
+		} else if _, exists := n.Attr[a.Name.Local]; !exists {
+			n.Attr[a.Name.Local] = a.Value
+		}
 	}
 	for {
 		t, e := d.Token()
@@ -68,6 +73,14 @@ func (n node) children(name string) []node {
 		}
 	}
 	return out
+}
+func (n node) attrNS(local, namespacePart string) string {
+	for key, value := range n.Attr {
+		if strings.HasSuffix(key, "|"+local) && strings.Contains(strings.ToLower(key), strings.ToLower(namespacePart)) {
+			return value
+		}
+	}
+	return ""
 }
 func (n node) attr(names ...string) string {
 	for _, s := range names {

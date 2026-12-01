@@ -1,22 +1,29 @@
 package office
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 func pptTheme(z *archive) map[string]string {
-	out := map[string]string{"tx1": "#000000", "dk1": "#000000", "lt1": "#FFFFFF", "bg1": "#FFFFFF", "tx2": "#1F497D", "dk2": "#1F497D", "lt2": "#EEECE1", "bg2": "#EEECE1"}
-	for name, data := range z.entries {
-		if !strings.HasPrefix(name, "ppt/theme/") || !strings.HasSuffix(name, ".xml") {
-			continue
+	out := map[string]string{"dk1": "#000000", "lt1": "#FFFFFF", "dk2": "#1F497D", "lt2": "#EEECE1"}
+	names := make([]string, 0)
+	for name := range z.entries {
+		if strings.HasPrefix(name, "ppt/theme/") && strings.HasSuffix(name, ".xml") {
+			names = append(names, name)
 		}
-		root, err := readNode(data)
-		if err != nil {
-			continue
-		}
-		for _, scheme := range findNodes(root, "clrScheme") {
-			for _, c := range scheme.Kids {
-				if len(c.Kids) == 0 {
-					continue
-				}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return out
+	}
+	root, err := readNode(z.entries[names[0]])
+	if err != nil {
+		return out
+	}
+	for _, scheme := range findNodes(root, "clrScheme") {
+		for _, c := range scheme.Kids {
+			if len(c.Kids) > 0 {
 				if color := pptRGB(c.Kids[0].attr("val", "lastClr")); color != "" {
 					out[c.Name] = color
 				}
@@ -24,6 +31,55 @@ func pptTheme(z *archive) map[string]string {
 		}
 	}
 	return out
+}
+
+func pptThemePart(z *archive, data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	root, err := readNode(data)
+	if err != nil {
+		return
+	}
+	z.theme = map[string]string{"dk1": "#000000", "lt1": "#FFFFFF", "dk2": "#1F497D", "lt2": "#EEECE1"}
+	for _, scheme := range findNodes(root, "clrScheme") {
+		for _, c := range scheme.Kids {
+			if len(c.Kids) > 0 {
+				if color := pptRGB(c.Kids[0].attr("val", "lastClr")); color != "" {
+					z.theme[c.Name] = color
+				}
+			}
+		}
+	}
+	z.styleFills, z.styleLines = map[int]string{}, map[int]string{}
+	for _, scheme := range findNodes(root, "fmtScheme") {
+		for _, list := range scheme.Kids {
+			var target map[int]string
+			if list.Name == "fillStyleLst" {
+				target = z.styleFills
+			}
+			if list.Name == "lnStyleLst" {
+				target = z.styleLines
+			}
+			if target == nil {
+				continue
+			}
+			for i, style := range list.Kids {
+				color := ""
+				if style.Name == "solidFill" {
+					color = pptColor(style, z)
+				} else {
+					fills := findNodes(style, "solidFill")
+					if len(fills) > 0 {
+						color = pptColor(fills[0], z)
+					}
+				}
+				if color != "" {
+					target[i+1] = color
+				}
+			}
+		}
+	}
 }
 
 func withTextBody(layout, slideBody node) node {
@@ -140,6 +196,29 @@ func mergeTextBody(layoutBody, slideBody node) node {
 	}
 	out.Kids = append(kept, paragraphs...)
 	return out
+}
+
+func withSlideGeometry(layout, slide node) node {
+	slideXfrm := slide.child("spPr").child("xfrm")
+	if slideXfrm.Name == "" {
+		return layout
+	}
+	for i := range layout.Kids {
+		if layout.Kids[i].Name != "spPr" {
+			continue
+		}
+		sp := &layout.Kids[i]
+		for j := range sp.Kids {
+			if sp.Kids[j].Name == "xfrm" {
+				sp.Kids[j] = slideXfrm
+				return layout
+			}
+		}
+		sp.Kids = append(sp.Kids, slideXfrm)
+		return layout
+	}
+	layout.Kids = append(layout.Kids, node{Name: "spPr", Kids: []node{slideXfrm}})
+	return layout
 }
 
 func pptShapeBox(n node) (x, y, w, h float64) {

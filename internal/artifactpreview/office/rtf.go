@@ -209,11 +209,11 @@ func parseRTF(ctx context.Context, src string) (string, []string, error) {
 		case "i":
 			st.i = arg != 0 || !hasArg
 		case "ul":
-			st.u = true
-		case "ul0", "ulnone":
+			st.u = arg != 0 || !hasArg
+		case "ulnone":
 			st.u = false
 		case "strike":
-			st.s = true
+			st.s = arg != 0 || !hasArg
 		case "fs":
 			if arg > 0 && arg < 200 {
 				st.size = arg

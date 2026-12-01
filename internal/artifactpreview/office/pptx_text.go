@@ -81,7 +81,11 @@ func pptColorNode(n node, z *archive) string {
 		color = pptRGB(n.attr("val"))
 	case "schemeClr":
 		if z != nil {
-			color = z.theme[n.attr("val")]
+			key := n.attr("val")
+			if mapped := z.colorMap[key]; mapped != "" {
+				key = mapped
+			}
+			color = z.theme[key]
 		}
 	}
 	if color == "" {
@@ -108,6 +112,29 @@ func pptColorNode(n node, z *archive) string {
 	}
 	r, g, b = hslToRGB(h, s, l)
 	return fmt.Sprintf("#%02X%02X%02X", r, g, b)
+}
+
+func pptDefaultTextColor(z *archive) string {
+	color := pptColorNode(node{Name: "schemeClr", Attr: map[string]string{"val": "tx1"}}, z)
+	if color == "" {
+		return "#000000"
+	}
+	return color
+}
+
+func pptStyleReference(n node, refName string, z *archive) string {
+	ref := n.child("style").child(refName)
+	if ref.Name == "" {
+		return ""
+	}
+	idx := atoi(ref.attr("idx"))
+	if refName == "fillRef" && z.styleFills[idx] != "" {
+		return z.styleFills[idx]
+	}
+	if refName == "lnRef" && z.styleLines[idx] != "" {
+		return z.styleLines[idx]
+	}
+	return pptColor(ref, z)
 }
 
 func parsePPTColor(color string) (int, int, int) {

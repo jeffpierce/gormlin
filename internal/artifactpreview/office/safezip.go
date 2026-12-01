@@ -25,6 +25,9 @@ type archive struct {
 	entries     map[string][]byte
 	expanded    int64
 	theme       map[string]string
+	colorMap    map[string]string
+	styleFills  map[int]string
+	styleLines  map[int]string
 	outputBytes int
 	outputErr   error
 }

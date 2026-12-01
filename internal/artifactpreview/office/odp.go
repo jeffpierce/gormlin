@@ -50,7 +50,19 @@ func renderODP(ctx context.Context, data []byte) (Presentation, error) {
 			z.outputBytes += len(previous)
 		}
 		var b strings.Builder
-		b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g\" height=\"%g\" viewBox=\"0 0 %g %g\"><rect width=\"100%%\" height=\"100%%\" fill=\"white\"/>", out.Width, out.Height, out.Width, out.Height))
+		b.WriteString(fmt.Sprintf("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g\" height=\"%g\" viewBox=\"0 0 %g %g\">", out.Width, out.Height, out.Width, out.Height))
+		pageStyle := odpStyle(styles, page.attrNS("style-name", "drawing"))
+		if pageStyle.Name == "" {
+			pageStyle = odpStyle(styles, page.attr("style-name"))
+		}
+		pageProps := pageStyle.child("drawing-page-properties")
+		background := "white"
+		if strings.EqualFold(pageProps.attr("fill"), "solid") {
+			if c := odpColor(pageProps.attr("fill-color")); c != "" {
+				background = c
+			}
+		}
+		b.WriteString(fmt.Sprintf("<rect width=\"100%%\" height=\"100%%\" fill=\"%s\"/>", background))
 		master := odpMaster(styles, page.attr("master-page-name"))
 		renderODPShapes(ctx, &b, master.Kids, styles, z, "styles.xml", &out.Notes)
 		renderODPShapes(ctx, &b, page.Kids, styles, z, "content.xml", &out.Notes)
@@ -90,7 +102,11 @@ func renderODPShapes(ctx context.Context, b *strings.Builder, shapes []node, sty
 		}
 		x, y, w, h := unitPX(shape.attr("x")), unitPX(shape.attr("y")), unitPX(shape.attr("width")), unitPX(shape.attr("height"))
 		fill := "none"
-		style := odpStyle(styles, shape.attr("style-name"))
+		styleName := shape.attrNS("style-name", "drawing")
+		if styleName == "" {
+			styleName = shape.attr("style-name")
+		}
+		style := odpStyle(styles, styleName)
 		graphic := style.child("graphic-properties")
 		if strings.EqualFold(graphic.attr("fill"), "solid") {
 			if c := odpColor(graphic.attr("fill-color")); c != "" {
@@ -101,33 +117,18 @@ func renderODPShapes(ctx context.Context, b *strings.Builder, shapes []node, sty
 			fill = c
 		}
 		tag := "rect"
+		stroke := "none"
+		if strings.EqualFold(graphic.attr("stroke"), "solid") {
+			if c := odpColor(graphic.attr("stroke-color")); c != "" {
+				stroke = c
+			}
+		}
 		if shape.Name == "ellipse" {
-			b.WriteString(fmt.Sprintf("<ellipse cx=\"%g\" cy=\"%g\" rx=\"%g\" ry=\"%g\" fill=\"%s\" stroke=\"#333\"/>", x+w/2, y+h/2, w/2, h/2, fill))
+			b.WriteString(fmt.Sprintf("<ellipse cx=\"%g\" cy=\"%g\" rx=\"%g\" ry=\"%g\" fill=\"%s\" stroke=\"%s\"/>", x+w/2, y+h/2, w/2, h/2, fill, stroke))
 		} else {
-			b.WriteString(fmt.Sprintf("<%s x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" fill=\"%s\" stroke=\"#333\"/>", tag, x, y, w, h, fill))
+			b.WriteString(fmt.Sprintf("<%s x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" fill=\"%s\" stroke=\"%s\"/>", tag, x, y, w, h, fill, stroke))
 		}
-		if text := odpText(shape); text != "" {
-			lines := strings.Split(text, "\n")
-			fontSize := 20.0
-			if value := style.child("text-properties").attr("font-size"); validCSSMeasure(value) {
-				if px := odpFontPX(value); px > 0 {
-					fontSize = px
-				}
-			}
-			textColor := "#222"
-			if c := odpColor(style.child("text-properties").attr("color")); c != "" {
-				textColor = c
-			}
-			b.WriteString(fmt.Sprintf("<text x=\"%g\" y=\"%g\" font-size=\"%g\" fill=\"%s\">", x+8, y+fontSize, fontSize, textColor))
-			for i, line := range lines {
-				dy := 0
-				if i > 0 {
-					dy = 24
-				}
-				b.WriteString(fmt.Sprintf("<tspan x=\"%g\" dy=\"%d\">%s</tspan>", x+8, dy, esc(line)))
-			}
-			b.WriteString("</text>")
-		}
+		renderODPText(b, shape, style, styles, x, y, w, h)
 		for _, img := range findNodes(shape, "image") {
 			href := img.attr("href")
 			if strings.Contains(href, "://") || strings.HasPrefix(href, "//") {
