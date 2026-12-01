@@ -1,9 +1,11 @@
 package review
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // validSnapshot is a snapshot that passes the integrity check a load makes.
@@ -135,15 +138,24 @@ func TestRequestDuringLoadWaitsThenSucceeds(t *testing.T) {
 	}
 }
 
-// The request context, rather than a startup retry refusal, bounds the wait.
-func TestRequestContextBoundsWaitForLoad(t *testing.T) {
-	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), quiet()), log: quiet()}
+// A long-held load returns the established refusal and keeps the warning at its decision point.
+func TestRequestWaitBoundReturnsLoadingRefusal(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), log), log: log}
 	store.book.gate.arm(func() {})
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
-	defer cancel()
-	rows, err := store.RunProposals(ctx, "p", "run1")
-	if !errors.Is(err, context.DeadlineExceeded) || rows != nil || IsLoading(err) {
-		t.Fatalf("rows %v err %v", rows, err)
+	started := time.Now()
+	err := store.book.gate.await(context.Background(), "test.route", 10*time.Millisecond, log)
+	var typed seam.TypedError
+	if !errors.As(err, &typed) || typed.CauseType != seam.RefusalStartupIncomplete ||
+		!IsLoading(err) || !strings.Contains(typed.Message, "Review history is still loading") {
+		t.Fatalf("wait refusal was not plain and retryable: %+v", err)
+	}
+	if waited := time.Since(started); waited < 10*time.Millisecond || waited > time.Second {
+		t.Fatalf("waited %v for injected 10ms bound", waited)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "still_loading") || !strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("load wait expiry warning missing: %s", logs.String())
 	}
 }
 

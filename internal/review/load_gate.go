@@ -17,7 +17,9 @@ import (
 // history is still loading. The gate never answers with an empty book, which
 // would look like "nothing to review".
 const (
+	loadWaitBound  = 30 * time.Second // ceiling for a route or tool request waiting on review history
 	innerWaitBound = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
+	loadRetryAfter = 1500 * time.Millisecond
 	loadRetryEvery = 15 * time.Second // a failed load is tried again by a request at most this often
 )
 
@@ -146,7 +148,7 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 				outcome, err = "load_failed", loadFailedError(cause)
 			}
 		case <-timeout:
-			outcome, err = "wait_bound_exceeded", context.DeadlineExceeded
+			outcome, err = "still_loading", loadingError()
 		case <-ctx.Done():
 			outcome, err = "cancelled", ctx.Err()
 		}
@@ -163,8 +165,21 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 	} else {
 		attrs = append(attrs, "cause", "review_history_load_in_progress", "receipt", true)
 	}
-	log.Info("review request waited for load", attrs...)
+	if outcome == "still_loading" {
+		log.Warn("review history load wait expired", append(attrs, "receipt", true)...)
+	} else {
+		log.Info("review request waited for load", attrs...)
+	}
 	return err
+}
+
+func loadingError() error {
+	retry := loadRetryAfter.Milliseconds()
+	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetrySafeAfterBackoff,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient, CauseType: seam.RefusalStartupIncomplete,
+		Message: "Review history is still loading. Try again in a couple of seconds.",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "review_loading", Reason: "review_loading",
+			Message: "the retained review runs are being read after startup", RetryAfterMS: &retry}}
 }
 
 func loadFailedError(cause error) error {
@@ -206,5 +221,5 @@ func (s *Store) ready(ctx context.Context, method string) error {
 	if s == nil || s.book == nil {
 		return nil
 	}
-	return s.book.gate.await(ctx, callerOf(ctx, method), 0, s.log)
+	return s.book.gate.await(ctx, callerOf(ctx, method), loadWaitBound, s.log)
 }

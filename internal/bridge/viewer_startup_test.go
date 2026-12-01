@@ -1,9 +1,12 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -204,4 +207,47 @@ func (j *viewerPromotionJournal) ReadFrames(_ context.Context, coord seam.Attach
 		FrameCoordinate: seam.FrameCoordinate{ConversationID: coord.ConversationID, ConversationSequence: 24},
 		SchemaVersion:   "viewer.test.frame.v1", Payload: json.RawMessage("{}"),
 	}}}, nil
+}
+
+func TestStartupViewerBoundsQueuedRequestsAndLogsRetirementDrops(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	lanes := NewLanes(log)
+	defer lanes.Close(context.Background())
+	normal := startupNormalDeps(lanes, &fakeAuthority{})
+	ready := hostwire.HostReady{Schema: hostwire.SchemaHostReady, HostIncarnation: "incarnation", Endpoint: normal.Endpoint}
+	earlyReady := ready
+	earlyReady.ChatOnly = true
+	page := &viewerPromotionPage{postingFull: make(chan struct{}), allowFull: make(chan struct{})}
+	early := Deps{Conversations: normal.Conversations, Journal: normal.Journal, Lanes: lanes, Endpoint: normal.Endpoint, Log: log}
+	viewer, err := NewStartupViewerSession(page, early, earlyReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer.waitBound = 10 * time.Millisecond
+	if err := viewer.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	page.invoke("query", catalogEnvelope(t, "expired-catalog", ""))
+	expired := waitReply(t, &page.startupPage, "expired-catalog")
+	if expired.Payload["cause_type"] != string(seam.RefusalStartupIncomplete) ||
+		!strings.Contains(expired.Payload["message"].(string), "Gormlin is still starting up") {
+		t.Fatalf("expired startup read did not receive the existing plain refusal: %#v", expired.Payload)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "owner_not_ready") ||
+		!strings.Contains(logs.String(), "correlation_id=expired-catalog") {
+		t.Fatalf("expired startup request warning missing: %s", logs.String())
+	}
+
+	viewer.waitBound = time.Minute
+	page.invoke("query", catalogEnvelope(t, "retired-catalog", ""))
+	if err := viewer.Retire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "viewer startup request dropped") ||
+		!strings.Contains(logs.String(), "cause=viewer_retired") ||
+		!strings.Contains(logs.String(), "correlation_id=retired-catalog") {
+		t.Fatalf("retired queue drop receipt missing: %s", logs.String())
+	}
 }

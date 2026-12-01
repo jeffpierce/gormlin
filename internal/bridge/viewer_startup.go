@@ -69,6 +69,11 @@ func (s *ViewerSession) Publish(normal Deps, ready hostwire.HostReady, fanout *S
 	}
 	waiting := append([]viewerRequest(nil), s.waiting...)
 	s.waiting = nil
+	for i := range waiting {
+		if waiting[i].timer != nil {
+			waiting[i].timer.Stop()
+		}
+	}
 	s.mu.Unlock()
 	s.phaseReceipt("viewer.published", viewerFull)
 	for _, request := range waiting {
@@ -149,7 +154,9 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 			s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), route.deps)
 			return
 		}
-		s.waiting = append(s.waiting, viewerRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived})
+		request := viewerRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived}
+		request.timer = time.AfterFunc(s.waitBound, func() { s.expireStartupRequest(request.at, env) })
+		s.waiting = append(s.waiting, request)
 		depth := len(s.waiting)
 		s.mu.Unlock()
 		s.log.Info("viewer startup request queued", "module", "bridge", "receipt", true, "correlation_id", env.CorrelationID,
@@ -163,4 +170,25 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 		return
 	}
 	s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), deps)
+}
+
+func (s *ViewerSession) expireStartupRequest(at time.Time, env Envelope) {
+	s.mu.Lock()
+	removed := false
+	for i := range s.waiting {
+		if s.waiting[i].at.Equal(at) {
+			s.waiting = append(s.waiting[:i], s.waiting[i+1:]...)
+			removed = true
+			break
+		}
+	}
+	depth := len(s.waiting)
+	s.mu.Unlock()
+	if !removed {
+		return
+	}
+	s.log.Warn("viewer startup request wait expired", "module", "bridge", "receipt", true,
+		"correlation_id", env.CorrelationID, "schema_version", env.SchemaVersion,
+		"cause", "owner_not_ready", "queue_depth", depth)
+	s.router.replyErrorCause(env, seam.CodeRouteUnavailable, startupUnavailableMessage, seam.RefusalStartupIncomplete, s.log)
 }
