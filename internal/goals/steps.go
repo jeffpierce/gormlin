@@ -27,6 +27,17 @@ func validateSteps(steps []seam.GoalStep) error {
 	return nil
 }
 
+func defaultMissingStepStatuses(steps []seam.GoalStep) int {
+	defaulted := 0
+	for i := range steps {
+		if steps[i].Status == "" {
+			steps[i].Status = seam.GoalStepPending
+			defaulted++
+		}
+	}
+	return defaulted
+}
+
 func validStepStatus(status seam.GoalStepStatus) bool {
 	switch status {
 	case seam.GoalStepPending, seam.GoalStepInProgress, seam.GoalStepDone:

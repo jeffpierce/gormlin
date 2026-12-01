@@ -178,6 +178,10 @@ func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller se
 		return nil, refuse(seam.CodeJobInvalid, "goals: goal id is host-minted")
 	}
 	spec := *command.Spec
+	spec.Steps = append([]seam.GoalStep(nil), spec.Steps...)
+	if defaulted := defaultMissingStepStatuses(spec.Steps); defaulted > 0 {
+		s.log.Info("goal step status defaulted", "module", "goals", "action", "create", "status", seam.GoalStepPending, "steps", defaulted, "cause", "status_omitted")
+	}
 	if err := validateSpec(spec, caller.PrincipalID, nil); err != nil {
 		return nil, err
 	}
@@ -208,6 +212,8 @@ func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller se
 
 func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if command.Spec != nil {
+		spec := *command.Spec
+		spec.Steps = append([]seam.GoalStep(nil), spec.Steps...)
 		// A revise never retargets a goal (move does that), so the saved target
 		// is kept whatever the command carried. Refusing a mismatch only ever
 		// refused the goal's own agent after its conversation moved on
@@ -216,16 +222,19 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 			return refuse(seam.CodeJobInvalid, "goals: this goal belongs to another agent; only its own agent or the operator may revise it")
 		}
 		if command.Action == seam.GoalRevise {
-			command.Spec.Target = g.body.Spec.Target
+			spec.Target = g.body.Spec.Target
 		}
-		if err := validateSpec(*command.Spec, caller.PrincipalID, g.body.Spec.Budgets); err != nil {
+		if defaulted := defaultMissingStepStatuses(spec.Steps); defaulted > 0 {
+			s.log.Info("goal step status defaulted", "module", "goals", "action", "revise", "status", seam.GoalStepPending, "steps", defaulted, "cause", "status_omitted")
+		}
+		if err := validateSpec(spec, caller.PrincipalID, g.body.Spec.Budgets); err != nil {
 			return err
 		}
 		if command.Action == seam.GoalRevise && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest &&
-			!reviseOnlyChangesSteps(g.body.Spec, *command.Spec) {
+			!reviseOnlyChangesSteps(g.body.Spec, spec) {
 			return refuse(seam.CodeJobInvalid, "goals: changing more than the steps requires direct human intent")
 		}
-		g.body.Spec = *command.Spec
+		g.body.Spec = spec
 		normalizeSpecTarget(&g.body.Spec, caller.PrincipalID)
 	}
 	if err := s.applyStepProgress(g, command.Progress, caller); err != nil {

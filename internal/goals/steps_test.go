@@ -9,6 +9,32 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+func TestCreateDefaultsOmittedStepStatusAndRejectsInvalidStatus(t *testing.T) {
+	ctx := context.Background()
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(h, nil, nil)
+	caller := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p1", DirectHumanRequest: true}
+	create := func(id, conversation string, status seam.GoalStepStatus) (seam.GoalReceipt, error) {
+		spec := seam.GoalSpec{Objective: "ship", Steps: []seam.GoalStep{{Text: "step", Status: status}},
+			Target: seam.GoalTarget{StandingAgentID: "a1", Original: seam.ConversationCoordinate{ConversationID: seam.OpaqueID(conversation), StandingAgentID: "a1", HeadID: "h1"}}}
+		return store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: seam.OpaqueID(id), Action: seam.GoalCreate, Spec: &spec}, caller)
+	}
+	created, err := create("default", "c1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: created.GoalID, PrincipalID: "p1", StandingAgentID: "a1", Limit: 1, Projection: seam.GoalReadCurrent})
+	if err != nil || len(page.Goals) != 1 || page.Goals[0].Spec.Steps[0].Status != seam.GoalStepPending {
+		t.Fatalf("created goal step = %+v, err %v", page.Goals, err)
+	}
+	if _, err := create("invalid", "c2", "waiting"); err == nil || !strings.Contains(err.Error(), `step 1 has status "waiting"`) {
+		t.Fatalf("invalid explicit status accepted or unclear: %v", err)
+	}
+}
+
 // Protects the shared contract that goal steps are the one checklist: progress
 // sets statuses by position, an agent revises only the list, and a restart
 // (a second Store over the same home) sees the same states.
