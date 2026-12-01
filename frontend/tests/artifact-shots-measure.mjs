@@ -92,7 +92,7 @@ export function measureShell() {
     // Each number's line against the code line beside it.
     let drift = 0;
     if (code) { const range = document.createRange(); range.selectNodeContents(code); const tops = Array.from(new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)))).sort((a, b) => a - b);
-      items.forEach((li, i) => { if (tops[i] !== undefined) drift = Math.max(drift, Math.abs(Math.round(li.getBoundingClientRect().top) - tops[i])); }); }
+      items.forEach((li, i) => { const r = document.createRange(); r.selectNodeContents(li); if (tops[i] !== undefined) drift = Math.max(drift, Math.abs(Math.round(r.getBoundingClientRect().top) - tops[i])); }); }
     return { numbers: items.length, code_lines: codeLines, list_marker: marker, shows_two_numbers_per_line: marker !== 'none', max_drift_px: drift };
   });
   const codeBlocks = Array.from(document.querySelectorAll('.gormlinArtifact pre'), (pre) => ({ chars: pre.textContent.trim().length, copy: !!pre.closest('div')?.querySelector('button') }));

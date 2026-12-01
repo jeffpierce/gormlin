@@ -50,7 +50,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
   const body = !preview ? (error ? null : <p role="status">Loading artifact preview…</p>)
     : source ? <ArtifactSource receipt={receipt} preview={preview} surface={surface} />
       : codePreview ? <div className={wrap ? 'gormlinArtifact__wrapped' : ''}>
-        <ol className="gormlinArtifact__lineNumbers" aria-hidden="true">{codePreview.text.split('\n').map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
+        <ol className="gormlinArtifact__lineNumbers" aria-hidden="true">{codePreview.text.replace(/\n$/, '').split('\n').map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
         <HighlightedCode text={codePreview.text} language={codePreview.language || receipt.language} />
       </div> : preview.kind === 'text' && receipt.family === 'markdown'
         ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={preview.text} /></div>

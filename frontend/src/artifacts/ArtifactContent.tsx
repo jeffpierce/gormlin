@@ -98,6 +98,24 @@ function Mermaid({ source, title, fail }: { source: string; title: string; fail:
   return svg ? <>{note && <p role="alert">{note}</p>}<iframe className="gormlinArtifact__frame gormlinArtifact__frame--drawing" style={drawingFrameStyle(svg)} title={title} name={name} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /></> : <p role="status">Rendering diagram…</p>;
 }
 
+/**
+ * The first max lines of a markdown card, cut so no code fence is left open: a fence the cut leaves open with code in
+ * it is closed there, and one that opens with nothing in it yet is left out, so the card never draws an empty code
+ * block with Copy.
+ */
+export function markdownHead(lines: readonly string[], max: number): string {
+  const head = lines.slice(0, max);
+  let openAt = -1; let fence = '';
+  for (let at = 0; at < head.length; at += 1) {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(head[at].replace(/\r$/, ''));
+    if (!m) continue;
+    if (openAt < 0) { if (!(m[1][0] === '`' && m[2].includes('`'))) { openAt = at; fence = m[1]; } }
+    else if (m[1][0] === fence[0] && m[1].length >= fence.length && m[2].trim() === '') openAt = -1;
+  }
+  if (openAt < 0) return head.join('\n');
+  return head.slice(openAt + 1).some((line) => line.trim() !== '') ? [...head, fence].join('\n') : head.slice(0, openAt).join('\n').trimEnd();
+}
+
 export function ArtifactContent({ receipt, preview, compact = false, surface = 'chat', onPreview }: {
   receipt: ArtifactReceipt; preview: ArtifactPreview; client?: ArtifactClient; compact?: boolean; surface?: ArtifactSurfaceKind;
   onPreview?: (options: { sheet?: string; row_offset?: number }) => Promise<void>;
@@ -112,7 +130,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
     case 'object': body = <MediaObject preview={preview} receipt={receipt} compact={compact} fail={fail} lifted={lifted} />; break;
     case 'text': {
       const lines = preview.text.split('\n');
-      const text = maxLines ? lines.slice(0, maxLines).join('\n') : preview.text;
+      const text = !maxLines ? preview.text : receipt.family === 'markdown' ? markdownHead(lines, maxLines) : lines.slice(0, maxLines).join('\n');
       // A card that stops at 12 lines, or at what the host sent, says so.
       const more = compact && ((maxLines !== undefined && lines.length > maxLines) || preview.truncated) ? <span className="gormlinArtifact__more" aria-label="More not shown">…</span> : null;
       body = receipt.family === 'markdown' ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={text} /></div>
