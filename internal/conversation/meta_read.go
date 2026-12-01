@@ -36,6 +36,11 @@ func readMetaFrom(ctx context.Context, files *TranscriptFiles, conversationID st
 			"conversation_id", conversationID, "path", "summary", "revision", meta.Revision)
 		return meta, true, nil
 	}
+	if unused == "no_transcript" {
+		slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
+			"conversation_id", conversationID, "path", "no_transcript", "found", false)
+		return ConversationMeta{}, false, nil
+	}
 	return files.tailMeta(ctx, conversationID, unused)
 }
 
