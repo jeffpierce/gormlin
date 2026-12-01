@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/shell/artifactDocument.ts', import.meta.url), 'utf8');
+const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 });
+const module = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+
+test('artifact cards require a qualified digest and matching content size', () => {
+  const document = { id: 'a'.repeat(32), version: 1, title: 'Report', kind: 'html', digest: 'b'.repeat(64), size: 4, content: 'page', conversation: 'c', author_agent: 'a', operation_id: 'op' };
+  assert.equal(module.artifactDocument(JSON.stringify(document))?.title, 'Report');
+  assert.equal(module.artifactDocument(JSON.stringify({ ...document, digest: 'x'.repeat(64) })), null);
+  assert.equal(module.artifactDocument(JSON.stringify({ ...document, size: 99 })), null);
+});
+
+test('HTML preview applies a no-network CSP before authored content', () => {
+  const preview = module.artifactPreviewDocument('<html><head></head><body>hello</body></html>', 'html');
+  assert.ok(preview.indexOf('Content-Security-Policy') < preview.indexOf('<body>'));
+  assert.match(preview, /connect-src 'none'/);
+  assert.match(preview, /default-src 'none'/);
+  assert.match(preview, /navigate-to 'none'/);
+});

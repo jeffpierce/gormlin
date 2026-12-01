@@ -21,6 +21,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/secretstore"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	toolsartifact "github.com/jeffpierce/gormlin/internal/tools/artifact"
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
 	toolsfs "github.com/jeffpierce/gormlin/internal/tools/fs"
 	toolsjobs "github.com/jeffpierce/gormlin/internal/tools/jobs"
@@ -128,6 +129,8 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
+	artifactStore := &toolsartifact.Store{Root: filepath.Join(cfg.DataRoot, "artifact-records"), Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
+	reg.RegisterRich(toolsartifact.Definition(), stamp(toolsartifact.Handler(artifactStore)))
 	reg.MustMountFamily(tools.JobsFamily, tools.Member{Def: toolsjobs.Definition(), Handler: stamp(toolsjobs.Handler(policy, jobs, jobFiles))})
 	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy, configuredBraveKey(authority, log))))
 	imageReads := &objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")} // the store harness_screenshot and computer_use images use
