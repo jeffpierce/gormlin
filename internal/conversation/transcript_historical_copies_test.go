@@ -221,7 +221,17 @@ func scanWakeSourcesForWitness(ctx context.Context, files *TranscriptFiles, id, 
 		if line.Kind != "message" || line.Role != "user" || line.Message == nil {
 			return true
 		}
-		for _, item := range line.Message.InboxItems {
+		lineAnswers := make(map[string]*TranscriptWake)
+		lastItemByRef := make(map[string]int)
+		for index, item := range line.Message.InboxItems {
+			if _, requested := wanted[item.SourceRef]; requested {
+				lastItemByRef[item.SourceRef] = index
+			}
+		}
+		for index, item := range line.Message.InboxItems {
+			if lastItemByRef[item.SourceRef] != index {
+				continue
+			}
 			if _, requested := wanted[item.SourceRef]; !requested {
 				continue
 			}
@@ -242,8 +252,11 @@ func scanWakeSourcesForWitness(ctx context.Context, files *TranscriptFiles, id, 
 				return false
 			}
 			if valid {
-				answers[item.SourceRef] = wake
+				lineAnswers[item.SourceRef] = wake
 			}
+		}
+		for source, wake := range lineAnswers {
+			answers[source] = wake
 		}
 		return true
 	})

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -42,11 +43,31 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 	if err != nil {
 		return stats, err
 	}
+	if !notBefore.IsZero() && isArchiveRoot(archiveRootOf(filepath.Dir(path))) {
+		skipped, skipErr := skipGzipArchiveBeforeBound(path, sourceRef, notBefore)
+		if skipErr != nil {
+			return stats, skipErr
+		}
+		if skipped {
+			stats.direction = "forward_gzip"
+			stats.stop = "archive_older_than_bound"
+			return stats, nil
+		}
+	}
 	file, compressed, err := openTranscriptScanStream(path)
 	if errors.Is(err, os.ErrNotExist) {
 		archive, pathErr := f.archivePath(id)
 		if pathErr != nil {
 			return stats, pathErr
+		}
+		skipped, skipErr := skipGzipArchiveBeforeBound(archive, sourceRef, notBefore)
+		if skipErr != nil {
+			return stats, skipErr
+		}
+		if skipped {
+			stats.direction = "forward_gzip"
+			stats.stop = "archive_older_than_bound"
+			return stats, nil
 		}
 		file, compressed, err = openTranscriptScanStream(archive)
 		path = archive
