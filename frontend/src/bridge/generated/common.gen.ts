@@ -455,6 +455,7 @@ export interface GlobalWorkIssue {
   readonly reader: string;
   readonly agent_id?: string;
   readonly cause: string;
+  readonly closing?: boolean;
 }
 
 export type GoalActor = 'operator' | 'primary_agent' | 'system';
