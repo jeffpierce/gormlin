@@ -49,4 +49,28 @@ test('mounted provider model status stays quiet for refresh races and retains ac
   assert.match(await mountedText('credential_rejected'), /rejected this account’s credential/);
 });
 
+test('manual model refresh reports a plain failure when the host returns a quiet cause', async () => {
+  const requests = [];
+  const client = { listSourceModels: async (request) => {
+    requests.push(request);
+    return { account_id: 'account-a', route_instance_id: 'route-a', route_type_id: 'openai.api',
+      credential_reference_id: 'credential-a', credential_generation: 2, route_generation: 3, config_revision: 9,
+      inventory_observed: false, cause_type: 'provider-unavailable', cause_detail: 'revision_stale' };
+  } };
+  const root = createRoot(document.getElementById('root'));
+  try {
+    flushSync(() => root.render(React.createElement(ProviderAccountModels, { client, row, revision: 9, refreshTopology: async () => undefined })));
+    await pause();
+    assert.equal(document.querySelector('[role="alert"]'), null, 'the automatic refresh stays quiet');
+    const refresh = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Refresh models');
+    refresh.click();
+    await pause();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].force, true);
+    const alertText = document.querySelector('[role="alert"]')?.textContent ?? '';
+    assert.ok(alertText.endsWith('Could not refresh models; see the provider log for details.'));
+    assert.equal((alertText.match(/\./g) ?? []).length, 1, 'the requested listing has one plain failure sentence');
+  } finally { flushSync(() => root.unmount()); }
+});
+
 test.after(async () => { await vite.close(); dom.window.close(); });

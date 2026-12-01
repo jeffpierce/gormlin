@@ -60,7 +60,9 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
       }
       if (!reply.inventory_observed) {
         setListings((prior) => ({ ...prior, [id]: { ...prior[id], ...identity, scope, state: 'failed',
-          cause: modelInventoryCauseText(reply.cause_type, reply.cause_detail), reuseNote: modelInventoryReuseText(reply) } }));
+          cause: modelInventoryCauseText(reply.cause_type, reply.cause_detail) ??
+            (force ? 'Could not refresh models; see the provider log for details.' : undefined),
+          reuseNote: modelInventoryReuseText(reply) } }));
         await refreshTopology().catch(() => undefined);
         return;
       }

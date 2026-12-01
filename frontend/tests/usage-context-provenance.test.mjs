@@ -10,7 +10,7 @@ async function importEntry(path, fileName) {
   const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
   return import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 }
-const [{ usageRequests }, { contextMatchesCurrentSelection }, { contextMeasurementText }] = await Promise.all([
+const [{ usageRequests }, { contextMatchesCurrentSelection }, { contextMeasurementText, contextWindowNotice }] = await Promise.all([
   importEntry('../src/usage/usageClient.ts', 'usage-requests'),
   importEntry('../src/usage/contextScope.ts', 'context-scope'),
   importEntry('../src/usage/contextMeasurementText.ts', 'context-text'),
@@ -110,6 +110,7 @@ test('a mounted usage dashboard still shows an observed reading when optional in
   const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
   const React = await import('react');
   const { UsageDashboard } = await vite.ssrLoadModule('/src/usage/UsageDashboard.tsx');
+  const { UsageStrip } = await vite.ssrLoadModule('/src/shell/UsageStrip.tsx');
   const { createRoot } = await import('react-dom/client');
   const { flushSync } = await import('react-dom');
   const missingReceipt = structuredClone(reply);
@@ -119,6 +120,9 @@ test('a mounted usage dashboard still shows an observed reading when optional in
   try {
     visible = await usageRequests(async () => missingReceipt).usageSummary(payload);
     const root = createRoot(document.getElementById('root'));
+    const noticeHost = document.createElement('div');
+    document.body.appendChild(noticeHost);
+    const noticeRoot = createRoot(noticeHost);
     try {
       flushSync(() => root.render(React.createElement(UsageDashboard, { reply: visible, selectedDateLabel: 'Today' })));
       assert.match(document.getElementById('root').textContent, /Last observed request: 47,852 input tokens/);
@@ -129,10 +133,25 @@ test('a mounted usage dashboard still shows an observed reading when optional in
         flushSync(() => root.render(React.createElement(UsageDashboard, { reply: unmeasured, selectedDateLabel: 'Today' })));
         assert.doesNotMatch(document.getElementById('root').textContent, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
         const shown = contextMeasurementText(unmeasured.context_window);
-        assert.match(shown, /Until the provider reports usage/);
+        assert.match(shown, /Context unmeasured\. Until the provider reports usage/);
+        assert.doesNotMatch(shown, /Context unmeasured:\s+Until/);
         assert.doesNotMatch(shown, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
+
+        const noticeMeasurement = { ...unmeasured.context_window, window_source: 'gormlin_default', window_tokens: 50000,
+          model_id: selection.vendor_model_id,
+          window_source_reason: reason === 'estimate_coordinate_changed' ? 'model_input_limit_unavailable' : reason };
+        const notice = contextWindowNotice(noticeMeasurement);
+        flushSync(() => noticeRoot.render(React.createElement(UsageStrip, { windowNotice: notice?.text,
+          contextWindowSource: 'gormlin_default', onUsageDetail: () => undefined })));
+        const noticeRow = noticeHost.querySelector('.usage-strip__notice');
+        if (notice === undefined) assert.equal(noticeRow, null, `${reason} has no notice`);
+        else {
+          assert.equal(noticeRow?.textContent, notice.text, `${reason} notice is complete`);
+          assert.match(notice.text, /[.!?]$/);
+          assert.doesNotMatch(notice.text, /:\s*;/);
+        }
       }
-    } finally { flushSync(() => root.unmount()); }
+    } finally { flushSync(() => root.unmount()); flushSync(() => noticeRoot.unmount()); }
   } finally {
     await vite.close(); dom.window.close();
   }

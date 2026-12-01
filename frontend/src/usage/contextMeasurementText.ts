@@ -79,9 +79,9 @@ const windowCauses: Readonly<Record<string, string>> = {
 };
 
 /** Why the provider's own limit was not used, as a lowercase clause. */
-function windowCause(measurement: ContextWindowMeasurement): string {
+function windowCause(measurement: ContextWindowMeasurement): string | undefined {
   const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
-  if (quietRefreshReasons.has(reason)) return '';
+  if (quietRefreshReasons.has(reason)) return undefined;
   return windowCauses[reason] ?? `the model’s limit couldn’t be read (${reason.replace(/_/g, ' ')})`;
 }
 
@@ -136,7 +136,10 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
       ? `Window set by you to ${measurement.window_tokens.toLocaleString()} tokens${measurement.window_model_limit_tokens !== undefined
         ? ` (model limit ${measurement.window_model_limit_tokens.toLocaleString()})` : ''}.`
       : `Window from your setting${windowCause(measurement) ? `; ${windowCause(measurement)}` : ''}.`;
-    case 'gormlin_default': return `Gormlin default${windowCause(measurement) ? ` — ${windowCause(measurement)}` : ''}. Compaction runs against this default window.`;
+    case 'gormlin_default': {
+      const cause = windowCause(measurement);
+      return `Gormlin default${cause ? ` — ${cause}` : ''}. Compaction runs against this default window.`;
+    }
     default: return '';
   }
 }
@@ -157,9 +160,11 @@ export function contextWindowNotice(measurement: ContextWindowMeasurement): { re
   if (measurement.window_source === 'gormlin_default') {
     const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
     const tokens = measurement.window_tokens?.toLocaleString() ?? 'not reported';
+    const cause = windowCause(measurement);
+    if (cause === undefined) return undefined;
     return { key: `default:${reason}`, text: unreportedReasons.has(reason)
       ? `${model}’s context limit isn’t reported; compacting at Gormlin’s default (${tokens} tokens).`
-      : `${model}: ${windowCause(measurement)}; compacting at Gormlin’s default (${tokens} tokens) meanwhile.` };
+      : `${model}: ${cause}; compacting at Gormlin’s default (${tokens} tokens) meanwhile.` };
   }
   if (measurement.budget_reason === 'usable_budget_unavailable' && measurement.input_tokens !== null) {
     return { key: 'compaction-off', text: `Automatic compaction is off for ${model}: the context compaction settings leave no usable budget for this window. Check Admin → General → Context compaction.` };
@@ -239,5 +244,7 @@ function measurementText(measurement: ContextWindowMeasurement): string {
     const usable = usableText(measurement);
     return `${pending}${source}${provenance}${windowEvidence}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
   }
-  return `Context ${measurement.status}: ${unmeasuredReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`}${budget ? ` ${budget}` : ''}`;
+  const reasonText = unmeasuredReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`;
+  if (reasonText === '') return `Context ${measurement.status}.${budget ? ` ${budget}` : ''}`;
+  return `Context ${measurement.status}: ${reasonText}${budget ? ` ${budget}` : ''}`;
 }
