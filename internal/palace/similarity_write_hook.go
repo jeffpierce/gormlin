@@ -30,9 +30,12 @@ type similarityWrites struct {
 	wake    chan struct{}
 	retry   map[string]bool
 	// failures counts consecutive failed catch-ups per database with the same
-	// cause; WARN only from the third (gormlin:284), INFO before that.
+	// cause. gormlin:284: one WARN per outage, at the third consecutive failure;
+	// every other attempt is INFO, and the first success after an outage logs
+	// one INFO recovered line. warned marks an outage that already warned.
 	failures  map[string]int
 	lastCause map[string]string
+	warned    map[string]bool
 	started   bool
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -74,7 +77,7 @@ func (p *SimilarityProjection) noteWritten(database string) {
 	w := &p.writes
 	if w.pending == nil {
 		w.pending, w.retry, w.wake = map[string]bool{}, map[string]bool{}, make(chan struct{}, 1)
-		w.failures, w.lastCause = map[string]int{}, map[string]string{}
+		w.failures, w.lastCause, w.warned = map[string]int{}, map[string]string{}, map[string]bool{}
 	}
 	w.pending[database] = true
 	if !w.started {
@@ -139,9 +142,15 @@ func (p *SimilarityProjection) catchUpWritten(ctx context.Context, database stri
 	}
 	if err == nil {
 		p.writeMu.Lock()
+		failed, cause := p.writes.failures[database], p.writes.lastCause[database]
 		delete(p.writes.failures, database)
 		delete(p.writes.lastCause, database)
+		delete(p.writes.warned, database)
 		p.writeMu.Unlock()
+		if failed > 0 {
+			p.diagnostic("info", "projection_incremental", database, Generation{Database: database}, started, "recovered", "",
+				"failed_attempts", failed, "last_cause", cause, "effect", "pending neighbor update landed")
+		}
 		return
 	}
 	if similarityIsStale(err) {
@@ -156,11 +165,11 @@ func (p *SimilarityProjection) catchUpWritten(ctx context.Context, database stri
 		p.writes.failures[database], p.writes.lastCause[database] = 1, err.Error()
 	}
 	attempts := p.writes.failures[database]
-	p.writeMu.Unlock()
 	level := "info"
-	if attempts >= 3 {
-		level = "warn"
+	if attempts >= 3 && !p.writes.warned[database] {
+		level, p.writes.warned[database] = "warn", true
 	}
+	p.writeMu.Unlock()
 	p.diagnostic(level, "projection_incremental", database, Generation{Database: database}, started, "pending", err.Error(),
 		"consecutive_failures", attempts,
 		"effect", "neighbor update pending; retried, and landed by the next write or current read", "retry_in_ms", similarityWriteRetry.Milliseconds())

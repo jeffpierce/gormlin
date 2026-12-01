@@ -42,6 +42,9 @@ func TestSimilarityServiceNeighborsEmptyBeforeRebuild(t *testing.T) {
 	ctx := context.Background()
 	store := similarityTestOpenStore(t)
 	a := similarityTestSaveMemory(t, store, "main", "save-a", "a")
+	// A vector, so "ready" is the built projection's state: a memory with no
+	// vector now reads "pending" with cause vector_pending (Prime ruling R2).
+	similarityTestSetVector(t, store, "main", a, []float32{1, 0})
 	projection := NewSimilarityProjection(store, nil, similarityTestCohortReader(2), slog.Default())
 	service := NewSimilarityService(store, projection)
 

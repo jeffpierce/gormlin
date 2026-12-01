@@ -90,6 +90,8 @@ func (p *SimilarityProjection) diagnostic(level, operation, database string, gen
 	switch level {
 	case "warn":
 		p.log.Warn("palace similarity projection", args...)
+	case "debug":
+		p.log.Debug("palace similarity projection", args...)
 	case "error":
 		p.log.Error("palace similarity projection", args...)
 	default:

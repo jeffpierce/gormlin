@@ -67,7 +67,8 @@ func (svc *GraphContextService) Context(ctx context.Context, database string, se
 	svc.diagnostic(database, generation, started, "success", "graph_context_built", depth, mode,
 		"node_count", len(built.Nodes), "total_edges", built.TotalEdges,
 		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes,
-		"edge_class_counts", built.ClassCounts, "derived_edges", built.DerivedEdges, "similarity_state", built.SimilarityState)
+		"edge_class_counts", built.ClassCounts, "derived_edges", built.DerivedEdges, "similarity_state", built.SimilarityState,
+		"similarity_pending_seeds", built.PendingSeeds)
 
 	return GraphContextResult{
 		Context:           built,

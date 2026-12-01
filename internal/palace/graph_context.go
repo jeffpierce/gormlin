@@ -55,8 +55,14 @@ type GraphContext struct {
 	ClassCounts  map[string]int
 	DerivedEdges int
 	// SimilarityState is "ready" when derived similar edges were traversed,
-	// otherwise the cause they were not (empty when none were asked for).
+	// otherwise the cause they were not (empty when none were asked for), or
+	// "vector_pending" when a live seed has no usable vector yet
+	// (PendingSeeds names them).
 	SimilarityState string
+	PendingSeeds    []int64
+	// SkippedArchived counts edges left out because their far end is archived
+	// and the caller walked active memories only (recall archive=active).
+	SkippedArchived int
 }
 
 type GraphEdge struct {
@@ -81,6 +87,12 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 
 // BuildGraphContextDerived is BuildGraphContext with derived similar edges.
 func BuildGraphContextDerived(ctx context.Context, view View, seedIDs []int64, depth int, mode string, derived *similarityDerived) (*GraphContext, error) {
+	return BuildGraphContextScoped(ctx, view, seedIDs, depth, mode, derived, false)
+}
+
+// BuildGraphContextScoped is BuildGraphContextDerived that, with activeOnly,
+// never admits an archived memory as a node or edge end (recall archive=active).
+func BuildGraphContextScoped(ctx context.Context, view View, seedIDs []int64, depth int, mode string, derived *similarityDerived, activeOnly bool) (*GraphContext, error) {
 	if err := memoryContext(ctx); err != nil {
 		return nil, err
 	}
@@ -95,10 +107,11 @@ func BuildGraphContextDerived(ctx context.Context, view View, seedIDs []int64, d
 	slices.Sort(seeds)
 	gctx := &GraphContext{Nodes: make(map[int64]string), Archived: make(map[int64]bool), SeedIDs: seeds}
 	cap := maxGraphNodes + len(seedIDs)
-	visited, edges, omitted, err := walkGraphContext(ctx, view, seeds, depth, cap, derived)
+	visited, edges, omitted, skipped, err := walkGraphContext(ctx, view, seeds, depth, cap, derived, activeOnly)
 	if err != nil {
 		return nil, err
 	}
+	gctx.SkippedArchived = skipped
 	gctx.Truncated = len(omitted) > 0
 	gctx.OmittedNodes = len(omitted)
 
@@ -142,7 +155,7 @@ func BuildGraphContextDerived(ctx context.Context, view View, seedIDs []int64, d
 	gctx.TotalEdges = len(edges)
 	gctx.ClassCounts, gctx.DerivedEdges = graphEdgeClassCounts(edges)
 	if derived != nil {
-		gctx.SimilarityState = derived.state
+		gctx.SimilarityState, gctx.PendingSeeds = derived.seedState(ctx, view, seeds)
 	}
 	if err := memoryContext(ctx); err != nil {
 		return nil, err

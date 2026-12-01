@@ -69,6 +69,9 @@ type GraphPackedBundle struct {
 	// "ready" or why derived edges were absent. Set by recall stage 8.
 	EdgeClassCounts map[string]int `json:"edge_class_counts,omitempty"`
 	SimilarityState string         `json:"similarity_state,omitempty"`
+	// SkippedArchived counts edges left out of the walk because an end is
+	// archived and the recall is archive=active.
+	SkippedArchived int `json:"skipped_archived,omitempty"`
 }
 
 // PackGraphRankedBundle packs complete items in caller-supplied order. An

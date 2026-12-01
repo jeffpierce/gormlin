@@ -129,6 +129,13 @@ type PalaceSimilarityNeighborsReply struct {
 	// that graph traversal uses.
 	Exploration          bool    `json:"exploration"`
 	ExplorationThreshold float64 `json:"exploration_threshold,omitempty"`
+	// Cause says why Records is empty: vector_pending (State is then
+	// "pending" and EmbeddingState/EmbeddingCause name the memory's automatic
+	// embedding job), vector_unusable, memory_archived,
+	// memory_authority_excluded, memory_missing or no_neighbors_above_threshold.
+	Cause          string `json:"cause,omitempty"`
+	EmbeddingState string `json:"embedding_state,omitempty"`
+	EmbeddingCause string `json:"embedding_cause,omitempty"`
 }
 
 type PalaceSimilarityCoverageStamp struct {

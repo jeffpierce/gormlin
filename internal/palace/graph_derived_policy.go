@@ -12,11 +12,30 @@ package palace
 
 import "fmt"
 
-const graphReasonDerivedEdge = "allowed_derived_edge"
+const (
+	graphReasonDerivedEdge      = "allowed_derived_edge"
+	graphReasonUnclassifiedEdge = "allowed_unclassified_edge"
+)
+
+// graphClassWalked reports whether an edge is admitted by its class rather
+// than its relation: a derived class, or an unclassified (unlabeled legacy)
+// row whose relation the registry does not know as active (Prime ruling R5).
+// An unclassified row with an active registered relation keeps that
+// relation's policy.
+func graphClassWalked(edge ClassedSemanticEdge) bool {
+	if edge.Class.IsDerived() {
+		return true
+	}
+	if edge.Class != EdgeClassUnclassified {
+		return false
+	}
+	definition, err := LookupRelationType(edge.RelationType)
+	return err != nil || definition.Status != RelationStatusActive
+}
 
 // graphEdgeWalkable is the one admission question the walk asks per candidate.
 func graphEdgeWalkable(policy GraphWalkPolicy, edge ClassedSemanticEdge, direction EdgeDirection) bool {
-	if edge.Class.IsDerived() {
+	if graphClassWalked(edge) {
 		return policy.HopBudget() > 0 && (direction == EdgeDirectionOutgoing || direction == EdgeDirectionIncoming)
 	}
 	return policy.Walkable(edge.RelationType, direction)
@@ -25,7 +44,7 @@ func graphEdgeWalkable(policy GraphWalkPolicy, edge ClassedSemanticEdge, directi
 // graphHopDecision explains one walked hop, derived classes included, so a
 // receipt's evidence names the rule that actually admitted it.
 func graphHopDecision(policy GraphExpansionPolicy, hop GraphExpansionHop) GraphExpansionDecision {
-	if !hop.Edge.Class.IsDerived() {
+	if !graphClassWalked(hop.Edge) {
 		return policy.Decide(hop.RelationType, hop.Direction)
 	}
 	decision := GraphExpansionDecision{RelationType: hop.RelationType, Direction: hop.Direction, Intent: policy.Intent(),
@@ -36,9 +55,13 @@ func graphHopDecision(policy GraphExpansionPolicy, hop GraphExpansionHop) GraphE
 		return decision
 	}
 	decision.Walkable = true
+	kind := "derived"
 	decision.ReasonCode = graphReasonDerivedEdge
-	decision.Reason = fmt.Sprintf("derived %s edge %q is walkable %s under %s intent with a %d-hop budget",
-		hop.Edge.Class, hop.RelationType, hop.Direction, decision.Intent, decision.HopBudget)
+	if !hop.Edge.Class.IsDerived() {
+		decision.ReasonCode, kind = graphReasonUnclassifiedEdge, "unlabeled"
+	}
+	decision.Reason = fmt.Sprintf("%s %s edge %q is walkable %s under %s intent with a %d-hop budget",
+		kind, hop.Edge.Class, hop.RelationType, hop.Direction, decision.Intent, decision.HopBudget)
 	return decision
 }
 

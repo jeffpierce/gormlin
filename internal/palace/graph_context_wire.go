@@ -90,7 +90,8 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		TotalEdges: built.TotalEdges, Truncated: built.Truncated,
 		OmittedNodes: built.OmittedNodes, OmittedNodesLowerBound: depth != 1,
 		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
-		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState}
+		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState,
+		SimilarityPendingSeeds: built.PendingSeeds, SkippedArchived: built.SkippedArchived}
 	return reply, nil
 }
 

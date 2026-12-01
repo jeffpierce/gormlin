@@ -632,6 +632,9 @@ export interface PalaceSimilarityNeighborsReply {
   readonly coverage_stamp?: PalaceSimilarityCoverageStamp;
   readonly exploration: boolean;
   readonly exploration_threshold?: number;
+  readonly cause?: string;
+  readonly embedding_state?: string;
+  readonly embedding_cause?: string;
 }
 
 export interface PalaceSimilarityNeighborsRequest {

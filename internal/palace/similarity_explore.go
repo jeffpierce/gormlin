@@ -25,6 +25,7 @@ func (s *SimilarityService) neighborsExplore(ctx context.Context, unit *diag.Uni
 	}
 	lower := in.MinScore != 0 && in.MinScore < reply.Policy.Threshold
 	if !lower && !in.IncludeArchived {
+		s.explainEmpty(ctx, &reply, in.MemoryID)
 		return reply, nil
 	}
 	request := in
@@ -65,6 +66,7 @@ func (s *SimilarityService) neighborsExplore(ctx context.Context, unit *diag.Uni
 		reply.Records = similarityWireRecords(records)
 		reply.Returned = len(reply.Records)
 		reply.Exploration, reply.ExplorationThreshold = true, threshold
+		s.explainEmpty(ctx, &reply, in.MemoryID)
 		return reply, nil
 	}
 	return seam.PalaceSimilarityNeighborsReply{}, similarityRebuildStale()

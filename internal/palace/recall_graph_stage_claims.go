@@ -29,20 +29,20 @@ package palace
 import "context"
 
 // GraphAndAuthorityClaims takes the one claims snapshot stage 1 requires from
-// view's edges, in the View's own deterministic order. graph is every active,
-// classed relation lifted to a claim; authority is graph's subset carrying
+// view's edges, in the View's own deterministic order. graph is every active
+// relation, derived-class row and unclassified row lifted to a claim; authority is graph's subset carrying
 // Class == EdgeClassSemantic. skipped counts rows LiftStoredEdge refused
 // (logged by the caller, not here — this function does no diagnostics
 // logging of its own module).
 func GraphAndAuthorityClaims(ctx context.Context, database string, view View) (authority, graph []ClassedSemanticEdge, skipped int, err error) {
 	err = view.EachEdge(ctx, func(edge Edge) bool {
-		if edge.Class == EdgeClassUnclassified {
-			return true
-		}
 		// A derived-class row (a citation "references" row) is walked by its
-		// class; any other row needs an active registered relation.
+		// class, and an unclassified (unlabeled legacy) row is walked too (Prime
+		// ruling R5, 2026-12-01: every stored class, counted as "unclassified");
+		// any other row needs an active registered relation. An unclassified row
+		// never enters authority.
 		definition, lookupErr := LookupRelationType(edge.RelationType)
-		if !edge.Class.IsDerived() && (lookupErr != nil || definition.Status != RelationStatusActive) {
+		if !edge.Class.IsDerived() && edge.Class != EdgeClassUnclassified && (lookupErr != nil || definition.Status != RelationStatusActive) {
 			return true
 		}
 		lifted, liftErr := LiftStoredEdge(database, edge)
@@ -57,4 +57,35 @@ func GraphAndAuthorityClaims(ctx context.Context, database string, view View) (a
 		return true
 	})
 	return authority, graph, skipped, err
+}
+
+// recallScopedClaims drops every claim with an archived end when the recall is
+// archive=active, before the walk, so an archived memory never spends the
+// walk's fanout or visited-node cap (Prime ruling R1, 2026-12-01; Jeff 12:53
+// PT: "The search itself should ignore memories with an archived flag"). It
+// returns the kept claims and how many were dropped.
+func recallScopedClaims(view View, database string, claims []ClassedSemanticEdge, activeOnly bool) ([]ClassedSemanticEdge, int) {
+	if !activeOnly {
+		return claims, 0
+	}
+	kept := make([]ClassedSemanticEdge, 0, len(claims))
+	for _, claim := range claims {
+		if recallClaimEndArchived(view, database, claim.From) || recallClaimEndArchived(view, database, claim.To) {
+			continue
+		}
+		kept = append(kept, claim)
+	}
+	return kept, len(claims) - len(kept)
+}
+
+func recallClaimEndArchived(view View, database string, ref NodeRef) bool {
+	if ref.Namespace != database {
+		return false
+	}
+	id, ok := recallMemoryIDForNode(ref)
+	if !ok {
+		return false
+	}
+	memory, exists := view.Memory(id)
+	return exists && memory.IsArchived
 }

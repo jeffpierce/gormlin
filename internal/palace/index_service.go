@@ -16,6 +16,7 @@ type IndexService struct {
 	mu                  sync.Mutex
 	active              map[string]*indexWorkerHandle
 	autoActive          map[string]bool
+	autoRetry           map[string]*autoEmbedRetry // guarded by mu; auto_embed_retry.go
 	runtimeErrors       map[string]string
 	unresolvedDatabases map[string]struct{}
 	closed              bool

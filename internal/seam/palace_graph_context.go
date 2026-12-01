@@ -109,9 +109,15 @@ type PalaceGraphContextReply struct {
 	ObservedAt             string `json:"observed_at"`
 	// EdgeClassCounts counts the traversed edges per class name; derived
 	// similar edges count under "derived_similarity". SimilarityState is
-	// "ready" when derived edges were traversed, else the cause they were not.
-	EdgeClassCounts map[string]int `json:"edge_class_counts"`
-	SimilarityState string         `json:"similarity_state"`
+	// "ready" when derived edges were traversed, else the cause they were not,
+	// or "vector_pending" when a live seed has no usable vector yet
+	// (SimilarityPendingSeeds names them).
+	EdgeClassCounts        map[string]int `json:"edge_class_counts"`
+	SimilarityState        string         `json:"similarity_state"`
+	SimilarityPendingSeeds []int64        `json:"similarity_pending_seeds,omitempty"`
+	// SkippedArchived counts edges left out because their far end is archived
+	// and the walk was scoped to active memories (recall archive=active).
+	SkippedArchived int `json:"skipped_archived,omitempty"`
 }
 
 // PalaceGraphExpandQuery is gormlin.palace.graph.expand.v1's request. Intent is

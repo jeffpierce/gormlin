@@ -48,6 +48,7 @@ type similarityDerived struct {
 	policy  SimilarityPolicy
 	builtAt time.Time
 	state   string
+	cohort  VectorCohort
 }
 
 // similarityDerivedFor resolves the derived edges current at view. It never
@@ -76,7 +77,7 @@ func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *simila
 		b := p.built[database]
 		matches := b != nil && b.policy == policy && b.builtUnder.Cohort == cohort && b.generation.Digest == digest
 		if matches && b.fingerprints != nil {
-			out := &similarityDerived{lists: b.neighbors, policy: b.policy, builtAt: b.builtAt, state: similarityDerivedReady}
+			out := &similarityDerived{lists: b.neighbors, policy: b.policy, builtAt: b.builtAt, state: similarityDerivedReady, cohort: cohort}
 			p.mu.Unlock()
 			return out
 		}
