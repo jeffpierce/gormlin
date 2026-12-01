@@ -31,6 +31,31 @@ test('mounted task details do not dump per-attempt IDs into the operator view', 
     assert.match(shown, /Do the work/);
   } finally {
     flushSync(() => root.unmount());
-    void vite.close(); dom.window.close();
   }
 });
+
+test('mounted abandoned attempt omits only the duplicate outcome note and keeps the retry warning', () => {
+  const abandoned = structuredClone(task);
+  abandoned.state = 'interrupted';
+  abandoned.attempts[0].state = 'interrupted';
+  abandoned.attempts[0].results[0] = { ...abandoned.attempts[0].results[0], outcome: 'interrupted',
+    source: { kind: 'ordinary_local_abandon', operation_id: 'operation-private', receipt_id: 'abandon-receipt' } };
+  const previous = structuredClone(abandoned.attempts[0]);
+  previous.attempt_id = 'old-abandoned-attempt';
+  const current = structuredClone(abandoned.attempts[0]);
+  current.attempt_id = 'current-abandoned-attempt';
+  current.ordinal = 2;
+  abandoned.current_attempt_id = current.attempt_id;
+  abandoned.attempts = [previous, current];
+  const root = createRoot(document.getElementById('root'));
+  try {
+    flushSync(() => root.render(React.createElement(TaskRow, { client: {}, task: abandoned, taskById: new Map(), onControl: () => {}, onOpenChild: async () => {}, childOpenId: null, childOpenAvailable: false })));
+    const shown = document.getElementById('root').textContent;
+    assert.doesNotMatch(shown, /This request was abandoned locally\. Its outcome is unknown\./);
+    assert.match(shown, /The previous outcome is unknown\. Retrying may repeat external effects\./);
+  } finally {
+    flushSync(() => root.unmount());
+  }
+});
+
+test.after(async () => { await vite.close(); dom.window.close(); });

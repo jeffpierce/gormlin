@@ -255,7 +255,6 @@ function AttemptDetail({ attempt, isCurrent, taskById, onOpenChild, childOpenId,
     <ReviewEvidence attempt={attempt} className="dagRuns__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagRuns__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p>Dependencies: {attempt.dependencies.map((dependency) => taskById.get(dependency.task_id)?.spec.key || 'completed prerequisite').join('; ')}</p>}
-    {isLocalAbandonment(attempt) && !isCurrent && <p className="dagRuns__warning">This request was abandoned locally. Its outcome is unknown.</p>}
     {attempt.results.length > 0 && <p>Results: {attempt.results.map((result) => `${result.source.kind} · ${result.outcome}`).join('; ')}</p>}
   </div>;
 }
