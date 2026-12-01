@@ -136,6 +136,41 @@ async function evaluateIn(cdp, tab, source, arg, frameId) {
   return out.exceptionDetails ? { error: out.exceptionDetails.exception?.description ?? out.exceptionDetails.text } : out.result.value;
 }
 
+/**
+ * Clicks every [data-shots-click] element inside the tab's artifact frames with a real mouse press at its center (as the
+ * operator would), or with element.click() when it is outside the view. Returns what it clicked and how.
+ */
+export async function clickMarked(cdp, tab) {
+  const done = [];
+  for (const frame of await tab.iframes()) {
+    if (!frame.name.startsWith(PREFIX)) continue;
+    const spots = await evaluate(cdp, tab, "function(){return Array.from(document.querySelectorAll('[data-shots-click]'),function(el){var r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})}", null, frame.frameId);
+    if (!Array.isArray(spots) || !spots.length) continue;
+    const box = await evaluate(cdp, tab, `function(){var f=document.querySelector('iframe[name="${frame.name}"]');if(!f)return null;var r=f.getBoundingClientRect();return {x:r.left,y:r.top,w:innerWidth,h:innerHeight}}`);
+    for (const spot of spots) {
+      const x = box ? box.x + spot.x : -1; const y = box ? box.y + spot.y : -1;
+      if (box && x > 0 && y > 0 && x < box.w && y < box.h) {
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, tab.sessionId);
+        done.push({ frame: frame.name, how: 'mouse', x: Math.round(x), y: Math.round(y) });
+      } else {
+        await evaluate(cdp, tab, "function(){document.querySelectorAll('[data-shots-click]').forEach(function(el){el.click()})}", null, frame.frameId);
+        done.push({ frame: frame.name, how: 'element.click (outside the view)' });
+      }
+    }
+  }
+  return done;
+}
+
+/** Script and task time (ms) every session of the tab spent over ms of idle: what the pages keep doing on their own. */
+export async function idleCost(cdp, tab, ms) {
+  const sum = async () => { let script = 0; let task = 0;
+    for (const session of tab.ready) { try { await cdp.send('Performance.enable', {}, session); const { metrics } = await cdp.send('Performance.getMetrics', {}, session);
+      for (const m of metrics) { if (m.name === 'ScriptDuration') script += m.value; if (m.name === 'TaskDuration') task += m.value; } } catch { /* a session that has gone */ } }
+    return { script, task }; };
+  const a = await sum(); await sleep(ms); const b = await sum();
+  return { window_ms: ms, script_ms: Math.round((b.script - a.script) * 1000), task_ms: Math.round((b.task - a.task) * 1000) };
+}
+
 export async function screenshot(cdp, tab) {
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, tab.sessionId);
   return Buffer.from(data, 'base64');

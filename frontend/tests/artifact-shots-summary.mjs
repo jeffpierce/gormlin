@@ -21,7 +21,10 @@ for (const [shot, m] of Object.entries(all).sort(([a], [b]) => a.localeCompare(b
   if (m.shell.markdown_code_blocks.length) parts.push(`code_blocks=${m.shell.markdown_code_blocks.length} empty=${m.shell.empty_code_blocks}`);
   if (m.shell.keep) parts.push(`cards=${m.shell.keep.artifact_cards} 1969=${m.shell.keep.says_1969} controls_px=${m.shell.keep.control_font_px} download=${m.shell.keep.download ? `${m.shell.keep.download.tag}/${m.shell.keep.download.border}` : '-'}`);
   for (const f of m.shell.frames) parts.push(`iframe ${f.name.replace('gormlin-artifact-preview-', 'preview-')} sandbox="${f.sandbox}" ${f.width}x${f.height}`);
-  if (m.shell.events?.length) parts.push(`events=${JSON.stringify(m.shell.events.map((e) => [e.kind, e.cause, e.changed, e.checked].filter((x) => x !== undefined)))}`);
+  if (m.shell.events?.length) parts.push(`events=${JSON.stringify(m.shell.events.map((e) => [e.kind, e.level, e.cause, e.phase, e.added, e.changed, e.checked, e.message].filter((x) => x !== undefined)))}`);
+  if (m.clicked?.length) parts.push(`clicked=${m.clicked.map((c) => c.how).join(',')}`);
+  if (m.cost) parts.push(`idle_cost script=${m.cost.script_ms}ms task=${m.cost.task_ms}ms per ${m.cost.window_ms}ms`);
+  if (m.zoom) for (const [step, z] of Object.entries(m.zoom)) parts.push(`zoom ${step} label=${z.label} page=${z.page_width}/${z.viewer_content_width} scale=${z.scale_of_viewer} sideways=${z.sideways_scroll} left=${z.page_left_px}`);
   if (m.shell.notes.length) parts.push(`notes=${JSON.stringify(m.shell.notes)}`);
   if (m.blocked.length || m.allowed.length) parts.push(`nav blocked=${m.blocked.length} allowed=${m.allowed.length} (${m.navigation})`);
   lines.push(`${shot}: ${parts.join(' | ')}`);

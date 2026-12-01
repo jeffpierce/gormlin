@@ -111,6 +111,28 @@ export function measureShell() {
     surface: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim() };
 }
 
+/**
+ * Runs in the top page (awaited): the viewer's PDF zoom. The first page's rendered width against the viewer body's
+ * width at the default zoom, after Zoom out to the lowest step and after Zoom in to 130%, then Reset zoom again.
+ */
+export async function measureZoom() {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const body = document.querySelector('.gormlinArtifact__viewerBody'); const img = body?.querySelector('img');
+  const button = (label) => Array.from(document.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === label || b.textContent.trim() === label);
+  if (!body || !img || !button('Zoom in')) return null;
+  for (let i = 0; i < 40 && !(img.complete && img.naturalWidth); i += 1) await wait(100);
+  const label = () => Array.from(button('Zoom in').parentElement.querySelectorAll('span')).map((s) => s.textContent.trim()).find((t) => /%$/.test(t)) ?? '';
+  const read = () => { const width = img.getBoundingClientRect().width; const inner = body.clientWidth - parseFloat(getComputedStyle(body).paddingLeft) - parseFloat(getComputedStyle(body).paddingRight);
+    return { label: label(), page_width: Math.round(width), natural_width: img.naturalWidth, viewer_content_width: Math.round(inner), scale_of_viewer: Math.round((width / inner) * 100) / 100,
+      body_scroll_width: body.scrollWidth, body_client_width: body.clientWidth, sideways_scroll: body.scrollWidth > body.clientWidth + 1, page_left_px: Math.round(img.getBoundingClientRect().left - body.getBoundingClientRect().left) }; };
+  const press = async (name, times) => { for (let i = 0; i < times; i += 1) { button(name).click(); await wait(60); } await wait(150); };
+  const out = { default: read() };
+  await press('Zoom out', 6); out.zoom_out = read();
+  await press('Reset zoom', 1); await press('Zoom in', 3); out.zoom_in = read();
+  await press('Reset zoom', 1); out.reset = read();
+  return out;
+}
+
 /** Decodes an 8-bit, non-interlaced RGB/RGBA PNG (what Page.captureScreenshot writes). */
 export function decodePng(buf) {
   let at = 8; let width = 0; let height = 0; let type = 0; const idat = [];
