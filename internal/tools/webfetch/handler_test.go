@@ -30,7 +30,7 @@ func call(url string) tools.ToolCall {
 }
 
 func TestFetchFramesPageAndCloses(t *testing.T) {
-	s := &fakeSession{events: make(chan Event, 4), page: Page{URL: "https://example.com/final", Title: "T", Text: "hello", Truncated: true, TruncationReasons: []string{"text_char_limit"}}}
+	s := &fakeSession{events: make(chan Event, 4), page: Page{URL: "https://example.com/final", Title: "T", Text: "hello", DocumentReadyState: "complete", Truncated: true, TruncationReasons: []string{"text_char_limit"}}}
 	s.events <- Event{Kind: EventPopup}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
 	res, err := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a?secret=1"))
@@ -90,7 +90,7 @@ func TestGateRefusesPastQueueDepthAndSpacesStarts(t *testing.T) {
 }
 
 func TestFetchPDFIsTypedNotSilentlyEmpty(t *testing.T) {
-	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/a.pdf", ContentType: "application/pdf", BodyBytes: 4096}}
+	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/a.pdf", ContentType: "application/pdf", DocumentReadyState: "complete", BodyBytes: 4096}}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
 	res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a.pdf"))
 	for _, want := range []string{codePDFNotRead, "is a PDF", "4096 bytes", "text was not extracted"} {

@@ -64,6 +64,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) (err error) 
 	stop()
 	unit.Count("worktrees_offered", int64(offers.saved))
 	unit.Count("worktree_offers_failed", int64(offers.failed))
+	unit.Count("worktree_offers_refused", int64(offers.refused))
 	unit.Count("offers_kept_by_review", int64(offers.kept))
 	if err == nil {
 		endCleanPass(unit, committed(), offers)
@@ -94,7 +95,7 @@ func endCleanPass(u *diag.Unit, committed bool, offers offerCounts) {
 // when the DAG save after it failed or was busy, and so is a saved record of a
 // failed offer.
 func passCommitted(recovered, saved bool, offers offerCounts) bool {
-	return recovered || saved || offers.saved > 0 || offers.failed > 0 || offers.kept > 0
+	return recovered || saved || offers.saved > 0 || offers.failed > 0 || offers.kept > 0 || offers.refused > 0
 }
 
 // observeRun gathers what the conversation side says about each admitted

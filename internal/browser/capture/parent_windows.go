@@ -24,6 +24,24 @@ type limitedBuffer struct {
 	limit int
 }
 
+type tailBuffer struct {
+	bytes []byte
+	limit int
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	if len(p) >= b.limit {
+		b.bytes = append(b.bytes[:0], p[len(p)-b.limit:]...)
+		return len(p), nil
+	}
+	if excess := len(b.bytes) + len(p) - b.limit; excess > 0 {
+		copy(b.bytes, b.bytes[excess:])
+		b.bytes = b.bytes[:len(b.bytes)-excess]
+	}
+	b.bytes = append(b.bytes, p...)
+	return len(p), nil
+}
+
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if len(p) > b.limit-b.Len() {
 		return 0, fmt.Errorf("capture worker output exceeds limit")
@@ -59,7 +77,7 @@ func Capture(ctx context.Context, childHWND uintptr, ownerPID uint32) (Result, e
 	cmd.WaitDelay = 250 * time.Millisecond
 	cmd.Stdin = bytes.NewReader(raw)
 	out := &limitedBuffer{limit: maxResponseBytes}
-	diagnostics := &limitedBuffer{limit: 8192}
+	diagnostics := &tailBuffer{limit: 8192}
 	cmd.Stdout = out
 	cmd.Stderr = diagnostics
 	started := time.Now()
@@ -76,7 +94,12 @@ func Capture(ctx context.Context, childHWND uintptr, ownerPID uint32) (Result, e
 	dec := json.NewDecoder(bytes.NewReader(out.Bytes()))
 	dec.DisallowUnknownFields()
 	if decodeErr := dec.Decode(&reply); decodeErr != nil {
-		return Result{}, &Error{Code: "worker_protocol", Stage: "decode_response"}
+		logUndecodableResponse(out.Bytes())
+		processError := "worker exit status 0; response was undecodable"
+		if err != nil {
+			processError = err.Error()
+		}
+		return Result{}, &Error{Code: "worker_protocol", Stage: "decode_response", ProcessError: processError, WorkerStderrTail: string(diagnostics.bytes)}
 	}
 	var trailing any
 	if dec.Decode(&trailing) != io.EOF || reply.Version != 1 || (reply.Result == nil) == (reply.Error == nil) {

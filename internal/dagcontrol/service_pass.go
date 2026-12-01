@@ -206,8 +206,8 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 
 // recordRun counts one run's part of a pass. A run whose store calls the service closed under is neither
 // passed nor held. A held run whose failed stage was a store write that could not be confirmed is also
-// counted under runs_write_unconfirmed, so the pass event cannot read as observed. due says the run's
-// backoff was over, so a clean pass ends its hold.
+// counted under runs_write_unconfirmed, so the pass event cannot read as observed. A clean pass before
+// the backoff is due may skip the failed stage, so only a due pass ends the hold.
 func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage string, err error, started time.Time, due bool) runResult {
 	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
 		unit.Count("runs_interrupted", 1)
@@ -216,8 +216,9 @@ func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage strin
 	}
 	unit.Count("runs_passed", 1)
 	if err == nil {
-		if s.noteSettled(run); due {
-			delete(s.holds, run.RunID)
+		s.noteSettled(run)
+		if due {
+			s.recoverHold(run.RunID)
 		}
 		return runResult{}
 	}
@@ -231,12 +232,15 @@ func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage strin
 	return runResult{unconfirmed: true}
 }
 
-// releaseHolds lets every held run be passed now instead of at its backoff time: the configuration it was
-// refused under changed, or a conversation it was parked on came back.
+// releaseHolds retries held runs now after a control change while keeping the
+// outage episode open until a pass confirms recovery.
 func (s *Service) releaseHolds() {
 	if n := len(s.holds); n > 0 {
-		clear(s.holds)
-		s.cfg.Logger.Debug("held DAG runs released for this pass", "held", n)
+		for run, hold := range s.holds {
+			hold.until = time.Time{}
+			s.holds[run] = hold
+		}
+		s.cfg.Logger.Debug("held DAG runs released for this pass", "held", n, "effect", "runs retry now; outage episodes remain open until a successful pass")
 	}
 }
 

@@ -20,7 +20,13 @@ func admissionNeedsReconciliation(err error) bool {
 			return true
 		}
 	}
-	return priorRunWriteUnconfirmed(err) || hasDAGContention(err, 0)
+	return priorRunWriteUnconfirmed(err) || hasDAGContention(err, 0) || childCaptureInProgress(err)
+}
+
+func childCaptureInProgress(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeRouteUnavailable && typed.Retryability == seam.RetrySafeAfterBackoff &&
+		typed.UnderlyingCause.Type == "child_capture_in_progress"
 }
 
 func hasDAGContention(err error, depth int) bool {

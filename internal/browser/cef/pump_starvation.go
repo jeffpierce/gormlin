@@ -65,7 +65,7 @@ func (t *starvationTracker) lag(log *slog.Logger, lag time.Duration, expected bo
 	default:
 		t.repeats = 0
 		t.lastWarn = now
-		log.Warn("cef.pump.starvation", append(attrs, "cause", "owner_thread_late_for_cef_work",
+		log.Info("cef.pump.starvation", append(attrs, "cause", "owner_thread_late_for_cef_work",
 			"effect", "page_rendering_and_input_stall_until_pump_catches_up",
 			"threshold_ms", starvationThreshold.Milliseconds())...)
 	}

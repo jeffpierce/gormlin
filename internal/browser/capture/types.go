@@ -1,7 +1,9 @@
 package capture
 
 import (
+	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -60,9 +62,11 @@ type Result struct {
 	Metadata Metadata `json:"metadata"`
 }
 type Error struct {
-	Code    string `json:"code"`
-	Stage   string `json:"stage"`
-	HRESULT uint32 `json:"hresult"`
+	Code             string `json:"code"`
+	Stage            string `json:"stage"`
+	HRESULT          uint32 `json:"hresult"`
+	ProcessError     string `json:"-"`
+	WorkerStderrTail string `json:"-"`
 }
 
 func (e *Error) Error() string {
@@ -81,4 +85,13 @@ type response struct {
 	Version int     `json:"version"`
 	Result  *Result `json:"result,omitempty"`
 	Error   *Error  `json:"error,omitempty"`
+}
+
+func logUndecodableResponse(raw []byte) {
+	prefix := raw
+	if len(prefix) > 32 {
+		prefix = prefix[:32]
+	}
+	slog.Debug("browser capture worker response undecodable", "module", "browser", "stage", "decode_response",
+		"response_bytes", len(raw), "response_prefix_hex", hex.EncodeToString(prefix))
 }

@@ -22,6 +22,8 @@ const (
 	maxQueued       = 8           // fetches waiting for a start slot; the next is refused
 	maxConcurrent   = 2           // fetches loading at once
 	settleAfterLoad = 1500 * time.Millisecond
+	renderWait      = 5 * time.Second
+	renderPoll      = 100 * time.Millisecond
 	closeTimeout    = 5 * time.Second
 	maxURLBytes     = 4096
 	// TextCapChars is the cap the shared DOM text reader applies to page text.
