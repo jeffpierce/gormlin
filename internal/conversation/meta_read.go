@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 
@@ -20,13 +21,8 @@ import (
 // on every page, so a roster over hundreds of children costs one stat and one
 // small file per row, not a parse of every child's transcript.
 //
-// Otherwise the transcript is parsed (its 'conversation transcript parsed'
-// line says caller read_meta) and, when this read parsed it, the summary is
-// saved again from that parse so the next read does not parse. Every writer of
-// the meta fact appends through appendLineDurable, which rewrites the summary
-// after the line (noteAppendedLocked), and a write this process did not make
-// changes the file's size and time, so a summary that answers here is never
-// older than the transcript.
+// Otherwise the latest meta fact is read from transcript chunks. This leaves
+// the parse cache empty while still finding the current value in a cold file.
 func readMetaFrom(ctx context.Context, files *TranscriptFiles, conversationID string) (ConversationMeta, bool, error) {
 	if files == nil {
 		return ConversationMeta{}, false, errors.New("conversation transcript files are not open")
@@ -40,14 +36,14 @@ func readMetaFrom(ctx context.Context, files *TranscriptFiles, conversationID st
 			"conversation_id", conversationID, "path", "summary", "revision", meta.Revision)
 		return meta, true, nil
 	}
-	return files.parsedMeta(conversationID, unused)
+	return files.tailMeta(ctx, conversationID, unused)
 }
 
 // summaryMeta is the meta fact from the conversation's saved summary. unused
 // is empty when the summary answered, else why it could not: open (the parse
-// cache holds the transcript, which answers without a parse), no_transcript,
+// cache holds the transcript, which answers without a scan), no_transcript,
 // summary_missing_or_stale, transcript_unreadable or summary_no_facts (the
-// transcript states no complete conversation; the parse says what it has).
+// transcript states no complete conversation; the tail scan says what it has).
 func (f *TranscriptFiles) summaryMeta(conversationID string) (ConversationMeta, string) {
 	if f.openState(conversationID) != nil {
 		return ConversationMeta{}, "open"
@@ -80,30 +76,25 @@ func (f *TranscriptFiles) summaryMeta(conversationID string) (ConversationMeta, 
 	return meta, ""
 }
 
-// parsedMeta is the meta fact from the parsed transcript, read under one hold
-// of the conversation's lock. When this read had to parse the file, the
-// summary is made from that same parse and saved, as parsedCoordinate does.
-func (f *TranscriptFiles) parsedMeta(conversationID, unused string) (ConversationMeta, bool, error) {
+// tailMeta reads the current meta fact from newest transcript chunks, unless
+// the parsed cache already holds the state.
+func (f *TranscriptFiles) tailMeta(ctx context.Context, conversationID, unused string) (ConversationMeta, bool, error) {
 	unlock := f.lockConv(conversationID, "read_meta")
-	state, path, _, parsed, err := f.stateParsed(conversationID)
-	if err != nil {
+	if state := f.openState(conversationID); state != nil {
+		var meta ConversationMeta
+		found, err := readFoldedFact(conversationID, state, factMeta, &meta)
 		unlock()
-		return ConversationMeta{}, false, err
-	}
-	var meta ConversationMeta
-	found, err := readFoldedFact(conversationID, state, factMeta, &meta)
-	if parsed && err == nil && found {
-		f.noteAppendedLocked(conversationID, path, state)
+		slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
+			"conversation_id", conversationID, "path", "open", "summary_unused", unused, "found", found, "revision", meta.Revision)
+		return meta, found, err
 	}
 	unlock()
-	if parsed && err == nil && found {
-		f.saveSummary(conversationID)
-	}
-	served := "open"
-	if parsed {
-		served = "parsed"
+	raw, found, err := f.latestFact(ctx, conversationID, factMeta)
+	var meta ConversationMeta
+	if err == nil && found {
+		err = json.Unmarshal(raw, &meta)
 	}
 	slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "path", served, "summary_unused", unused, "found", found, "revision", meta.Revision)
+		"conversation_id", conversationID, "path", "tail", "summary_unused", unused, "found", found, "revision", meta.Revision)
 	return meta, found, err
 }

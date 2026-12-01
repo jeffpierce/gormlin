@@ -25,8 +25,18 @@ type transcriptScanStats struct {
 // into the transcript cache. Plain JSONL is walked backward; gzip archives are
 // streamed forward because their representation cannot seek by decompressed
 // offset. The visitor returns false when it has enough evidence.
-func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcript, sourceRef string, notBefore time.Time, visit func(transcriptFileLine, bool) bool) (transcriptScanStats, error) {
-	stats := transcriptScanStats{direction: "backward"}
+func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcript, sourceRef string, notBefore time.Time, visit func(transcriptFileLine, bool) bool) (stats transcriptScanStats, err error) {
+	stats = transcriptScanStats{direction: "backward"}
+	started := time.Now()
+	defer func() {
+		if err != nil || stats.stop == "" {
+			stats.stop = "error"
+		}
+		slog.Default().Debug("conversation historical transcript scan", "module", "conversation", "conversation_id", id,
+			"source_ref", sourceRef, "chunks", stats.chunks, "bytes_read", stats.bytes, "lines_decoded", stats.lines,
+			"direction", stats.direction, "stop_reason", stats.stop, "lock_hold_ms", stats.lockHold.Milliseconds(),
+			"elapsed_ms", time.Since(started).Milliseconds())
+	}()
 	unlock := f.lockConv(id, "historical_wake_chunk")
 	openedAt := time.Now()
 	path, _, err := f.path(id)
@@ -34,14 +44,14 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		unlock()
 		return stats, err
 	}
-	file, compressed, err := openTranscriptStream(path)
+	file, compressed, err := openTranscriptScanStream(path)
 	if errors.Is(err, os.ErrNotExist) {
 		archive, pathErr := f.archivePath(id)
 		if pathErr != nil {
 			unlock()
 			return stats, pathErr
 		}
-		file, compressed, err = openTranscriptStream(archive)
+		file, compressed, err = openTranscriptScanStream(archive)
 		path = archive
 	}
 	if err != nil {
@@ -61,9 +71,13 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 	stats.lockHold += time.Since(openedAt)
 	unlock()
 	defer file.Close()
-	started := time.Now()
-	decode := func(raw []byte) (bool, error) {
-		line, decodeErr := decodeTranscriptLine(raw, 0, id, transcript)
+	gzipLine := 0
+	decode := func(raw []byte, byteOffset int64, backward bool) (bool, error) {
+		lineNumber := gzipLine
+		if backward {
+			lineNumber = -int(byteOffset) - 1
+		}
+		line, decodeErr := decodeTranscriptLine(raw, lineNumber, id, transcript)
 		if decodeErr != nil {
 			return false, decodeErr
 		}
@@ -95,13 +109,14 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 					break
 				}
 				raw := data[:newline+1]
+				gzipLine++
 				if !notBefore.IsZero() {
 					if at, ok := transcriptLineAt(raw); ok && at.Before(notBefore) {
 						data = data[newline+1:]
 						continue
 					}
 				}
-				stop, decodeErr := decode(raw)
+				stop, decodeErr := decode(raw, 0, false)
 				if decodeErr != nil {
 					return stats, decodeErr
 				}
@@ -115,6 +130,9 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				if !errors.Is(readErr, io.EOF) {
 					return stats, readErr
 				}
+				if len(carry) > 0 {
+					return stats, fmt.Errorf("compressed transcript %q has an incomplete final line: %w", transcript, io.ErrUnexpectedEOF)
+				}
 				stats.stop = "eof"
 				break
 			}
@@ -123,42 +141,23 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 		filer := file.(*os.File)
 		cursor := size
 		var carry []byte
-		// A torn final line is ignored just like readTranscriptFile.
+		// Historical wake reads are strict: absence is meaningful only after a complete file.
 		if size > 0 {
 			var last [1]byte
 			unlock = f.lockConv(id, "historical_wake_chunk")
 			lockAcquired := time.Now()
-			_, tailErr := filer.ReadAt(last[:], size-1)
+			n, tailErr := filer.ReadAt(last[:], size-1)
 			unlock()
 			stats.lockHold += time.Since(lockAcquired)
+			stats.chunks++
+			stats.bytes += int64(n)
 			if tailErr != nil {
 				return stats, tailErr
 			}
 			if last[0] != '\n' {
-				for cursor > 0 {
-					start := cursor - transcriptReadChunk
-					if start < 0 {
-						start = 0
-					}
-					buf := make([]byte, cursor-start)
-					unlock = f.lockConv(id, "historical_wake_chunk")
-					lockAcquired := time.Now()
-					_, readErr := filer.ReadAt(buf, start)
-					unlock()
-					stats.lockHold += time.Since(lockAcquired)
-					stats.chunks++
-					stats.bytes += int64(len(buf))
-					if readErr != nil && !errors.Is(readErr, io.EOF) {
-						return stats, readErr
-					}
-					idx := bytes.LastIndexByte(buf, '\n')
-					if idx >= 0 {
-						cursor = start + int64(idx+1)
-						break
-					}
-					cursor = start
-				}
+				return stats, fmt.Errorf("conversation transcript %q has an incomplete final line at byte offset %d: %w", transcript, size, io.ErrUnexpectedEOF)
 			}
+			cursor = size - 1 // the tail probe already consumed the trailing newline
 		}
 		for cursor > 0 {
 			if err := ctx.Err(); err != nil {
@@ -189,7 +188,7 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 				}
 				raw := joined[i+1 : end+1]
 				if len(raw) > 0 {
-					stop, decodeErr := decode(raw)
+					stop, decodeErr := decode(raw, start+int64(i+1), true)
 					if decodeErr != nil {
 						return stats, decodeErr
 					}
@@ -204,7 +203,7 @@ func (f *TranscriptFiles) scanTranscriptNewest(ctx context.Context, id, transcri
 			cursor = start
 		}
 		if len(carry) > 0 {
-			stop, decodeErr := decode(carry)
+			stop, decodeErr := decode(carry, 0, true)
 			if decodeErr != nil {
 				return stats, decodeErr
 			}
@@ -221,10 +220,6 @@ done:
 	if stats.stop == "" {
 		stats.stop = "eof"
 	}
-	slog.Default().Debug("conversation historical transcript scan", "module", "conversation", "conversation_id", id,
-		"source_ref", sourceRef,
-		"chunks", stats.chunks, "bytes_read", stats.bytes, "lines_decoded", stats.lines, "direction", stats.direction,
-		"stop_reason", stats.stop, "lock_hold_ms", stats.lockHold.Milliseconds(), "elapsed_ms", time.Since(started).Milliseconds())
 	return stats, nil
 }
 

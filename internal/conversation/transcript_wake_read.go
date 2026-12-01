@@ -3,6 +3,9 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,53 +34,13 @@ func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer f.lockConv(conversationID, "wake_by_source")()
-	if f.openState(conversationID) == nil {
-		// A transcript no line of which holds the reference cannot hold a committed
-		// message sent with it: say so from the bytes, without parsing the file.
-		if absent, err := f.sourceRefAbsent(conversationID, sourceRef); err != nil {
-			return nil, err
-		} else if absent {
-			return nil, nil
-		}
+	// A source ref identifies one committed user message. The reverse reader
+	// finds its exact result/body pair without materializing unrelated history.
+	wake, err := f.historicalWake(ctx, conversationID, sourceRef, time.Time{})
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	state, _, _, err := f.state(conversationID)
-	if err != nil {
-		return nil, err
-	}
-	projection, err := projectCommitted(conversationID, state.ordered)
-	if err != nil {
-		return nil, err
-	}
-	var wake *TranscriptWake
-	for _, line := range state.ordered {
-		if line.Kind != "message" || line.Message == nil || line.Role != "user" || !projection.entries[line.EntryID] {
-			continue
-		}
-		for _, item := range line.Message.InboxItems {
-			if item.SourceRef != sourceRef {
-				continue
-			}
-			operation := item.OperationID
-			if operation == "" {
-				operation = seam.OpaqueID(line.Message.OperationID)
-			}
-			wake = &TranscriptWake{WorkOriginID: item.ItemID, OperationID: operation}
-		}
-	}
-	if wake == nil || wake.OperationID == "" {
-		return wake, nil
-	}
-	for _, line := range state.ordered {
-		if line.Kind != "result" || line.OperationID != string(wake.OperationID) {
-			continue
-		}
-		var result seam.Result
-		if json.Unmarshal(line.Result, &result) == nil {
-			wake.Result = &result
-		}
-	}
-	return wake, nil
+	return wake, err
 }
 
 // committedInboxItem returns the inbox item a committed user message of the

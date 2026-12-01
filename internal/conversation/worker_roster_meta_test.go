@@ -146,8 +146,8 @@ func TestConversationMetaParsesOnceWithoutASummaryAndFollowsARename(t *testing.T
 	if meta, err := readConversationMeta(ctx, child); err != nil || meta.ParentID != "parent-conv" {
 		t.Fatalf("meta without a summary: %+v %v", meta, err)
 	}
-	if parsed := s.transcriptFiles.loads.Load() - before; parsed != 1 {
-		t.Fatalf("meta without a summary parsed %d times, want 1", parsed)
+	if parsed := s.transcriptFiles.loads.Load() - before; parsed != 0 {
+		t.Fatalf("meta without a summary parsed %d times, want no parse", parsed)
 	}
 	if err = setManualTitle(ctx, child, "renamed"); err != nil {
 		t.Fatal(err)

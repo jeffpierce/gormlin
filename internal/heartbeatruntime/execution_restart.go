@@ -10,7 +10,7 @@ func (s *Service) observeRestartedExecution(ctx context.Context, o seam.Heartbea
 	if !exact {
 		return executionObservation("held", "restart_historical_provenance_unavailable", now)
 	}
-	wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
+	wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-5*time.Minute))
 	if err != nil {
 		return executionObservation("observation_failed", "restart_transcript_read_failed", now)
 	}

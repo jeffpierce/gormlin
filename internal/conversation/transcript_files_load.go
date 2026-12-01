@@ -77,6 +77,9 @@ func decodeTranscriptLine(raw []byte, lineNumber int, conversationID, transcript
 	var line transcriptFileLine
 	body := bytes.TrimSuffix(raw, []byte{'\n'})
 	if err := json.Unmarshal(body, &line); err != nil {
+		if lineNumber <= 0 {
+			return line, fmt.Errorf("decode conversation transcript %q at byte offset %d: %w", transcriptID, -lineNumber-1, err)
+		}
 		return line, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
 	}
 	// Historical writers sometimes stated the operation only on the

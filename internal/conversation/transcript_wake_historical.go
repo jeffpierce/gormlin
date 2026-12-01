@@ -65,7 +65,7 @@ func (f *TranscriptFiles) historicalWakeStats(ctx context.Context, id, source st
 	var pendingItem *seam.InboxItem
 	var projectionErr error
 	stats, err := f.scanTranscriptNewest(ctx, id, transcript, source, notBefore, func(line transcriptFileLine, newestFirst bool) bool {
-		if !notBefore.IsZero() && line.At.Before(notBefore) {
+		if !notBefore.IsZero() && !line.At.IsZero() && line.At.Before(notBefore) {
 			return !newestFirst
 		}
 		switch line.Kind {

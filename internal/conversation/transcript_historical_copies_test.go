@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,11 +36,38 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 			}
 			id := string(idBytes)
 			transcriptID, _ := TranscriptID(id)
-			state, err := readTranscriptFile(path, id, transcriptID, true)
+			oldFiles := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
+			fileInfo, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)
 			}
+			oldStarted := time.Now()
+			unlock := oldFiles.lockConv(id, "copy_witness_old")
+			state, _, _, err := oldFiles.state(id)
+			unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldElapsed := time.Since(oldStarted)
 			files := &TranscriptFiles{root: dir, open: map[string]*transcriptFileState{}}
+			factNames := map[string]bool{}
+			for _, line := range state.ordered {
+				if line.Kind == factKinds && line.Fact != factHead {
+					factNames[line.Fact] = true
+				}
+			}
+			for name := range factNames {
+				var oldValue any
+				oldFound, oldErr := readStateFact(id, state, name, &oldValue)
+				newRaw, newFound, newErr := files.latestFact(context.Background(), id, name)
+				var newValue any
+				if newFound {
+					newErr = json.Unmarshal(newRaw, &newValue)
+				}
+				if oldErr != nil || newErr != nil || oldFound != newFound || !reflect.DeepEqual(oldValue, newValue) {
+					t.Fatalf("fact %q differs: old=%#v found=%t err=%v new=%#v found=%t err=%v", name, oldValue, oldFound, oldErr, newValue, newFound, newErr)
+				}
+			}
 			refs := make([]string, 0)
 			seen := make(map[string]bool)
 			add := func(items []seam.InboxItem) {
@@ -74,7 +103,7 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 					t.Fatalf("source %q mismatch: old=%#v new=%#v", source, old[source], got[source])
 				}
 			}
-			t.Logf("all source refs elapsed_ms=%d chunks=%d bytes=%d decoded=%d lock_hold_ms=%d direction=%s stop=%s", time.Since(started).Milliseconds(), stats.chunks, stats.bytes, stats.lines, stats.lockHold.Milliseconds(), stats.direction, stats.stop)
+			t.Logf("old_parse bytes=%d elapsed_ms=%d cache_populated=%t; chunk_read bytes=%d elapsed_ms=%d chunks=%d decoded=%d cache_populated=%t lock_hold_ms=%d direction=%s stop=%s", fileInfo.Size(), oldElapsed.Milliseconds(), oldFiles.openState(id) != nil, stats.bytes, time.Since(started).Milliseconds(), stats.chunks, stats.lines, files.openState(id) != nil, stats.lockHold.Milliseconds(), stats.direction, stats.stop)
 			for index, source := range []string{refs[len(refs)-1], refs[0]} {
 				oneStarted := time.Now()
 				wake, oneStats, err := files.historicalWakeStats(context.Background(), id, source, time.Time{})
@@ -92,7 +121,7 @@ func TestHistoricalWakeCopiesMatchWholeFile(t *testing.T) {
 	}
 }
 
-func TestReverseTranscriptReaderLongLineAndTornTail(t *testing.T) {
+func TestReverseTranscriptReaderRejectsTornTail(t *testing.T) {
 	dir := t.TempDir()
 	files, err := NewTranscriptFiles(dir)
 	if err != nil {
@@ -123,17 +152,54 @@ func TestReverseTranscriptReaderLongLineAndTornTail(t *testing.T) {
 		got = append(got, line)
 		return true
 	})
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || len(got) != 0 {
+		t.Fatalf("torn tail result lines=%v err=%v; want strict unexpected EOF", got, err)
 	}
-	if len(got) != 1 || got[0].EntryID != "large-fact" {
-		t.Fatalf("decoded lines = %v", got)
-	}
-	if stats.lines != 1 || stats.stop != "start" {
+	if stats.lines != 0 || stats.stop != "error" || stats.chunks != 1 || stats.bytes != 1 {
 		t.Fatalf("scan stats = %+v", stats)
 	}
 	if files.openState(id) != nil {
 		t.Fatal("one-time scan populated the parse cache")
+	}
+}
+
+func TestReverseTranscriptReaderKeepsSnapshotWhileArchiving(t *testing.T) {
+	const id = "reader-archive-mid-scan"
+	root, _ := tailFixture(t, id, 2, 0, 0)
+	files := tailColdFiles(t, root)
+	path, transcriptID, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := readTranscriptFile(path, id, transcriptID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := len(state.ordered)
+	var got []string
+	moved := false
+	stats, err := files.scanTranscriptNewest(context.Background(), id, transcriptID, "archive_mid_scan", time.Time{}, func(line transcriptFileLine, newest bool) bool {
+		if !newest {
+			t.Error("active transcript did not scan newest first")
+		}
+		got = append(got, line.EntryID)
+		if !moved {
+			moved = true
+			if moveErr := files.moveToArchive(id); moveErr != nil {
+				t.Errorf("archive during scan: %v", moveErr)
+				return false
+			}
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != want || stats.stop != "start" {
+		t.Fatalf("scan ended without its opened snapshot: lines=%d want=%d stats=%+v", len(got), want, stats)
+	}
+	if files.openState(id) != nil {
+		t.Fatal("scan unexpectedly populated parsed transcript cache")
 	}
 }
 

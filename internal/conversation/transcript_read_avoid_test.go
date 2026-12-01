@@ -62,12 +62,12 @@ func TestWakeLookupAnswersAbsentSourceFromBytesWithoutParsing(t *testing.T) {
 		t.Fatalf("absent source: wake=%v err=%v loads=%d (want nil, nil, 0)", wake, err, files.loads.Load())
 	}
 	wake, err = store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:delivery-1")
-	if err != nil || wake == nil || wake.OperationID != "op-1" || files.loads.Load() != 1 {
-		t.Fatalf("present source: wake=%+v err=%v loads=%d (want op-1, one parse)", wake, err, files.loads.Load())
+	if err != nil || wake == nil || wake.OperationID != "op-1" || files.loads.Load() != 0 {
+		t.Fatalf("present source: wake=%+v err=%v loads=%d (want op-1, no parse)", wake, err, files.loads.Load())
 	}
-	// Parsed once, an absent source is answered from the open parse.
-	if wake, err = store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:never-sent"); err != nil || wake != nil || files.loads.Load() != 1 {
-		t.Fatalf("absent source after parse: wake=%v err=%v loads=%d", wake, err, files.loads.Load())
+	// Neither present nor absent lookups populate the parse cache.
+	if wake, err = store.ReadTranscriptWake(ctx, seam.OpaqueID(b.id), "teams:sender:never-sent"); err != nil || wake != nil || files.loads.Load() != 0 {
+		t.Fatalf("absent source after lookup: wake=%v err=%v loads=%d", wake, err, files.loads.Load())
 	}
 }
 

@@ -67,12 +67,29 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	defer f.lockConv(conversationID, "read_fact")()
-	state, _, _, err := f.state(conversationID)
-	if err != nil {
-		return false, err
+	unlock := f.lockConv(conversationID, "read_fact")
+	if state := f.openState(conversationID); state != nil || name == factHead {
+		if state == nil {
+			var err error
+			state, _, _, err = f.state(conversationID)
+			if err != nil {
+				unlock()
+				return false, err
+			}
+		}
+		found, err := readStateFact(conversationID, state, name, out)
+		unlock()
+		return found, err
 	}
-	return readStateFact(conversationID, state, name, out)
+	unlock()
+	raw, found, err := f.latestFact(ctx, conversationID, name)
+	if err != nil || !found {
+		return found, err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return false, fmt.Errorf("decode conversation fact %q for %s: %w", name, conversationID, err)
+	}
+	return true, nil
 }
 
 // readStateFact is ReadFact over a parsed transcript; the caller holds the

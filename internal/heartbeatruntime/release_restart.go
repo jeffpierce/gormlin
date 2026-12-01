@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"time"
 )
 
 // releaseRestarted never opens a dead process's wake handle. No live wake can
@@ -18,7 +19,7 @@ func (s *Service) releaseRestarted(ctx context.Context, endpoint seam.SurfaceEnd
 		// acknowledges unknown prior effects, never certifies an unexecuted wake.
 		reason = "operator_restart_release_historical_provenance_unavailable"
 	} else {
-		wake, err := s.Conversations.ReadHistoricalTranscriptWake(ctx, o.Destination, heartbeatInboxSourceRef(o))
+		wake, err := s.Conversations.ReadHistoricalTranscriptWakeSince(ctx, o.Destination, heartbeatInboxSourceRef(o), o.CreatedAt.Add(-5*time.Minute))
 		if err != nil {
 			trace.refused("restart_transcript_read_failed", err)
 			return o, err
