@@ -163,6 +163,18 @@ func compatibleFilename(name, family, media string) string {
 	}
 	return strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)) + preferred
 }
+
+// updateLanguage decides the language of a new version. A caller that named the
+// family (the handler always does, from the new name and bytes) has already
+// derived the language, and an empty one is the answer: config.toml replaced by
+// SVG, or a Dockerfile renamed Makefile, must not keep language=toml/dockerfile.
+// Only a caller that left the family to the previous version inherits its language.
+func updateLanguage(language string, familyGiven bool, previous string) string {
+	if language == "" && !familyGiven {
+		return previous
+	}
+	return language
+}
 func validID(id string) bool {
 	if len(id) != 32 {
 		return false

@@ -4,19 +4,23 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strings"
 )
 
-func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
+func sniffText(data []byte, name string, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
 	sample := data[:min(len(data), 8192)]
 	s := strings.TrimSpace(strings.TrimPrefix(string(sample), "\ufeff"))
 	lower := strings.ToLower(s)
+	// An explicit .txt name is the caller's answer: the markdown and CSV guesses
+	// below (a comma and a newline, a leading "- ") must not rename it.
+	plainTxt := strings.EqualFold(filepath.Ext(name), ".txt")
 	switch {
 	case htmlDocument(lower):
 		return extensions[".html"]
 	case firstElement(lower) == "svg":
 		return extensions[".svg"]
-	case known && ext.family == "markdown":
+	case known && ext.family == "markdown" && !structuredPayload(s, data):
 		return ext
 	case known && ext.family == "mermaid":
 		return ext
@@ -42,9 +46,9 @@ func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, lang
 			d = ext
 		}
 		return d
-	case strings.HasPrefix(s, "# ") || strings.Contains(s, "\n## ") || strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* "):
+	case !plainTxt && (strings.HasPrefix(s, "# ") || strings.Contains(s, "\n## ") || strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ")):
 		return extensions[".md"]
-	case strings.Contains(s, ",") && strings.Contains(s, "\n"):
+	case !plainTxt && strings.Contains(s, ",") && strings.Contains(s, "\n"):
 		return extensions[".csv"]
 	default:
 		media, _, err := mime.ParseMediaType(http.DetectContentType(data[:min(len(data), 512)]))
@@ -53,6 +57,17 @@ func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, lang
 		}
 		return detected{"text", media, ".txt", ""}
 	}
+}
+
+// structuredPayload reports content that is unmistakably JSON (an object or an
+// array) or an XML document, so a markdown artifact updated with it retargets
+// the same way a txt/toml/go base does. Markdown that merely starts with inline
+// HTML, or a bare number, stays markdown.
+func structuredPayload(s string, data []byte) bool {
+	if strings.HasPrefix(s, "<?xml") {
+		return true
+	}
+	return (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid(data)
 }
 
 func htmlDocument(s string) bool {

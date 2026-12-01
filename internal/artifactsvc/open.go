@@ -80,6 +80,10 @@ func (s *Service) handoff(ctx context.Context, c seam.ArtifactsOpenCommand, reve
 		return reply
 	}
 	reply.Path = target
+	// Every copy handed to the OS carries the Internet-zone mark, so Office and
+	// Reader open it in Protected View. A reused file is re-marked too: the copy
+	// may predate this code or have been unblocked by hand.
+	motw := s.markOfTheWeb(rc.ID, rc.Version, target)
 	var lerr error
 	if reveal {
 		lerr = s.Launcher.Reveal(target)
@@ -89,12 +93,12 @@ func (s *Service) handoff(ctx context.Context, c seam.ArtifactsOpenCommand, reve
 	if lerr != nil {
 		reply.Failure = failureOf(CodeOpenLaunch, "The system could not open the file.", lerr)
 		s.Log.Warn("artifact "+action+" launch failed", "module", "artifacts", "id", rc.ID, "version", rc.Version,
-			"family", family, "cause", lerr, "elapsed_ms", time.Since(started).Milliseconds())
+			"family", family, "motw", motw, "cause", lerr, "elapsed_ms", time.Since(started).Milliseconds())
 		return reply
 	}
 	reply.OK = true
 	s.Log.Info("artifact "+action, "module", "artifacts", "receipt", true, "id", rc.ID, "version", rc.Version,
-		"family", family, "size", rc.Size, "reused_file", reused, "outcome", "launched", "elapsed_ms", time.Since(started).Milliseconds())
+		"family", family, "size", rc.Size, "reused_file", reused, "motw", motw, "outcome", "launched", "elapsed_ms", time.Since(started).Milliseconds())
 	return reply
 }
 
