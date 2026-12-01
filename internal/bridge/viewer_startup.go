@@ -67,8 +67,15 @@ func (s *ViewerSession) Publish(normal Deps, ready hostwire.HostReady, fanout *S
 		s.mu.Unlock()
 		return s.failPublication("publish", err)
 	}
+	waiting := append([]viewerRequest(nil), s.waiting...)
+	s.waiting = nil
 	s.mu.Unlock()
 	s.phaseReceipt("viewer.published", viewerFull)
+	for _, request := range waiting {
+		s.log.Info("viewer startup request released", "module", "bridge", "receipt", true, "schema_version", request.env.SchemaVersion,
+			"correlation_id", request.env.CorrelationID, "cause", "owner_ready", "queue_wait_ms", time.Since(request.at).Milliseconds())
+		go s.router.handle(request.kind, request.raw, normal)
+	}
 	return nil
 }
 
@@ -132,6 +139,21 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 	}
 	if startupJobCancelRequest(env) {
 		s.router.routeStartupJobCancel(deps.Lanes.captureRequestFrom(env, epoch), deps, "viewer_early", arrived)
+		return
+	}
+	if !startupChatRequest(env) && (env.Kind == KindQuery || env.SchemaVersion == seam.SchemaUIEvent) {
+		s.mu.Lock()
+		if s.ingress.Load().phase == viewerFull {
+			route := s.ingress.Load()
+			s.mu.Unlock()
+			s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), route.deps)
+			return
+		}
+		s.waiting = append(s.waiting, viewerRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived})
+		depth := len(s.waiting)
+		s.mu.Unlock()
+		s.log.Info("viewer startup request queued", "module", "bridge", "receipt", true, "correlation_id", env.CorrelationID,
+			"schema_version", env.SchemaVersion, "kind", env.Kind, "queue_depth", depth, "cause", "owner_not_ready")
 		return
 	}
 	if !startupChatRequest(env) {

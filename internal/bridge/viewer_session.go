@@ -45,8 +45,16 @@ type ViewerSession struct {
 	deliver chan struct{}
 	log     *slog.Logger
 	opened  time.Time
+	waiting []viewerRequest
 	done    chan struct{}
 	cause   error
+}
+
+type viewerRequest struct {
+	kind string
+	raw  json.RawMessage
+	env  Envelope
+	at   time.Time
 }
 
 // NewViewerSession constructs a standalone full viewer. The transport must
