@@ -38,14 +38,8 @@ const detailText: Readonly<Record<string, string>> = {
   listing_failed: 'The model listing failed with a cause Gormlin could not name (see the providerhost log for this operation).',
   discovery_failed: 'The model listing failed with a cause Gormlin could not name (see the providerhost log for this operation).',
   runtime_closed: 'Gormlin’s provider runtime is shutting down.',
-  runtime_unconfirmed: 'Gormlin’s provider runtime has not confirmed this route yet.',
-  revision_stale: 'Provider settings changed while the listing ran; it will list again under the new settings.',
   binding_missing: 'This route is not active in the provider runtime.',
-  binding_mismatch: 'This route’s runtime coordinates changed while the listing ran.',
-  lease_unavailable: 'This route’s runtime resource is not available.',
-  resource_unavailable: 'This route’s runtime resource is not available.',
   mode_mismatch: 'This route’s execution mode does not allow model listing.',
-  route_identity_mismatch: 'This route’s identity changed while the listing ran.',
   persistence_failed: 'The model list was read but could not be saved locally.',
 };
 
@@ -58,8 +52,11 @@ const causeText: Readonly<Record<SourceModelsCause, string>> = {
   unsupported: 'This route cannot list models.',
 };
 
-/** The most specific sentence the host reply supports. */
-export function modelInventoryCauseText(cause: SourceModelsCause | undefined, detail?: string): string {
+const quietRefreshCauses = new Set(['revision_stale', 'binding_mismatch', 'route_identity_mismatch', 'lease_unavailable', 'resource_unavailable', 'runtime_unconfirmed']);
+
+/** The most specific sentence the host reply supports; refresh races stay in the host log. */
+export function modelInventoryCauseText(cause: SourceModelsCause | undefined, detail?: string): string | undefined {
+  if (detail && quietRefreshCauses.has(detail)) return undefined;
   if (detail) {
     if (detailText[detail]) return detailText[detail];
     const status = /^provider_http_(\d{3})$/.exec(detail)?.[1];

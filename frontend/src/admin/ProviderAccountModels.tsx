@@ -106,7 +106,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
           Provider settings changed since these models were observed. Refresh models to update the list.
         </span>}
         {routeKind(route.route_type_id) === 'local' && <OllamaModelPull client={client} onPulled={() => void find(routeRow, true)} />}
-        {currentListing?.state === 'failed' && <span className="providerAccounts__cause" role="alert">
+        {currentListing?.state === 'failed' && currentListing.cause && <span className="providerAccounts__cause" role="alert">
           <StatusIndicator state={stateFor('failed')} showWord={false} />{currentListing.cause}</span>}
         {currentListing?.models !== undefined && <ul className="providerAccounts__list providerAccounts__found"
           aria-label={`Models ${route.label} lists`}>

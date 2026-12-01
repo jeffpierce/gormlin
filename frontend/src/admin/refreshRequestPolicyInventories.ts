@@ -34,7 +34,8 @@ export async function refreshRequestPolicyInventories(client: HostClient, config
       const reuseNote = modelInventoryReuseText(reply);
       if (reuseNote) notices.push(`${route.label}: ${reuseNote}`);
       if (!reply.inventory_observed) {
-        issues.push(`${route.label}: ${modelInventoryCauseText(reply.cause_type, reply.cause_detail)}`);
+        const issue = modelInventoryCauseText(reply.cause_type, reply.cause_detail);
+        if (issue) issues.push(`${route.label}: ${issue}`);
         causes.push(`${route.route_instance_id}:${causeToken(reply.cause_type) || 'unobserved'}:${causeToken(reply.cause_detail)}`);
       } else if (reply.config_revision !== config.revision || reply.route_generation !== route.generation ||
         reply.credential_reference_id !== route.credential_reference_id) {
