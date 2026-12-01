@@ -81,9 +81,6 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			status := appliedStatus(configFileStatus{FileDigest: digest, CommandID: commandID}, pending.preview, pending.readIssues, receipt.ResultingRevision)
 			consumerFailed := len(receipt.ConsumerErrors) > 0
-			if consumerFailed {
-				status = consumerEffectFailureStatus(status)
-			}
 			pending = nil
 			lastSeenDigest, lastFailureDigest = digest, ""
 			skipped := make([]string, 0, len(status.Skipped))
