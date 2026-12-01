@@ -43,7 +43,8 @@ func (p *IndexCoverage) currentCoverageAttempt(ctx context.Context, source Proje
 		if p.log != nil {
 			p.log.Debug("palace coverage generation changed; retrying", "module", string(seam.ModulePalaceIndexCoverage),
 				"database", database, "built_generation", st.generation.Sequence, "current_generation", current.Sequence,
-				"config_revision", pin.ConfigRevision)
+				"config_revision", pin.ConfigRevision, "cause", CauseProjectionStale,
+				"effect", "read_again_with_current_view", "receipt", true)
 		}
 		return seam.PalaceIndexCoverageReply{}, true, nil
 	}
@@ -51,18 +52,35 @@ func (p *IndexCoverage) currentCoverageAttempt(ctx context.Context, source Proje
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceIndexCoverageReply{}, false, err
 	}
-	if err := p.publishCoverage(ctx, database, st); err != nil {
+	p.diagnosticRead(op, database, string(FreshnessCurrent), sampleLimit, st, reply.CoveragePercent, started)
+	published, cause, err := p.publishCoverage(ctx, database, st)
+	if err != nil {
 		return seam.PalaceIndexCoverageReply{}, false, err
 	}
-	p.diagnosticRead(op, database, string(FreshnessCurrent), sampleLimit, st, reply.CoveragePercent, started)
-	return reply, false, nil
+	if !published && p.log != nil {
+		p.log.Info("palace coverage read re-read", "module", string(seam.ModulePalaceIndexCoverage),
+			"operation", "projection_read", "op", op, "database", coverageLogIdentifier(database),
+			"generation", st.generation.Sequence, "config_revision", pin.ConfigRevision,
+			"cause", cause, "effect", "read_again_with_current_view", "receipt", true)
+	}
+	return reply, !published, nil
 }
 
 func (p *IndexCoverage) readCurrentCoverage(ctx context.Context, source ProjectionSource, database string, pin BuiltUnder, sampleLimit int, op string, started time.Time) (seam.PalaceIndexCoverageReply, error) {
+	publicationRetries := 0
 	for {
 		reply, retry, err := p.currentCoverageAttempt(ctx, source, database, pin, sampleLimit, op, started)
 		if err != nil || !retry {
 			return reply, err
+		}
+		if reply.Database != "" {
+			// A completed reply is still coherent with this request's pinned
+			// inputs. Re-read once to prefer newer host inputs; persistent cache
+			// movement must not turn that read into a refusal.
+			if publicationRetries == 1 {
+				return reply, nil
+			}
+			publicationRetries++
 		}
 	}
 }

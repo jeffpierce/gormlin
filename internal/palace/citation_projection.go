@@ -75,6 +75,41 @@ type citationRequestView struct {
 }
 
 func (p *citationProjection) RebuildSet(ctx context.Context, views ViewSet) error {
+	scope := views.Databases()
+	current := views
+	owned := false
+	defer func() {
+		if owned {
+			current.Release()
+		}
+	}()
+	started := time.Now()
+	for attempt := 1; ; attempt++ {
+		err := p.rebuildCitationSet(ctx, current)
+		if err != citationRebuildRetry {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if p.source == nil {
+			return projectionUnavailable("The Palace citation projection source is unavailable.", CauseProjectionUnavailable)
+		}
+		if owned {
+			current.Release()
+			owned = false
+		}
+		current, err = p.source.AcquireViews(ctx, scope)
+		if err != nil {
+			return err
+		}
+		owned = true
+		p.diagnostic("info", "projection_rebuild", scope, current.Generations(), started, "retrying", "citation_inputs_changed",
+			"attempt", attempt, "effect", "read_again_with_current_views", "receipt", true)
+	}
+}
+
+func (p *citationProjection) rebuildCitationSet(ctx context.Context, views ViewSet) error {
 	gate, release, err := p.enterCitationRebuild(ctx, views.Databases())
 	if err != nil {
 		return err
@@ -88,9 +123,6 @@ func (p *citationProjection) RebuildSet(ctx context.Context, views ViewSet) erro
 	built, err := p.buildSet(ctx, views, vocabulary, gate)
 	if err == nil {
 		built.release()
-	}
-	if err == citationRebuildRetry {
-		return projectionUnavailable("The Palace citation inputs changed during rebuild.", CauseProjectionRebuilding)
 	}
 	return err
 }
