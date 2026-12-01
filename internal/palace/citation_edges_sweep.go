@@ -72,24 +72,40 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 	started := time.Now()
 	now := started.UTC()
 	since := from.Add(-citationSweepMargin)
+	vocabulary := s.citationVocabularyLocked()
+	names := make([]string, 0, len(vocabulary))
+	for name := range vocabulary {
+		// A database whose files were not written after the clean point has
+		// no write the catalog could have lost. The test is strict (no
+		// margin): the margin only widens which memories a touched database
+		// re-plans, so rebooting soon after a write is still idle.
+		if s.citationDatabaseTouchedSince(name, from) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		// Idle: nothing written since the clean point. No database is
+		// loaded and the catalog is not rewritten; the persisted point is
+		// already right.
+		s.cite.sweepFrom = time.Time{}
+		if s.log != nil {
+			s.log.Info("palace citation edges sweep", "module", string(seam.ModulePalaceCitations), "operation", "citation_edges_sweep",
+				"receipt", true, "trigger", trigger, "clean_point", from.Format(time.RFC3339Nano), "databases_scanned", 0,
+				"pending_sources", len(s.cite.pending), "edge_write_outcome", "idle", "catalog_written", false,
+				"duration_ms", time.Since(started).Milliseconds())
+		}
+		return "", ""
+	}
+	sort.Strings(names)
 	cross, err := s.crosslinkStateLocked().clone()
 	if err != nil {
 		return "metadata_detach_unsupported", err.Error()
 	}
 	writer := seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "palace.citation_edges_sweep"}
-	vocabulary := s.citationVocabularyLocked()
 	load := s.citationLoaderLocked("", nil)
-	names := make([]string, 0, len(vocabulary))
-	for name := range vocabulary {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	scanned, sources, added, removed := 0, 0, 0, 0
 	pending := map[MemoryRef]string{}
 	for _, name := range names {
-		if !s.citationDatabaseTouchedSince(name, since) {
-			continue
-		}
 		engine, loadErr := load(name)
 		if loadErr != nil {
 			if cause == "" {
@@ -125,16 +141,21 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 	for source, rowCause := range pending {
 		pendingChanged = s.cite.set(source, rowCause, now) || pendingChanged
 	}
-	// The persisted clean point advances only when the whole sweep landed,
-	// and then always - even when the sweep changed nothing - so the next
-	// boot sweeps from here, not from an ever older point. What did land for
-	// the readable databases is kept either way.
+	// The persisted clean point advances only when the whole sweep landed.
+	// With no row changed it is saved alone only when some database file
+	// changed since the old point (scanned > 0): with none changed the old
+	// point is exactly as good, the next sweep from it again reads nothing,
+	// (an idle boot already returned above without loading or writing). What did land for the
+	// readable databases is kept either way.
 	complete := cause == ""
 	if complete {
 		s.cite.sweepFrom = time.Time{}
-		s.cite.settled(now) // every write before now ran under s.mu and was swept
+		// Every write before this instant ran under s.mu and was swept. It
+		// is taken after the loads, so a journal compacted by a load above
+		// does not make the next boot look written.
+		s.cite.settled(time.Now().UTC())
 	}
-	written := true
+	written, catalogWritten := true, false
 	if added+removed > 0 {
 		if revision, revErr := cross.nextRevision(); revErr != nil {
 			cause, detail, written = errorCause(revErr), revErr.Error(), false
@@ -145,12 +166,16 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 	if written && (added+removed > 0 || pendingChanged) {
 		if commitErr := s.commitCrosslinkStateLocked(cross); commitErr != nil {
 			cause, detail, written = "catalog_save_failed", commitErr.Error(), false
+		} else {
+			catalogWritten = true
 		}
-	} else if written && complete {
+	} else if written && complete && scanned > 0 {
 		// No row changed: persist the advanced clean point alone, from the
 		// live crosslink state (nothing to swap in).
 		if saveErr := s.saveCatalogLocked(); saveErr != nil {
 			cause, detail = "catalog_save_failed", saveErr.Error()
+		} else {
+			catalogWritten = true
 		}
 	}
 	if !written {
@@ -168,7 +193,7 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 		s.log.Info("palace citation edges sweep", "module", string(seam.ModulePalaceCitations), "operation", "citation_edges_sweep",
 			"receipt", true, "trigger", trigger, "clean_point", from.Format(time.RFC3339Nano), "databases_scanned", scanned,
 			"sources", sources, "citations_added", added, "citations_removed", removed, "pending_sources", len(s.cite.pending),
-			"edge_write_outcome", outcome, "clean_point_after", s.cite.cleanPoint().Format(time.RFC3339Nano), "cause", cause, "error", detail, "duration_ms", time.Since(started).Milliseconds())
+			"edge_write_outcome", outcome, "clean_point_after", s.cite.cleanPoint().Format(time.RFC3339Nano), "catalog_written", catalogWritten, "cause", cause, "error", detail, "duration_ms", time.Since(started).Milliseconds())
 	}
 	return cause, detail
 }

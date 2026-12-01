@@ -39,6 +39,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			"The Palace snapshot moved while the repair was planned. Run the repair again.", CauseProjectionStale)
 	}
 	candidate := cloneSnapshot(engine)
+	repaired := []int64{}
 	targets := make([]seam.PalaceMaintenanceRepairTarget, 0, len(plan.targets))
 	for _, planned := range plan.targets {
 		target := planned
@@ -75,10 +76,16 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			target.Reason = "subject repaired; automatic embedding queued"
 			target.Disposition = seam.PalaceMaintenanceDispositionRepaired
 			receipt.Repaired++
+			repaired = append(repaired, updated.ID)
 		}
 		targets = append(targets, target)
 	}
 	receipt.Targets = targets
+	cite, err := m.store.stageCitationSnapshotLocked(in.Database, engine, candidate, repaired, now, writer)
+	if err != nil {
+		m.store.mu.Unlock()
+		return seam.PalaceMaintenanceRepairReceipt{}, err
+	}
 
 	m.store.engines[in.Database] = candidate
 	if err := m.store.saveSnapshotLocked(in.Database); err != nil {
@@ -95,6 +102,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			seam.PhaseCommit, seam.RetrySafeNow,
 			"Check which Palace changes were saved before retrying the repair: "+err.Error(), "snapshot_save_failed")
 	}
+	m.store.settleCitationSnapshotLocked("repair_subjects", cite, writer, now)
 	owner := m.store.autoIndex
 	m.store.mu.Unlock()
 	if receipt.Repaired > 0 && owner != nil {
