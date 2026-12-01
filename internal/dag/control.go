@@ -120,6 +120,25 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 			})
 			return errNoChange
 		}
+		if pinned == "" && task != nil && task.State == "pending" && task.Current == "" &&
+			task.QueuedRetry == nil {
+			dependency := terminalDependency(r, task)
+			if dependency != nil {
+				const cause = "operator_cancelled_blocked_dependency"
+				task.State, task.Reason = "cancelled", cause
+				r.appendLog("task_cancelled", string(task.ID), "", cause, "")
+				refreshRunState(r)
+				r.touch()
+				out.Disposition = "cancelled"
+				notices = append(notices, func() {
+					s.log.Info("DAG pending task cancelled", "module", "dag", "receipt", true,
+						"run_id", cmd.RunID, "task_id", cmd.TaskID, "cause", cause,
+						"dependency_task_id", dependency.ID, "dependency_state", dependency.State,
+						"command_id", cmd.CommandID)
+				})
+				return nil
+			}
+		}
 		t, a, err := s.controlTarget(r, cmd)
 		if err != nil {
 			return err

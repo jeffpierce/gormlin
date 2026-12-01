@@ -73,6 +73,10 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision,
 			}
 			return decision, nil, nil
 		}
+		if task := run.task(cmd.TaskID); task != nil && task.State == "pending" && task.Current == "" &&
+			task.QueuedRetry == nil && terminalDependency(run, task) != nil {
+			return decision, nil, nil
+		}
 		task, attempt, err := s.controlTarget(run, cmd)
 		if err != nil {
 			return StopDecision{}, nil, err

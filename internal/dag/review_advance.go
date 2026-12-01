@@ -46,7 +46,7 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 				steps = append(steps, step{task: t.ID})
 			}
 			a := r.currentAttempt(t)
-			if t.Spec.Reviews == "" || a == nil || a.Verdict == nil || a.Verdict.Outcome != seam.DAGVerdictEscalating || t.Reason != reasonEscalating {
+			if t.Spec.Reviews == "" || a == nil || a.Verdict == nil || a.Verdict.Outcome != seam.DAGVerdictEscalating || !awaitingEscalationAdvance(t) {
 				continue
 			}
 			x := r.task(a.Verdict.ReviewedTaskID)
@@ -74,6 +74,13 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 	}
 	tally.finish(len(steps))
 	return nil
+}
+
+func awaitingEscalationAdvance(t *taskDoc) bool {
+	if t.Reason == reasonEscalating {
+		return true
+	}
+	return t.State == "cancelled" && (t.Reason == "reviewed_task_cancelled" || t.Reason == "reviewed_task_failed")
 }
 
 // admitReviewStep admits one ordered step and reports how far it got. A DAG
