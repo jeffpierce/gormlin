@@ -63,8 +63,6 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 	}
 	req.Scopes = permissionScopes(resource, origin.WorkspaceRoots)
 	verdict := authority.Evaluate(req)
-	req.AuditScopes = permissionAuditScopes(req.Scopes, origin.WorkspaceRoots)
-	req.AuditGrantScope = permissionAuditScope(verdict.GrantScope, origin.WorkspaceRoots)
 	return settlePermission(ctx, authority, execution, call, req, verdict)
 }
 
@@ -72,7 +70,7 @@ func settlePermission(ctx context.Context, authority PermissionAuthority, execut
 	switch verdict.Outcome {
 	case toolperm.Allow:
 		slog.DebugContext(ctx, "tool permission allowed", "module", "tools", "operation_id", req.OperationID,
-			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.LoggedScopes(), "source", verdict.Source, "rule", verdict.RuleKey,
+			"tool_call_id", call.ID, "subject", req.Subject(), "scopes", req.Scopes, "source", verdict.Source, "rule", verdict.RuleKey,
 			"config_revision", verdict.Revision)
 		return nil
 	case toolperm.Deny:
@@ -121,31 +119,9 @@ func recordPermission(ctx context.Context, req toolperm.Request, decision, rule 
 	unit := diag.UnitFrom(ctx)
 	unit.Set("permission_decision", decision)
 	unit.Set("permission_subject", req.Subject())
-	unit.Set("permission_scopes", strings.Join(req.LoggedScopes(), ","))
+	unit.Set("permission_scopes", strings.Join(req.Scopes, ","))
 	unit.Set("permission_rule", rule)
 	unit.Set("permission_config_revision", fmt.Sprint(revision))
-}
-
-func permissionAuditScopes(scopes, roots []string) []string {
-	if scopes == nil {
-		return nil
-	}
-	result := make([]string, len(scopes))
-	for i, scope := range scopes {
-		result[i] = permissionAuditScope(scope, roots)
-	}
-	return result
-}
-
-func permissionAuditScope(scope string, roots []string) string {
-	if !strings.HasPrefix(scope, "path:") {
-		return scope
-	}
-	path := strings.TrimPrefix(scope, "path:")
-	if !withinAnyRoot(path, roots) {
-		return "path:<outside-workspace>"
-	}
-	return scope
 }
 
 // permissionScopes turns the call's bounded resource into rule scopes.

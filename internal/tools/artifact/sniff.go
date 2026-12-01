@@ -163,26 +163,36 @@ func sniffPath(f *os.File, size int64, name, familyHint, kindHint, languageHint 
 	if size < 0 || size > MaxFile {
 		return detected{}, false, fmt.Errorf("source exceeds artifact size cap")
 	}
-	if size >= 4 {
-		header := make([]byte, 8<<10)
-		n, readErr := f.ReadAt(header, 0)
-		if readErr != nil && readErr != io.EOF {
-			return detected{}, false, readErr
-		}
-		header = header[:n]
-		header = trimIncompleteUTF8Suffix(header)
-		if bytes.HasPrefix(header, []byte("PK\x03\x04")) || bytes.HasPrefix(header, []byte("PK\x05\x06")) || bytes.HasPrefix(header, []byte("PK\x07\x08")) {
-			zr, zerr := zip.NewReader(f, size)
-			if zerr != nil {
-				return extensions[".zip"], familyHint != "" && familyHint != "archive", nil
-			}
-			d := classifyZip(zr)
-			return d, (familyHint != "" && familyHint != d.family) || (kindHint != "" && kindHint != d.family), nil
-		}
-		d, over := sniff(header, name, familyHint, kindHint, languageHint)
-		return d, over, nil
+	header := make([]byte, 8<<10)
+	n, readErr := f.ReadAt(header, 0)
+	if readErr != nil && readErr != io.EOF {
+		return detected{}, false, readErr
 	}
-	d, over := sniff(nil, name, familyHint, kindHint, languageHint)
+	header = header[:n]
+	isBinary := validatedBinary(header, size)
+	if bytes.HasPrefix(header, []byte("%PDF-")) && size > int64(len(header)) {
+		tail := make([]byte, min(size, 1024))
+		if n, tailErr := f.ReadAt(tail, size-int64(len(tail))); tailErr == nil || tailErr == io.EOF {
+			isBinary = bytes.Contains(tail[:n], []byte("%%EOF"))
+		}
+	}
+	if text, ok := pathText(header); ok && !isBinary {
+		ext := strings.ToLower(filepath.Ext(name))
+		byExt, known := extensions[ext]
+		d := sniffText([]byte(text), byExt, known, familyHint, kindHint, languageHint)
+		return d, (familyHint != "" && familyHint != d.family) || (kindHint != "" && kindHint != d.family) ||
+			(languageHint != "" && d.family != "code") || (known && byExt.family != d.family), nil
+	}
+	header = trimIncompleteUTF8Suffix(header)
+	if bytes.HasPrefix(header, []byte("PK\x03\x04")) || bytes.HasPrefix(header, []byte("PK\x05\x06")) || bytes.HasPrefix(header, []byte("PK\x07\x08")) {
+		zr, zerr := zip.NewReader(f, size)
+		if zerr != nil {
+			return extensions[".zip"], familyHint != "" && familyHint != "archive", nil
+		}
+		d := classifyZip(zr)
+		return d, (familyHint != "" && familyHint != d.family) || (kindHint != "" && kindHint != d.family), nil
+	}
+	d, over := sniff(header, name, familyHint, kindHint, languageHint)
 	return d, over, nil
 }
 

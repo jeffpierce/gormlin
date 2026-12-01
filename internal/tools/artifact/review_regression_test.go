@@ -106,6 +106,46 @@ func TestPathSniffTrimsIncompleteUTF8AtWindowEnd(t *testing.T) {
 	}
 }
 
+func TestPathSniffUsesTextBeforeShortMagicPrefixes(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"bmw.bmp", "BMW sales report"}, {"id3.mp3", "ID3 tag"}, {"ogg.ogg", "OggS notes"},
+		{"flac.flac", "fLaC notes"}, {"gif.gif", "GIF89a is text"}, {"pdf.pdf", "%PDF- is text"},
+		{"rtf.rtf", "{\\rtf is text"}, {"tiny.bin", "a"}, {"four.bin", "hi!!"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.name)
+			if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			info, _ := f.Stat()
+			got, _, err := sniffPath(f, info.Size(), path, "", "", "")
+			if err != nil || got.family != "text" || got.mediaType != "text/plain" {
+				t.Fatalf("sniffed as %+v, err=%v", got, err)
+			}
+		})
+	}
+	path := filepath.Join(t.TempDir(), "utf16.mp3")
+	if err := os.WriteFile(path, []byte{0xff, 0xfe, 'B', 0, 'M', 0, 'W', 0}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	info, _ := f.Stat()
+	got, _, err := sniffPath(f, info.Size(), path, "", "", "")
+	if err != nil || got.family != "text" || got.mediaType != "text/plain" {
+		t.Fatalf("UTF-16LE sniffed as %+v, err=%v", got, err)
+	}
+}
+
 func TestHTMLDocumentWithInlineSVGStaysHTML(t *testing.T) {
 	data := []byte(`<!doctype html><html><head></head><body><svg viewBox="0 0 1 1"></svg></body></html>`)
 	got, _ := sniffContent(data, "page.html", "", "", "")

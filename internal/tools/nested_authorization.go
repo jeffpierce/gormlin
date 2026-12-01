@@ -28,6 +28,18 @@ func (r *Registry) authorizeNestedAction(ctx context.Context, outer ToolCall, ex
 		return fmt.Errorf("nested action arguments are invalid")
 	}
 	call := ToolCall{ID: outer.ID, Name: family, Arguments: encoded}
+	// This is already running inside Registry.Run's admitted host call. An Ask
+	// through EnterTool(wait=true) would wait for that same call to drain.
+	// Park it while the operator decides, then restore its host-call fence.
+	if execution.ParkForOperator != nil && execution.EnterTool != nil {
+		enter := execution.EnterTool
+		execution.EnterTool = func(waitCtx context.Context, id string, wait bool) (func(context.Context) error, error) {
+			if wait {
+				return execution.ParkForOperator(waitCtx, id)
+			}
+			return enter(waitCtx, id, false)
+		}
+	}
 	if refused := r.admitPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
 		return fmt.Errorf("%s", refused.Content)
 	}
