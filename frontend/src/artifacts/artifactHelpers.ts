@@ -29,13 +29,23 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
     fields: { ...identity(receipt), surface, form } });
 }
 
+/** What an artifact frame's contrast pass said (artifactFrameScript): it lifted colors, or its check threw. */
+export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; phase: 'load' | 'late' }
+  | { kind: 'failed'; phase: 'load' | 'late'; message: string };
+
 /**
- * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them
- * (artifactFrameScript): debug, with how many colors changed out of how many elements were checked.
+ * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them:
+ * info, with the colors this pass added, the total so far, the elements checked, and the phase (late = text the page
+ * wrote after it loaded). A check that threw is an error with its message (reported once per frame).
  */
-export function artifactContrastLifted(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, changed: number, checked: number): void {
-  reportActiveUIEvent({ level: 'debug', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface',
-    fields: { ...identity(receipt), surface, changed, checked } });
+export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
+  if (report.kind === 'failed') {
+    reportActiveUIEvent({ level: 'error', event: 'artifact.contrast_check_failed', surface: UI_SURFACE[surface], cause: 'frame_contrast_check_threw',
+      fields: { ...identity(receipt), surface, phase: report.phase, message: report.message } });
+    return;
+  }
+  reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface',
+    fields: { ...identity(receipt), surface, added: report.added, changed: report.changed, checked: report.checked, phase: report.phase, late: report.phase === 'late' } });
 }
 
 /** The operator, or an auto-open for a text artifact, put an artifact in front of the operator (info receipt). */

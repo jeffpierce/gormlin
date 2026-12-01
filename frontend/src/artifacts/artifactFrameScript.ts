@@ -8,6 +8,11 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * raised until it reaches 4.5:1. Theme ("auto") text already passes and is left alone, a block that paints its own
  * opaque background keeps its own pairing, a translucent tint is read over the surface under it, and drawings (SVG) and
  * pictures stay as drawn. It reports how many colors it changed (gormlin-artifact-contrast) so the shell can log it.
+ * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
+ * MutationObserver gathers what changed and, at most once per 250 ms, checks only those elements and what is under them
+ * (phase "late"). The observer drops the records its own lifts cause, so a lift never triggers another pass, and an element
+ * the page keeps restyling is lifted again silently (it is reported once). A check that throws is reported once
+ * (gormlin-artifact-contrast-error) with its message.
  * It runs inside the sandboxed page, serialized with toString, so it may use nothing from outside its own body.
  */
 function frameMain(background: string): void {
@@ -66,34 +71,67 @@ function frameMain(background: string): void {
   };
   const hasText = (el: Element): boolean => { for (let k = el.firstChild; k; k = k.nextSibling) if (k.nodeType === 3 && /\S/.test(k.nodeValue ?? '')) return true; return false; };
   const sides = ['top', 'right', 'bottom', 'left'];
-  let changed = 0;
-  const check = (): void => {
+  let changed = 0; let failed = false;
+  const lifted = new WeakSet<Element>();
+  // Checks roots and the elements under them (all of the body by default), at most 3000 elements per pass.
+  const run = (phase: string, roots?: Element[]): void => {
+    try { check(phase, roots); } catch (cause) {
+      if (failed) return; failed = true;
+      parent.postMessage({ type: 'gormlin-artifact-contrast-error', phase, message: String(cause instanceof Error ? `${cause.name}: ${cause.message}` : cause).slice(0, 200) }, '*');
+    }
+  };
+  const check = (phase: string, roots?: Element[]): void => {
     const body = document.body; if (!body || !ours || ours[3] === 0) return;
     seen = new Map();
-    const all = body.getElementsByTagName('*'); const list: Element[] = [body];
-    for (let i = 0; i < Math.min(all.length, 3000); i += 1) list.push(all[i]);
+    const list: Element[] = [];
+    for (const top of roots ?? [body]) {
+      if (list.length >= 3000 || !body.contains(top)) continue;
+      list.push(top); const all = top.getElementsByTagName('*');
+      for (let i = 0; i < all.length && list.length < 3000; i += 1) list.push(all[i]);
+    }
     const before = changed;
+    const lift1 = (el: Element, prop: string, value: string): void => { (el as HTMLElement).style.setProperty(prop, value, 'important'); if (!lifted.has(el)) { lifted.add(el); changed += 1; } };
     for (const el of list) {
       if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
       const s = getComputedStyle(el); if (s.display === 'none') continue;
       const bg = surface(el); if (!bg) continue;
-      const style = (el as HTMLElement).style;
       if (s.visibility !== 'hidden' && hasText(el)) {
         const c = rgba(s.color);
-        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) { style.setProperty('color', lift(over(c, bg), bg), 'important'); changed += 1; }
+        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) lift1(el, 'color', lift(over(c, bg), bg));
       }
       for (const side of sides) {
         if (!(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0) || /none|hidden/.test(s.getPropertyValue(`border-${side}-style`))) continue;
         const c = rgba(s.getPropertyValue(`border-${side}-color`));
-        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) { style.setProperty(`border-${side}-color`, lift(over(c, bg), bg), 'important'); changed += 1; }
+        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) lift1(el, `border-${side}-color`, lift(over(c, bg), bg));
       }
     }
-    if (changed !== before) parent.postMessage({ type: 'gormlin-artifact-contrast', changed, checked: list.length }, '*');
+    if (changed !== before) parent.postMessage({ type: 'gormlin-artifact-contrast', changed, added: changed - before, checked: list.length, phase }, '*');
+  };
+  // What the page changed since the last pass: added elements (or the parent of added text), restyled elements.
+  const pending = new Set<Element>(); let all = false; let timer = 0;
+  const late = (): void => {
+    timer = 0; const roots = all ? undefined : Array.from(pending); pending.clear(); all = false;
+    run('late', roots); watch.takeRecords();
+  };
+  const watch = new MutationObserver((records) => {
+    for (const r of records) {
+      const at = r.type === 'characterData' ? r.target.parentElement : r.target as Element;
+      if (r.type === 'childList') r.addedNodes.forEach((n) => { if (/^(STYLE|LINK)$/.test(n.nodeName)) all = true; if (n.nodeType === 1) pending.add(n as Element); else if (at) pending.add(at); });
+      else if (at) pending.add(at);
+      // A stylesheet the page adds, or more than 200 changed places: check the whole page once.
+      if (at && /^(STYLE|LINK|HEAD|HTML)$/.test(at.nodeName)) all = true;
+    }
+    if (pending.size > 200) all = true;
+    if (!timer && (pending.size || all)) timer = window.setTimeout(late, 250);
+  });
+  const begin = (): void => {
+    run('load');
+    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'open'] });
   };
   const size = (): void => { parent.postMessage({ type: 'gormlin-artifact-size', height: Math.ceil(root.getBoundingClientRect().height) }, '*'); };
-  document.addEventListener('DOMContentLoaded', check);
+  document.addEventListener('DOMContentLoaded', begin);
   addEventListener('load', () => {
-    check(); size(); setTimeout(check, 700);
+    run('load'); watch.takeRecords(); size(); setTimeout(() => { run('load'); watch.takeRecords(); }, 700);
     if (window.ResizeObserver) new ResizeObserver(size).observe(root);
   });
 }

@@ -3,8 +3,8 @@ import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 import { artifactPreviewDocument } from '../shell/artifactDocument';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
-import { artifactContrastLifted, artifactFailure } from './artifactHelpers';
-import type { ArtifactSurfaceKind } from './artifactHelpers';
+import { artifactFrameContrast, artifactFailure } from './artifactHelpers';
+import type { ArtifactSurfaceKind, FrameContrast } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
 import { archiveSummary } from './archiveSummary';
@@ -12,8 +12,16 @@ import { useArtifactFrame } from './artifactFrame';
 import { artifactFrameTheme, svgNaturalSize } from './artifactFrameTheme';
 
 type Fail = (cause: unknown) => string;
-/** The page lifted `changed` colors to 4.5:1 on the app's surface (artifactFrameScript), out of `checked` elements. */
-type Lifted = (changed: number, checked: number) => void;
+/** The page lifted colors to 4.5:1 on the app's surface, or its check threw (artifactFrameScript). */
+type Lifted = (report: FrameContrast) => void;
+/** The frame's contrast message, if it is one: only its known shape, numbers and phase are taken from the page. */
+function frameContrast(data: unknown): FrameContrast | null {
+  const d = data as { type?: unknown; phase?: unknown; changed?: unknown; added?: unknown; checked?: unknown; message?: unknown } | null;
+  const phase = d?.phase === 'late' ? 'late' : 'load';
+  if (d?.type === 'gormlin-artifact-contrast-error') return { kind: 'failed', phase, message: String(d.message ?? '').slice(0, 200) };
+  if (d?.type !== 'gormlin-artifact-contrast' || typeof d.changed !== 'number' || typeof d.checked !== 'number') return null;
+  return { kind: 'lifted', phase, changed: d.changed, checked: d.checked, added: typeof d.added === 'number' ? d.added : d.changed };
+}
 
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const valid = hljs.getLanguage(language) ? language : 'plaintext';
@@ -37,7 +45,7 @@ export function Frame({ html, title, kind = 'html', fail, lifted }: { html: stri
       if (event.source !== frame.current?.contentWindow) return;
       // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
       if (event.data?.type === 'gormlin-artifact-size' && typeof event.data.height === 'number' && event.data.height > 0) { setHeight(Math.ceil(Math.max(48, event.data.height))); return; }
-      if (event.data?.type === 'gormlin-artifact-contrast' && typeof event.data.changed === 'number' && typeof event.data.checked === 'number') { lifted?.(event.data.changed, event.data.checked); return; }
+      const contrast = frameContrast(event.data); if (contrast) { lifted?.(contrast); return; }
       if (event.data?.type !== 'gormlin-artifact-error') return;
       fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
     };
@@ -122,7 +130,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
 }) {
   // Stable, so the effects that report through it do not run again on every redraw.
   const fail: Fail = useCallback((cause) => artifactFailure(receipt, cause, surface), [receipt, surface]);
-  const lifted: Lifted = useCallback((changed, checked) => { artifactContrastLifted(receipt, surface, changed, checked); }, [receipt, surface]);
+  const lifted: Lifted = useCallback((report) => { artifactFrameContrast(receipt, surface, report); }, [receipt, surface]);
   const maxLines = compact ? 12 : undefined;
   const note = 'fidelity' in preview && preview.fidelity === 'approximate' ? <p className="gormlinArtifact__note">Approximate preview{preview.notes.length ? `: ${preview.notes.join(' ')}` : '.'}</p> : null;
   let body;
