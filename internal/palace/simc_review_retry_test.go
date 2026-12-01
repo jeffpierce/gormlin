@@ -120,3 +120,78 @@ func simcWaitAutoEmbed(t *testing.T, store *Store, id int64, want string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func simcCountLines(logs *simcLogBuffer, parts ...string) int {
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	n := 0
+	for _, line := range strings.Split(logs.buf.String(), "\n") {
+		all := true
+		for _, part := range parts {
+			all = all && strings.Contains(line, part)
+		}
+		if all {
+			n++
+		}
+	}
+	return n
+}
+
+// Jeff 2026-12-01 14:22/14:27 PT: an embedder outage while saves land is ONE
+// WARN, each retry an INFO receipt, giving up ONE ERROR with the cause, and the
+// first success afterwards one INFO recovered line that re-queues the stuck job.
+func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
+	backoff, giveUp := autoEmbedRetryBackoff, autoEmbedRetryGiveUp
+	autoEmbedRetryBackoff, autoEmbedRetryGiveUp = []time.Duration{40 * time.Millisecond}, 300*time.Millisecond
+	t.Cleanup(func() { autoEmbedRetryBackoff, autoEmbedRetryGiveUp = backoff, giveUp })
+	var up atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/tags":
+			fmt.Fprintf(w, `{"models":[{"name":"test-embed:latest","digest":"sha256:%s"}]}`, strings.Repeat("a", 64))
+		case r.URL.Path == "/api/embed" && up.Load():
+			fmt.Fprint(w, `{"model":"test-embed:latest","embeddings":[[0.6,0.8,0.0]]}`)
+		default:
+			http.Error(w, "embedder down", http.StatusServiceUnavailable)
+		}
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	logs := &simcLogBuffer{}
+	store, err := Open(ctx, t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	store.ConfigureEmbedding(EmbeddingConfig{Revision: 1, OllamaURL: server.URL, Model: "test-embed:latest", TimeoutSeconds: 5})
+	owner := NewIndexService(ctx, store)
+	defer owner.Close()
+	stuck := similarityTestSaveMemory(t, store, "main", "save-stuck", "stuck")
+	deadline := time.Now().Add(10 * time.Second)
+	for simcCountLines(logs, `"outcome":"gave_up"`) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the outage was never given up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	retries := simcCountLines(logs, `"outcome":"requeued"`)
+	time.Sleep(300 * time.Millisecond)
+	retry := `"msg":"palace automatic embedding retry"`
+	if after := simcCountLines(logs, `"outcome":"requeued"`); after != retries || retries < 2 {
+		t.Fatalf("retries before giving up %d, after %d: want >=2 and none after giving up", retries, after)
+	}
+	warns, errs := simcCountLines(logs, retry, `"level":"WARN"`), simcCountLines(logs, retry, `"level":"ERROR"`)
+	if warns != 1 || errs != 1 || simcCountLines(logs, retry, `"level":"INFO"`, `"outcome":"scheduled"`) < 1 {
+		t.Fatalf("outage logged %d WARN, %d ERROR (want 1 and 1) and no INFO retry receipts", warns, errs)
+	}
+	if state, _ := autoEmbedState(store, stuck); state != "failed" {
+		t.Fatalf("given-up job state %q, want failed", state)
+	}
+	up.Store(true)
+	fresh := similarityTestSaveMemory(t, store, "main", "save-fresh", "fresh")
+	simcWaitAutoEmbed(t, store, fresh, "indexed")
+	simcWaitAutoEmbed(t, store, stuck, "indexed")
+	if got := simcCountLines(logs, retry, `"level":"INFO"`, `"outcome":"recovered"`); got != 1 {
+		t.Fatalf("recovered lines = %d, want 1", got)
+	}
+}
