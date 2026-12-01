@@ -33,7 +33,7 @@ export function UsageHistoryPanel({ client, refreshKey, titles }: Props): ReactE
       if (request !== generation.current) return;
       setLoading(false); setError(adminErrorText(cause, 'The usage history could not be read.'));
       lastStanding.current = '';
-      setAnnouncement('Session usage refresh failed. Retained values are not current.');
+      setAnnouncement('Session usage refresh failed.');
     });
     return () => { generation.current++; };
   }, [client, days, refreshKey]);
@@ -50,7 +50,7 @@ export function UsageHistoryPanel({ client, refreshKey, titles }: Props): ReactE
         {shown !== null && shown.currencies.length > 1 ? <label>Cost currency <select value={currency} onChange={(e) => setCurrencyChoice(e.target.value)}>{shown.currencies.map((c) => <option key={c} value={c}>{c}</option>)}</select></label> : null}
       </div>
       {error !== null ? <p className="usageDiagnostic__error" role="alert">Usage history failed: {error}</p> : null}
-      {shown !== null && (error !== null || loading) ? <p className="usageDiagnostic__stale">{loading ? 'Refreshing history and session standing.' : 'History and session standing are stale.'} Retaining the last successful session reading from {new Date(shown.budget_as_of).toLocaleString()}; these values are not current.</p> : null}
+      {shown !== null && loading ? <p role="status">Refreshing history and session standing.</p> : null}
       {shown === null && error === null ? <p role="status">Loading usage history…</p> : null}
       {shown !== null && totals !== null ? <>
         <p className="usageDashboard__explanation">{shown.requests === 0 ? `${shown.coverage_complete ? 'No provider requests recorded' : 'No readable provider requests found'} between ${shown.from} and ${shown.to}.`
@@ -67,6 +67,6 @@ export function UsageHistoryPanel({ client, refreshKey, titles }: Props): ReactE
       </> : null}
     </section>
     <p className="usageHistory__srOnly" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
-    {shown !== null ? <SessionBudgetTable sessions={shown.sessions} total={shown.sessions_total} budget={shown.budget_tokens} replay={shown.session_replay_coverage} stale={error !== null || loading} titles={titles} /> : null}
+    {shown !== null ? <SessionBudgetTable sessions={shown.sessions} total={shown.sessions_total} budget={shown.budget_tokens} replay={shown.session_replay_coverage} titles={titles} /> : null}
   </>;
 }

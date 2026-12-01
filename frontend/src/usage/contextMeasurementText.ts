@@ -4,7 +4,6 @@ import { windowScopeText, windowUnknownText } from './contextWindowScopeText';
 
 const unmeasuredReasons: Readonly<Record<string, string>> = {
   estimate_target_unavailable: 'The selected conversation or model cannot be qualified for an estimate.',
-  estimate_coordinate_changed: 'The conversation changed while its next-request view was being read. Refresh to read the current head.',
   estimate_active_operation: 'Work is active in this conversation; its next-request context cannot yet be counted coherently.',
   estimate_native_context_unavailable: 'Retained provider-owned context is not visible to the host. No local occupancy estimate is available.',
   estimate_checkpoint_unavailable: 'The saved context summary could not be read for this conversation head.',
@@ -22,8 +21,6 @@ const unmeasuredReasons: Readonly<Record<string, string>> = {
   model_input_limit_unavailable: 'The provider model inventory did not report an input token limit.',
   model_inventory_unavailable: 'The model inventory is unavailable.',
   route_inventory_unavailable: 'The selected route has no model inventory reader.',
-  route_inventory_stale: 'The selected route model inventory is stale. Refresh models to check again.',
-  binding_inventory_stale: 'The selected model inventory is stale. Refresh models to check again.',
   selected_route_model_unverified: 'This model is not in the provider’s current model list, so its limit is not known.',
   selected_route_model_mismatch: 'The latest request used a different model or account. Send a message with the current selection to measure it.',
   selected_binding_mismatch: 'The latest request used a different model or account. Send a message with the current selection to measure it.',
@@ -63,6 +60,7 @@ function budgetText(measurement: ContextWindowMeasurement): string {
 }
 
 const unreportedReasons = new Set(['model_input_limit_unavailable', 'native_turn_window_unavailable']);
+const quietRefreshReasons = new Set(['route_inventory_stale', 'binding_inventory_stale']);
 const windowCauses: Readonly<Record<string, string>> = {
   ollama_kv_cache_memory_cap: 'the full trained context would exceed this machine’s KV-cache memory allowance',
   ollama_kv_cache_cap_unreported: 'Gormlin could not estimate this machine’s KV-cache memory allowance from the model facts',
@@ -70,8 +68,6 @@ const windowCauses: Readonly<Record<string, string>> = {
   operator_configured_override: 'you set this window in the operator configuration',
   model_input_limit_unavailable: 'this model’s real limit isn’t reported',
   native_turn_window_unavailable: 'this agent route didn’t report the model’s limit',
-  route_inventory_stale: 'the model list is stale — Refresh models to read the real limit',
-  binding_inventory_stale: 'the model list is stale — Refresh models to read the real limit',
   selected_binding_not_current: 'the selected model record isn’t current — Refresh models to read the real limit',
   selected_route_model_unverified: 'the model was chosen without a current model list confirming it — Refresh models and choose it again to read its real limit',
   route_inventory_unavailable: 'this route has no model list to read the limit from',
@@ -82,6 +78,7 @@ const windowCauses: Readonly<Record<string, string>> = {
 /** Why the provider's own limit was not used, as a lowercase clause. */
 function windowCause(measurement: ContextWindowMeasurement): string {
   const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
+  if (quietRefreshReasons.has(reason)) return '';
   return windowCauses[reason] ?? `the model’s limit couldn’t be read (${reason.replace(/_/g, ' ')})`;
 }
 
@@ -127,14 +124,16 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
         return `Last observed runner window: Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size this model’s window safely. Set a Context window in Admin to choose one.`;
       }
       return 'Window reported by the agent route for this turn.';
-    case 'vendor_documented': return `Window from ${measurement.window_source_vendor ?? 'the vendor'}’s docs${measurement.window_source_derived
-      ? ' (derived: the page’s documented context window minus max output tokens; it states no maximum input)' : ''}; ${unreportedReasons.has(reason)
-      ? 'the provider’s model list doesn’t report it' : windowCause(measurement)}.`;
+    case 'vendor_documented': {
+      const cause = unreportedReasons.has(reason) ? 'the provider’s model list doesn’t report it' : windowCause(measurement);
+      return `Window from ${measurement.window_source_vendor ?? 'the vendor'}’s docs${measurement.window_source_derived
+        ? ' (derived: the page’s documented context window minus max output tokens; it states no maximum input)' : ''}${cause ? `; ${cause}` : ''}.`;
+    }
     case 'configured_window': return reason === 'operator_configured_override' && measurement.window_tokens !== null
       ? `Window set by you to ${measurement.window_tokens.toLocaleString()} tokens${measurement.window_model_limit_tokens !== undefined
         ? ` (model limit ${measurement.window_model_limit_tokens.toLocaleString()})` : ''}.`
-      : `Window from your setting; ${windowCause(measurement)}.`;
-    case 'gormlin_default': return `Gormlin default — ${windowCause(measurement)}. Compaction runs against this default window.`;
+      : `Window from your setting${windowCause(measurement) ? `; ${windowCause(measurement)}` : ''}.`;
+    case 'gormlin_default': return `Gormlin default${windowCause(measurement) ? ` — ${windowCause(measurement)}` : ''}. Compaction runs against this default window.`;
     default: return '';
   }
 }
