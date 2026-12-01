@@ -64,6 +64,11 @@ type GraphPackedBundle struct {
 	Complete     bool                   `json:"complete"`
 	Truncated    bool                   `json:"truncated"`
 	Truncation   *GraphTruncationReport `json:"truncation"`
+	// EdgeClassCounts counts the edges offered to the walk per class name
+	// (derived similar edges as "derived_similarity"); SimilarityState is
+	// "ready" or why derived edges were absent. Set by recall stage 8.
+	EdgeClassCounts map[string]int `json:"edge_class_counts,omitempty"`
+	SimilarityState string         `json:"similarity_state,omitempty"`
 }
 
 // PackGraphRankedBundle packs complete items in caller-supplied order. An

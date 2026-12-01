@@ -90,13 +90,15 @@ type PalaceSimilarityOtherCohort struct {
 	Archived    int    `json:"archived"`
 }
 
-// PalaceSimilarityRecord is one derived neighbor on the wire.
+// PalaceSimilarityRecord is one derived neighbor on the wire. Band is
+// "duplicate" at a score of 0.95 or more, otherwise "similar".
 type PalaceSimilarityRecord struct {
 	TargetID   int64   `json:"target_id"`
 	Score      float64 `json:"score"`
 	Rank       int     `json:"rank"`
 	Reciprocal bool    `json:"reciprocal"`
 	Margin     float64 `json:"margin"`
+	Band       string  `json:"band"`
 }
 
 // PalaceSimilarityNeighborsReply is gormlin.palace.similarity.neighbors.v1's
@@ -121,6 +123,12 @@ type PalaceSimilarityNeighborsReply struct {
 	// CoverageStamp describes the independently built coverage projection whose
 	// counts are attached. It must match this reply's snapshot and cohort.
 	CoverageStamp *PalaceSimilarityCoverageStamp `json:"coverage_stamp,omitempty"`
+	// Exploration is true when the caller asked below the policy threshold
+	// (a non-zero min_score under it) or for archived memories: the records
+	// then come from a direct scan at ExplorationThreshold, not the projection
+	// that graph traversal uses.
+	Exploration          bool    `json:"exploration"`
+	ExplorationThreshold float64 `json:"exploration_threshold,omitempty"`
 }
 
 type PalaceSimilarityCoverageStamp struct {

@@ -92,7 +92,7 @@ export function MemorySimilarityProjection({ client, memory, busy }: Props) {
     try {
       const reply = await client.palaceSimilarityTask({ action: 'start', operation_id: id, neighbors: {
         database: memory.database, memory_id: memory.selectedID, limit: 100,
-        include_archived: includeArchived, min_score: -1, reciprocal_only: false, freshness: 'current',
+        include_archived: includeArchived, min_score: 0, reciprocal_only: false, freshness: 'current',
       } });
       apply(id, reply);
       if (stopWanted.current && active.current?.id === id) await stop(id);

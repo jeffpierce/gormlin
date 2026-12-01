@@ -54,7 +54,11 @@ type GraphExpandResult struct {
 	ReceiptCauses map[string]string
 	// LiftRefused counts stored semantic rows the type seam refused to lift.
 	// They are reported, never silently dropped.
-	LiftRefused       int
+	LiftRefused int
+	// ClassCounts counts the edges offered to the walk per class name;
+	// SimilarityState is "ready" or why derived similar edges were absent.
+	ClassCounts       map[string]int
+	SimilarityState   string
 	SeedNodes         []NodeRef
 	Database          string
 	GenerationDigest  string
@@ -86,6 +90,9 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 		svc.expandDiagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", intent, 0, 0)
 		return GraphExpandResult{}, err
 	}
+	derived := similarityDerivedFor(ctx, svc.source, view)
+	edges = append(edges, derived.claims(database)...)
+	classCounts := graphClaimClassCounts(edges)
 	seeds, err := expandSeedNodes(view, database, seedIDs)
 	if err != nil {
 		svc.expandDiagnostic(database, view.Generation(), started, "refused", "seed_unliftable", intent, 0, 0)
@@ -103,11 +110,13 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 	svc.expandDiagnostic(database, generation, started, "success", "graph_expand_walked", intent,
 		len(walk.Nodes), len(walk.CapHits), "visited_nodes", walk.VisitedNodes,
 		"hop_budget", policy.HopBudget(), "fanout_cap", fanoutCap, "visited_node_cap", visitedNodeCap,
-		"lift_refused", refused, "receipts", len(receipts), "receipts_refused", len(causes))
+		"lift_refused", refused, "receipts", len(receipts), "receipts_refused", len(causes),
+		"edge_class_counts", classCounts, "similarity_state", derived.state)
 
 	return GraphExpandResult{
 		Walk: walk, Policy: policy, Decisions: policy.Decisions(),
 		Receipts: receipts, ReceiptCauses: causes, LiftRefused: refused, SeedNodes: seeds,
+		ClassCounts: classCounts, SimilarityState: derived.state,
 		Database: database, GenerationDigest: generation.Digest,
 		GenerationSeq: generation.Sequence, GenerationGraphRv: generation.GraphRevision,
 	}, nil
@@ -115,16 +124,13 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 
 // liftViewSemanticEdges walks the View's outgoing edge index once — EachEdge
 // yields each logical row exactly once in deterministic order — and lifts every
-// semantic-class row through the one type seam. Every class other than semantic
-// is excluded BEFORE policy runs, as the walk requires, and a row the lift
-// refuses is counted rather than dropped in silence.
+// stored row of every class through the one type seam (Jeff 2026-12-01: "no
+// edges means no graph"; the semantic-only filter is gone). The walk policy
+// decides per row; a row the lift refuses is counted, never dropped in silence.
 func liftViewSemanticEdges(ctx context.Context, view View, database string) ([]ClassedSemanticEdge, int, error) {
 	lifted := make([]ClassedSemanticEdge, 0, view.EdgeCount())
 	refused := 0
 	err := view.EachEdge(ctx, func(edge Edge) bool {
-		if edge.Class != EdgeClassSemantic {
-			return true
-		}
 		row, liftErr := LiftStoredEdge(database, edge)
 		if liftErr != nil {
 			refused++
@@ -188,7 +194,7 @@ func expandPathAdmission(path GraphExpansionPath, policy GraphExpansionPolicy) (
 	evidence := make([]string, 0, len(path.Path))
 	rule, reason := "", ""
 	for _, hop := range path.Path {
-		decision := policy.Decide(hop.RelationType, hop.Direction)
+		decision := graphHopDecision(policy, hop)
 		evidence = append(evidence, fmt.Sprintf("%s:%s:%s", hop.RelationType, hop.Direction, decision.ReasonCode))
 		rule, reason = decision.ReasonCode, decision.Reason
 	}

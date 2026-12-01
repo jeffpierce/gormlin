@@ -56,7 +56,8 @@ func (svc *GraphContextService) Context(ctx context.Context, database string, se
 	}
 	defer view.Release()
 
-	built, err := BuildGraphContext(ctx, view, seedIDs, depth, mode)
+	derived := similarityDerivedFor(ctx, svc.source, view)
+	built, err := BuildGraphContextDerived(ctx, view, seedIDs, depth, mode, derived)
 	if err != nil {
 		svc.diagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", depth, mode)
 		return GraphContextResult{}, err
@@ -65,7 +66,8 @@ func (svc *GraphContextService) Context(ctx context.Context, database string, se
 	generation := view.Generation()
 	svc.diagnostic(database, generation, started, "success", "graph_context_built", depth, mode,
 		"node_count", len(built.Nodes), "total_edges", built.TotalEdges,
-		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes)
+		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes,
+		"edge_class_counts", built.ClassCounts, "derived_edges", built.DerivedEdges, "similarity_state", built.SimilarityState)
 
 	return GraphContextResult{
 		Context:           built,

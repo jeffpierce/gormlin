@@ -24,7 +24,7 @@ import (
 func (s *SimilarityService) SimilarityNeighbors(ctx context.Context, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
 	if unit, ok := ctx.Value(similarityNeighborsUnitKey{}).(*diag.Unit); ok {
 		unit.Count("service_reads", 1)
-		return s.neighbors(ctx, unit, in)
+		return s.neighborsExplore(ctx, unit, in)
 	}
 	return ObserveSimilarityNeighbors(ctx, s.unitLog(), in, func(ctx context.Context) (seam.PalaceSimilarityNeighborsReply, error) {
 		return s.SimilarityNeighbors(ctx, in)

@@ -89,7 +89,8 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		// lower-bound label is added, and only where the stage documents one.
 		TotalEdges: built.TotalEdges, Truncated: built.Truncated,
 		OmittedNodes: built.OmittedNodes, OmittedNodesLowerBound: depth != 1,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState}
 	return reply, nil
 }
 
@@ -124,7 +125,7 @@ func graphContextEdgesWire(edges []GraphEdge) []seam.PalaceGraphContextEdge {
 	out := make([]seam.PalaceGraphContextEdge, 0, len(edges))
 	for _, edge := range edges {
 		out = append(out, seam.PalaceGraphContextEdge{Source: edge.Source, Target: edge.Target,
-			RelationType: edge.Type, Strength: edge.Strength})
+			RelationType: edge.Type, Strength: edge.Strength, Class: edge.Class.String(), Derived: edge.Derived})
 	}
 	return out
 }
@@ -171,7 +172,8 @@ func (svc *GraphContextService) ExpandGraph(ctx context.Context, in seam.PalaceG
 		CapHits:      graphExpandCapHitsWire(result.Walk.CapHits),
 		Decisions:    graphExpandDecisionsWire(result.Decisions),
 		VisitedNodes: result.Walk.VisitedNodes, LiftRefused: result.LiftRefused,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		EdgeClassCounts: result.ClassCounts, SimilarityState: result.SimilarityState}, nil
 }
 
 // graphExpandPathsWire renders each walked path with its receipt verdict. A path

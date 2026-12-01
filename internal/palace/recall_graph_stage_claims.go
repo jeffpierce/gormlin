@@ -39,8 +39,10 @@ func GraphAndAuthorityClaims(ctx context.Context, database string, view View) (a
 		if edge.Class == EdgeClassUnclassified {
 			return true
 		}
+		// A derived-class row (a citation "references" row) is walked by its
+		// class; any other row needs an active registered relation.
 		definition, lookupErr := LookupRelationType(edge.RelationType)
-		if lookupErr != nil || definition.Status != RelationStatusActive {
+		if !edge.Class.IsDerived() && (lookupErr != nil || definition.Status != RelationStatusActive) {
 			return true
 		}
 		lifted, liftErr := LiftStoredEdge(database, edge)

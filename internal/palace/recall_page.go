@@ -176,7 +176,7 @@ func (s *RecallService) graphContext(ctx context.Context, view View, normalized 
 	for _, item := range results[:topN] {
 		seeds = append(seeds, item.Memory.ID)
 	}
-	built, err := BuildGraphContext(ctx, view, seeds, 1, "summary")
+	built, err := BuildGraphContextDerived(ctx, view, seeds, 1, "summary", similarityDerivedFor(ctx, s.source, view))
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,8 @@ func (s *RecallService) graphContext(ctx context.Context, view View, normalized 
 		Mode:       "summary", Depth: 1, SeedIDs: seeds, NodeCap: GraphContextNodeCap(len(seeds)),
 		Nodes: graphContextNodesWire(view.Database(), built.Nodes, built.Archived), Edges: graphContextEdgesWire(built.Edges),
 		TotalEdges: built.TotalEdges, Truncated: built.Truncated, OmittedNodes: built.OmittedNodes,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState}
 	raw, err := json.Marshal(shaped)
 	return raw, err
 }

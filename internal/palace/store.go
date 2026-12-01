@@ -41,6 +41,7 @@ type Store struct {
 	similarityMu          sync.Mutex
 	similarityClosed      bool
 	similarityProjections map[*SimilarityProjection]struct{}
+	similarityPrimary     *SimilarityProjection // most recently registered; graph/recall traversal reads it
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {

@@ -16,7 +16,11 @@ func similarityComputeHeldLimit(ctx context.Context, view View, cohort VectorCoh
 	var bytes int64
 	var scanErr error
 	overflow := false
-	err := view.EachVector(ctx, cohort, func(id int64, _ []float32, _ bool) bool {
+	excluded, err := similarityAuthorityExcluded(ctx, view)
+	if err != nil {
+		return nil, nil, SimilarityStats{}, 0, 0, false, 0, err
+	}
+	err = view.EachVector(ctx, cohort, func(id int64, _ []float32, _ bool) bool {
 		cohortSize++
 		if scanErr = memoryContext(ctx); scanErr != nil {
 			return false
@@ -24,7 +28,7 @@ func similarityComputeHeldLimit(ctx context.Context, view View, cohort VectorCoh
 		if policy.TopK <= 0 {
 			return true
 		}
-		records, flags, err := similarityScanShaped(ctx, view, cohort, policy, id)
+		records, flags, err := similarityScanShaped(ctx, view, cohort, policy, id, excluded)
 		if err != nil {
 			scanErr = err
 			return false

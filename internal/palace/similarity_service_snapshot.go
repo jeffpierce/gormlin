@@ -88,11 +88,15 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 			return similaritySelection{}, false, err
 		}
 		selected, ok := s.projection.selectBuilt(database)
-		if ok && (selected.stamp.policy != policy || selected.stamp.builtUnder != (BuiltUnder{Cohort: cohort, ConfigRevision: revision})) {
+		// Only a change of the policy VALUES or the cohort discards the state
+		// (a full rebuild). A configuration revision that moved for any other
+		// field is staleness: the next current read restamps it incrementally.
+		if ok && (selected.stamp.policy != policy || selected.stamp.builtUnder.Cohort != cohort) {
 			s.projection.invalidateSelected(database, selected.identity)
 			continue
 		}
-		stale := !ok || selected.stamp.generation.Database != current.Database || selected.stamp.generation.Digest != current.Digest
+		stale := !ok || selected.stamp.generation.Database != current.Database || selected.stamp.generation.Digest != current.Digest ||
+			selected.stamp.builtUnder.ConfigRevision != revision
 		if ok && stale {
 			s.projection.markSelectedStale(database, selected.identity)
 			selected.stamp.state = ProjectionStale
@@ -128,6 +132,7 @@ func (p *SimilarityProjection) readSelected(ctx context.Context, database string
 	}
 	stats, coverage, file := b.stats, b.coverage, b.file
 	if file == nil {
+		opts.ReciprocalOnly = opts.ReciprocalOnly || b.policy.RequireReciprocal
 		records := similarityVisibleRecords(source, b.neighbors[source], b.archived, opts)
 		p.mu.Unlock()
 		return records, stats, coverage, noop, true, nil
@@ -199,7 +204,7 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 	if err != nil {
 		return similaritySelection{}, false, err
 	}
-	if policy != selected.stamp.policy || (BuiltUnder{Cohort: cohort, ConfigRevision: revision}) != selected.stamp.builtUnder {
+	if policy != selected.stamp.policy || cohort != selected.stamp.builtUnder.Cohort {
 		s.projection.invalidateSelected(database, selected.identity)
 		return similaritySelection{}, false, nil
 	}
@@ -207,7 +212,8 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 	if err != nil {
 		return similaritySelection{}, false, err
 	}
-	stale := current.Database != selected.stamp.generation.Database || current.Digest != selected.stamp.generation.Digest
+	stale := current.Database != selected.stamp.generation.Database || current.Digest != selected.stamp.generation.Digest ||
+		revision != selected.stamp.builtUnder.ConfigRevision
 	if stale {
 		s.projection.markSelectedStale(database, selected.identity)
 	}

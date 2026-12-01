@@ -75,14 +75,17 @@ type PalaceGraphContextNode struct {
 	IsArchived bool   `json:"is_archived"`
 }
 
-// PalaceGraphContextEdge is one semantic-class row the walk counted. It appears
-// only in "full" mode, and one stored row is emitted once per distinct source,
-// target and relation type even though it is reachable from both endpoints.
+// PalaceGraphContextEdge is one edge the walk counted: a stored row of any
+// class, or a derived similarity neighbor (Derived true, relation "similar",
+// class "similarity", strength = cosine). It appears only in "full" mode, once
+// per distinct source, target, relation type and class.
 type PalaceGraphContextEdge struct {
 	Source       int64   `json:"source"`
 	Target       int64   `json:"target"`
 	RelationType string  `json:"relation_type"`
 	Strength     float64 `json:"strength"`
+	Class        string  `json:"class"`
+	Derived      bool    `json:"derived"`
 }
 
 // PalaceGraphContextReply is gormlin.palace.graph.context.v1's reply.
@@ -104,6 +107,11 @@ type PalaceGraphContextReply struct {
 	OmittedNodes           int    `json:"omitted_nodes"`
 	OmittedNodesLowerBound bool   `json:"omitted_nodes_lower_bound"`
 	ObservedAt             string `json:"observed_at"`
+	// EdgeClassCounts counts the traversed edges per class name; derived
+	// similar edges count under "derived_similarity". SimilarityState is
+	// "ready" when derived edges were traversed, else the cause they were not.
+	EdgeClassCounts map[string]int `json:"edge_class_counts"`
+	SimilarityState string         `json:"similarity_state"`
 }
 
 // PalaceGraphExpandQuery is gormlin.palace.graph.expand.v1's request. Intent is
@@ -195,4 +203,9 @@ type PalaceGraphExpandReply struct {
 	// endpoint). They are reported, never silently skipped.
 	LiftRefused int    `json:"lift_refused"`
 	ObservedAt  string `json:"observed_at"`
+	// EdgeClassCounts counts the edges offered to the walk per class name
+	// (stored rows by class, derived similar edges as "derived_similarity");
+	// SimilarityState is "ready" or the cause derived edges were absent.
+	EdgeClassCounts map[string]int `json:"edge_class_counts"`
+	SimilarityState string         `json:"similarity_state"`
 }

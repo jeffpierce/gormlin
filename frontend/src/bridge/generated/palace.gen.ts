@@ -223,6 +223,7 @@ export interface PalaceGraphEdge {
   readonly created_at: string;
   readonly bidirectional: boolean;
   readonly authored_by?: WrittenBy;
+  readonly derived?: boolean;
 }
 
 export interface PalaceGraphMemory {
@@ -255,6 +256,8 @@ export interface PalaceGraphPage {
   readonly offset: number;
   readonly limit: number;
   readonly observed_at: string;
+  readonly derived_edges: readonly PalaceGraphEdge[];
+  readonly derived_state: string;
 }
 
 export interface PalaceGraphQuery {
@@ -627,6 +630,8 @@ export interface PalaceSimilarityNeighborsReply {
   readonly other_cohorts: readonly PalaceSimilarityOtherCohort[];
   readonly unrecorded_provenance: number;
   readonly coverage_stamp?: PalaceSimilarityCoverageStamp;
+  readonly exploration: boolean;
+  readonly exploration_threshold?: number;
 }
 
 export interface PalaceSimilarityNeighborsRequest {
@@ -654,6 +659,7 @@ export interface PalaceSimilarityRecord {
   readonly rank: number;
   readonly reciprocal: boolean;
   readonly margin: number;
+  readonly band: string;
 }
 
 export interface PalaceSimilarityStatsReply {

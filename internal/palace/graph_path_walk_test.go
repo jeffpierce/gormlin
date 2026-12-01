@@ -44,38 +44,46 @@ func TestWalkSemanticPathsFiltersRowsAndRetainsFullPaths(t *testing.T) {
 	middle := walkTestNode("middle")
 	leaf := walkTestNode("leaf")
 	blocked := walkTestNode("blocked")
+	cited := walkTestNode("cited")
 	active := walkTestEdge(root, middle, RelationRelatesTo, EdgeClassSemantic)
 	second := walkTestEdge(middle, leaf, RelationSupersedes, EdgeClassSemantic)
 	retracted := walkTestEdge(root, blocked, RelationRelatesTo, EdgeClassSemantic)
 	retracted.Retracted = true
-	nonSemantic := walkTestEdge(root, blocked, RelationRelatesTo, EdgeClassCitation)
+	// A stored citation row is walked since 2026-12-01 (Jeff: "no edges means
+	// no graph"); only the retracted row stays out.
+	citation := walkTestEdge(root, cited, RelationReferences, EdgeClassCitation)
 
 	got, err := WalkSemanticPaths([]NodeRef{root}, []ClassedSemanticEdge{
-		nonSemantic, retracted, second, active,
+		citation, retracted, second, active,
 	}, walkTestPolicy{budget: 2}, 8, 8)
 	if err != nil {
 		t.Fatalf("WalkSemanticPaths: %v", err)
 	}
-	if got.VisitedNodes != 3 || len(got.Nodes) != 2 {
-		t.Fatalf("visited/result = %d/%#v, want three visited nodes and two reached paths", got.VisitedNodes, got.Nodes)
+	if got.VisitedNodes != 4 || len(got.Nodes) != 3 {
+		t.Fatalf("visited/result = %d/%#v, want four visited nodes and three reached paths", got.VisitedNodes, got.Nodes)
 	}
-	if got.Nodes[0].Node != middle || got.Nodes[1].Node != leaf {
-		t.Fatalf("reached order = %#v, want middle then leaf", got.Nodes)
+	if got.Nodes[0].Node != cited || got.Nodes[1].Node != middle || got.Nodes[2].Node != leaf {
+		t.Fatalf("reached order = %#v, want cited, middle, then leaf", got.Nodes)
 	}
-	if len(got.Nodes[1].Path) != 2 {
-		t.Fatalf("leaf path = %#v, want two hops", got.Nodes[1].Path)
+	if got.Nodes[0].Path[0].Edge.Class != EdgeClassCitation {
+		t.Fatalf("cited hop class = %v, want citation", got.Nodes[0].Path[0].Edge.Class)
 	}
-	first, secondHop := got.Nodes[1].Path[0], got.Nodes[1].Path[1]
+	if len(got.Nodes[2].Path) != 2 {
+		t.Fatalf("leaf path = %#v, want two hops", got.Nodes[2].Path)
+	}
+	first, secondHop := got.Nodes[2].Path[0], got.Nodes[2].Path[1]
 	if first.From != root || first.To != middle || first.Direction != EdgeDirectionOutgoing || first.RelationType != RelationRelatesTo {
 		t.Fatalf("first hop = %#v", first)
 	}
 	if secondHop.From != middle || secondHop.To != leaf || secondHop.Direction != EdgeDirectionOutgoing || !reflect.DeepEqual(secondHop.Edge, second) {
 		t.Fatalf("second hop = %#v, want authored edge identity retained", secondHop)
 	}
-	if got.Nodes[1].Node == blocked {
-		t.Fatal("retracted/non-semantic edge reached blocked node")
+	for _, node := range got.Nodes {
+		if node.Node == blocked {
+			t.Fatal("retracted edge reached blocked node")
+		}
 	}
-	got.Nodes[0].Path[0].Edge.Evidence[0] = "mutated result"
+	got.Nodes[1].Path[0].Edge.Evidence[0] = "mutated result"
 	if active.Evidence[0] == "mutated result" {
 		t.Fatal("path edge aliases input evidence")
 	}

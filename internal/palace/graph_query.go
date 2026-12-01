@@ -19,9 +19,20 @@ const (
 )
 
 // QueryGraph is a read-only projection of the native edge indexes.  The
-// snapshot remains behind the Palace lock for the whole projection, so no
-// endpoint or relationship can be assembled from different generations.
+// snapshot remains behind the Palace lock for the whole stored page, so no
+// endpoint or relationship can be assembled from different generations. The
+// derived similar edges are added after the lock is released
+// (graph_query_derived.go), apart from the paged stored Edges.
 func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.PalaceGraphPage, error) {
+	page, err := s.queryGraphStored(ctx, in)
+	if err != nil {
+		return page, err
+	}
+	s.addDerivedGraphEdges(ctx, &page, in.MemoryID)
+	return page, nil
+}
+
+func (s *Store) queryGraphStored(ctx context.Context, in seam.PalaceGraphQuery) (seam.PalaceGraphPage, error) {
 	started := time.Now()
 	if s == nil {
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace graph service is unavailable.", "store_unavailable")

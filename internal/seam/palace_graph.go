@@ -38,6 +38,8 @@ type PalaceGraphEdge struct {
 	// AuthoredBy is who authored this relationship row. It is distinct from
 	// the legacy classification creator tag, which is never exposed as a writer.
 	AuthoredBy *WrittenBy `json:"authored_by,omitempty"`
+	// Derived is true for a projection-derived edge that is not stored.
+	Derived bool `json:"derived,omitempty"`
 }
 
 type PalaceGraphPage struct {
@@ -50,4 +52,10 @@ type PalaceGraphPage struct {
 	Offset        int                  `json:"offset"`
 	Limit         int                  `json:"limit"`
 	ObservedAt    string               `json:"observed_at"`
+	// DerivedEdges are the similarity projection's neighbors of this memory in
+	// the requested direction (relation "similar", class "similarity",
+	// strength = cosine), clearly apart from the stored, paged Edges. They are
+	// not stored and not paged. DerivedState is "ready" or why they are absent.
+	DerivedEdges []PalaceGraphEdge `json:"derived_edges"`
+	DerivedState string            `json:"derived_state"`
 }

@@ -50,6 +50,13 @@ type GraphContext struct {
 	// It holds exactly the keys of Nodes, ascending. It is empty
 	// when no node was rendered.
 	NodeOrder []int64
+	// ClassCounts counts the collected edges per class name; derived similar
+	// edges are counted under "derived_similarity". DerivedEdges is that count.
+	ClassCounts  map[string]int
+	DerivedEdges int
+	// SimilarityState is "ready" when derived similar edges were traversed,
+	// otherwise the cause they were not (empty when none were asked for).
+	SimilarityState string
 }
 
 type GraphEdge struct {
@@ -57,16 +64,23 @@ type GraphEdge struct {
 	Target   int64
 	Type     string
 	Strength float64
+	Class    EdgeClass
+	Derived  bool
 }
 
 // BuildGraphContext is a pure stage over one View: it reads Memory and edge
 // rows, computes with no lock held (the View already borrowed its state with
 // no lock), and returns a detached GraphContext. mode is "summary" (default)
-// or "full". Only semantic-class rows participate, per this contract's Graph
-// context section; citation and similarity rows never enter a context walk
-// or its caps. A cancelled context propagates its own error and returns no
-// partial GraphContext.
+// or "full". Every stored class participates (Jeff 2026-12-01 11:39 PT, "no
+// edges means no graph"); BuildGraphContextDerived adds the similarity
+// projection's derived "similar" edges. A cancelled context propagates its
+// own error and returns no partial GraphContext.
 func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth int, mode string) (*GraphContext, error) {
+	return BuildGraphContextDerived(ctx, view, seedIDs, depth, mode, nil)
+}
+
+// BuildGraphContextDerived is BuildGraphContext with derived similar edges.
+func BuildGraphContextDerived(ctx context.Context, view View, seedIDs []int64, depth int, mode string, derived *similarityDerived) (*GraphContext, error) {
 	if err := memoryContext(ctx); err != nil {
 		return nil, err
 	}
@@ -81,7 +95,7 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 	slices.Sort(seeds)
 	gctx := &GraphContext{Nodes: make(map[int64]string), Archived: make(map[int64]bool), SeedIDs: seeds}
 	cap := maxGraphNodes + len(seedIDs)
-	visited, edges, omitted, err := walkGraphContext(ctx, view, seeds, depth, cap)
+	visited, edges, omitted, err := walkGraphContext(ctx, view, seeds, depth, cap, derived)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +140,10 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 		gctx.Edges = edges
 	}
 	gctx.TotalEdges = len(edges)
+	gctx.ClassCounts, gctx.DerivedEdges = graphEdgeClassCounts(edges)
+	if derived != nil {
+		gctx.SimilarityState = derived.state
+	}
 	if err := memoryContext(ctx); err != nil {
 		return nil, err
 	}

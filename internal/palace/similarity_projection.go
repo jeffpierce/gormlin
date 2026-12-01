@@ -12,7 +12,11 @@ package palace
 // hooks (SimilarityMemoryWritten/Deleted/Archived), projectSimilaritySource's
 // per-write VectorSearch path, similarityDeliveryClock and the lock-order
 // table it guarded — there is no second writer and no nested lock left to
-// order.
+// order. The per-write update itself is back, Gormlin-native: a diff of the
+// eligible cohort against the state's own fingerprints
+// (similarity_incremental.go), announced by the Store's write hook
+// (similarity_write_hook.go) and also run by any current read that finds the
+// state behind (Jeff 2026-12-01 12:45 PT, Option C).
 
 import (
 	"context"
@@ -69,6 +73,9 @@ type similarityBuilt struct {
 	coverage      *seam.PalaceScopedIndexCoverageReply
 	builtAt       time.Time
 	rebuildMillis int64
+	// fingerprints is set only on an in-memory state: the eligible memories'
+	// vector fingerprints the next incremental update diffs against.
+	fingerprints map[int64]uint64
 }
 
 // SimilarityProjection is the similarity leaf's Projection implementation:
@@ -90,6 +97,11 @@ type SimilarityProjection struct {
 	nextIdentity uint64
 	closed       bool
 	coverage     *IndexCoverage
+
+	// writes is the per-write catch-up worker's state (similarity_write_hook.go),
+	// under its own writeMu, never held with mu or the Store's mutex.
+	writeMu sync.Mutex
+	writes  similarityWrites
 }
 
 var _ Projection = (*SimilarityProjection)(nil)
@@ -195,6 +207,7 @@ func (p *SimilarityProjection) readNeighborhood(database string, source int64, o
 		builtAt: b.builtAt, rebuildMS: b.rebuildMillis, entries: b.entries, approxBytes: b.approxBytes}
 	file := b.file
 	if file == nil {
+		opts.ReciprocalOnly = opts.ReciprocalOnly || b.policy.RequireReciprocal
 		visible := similarityVisibleRecords(source, b.neighbors[source], b.archived, opts)
 		p.mu.Unlock()
 		return visible, stamp, true
@@ -216,7 +229,7 @@ func (p *SimilarityProjection) readStats(database string) (stats SimilarityStats
 		return SimilarityStats{}, similarityReadStamp{state: ProjectionEmpty}, false
 	}
 	computed := b.stats
-	if b.file == nil && !b.onDemand {
+	if b.file == nil && !b.onDemand && b.fingerprints == nil {
 		computed = similarityComputeStats(b.neighbors)
 	}
 	return computed, similarityReadStamp{generation: b.generation, state: b.state, builtUnder: b.builtUnder, policy: b.policy,

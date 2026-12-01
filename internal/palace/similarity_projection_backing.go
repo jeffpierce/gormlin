@@ -49,6 +49,10 @@ func (p *SimilarityProjection) buildSimilarityFile(ctx context.Context, view Vie
 			p.closeSimilarityFile(file)
 		}
 	}()
+	excluded, err := similarityAuthorityExcluded(ctx, view)
+	if err != nil {
+		return nil, SimilarityStats{}, 0, 0, err
+	}
 	var scanErr error
 	count := 0
 	err = view.EachVector(ctx, cohort, func(id int64, _ []float32, sourceArchived bool) bool {
@@ -62,7 +66,7 @@ func (p *SimilarityProjection) buildSimilarityFile(ctx context.Context, view Vie
 		}
 		var records []SimilarityRecord
 		var archived map[int64]bool
-		records, archived, scanErr = similarityScanShaped(ctx, view, cohort, policy, id)
+		records, archived, scanErr = similarityScanShaped(ctx, view, cohort, policy, id, excluded)
 		if scanErr != nil {
 			return false
 		}
