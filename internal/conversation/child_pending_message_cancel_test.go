@@ -1,7 +1,11 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,6 +38,8 @@ func TestChildCancellationGuardReachesActualMessageOwner(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s, producer, dispatch, _, _ := workStopFixture(t)
+			var observedLog bytes.Buffer
+			s.log = slog.New(slog.NewTextHandler(&observedLog, nil))
 			var active atomic.Bool
 			adapter := &childCancelGuardAdapter{entered: make(chan struct{}), cancelled: make(chan bool, 1), scope: &active}
 			runtime := providerruntime.New(providerruntime.Options{})
@@ -96,9 +102,37 @@ func TestChildCancellationGuardReachesActualMessageOwner(t *testing.T) {
 			default:
 			}
 			pending.release()
+			work.mu.Lock()
+			invocations := work.invocations[origin]
+			previousOriginJSON := invocations[len(invocations)-1].OriginJSON
+			var retained seam.AcceptedOrigin
+			if err = json.Unmarshal([]byte(previousOriginJSON), &retained); err != nil {
+				work.mu.Unlock()
+				t.Fatal(err)
+			}
+			retained.Work.InvocationID = "superseded-invocation"
+			replacement, marshalErr := json.Marshal(retained)
+			if marshalErr != nil {
+				work.mu.Unlock()
+				t.Fatal(marshalErr)
+			}
+			invocations[len(invocations)-1].OriginJSON = string(replacement)
+			work.invocations[origin] = invocations
+			work.mu.Unlock()
+			t.Cleanup(func() {
+				work.mu.Lock()
+				current := work.invocations[origin]
+				current[len(current)-1].OriginJSON = previousOriginJSON
+				work.invocations[origin] = current
+				work.mu.Unlock()
+			})
 			outcome, err := authority.CancelWithGuard(ctx, operation, message.CancellationCauseOperatorStop, guard)
 			if err != nil || outcome != seam.CancelEffectUnobserved {
 				t.Fatalf("retry cancellation: %s %v", outcome, err)
+			}
+			if !strings.Contains(observedLog.String(), "conversation.child.cancel_noop") ||
+				!strings.Contains(observedLog.String(), "cause_type=latest_invocation_changed") {
+				t.Fatalf("latest-invocation cause was not retained in diagnostics: %s", observedLog.String())
 			}
 			select {
 			case held := <-adapter.cancelled:

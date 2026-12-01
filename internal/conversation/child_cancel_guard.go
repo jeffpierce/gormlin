@@ -67,17 +67,19 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 		}
 	}()
 	var qualificationErr error
+	var latestChanged bool
 	if b.pending != nil {
 		qualificationErr = unsettledWorkAdmission(b.pending.operation, admissionProtocol("child_control_pending", "The child admission is still settling."))
 	} else {
 		work.mu.Lock()
 		entry, found := work.latestInvocationLocked(origin)
 		work.mu.Unlock()
-		var retained seam.AcceptedOrigin
-		if !found || entry.Invocation.WorkOriginID != origin || entry.OperationID != string(operation) || entry.Invocation.Accepted.OperationID != operation ||
-			json.Unmarshal([]byte(entry.OriginJSON), &retained) != nil || retained.Kind != "work" || retained.Work == nil || retained.Work.WorkOriginID != origin ||
-			retained.Work.InvocationID != entry.Invocation.InvocationID || retained.Work.Producer != producer.identity || retained.ConversationID != entry.Invocation.Accepted.ConversationID {
+		if !found || entry.Invocation.WorkOriginID != origin || entry.OperationID != string(operation) || entry.Invocation.Accepted.OperationID != operation {
 			qualificationErr = admissionConflict("child_control_latest_changed", "The requested operation is not the exact latest child invocation.")
+		} else {
+			var retained seam.AcceptedOrigin
+			latestChanged = json.Unmarshal([]byte(entry.OriginJSON), &retained) != nil || retained.Kind != "work" || retained.Work == nil || retained.Work.WorkOriginID != origin ||
+				retained.Work.InvocationID != entry.Invocation.InvocationID || retained.Work.Producer != producer.identity || retained.ConversationID != entry.Invocation.Accepted.ConversationID
 		}
 	}
 	if check != nil {
@@ -91,6 +93,10 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 	}
 	if qualificationErr != nil {
 		return nil, qualificationErr
+	}
+	if latestChanged && s.log != nil {
+		s.log.Info("conversation.child.cancel_noop", "receipt", true, "module", "conversation",
+			"work_origin_id", origin, "operation_id", operation, "cause_type", "latest_invocation_changed")
 	}
 	var once sync.Once
 	release := func() {
