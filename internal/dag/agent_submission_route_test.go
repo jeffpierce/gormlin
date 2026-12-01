@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestCreateParentDerivesRouteFromAcceptedWorkerCaller(t *testing.T) {
+func TestCreateDAGDerivesParentRouteFromAcceptedWorkerCaller(t *testing.T) {
 	f := newRetryFixture(t)
 	_, origin := f.admit("task")
 	var admission seam.ChildAdmission
@@ -60,20 +60,27 @@ func TestCreateParentDerivesRouteFromAcceptedWorkerCaller(t *testing.T) {
 		t.Fatalf("record accepted caller invocation: %v", err)
 	}
 	actor := seam.LiveControlActor{OperationID: "accepted-parent", ToolCallID: "child-submit",
-		StandingAgentID: command.Target.StandingAgentID,
-		ConfigRevision:  seam.ConfigRevisionInt(int64(command.ExpectedConfigRevision)), Origin: *send.Origin}
+		PrincipalID: f.endpoint.PrincipalID, StandingAgentID: command.Target.StandingAgentID,
+		ConfigRevision: seam.ConfigRevisionInt(int64(command.ExpectedConfigRevision)), Origin: *send.Origin}
 	conversation.RecordToolStarted(actor.OperationID, actor.ToolCallID)
-	claimed := seam.CloneRouteModelCoordinate(selected)
-	claimed.RouteInstanceID = "different-route"
-	cmd := seam.DAGCreateCommand{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: command.Target.ConversationID},
-		CommandID:      seam.NewOpaqueID(),
+	cmd := seam.DAGCreateCommand{AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: f.endpoint, ConversationID: command.Target.ConversationID},
+		CommandID: seam.NewOpaqueID(), ExpectedConfigRevision: f.auth.Current().Revision,
 		ExpectedHeadID: command.Target.HeadID, ExpectedGeneration: command.Target.Generation,
-		ParentRouteModel: claimed, Agent: &seam.DAGAgentSubmission{Actor: actor}}
-	if _, _, err := f.s.createParent(f.ctx, &cmd); err != nil {
-		t.Fatalf("parent route rejected a selection drift instead of using accepted caller: %v", err)
+		ParentBindingID: "stale-parent-binding", Agent: &seam.DAGAgentSubmission{Actor: actor},
+		Definition: seam.DAGDefinition{Title: "derived parent route", Tasks: []seam.DAGTaskSpec{{
+			Key: "task", Title: "task", StandingAgentID: seam.StandingAgentID, Instructions: "record the selected parent route",
+			RouteModel: seam.CloneRouteModelCoordinate(selected),
+		}}}}
+	created, err := f.s.CreateDAG(f.ctx, cmd)
+	if err != nil {
+		t.Fatalf("DAG create rejected a stale parent binding instead of using accepted caller: %v", err)
 	}
-	if cmd.ParentRouteModel == nil || !seam.SameRouteModelSelection(cmd.ParentRouteModel.RouteModelIntent, selected.RouteModelIntent) || cmd.ParentBindingID != "" {
-		t.Fatalf("parent route selection was not derived from accepted caller: %+v", cmd.ParentRouteModel)
+	var run *runDoc
+	if err := f.s.read(created.RunID, func(r *runDoc) error { var err error; run, err = cloneRun(r); return err }); err != nil {
+		t.Fatalf("read created run parent selection: %v", err)
+	}
+	if run.ParentBinding.RouteModel == nil || !seam.SameRouteModelSelection(run.ParentBinding.RouteModel.RouteModelIntent, selected.RouteModelIntent) {
+		t.Fatalf("created run did not derive parent route from accepted caller: %+v", run.ParentBinding.RouteModel)
 	}
 	if text := f.logs.String(); !strings.Contains(text, "cause=accepted_caller_selection_is_authoritative") ||
 		!strings.Contains(text, "DAG parent selection derived from accepted caller") {
