@@ -99,11 +99,13 @@ func (a *Authority) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam
 		// OnQueued here; this is a no-op when the cancel was already issued.
 		interrupt.fire("after_saved")
 	}
-	if a.steerSubmittedInbox(ctx, item) {
+	if !cmd.HostAuthored && a.steerSubmittedInbox(ctx, item) {
 		item.State = seam.InboxStateDelivered
 		return item, nil
 	}
-	a.scheduleInbox(cmd.ConversationID)
+	if !cmd.HostAuthored {
+		a.scheduleInbox(cmd.ConversationID)
+	}
 	return item, err
 }
 

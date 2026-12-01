@@ -71,12 +71,16 @@ test('generated thumbnail failures retain their full readable message in the col
     assert.ok(failureRow, 'failure is present in the collapsed thumbnail area');
     assert.equal(failureRow.getAttribute('role'), 'alert');
     assert.ok(failureRow.textContent.includes(failure), 'complete failure text remains reachable');
+    assert.ok(failureRow.textContent.includes('Image generation failed'), 'a generation failure is named as one');
     await settle();
-    assert.equal(events.find((event) => event.event === 'chat.image.not_presented')?.fields.source, 'generated');
+    // A generation failure is not a display failure: the agent already got the
+    // failed tool result, so no 'operator did not see' report is sent
+    // (gormlin_bugs:487, imgnotice 330933cba).
+    assert.equal(events.filter((event) => event.event === 'chat.image.not_presented').length, 0);
     flushSync(() => document.querySelector('.toolCallRow__toggle').click());
     await settle();
-    assert.equal(events.filter((event) => event.event === 'chat.image.not_presented').length, 1,
-      'expanding the tool row does not emit a second receipt under a different source');
+    assert.equal(events.filter((event) => event.event === 'chat.image.not_presented').length, 0,
+      'expanding the tool row does not report it either');
   } finally { reporter.dispose(); await f.close(); }
 });
 

@@ -45,5 +45,7 @@ type UIEvent struct {
 	Fields         map[string]UIEventValue `json:"fields,omitempty"`
 }
 
-// UIEventAck is the empty acknowledgement of an accepted UI event.
-type UIEventAck struct{}
+// UIEventAck acknowledges an accepted UI event and reports image-note queue state.
+type UIEventAck struct {
+	HostNoteQueued string `json:"host_note_queued,omitempty"`
+}

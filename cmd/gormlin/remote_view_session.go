@@ -105,6 +105,7 @@ func (v *remoteView) promoteViewer(ctx context.Context, viewer *bridge.ViewerSes
 func (full *remoteViewerDeps) forViewer(endpoint seam.SurfaceEndpoint, opened seam.ConversationMutation) (bridge.Deps, hostReady) {
 	deps := full.deps
 	deps.Endpoint = &endpoint
+	deps.SurfaceKind = "phone"
 	deps.ChatFirstPaint = nil
 	deps.Journal = newPhoneJournal(deps.Journal, deps.Log)
 	return deps, readyForViewer(full.ready, endpoint, opened)

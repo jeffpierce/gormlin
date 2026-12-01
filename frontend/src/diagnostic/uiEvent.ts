@@ -123,3 +123,12 @@ export function reportActiveUIEvent(raw: UIEventInput): void {
   else outbox.push({ input, key, last: now, repeats: 1 });
   void flush();
 }
+
+/** Send an event whose acknowledged result controls durable caller state. */
+export function sendActiveUIEvent(raw: UIEventInput): Promise<unknown> {
+  const send = activeSender;
+  if (send === undefined || owners.size === 0) return Promise.reject(new Error('UI event bridge is unavailable.'));
+  const input = safeInput(raw);
+  recordDiagnosticMetadata(input.event, { ...(input.fields ?? {}), ...(input.cause ? { cause: input.cause } : {}), ...(input.surface ? { surface: input.surface } : {}) }, input.level as DiagnosticLevel);
+  return send(input);
+}

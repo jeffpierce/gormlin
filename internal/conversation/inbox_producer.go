@@ -75,6 +75,9 @@ func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.Surfac
 	seen := map[seam.OpaqueID]bool{}
 	for _, r := range f.inbox {
 		if r.item.State == "pending" || r.item.State == "preparing" {
+			if r.item.IsHostImageNote() {
+				continue
+			}
 			seen[r.item.ConversationID] = true
 		}
 	}

@@ -15,6 +15,7 @@ export interface UIEvent {
 }
 
 export interface UIEventAck {
+  readonly host_note_queued?: string;
 }
 
 export type UIEventLevel = 'debug' | 'info' | 'warn' | 'error';

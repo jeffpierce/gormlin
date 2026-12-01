@@ -25,6 +25,7 @@ import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCar
 import { MessageTime, TurnDuration, onlyTimedToolRows } from './TranscriptTimes';
 import { TranscriptWindow } from './TranscriptWindow';
 import { rowStateChild, rowStatePath, TranscriptRowStateProvider } from './TranscriptRowState';
+import { flushPendingImageFailures } from './imagePresentationReceipt';
 /* The caller supplies opaque tool-call markup; transcript layout owns its containing message row. */
 export type TranscriptRole = 'user' | 'assistant';
 export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
@@ -234,6 +235,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
 }
 
 function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply, onOpenPolicyPark }: TranscriptProps<TToolCall>) {
+  useEffect(() => () => flushPendingImageFailures(parentConversationId), [parentConversationId]);
   const presentation = compactStoppedMessages(messages);
   const thinkingDefaults = useRef({ value: thinkingDefaultOpen, revision: 0 });
   if (thinkingDefaults.current.value !== thinkingDefaultOpen) thinkingDefaults.current = { value: thinkingDefaultOpen, revision: thinkingDefaults.current.revision + 1 };

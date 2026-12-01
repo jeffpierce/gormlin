@@ -44,6 +44,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		r.routeChatFirstPaint(env, event, deps, log)
 		return
 	}
+	imageFailure, validImageFailure := imageNotPresentedReport(event)
 	var focusObservation *ShellFocusDOMObservation
 	focusDebugSelected := false
 	if event.Event == shellFocusObservationEvent {
@@ -72,6 +73,38 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 				r.observeShellFocus(ctx, env, principal, *focusObservation, deps.ShellFocusObservation)
 			}
 			r.replyUIEvent(env)
+			return
+		}
+		if validImageFailure && deps.ImageNotPresented != nil {
+			queued := "unavailable"
+			var queueErr error
+			owner, ownsAttachments := deps.Conversations.(sendAttachmentOwner)
+			if !ownsAttachments {
+				queueErr = fmt.Errorf("current conversation attachment owner is unavailable")
+			} else {
+				coordinate, err := owner.CurrentSendAttachment(ctx, *deps.Endpoint, seam.OpaqueID(event.ConversationID))
+				if err != nil {
+					queueErr = err
+				} else {
+					note := fmt.Sprintf("Host: the operator did not see image %s (%s) on %s: %s", imageFailure.digest[:12], imageFailure.source, trustedSurfaceKind(deps.SurfaceKind), imageFailure.cause)
+					queued, queueErr = deps.ImageNotPresented(ctx, coordinate, note, imageFailure.digest, imageFailure.cause)
+				}
+			}
+			warnAttrs := append(uiEventAttrs(event), "receipt", true, "host_note_queued", queued)
+			if queueErr != nil {
+				warnAttrs = append(warnAttrs, "host_note_queue_cause", scrubUIValue(queueErr.Error()))
+			}
+			imageLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface))
+			if firstImageWarning(imageFailure) {
+				imageLog.WarnContext(ctx, scrubUIValue(event.Event), warnAttrs...)
+			} else {
+				imageLog.DebugContext(ctx, scrubUIValue(event.Event), warnAttrs...)
+			}
+			if queueErr == nil && queued == "queued" {
+				log.Info("chat image failure note queued", "module", string(seam.ModuleUIEvents), "conversation_id", event.ConversationID,
+					"object_digest", imageFailure.digest, "source", imageFailure.source, "cause", imageFailure.cause)
+			}
+			r.replyUIEvent(env, seam.UIEventAck{HostNoteQueued: queued})
 			return
 		}
 		uiModule := seam.ModuleUIEvents
@@ -144,8 +177,12 @@ func (r *Router) observeShellFocus(ctx context.Context, env Envelope, principal 
 	logger.DebugContext(ctx, "shell focus observation", attrs...)
 }
 
-func (r *Router) replyUIEvent(env Envelope) {
-	kind, payload := OutboundWire(KindReply, SchemaUIEvent, env.CorrelationID, seam.UIEventAck{})
+func (r *Router) replyUIEvent(env Envelope, ack ...seam.UIEventAck) {
+	body := seam.UIEventAck{}
+	if len(ack) > 0 {
+		body = ack[0]
+	}
+	kind, payload := OutboundWire(KindReply, SchemaUIEvent, env.CorrelationID, body)
 	r.post(kind, payload, env.CorrelationID)
 }
 
@@ -195,7 +232,14 @@ func validateUIEvent(event seam.UIEvent) string {
 func uiEventAttrs(event seam.UIEvent) []any {
 	attrs := []any{"event", scrubUIValue(event.Event)}
 	if event.Cause != "" {
-		attrs = append(attrs, "cause", scrubUIValue(event.Cause))
+		cause := scrubUIValue(event.Cause)
+		if event.Event == "chat.image.not_presented" {
+			cause = uiImageFailureCause(event.Cause)
+			if cause == "" {
+				cause = "invalid_image_failure_report"
+			}
+		}
+		attrs = append(attrs, "cause", cause)
 	}
 	if event.ConversationID != "" {
 		attrs = append(attrs, "conversation_id", event.ConversationID)

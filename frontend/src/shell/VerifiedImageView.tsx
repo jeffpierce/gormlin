@@ -6,7 +6,7 @@ import { stateFor } from '../state-vocab';
 import { useStoredVerifiedImage, useVerifiedImage, type VerifiedImageInput } from './useVerifiedImage';
 import './VerifiedImageView.css';
 import { useTranscriptRowValue } from './TranscriptRowState';
-import { reportImagePresented, reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
+import { cancelImageFailures, reportImagePresented, reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
 
 type Props = { readonly image: VerifiedImageInput; readonly alt: string; readonly className?: string; readonly rowStateKey?: string; readonly presentation?: ImagePresentationContext; readonly presentationRowKey?: string; readonly thumbnail?: boolean };
 
@@ -37,10 +37,16 @@ function ImageView({ image, alt, className, open, setOpen, verified, presentatio
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusRing = useFocusRing({ className: 'verifiedImageView__trigger target-size' });
+  const presentationConversationId = presentation?.conversationId;
+  const presentationSource = presentation?.source;
   useEffect(() => {
-    if (!presentation) return;
-    if (verified.status === 'failed') reportImageUnavailable(presentation, image.uri, image.size, verified.error ?? 'Image preview unavailable.', presentationRowKey ?? rowKey);
-  }, [image.size, image.uri, presentation, presentationRowKey, rowKey, verified.error, verified.status]);
+    if (presentationSource === undefined) return;
+    const context = { conversationId: presentationConversationId, source: presentationSource };
+    if (verified.status === 'failed') reportImageUnavailable(context, image.uri, image.size, verified.error ?? 'Image preview unavailable.');
+    // Verified bytes are on screen: a failure still pending for this image is
+    // no longer true and must not reach the agent as a 'did not see' note.
+    else if (verified.status === 'ready') cancelImageFailures(context, image.uri);
+  }, [image.size, image.uri, presentationConversationId, presentationSource, verified.error, verified.status]);
   useEffect(() => { if (verified.status === 'failed') setOpen(false); }, [verified.status]);
   if (verified.status === 'loading') return <div className="verifiedImageView__status"><StatusIndicator state={stateFor('loading')} /><span>Verifying image…</span></div>;
   if (verified.status === 'failed') return <div className="verifiedImageView__status" role="alert" data-failure-code="image-not-presented"><StatusIndicator state={stateFor('failed')} /><span>{presentation ? 'Image was not shown to the operator: ' : ''}{verified.error ?? 'Image preview unavailable.'}</span><button type="button" className="target-size" onClick={verified.retry}>Retry</button></div>;
