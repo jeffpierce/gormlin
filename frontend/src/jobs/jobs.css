@@ -42,7 +42,6 @@
 .jobs__observation { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); min-width: 0; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-surface-raised); }
 .jobs__observation > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .jobs__observation .jobs__load-more { flex: 0 0 auto; margin: 0; }
-.jobs__observation--stale { border-color: var(--color-warning-text); color: var(--color-warning-text); }
 .jobs__observation--unavailable { border-color: var(--color-error); color: var(--color-error-text); }
 .jobs__observation--loading { border-style: dashed; }
 .jobs__detail > .jobs__observation { margin-bottom: var(--space-md); }

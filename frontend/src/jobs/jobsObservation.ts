@@ -1,4 +1,4 @@
-export type ObservationState = 'loading' | 'current' | 'stale' | 'unavailable';
+export type ObservationState = 'loading' | 'current' | 'unavailable';
 
 export interface ObservationStatus {
   readonly state: ObservationState;
@@ -27,7 +27,7 @@ export function currentObservation(identity: string, observedAt = Date.now()): O
 }
 
 export function failedObservation(previous: ObservationStatus, requestedIdentity: string, cause: string): ObservationStatus {
-  return { ...previous, state: previous.observedAt === null ? 'unavailable' : 'stale', requestedIdentity, cause };
+  return { ...previous, state: 'unavailable', requestedIdentity, cause };
 }
 
 export function unavailableObservation(previous: ObservationStatus, requestedIdentity: string, cause: string): ObservationStatus {
@@ -49,7 +49,6 @@ export function observationMessage(observation: ObservationStatus, subject: stri
   switch (observation.state) {
     case 'loading': return observation.observedAt === null ? `Reading ${subject} for ${target}.` : `Refreshing ${subject} for ${target}${retained}.`;
     case 'current': return observation.observedAt === null ? 'Up to date.' : `Updated ${timeOfDay(observation.observedAt)}.`;
-    case 'stale': return `Showing stale ${subject}${retained}. The latest read for ${target} failed: ${observation.cause ?? 'cause unavailable'}`;
     case 'unavailable': return observation.observedAt === null
       ? `No ${subject} observation is available for ${target}. ${observation.cause ?? 'A successful read has not returned.'}`
       : `The latest ${subject} observation for ${target} is unavailable; showing the retained result for ${observation.identity} from ${observationTime(observation.observedAt)}. ${observation.cause ?? ''}`;
