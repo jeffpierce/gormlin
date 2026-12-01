@@ -14,9 +14,11 @@ const uri = 'gormlin-objects://sha256/' + digest.slice(0, 2) + '/' + digest.slic
 const server = await createServer({ root: fileURLToPath(new URL('../../', import.meta.url)), configFile: false, plugins: [reactPlugin()], server: { middlewareMode: true } });
 const { inboxSegment } = await server.ssrLoadModule('/src/shell/transcriptInbox.ts');
 const { responseRows, contentRows } = await server.ssrLoadModule('/src/shell/transcriptCanonical.ts');
-const { imageURIHash } = await server.ssrLoadModule('/src/shell/imagePresentationReceipt.ts');
+const { imageURIHash, reportImageUnavailable, flushPendingImageFailures } = await server.ssrLoadModule('/src/shell/imagePresentationReceipt.ts');
+const { createUIEventReporter } = await server.ssrLoadModule('/src/diagnostic/uiEvent.ts');
 const { ChildResultCard } = await server.ssrLoadModule('/src/shell/ChildResultInput.tsx');
 const { GeneratedImageView } = await server.ssrLoadModule('/src/shell/GeneratedImageView.tsx');
+const { VerifiedImageView } = await server.ssrLoadModule('/src/shell/VerifiedImageView.tsx');
 const { TranscriptRowStateProvider } = await server.ssrLoadModule('/src/shell/TranscriptRowState.tsx');
 
 test('the real child-result inbox envelope renders its nested response image without expanding the card', async () => {
@@ -95,7 +97,9 @@ test('the real child-result inbox envelope renders its nested response image wit
 
 test('generation failures keep generation wording and malformed image blocks get a placeholder', async () => {
   const rows = responseRows({ blocks: [{ type: 'image', media_type: 'image/png', uri: '' }] });
-  assert.match(rows[0]?.segments.map((segment) => segment.text ?? '').join(' '), /image block missing its name or address/);
+  assert.match(rows[0]?.segments.map((segment) => segment.text ?? '').join(' '), /image block missing its URI/);
+  const missingType = contentRows({ blocks: [{ type: 'image', uri, filename: 'optional.png' }] });
+  assert.match(missingType[0]?.segments.map((segment) => segment.text ?? '').join(' '), /image block missing its media type/);
 
   const dom = new JSDOM('<!doctype html><div id="root"></div>');
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
@@ -122,4 +126,85 @@ test('non-object image references are reported by hash without exposing their UR
   const hash = await imageURIHash(legacyURI);
   assert.equal(hash, createHash('sha256').update(legacyURI).digest('hex'));
   assert.doesNotMatch(hash, /secret|private-image/);
+});
+
+test('image receipts send deterministic failures immediately, transient failures after three reports, and keep rejected acknowledgements retryable', async () => {
+  const sent = [];
+  let status = 'queued';
+  const reporter = createUIEventReporter(async (event) => { sent.push(event); return { host_note_queued: status }; });
+  const context = { conversationId: 'receipt-conversation', source: 'tool' };
+  try {
+    reportImageUnavailable(context, uri, png.length, 'Saved image could not be loaded (404).');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.length, 1, 'a deterministic 404 sends on its first failure');
+
+    status = 'unavailable';
+    reportImageUnavailable(context, uri, png.length, 'Image exceeded its saved size.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.length, 1, 'a transient failure waits for retries');
+    reportImageUnavailable(context, uri, png.length, 'Image exceeded its saved size.');
+    reportImageUnavailable(context, uri, png.length, 'Image exceeded its saved size.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.length, 2, 'the third transient failure is sent');
+    status = 'already';
+    flushPendingImageFailures('receipt-conversation');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.length, 3, 'a non-queued host answer remains pending for retry on conversation leave');
+  } finally {
+    reporter.dispose();
+  }
+});
+
+test('a later successful render neither clears nor reports a pending image failure', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>');
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const sent = [];
+  const reporter = createUIEventReporter(async (event) => { sent.push(event); return { host_note_queued: 'queued' }; });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(png, { status: 200, headers: { 'content-length': String(png.length) } });
+  const context = { conversationId: 'success-after-failure', source: 'tool' };
+  const root = createRoot(document.getElementById('root'));
+  try {
+    reportImageUnavailable(context, uri, png.length, 'Image exceeded its saved size.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => root.render(React.createElement(VerifiedImageView, { image: { uri, mediaType: 'image/png', size: png.length }, alt: 'test image', presentation: context })));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    assert.equal(document.querySelector('img')?.getAttribute('src')?.startsWith('blob:'), true, 'the later render succeeds');
+    assert.equal(sent.length, 0, 'success itself sends no UI event');
+    flushPendingImageFailures(context.conversationId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.filter((event) => event.event === 'chat.image.not_presented').length, 1, 'the earlier real failure remains pending');
+    assert.equal(sent.some((event) => event.event === 'chat.image.presented'), false);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    reporter.dispose();
+    dom.window.close();
+  }
+});
+
+test('a fresh presentation object on parent rerender does not count as another image failure', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>');
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const sent = [];
+  const reporter = createUIEventReporter(async (event) => { sent.push(event); return { host_note_queued: 'queued' }; });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('', { status: 404 });
+  const root = createRoot(document.getElementById('root'));
+  const render = () => React.createElement(VerifiedImageView, { image: { uri, mediaType: 'image/png', size: png.length }, alt: 'test image',
+    presentation: { conversationId: 'stable-effect-conversation', source: 'tool' } });
+  try {
+    await act(async () => root.render(render()));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => root.render(render()));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.filter((event) => event.event === 'chat.image.not_presented').length, 1);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    reporter.dispose();
+    dom.window.close();
+  }
 });

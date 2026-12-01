@@ -78,3 +78,20 @@ func TestQueueImagePresentationNoticeUsesHostInboxAndDedupes(t *testing.T) {
 		t.Fatalf("host inbox record = %+v", store.items)
 	}
 }
+
+func TestQueueImagePresentationNoticeCapsPendingNotesPerConversation(t *testing.T) {
+	store := &imageNoticeInboxStore{}
+	for i := 0; i < maxPendingImageNotesPerConversation; i++ {
+		store.items = append(store.items, seam.InboxItem{ItemID: seam.OpaqueID("existing-" + string(rune('a'+i))),
+			ConversationID: "conversation", Origin: seam.InboxOriginWake, SourceRef: "Host", State: seam.InboxStatePending,
+			Content: seam.TextContent("Host: the operator did not see image existing")})
+	}
+	status, err := QueueImagePresentationNotice(context.Background(), store, seam.AttachmentCoordinate{ConversationID: "conversation"},
+		"Host: the operator did not see image new", "new-digest", "decode")
+	if err != nil || status != "capped" {
+		t.Fatalf("queue beyond pending-note cap status=%q err=%v", status, err)
+	}
+	if len(store.items) != maxPendingImageNotesPerConversation {
+		t.Fatalf("pending note count=%d, want cap %d", len(store.items), maxPendingImageNotesPerConversation)
+	}
+}

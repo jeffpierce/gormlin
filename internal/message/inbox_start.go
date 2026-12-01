@@ -35,6 +35,9 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 			}
 			return
 		}
+		if allHostImageNotes(items) {
+			return
+		}
 		if !settled && allChildResults(items) {
 			settled = true
 			a.settleChildResults(ctx, store, coord.ConversationID, len(items))
@@ -112,12 +115,29 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 }
 
 func inboxBatchHasOperator(items []seam.InboxItem) bool {
+	operatorFound := false
 	for _, item := range items {
-		if item.Origin == seam.InboxOriginOperator {
-			return true
+		if item.IsHostImageNote() {
+			continue
+		}
+		if item.Origin != seam.InboxOriginOperator {
+			return false
+		}
+		operatorFound = true
+	}
+	return operatorFound
+}
+
+func allHostImageNotes(items []seam.InboxItem) bool {
+	if len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if !item.IsHostImageNote() {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func selectInboxModelChoice(cmd *seam.SendCommand, choice seam.ConversationModelChoice) (source, derivedSource string, preserved bool) {

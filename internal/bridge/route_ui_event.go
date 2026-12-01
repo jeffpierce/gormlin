@@ -94,13 +94,17 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			if queueErr != nil {
 				warnAttrs = append(warnAttrs, "host_note_queue_cause", scrubUIValue(queueErr.Error()))
 			}
-			log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface)).WarnContext(ctx,
-				scrubUIValue(event.Event), warnAttrs...)
+			imageLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface))
+			if firstImageWarning(imageFailure) {
+				imageLog.WarnContext(ctx, scrubUIValue(event.Event), warnAttrs...)
+			} else {
+				imageLog.DebugContext(ctx, scrubUIValue(event.Event), warnAttrs...)
+			}
 			if queueErr == nil && queued == "queued" {
 				log.Info("chat image failure note queued", "module", string(seam.ModuleUIEvents), "conversation_id", event.ConversationID,
 					"object_digest", imageFailure.digest, "source", imageFailure.source, "cause", imageFailure.cause)
 			}
-			r.replyUIEvent(env)
+			r.replyUIEvent(env, seam.UIEventAck{HostNoteQueued: queued})
 			return
 		}
 		uiModule := seam.ModuleUIEvents
@@ -173,8 +177,12 @@ func (r *Router) observeShellFocus(ctx context.Context, env Envelope, principal 
 	logger.DebugContext(ctx, "shell focus observation", attrs...)
 }
 
-func (r *Router) replyUIEvent(env Envelope) {
-	kind, payload := OutboundWire(KindReply, SchemaUIEvent, env.CorrelationID, seam.UIEventAck{})
+func (r *Router) replyUIEvent(env Envelope, ack ...seam.UIEventAck) {
+	body := seam.UIEventAck{}
+	if len(ack) > 0 {
+		body = ack[0]
+	}
+	kind, payload := OutboundWire(KindReply, SchemaUIEvent, env.CorrelationID, body)
 	r.post(kind, payload, env.CorrelationID)
 }
 

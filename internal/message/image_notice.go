@@ -12,6 +12,8 @@ import (
 
 var imageNoticeQueueMu sync.Mutex
 
+const maxPendingImageNotesPerConversation = 10
+
 // QueueImagePresentationNotice stores one host-authored inbox item per
 // conversation, object and cause. Its deterministic item ID makes retries
 // after restart replay the same durable inbox record.
@@ -23,7 +25,11 @@ func (a *Authority) QueueImagePresentationNotice(ctx context.Context, coord seam
 	if !ok {
 		return "", errors.New("conversation inbox is unavailable")
 	}
-	return QueueImagePresentationNotice(ctx, store, coord, text, digest, cause)
+	status, err := QueueImagePresentationNotice(ctx, store, coord, text, digest, cause)
+	if err == nil {
+		a.rememberInboxOwner(coord)
+	}
+	return status, err
 }
 
 // QueueImagePresentationNotice stores a host-authored item without waking an
@@ -46,6 +52,15 @@ func QueueImagePresentationNotice(ctx context.Context, store seam.InboxStore, co
 		if item.ItemID == itemID {
 			return "already", nil
 		}
+	}
+	pending := 0
+	for _, item := range items {
+		if item.IsHostImageNote() && (item.State == seam.InboxStatePending || item.State == seam.InboxStatePreparing) {
+			pending++
+		}
+	}
+	if pending >= maxPendingImageNotesPerConversation {
+		return "capped", nil
 	}
 	_, err = store.SubmitInbox(ctx, seam.InboxSubmit{
 		AttachmentCoordinate: coord,

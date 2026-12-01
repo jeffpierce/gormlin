@@ -21,3 +21,26 @@ func TestHostAuthoredInboxRemainsDistinctFromOperatorInput(t *testing.T) {
 		t.Fatalf("host-authored inbox provenance = %+v", item)
 	}
 }
+
+func TestHostImageNoteDoesNotCreatePendingActivationOwner(t *testing.T) {
+	s, _, target := rehomeFixture(t)
+	ctx := context.Background()
+	endpoint := seam.SurfaceEndpoint{EndpointID: "host", PrincipalID: "principal"}
+	coord := seam.AttachmentCoordinate{Endpoint: endpoint, ConversationID: target.ConversationID}
+	if _, err := s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: coord, ItemID: seam.NewOpaqueID(),
+		Content: seam.TextContent("Host: the operator did not see image aaaa (tool) on desktop: decode"), Mode: "accumulate", HostAuthored: true}); err != nil {
+		t.Fatal(err)
+	}
+	owners, err := s.ListPendingInboxOwners(ctx, endpoint)
+	if err != nil || len(owners) != 0 {
+		t.Fatalf("host-only activation owners=%+v err=%v, want none", owners, err)
+	}
+	if _, err = s.SubmitInbox(ctx, seam.InboxSubmit{AttachmentCoordinate: coord, ItemID: seam.NewOpaqueID(),
+		Content: seam.TextContent("operator follow-up"), Mode: "accumulate"}); err != nil {
+		t.Fatal(err)
+	}
+	owners, err = s.ListPendingInboxOwners(ctx, endpoint)
+	if err != nil || len(owners) != 1 || owners[0].ConversationID != target.ConversationID {
+		t.Fatalf("mixed activation owners=%+v err=%v, want target conversation", owners, err)
+	}
+}

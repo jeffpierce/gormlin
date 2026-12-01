@@ -34,8 +34,7 @@ func InboxContent(items []InboxItem) Content {
 		content.Blocks = append(content.Blocks, digest)
 	}
 	for _, item := range items {
-		if item.Origin == InboxOriginWake && item.SourceRef == "Host" && len(item.Content.Blocks) == 1 &&
-			item.Content.Blocks[0].Type == ContentBlockText && strings.HasPrefix(item.Content.Blocks[0].Text, "Host: the operator did not see image ") {
+		if item.IsHostImageNote() {
 			imageFailures = append(imageFailures, strings.TrimPrefix(item.Content.Blocks[0].Text, "Host: "))
 			continue
 		}
@@ -117,6 +116,13 @@ type InboxItem struct {
 	Sequence             uint64                `json:"sequence,omitempty"`
 	Cause                string                `json:"cause,omitempty"`
 	Send                 *SendCommand          `json:"-"`
+}
+
+// IsHostImageNote recognizes the host-only inbox representation. SourceRef is
+// assigned by host code and is not accepted from the inbox wire request.
+func (item InboxItem) IsHostImageNote() bool {
+	return item.Origin == InboxOriginWake && item.SourceRef == "Host" && len(item.Content.Blocks) == 1 &&
+		item.Content.Blocks[0].Type == ContentBlockText && strings.HasPrefix(item.Content.Blocks[0].Text, "Host: the operator did not see image ")
 }
 
 // InboxDelivery associates a source item with its actual shared model operation.

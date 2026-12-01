@@ -3,12 +3,27 @@ package bridge
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 var imageObjectDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var imageLoadStatusCause = regexp.MustCompile(`^Saved image could not be loaded \([1-5][0-9]{2}\)\.$`)
+
+var imageWarningMu sync.Mutex
+var imageWarnings = map[string]struct{}{}
+
+func firstImageWarning(report imageNotPresented) bool {
+	key := report.digest + "\x00" + report.cause
+	imageWarningMu.Lock()
+	defer imageWarningMu.Unlock()
+	if _, exists := imageWarnings[key]; exists {
+		return false
+	}
+	imageWarnings[key] = struct{}{}
+	return true
+}
 
 type imageNotPresented struct{ digest, source, cause string }
 

@@ -6,7 +6,7 @@ import { stateFor } from '../state-vocab';
 import { useStoredVerifiedImage, useVerifiedImage, type VerifiedImageInput } from './useVerifiedImage';
 import './VerifiedImageView.css';
 import { useTranscriptRowValue } from './TranscriptRowState';
-import { reportImagePresented, reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
+import { reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
 
 type Props = { readonly image: VerifiedImageInput; readonly alt: string; readonly className?: string; readonly rowStateKey?: string; readonly presentation?: ImagePresentationContext };
 
@@ -34,17 +34,19 @@ function ImageView({ image, alt, className, open, setOpen, verified, presentatio
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusRing = useFocusRing({ className: 'verifiedImageView__trigger target-size' });
+  const presentationConversationId = presentation?.conversationId;
+  const presentationSource = presentation?.source;
   useEffect(() => {
-    if (!presentation) return;
-    if (verified.status === 'failed') reportImageUnavailable(presentation, image.uri, image.size, verified.error ?? 'Image preview unavailable.');
-  }, [image.size, image.uri, presentation, verified.error, verified.status]);
+    if (presentationSource === undefined) return;
+    if (verified.status === 'failed') reportImageUnavailable({ conversationId: presentationConversationId, source: presentationSource }, image.uri, image.size, verified.error ?? 'Image preview unavailable.');
+  }, [image.size, image.uri, presentationConversationId, presentationSource, verified.error, verified.status]);
   useEffect(() => { if (verified.status === 'failed') setOpen(false); }, [verified.status]);
   if (verified.status === 'loading') return <div className="verifiedImageView__status"><StatusIndicator state={stateFor('loading')} /><span>Verifying image…</span></div>;
   if (verified.status === 'failed') return <div className="verifiedImageView__status" role="alert" data-failure-code="image-not-presented"><StatusIndicator state={stateFor('failed')} /><span>{presentation ? 'Image was not shown to the operator: ' : ''}{verified.error ?? 'Image preview unavailable.'}</span><button type="button" className="target-size" onClick={verified.retry}>Retry</button></div>;
   return <>
     <button {...focusRing} ref={triggerRef} type="button" aria-label={`View full size: ${alt}`} onClick={() => setOpen(true)}>
       <img key={verified.reloadKey} className={className} src={verified.src} alt={alt}
-        onLoad={() => { if (presentation) reportImagePresented(presentation, image.uri, image.size); }} onError={verified.reportDecodeFailure} />
+        onError={verified.reportDecodeFailure} />
     </button>
     <Modal open={open} onClose={() => setOpen(false)} title={alt} returnFocusRef={triggerRef}>
       <img className="verifiedImageView__full" src={verified.src} alt={alt} onError={verified.reportDecodeFailure} />

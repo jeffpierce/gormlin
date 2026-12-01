@@ -36,6 +36,23 @@ const blocksOf = (value: unknown): readonly unknown[] => {
   return Array.isArray(blocks) ? blocks : [];
 };
 
+function missingImageField(uri: unknown, mediaType: unknown): 'uri' | 'media_type' | undefined {
+  if (typeof uri !== 'string' || uri === '') return 'uri';
+  if (typeof mediaType !== 'string' || mediaType === '') return 'media_type';
+  return undefined;
+}
+
+function missingImagePlaceholder(fieldName: 'uri' | 'media_type', source: string): ShellMessage['segments'][number] {
+  const warningKey = `${source}:${fieldName}`;
+  if (!missingImageReported.has(warningKey)) {
+    if (missingImageReported.size >= 128) missingImageReported.delete(missingImageReported.values().next().value!);
+    missingImageReported.add(warningKey);
+    reportActiveUIEvent({ level: 'debug', event: 'transcript.image_block_missing_fields', surface: 'chat',
+      fields: { module: 'shell.transcript', decision: 'show_placeholder', cause: `missing_${fieldName}` } });
+  }
+  return { kind: 'text', id: mintRowId('image-missing'), text: fieldName === 'uri' ? 'image block missing its URI' : 'image block missing its media type' };
+}
+
 function durableToolRow(id: string, name: string, args: unknown, status: 'done' | 'error' | 'unobserved', result?: string, errorMessage?: string, durationMs?: number, blocks?: readonly ToolResultBlock[], note?: string, action?: string, target?: string): ShellMessage {
   const rowId = mintRowId('tool');
   return { id: rowId, role: 'assistant', segments: [{ kind: 'tool-call', id: `${rowId}-tc`, toolCall: { kind: 'live-tool-call', toolCallId: id, name, arguments: args,
@@ -95,18 +112,12 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
     if (type === 'image') {
       const uriValue = field(block, 'uri', 'URI'); const uri = typeof uriValue === 'string' ? uriValue : '';
       const mediaType = field(block, 'media_type', 'MediaType'); const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
-      if (uri !== '' && typeof mediaType === 'string') {
-        const segment: TranscriptImageSegment = { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType, filename: typeof filename === 'string' ? filename : '', size: typeof size === 'number' ? size : null } };
+      const missing = missingImageField(uriValue, mediaType);
+      if (missing === undefined) {
+        const segment: TranscriptImageSegment = { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType: mediaType as string, filename: typeof filename === 'string' ? filename : '', size: typeof size === 'number' ? size : null } };
         message = { ...message, segments: [...message.segments, segment] };
       } else {
-        const warningKey = `${filename ?? ''}:${uri}`;
-        if (!missingImageReported.has(warningKey)) {
-          if (missingImageReported.size >= 128) missingImageReported.delete(missingImageReported.values().next().value!);
-          missingImageReported.add(warningKey);
-          reportActiveUIEvent({ level: 'debug', event: 'transcript.image_block_missing_fields', surface: 'chat',
-            fields: { module: 'shell.transcript', decision: 'show_placeholder', cause: 'missing_name_or_address' } });
-        }
-        message = { ...message, segments: [...message.segments, { kind: 'text', id: mintRowId('image-missing'), text: 'image block missing its name or address' }] };
+        message = { ...message, segments: [...message.segments, missingImagePlaceholder(missing, 'response')] };
       }
       continue;
     }
@@ -171,17 +182,9 @@ export function contentRows(value: unknown): ShellMessage[] {
     if (type === 'image') {
       const uriValue = field(block, 'uri', 'URI'); const uri = typeof uriValue === 'string' ? uriValue : '';
       const mediaType = field(block, 'media_type', 'MediaType'); const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
-      if (uri !== '' && typeof mediaType === 'string') message = { ...message, segments: [...message.segments, { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType, filename: typeof filename === 'string' ? filename : '', size: typeof size === 'number' ? size : null } }] };
-      else {
-        const warningKey = `${typeof filename === 'string' ? filename : ''}:${uri}`;
-        if (!missingImageReported.has(warningKey)) {
-          if (missingImageReported.size >= 128) missingImageReported.delete(missingImageReported.values().next().value!);
-          missingImageReported.add(warningKey);
-          reportActiveUIEvent({ level: 'debug', event: 'transcript.image_block_missing_fields', surface: 'chat',
-            fields: { module: 'shell.transcript', decision: 'show_placeholder', cause: 'missing_name_or_address' } });
-        }
-        message = { ...message, segments: [...message.segments, { kind: 'text', id: mintRowId('image-missing'), text: 'image block missing its name or address' }] };
-      }
+      const missing = missingImageField(uriValue, mediaType);
+      if (missing === undefined) message = { ...message, segments: [...message.segments, { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType: mediaType as string, filename: typeof filename === 'string' ? filename : '', size: typeof size === 'number' ? size : null } }] };
+      else message = { ...message, segments: [...message.segments, missingImagePlaceholder(missing, 'input')] };
     }
   }
   return message.segments.length === 0 ? [] : [message];
