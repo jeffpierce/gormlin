@@ -23,7 +23,7 @@ function MermaidArtifact({ document }: { readonly document: ArtifactDocument }) 
     return () => { active = false; };
   }, [document]);
   if (failure) return <p role="alert">ERR-ARTIFACT-RENDER: {failure}</p>;
-  return svg ? <iframe title={document.title} sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /> : <p role="status">Rendering diagram…</p>;
+  return svg ? <iframe title={document.title} name="gormlin-artifact-preview" sandbox="" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(svg, 'svg')} /> : <p role="status">Rendering diagram…</p>;
 }
 
 export function ArtifactPanel({ document, onClose }: { readonly document: ArtifactDocument | null; readonly onClose: () => void }) {
@@ -36,14 +36,20 @@ export function ArtifactPanel({ document, onClose }: { readonly document: Artifa
       setFailure('The artifact page reported a script error.');
       reportActiveUIEvent({ level: 'warn', event: 'artifact.render_failed', surface: 'chat', cause: 'page_script_exception', fields: { digest: document.digest, size: document.size, kind: document.kind, conversation: document.conversation, operation_id: document.operation_id } });
     };
-    window.addEventListener('message', onMessage); return () => window.removeEventListener('message', onMessage);
+    const onBlockedNavigation = (): void => setFailure('The artifact attempted to navigate away and was blocked.');
+    window.addEventListener('message', onMessage);
+    window.addEventListener('gormlin-artifact-navigation-blocked', onBlockedNavigation);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('gormlin-artifact-navigation-blocked', onBlockedNavigation);
+    };
   }, [document]);
   if (!document) return null;
   return <aside className="artifactPanel" aria-label="Artifact preview">
     <header><div><strong>{document.title}</strong><span>{document.kind.toUpperCase()} · v{document.version}</span></div><button type="button" onClick={onClose} aria-label="Close artifact">Close</button></header>
     {failure && <p role="alert">ERR-ARTIFACT-RENDER: {failure}</p>}
     {document.kind === 'html' || document.kind === 'svg'
-      ? <iframe title={document.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(document.content, document.kind)} onLoad={() => reportActiveUIEvent({ level: 'info', event: 'artifact.served', surface: 'chat', fields: { digest: document.digest, size: document.size, kind: document.kind, conversation: document.conversation, operation_id: document.operation_id } })} />
+      ? <iframe title={document.title} name="gormlin-artifact-preview" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={artifactPreviewDocument(document.content, document.kind)} onLoad={() => reportActiveUIEvent({ level: 'info', event: 'artifact.served', surface: 'chat', fields: { digest: document.digest, size: document.size, kind: document.kind, conversation: document.conversation, operation_id: document.operation_id } })} />
       : document.kind === 'markdown' ? <div className="artifactPanel__text"><TranscriptMarkdown text={document.content} /></div>
         : <MermaidArtifact document={document} />}
   </aside>;

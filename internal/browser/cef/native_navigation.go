@@ -137,3 +137,12 @@ func goCefNavigation(handle C.int, phase C.int, browserID C.int,
 		"transition", obs.Transition, "flags", obs.Flags, "truncated", obs.Truncated)
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventNativeNavigation, Native: obs})
 }
+
+//export goCefArtifactNavigationBlocked
+func goCefArtifactNavigationBlocked(handle C.int, browserID C.int,
+	frameID *C.ushort, frameLen C.int) {
+	slog.Debug("artifact iframe navigation blocked", "module", moduleBrowser,
+		"receipt", true, "browser_id", int64(browserID),
+		"frame_id", decodeUTF16(frameID, frameLen), "decision", "refused",
+		"cause", "artifact_frame_navigation")
+}

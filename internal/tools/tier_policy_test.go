@@ -67,6 +67,14 @@ func TestActionClassDefaultsUnknownPairsToExternal(t *testing.T) {
 	if got := tools.ActionClass("fs", "search"); got != tools.ActionRead {
 		t.Fatalf("fs search class=%q", got)
 	}
+	if got := tools.ActionClass("artifact", "get"); got != tools.ActionRead {
+		t.Fatalf("artifact get class=%q", got)
+	}
+	for _, action := range []string{"create", "update"} {
+		if got := tools.ActionClass("artifact", action); got != tools.ActionExternal {
+			t.Fatalf("artifact %s class=%q", action, got)
+		}
+	}
 	if got := tools.ActionClass("unknown-family", "unknown-action"); got != tools.ActionExternal {
 		t.Fatalf("unknown action class=%q", got)
 	}

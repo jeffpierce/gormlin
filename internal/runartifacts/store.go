@@ -33,6 +33,7 @@ type Store struct {
 	records            evidenceRecords // evidence_record.go: finished runs' exports, on disk
 	sources            RunSources
 	objects            objects.Store
+	artifactManifests  string
 	callers            seam.RunArtifactCallerQualifier
 	callerWriter       RunArtifactCallerRequalifier
 	review             ReviewDiffReader
@@ -52,6 +53,13 @@ type Store struct {
 	stamps             jobStamps    // catalog_parts.go: the jobs home's in-process change stamps
 	cache              catalogCache // catalog_cache.go
 	stats              catalogStats // catalog_trace.go
+}
+
+// SetArtifactManifestRoot protects objects retained by immutable document artifacts from transcript pruning.
+func (s *Store) SetArtifactManifestRoot(root string) {
+	if s != nil && s.artifactManifests == "" {
+		s.artifactManifests = root
+	}
 }
 
 // CommandJobs reads the command jobs of a run: their job files and the output

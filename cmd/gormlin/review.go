@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
@@ -56,6 +57,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 			executable, arguments, _ := editorCommand(w.log, snapshot.Config.EditorExecutable, snapshot.Config.EditorArguments, uint64(snapshot.Revision))
 			return runartifacts.EditorConfig{Executable: executable, Arguments: arguments, Revision: uint64(snapshot.Revision)}
 		}, w.log)
+		retained.artifacts.SetArtifactManifestRoot(filepath.Join(d.cfg.DataRoot, "artifact-records"))
 		artifacts := retained.artifacts
 		artifacts.SetRunSources(runartifacts.OwnedRunSources{Runs: workers, Reviews: store, Log: w.log})
 		store.SetRunReviewCatalog(artifacts)

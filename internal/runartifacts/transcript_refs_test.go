@@ -2,8 +2,10 @@ package runartifacts
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +187,31 @@ func TestPruneKeepsNewestPerEndedRunAndNeverTouchesLiveRuns(t *testing.T) {
 	report, err = s.PruneTranscriptSnapshots(context.Background(), time.Hour, 0)
 	if err != nil || report.FilesRemoved != 0 || report.KeptReferenced < 2 || !present(live1) || !present(live2) {
 		t.Fatalf("live run was pruned: %+v %v", report, err)
+	}
+}
+
+func TestPrunePreservesObjectReferencedByArtifactManifest(t *testing.T) {
+	s, _, _ := stateStore(t, "completed")
+	artifactDigest := writeCopy(t, s, "done", "conv0001", "h1", 1, 5*time.Hour, "shared")
+	writeCopy(t, s, "done", "conv0001", "h2", 2, 3*time.Hour, "newer")
+	manifestRoot := filepath.Join(filepath.Dir(s.objects.Root), "artifact-records")
+	if err := os.MkdirAll(manifestRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := fmt.Sprintf(`{"id":"%s","versions":[{"version":1,"digest":"%s"}]}`, strings.Repeat("a", 32), artifactDigest)
+	if err := os.WriteFile(filepath.Join(manifestRoot, strings.Repeat("a", 32)+".json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.SetArtifactManifestRoot(manifestRoot)
+	report, err := s.PruneTranscriptSnapshots(context.Background(), time.Hour, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mustPath(t, s, artifactDigest)); err != nil {
+		t.Fatalf("manifest-referenced object was pruned: %+v %v", report, err)
+	}
+	if report.ObjectsRemoved != 0 {
+		t.Fatalf("prune removed a referenced object: %+v", report)
 	}
 }
 

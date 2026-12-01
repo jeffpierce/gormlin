@@ -78,6 +78,7 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
   (void)self;
+  if (shim_artifact_navigation_before_browse(browser, frame, request)) return 1;
   if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
   if (!frame_is_main(frame) || request == NULL) return 0;
   bid = browser_id(browser);
@@ -197,6 +198,13 @@ static void CEF_CALLBACK on_frame_created(cef_frame_handler_t* self,
               NAV_FLAG_MAIN_FRAME, frame_id, len, NULL, 0, trunc);
 }
 
+static void CEF_CALLBACK on_frame_destroyed(cef_frame_handler_t* self,
+                                             cef_browser_t* browser,
+                                             cef_frame_t* frame) {
+  (void)self;
+  shim_artifact_navigation_frame_destroyed(browser, frame);
+}
+
 static void CEF_CALLBACK on_document_available_in_main_frame(
     cef_request_handler_t* self, cef_browser_t* browser) {
   cef_frame_t* frame = NULL;
@@ -289,7 +297,10 @@ void shim_native_navigation_install(cef_client_t* client) {
   }
   if (g_frame == NULL) {
     g_frame = (cef_frame_handler_t*)shim_rc_new(sizeof(*g_frame));
-    if (g_frame != NULL) g_frame->on_frame_created = on_frame_created;
+    if (g_frame != NULL) {
+      g_frame->on_frame_created = on_frame_created;
+      g_frame->on_frame_destroyed = on_frame_destroyed;
+    }
   }
   if (client != NULL) {
     client->get_request_handler = get_request_handler;
