@@ -90,6 +90,8 @@ These modules have a meaning worth knowing, taken from where the registry define
 | `process` | Child-process creation. On macOS every start, failure and exit, by program name only. |
 | `claudecode` | Claude Code setup: the consented install and the launch of its sign-in. |
 | `securejar` | The secure browser profile's cookie jar: counts and durations only, never cookie names, values or domains. |
+| `artifacts` | The Artifacts panel's host side: list and read, preview cache hits and misses with timings, preview-engine outages (one WARN per outage), and a receipt for each open-in-default-app and show-in-folder. |
+| `artifactpreview` | The PDF, spreadsheet and Office preview engines under it, including `artifactpreview.office`. |
 | `sso` | The identity authority: discovery, sign-in, ID token checks, refresh, sign-out and each secure-browsing reach decision. |
 | `teams`, `discord` | Team channels, wakes and reply posting; and the operator Discord gateway. |
 | `palace` | The memory palace, with its families `palace.recall`, `palace.similarity`, `palace.citations`, `palace.crosslink`, `palace.backup`, `palace.toolface` and `palace.index_coverage`. |

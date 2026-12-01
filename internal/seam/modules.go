@@ -110,6 +110,12 @@ const (
 	// ID token validation, refresh, sign-out and each secure-browsing reach
 	// decision.
 	ModuleSSO ModuleName = "sso"
+	// ModuleArtifacts is the Artifacts surface (internal/artifactsvc): list,
+	// read, previews, their cache and engine outages, and open/reveal receipts.
+	// ModuleArtifactPreview is the preview engines under it (PDF, spreadsheet,
+	// Office); rtifactpreview.office is its dotted descendant.
+	ModuleArtifacts       ModuleName = "artifacts"
+	ModuleArtifactPreview ModuleName = "artifactpreview"
 )
 
 // registry is the implemented module set, in --debug-list display order.
@@ -170,6 +176,8 @@ var registry = []ModuleName{
 	ModuleUIEvents,
 	ModuleSecureJar,
 	ModuleSSO,
+	ModuleArtifacts,
+	ModuleArtifactPreview,
 }
 
 // Registry returns the registered debug module names. The copy is deliberate:

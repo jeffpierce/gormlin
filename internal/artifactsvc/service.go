@@ -75,9 +75,15 @@ func (s *Service) List(ctx context.Context, q seam.ArtifactsListQuery) seam.Arti
 	}
 	all, skipped, cause := s.Store.All()
 	if cause != nil && len(all) == 0 && skipped == 0 {
-		s.Log.Warn("artifact list failed", "module", "artifacts", "cause", cause)
+		// The same unreadable folder fails every list until someone fixes it: one
+		// WARN per outage (gormlin:284), cleared when a list succeeds again.
+		if _, seen := s.warnedManifest.LoadOrStore("list:"+cause.Error(), true); !seen {
+			s.Log.Warn("artifact list failed", "module", "artifacts", "cause", cause,
+				"action", "check that the artifact-records folder in the app data folder is readable")
+		}
 		return seam.ArtifactsListReply{Receipts: []seam.ArtifactReceipt{}, Failure: failureOf(CodeStore, "The artifact records could not be read.", cause)}
 	}
+	s.clearListWarning()
 	if skipped > 0 {
 		s.noteDamagedManifests(skipped, cause)
 	}
@@ -121,6 +127,16 @@ func (s *Service) List(ctx context.Context, q seam.ArtifactsListQuery) seam.Arti
 		"query_set", needle != "", "total", len(matches), "returned", len(page), "skipped_manifests", skipped,
 		"elapsed_ms", time.Since(started).Milliseconds())
 	return reply
+}
+
+// clearListWarning ends a list-failure outage so the next one warns again.
+func (s *Service) clearListWarning() {
+	s.warnedManifest.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok && strings.HasPrefix(key, "list:") {
+			s.warnedManifest.Delete(k)
+		}
+		return true
+	})
 }
 
 // noteDamagedManifests warns once per distinct cause: a manifest that cannot be
