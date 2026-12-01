@@ -58,11 +58,15 @@ func (s *Store) memoryDatabaseError(commandID, database, action string, id int64
 // memoryNotFound is a well-formed request naming a memory id that has no row.
 // It is not ERR-GENERATION-STALE: nothing changed, the id is not there.
 func memoryNotFound(database string, id int64) error {
+	return memoryNotFoundWithCause(database, id, causeMemoryNotFound)
+}
+
+func memoryNotFoundWithCause(database string, id int64, cause string) error {
 	message := fmt.Sprintf("memory %d does not exist", id)
 	if database != "" {
 		message += " in " + database
 	}
-	typed := memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, message, causeMemoryNotFound).(seam.TypedError)
+	typed := memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, message, cause).(seam.TypedError)
 	typed.CauseType = seam.RefusalTargetNotFound
 	return typed
 }

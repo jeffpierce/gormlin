@@ -67,7 +67,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	memory := engine.Memories[in.MemoryID]
 	if memory == nil {
 		s.mu.Unlock()
-		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction, "The selected memory is unavailable or stale.", "memory_missing")
+		s.semanticDiagnostic("debug", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID,
+			"outcome", "missing", "cause", "memory_missing")
+		return seam.PalaceEmbedReceipt{}, false, memoryNotFoundWithCause(in.Database, in.MemoryID, "memory_missing")
 	}
 	sourceUpdatedAt := memory.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	if workerRevision != "" && sourceUpdatedAt != workerRevision {
@@ -132,7 +134,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 			return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The memory changed while it was being embedded.", cause)
 		}
 		if current == nil {
-			return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeGenerationStale, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The memory was deleted while it was being embedded.", "memory_missing")
+			s.semanticDiagnostic("debug", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID,
+				"source_updated_at", sourceUpdatedAt, "outcome", "missing", "cause", "memory_missing")
+			return seam.PalaceEmbedReceipt{}, false, memoryNotFoundWithCause(in.Database, in.MemoryID, "memory_missing")
 		}
 		skip := seam.PalaceEmbedReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID, SourceUpdatedAt: sourceUpdatedAt, SkipCause: "memory_still_changing"}
 		if last {

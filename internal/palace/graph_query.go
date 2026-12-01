@@ -60,7 +60,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	root := engine.Memories[in.MemoryID]
 	if root == nil || root.ID != in.MemoryID {
 		s.graphDiagnostic(in, string(direction), 0, "missing", "memory_missing", time.Since(started))
-		return seam.PalaceGraphPage{}, graphError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryExplicitPolicyOnly, "The selected Palace memory is unavailable.", "memory_missing")
+		return seam.PalaceGraphPage{}, memoryNotFoundWithCause(in.Database, in.MemoryID, "memory_missing")
 	}
 	if err := validGraphMemory(*root); err != nil {
 		s.graphDiagnostic(in, string(direction), 0, "malformed", "root_memory_invalid", time.Since(started))
