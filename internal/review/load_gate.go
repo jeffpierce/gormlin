@@ -12,14 +12,15 @@ import (
 )
 
 // The review book is read from disk after startup, off the path that paints
-// the chat (Host.Load). Requests wait for the load for up to 30 seconds, then
-// get a plain review_loading refusal with the real cause in the warning log.
-// The gate never answers with an empty book, which would look like "nothing to review".
+// the chat (Host.Load). Reads wait up to 15 seconds; commands wait 2 seconds
+// and keep the existing review_loading refusal. The gate never answers with
+// an empty book, which would look like "nothing to review".
 const (
-	loadWaitBound  = 30 * time.Second // ceiling for a route or tool request waiting on review history
-	innerWaitBound = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
-	loadRetryAfter = 1500 * time.Millisecond
-	loadRetryEvery = 15 * time.Second // a failed load is tried again by a request at most this often
+	loadWaitBound    = 15 * time.Second // leaves room inside the page's 20-second read deadline
+	commandWaitBound = 2 * time.Second
+	innerWaitBound   = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
+	loadRetryAfter   = 1500 * time.Millisecond
+	loadRetryEvery   = 15 * time.Second // a failed load is tried again by a request at most this often
 )
 
 type gateState int
@@ -220,4 +221,13 @@ func (s *Store) ready(ctx context.Context, method string) error {
 		return nil
 	}
 	return s.book.gate.await(ctx, callerOf(ctx, method), loadWaitBound, s.log)
+}
+
+// readyCommand preserves the short retryable refusal for commands. A command
+// may take effect after its page has stopped waiting, so it is never retried.
+func (s *Store) readyCommand(ctx context.Context, method string) error {
+	if s == nil || s.book == nil {
+		return nil
+	}
+	return s.book.gate.await(ctx, callerOf(ctx, method), commandWaitBound, s.log)
 }

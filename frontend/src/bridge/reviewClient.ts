@@ -13,7 +13,7 @@ export interface ReviewClient {
 // (go run ./tools/wiregen), so they are not re-validated here.
 export function reviewRequests(request: Request): ReviewClient {
   return {
-    // A query made while the host is still reading the review history waits and asks again (reviewLoading.ts).
+    // Each host wait fits inside this deadline; reviewLoading.ts retries while history is loading.
     async reviewQuery(query) { return (await whileReviewHistoryLoads(() => request('query', SchemaReviewQuery, { ...query }, [SchemaReviewQuery], 20_000), query.action)) as ReviewReply; },
     async reviewCommand(command) { return (await request('command', SchemaReviewCommand, { ...command }, [SchemaReviewCommand], 20_000)) as ReviewActionReceipt; },
   };

@@ -31,8 +31,8 @@ type Host struct {
 // NewHostWithCoAuthors builds the host and holds its store's gate shut. It
 // reads nothing: Load reads the retained runs, settles what the last stop left
 // running and starts the executor. Composition calls Load in the background
-// once the chat is up; a request that arrives first waits up to 30 seconds
-// (load_gate.go), and starts it if nobody has. A longer load returns review_loading.
+// once the chat is up; reads that arrive first wait up to 15 seconds and
+// commands wait 2 seconds (load_gate.go). A longer load returns review_loading.
 func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader, feedback *FeedbackAuthority, coAuthors func() []string) (*Host, error) {
 	if store == nil || store.book == nil {
 		return nil, errors.New("review: host needs a store with retained run files")
@@ -58,7 +58,7 @@ func (h *Host) notify() {
 }
 
 func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (seam.ReviewActionReceipt, error) {
-	if err := h.ready(ctx, string(seam.SchemaReviewCommand)+" "+string(command.Action)); err != nil {
+	if err := h.readyCommand(ctx, string(seam.SchemaReviewCommand)+" "+string(command.Action)); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	if command.Action == "request_changes" {

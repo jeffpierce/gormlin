@@ -76,11 +76,45 @@ func TestReviewRouteWaitsForHistoryInsteadOfReturningLoadingRefusal(t *testing.T
 		t.Fatal(err)
 	}
 	page.invoke(string(bridge.KindQuery), envelope)
+	command, err := json.Marshal(seam.ReviewCommand{Action: "not-a-review-action"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commandEnvelope, err := json.Marshal(struct {
+		SchemaVersion string          `json:"schema_version"`
+		CorrelationID string          `json:"correlation_id"`
+		Payload       json.RawMessage `json:"payload"`
+	}{seam.SchemaReviewCommand, "review-load-command", command})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.invoke(string(bridge.KindCommand), commandEnvelope)
 
 	select {
 	case payload := <-page.posts:
-		t.Fatalf("review route refused while load was held: %#v", payload)
+		wire, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			SchemaVersion string `json:"schema_version"`
+			CorrelationID string `json:"correlation_id"`
+			Payload       struct {
+				CauseType  string `json:"cause_type"`
+				Message    string `json:"message"`
+				SchemaSeen string `json:"schema_version_seen"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(wire, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.CorrelationID != "review-load-command" || reply.Payload.SchemaSeen != seam.SchemaReviewCommand ||
+			reply.Payload.CauseType != string(seam.RefusalStartupIncomplete) ||
+			!strings.Contains(reply.Payload.Message, "Review history is still loading") {
+			t.Fatalf("review command did not keep its loading refusal: %s", wire)
+		}
 	case <-time.After(2100 * time.Millisecond):
+		t.Fatal("review command waited for history instead of refusing at the short bound")
 	}
 	close(release)
 	if err := <-loadDone; err != nil {
