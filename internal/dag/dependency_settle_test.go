@@ -7,7 +7,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestReconcileSettlesRejectedReviewerAndDependentsAfterCancellation(t *testing.T) {
+// The escalating reviewer settles; the never-started dependent of the same
+// cancelled task stays pending, so the run holds for the operator.
+func TestReconcileSettlesRejectedReviewerAfterCancellation(t *testing.T) {
 	f := newRetryFixture(t)
 	reviewerAttempt := &attemptDoc{ID: "review-attempt", Ordinal: 1, State: "completed",
 		Verdict: &verdictDoc{Decision: "reject", Outcome: seam.DAGVerdictEscalating,
@@ -36,19 +38,14 @@ func TestReconcileSettlesRejectedReviewerAndDependentsAfterCancellation(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []seam.OpaqueID{"reviewer", "after"} {
-		if got := run.task(id); got.State != "cancelled" {
-			t.Fatalf("%s state=%s reason=%q", id, got.State, got.Reason)
-		}
+	if got := run.task("reviewer"); got.State != "cancelled" || got.Reason != "reviewed_task_cancelled" {
+		t.Fatalf("reviewer state=%s reason=%q", got.State, got.Reason)
 	}
-	if got := run.task("reviewer").Reason; got != "reviewed_task_cancelled" {
-		t.Fatalf("reviewer cause=%q", got)
+	if got := run.task("after"); got.State != "pending" {
+		t.Fatalf("never-started dependent was settled: state=%s reason=%q", got.State, got.Reason)
 	}
-	if got := run.task("after").Reason; got != "dependency_cancelled" {
-		t.Fatalf("dependent cause=%q", got)
-	}
-	if run.State != "cancelled" {
-		t.Fatalf("run state=%s, want cancelled", run.State)
+	if run.State != "held" {
+		t.Fatalf("run state=%s, want held (operator can retry the cancelled task)", run.State)
 	}
 	log := f.logs.String()
 	for _, evidence := range []string{
@@ -81,17 +78,43 @@ func TestRejectStillOrdersEscalationUntilDependencyIsTerminal(t *testing.T) {
 	}
 }
 
-func TestReconcileSettlesPendingDependentAfterFailure(t *testing.T) {
-	failed := &taskDoc{ID: "failed", State: "failed", Current: "failed-attempt",
-		Attempts: []*attemptDoc{{ID: "failed-attempt", State: "failed"}}}
-	child := &taskDoc{ID: "child", State: "pending"}
-	run := &runDoc{State: "running", Tasks: []*taskDoc{failed, child},
-		Edges: []edgeDoc{{Parent: failed.ID, Child: child.ID}}}
-	if !settleImpossibleDependents(&transitions{}, run) || !refreshRunState(run) {
-		t.Fatal("failed dependency did not settle")
+// A failed or cancelled task with a never-started dependent is the state the
+// operator recovers from: the dependent stays pending and the run holds.
+func TestFailedOrCancelledParentKeepsNeverStartedDependentHeld(t *testing.T) {
+	for _, parentState := range []string{"failed", "cancelled"} {
+		parent := &taskDoc{ID: "parent", State: parentState, Current: "parent-attempt",
+			Attempts: []*attemptDoc{{ID: "parent-attempt", State: parentState}}}
+		child := &taskDoc{ID: "child", State: "pending"}
+		run := &runDoc{State: "running", Tasks: []*taskDoc{parent, child},
+			Edges: []edgeDoc{{Parent: parent.ID, Child: child.ID}}}
+		if settleImpossibleDependents(&transitions{}, run) {
+			t.Fatalf("%s parent: never-started dependent was settled: %+v", parentState, child)
+		}
+		refreshRunState(run)
+		if child.State != "pending" || run.State != "held" {
+			t.Fatalf("%s parent: child=%s run=%s, want pending/held", parentState, child.State, run.State)
+		}
 	}
-	if child.State != "cancelled" || child.Reason != "dependency_failed" || run.State != "failed" {
-		t.Fatalf("child=%+v run_state=%s", child, run.State)
+}
+
+// gormlin_bugs:500 as observed (run 5f41c02c): the reviewed task and the second
+// reviewer are cancelled and the escalating reviewer is the last pending task.
+// It settles and the run ends instead of reporting one active task forever.
+func TestObservedZombieRunEnds(t *testing.T) {
+	work := &taskDoc{ID: "codeview3", State: "cancelled", Current: "w3",
+		Attempts: []*attemptDoc{{ID: "w3", State: "cancelled"}}}
+	solAttempt := &attemptDoc{ID: "sol-1", State: "completed", Verdict: &verdictDoc{Decision: "reject",
+		Outcome: seam.DAGVerdictEscalating, ReviewedTaskID: work.ID, ReviewedAttemptID: "w2"}}
+	sol := &taskDoc{ID: "codeview3_sol", State: "pending", Current: solAttempt.ID, Attempts: []*attemptDoc{solAttempt}}
+	rev2 := &taskDoc{ID: "codeview3_rev2", State: "cancelled"}
+	run := &runDoc{State: "running", Tasks: []*taskDoc{work, sol, rev2},
+		Edges: []edgeDoc{{Parent: work.ID, Child: sol.ID}, {Parent: work.ID, Child: rev2.ID}}}
+	if !settleImpossibleDependents(&transitions{}, run) {
+		t.Fatal("escalating reviewer of a cancelled task did not settle")
+	}
+	refreshRunState(run)
+	if sol.State != "cancelled" || sol.Reason != "reviewed_task_cancelled" || run.State != "cancelled" {
+		t.Fatalf("reviewer=%s/%s run=%s, want cancelled/reviewed_task_cancelled/cancelled", sol.State, sol.Reason, run.State)
 	}
 }
 

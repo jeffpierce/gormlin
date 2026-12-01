@@ -6,8 +6,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// settleImpossibleDependents ends pending work whose parent is terminal
-// without success. Queued retries retain their chance to replace that parent.
+// settleImpossibleDependents ends a reviewer whose escalation can never start:
+// its last verdict escalates the task it reviewed, and that task is terminal
+// without success and has no queued retry. Queued retries retain their chance
+// to replace that parent.
+//
+// Only that reviewer shape is settled. A dependent that never started (no
+// current attempt) stays pending under a failed or cancelled parent, so the run
+// holds for the operator and a later retry of the parent revives it; settling
+// it would end the run and lose that retry path (zombie review of 3da554a14,
+// TestTransientRetryGivesUpAtTheBudget).
 func settleImpossibleDependents(rec *transitions, r *runDoc) bool {
 	changed := false
 	for _, task := range r.Tasks {
@@ -18,9 +26,12 @@ func settleImpossibleDependents(rec *transitions, r *runDoc) bool {
 		if dependency == nil {
 			continue
 		}
+		if task.Current == "" {
+			continue
+		}
 		attempt := r.currentAttempt(task)
-		if task.Current != "" && (attempt == nil || attempt.State != "completed" || attempt.Verdict == nil ||
-			attempt.Verdict.Outcome != seam.DAGVerdictEscalating || attempt.Verdict.ReviewedTaskID != dependency.ID) {
+		if attempt == nil || attempt.State != "completed" || attempt.Verdict == nil ||
+			attempt.Verdict.Outcome != seam.DAGVerdictEscalating || attempt.Verdict.ReviewedTaskID != dependency.ID {
 			continue
 		}
 		cause := "dependency_failed"
