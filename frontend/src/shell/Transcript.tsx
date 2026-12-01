@@ -204,7 +204,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   }
 
   if (segment.kind === 'image') {
-    if (segment.generated) return <GeneratedImageView block={segment.block} info={segment.generated} rowStateKey={selfKey} />;
+    if (segment.generated) return <GeneratedImageView block={segment.block} info={segment.generated} rowStateKey={selfKey} presentation={{ conversationId: parentConversationId, source: 'generated' }} />;
     return <div className="gormlinTranscript__image"><VerifiedImageView image={{ uri: segment.block.uri, mediaType: segment.block.mediaType, size: segment.block.size }} alt={segment.block.filename || 'Attached image'} rowStateKey={selfKey} /></div>;
   }
 

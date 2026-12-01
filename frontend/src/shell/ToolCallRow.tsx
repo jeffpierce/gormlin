@@ -45,6 +45,7 @@ export interface ToolCallRowProps {
   /** The status in words for assistive technology, when the vocabulary word would not be true (a command moved to the background). */
   readonly spokenState?: string;
   readonly rowStateKey: string;
+  readonly conversationId?: string;
 }
 
 function hostMetadataPreview(value: unknown): Record<string, string | number | boolean> | undefined {
@@ -68,7 +69,7 @@ function inputText(value: unknown): string {
 
 export function ToolCallRow({
   status, name, summary, detail, stateWord, durationMs, startedAt, completedAt, running, defaultExpanded = false, toolCallId, arguments: input, rowStateKey,
-  contextMenuInput, contextMenuOutput,
+  contextMenuInput, contextMenuOutput, conversationId,
   blocks, resultMetadata, originalResult, structuredContent, historyRef, action, spokenState,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useTranscriptRowValue(rowStateKey, 'tool.auditOpen', false);
@@ -117,7 +118,7 @@ export function ToolCallRow({
     time={time} duration={duration} expanded={expanded} onToggle={() => setExpanded((value) => !value)} action={action}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
-      ? <ToolResultContent blocks={shownBlocks ?? []} rowStateKey={rowStateKey} />
+      ? <ToolResultContent blocks={shownBlocks ?? []} rowStateKey={rowStateKey} conversationId={conversationId} />
       : <pre className="toolCallRow__sourceText">{outputFallback}</pre>}
     {shortened && <div className="toolCallRow__fullOutput">
       <button type="button" className="target-size toolCallRow__copyButton" disabled={loadingFull} onClick={showFull}>{loadingFull ? 'Loading…' : 'Show full output'}</button>

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { TranscriptRow } from './TranscriptRow';
+import { TranscriptInboxImages } from './TranscriptInboxImages';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import { stateFor } from '../state-vocab';
 import type { Outcome } from '../bridge/generated/childResult.gen';
@@ -64,7 +65,7 @@ export function ChildResultCard({ declaration, itemID, content, onOpenLink, rowS
  * A worker's result delivered to the agent is the agent's input, not the
  * person's conversation: it starts as ONE line (task title: first line of the
  * reply, or the host's note when there is none) and opens on request. */
-function WorkerResultRow({ facts, onOpenLink, rowStateKey, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void; readonly rowStateKey: string }) {
+function WorkerResultRow({ facts, onOpenLink, rowStateKey, parentConversationId, ...open }: OpenProps & { readonly facts: ChildResultFacts; readonly onOpenLink?: (url: string) => void; readonly rowStateKey: string }) {
   const { label } = useChildResultLabel(facts.resultID);
   const status = statusFor(facts.outcome);
   const word: string = facts.admissionDecision?.label ?? status.word;
@@ -77,7 +78,7 @@ function WorkerResultRow({ facts, onOpenLink, rowStateKey, ...open }: OpenProps 
   const summary = expanded ? title : [title, oneLine(hasReply ? facts.finalText : note)].filter((part) => part !== '').join(': ');
   const calls = `${facts.toolCalls} tool call${facts.toolCalls === 1 ? '' : 's'}`;
   const quiet = facts.quietTurns;
-  return <TranscriptRow kind="worker" stateKind={status.kind} contextMenuMessageId={facts.resultID}
+  return <><TranscriptRow kind="worker" stateKind={status.kind} contextMenuMessageId={facts.resultID}
     contextMenuMarkdown={hasReply ? facts.finalText : note} contextMenuFailed={false} glyph={<StatusIndicator state={status} showWord={false} />}
     name={agent} summary={summary} stateWord={word} stateColor={status.textColorToken}
     ariaLabel={`Child result from ${agent}${title ? `, ${title}` : ''}, ${word}${facts.admissionDecision || !expanded ? `: ${oneLine(hasReply ? facts.finalText : note)}` : ''}`}
@@ -90,7 +91,7 @@ function WorkerResultRow({ facts, onOpenLink, rowStateKey, ...open }: OpenProps 
         : <p className="childResultCard__meta">{calls}</p>}
       {quiet > 0 ? <p className="childResultCard__meta">{quiet === 1 ? '1 earlier turn' : `${quiet} earlier turns`} ended with no text while this child's own work ran; recorded without waking this conversation.</p> : null}
     </div>
-    <OpenChild resultID={facts.resultID} {...open} />
+    <OpenChild resultID={facts.resultID} parentConversationId={parentConversationId} {...open} />
     <details className="toolCallRow__resultDetails" open={technicalOpen}><summary className="toolCallRow__resultDetailsSummary" onClick={(event) => { event.preventDefault(); setTechnicalOpen((value) => !value); }}>Technical details</summary>
       <dl className="toolCallRow__resultDetailsBody">
         <dt>{facts.admissionDecision ? 'Dispatch outcome' : 'Outcome'}</dt><dd>{facts.outcome}</dd>
@@ -99,5 +100,7 @@ function WorkerResultRow({ facts, onOpenLink, rowStateKey, ...open }: OpenProps 
         {quiet > 0 ? <><dt>Quiet turns folded</dt><dd>{quiet}</dd></> : null}
       </dl>
     </details>
-  </TranscriptRow>;
+  </TranscriptRow>
+  <TranscriptInboxImages images={facts.images} rowStateKey={rowStateKey} conversationId={parentConversationId} source="child_result" />
+  </>;
 }
