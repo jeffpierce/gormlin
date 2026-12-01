@@ -38,6 +38,7 @@ func (f *TranscriptFiles) logParsed(conversationID string, bytes int64, state *t
 		caller, wait = holder.site, holder.wait
 	}
 	noteTranscriptRead(caller, readParsed, "", bytes, parse)
+	f.noteBootParsedRead(conversationID, bytes, len(state.ordered))
 	level := slog.LevelDebug
 	if bytes >= parseLogBytes || parse >= parseLogSlow || wait >= parseLogSlow {
 		level = slog.LevelInfo

@@ -35,10 +35,13 @@ func (f *TranscriptFiles) hasFact(conversationID, fact string) (bool, error) {
 var bootPassNames = [...]string{"rollovers", "interrupted_turns", "inbox"}
 
 type bootPassTimes struct {
-	mu     sync.Mutex
-	took   map[string]time.Duration
-	files  int
-	logged bool
+	mu        sync.Mutex
+	took      map[string]time.Duration
+	bytesRead map[string]int64
+	linesRead map[string]int64
+	pending   map[string]string
+	files     int
+	logged    bool
 }
 
 // notePass records how long one restart pass took over files transcripts and,
@@ -47,9 +50,14 @@ type bootPassTimes struct {
 // (by reason), the transcripts parsed (by why), and each part's milliseconds,
 // so a slow start names its cause.
 func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
-	b := &f.boot
+	b := f.bootState()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	for id, openedBy := range b.pending {
+		if bootPassForOpenReason(openedBy) == name {
+			delete(b.pending, id)
+		}
+	}
 	if b.logged {
 		return
 	}
@@ -74,6 +82,56 @@ func (f *TranscriptFiles) notePass(name string, started time.Time, files int) {
 		"files", b.files, "transcripts_known", r.known, "summaries_reused", r.reused, "summaries_rebuilt", r.rebuilt,
 		"rebuilt_by", countText(r.rebuiltBy), "transcripts_parsed", r.parsed, "parsed_for", countText(r.parsedBy),
 		"summaries_ms", r.took.Milliseconds(),
-		"rollovers_ms", b.took["rollovers"].Milliseconds(), "interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(),
-		"inbox_ms", b.took["inbox"].Milliseconds(), "total_ms", total.Milliseconds())
+		"rollovers_ms", b.took["rollovers"].Milliseconds(), "rollovers_bytes_read", b.bytesRead["rollovers"],
+		"rollovers_lines_decoded", b.linesRead["rollovers"],
+		"interrupted_turns_ms", b.took["interrupted_turns"].Milliseconds(), "interrupted_turns_bytes_read", b.bytesRead["interrupted_turns"],
+		"interrupted_turns_lines_decoded", b.linesRead["interrupted_turns"],
+		"inbox_ms", b.took["inbox"].Milliseconds(), "inbox_bytes_read", b.bytesRead["inbox"],
+		"inbox_lines_decoded", b.linesRead["inbox"], "discord_bytes_read", b.bytesRead["discord"],
+		"discord_lines_decoded", b.linesRead["discord"], "total_ms", total.Milliseconds())
+}
+
+func (f *TranscriptFiles) noteBootPassRead(name string, bytes, lines int64) {
+	b := f.bootState()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.bytesRead == nil {
+		b.bytesRead = make(map[string]int64, len(bootPassNames))
+		b.linesRead = make(map[string]int64, len(bootPassNames))
+	}
+	b.bytesRead[name] += bytes
+	b.linesRead[name] += lines
+}
+
+func (f *TranscriptFiles) noteBootParsedRead(id string, bytes int64, lines int) {
+	b := f.bootState()
+	b.mu.Lock()
+	name := b.pending[id]
+	delete(b.pending, id)
+	b.mu.Unlock()
+	pass := bootPassForOpenReason(name)
+	if pass != "" {
+		f.noteBootPassRead(pass, bytes, int64(lines))
+		book := f.book()
+		book.mu.Lock()
+		book.stats.parsed[name]++
+		book.mu.Unlock()
+	}
+}
+
+func bootPassForOpenReason(reason string) string {
+	switch reason {
+	case "rollover_successor":
+		return "rollovers"
+	case "interrupted_turn":
+		return "interrupted_turns"
+	case "waiting_message":
+		return "inbox"
+	case "discord":
+		return "discord"
+	case "policy_hold":
+		return "interrupted_turns"
+	default:
+		return ""
+	}
 }
