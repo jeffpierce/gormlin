@@ -143,11 +143,23 @@ func compatibleFilename(name, family, media string) string {
 	case "text/typescript":
 		preferred = ".ts"
 	}
+	// Map order is random: keep the preferred extension when it fits, else the
+	// lexicographically first one, so an update names the file the same way every time.
+	best := ""
 	for ext, info := range extensions {
-		if ext != ".jpeg" && info.family == family && info.mediaType == media {
-			preferred = ext
+		if ext == ".jpeg" || info.family != family || info.mediaType != media {
+			continue
+		}
+		if ext == preferred {
+			best = ext
 			break
 		}
+		if best == "" || ext < best {
+			best = ext
+		}
+	}
+	if best != "" {
+		preferred = best
 	}
 	return strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)) + preferred
 }

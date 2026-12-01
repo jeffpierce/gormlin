@@ -46,3 +46,13 @@ func decodeReceipt(t *testing.T, result tools.ToolResult) Receipt {
 	}
 	return r
 }
+
+// compatibleFilename walked a map when retargeting, so the same update could name
+// the file Plan.htm or Plan.html. It must be the same every time.
+func TestCompatibleFilenameIsDeterministic(t *testing.T) {
+	for i := 0; i < 300; i++ {
+		if got := compatibleFilename("Plan.md", "html", "text/html"); got != "Plan.html" {
+			t.Fatalf("run %d: got %s", i, got)
+		}
+	}
+}
