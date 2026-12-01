@@ -33,7 +33,9 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 		} else if unfinishedOutsideProcess(entry.sum.OpenAdmissions, inProcess) {
 			f.noteOpened(entry.id, "interrupted_turn")
 			var n int
-			n, scanErr = f.settleConversationAdmissions(ctx, entry.id, inProcess)
+			var stats transcriptScanStats
+			n, stats, scanErr = f.settleConversationAdmissionsNewest(ctx, entry.id, entry.sum.OpenAdmissions, inProcess)
+			f.noteBootPassRead("interrupted_turns", stats.bytes, stats.lines)
 			settled += n
 		}
 		if scanErr != nil {
@@ -54,32 +56,6 @@ func unfinishedOutsideProcess(open []string, inProcess func(string) bool) bool {
 		}
 	}
 	return false
-}
-
-func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conversationID string, inProcess func(string) bool) (int, error) {
-	results, _, admissions, err := f.TerminalResults(ctx, conversationID)
-	if err != nil {
-		return 0, err
-	}
-	closed := map[string]bool{}
-	for _, r := range results {
-		closed[r.OperationID] = true
-	}
-	settled := 0
-	for op, adm := range admissions {
-		if closed[op] || (inProcess != nil && inProcess(op)) {
-			continue
-		}
-		payload, err := interruptedResultPayload(conversationID, adm, interruptedStop{})
-		if err != nil {
-			return settled, err
-		}
-		if _, err = f.AppendResult(ctx, conversationID, op, adm.Generation, payload, nil, nil); err != nil {
-			return settled, err
-		}
-		settled++
-	}
-	return settled, nil
 }
 
 func interruptedResultPayload(conversationID string, adm AdmissionLine, stop interruptedStop) (json.RawMessage, error) {

@@ -41,7 +41,9 @@ func (f *TranscriptFiles) scanInboxRestore(ctx context.Context, archived bool) (
 		case len(entry.sum.WaitingInbox) > 0 || entry.sum.InboxUnread != "":
 			f.noteOpened(entry.id, "waiting_message")
 			var items []restoredInboxItem
-			items, scanErr = f.readInboxRestore(ctx, entry.id, archived)
+			var stats transcriptScanStats
+			items, stats, scanErr = f.readInboxRestoreNewest(ctx, entry.id, archived, entry.sum)
+			f.noteBootPassRead("inbox", stats.bytes, stats.lines)
 			out = append(out, items...)
 		}
 		if scanErr != nil {

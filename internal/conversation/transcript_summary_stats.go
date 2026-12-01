@@ -78,16 +78,19 @@ func (b *summaryBook) rebuiltTotal() int {
 	return total
 }
 
-// noteOpened counts a transcript a start pass opens because its summary says
-// the pass has work in it. It is a parse when this process does not hold the
-// transcript already.
+// noteOpened records the pass that may parse a transcript because its summary
+// says the pass has work in it. The parse tally is updated only if open really
+// parses the transcript; a chunk scan can therefore register and finish with
+// no parse counted.
 func (f *TranscriptFiles) noteOpened(id, reason string) {
 	parsed := f.openState(id) == nil
 	if !parsed {
 		return
 	}
-	b := f.book()
-	b.mu.Lock()
-	b.stats.parsed[reason]++
-	b.mu.Unlock()
+	f.boot.mu.Lock()
+	if f.boot.pending == nil {
+		f.boot.pending = make(map[string]string)
+	}
+	f.boot.pending[id] = reason
+	f.boot.mu.Unlock()
 }
