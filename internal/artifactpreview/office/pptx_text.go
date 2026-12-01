@@ -1,6 +1,8 @@
 package office
 
 import (
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -60,20 +62,100 @@ func wrapOfficeText(s string, width int) []string {
 func pptColor(n node, archives ...*archive) string {
 	for _, c := range n.Kids {
 		if c.Name == "srgbClr" {
-			if safe := pptRGB(c.attr("val")); safe != "" {
-				return safe
-			}
+			return pptColorNode(c, nil)
 		}
 		if c.Name == "schemeClr" {
 			if len(archives) > 0 && archives[0] != nil {
-				if color := archives[0].theme[c.attr("val")]; color != "" {
-					return color
-				}
+				return pptColorNode(c, archives[0])
 			}
 			return "#000000"
 		}
 	}
 	return ""
+}
+
+func pptColorNode(n node, z *archive) string {
+	color := ""
+	switch n.Name {
+	case "srgbClr":
+		color = pptRGB(n.attr("val"))
+	case "schemeClr":
+		if z != nil {
+			color = z.theme[n.attr("val")]
+		}
+	}
+	if color == "" {
+		return ""
+	}
+	r, g, b := parsePPTColor(color)
+	h, s, l := rgbToHSL(r, g, b)
+	for _, transform := range n.Kids {
+		value, err := strconv.ParseFloat(transform.attr("val"), 64)
+		if err != nil {
+			continue
+		}
+		switch transform.Name {
+		case "lumMod":
+			l *= value / 100000
+		case "lumOff":
+			l += value / 100000
+		}
+		if l < 0 {
+			l = 0
+		} else if l > 1 {
+			l = 1
+		}
+	}
+	r, g, b = hslToRGB(h, s, l)
+	return fmt.Sprintf("#%02X%02X%02X", r, g, b)
+}
+
+func parsePPTColor(color string) (int, int, int) {
+	var r, g, b int
+	fmt.Sscanf(color, "#%02X%02X%02X", &r, &g, &b)
+	return r, g, b
+}
+
+func rgbToHSL(r, g, b int) (float64, float64, float64) {
+	rf, gf, bf := float64(r)/255, float64(g)/255, float64(b)/255
+	max, min := math.Max(rf, math.Max(gf, bf)), math.Min(rf, math.Min(gf, bf))
+	delta, l := max-min, (max+min)/2
+	if delta == 0 {
+		return 0, 0, l
+	}
+	s := delta / (1 - math.Abs(2*l-1))
+	h := 0.0
+	switch max {
+	case rf:
+		h = math.Mod((gf-bf)/delta, 6)
+	case gf:
+		h = (bf-rf)/delta + 2
+	default:
+		h = (rf-gf)/delta + 4
+	}
+	return h / 6, s, l
+}
+
+func hslToRGB(h, s, l float64) (int, int, int) {
+	c := (1 - math.Abs(2*l-1)) * s
+	x := c * (1 - math.Abs(math.Mod(h*6, 2)-1))
+	m := l - c/2
+	r, g, b := 0.0, 0.0, 0.0
+	switch int(h * 6) {
+	case 0:
+		r, g = c, x
+	case 1:
+		r, g = x, c
+	case 2:
+		g, b = c, x
+	case 3:
+		g, b = x, c
+	case 4:
+		r, b = x, c
+	default:
+		r, b = c, x
+	}
+	return int(math.Round((r + m) * 255)), int(math.Round((g + m) * 255)), int(math.Round((b + m) * 255))
 }
 func slideNumber(s string) int {
 	base := strings.TrimSuffix(s[strings.LastIndex(s, "slide")+5:], ".xml")

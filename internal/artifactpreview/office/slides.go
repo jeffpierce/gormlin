@@ -180,11 +180,11 @@ func renderPPTShape(b *strings.Builder, n node, z *archive, notes *[]string) {
 			}
 		}
 		if c := findNodes(n, "srgbClr"); len(c) > 0 {
-			if safe := pptRGB(c[0].attr("val")); safe != "" {
-				color = safe
+			if resolved := pptColorNode(c[0], z); resolved != "" {
+				color = resolved
 			}
 		} else if c := findNodes(n, "schemeClr"); len(c) > 0 {
-			if resolved := z.theme[c[0].attr("val")]; resolved != "" {
+			if resolved := pptColorNode(c[0], z); resolved != "" {
 				color = resolved
 			}
 		}
