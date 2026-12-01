@@ -70,13 +70,15 @@ type Service struct {
 	cancelRecoverFailing diag.Transition
 }
 type holdState struct {
-	reason string
-	until  time.Time
-	delay  time.Duration
-	first  time.Time
-	tries  int
-	warned bool
-	parked bool // its conversation no longer exists: it waits for one to come back, not for a timer
+	reason             string
+	until              time.Time
+	delay              time.Duration
+	first              time.Time
+	tries              int
+	nonContentionTries int
+	warned             bool
+	parked             bool // its conversation no longer exists: it waits for one to come back, not for a timer
+	parkReceipt        bool // parked INFO already emitted during this uninterrupted hold episode
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -142,13 +144,19 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	prior := s.holds[run]
 	now := time.Now()
 	tries, first, warned := 1, now, false
+	nonContentionTries := 0
 	if prior.tries > 0 {
 		// A streak ends only when a pass succeeds. Changes in the failing stage
 		// or cause still belong to the same outage for this run.
 		tries, first, warned = prior.tries+1, prior.first, prior.warned
+		nonContentionTries = prior.nonContentionTries
 		if first.IsZero() {
 			first = now
 		}
+	}
+	contention := dag.IsDAGContention(err)
+	if !contention {
+		nonContentionTries++
 	}
 	delay := prior.delay * 2
 	if delay < time.Second {
@@ -160,25 +168,30 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	var typed seam.TypedError
 	parked := errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
 	if !parked {
-		attrs := []any{"run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err), "elapsed", elapsed, "retry_in", delay,
-			"effect", "this run was not advanced at the " + stage + " step; it is tried again after retry_in, other runs continue"}
-		if tries >= 3 || now.Sub(first) >= 30*time.Second {
+		attrs := []any{"run_id", run, "hold_reason", reason, "stage", stage, causeAttr(err),
+			"effect", "this run was not advanced at the " + stage + " step; it is retried automatically, other runs continue"}
+		if (!contention && nonContentionTries >= 3) || now.Sub(first) >= 30*time.Second {
 			if !warned {
+				operatorAction := "inspect the held run and address the cause before retrying"
+				if contention {
+					operatorAction = "check again if the in-progress admission does not settle; retries continue automatically"
+				}
 				s.cfg.Logger.Warn("DAG run is stuck; inspect its reconciliation hold", append(attrs,
-					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds(),
-					"operator_action", "inspect the held run and address the cause before retrying")...)
+					"consecutive_attempts", tries,
+					"operator_action", operatorAction)...)
 			}
 			warned = true
 		} else {
-			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
+			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries)...)
 		}
 	}
+	parkReceipt := prior.parkReceipt || parked
 	if _, exists := s.holds[run]; !exists && len(s.holds) >= 4096 {
 		s.makeHoldRoom(run)
 	}
 	s.holds[run] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
-		parked: parked}
-	if parked && !prior.parked {
+		nonContentionTries: nonContentionTries, parked: parked, parkReceipt: parkReceipt}
+	if parked && !prior.parkReceipt {
 		s.cfg.Logger.Info("DAG run parked: parent conversation no longer exists", "receipt", true, "run_id", run,
 			"cause", causeKey(err), "effect", "run waits for its parent conversation to return")
 	}
@@ -197,7 +210,7 @@ func (s *Service) endHold(run seam.OpaqueID, outcome string) {
 	delete(s.holds, run)
 	if prior.warned {
 		attrs := []any{"receipt", true, "run_id", run, "ended_as", outcome,
-			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries, "outage_ms", time.Since(prior.first).Milliseconds()}
+			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries}
 		if outcome == "recovered" {
 			s.cfg.Logger.Info("DAG reconciliation recovered", append(attrs, "recovered", true)...)
 		} else {
@@ -229,8 +242,7 @@ func (s *Service) makeHoldRoom(except seam.OpaqueID) {
 		delete(s.holds, victim)
 		if hold.warned {
 			s.cfg.Logger.Info("DAG reconciliation hold tracking evicted", "receipt", true, "run_id", victim,
-				"ended_as", "evicted", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries,
-				"outage_ms", time.Since(hold.first).Milliseconds())
+				"ended_as", "evicted", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries)
 		}
 	}
 }

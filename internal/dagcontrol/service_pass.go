@@ -219,6 +219,12 @@ func (s *Service) passRun(pass context.Context, run seam.DAGRunSummary, remainin
 // counted under runs_write_unconfirmed, so the pass event cannot read as observed. A clean pass before
 // the backoff is due may skip the failed stage, so only a due pass recovers an active run's hold.
 func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage string, err error, started time.Time, due bool) runResult {
+	if err != nil && !s.settledRun(run) {
+		// The current summary supersedes any settlement remembered for an older
+		// revision or a run that has reopened. Do this before hold-capacity
+		// eviction can mistake that stale entry for a settled run.
+		delete(s.settled, run.RunID)
+	}
 	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
 		unit.Count("runs_interrupted", 1)
 		unit.Count("runs_interrupted."+stage, 1)
