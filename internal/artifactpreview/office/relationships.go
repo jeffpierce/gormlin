@@ -14,7 +14,8 @@ type relationship struct {
 	Type   string `xml:"Type,attr"`
 }
 
-// parseRelationships records external targets as metadata only. No URL is ever opened.
+// parseRelationships records external targets as metadata only. No URL is opened.
+// OPC package-relative ../ targets are checked after resolution against the package root.
 func parseRelationships(data []byte) (map[string]relationship, error) {
 	if err := tokens(data, func(xml.Token) error { return nil }); err != nil {
 		return nil, err
@@ -25,29 +26,25 @@ func parseRelationships(data []byte) (map[string]relationship, error) {
 	if err := xml.Unmarshal(data, &doc); err != nil {
 		return nil, previewError(ErrXMLInvalid, err)
 	}
-	out := make(map[string]relationship, len(doc.Items))
+	out := map[string]relationship{}
 	for _, r := range doc.Items {
 		if r.ID == "" || r.Target == "" {
 			continue
 		}
-		if r.Mode != "External" {
-			if strings.Contains(r.Target, "://") || strings.HasPrefix(r.Target, "//") {
-				return nil, previewError(ErrArchiveInvalid, fmt.Errorf("internal relationship has a remote target"))
-			}
-			clean := path.Clean(strings.ReplaceAll(r.Target, "\\", "/"))
-			if clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
-				return nil, previewError(ErrArchiveInvalid, fmt.Errorf("relationship escapes package"))
-			}
-			r.Target = clean
+		if r.Mode != "External" && (strings.Contains(r.Target, "://") || strings.HasPrefix(r.Target, "//")) {
+			return nil, previewError(ErrArchiveInvalid, fmt.Errorf("internal relationship has remote target"))
 		}
+		r.Target = strings.ReplaceAll(r.Target, "\\", "/")
 		out[r.ID] = r
 	}
 	return out, nil
 }
 
 func resolvePart(base, target string) string {
-	if strings.HasPrefix(target, "/") {
-		return path.Clean(strings.TrimPrefix(target, "/"))
+	target = strings.TrimPrefix(target, "/")
+	resolved := path.Clean(path.Join(path.Dir(base), target))
+	if resolved == ".." || strings.HasPrefix(resolved, "../") || path.IsAbs(resolved) {
+		return ""
 	}
-	return path.Clean(path.Join(path.Dir(base), target))
+	return resolved
 }
