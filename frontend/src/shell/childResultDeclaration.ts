@@ -1,6 +1,7 @@
 import type { InboxChildResultKind } from '../bridge/generated/conversationInbox.gen';
 import { ChildResultDeliveryShape, ChildResultInputSchema, type ChildResultInput, type Outcome } from '../bridge/generated/childResult.gen';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { resultBlocks, type ToolResultBlock } from './transcriptModel';
 
 const KIND: InboxChildResultKind = 'child_result.v1';
 // Exhaustive over the generated union, so a new host outcome fails tsc here.
@@ -11,6 +12,7 @@ export interface ChildResultFacts {
   readonly resultID: string;
   readonly outcome: Outcome;
   readonly finalText: string;
+  readonly images: readonly Extract<ToolResultBlock, { kind: 'image' }>[];
   readonly note: string;
   readonly toolCalls: number;
   /** Quiet turns the host folded into this result: turns the child ended with no text while its own work ran. */
@@ -60,6 +62,7 @@ export function decodeChildResult(declaration: unknown, content: string): ChildR
   if (quiet !== undefined && !count(object(quiet)?.count)) return fail('quiet_turns has no count');
   const blocks = object(observation.response)?.blocks;
   if (observation.response !== undefined && !Array.isArray(blocks)) return fail('its response has no blocks');
+  const responseImages = resultBlocks(observation.response).filter((block): block is Extract<ToolResultBlock, { kind: 'image' }> => block.kind === 'image');
   const texts = (Array.isArray(blocks) ? blocks : []).map(object)
     .filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block!.text as string);
   const agentID = typeof object(observation.child)?.standing_agent_id === 'string' ? object(observation.child)!.standing_agent_id as string : '';
@@ -79,7 +82,7 @@ export function decodeChildResult(declaration: unknown, content: string): ChildR
     admissionDecision = { label: held ? 'Earlier dispatch held' : error !== undefined ? 'Earlier dispatch refused' : 'Earlier dispatch not admitted',
       reason: (held ? holdReason || errorMessage : errorMessage || holdReason) || 'No reason was recorded for this dispatch decision.' };
   }
-  return { ok: true, facts: { resultID, outcome: outcome as Outcome, finalText: texts.join('\n'), note: transcript.final_text_note ?? '', toolCalls: transcript.tool_calls, quietTurns: quiet?.count ?? 0, agentID, admissionDecision } };
+  return { ok: true, facts: { resultID, outcome: outcome as Outcome, finalText: texts.join('\n'), images: responseImages, note: transcript.final_text_note ?? '', toolCalls: transcript.tool_calls, quietTurns: quiet?.count ?? 0, agentID, admissionDecision } };
 }
 
 const reported = new Set<string>();

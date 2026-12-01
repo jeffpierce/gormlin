@@ -6,38 +6,45 @@ import { stateFor } from '../state-vocab';
 import { useStoredVerifiedImage, useVerifiedImage, type VerifiedImageInput } from './useVerifiedImage';
 import './VerifiedImageView.css';
 import { useTranscriptRowValue } from './TranscriptRowState';
+import { reportImagePresented, reportImageUnavailable, type ImagePresentationContext } from './imagePresentationReceipt';
 
-type Props = { readonly image: VerifiedImageInput; readonly alt: string; readonly className?: string; readonly rowStateKey?: string };
+type Props = { readonly image: VerifiedImageInput; readonly alt: string; readonly className?: string; readonly rowStateKey?: string; readonly presentation?: ImagePresentationContext };
 
 export function VerifiedImageView(props: Props) {
   return props.rowStateKey === undefined ? <LocalImageView {...props} /> : <TranscriptImageView {...props} rowStateKey={props.rowStateKey} />;
 }
 
-function LocalImageView({ image, alt, className = 'verifiedImageView__image' }: Props) {
+function LocalImageView({ image, alt, className = 'verifiedImageView__image', presentation }: Props) {
   const [open, setOpen] = useState(false);
   const verified = useVerifiedImage(image);
-  return <ImageView image={image} alt={alt} className={className} open={open} setOpen={setOpen} verified={verified} />;
+  return <ImageView image={image} alt={alt} className={className} open={open} setOpen={setOpen} verified={verified} presentation={presentation} />;
 }
 
-function TranscriptImageView({ image, alt, className = 'verifiedImageView__image', rowStateKey }: Props & { readonly rowStateKey: string }) {
+function TranscriptImageView({ image, alt, className = 'verifiedImageView__image', rowStateKey, presentation }: Props & { readonly rowStateKey: string }) {
   const [open, setOpen] = useTranscriptRowValue(rowStateKey, 'image.open', false);
   const verified = useStoredVerifiedImage(image, rowStateKey);
-  return <ImageView image={image} alt={alt} className={className} open={open} setOpen={setOpen} verified={verified} />;
+  return <ImageView image={image} alt={alt} className={className} open={open} setOpen={setOpen} verified={verified} presentation={presentation} />;
 }
 
-function ImageView({ image, alt, className, open, setOpen, verified }: {
+function ImageView({ image, alt, className, open, setOpen, verified, presentation }: {
   readonly image: VerifiedImageInput; readonly alt: string; readonly className: string; readonly open: boolean;
   readonly setOpen: (next: boolean | ((current: boolean) => boolean)) => void;
   readonly verified: ReturnType<typeof useVerifiedImage>;
+  readonly presentation?: ImagePresentationContext;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusRing = useFocusRing({ className: 'verifiedImageView__trigger target-size' });
+  useEffect(() => {
+    if (!presentation) return;
+    if (verified.status === 'failed') reportImageUnavailable(presentation, image.uri, image.size, verified.error ?? 'Image preview unavailable.');
+  }, [image.size, image.uri, presentation, verified.error, verified.status]);
   useEffect(() => { if (verified.status === 'failed') setOpen(false); }, [verified.status]);
   if (verified.status === 'loading') return <div className="verifiedImageView__status"><StatusIndicator state={stateFor('loading')} /><span>Verifying image…</span></div>;
-  if (verified.status === 'failed') return <div className="verifiedImageView__status"><StatusIndicator state={stateFor('failed')} /><span>{verified.error ?? 'Image preview unavailable.'}</span><button type="button" className="target-size" onClick={verified.retry}>Retry</button></div>;
+  if (verified.status === 'failed') return <div className="verifiedImageView__status" role="alert" data-failure-code="image-not-presented"><StatusIndicator state={stateFor('failed')} /><span>{presentation ? 'Image was not shown to the operator: ' : ''}{verified.error ?? 'Image preview unavailable.'}</span><button type="button" className="target-size" onClick={verified.retry}>Retry</button></div>;
   return <>
     <button {...focusRing} ref={triggerRef} type="button" aria-label={`View full size: ${alt}`} onClick={() => setOpen(true)}>
-      <img key={verified.reloadKey} className={className} src={verified.src} alt={alt} onError={verified.reportDecodeFailure} />
+      <img key={verified.reloadKey} className={className} src={verified.src} alt={alt}
+        onLoad={() => { if (presentation) reportImagePresented(presentation, image.uri, image.size); }} onError={verified.reportDecodeFailure} />
     </button>
     <Modal open={open} onClose={() => setOpen(false)} title={alt} returnFocusRef={triggerRef}>
       <img className="verifiedImageView__full" src={verified.src} alt={alt} onError={verified.reportDecodeFailure} />
