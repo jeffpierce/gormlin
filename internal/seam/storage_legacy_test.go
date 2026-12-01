@@ -29,7 +29,7 @@ func TestStorageSettingsReadTheOldCommandKey(t *testing.T) {
 		t.Fatalf("the other fields were not read: %+v %v", got, err)
 	}
 	out, _ := json.Marshal(got)
-	if string(out) != `{"delete_command_jobs_after_hours":1,"archive_work_jobs_after_days":7,"archive_transcripts_after_days":0,"delete_archived_work_jobs_after_days":0,"delete_archived_transcripts_after_days":0,"keep_superseded_run_transcripts":false}` {
+	if string(out) != `{"delete_command_jobs_after_hours":1,"archive_work_jobs_after_days":7,"archive_transcripts_after_days":0,"delete_archived_work_jobs_after_days":0,"delete_archived_transcripts_after_days":0,"keep_superseded_run_transcripts":false,"delete_finished_worktrees_after_hours":24,"worktree_cleanup_every_hours":6}` {
 		t.Fatalf("a save writes the old key again: %s", out)
 	}
 }

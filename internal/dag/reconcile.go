@@ -229,5 +229,9 @@ func refreshRunState(r *runDoc) bool {
 		return false
 	}
 	r.State = state
+	r.EndedAt = ""
+	if state == "completed" || state == "failed" || state == "cancelled" {
+		r.EndedAt = now() // the worktree age policy counts from here (worktree_sweep.go)
+	}
 	return true
 }

@@ -31,6 +31,8 @@ func DefaultStorageSettings() seam.StorageSettings {
 		ArchiveTranscriptsAfterDays:        defaultArchiveTranscriptsAfterDays,
 		DeleteArchivedWorkJobsAfterDays:    defaultDeleteArchivedWorkJobsAfterDays,
 		DeleteArchivedTranscriptsAfterDays: defaultDeleteArchivedTranscriptsAfterDays,
+		DeleteFinishedWorktreesAfterHours:  seam.DefaultDeleteFinishedWorktreesAfterHours,
+		WorktreeCleanupEveryHours:          seam.DefaultWorktreeCleanupEveryHours,
 	}
 }
 
@@ -68,6 +70,8 @@ var storageFields = []storageField{
 	{"archive_transcripts_after_days", "Archive conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.ArchiveTranscriptsAfterDays }},
 	{"delete_archived_work_jobs_after_days", "Delete archived child, DAG and goal jobs after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedWorkJobsAfterDays }},
 	{"delete_archived_transcripts_after_days", "Delete archived conversations after", "days", maxStorageDays, func(s *seam.StorageSettings) *int { return &s.DeleteArchivedTranscriptsAfterDays }},
+	{"delete_finished_worktrees_after_hours", "Delete finished DAG worktrees after", "hours", maxStorageHours, func(s *seam.StorageSettings) *int { return &s.DeleteFinishedWorktreesAfterHours }},
+	{"worktree_cleanup_every_hours", "Check for finished DAG worktrees every", "hours", maxStorageHours, func(s *seam.StorageSettings) *int { return &s.WorktreeCleanupEveryHours }},
 }
 
 // ValidateStorageSettings returns one plain-words problem per refused field; none means admissible.

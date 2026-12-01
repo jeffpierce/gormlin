@@ -47,15 +47,6 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	return Worktree{Path: path, Branch: branch}, nil
 }
 
-// Remove removes the worktree checkout with git; the branch stays. It refuses
-// a worktree with uncommitted changes (git's own rule), so work is never lost.
-func Remove(ctx context.Context, log *slog.Logger, repo, path string) error {
-	if _, err := run(ctx, log, repo, "worktree", "remove", path); err != nil {
-		return fail("worktree_remove", "Cannot remove worktree %q: %v", path, err)
-	}
-	return nil
-}
-
 // ChangedPaths lists every path whose current file in the worktree differs
 // from the run base commit, whether the worker committed the change or not,
 // plus every untracked file. A rename is its deleted source and its added

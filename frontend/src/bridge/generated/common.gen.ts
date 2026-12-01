@@ -1324,6 +1324,8 @@ export interface StorageSettings {
   readonly delete_archived_work_jobs_after_days: number;
   readonly delete_archived_transcripts_after_days: number;
   readonly keep_superseded_run_transcripts: boolean;
+  readonly delete_finished_worktrees_after_hours: number;
+  readonly worktree_cleanup_every_hours: number;
 }
 
 export type StreamEventType = 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started' | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
