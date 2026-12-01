@@ -44,6 +44,9 @@ func TestOversizedLiveHistoryReturnsTrimmedRowsAndLogsCause(t *testing.T) {
 	if receipt["command_id"] != "cmd" || receipt["text"] != nil && receipt["text"] != "" {
 		t.Fatalf("history receipt not reduced to its audit fields: %#v", receipt)
 	}
+	if reply.Payload["truncated"] != true || reply.Payload["dropped_count"] != float64(0) {
+		t.Fatalf("trimmed history did not report its truncation and dropped count: %#v", reply.Payload)
+	}
 	if !strings.Contains(logs.String(), "cause=reply_too_large") || !strings.Contains(logs.String(), "truncated=true") {
 		t.Fatalf("reply truncation cause missing from log: %s", logs.String())
 	}
@@ -105,9 +108,23 @@ func TestLiveControlHistoryRemainsBoundedAfterTrimming(t *testing.T) {
 
 	select {
 	case reply := <-page.posts:
-		if len(reply) >= 16<<20 || !bytes.Contains(reply, []byte(seam.CodeProtocolUnqualified)) ||
-			!bytes.Contains(reply, []byte("reply exceeds its read limit")) {
-			t.Fatalf("trimmed history remained oversized or lacked the bounded error: size=%d", len(reply))
+		var response struct {
+			Payload struct {
+				Receipts     []json.RawMessage `json:"receipts"`
+				Truncated    bool              `json:"truncated"`
+				DroppedCount int               `json:"dropped_count"`
+				Error        json.RawMessage   `json:"error"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(reply, &response); err != nil {
+			t.Fatal(err)
+		}
+		if len(reply) >= 16<<20 || !response.Payload.Truncated || response.Payload.DroppedCount == 0 ||
+			len(response.Payload.Receipts) == 0 || len(response.Payload.Error) != 0 {
+			t.Fatalf("history was not delivered as a bounded, visibly truncated reply: size=%d payload=%+v", len(reply), response.Payload)
+		}
+		if len(response.Payload.Receipts)+response.Payload.DroppedCount != 120_000 {
+			t.Fatalf("truncation count does not account for the history rows: kept=%d dropped=%d", len(response.Payload.Receipts), response.Payload.DroppedCount)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("live control route did not post its bounded reply")

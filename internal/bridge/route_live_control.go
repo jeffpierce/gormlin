@@ -85,7 +85,13 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 		raw, encodeErr := json.Marshal(reply)
 		if encodeErr != nil || len(raw) > 16<<20 {
 			trimLiveControlReply(&reply)
+			reply.Truncated = true
+			dropped := 0
+			reply.DroppedCount = &dropped
 			raw, encodeErr = json.Marshal(reply)
+			if encodeErr == nil && len(raw) > 16<<20 && reply.Receipts != nil {
+				raw, encodeErr = boundLiveControlReceipts(&reply, (16<<20)-1024)
+			}
 			if encodeErr != nil || len(raw) > 16<<20 {
 				reply = liveControlReply{CommandID: reply.CommandID, Error: &liveControlReplyError{
 					Code: seam.CodeProtocolUnqualified, Message: "The retained control reply exceeds its read limit or could not be encoded. Read the command by command_id or request a smaller history; delivery failure does not establish no effect."}}
@@ -100,6 +106,32 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 	if !ok {
 		r.replyRejection(env, rejection, log)
 	}
+}
+
+func boundLiveControlReceipts(reply *liveControlReply, maxBytes int) ([]byte, error) {
+	all := *reply.Receipts
+	low, high := 0, len(all)
+	for low < high {
+		keep := low + (high-low+1)/2
+		dropped := len(all) - keep
+		reply.Receipts = receiptPrefix(all, keep)
+		reply.DroppedCount = &dropped
+		raw, err := json.Marshal(reply)
+		if err == nil && len(raw) <= maxBytes {
+			low = keep
+		} else {
+			high = keep - 1
+		}
+	}
+	dropped := len(all) - low
+	reply.Receipts = receiptPrefix(all, low)
+	reply.DroppedCount = &dropped
+	return json.Marshal(reply)
+}
+
+func receiptPrefix(receipts []seam.LiveControlReceipt, count int) *[]seam.LiveControlReceipt {
+	kept := receipts[:count]
+	return &kept
 }
 
 func trimLiveControlReply(reply *liveControlReply) {
