@@ -214,6 +214,10 @@ func previewReadFailureStatus(digest, cause string) configFileStatus {
 		Message: "Could not read current settings for gormlin.json (" + cause + ")."}
 }
 
+func legacyFileProvenanceMessage() string {
+	return "Legacy gormlin.json values were preserved; no per-key history is available."
+}
+
 func configApplyCause(err error, code seam.Code) string {
 	if code != "" {
 		return string(code)

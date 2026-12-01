@@ -184,7 +184,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			preview := config.PreviewBootstrapFileInput(rawDesired.Config, &input)
 			if legacyFileProvenanceOnly(preview) {
 				status := appliedStatus(configFileStatus{FileDigest: input.Digest}, preview, report.Keys, &rawDesired.Revision)
-				status.Message = "The unchanged gormlin.json has no saved per-key history. Current settings were preserved. To resolve safely, temporarily remove the file keys and save, then add back only the keys the file should override."
+				status.Message = legacyFileProvenanceMessage()
 				lastSeenDigest, lastFailureDigest = input.Digest, ""
 				log.Warn("configuration file values preserved because legacy per-key history is unavailable", "effect", "file_keys_not_reapplied_saved_values_preserved",
 					"module", "config", "cause", "legacy_file_provenance_unknown", "file_digest", input.Digest,
