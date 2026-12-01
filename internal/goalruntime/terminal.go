@@ -106,7 +106,7 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 			slog.Default().Info("goal turn stopped by operator; goal stays active", "module", "goals", "receipt", true,
 				"goal_id", snapshot.GoalID, "operation_id", snapshot.OperationID,
 				"decision_id", decision.DecisionID, "decision", decision.Outcome, "goal_state_observed", view.State,
-				"next_continuation_trigger", "operator's next message in this chat or the 10-minute goal check-in")
+				"next_continuation_trigger", operatorStopContinuationTrigger())
 		}
 	}
 	if len(matchedInterrupts) > 0 {

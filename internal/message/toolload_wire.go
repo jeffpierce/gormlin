@@ -14,11 +14,11 @@ import (
 // and the deferred rest (DESIGN 6.7). It returns nil, and says so, when the
 // role admits nothing that could be deferred.
 func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin *seam.AcceptedOrigin) *toolload.Set {
-	var initial []toolload.InitialLoad
-	if origin != nil && origin.Work != nil && origin.Work.Producer.Kind == seam.DAGRunWorkProducerKind {
-		initial = append(initial, toolload.InitialLoad{Name: "dag", Reason: "jobs_task_worker"})
+	producer := ""
+	if origin != nil && origin.Work != nil {
+		producer = origin.Work.Producer.Kind
 	}
-	set := toolload.New(defs, initial...)
+	set := toolload.New(defs, initialToolLoads(producer)...)
 	log := a.logWith(op.operationID, op.traceID)
 	names := make([]string, len(defs))
 	for i, d := range defs {
@@ -35,6 +35,17 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin 
 		"always_loaded", len(defs)-len(deferred), "initially_loaded", strings.Join(set.InitiallyLoaded(), ","),
 		"initial_load_reasons", set.InitialLoadReasons(), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
 	return set
+}
+
+// initialToolLoads names the deferrable tools the host advertises from the
+// first request of work from this producer: a Jobs task worker starts with
+// dag loaded. The send path and the next-request estimate both use it, so the
+// estimate counts the same schemas the request will carry.
+func initialToolLoads(producerKind string) []toolload.InitialLoad {
+	if producerKind == seam.DAGRunWorkProducerKind {
+		return []toolload.InitialLoad{{Name: "dag", Reason: "jobs_task_worker"}}
+	}
+	return nil
 }
 
 // advertisedDefinitions is what a provider request carries for this operation

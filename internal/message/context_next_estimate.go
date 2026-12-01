@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/provider"
@@ -49,13 +50,18 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	if roleErr != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
 	}
-	if set := toolload.New(defs); set != nil {
-		control := &seam.HostToolControl{Definitions: defs, Deferral: set.Deferral()}
-		defs, _ = control.Advertised(false)
-	}
 	canonical, err := a.store.LoadTranscript(ctx, conversation.ConversationID)
 	if err != nil {
 		return fail(seam.ContextEstimatePreparationUnavailable)
+	}
+	// The next request starts with the same initial loads the send path gives
+	// it (newToolLoad), predicted from who sent the latest turn.
+	producer := estimateProducerKind(canonical)
+	initiallyLoaded := ""
+	if set := toolload.New(defs, initialToolLoads(producer)...); set != nil {
+		control := &seam.HostToolControl{Definitions: defs, Deferral: set.Deferral()}
+		defs, _ = control.Advertised(false)
+		initiallyLoaded = strings.Join(set.InitiallyLoaded(), ",")
 	}
 	if !estimateCoordinateMatches(canonical, conversation) {
 		return fail(seam.ContextEstimateCoordinateChanged)
@@ -122,8 +128,19 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		"config_revision", revision.String(), "execution_mode", mode, "checkpoint_id", out.CheckpointID, "checkpoint_skip_cause", checkpointCause,
 		"body_tokens", body, "tool_tokens", tools, "history_entries", out.HistoryEntries, "canonical_entries", len(canonical.Entries),
 		"summary_bytes", len(projected.ContextSummary), "instructions_bytes", instructionBytes(definition),
-		"keyframe_bytes", len(projected.Keyframe), "skills_index_bytes", len(projected.SkillsIndex))
+		"keyframe_bytes", len(projected.Keyframe), "skills_index_bytes", len(projected.SkillsIndex),
+		"producer_kind", producer, "initially_loaded", initiallyLoaded)
 	return out, nil
+}
+
+// estimateProducerKind is the work producer of the latest turn, the best
+// available prediction of who sends the next one. Empty when the latest turn
+// was not produced by work or its origin was not retained.
+func estimateProducerKind(canonical seam.Transcript) string {
+	if n := len(canonical.Entries); n > 0 && canonical.Entries[n-1].Provenance != nil {
+		return canonical.Entries[n-1].Provenance.ProducerKind
+	}
+	return ""
 }
 
 func instructionBytes(definition *seam.StandingAgentDefinition) int {

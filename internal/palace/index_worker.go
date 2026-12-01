@@ -130,7 +130,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			}
 			if indexStale(err) || indexMemoryMissing(err) {
 				if indexMemoryMissing(err) {
-					s.store.semanticDiagnostic("debug", "palace index worker", "action", "reconcile", "run_id", runID,
+					s.store.log.Debug("palace index worker", "module", string(seam.ModulePalace), "action", "reconcile", "run_id", runID,
 						"database", database, "memory_id", memoryID, "outcome", "deleted", "cause", "memory_missing")
 				}
 				stop = unit.Stage("reconcile")
