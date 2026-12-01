@@ -48,12 +48,14 @@ type ViewerSession struct {
 	log       *slog.Logger
 	opened    time.Time
 	waiting   []viewerRequest
+	waitSeq   uint64
 	waitBound time.Duration
 	done      chan struct{}
 	cause     error
 }
 
 type viewerRequest struct {
+	id    uint64
 	kind  string
 	raw   json.RawMessage
 	env   Envelope

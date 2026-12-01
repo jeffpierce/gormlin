@@ -251,3 +251,22 @@ func TestStartupViewerBoundsQueuedRequestsAndLogsRetirementDrops(t *testing.T) {
 		t.Fatalf("retired queue drop receipt missing: %s", logs.String())
 	}
 }
+
+func TestStartupExpiryRemovesTheRequestWhoseTimerFired(t *testing.T) {
+	at := time.Now()
+	first := Envelope{CorrelationID: "first"}
+	second := Envelope{CorrelationID: "second"}
+	page := &startupPage{}
+	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	session := &ViewerSession{
+		router:  &Router{ch: page, log: log},
+		log:     log,
+		opened:  at,
+		waiting: []viewerRequest{{id: 1, env: first, at: at}, {id: 2, env: second, at: at}},
+	}
+
+	session.expireStartupRequest(2, second)
+	if len(session.waiting) != 1 || session.waiting[0].env.CorrelationID != "first" {
+		t.Fatalf("expiration removed the wrong queued request: %#v", session.waiting)
+	}
+}

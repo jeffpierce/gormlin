@@ -155,8 +155,9 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 			s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), route.deps)
 			return
 		}
-		request := viewerRequest{kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived}
-		request.timer = time.AfterFunc(s.waitBound, func() { s.expireStartupRequest(request.at, env) })
+		s.waitSeq++
+		request := viewerRequest{id: s.waitSeq, kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived}
+		request.timer = time.AfterFunc(s.waitBound, func() { s.expireStartupRequest(request.id, env) })
 		s.waiting = append(s.waiting, request)
 		depth := len(s.waiting)
 		s.mu.Unlock()
@@ -173,11 +174,11 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 	s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), deps)
 }
 
-func (s *ViewerSession) expireStartupRequest(at time.Time, env Envelope) {
+func (s *ViewerSession) expireStartupRequest(id uint64, env Envelope) {
 	s.mu.Lock()
 	removed := false
 	for i := range s.waiting {
-		if s.waiting[i].at.Equal(at) {
+		if s.waiting[i].id == id {
 			s.waiting = append(s.waiting[:i], s.waiting[i+1:]...)
 			removed = true
 			break
