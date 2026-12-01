@@ -3,6 +3,7 @@ import '../primitives/target-size/target-size.css';
 import { observeTranscriptOverflow } from './transcriptOverflowDiagnostics';
 import { reportTranscriptScrollDecision } from './transcriptScrollDiagnostics';
 import { OlderHistoryControl, useTranscriptHistory, type OlderTranscriptHistory } from './TranscriptOlderHistory';
+import { restoreTranscriptPosition, saveTranscriptPosition, takeTranscriptWindowWrite } from './transcriptPosition';
 import './TranscriptViewport.css';
 
 const BOTTOM_TOLERANCE_PX = 24;
@@ -11,6 +12,8 @@ export interface TranscriptViewportProps {
   readonly revision: string;
   readonly children: ReactNode;
   readonly olderHistory?: OlderTranscriptHistory;
+  /** The conversation shown; its position is saved when it is left and restored when it comes back. */
+  readonly positionKey?: string;
 }
 
 function isAtBottom(element: HTMLElement): boolean {
@@ -18,7 +21,7 @@ function isAtBottom(element: HTMLElement): boolean {
 }
 
 /** Owns chat scrolling so transcript rendering stays a pure content surface. */
-export function TranscriptViewport({ revision, children, olderHistory }: TranscriptViewportProps) {
+export function TranscriptViewport({ revision, children, olderHistory, positionKey }: TranscriptViewportProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const followLatestRef = useRef(true);
@@ -150,7 +153,7 @@ export function TranscriptViewport({ revision, children, olderHistory }: Transcr
     const prepended = older.restore(viewport, !followLatestRef.current);
     if (prepended) { programmaticScrollTopRef.current = viewport.scrollTop; geometryRef.current = geometry(viewport); }
     if (!initializedRef.current) {
-      scrollToLatest(viewport);
+      if (restoreTranscriptPosition(positionKey, viewport, () => scrollToLatest(viewport))) followLatestRef.current = false;
       initializedRef.current = true;
     } else if (followLatestRef.current) {
       scrollToLatest(viewport);
@@ -194,6 +197,11 @@ export function TranscriptViewport({ revision, children, olderHistory }: Transcr
   }, []);
 
   useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    return () => { if (viewport !== null) saveTranscriptPosition(positionKey, viewport, followLatestRef.current); };
+  }, []);
+
+  useLayoutEffect(() => {
     const release = (): void => finishScrollbarDrag();
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
@@ -217,12 +225,19 @@ export function TranscriptViewport({ revision, children, olderHistory }: Transcr
     const followBefore = followLatestRef.current;
     const gestureActive = hasActiveScrollGesture();
     const expectedTop = programmaticScrollTopRef.current;
+    const windowWrite = takeTranscriptWindowWrite(viewport);
     if (expectedTop !== null && Math.abs(viewport.scrollTop - expectedTop) < 1) {
       programmaticScrollTopRef.current = null;
       geometryRef.current = current;
       return;
     }
     programmaticScrollTopRef.current = null;
+    // A row-measurement correction or restore by TranscriptWindow is not the user leaving the latest.
+    if (windowWrite && !gestureActive) {
+      geometryRef.current = current;
+      if (followBefore) scrollToLatest(viewport);
+      return;
+    }
     const layoutTop = layoutScrollTopRef.current;
     if (!gestureActive && layoutTop !== null && Math.abs(current.top - layoutTop) < 1) {
       layoutScrollTopRef.current = null;

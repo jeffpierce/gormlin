@@ -12,6 +12,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  /* TranscriptWindow and the older-history restore anchor rows themselves; the browser's own
+     scroll anchoring would move scrollTop a second time, unattributed (gormlin_bugs:548). */
+  overflow-anchor: none;
 }
 
 /* A scroll surface, not a control: it is reached by clicking or programmatic focus, never as a Tab stop, so it wears no pane-sized ring. */
