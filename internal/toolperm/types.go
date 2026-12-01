@@ -42,13 +42,30 @@ type Request struct {
 	Subjects []string
 	Agent    string
 	Scopes   []string
-	Risk     Risk
+	// AuditScopes may redact targets that must remain exact for rule matching.
+	AuditScopes     []string
+	AuditGrantScope string
+	Risk            Risk
 	// Preview is a bounded, secret-free rendering of the call for the card.
 	Preview string
 
 	ConversationID string
 	OperationID    string
 	ToolCallID     string
+}
+
+func (r Request) LoggedScopes() []string {
+	if r.AuditScopes != nil {
+		return r.AuditScopes
+	}
+	return r.Scopes
+}
+
+func (r Request) LoggedGrantScope(fallback string) string {
+	if r.AuditGrantScope != "" {
+		return r.AuditGrantScope
+	}
+	return fallback
 }
 
 // Subject is the call's own, most specific subject.

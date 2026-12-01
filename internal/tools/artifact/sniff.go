@@ -3,11 +3,8 @@ package artifact
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
-	"mime"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,6 +119,23 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 	return d, overridden
 }
 
+// sniffContent trusts the content input contract: the caller has already
+// validated UTF-8, so binary-looking prefixes are ordinary text here.
+func sniffContent(data []byte, name, familyHint, kindHint, languageHint string) (detected, bool) {
+	ext := strings.ToLower(filepath.Ext(name))
+	byExt, known := extensions[ext]
+	d := sniffText(data, byExt, known, familyHint, kindHint, languageHint)
+	if legacyTextKind(kindHint) {
+		d = legacyDetected(kindHint)
+	}
+	overridden := familyHint != "" && familyHint != d.family || kindHint != "" && kindHint != d.family ||
+		languageHint != "" && d.family != "code" || known && byExt.family != d.family
+	if !known && d.family == "text" && ext != "" {
+		d.extension = ext
+	}
+	return d, overridden
+}
+
 func legacyTextKind(kind string) bool {
 	return kind == "html" || kind == "svg" || kind == "markdown" || kind == "mermaid"
 }
@@ -145,12 +159,7 @@ func zipFamily(data []byte, _ detected, _ bool) detected {
 	return classifyZip(r)
 }
 
-func sniffPath(path string, size int64, name, familyHint, kindHint, languageHint string) (detected, bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return detected{}, false, err
-	}
-	defer f.Close()
+func sniffPath(f *os.File, size int64, name, familyHint, kindHint, languageHint string) (detected, bool, error) {
 	if size < 0 || size > MaxFile {
 		return detected{}, false, fmt.Errorf("source exceeds artifact size cap")
 	}
@@ -161,6 +170,7 @@ func sniffPath(path string, size int64, name, familyHint, kindHint, languageHint
 			return detected{}, false, readErr
 		}
 		header = header[:n]
+		header = trimIncompleteUTF8Suffix(header)
 		if bytes.HasPrefix(header, []byte("PK\x03\x04")) || bytes.HasPrefix(header, []byte("PK\x05\x06")) || bytes.HasPrefix(header, []byte("PK\x07\x08")) {
 			zr, zerr := zip.NewReader(f, size)
 			if zerr != nil {
@@ -174,6 +184,30 @@ func sniffPath(path string, size int64, name, familyHint, kindHint, languageHint
 	}
 	d, over := sniff(nil, name, familyHint, kindHint, languageHint)
 	return d, over, nil
+}
+
+func trimIncompleteUTF8Suffix(data []byte) []byte {
+	if len(data) == 0 || utf8.Valid(data) {
+		return data
+	}
+	i := len(data) - 1
+	for i > 0 && data[i]&0xc0 == 0x80 {
+		i--
+	}
+	lead := data[i]
+	want := 0
+	switch {
+	case lead&0xe0 == 0xc0:
+		want = 2
+	case lead&0xf0 == 0xe0:
+		want = 3
+	case lead&0xf8 == 0xf0:
+		want = 4
+	}
+	if want > len(data)-i {
+		return data[:i]
+	}
+	return data
 }
 
 func classifyZip(r *zip.Reader) detected {
@@ -226,53 +260,6 @@ func classifyZip(r *zip.Reader) detected {
 		}
 	}
 	return extensions[".zip"]
-}
-func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
-	sample := data[:min(len(data), 8192)]
-	s := strings.TrimSpace(strings.TrimPrefix(string(sample), "\ufeff"))
-	lower := strings.ToLower(s)
-	switch {
-	case strings.HasPrefix(lower, "<svg") || strings.Contains(lower, "<svg "):
-		return extensions[".svg"]
-	case strings.HasPrefix(lower, "<!doctype html") || strings.HasPrefix(lower, "<html") || strings.Contains(lower, "<html "):
-		return extensions[".html"]
-	case known && ext.family == "markdown":
-		return ext
-	case known && ext.family == "mermaid":
-		return ext
-	case known && ext.family == "html":
-		return ext
-	case known && ext.family == "svg":
-		return ext
-	case known && ext.family == "code" && ext.language == "xml":
-		return ext
-	case json.Valid(data):
-		return extensions[".json"]
-	case known && ext.family == "spreadsheet" && (ext.extension == ".csv" || ext.extension == ".tsv"):
-		return ext
-	case strings.HasPrefix(s, "<?xml"):
-		return extensions[".xml"]
-	case strings.HasPrefix(s, "<"):
-		return extensions[".html"]
-	case known && ext.family == "code":
-		return ext
-	case familyHint == "code" || languageHint != "":
-		d := detected{"code", "text/plain", ".txt", languageHint}
-		if known && ext.family == "code" {
-			d = ext
-		}
-		return d
-	case strings.HasPrefix(s, "# ") || strings.Contains(s, "\n## ") || strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* "):
-		return extensions[".md"]
-	case strings.Contains(s, ",") && strings.Contains(s, "\n"):
-		return extensions[".csv"]
-	default:
-		media, _, err := mime.ParseMediaType(http.DetectContentType(data[:min(len(data), 512)]))
-		if err != nil || strings.HasPrefix(media, "text/") {
-			media = "text/plain"
-		}
-		return detected{"text", media, ".txt", ""}
-	}
 }
 func extensionFor(d detected) string {
 	if d.extension != "" {

@@ -14,26 +14,40 @@ import (
 	fsactions "github.com/jeffpierce/gormlin/internal/tools/fs"
 )
 
-func readSource(ctx context.Context, req request) ([]byte, string, string, string, int64, error) {
+func readSource(ctx context.Context, req request) ([]byte, string, string, *os.File, int64, error) {
 	if req.Content != nil {
 		b := []byte(*req.Content)
-		return b, "content", "", "", int64(len(b)), nil
+		return b, "content", "", nil, int64(len(b)), nil
 	}
 	path, err := fsactions.ResolvePath(ctx, req.Path)
 	if err != nil {
-		return nil, "", "", "", 0, typedCause("ERR-ARTIFACT-PATH", "The source path is not permitted.", err)
+		return nil, "", "", nil, 0, typedCause("ERR-ARTIFACT-PATH", "The source path is not permitted by fs.read.", err)
 	}
-	info, err := os.Stat(path)
+	execution := tools.ExecutionContextFrom(ctx)
+	if execution.AuthorizeAction == nil {
+		return nil, "", "", nil, 0, typed("ERR-ARTIFACT-PATH", "The host could not verify the required fs.read authority.")
+	}
+	if err = execution.AuthorizeAction(ctx, "fs", "read", map[string]any{"path": path}); err != nil {
+		return nil, "", "", nil, 0, typed("ERR-ARTIFACT-PATH", "The source path was refused by fs.read authority: "+err.Error())
+	}
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, "", "", "", 0, typedCause("ERR-ARTIFACT-PATH", "The source file could not be accessed.", err)
+		return nil, "", "", nil, 0, typedCause("ERR-ARTIFACT-PATH", "The source file could not be accessed.", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, "", "", nil, 0, typedCause("ERR-ARTIFACT-PATH", "The source file could not be inspected.", err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, "", "", "", 0, typed("ERR-ARTIFACT-PATH", "The source path must be a regular file.")
+		_ = f.Close()
+		return nil, "", "", nil, 0, typed("ERR-ARTIFACT-PATH", "The source path must be a regular file.")
 	}
 	if info.Size() > MaxFile {
-		return nil, "", "", "", 0, typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
+		_ = f.Close()
+		return nil, "", "", nil, 0, typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
 	}
-	return nil, "path", filepath.Base(path), path, info.Size(), nil
+	return nil, "path", filepath.Base(path), f, info.Size(), nil
 }
 func titleFrom(title, hint string) string {
 	if title != "" {

@@ -99,6 +99,9 @@ func (s Store) PutReader(ctx context.Context, input io.Reader, mediaType string)
 	if s.maxSize() <= 0 {
 		return Ref{}, failure("put", CodeInvalid, nil)
 	}
+	if s.Root == "" || !filepath.IsAbs(s.Root) {
+		return Ref{}, failure("path", CodeInvalid, nil)
+	}
 	// Stage once while hashing, then publish the staged file at its digest path.
 	tmpDir := filepath.Join(s.Root, ".staging")
 	if err := os.MkdirAll(tmpDir, 0700); err != nil {

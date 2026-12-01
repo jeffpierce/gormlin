@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -45,7 +44,9 @@ func normalizeLegacy(v Version) Version {
 	}
 	v.Family, v.MediaType, v.Filename, v.Language = legacyKind(v.Kind)
 	if v.CreatedAt == "" {
-		v.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+		// Legacy manifests did not persist a timestamp. Use a stable sentinel
+		// instead of making every read appear to be a new artifact revision.
+		v.CreatedAt = "1970-01-01T00:00:00Z"
 	}
 	ref := objects.Ref{Digest: v.Digest, MediaType: v.MediaType, Size: v.Size}
 	v.URI = objects.Store{}.URI(ref)

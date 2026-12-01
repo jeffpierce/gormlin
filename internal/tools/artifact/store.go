@@ -84,15 +84,10 @@ func (s *Store) CreateBytes(ctx context.Context, id, title, family, media, filen
 	}
 	return s.write(ctx, manifest{ID: id}, title, family, media, filename, language, data, conversation, author, operation)
 }
-func (s *Store) CreateFile(ctx context.Context, id, title, family, media, filename, language, path, conversation, author, operation string) (Document, error) {
+func (s *Store) CreateFile(ctx context.Context, id, title, family, media, filename, language string, f *os.File, conversation, author, operation string) (Document, error) {
 	if !validID(id) {
 		return Document{}, fmt.Errorf("invalid artifact id")
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return Document{}, err
-	}
-	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
 		return Document{}, err
@@ -147,12 +142,7 @@ func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filen
 	}
 	return s.write(ctx, row, title, family, media, filename, language, data, conversation, author, operation)
 }
-func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filename, language, path, conversation, author, operation string) (Document, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return Document{}, err
-	}
-	defer f.Close()
+func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filename, language string, f *os.File, conversation, author, operation string) (Document, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return Document{}, err
@@ -197,6 +187,11 @@ func (s *Store) write(ctx context.Context, row manifest, title, family, media, f
 	return s.writeReader(ctx, row, title, family, media, filename, language, bytes.NewReader(data), int64(len(data)), "", conversation, author, operation)
 }
 func (s *Store) writeReader(ctx context.Context, row manifest, title, family, media, filename, language string, input io.Reader, size int64, content, conversation, author, operation string) (Document, error) {
+	if seeker, ok := input.(io.Seeker); ok {
+		if _, err := seeker.Seek(0, io.SeekStart); err != nil {
+			return Document{}, err
+		}
+	}
 	objectsStore := s.Objects
 	objectsStore.Limit = MaxFile
 	ref, err := objectsStore.PutReader(ctx, input, media)

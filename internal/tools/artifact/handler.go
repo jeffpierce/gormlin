@@ -60,9 +60,15 @@ func Handler(store *Store) tools.RichHandler {
 			if (req.Content == nil) == (req.Path == "") {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "Provide exactly one of content or path.")
 			}
-			data, source, sourceName, sourcePath, sourceSize, err := readSource(ctx, req)
+			data, source, sourceName, sourceFile, sourceSize, err := readSource(ctx, req)
 			if err != nil {
 				return tools.ToolResult{}, err
+			}
+			if sourceFile != nil {
+				defer sourceFile.Close()
+			}
+			if source == "content" && len(data) == 0 {
+				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "Artifact content is empty.")
 			}
 			if sourceSize > MaxFile {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
@@ -79,9 +85,9 @@ func Handler(store *Store) tools.RichHandler {
 			name := firstNonEmpty(req.Filename, sourceName)
 			d, overridden := detected{}, false
 			if source == "path" {
-				d, overridden, err = sniffPath(sourcePath, sourceSize, name, req.Family, req.Kind, req.Language)
+				d, overridden, err = sniffPath(sourceFile, sourceSize, name, req.Family, req.Kind, req.Language)
 			} else {
-				d, overridden = sniff(data, name, req.Family, req.Kind, req.Language)
+				d, overridden = sniffContent(data, name, req.Family, req.Kind, req.Language)
 			}
 			if err != nil {
 				return tools.ToolResult{}, typedCause("ERR-ARTIFACT-PATH", "The source file could not be inspected.", err)
@@ -136,13 +142,13 @@ func Handler(store *Store) tools.RichHandler {
 				}
 				req.ID = hex.EncodeToString(id)
 				if source == "path" {
-					doc, err = store.CreateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourcePath, conversation, author, operation)
+					doc, err = store.CreateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourceFile, conversation, author, operation)
 				} else {
 					doc, err = store.CreateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
 				}
 			} else {
 				if source == "path" {
-					doc, err = store.UpdateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourcePath, conversation, author, operation)
+					doc, err = store.UpdateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourceFile, conversation, author, operation)
 				} else {
 					doc, err = store.UpdateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
 				}

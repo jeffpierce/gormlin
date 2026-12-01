@@ -106,7 +106,7 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	a.log.Log(ctx, level, "tool permission asked", "module", "tools", "receipt", true,
 		"operation_id", req.OperationID, "tool_call_id", req.ToolCallID, "conversation_id", req.ConversationID,
 		"subject", req.Subject(), "agent", agentOrStar(req.Agent), "source", v.Source, "rule", v.RuleKey,
-		"scopes", req.Scopes, "grant_scope", v.GrantScope,
+		"scopes", req.LoggedScopes(), "grant_scope", req.LoggedGrantScope(v.GrantScope),
 		"config_revision", v.Revision, "outcome", reply.Outcome, "choice", string(decision.Choice),
 		"wait_ms", time.Since(started).Milliseconds(), "error", errText(err))
 	return decision, err

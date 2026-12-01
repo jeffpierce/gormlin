@@ -121,7 +121,7 @@ func TestCreatePathListPagingAndBinaryIncludeRefusal(t *testing.T) {
 	}
 	s := testStore(t)
 	ctx := testContext(root)
-	created := call(t, s, ctx, map[string]any{"action": "create", "title": "Picture", "path": path})
+	created := registeredCall(t, root, s, nil, nil, map[string]any{"action": "create", "title": "Picture", "path": path})
 	var receipt Receipt
 	if err := json.Unmarshal([]byte(created.Content), &receipt); err != nil {
 		t.Fatal(err)
@@ -157,9 +157,8 @@ func TestCreatePathListPagingAndBinaryIncludeRefusal(t *testing.T) {
 }
 func TestRefusedPathAnd128MiBCap(t *testing.T) {
 	s := testStore(t)
-	ctx := testContext(t.TempDir())
 	missingPath := filepath.Join(t.TempDir(), "absent")
-	missing := call(t, s, ctx, map[string]any{"action": "create", "title": "Missing", "path": missingPath})
+	missing := registeredCall(t, filepath.Dir(missingPath), s, nil, nil, map[string]any{"action": "create", "title": "Missing", "path": missingPath})
 	if !missing.IsError || !strings.Contains(missing.Content, "ERR-ARTIFACT-PATH") ||
 		!strings.Contains(missing.Content, "file_not_found") || strings.Contains(missing.Content, missingPath) {
 		t.Fatalf("missing path cause was not reported safely: %+v", missing)
@@ -173,7 +172,7 @@ func TestRefusedPathAnd128MiBCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = f.Close()
-	tooBig := call(t, s, ctx, map[string]any{"action": "create", "title": "Large", "path": large})
+	tooBig := registeredCall(t, filepath.Dir(large), s, nil, nil, map[string]any{"action": "create", "title": "Large", "path": large})
 	if !tooBig.IsError || !strings.Contains(tooBig.Content, "ERR-ARTIFACT-OVERSIZE") {
 		t.Fatalf("oversized path accepted: %+v", tooBig)
 	}
