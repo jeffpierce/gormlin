@@ -37,7 +37,7 @@ func TestArchivePageRestartsAndSecondChangeIsLogOnly(t *testing.T) {
 	first := &archiveChangeReader{changes: 1}
 	firstReply, firstLogs := routeArchivePage(t, first, "older", "archive-restart")
 	firstJobs, ok := firstReply.Payload["jobs"].([]any)
-	if !ok || len(firstJobs) != 1 || len(first.cursors) != 2 || first.cursors[0] != "older" || first.cursors[1] != "" {
+	if !ok || len(firstJobs) != 1 || firstReply.Payload["cursor_reset"] != true || len(first.cursors) != 2 || first.cursors[0] != "older" || first.cursors[1] != "" {
 		t.Fatalf("archive restart reply=%#v cursors=%v", firstReply, first.cursors)
 	}
 	if !strings.Contains(firstLogs, "archive changed during page read; restarting at top") || !strings.Contains(firstLogs, "receipt=true") || !strings.Contains(firstLogs, "cause=") {
@@ -45,9 +45,9 @@ func TestArchivePageRestartsAndSecondChangeIsLogOnly(t *testing.T) {
 	}
 
 	second := &archiveChangeReader{changes: 2}
-	secondReply, secondLogs := routeArchivePage(t, second, "", "archive-restart-empty")
-	secondJobs, ok := secondReply.Payload["jobs"].([]any)
-	if !ok || len(secondJobs) != 0 || len(second.cursors) != 2 || !strings.Contains(secondLogs, "archive changed during restart") || !strings.Contains(secondLogs, "receipt=true") || !strings.Contains(secondLogs, "cause=") {
+	secondReply, secondLogs := routeArchivePage(t, second, "", "archive-restart-error")
+	if secondReply.Payload["code"] != string(seam.CodeGenerationStale) || !strings.Contains(secondReply.Payload["message"].(string), "The archive changed. Refresh it to see what remains.") ||
+		len(second.cursors) != 2 || !strings.Contains(secondLogs, "archive changed during restart") || !strings.Contains(secondLogs, "receipt=true") || !strings.Contains(secondLogs, "cause=") {
 		t.Fatalf("repeated archive change reply=%#v cursors=%v log=%q", secondReply, second.cursors, secondLogs)
 	}
 }
