@@ -117,7 +117,7 @@ func (c *normalComposition) jobTools(ctx context.Context) error {
 func (c *normalComposition) jobResultsStage(ctx context.Context) error {
 	w := c.w
 	var err error
-	c.jobResults, c.jobPublisher, err = commandJobResults(ctx, w.jobs, w.store)
+	c.jobResults, c.jobPublisher, err = commandJobResults(ctx, w.jobs, w.store, c.dagStore)
 	if err != nil {
 		return err
 	}

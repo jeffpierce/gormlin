@@ -10,9 +10,11 @@ const JobTerminalResultSchema = "gormlin.job.terminal-result.v1"
 type JobResultDeliveryState string
 
 const (
-	JobResultPending  JobResultDeliveryState = "pending"
-	JobResultHeld     JobResultDeliveryState = "held"
-	JobResultEnrolled JobResultDeliveryState = "wake_enrolled"
+	JobResultPending   JobResultDeliveryState = "pending"
+	JobResultHeld      JobResultDeliveryState = "held"
+	JobResultEnrolled  JobResultDeliveryState = "wake_enrolled"
+	JobResultDelivered JobResultDeliveryState = "delivered"
+	JobResultDismissed JobResultDeliveryState = "dismissed"
 )
 
 // JobTerminalResult is bounded structured evidence. Output is inspectable by
@@ -36,6 +38,7 @@ type JobResultOutboxRecord struct {
 	State       JobResultDeliveryState `json:"state"`
 	ReasonCode  string                 `json:"reason_code,omitempty"`
 	Publication *JobResultPublication  `json:"publication,omitempty"`
+	Resolution  *JobResultResolution   `json:"resolution,omitempty"`
 	CreatedAt   time.Time              `json:"created_at"`
 	UpdatedAt   time.Time              `json:"updated_at"`
 }

@@ -68,6 +68,10 @@ func (s *Store) ResultOwed(ctx context.Context, job jobfiles.Job) (owed bool, wh
 		return false, "", err
 	}
 	d := b.Delivery
+	if d.Resolution != nil && d.Resolution.State == seam.JobResultResolutionSettled &&
+		(d.State == seam.JobResultDelivered || d.State == seam.JobResultDismissed) {
+		return false, "", nil
+	}
 	if d.State != seam.JobResultEnrolled {
 		return true, "result delivery is " + string(d.State), nil
 	}

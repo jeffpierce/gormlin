@@ -44,7 +44,10 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 		!reflect.DeepEqual(fresh.Waiter.Parent, snapshot.Waiter.Parent) {
 		return nil // the job changed while the parent was read; the next pass looks at what it is now
 	}
-	if fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultHeld && fresh.Delivery.ReasonCode == jobResultParentDeleted {
+	if fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultDismissed && fresh.Delivery.ReasonCode == "parent_ended" {
+		return nil
+	}
+	if fresh.Delivery != nil && fresh.Delivery.Resolution != nil && fresh.Delivery.Resolution.State == seam.JobResultResolutionPrepared {
 		return nil
 	}
 	if fresh.Delivery != nil && fresh.Delivery.State == seam.JobResultEnrolled && fresh.DeliveryEpoch == s.deliveryEpoch {
@@ -59,7 +62,10 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	} else {
 		prior = string(fresh.Delivery.State) + ":" + fresh.Delivery.ReasonCode
 	}
-	fresh.Delivery.State, fresh.Delivery.ReasonCode, fresh.Delivery.UpdatedAt = seam.JobResultHeld, jobResultParentDeleted, now()
+	settledAt := now()
+	fresh.Delivery.State, fresh.Delivery.ReasonCode, fresh.Delivery.UpdatedAt = seam.JobResultDismissed, "parent_ended", settledAt
+	fresh.Delivery.Resolution = &seam.JobResultResolution{Choice: seam.JobResultChoiceDismiss, Actor: "system",
+		State: seam.JobResultResolutionSettled, Cause: "parent_ended", CreatedAt: settledAt, ResolvedAt: settledAt}
 	fresh.Delivery.Revision++
 	fresh.DeliveryEpoch = ""
 	if err := s.saveMutation(fresh); err != nil {
@@ -71,9 +77,13 @@ func (s *Store) settleParentDeleted(ctx context.Context, snapshot body, parent s
 	}
 	jobID, resultID := fresh.Record.JobID, fresh.Delivery.ResultID
 	*notices = append(*notices, func() {
-		s.log.Info("job result settled as undeliverable: its parent conversation was deleted", "module", "jobs", "receipt", true,
-			"job_id", jobID, "result_id", resultID, "conversation_id", parent, "prior_delivery", prior, "reason", jobResultParentDeleted,
-			"cause", cause, "effect", "the result stays in the job; it is not looked for again")
+		s.log.Info("job result auto-dismissed because parent work ended", "module", "jobs", "receipt", true,
+			"job_id", jobID, "result_id", resultID, "parent_conversation_id", parent,
+			"parent_operation_id", fresh.Delivery.Result.Parent.OperationID,
+			"parent_work_origin_id", fresh.Delivery.Result.Parent.ParentWorkOriginID,
+			"choice", seam.JobResultChoiceDismiss, "actor", "system", "cause", "parent_ended",
+			"parent_state", seam.JobResultParentConversationGone, "evidence_source", "conversation_lookup",
+			"cause_detail", cause, "prior_delivery", prior)
 	})
 	return nil
 }
