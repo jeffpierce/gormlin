@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -46,20 +47,27 @@ func readMetaFrom(ctx context.Context, files *TranscriptFiles, conversationID st
 
 // summaryMeta is the meta fact from the conversation's saved summary. unused
 // is empty when the summary answered, else why it could not: open (the parse
-// cache holds the transcript, which answers without a scan), no_transcript,
-// summary_missing_or_stale, transcript_unreadable or summary_no_facts (the
-// transcript states no complete conversation; the tail scan says what it has).
+// cache holds the transcript, which answers without a scan), no_transcript
+// (the file is absent: readMetaFrom answers not found without a parse),
+// transcript_path_invalid or transcript_stat_failed (the id or the stat failed
+// for another reason: the tail read surfaces that error instead of calling the
+// chat gone), summary_missing_or_stale, transcript_unreadable or
+// summary_no_facts (the transcript states no complete conversation; the tail
+// scan says what it has).
 func (f *TranscriptFiles) summaryMeta(conversationID string) (ConversationMeta, string) {
 	if f.openState(conversationID) != nil {
 		return ConversationMeta{}, "open"
 	}
 	path, _, err := f.path(conversationID)
 	if err != nil {
-		return ConversationMeta{}, "no_transcript"
+		return ConversationMeta{}, "transcript_path_invalid"
 	}
 	info, err := statTranscript(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return ConversationMeta{}, "no_transcript"
+	}
+	if err != nil {
+		return ConversationMeta{}, "transcript_stat_failed"
 	}
 	sum := f.savedSummary(conversationID, info)
 	switch {
