@@ -18,6 +18,9 @@ package palace
 // that is ONE ERROR naming the cause ("broke": those updates are stuck until
 // the embedder answers a later embedding or the host restarts); the first
 // success afterwards is one INFO "recovered" line and re-queues the stuck jobs.
+// Re-arming at Open for jobs that failed in an earlier process is INFO: nothing
+// has failed in this process yet, and the embedder may well be up (review of
+// 8eb4d84e9, D2). The WARN comes with the first failure this process observes.
 
 import (
 	"context"
@@ -62,8 +65,8 @@ func (s *IndexService) autoRetryLog(level slog.Level, outcome string, args ...an
 }
 
 // scheduleAutoRetry arms the database's retry timer unless one is armed or
-// this outage was given up.
-func (s *IndexService) scheduleAutoRetry(database, cause string) {
+// this outage was given up. observed is false only for the re-arm at Open.
+func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -77,11 +80,23 @@ func (s *IndexService) scheduleAutoRetry(database, cause string) {
 		r = &autoEmbedRetry{}
 		s.autoRetry[database] = r
 	}
+	now := time.Now()
 	if r.gaveUp || r.timer != nil {
+		// A retry is already armed (perhaps the INFO re-arm at Open): the first
+		// failure this process observes still raises the outage's one WARN.
+		warn := observed && !r.gaveUp && !r.warned
+		if warn {
+			r.warned, r.cause = true, cause
+		}
+		attempt, outage := r.attempt, now.Sub(r.since)
 		s.mu.Unlock()
+		if warn {
+			s.autoRetryLog(slog.LevelWarn, "failing", "action", "auto_embed_retry_scheduled", "database", database, "attempt", attempt,
+				"outage_ms", outage.Milliseconds(), "cause", cause,
+				"effect", "saved memories are kept; their vectors and similarity neighbors are pending until the embedder answers")
+		}
 		return
 	}
-	now := time.Now()
 	if r.since.IsZero() {
 		r.since = now
 	}
@@ -92,19 +107,19 @@ func (s *IndexService) scheduleAutoRetry(database, cause string) {
 		attempts := r.attempt
 		s.mu.Unlock()
 		s.autoRetryLog(slog.LevelError, "gave_up", "action", "auto_embed_retry", "database", database, "cause", cause,
-			"attempts", attempts, "outage_ms", outage.Milliseconds(),
+			"stuck_jobs", s.countRetryableAuto(database), "attempts", attempts, "outage_ms", outage.Milliseconds(),
 			"effect", "automatic embeddings of saved memories stay failed and their similarity neighbors stale; the next successful embedding or a restart retries them")
 		return
 	}
 	delay := autoEmbedRetryBackoff[min(r.attempt, len(autoEmbedRetryBackoff)-1)]
 	r.attempt++
-	attempt, warn := r.attempt, !r.warned
-	r.warned = true
+	attempt, warn := r.attempt, observed && !r.warned
+	r.warned = r.warned || observed
 	r.timer = time.AfterFunc(delay, func() { s.fireAutoRetry(database) })
 	s.mu.Unlock()
 	level := slog.LevelInfo
 	if warn {
-		level = slog.LevelWarn // once per outage
+		level = slog.LevelWarn // once per outage, at the first failure observed
 	}
 	s.autoRetryLog(level, "scheduled", "action", "auto_embed_retry_scheduled", "database", database, "attempt", attempt,
 		"retry_in_ms", delay.Milliseconds(), "outage_ms", outage.Milliseconds(), "cause", cause,
@@ -120,11 +135,11 @@ func (s *IndexService) resetAutoRetry(database string) {
 		s.mu.Unlock()
 		return
 	}
-	attempts, outage, cause, gaveUp := r.attempt, time.Since(r.since), r.cause, r.gaveUp
+	attempts, outage, cause, gaveUp, warned := r.attempt, time.Since(r.since), r.cause, r.gaveUp, r.warned
 	*r = autoEmbedRetry{timer: r.timer}
 	s.mu.Unlock()
 	s.autoRetryLog(slog.LevelInfo, "recovered", "action", "auto_embed_retry", "database", database, "attempts", attempts,
-		"outage_ms", outage.Milliseconds(), "last_cause", cause, "had_given_up", gaveUp)
+		"outage_ms", outage.Milliseconds(), "last_cause", cause, "had_warned", warned, "had_given_up", gaveUp)
 	if requeued, err := s.requeueFailedAuto(database); err != nil {
 		s.indexDiagnostic("error", "", database, "auto_retry_requeue_failed", "snapshot_save_failed")
 	} else if requeued > 0 {
@@ -150,6 +165,37 @@ func (s *IndexService) fireAutoRetry(database string) {
 	s.autoRetryLog(slog.LevelInfo, "requeued", "action", "auto_embed_retry", "database", database, "requeued", requeued)
 	if requeued > 0 {
 		s.wakeAuto(database)
+	}
+}
+
+// countRetryableAuto counts the database's retryable failed jobs for the
+// give-up ERROR; -1 when the database cannot be read.
+func (s *IndexService) countRetryableAuto(database string) int {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	engine, err := s.store.readExistingEngineLocked(database)
+	if err != nil {
+		return -1
+	}
+	n := 0
+	for _, job := range engine.AutoEmbeds {
+		if autoEmbedRetryable(job) {
+			n++
+		}
+	}
+	return n
+}
+
+// stopAutoRetries stops every armed retry timer; Close calls it (through
+// detachAuto) so no timer outlives the service.
+func (s *IndexService) stopAutoRetries() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.autoRetry {
+		if r != nil && r.timer != nil {
+			r.timer.Stop()
+			r.timer = nil
+		}
 	}
 }
 

@@ -23,12 +23,22 @@ func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse
 	if p.store == nil {
 		return projectionUnavailable("The Palace similarity projection has no Store for temporary backing.", CauseProjectionUnavailable)
 	}
-	started, database, generation := time.Now(), view.Database(), view.Generation()
+	started := time.Now()
+	stage := "unavailable"
+	err := p.rebuildAttempt(ctx, view, reuse, started, &stage)
+	p.attemptSettled(view.Database(), view.Generation(), started, reuse, stage, err)
+	return err
+}
+
+// rebuildAttempt does the work of rebuildHeld. It logs only its successes; a
+// failure sets its stage and is reported once, by attemptSettled
+// (similarity_attempt_log.go), never as a WARN per attempt.
+func (p *SimilarityProjection) rebuildAttempt(ctx context.Context, view View, reuse bool, started time.Time, stage *string) error {
+	database, generation := view.Database(), view.Generation()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	gate, leave, err := p.enterRebuild(ctx, database)
 	if err != nil {
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", err.Error())
 		return err
 	}
 	defer leave()
@@ -69,13 +79,12 @@ func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse
 	if prior != nil {
 		next, receipt, err := similarityIncremental(ctx, view, cohort, policy, prior)
 		if err != nil {
-			p.diagnostic("warn", "projection_incremental", database, generation, started, "unavailable", err.Error())
 			return err
 		}
 		if receipt.fallback == "" {
 			next.builtAt, next.rebuildMillis = prior.builtAt, prior.rebuildMillis
 			if err := p.publishSimilarity(ctx, gate, view, next, nil, policy, revision, cohort, coverageOwner, started); err != nil {
-				p.diagnostic("warn", "projection_incremental", database, generation, started, "unpublished", err.Error())
+				*stage = "unpublished"
 				return err
 			}
 			// The per-write receipt (contract item 1): which memories changed,
@@ -97,7 +106,6 @@ func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse
 	cohortSize := 0
 	corpus, err := newSimilarityCorpus(ctx, view, cohort, false)
 	if err != nil {
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", err.Error())
 		return err
 	}
 	cohortSize = len(corpus.ids) + corpus.archived + corpus.excluded + corpus.unusable
@@ -114,11 +122,11 @@ func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse
 	}
 	corpus = nil
 	if err != nil {
-		p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", err.Error())
 		return err
 	}
 	built.builtAt, built.rebuildMillis = time.Now().UTC(), time.Since(started).Milliseconds()
 	if err := p.publishSimilarity(ctx, gate, view, built, file, policy, revision, cohort, coverageOwner, started); err != nil {
+		*stage = "unpublished"
 		return err
 	}
 	p.diagnostic("info", "projection_rebuild", database, generation, started, "ok", "",
@@ -146,7 +154,6 @@ func (p *SimilarityProjection) publishSimilarity(ctx context.Context, gate *simi
 	if coverageOwner != nil {
 		releaseMemory, reserveErr := tryReserveSimilarityMemory(ctx, similarityWorkingReserve)
 		if reserveErr != nil {
-			p.diagnostic("warn", "projection_rebuild", database, generation, started, "unavailable", reserveErr.Error())
 			return reserveErr
 		}
 		var err error

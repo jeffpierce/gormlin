@@ -8,8 +8,9 @@ package palace
 // databaseWritten runs under the Store mutex, so the announcement only marks a
 // database pending and wakes one worker per projection; the worker acquires a
 // View (which takes the Store mutex itself) with no lock held. A failed
-// catch-up is never silent: it logs WARN with its cause and schedules a retry,
-// and because the update is a diff against the projection's own fingerprints,
+// catch-up is never silent: it is counted once per outage (INFO per attempt,
+// one WARN at the third same-cause failure; similarity_attempt_log.go) and a
+// retry is scheduled, and because the update is a diff against the projection's own fingerprints,
 // any later write or current read lands every change it missed. A database
 // nobody has read similarity from yet is not built on a write.
 
@@ -18,17 +19,18 @@ import (
 	"time"
 )
 
-const (
-	similarityWriteSettle = 150 * time.Millisecond
-	similarityWriteRetry  = 30 * time.Second
-)
+const similarityWriteSettle = 150 * time.Millisecond
+
+// similarityWriteRetry is the delay before a failed catch-up is retried.
+var similarityWriteRetry = 30 * time.Second
 
 // similarityWrites is the worker's pending set. Its own mutex is never held
 // together with the Store's or the projection's.
 type similarityWrites struct {
 	pending map[string]bool
 	wake    chan struct{}
-	retry   map[string]bool
+	retry   map[string]*time.Timer
+	stopped bool
 	// failures counts consecutive failed catch-ups per database with the same
 	// cause. gormlin:284: one WARN per outage, at the third consecutive failure;
 	// every other attempt is INFO, and the first success after an outage logs
@@ -75,10 +77,10 @@ func (p *SimilarityProjection) noteWritten(database string) {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	w := &p.writes
-	if w.pending == nil {
-		w.pending, w.retry, w.wake = map[string]bool{}, map[string]bool{}, make(chan struct{}, 1)
-		w.failures, w.lastCause, w.warned = map[string]int{}, map[string]string{}, map[string]bool{}
+	if w.stopped {
+		return
 	}
+	w.initLocked()
 	w.pending[database] = true
 	if !w.started {
 		w.started = true
@@ -93,8 +95,13 @@ func (p *SimilarityProjection) noteWritten(database string) {
 
 func (p *SimilarityProjection) stopWrites() {
 	p.writeMu.Lock()
+	p.writes.stopped = true
 	if p.writes.cancel != nil {
 		p.writes.cancel()
+	}
+	for database, timer := range p.writes.retry {
+		timer.Stop()
+		delete(p.writes.retry, database)
 	}
 	p.writeMu.Unlock()
 }
@@ -131,59 +138,20 @@ func (p *SimilarityProjection) catchUpWritten(ctx context.Context, database stri
 	if !maintained {
 		return
 	}
+	// rebuildHeld reports its own outcome (attemptSettled); only a View that
+	// cannot be acquired is counted here.
 	started := time.Now()
 	view, err := p.store.AcquireView(ctx, database)
-	if err == nil {
-		err = p.rebuildHeld(ctx, view, true)
-		view.Release()
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	if err == nil {
-		p.writeMu.Lock()
-		failed, cause := p.writes.failures[database], p.writes.lastCause[database]
-		delete(p.writes.failures, database)
-		delete(p.writes.lastCause, database)
-		delete(p.writes.warned, database)
-		p.writeMu.Unlock()
-		if failed > 0 {
-			p.diagnostic("info", "projection_incremental", database, Generation{Database: database}, started, "recovered", "",
-				"failed_attempts", failed, "last_cause", cause, "effect", "pending neighbor update landed")
+	if err != nil {
+		if ctx.Err() == nil {
+			p.catchUpFailed(database, "projection_incremental", "acquire_view", started, err)
 		}
 		return
 	}
-	if similarityIsStale(err) {
-		// Another write landed meanwhile; its own announcement queues the next diff.
+	err = p.rebuildHeld(ctx, view, true)
+	view.Release()
+	if ctx.Err() == nil && similarityIsStale(err) {
+		// Another write landed meanwhile; queue the next diff (DEBUG, not WARN).
 		p.noteWritten(database)
-		return
 	}
-	p.writeMu.Lock()
-	if p.writes.lastCause[database] == err.Error() {
-		p.writes.failures[database]++
-	} else {
-		p.writes.failures[database], p.writes.lastCause[database] = 1, err.Error()
-	}
-	attempts := p.writes.failures[database]
-	level := "info"
-	if attempts >= 3 && !p.writes.warned[database] {
-		level, p.writes.warned[database] = "warn", true
-	}
-	p.writeMu.Unlock()
-	p.diagnostic(level, "projection_incremental", database, Generation{Database: database}, started, "pending", err.Error(),
-		"consecutive_failures", attempts,
-		"effect", "neighbor update pending; retried, and landed by the next write or current read", "retry_in_ms", similarityWriteRetry.Milliseconds())
-	p.writeMu.Lock()
-	if !p.writes.retry[database] {
-		p.writes.retry[database] = true
-		time.AfterFunc(similarityWriteRetry, func() {
-			p.writeMu.Lock()
-			delete(p.writes.retry, database)
-			p.writeMu.Unlock()
-			if ctx.Err() == nil {
-				p.noteWritten(database)
-			}
-		})
-	}
-	p.writeMu.Unlock()
 }

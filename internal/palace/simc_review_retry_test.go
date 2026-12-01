@@ -184,6 +184,9 @@ func TestAutoEmbedOutageWarnsOnceGivesUpWithOneErrorThenRecovers(t *testing.T) {
 	if warns != 1 || errs != 1 || simcCountLines(logs, retry, `"level":"INFO"`, `"outcome":"scheduled"`) < 1 {
 		t.Fatalf("outage logged %d WARN, %d ERROR (want 1 and 1) and no INFO retry receipts", warns, errs)
 	}
+	if simcCountLines(logs, retry, `"level":"ERROR"`, `"database":"main"`, `"stuck_jobs":1`) != 1 {
+		t.Fatal("the give-up ERROR does not name the database and stuck_jobs=1")
+	}
 	if state, _ := autoEmbedState(store, stuck); state != "failed" {
 		t.Fatalf("given-up job state %q, want failed", state)
 	}
