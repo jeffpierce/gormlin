@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const MaxSize int64 = 32 << 20
+const MaxSize int64 = 128 << 20
 
 const (
 	CodeMissing   = "missing"

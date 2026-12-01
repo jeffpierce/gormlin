@@ -7,30 +7,59 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 )
 
-const MaxContent = 1 << 20
+const (
+	MaxContent = 1 << 20
+	MaxFile    = 128 << 20
+)
 
 type Version struct {
 	Version      int    `json:"version"`
 	Title        string `json:"title"`
-	Kind         string `json:"kind"`
+	Kind         string `json:"kind,omitempty"`
+	Family       string `json:"family,omitempty"`
+	MediaType    string `json:"media_type,omitempty"`
+	Filename     string `json:"filename,omitempty"`
+	Language     string `json:"language,omitempty"`
 	Digest       string `json:"digest"`
 	Size         int64  `json:"size"`
+	URI          string `json:"uri,omitempty"`
 	Conversation string `json:"conversation"`
 	Author       string `json:"author_agent"`
 	Operation    string `json:"operation_id"`
+	CreatedAt    string `json:"created_at,omitempty"`
 }
+
 type manifest struct {
 	ID       string    `json:"id"`
 	Versions []Version `json:"versions"`
 }
 type Document struct {
 	Version
-	Content string `json:"content"`
+	Content string `json:"content,omitempty"`
+}
+type Receipt struct {
+	Schema       string `json:"schema"`
+	ID           string `json:"id"`
+	Version      int    `json:"version"`
+	Title        string `json:"title"`
+	Family       string `json:"family"`
+	MediaType    string `json:"media_type"`
+	Filename     string `json:"filename"`
+	Language     string `json:"language,omitempty"`
+	Digest       string `json:"digest"`
+	Size         int64  `json:"size"`
+	URI          string `json:"uri"`
+	Conversation string `json:"conversation"`
+	Author       string `json:"author_agent"`
+	Operation    string `json:"operation_id"`
+	CreatedAt    string `json:"created_at"`
 }
 type Store struct {
 	Root    string
@@ -39,7 +68,14 @@ type Store struct {
 }
 
 func (s *Store) Create(ctx context.Context, id, title, kind, content, conversation, author, operation string) (Document, error) {
-	if err := validate(title, kind, content); err != nil {
+	family, media, filename, language := legacyKind(kind)
+	return s.CreateBytes(ctx, id, title, family, media, filename, language, []byte(content), conversation, author, operation)
+}
+func (s *Store) CreateBytes(ctx context.Context, id, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
+	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
 	s.mu.Lock()
@@ -53,9 +89,16 @@ func (s *Store) Create(ctx context.Context, id, title, kind, content, conversati
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Document{}, err
 	}
-	return s.write(ctx, manifest{ID: id}, title, kind, content, conversation, author, operation)
+	return s.write(ctx, manifest{ID: id}, title, family, media, filename, language, data, conversation, author, operation)
 }
 func (s *Store) Update(ctx context.Context, id, title, kind, content, conversation, author, operation string) (Document, error) {
+	var family, media, filename, language string
+	if kind != "" {
+		family, media, filename, language = legacyKind(kind)
+	}
+	return s.UpdateBytes(ctx, id, title, family, media, filename, language, []byte(content), conversation, author, operation)
+}
+func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, err := s.load(id)
@@ -65,16 +108,26 @@ func (s *Store) Update(ctx context.Context, id, title, kind, content, conversati
 	if len(row.Versions) == 0 {
 		return Document{}, fmt.Errorf("artifact has no stored versions")
 	}
+	previous := row.Versions[len(row.Versions)-1]
 	if title == "" {
-		title = row.Versions[len(row.Versions)-1].Title
+		title = previous.Title
 	}
-	if kind == "" {
-		kind = row.Versions[len(row.Versions)-1].Kind
+	if family == "" {
+		family = familyFor(previous)
 	}
-	if err := validate(title, kind, content); err != nil {
+	if media == "" {
+		media = mediaFor(previous)
+	}
+	if filename == "" {
+		filename = compatibleFilename(previous.Filename, family, media)
+	}
+	if language == "" {
+		language = previous.Language
+	}
+	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
-	return s.write(ctx, row, title, kind, content, conversation, author, operation)
+	return s.write(ctx, row, title, family, media, filename, language, data, conversation, author, operation)
 }
 func (s *Store) Get(ctx context.Context, id string, version int) (Document, error) {
 	s.mu.Lock()
@@ -83,34 +136,100 @@ func (s *Store) Get(ctx context.Context, id string, version int) (Document, erro
 	if err != nil {
 		return Document{}, err
 	}
-	if version == 0 {
-		version = len(row.Versions)
-	}
-	if version < 1 || version > len(row.Versions) {
-		return Document{}, fmt.Errorf("artifact version unavailable")
-	}
-	meta := row.Versions[version-1]
-	data, err := s.Objects.Read(ctx, objects.Ref{Digest: meta.Digest, MediaType: "text/plain", Size: meta.Size})
+	meta, err := versionAt(row, version)
 	if err != nil {
 		return Document{}, err
 	}
-	return Document{Version: meta, Content: string(data)}, nil
+	meta = normalizeLegacy(meta)
+	data, err := s.Objects.Read(ctx, objects.Ref{Digest: meta.Digest, MediaType: meta.MediaType, Size: meta.Size})
+	if err != nil {
+		return Document{}, err
+	}
+	doc := Document{Version: meta}
+	if textFamily(meta.Family) {
+		doc.Content = string(data)
+	}
+	return doc, nil
 }
-func (s *Store) write(ctx context.Context, row manifest, title, kind, content, conversation, author, operation string) (Document, error) {
-	ref, err := s.Objects.Put(ctx, []byte(content), "text/plain")
+func (s *Store) Receipt(id string, version int, doc Document) Receipt {
+	return receipt(id, version, doc.Version)
+}
+func (s *Store) List(conversation string, offset, limit int) ([]Receipt, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	all := make([]Receipt, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		data, e := os.ReadFile(filepath.Join(s.Root, entry.Name()))
+		if e != nil {
+			return nil, 0, e
+		}
+		var row manifest
+		if e = json.Unmarshal(data, &row); e != nil {
+			return nil, 0, e
+		}
+		if len(row.Versions) == 0 {
+			continue
+		}
+		meta := normalizeLegacy(row.Versions[len(row.Versions)-1])
+		if meta.Conversation != conversation {
+			continue
+		}
+		all = append(all, receipt(row.ID, meta.Version, meta))
+	}
+	sort.Slice(all, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339Nano, all[i].CreatedAt)
+		b, _ := time.Parse(time.RFC3339Nano, all[j].CreatedAt)
+		if a.Equal(b) {
+			return all[i].ID > all[j].ID
+		}
+		return a.After(b)
+	})
+	total := len(all)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= total {
+		return []Receipt{}, total, nil
+	}
+	all = all[offset:]
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
+	}
+	return all, total, nil
+}
+func (s *Store) write(ctx context.Context, row manifest, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
+	ref, err := s.Objects.Put(ctx, data, media)
 	if err != nil {
 		return Document{}, err
 	}
-	meta := Version{Version: len(row.Versions) + 1, Title: title, Kind: kind, Digest: ref.Digest, Size: ref.Size, Conversation: conversation, Author: author, Operation: operation}
+	meta := Version{Version: len(row.Versions) + 1, Title: title, Family: family, MediaType: media, Filename: filename, Language: language, Digest: ref.Digest, Size: ref.Size, URI: s.Objects.URI(ref), Conversation: conversation, Author: author, Operation: operation, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	switch family {
+	case "html", "svg", "markdown", "mermaid":
+		meta.Kind = family
+	}
 	row.Versions = append(row.Versions, meta)
-	data, err := json.Marshal(row)
+	encoded, err := json.Marshal(row)
 	if err != nil {
 		return Document{}, err
 	}
-	if err = atomicWrite(s.path(row.ID), data); err != nil {
+	if err = atomicWrite(s.path(row.ID), encoded); err != nil {
 		return Document{}, err
 	}
-	return Document{Version: meta, Content: content}, nil
+	doc := Document{Version: meta}
+	if textFamily(family) {
+		doc.Content = string(data)
+	}
+	return doc, nil
 }
 func (s *Store) load(id string) (manifest, error) {
 	if !validID(id) {
@@ -142,27 +261,4 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(name, path)
-}
-func validate(title, kind, content string) error {
-	if kind != "html" && kind != "svg" && kind != "markdown" && kind != "mermaid" {
-		return fmt.Errorf("ERR-ARTIFACT-DISALLOWED-KIND: kind must be html, svg, markdown, or mermaid")
-	}
-	if len(content) > MaxContent {
-		return fmt.Errorf("ERR-ARTIFACT-OVERSIZE: content exceeds 1 MiB")
-	}
-	if title == "" || len(title) > 200 {
-		return fmt.Errorf("artifact title must be 1–200 characters")
-	}
-	return nil
-}
-func validID(id string) bool {
-	if len(id) != 32 {
-		return false
-	}
-	for _, c := range id {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
 }
