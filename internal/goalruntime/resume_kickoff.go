@@ -149,12 +149,9 @@ func (r *Runtime) resumeUnboundOutcome(ctx context.Context, receipt seam.GoalRec
 		return resumeChanged(receipt, view, d)
 	}
 	if d == nil {
-		return ResumeNotStarted{Cause: "The goal changed before the continuation was decided."}
+		return resumeFailed(receipt, "continuation_decision", fmt.Errorf("the goal changed before the continuation was decided; no continuation is running"))
 	}
-	slog.Default().Info("goal resume continuation skipped", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
-		"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision,
-		"decision_id", d.DecisionID, "cause", "goal_changed_before_wake_bound")
-	return ResumeNotStarted{Cause: "The goal changed before the continuation could be queued."}
+	return resumeFailed(receipt, "wake_bind", fmt.Errorf("the goal changed before the continuation could be queued (decision %s); no continuation is running", d.DecisionID))
 }
 
 func resumeChanged(receipt seam.GoalReceipt, view seam.GoalView, d *seam.GoalContinuationDecision) error {
@@ -189,7 +186,7 @@ func resumeWaiting(receipt seam.GoalReceipt, d *seam.GoalContinuationDecision, c
 const joinedQueuedInput = "joined_queued_input"
 
 func resumeFailed(receipt seam.GoalReceipt, stage string, err error) error {
-	slog.Default().Warn("goal resume refused", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
+	slog.Default().Error("goal resume refused", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
 		"receipt_id", receipt.ReceiptID, "goal_revision", receipt.Revision, "stage", stage, "cause", err.Error(), "effect", "resume saved; the continuation failed")
 	return fmt.Errorf("No turn could start (%s): %w", stage, err)
 }

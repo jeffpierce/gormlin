@@ -24,7 +24,7 @@ func logControlArrived(command seam.GoalCommand, caller seam.GoalCommandContext)
 func logControlEffect(receipt seam.GoalReceipt, disposition, cause string, arrived time.Time) {
 	level := slog.LevelInfo
 	if disposition == "failed" {
-		level = slog.LevelWarn
+		level = slog.LevelError
 	}
 	slog.Default().Log(context.Background(), level, "goal control effect", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID,
 		"action", receipt.Action, "goal_revision", receipt.Revision, "disposition", disposition, "cause", cause, "elapsed_ms", time.Since(arrived).Milliseconds())
