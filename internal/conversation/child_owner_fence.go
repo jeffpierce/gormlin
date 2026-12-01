@@ -104,19 +104,51 @@ func (s *Store) beginChildCaptureOperation(ctx context.Context, root string, pro
 		return nil, err
 	}
 	projectionChanged := false
-	childCloseoutMu.Lock()
-	pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-	if pending != nil {
-		pending.release()
+	for {
+		pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
+		if pending != nil {
+			pending.release()
+		}
+		if found && pendingErr != nil {
+			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
+				finish()
+				return nil, err
+			}
+			continue
+		}
+		if pendingErr != nil {
+			finish()
+			return nil, pendingErr
+		}
+		if found {
+			finish()
+			return nil, pendingCaptureConflict()
+		}
+
+		projectionChanged = false
+		childCloseoutMu.Lock()
+		pending, found, pendingErr = tryClaimPendingChildCapture(ctx, root, producer.identity, command)
+		if pending != nil {
+			pending.release()
+		}
+		if found && pendingErr != nil {
+			childCloseoutMu.Unlock()
+			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
+				finish()
+				return nil, err
+			}
+			continue
+		}
+		if pendingErr != nil {
+			err = pendingErr
+		} else if found {
+			err = pendingCaptureConflict()
+		} else {
+			err = s.validateRetainedChildCapture(producer, command, &projectionChanged)
+		}
+		childCloseoutMu.Unlock()
+		break
 	}
-	if pendingErr != nil {
-		err = pendingErr
-	} else if found {
-		err = pendingCaptureConflict()
-	} else {
-		err = s.validateRetainedChildCapture(producer, command, &projectionChanged)
-	}
-	childCloseoutMu.Unlock()
 	if projectionChanged {
 		notifyState(seam.StateTopicJobs, seam.StateScopeGlobal, 0)
 	}
