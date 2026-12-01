@@ -43,5 +43,5 @@ test('failed preview records a warning with digest, family and size', () => {
   const event = diagnostics.readDiagnosticMetadata().slice(before).find((row) => row.kind === 'artifact.render_failed');
   assert.ok(event);
   assert.equal(event.level, 'warn');
-  assert.deepEqual(event.fields, { digest, family: 'code', size: 12, cause: 'decode_failed', surface: 'chat' });
+  assert.deepEqual(event.fields, { id: 'artifact-1', version: 2, digest, family: 'code', size: 12, cause: 'decode_failed', surface: 'chat' });
 });

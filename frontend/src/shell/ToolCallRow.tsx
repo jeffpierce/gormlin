@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { PresentationState } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
@@ -16,6 +16,8 @@ import './ToolCallRowCompact.css';
 import './ToolCallFullOutput.css';
 import { useTranscriptRowValue } from './TranscriptRowState';
 import { ToolResultThumbnails } from './ToolResultThumbnails';
+import { useArtifactSurface } from '../artifacts/artifactSurface';
+import { artifactResultOf } from './transcriptToolResultParsing';
 
 export interface ToolCallRowProps {
   readonly status: PresentationState;
@@ -93,6 +95,9 @@ export function ToolCallRow({
     }).finally(() => setLoadingFull(false));
   };
   const shownBlocks = full?.blocks ?? blocks;
+  // The artifact tool's result is a card, shown here without opening the row (like image thumbnails) and again in its body.
+  const artifactSurface = useArtifactSurface();
+  const artifactResult = useMemo(() => artifactResultOf(name, shownBlocks), [name, shownBlocks]);
   const shownDetail = full === null ? detail : full.errorMessage ?? full.result ?? '';
   const tookMs = durationMs ?? elapsedBetween(startedAt, completedAt);
   const live = running === true && formatClock(startedAt) !== '';
@@ -117,7 +122,8 @@ export function ToolCallRow({
     glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
     time={time} duration={duration} expanded={expanded} onToggle={() => setExpanded((value) => !value)} action={action}
-    collapsedContent={<ToolResultThumbnails blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />}>
+    collapsedContent={<><ToolResultThumbnails blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />
+      {artifactResult !== null && artifactSurface !== null && <div className="toolCallRow__artifact">{artifactSurface.renderCard(artifactResult)}</div>}</>}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
     <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
       ? <ToolResultContent blocks={shownBlocks ?? []} toolName={name} rowStateKey={rowStateKey} conversationId={conversationId} />

@@ -23,7 +23,7 @@ export const DEFAULT_SHELL_LAYOUT: ShellLayoutPreferences = {
   densityOverride: null, compactChat: true, chatCollapsed: false,
   reviewLayout: 'stacked', reviewStack: 54, reviewSide: (1.1 / 2.1) * 100, boardPanes: NO_PLACEMENTS,
 };
-const tabs = ['board', 'browser', 'jobs', 'admin', ...(TEAMS_UI_RELEASED ? ['teams'] : [])];
+const tabs = ['board', 'browser', 'jobs', 'artifacts', 'admin', ...(TEAMS_UI_RELEASED ? ['teams'] : [])];
 const layouts = ['single', 'stacked', 'side'];
 const bounded = (value: unknown, min: number, max: number, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;

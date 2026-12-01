@@ -1,5 +1,6 @@
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptToolResultTypes';
 import { generatedImageInfo } from './generatedImage';
+import { artifactToolResult, type ArtifactToolResult } from './artifactDocument';
 
 function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
@@ -27,6 +28,17 @@ export function artifactImageSrc(uri: string): string {
     return remote ? new URL(`/lan/artifacts/${path}`, location.origin).href : `https://gormlin-artifacts/${path}`;
   }
   return uri;
+}
+
+/** The artifact a tool call's result blocks describe, if the call was the artifact tool's and one of its blocks is a receipt. */
+export function artifactResultOf(toolName: string, blocks: readonly ToolResultBlock[] | undefined): ArtifactToolResult | null {
+  if (toolName !== 'artifact' || blocks === undefined) return null;
+  for (const block of blocks) {
+    if (block.kind !== 'json') continue;
+    const found = artifactToolResult(toolName, block.text);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 export function resultBlocks(value: unknown): readonly ToolResultBlock[] {

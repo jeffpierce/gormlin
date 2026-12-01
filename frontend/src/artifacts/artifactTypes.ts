@@ -8,12 +8,13 @@ export interface ArtifactReceipt {
 }
 export interface ArtifactQuery { conversation?: string; family?: ArtifactFamily; search?: string; }
 export interface ArtifactTextPreview { kind: 'text'; text: string; truncated: boolean; language: string; }
-export interface ArtifactObjectPreview { kind: 'object'; uri: string; }
-export interface ArtifactPdfPreview { kind: 'pdf'; page_count: number; pages: readonly string[]; }
+/** `source` carries markup already in hand (a legacy result that held its own content); the page then does not fetch `uri`. */
+export interface ArtifactObjectPreview { kind: 'object'; uri: string; source?: string; }
+export interface ArtifactPdfPreview { kind: 'pdf'; page_count: number; first_page: number; pages: readonly string[]; }
 export interface ArtifactSheet { name: string; total_rows: number; total_cols: number; }
 export interface ArtifactSpreadsheetPreview {
   kind: 'spreadsheet'; sheets: readonly ArtifactSheet[]; sheet: string; row_offset: number;
-  rows: readonly (readonly string[])[]; col_count: number; truncated: boolean;
+  rows: readonly (readonly string[])[]; col_count: number; columns: readonly string[]; truncated: boolean;
 }
 export interface ArtifactDocumentPreview { kind: 'document'; html: string; images: readonly string[]; fidelity: 'faithful' | 'approximate'; notes: readonly string[]; }
 export interface ArtifactPresentationPreview { kind: 'presentation'; width: number; height: number; slides: readonly string[]; fidelity: 'faithful' | 'approximate'; notes: readonly string[]; }
@@ -21,24 +22,30 @@ export interface ArtifactArchivePreview { kind: 'archive'; entries: readonly { n
 export interface ArtifactFilePreview { kind: 'file'; }
 export type ArtifactPreview = ArtifactTextPreview | ArtifactObjectPreview | ArtifactPdfPreview | ArtifactSpreadsheetPreview | ArtifactDocumentPreview | ArtifactPresentationPreview | ArtifactArchivePreview | ArtifactFilePreview;
 
+/** `mode` defaults to `full`: inline cards ask for `inline`, the viewer for `full`. `page` is the 1-based first PDF page. */
+export interface ArtifactPreviewOptions { sheet?: string; row_offset?: number; mode?: 'inline' | 'full'; page?: number; }
+
 export interface ArtifactClient {
   list(query: ArtifactQuery): Promise<readonly ArtifactReceipt[]>;
   read(id: string, version?: number): Promise<ArtifactReceipt>;
-  preview(receipt: ArtifactReceipt, options?: { sheet?: string; row_offset?: number }): Promise<ArtifactPreview>;
+  preview(receipt: ArtifactReceipt, options?: ArtifactPreviewOptions): Promise<ArtifactPreview>;
   openExternal(receipt: ArtifactReceipt): Promise<void>;
   reveal(receipt: ArtifactReceipt): Promise<void>;
-  downloadHref(receipt: ArtifactReceipt): string;
+  /** The owned-object download URL (the LAN view's /lan/objects URL there); null when the receipt names no stored object. */
+  downloadHref(receipt: ArtifactReceipt): string | null;
 }
 export function isArtifactFamily(value: unknown): value is ArtifactFamily {
   return typeof value === 'string' && (ARTIFACT_FAMILIES as readonly string[]).includes(value);
 }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 export function parseArtifactReceipt(value: unknown): ArtifactReceipt | null {
-  let row = value;
-  if (typeof row === 'string') { try { row = JSON.parse(row); } catch { return null; } }
-  if (!record(row)) return null;
-  const keys = ['id', 'title', 'family', 'media_type', 'filename', 'language', 'digest', 'uri', 'conversation', 'author_agent', 'operation_id', 'created_at'];
-  if (keys.some((key) => typeof row[key] !== 'string') || !isArtifactFamily(row.family)
+  let parsed = value;
+  if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch { return null; } }
+  if (!record(parsed)) return null;
+  // `language` is omitted by the host when empty.
+  const keys = ['id', 'title', 'family', 'media_type', 'filename', 'digest', 'uri', 'conversation', 'author_agent', 'operation_id', 'created_at'];
+  const row: Record<string, unknown> = parsed.language === undefined ? { ...parsed, language: '' } : parsed;
+  if (keys.some((key) => typeof row[key] !== 'string') || typeof row.language !== 'string' || !isArtifactFamily(row.family)
     || !Number.isSafeInteger(row.version) || (row.version as number) < 1
     || !Number.isSafeInteger(row.size) || (row.size as number) < 0
     || !/^[a-f0-9]{64}$/.test(row.digest as string)
@@ -49,6 +56,20 @@ export function spreadsheetPage(offset: number, requestedRows: number, totalRows
   const safeOffset = Math.max(0, Math.min(Math.floor(offset), Math.max(0, totalRows)));
   const limit = Math.max(1, Math.floor(requestedRows));
   return { offset: safeOffset, limit, end: Math.min(totalRows, safeOffset + limit) };
+}
+/**
+ * How a chat card presents a family: `preview` draws it in place, `snippet` shows the head of its text, `card` is a
+ * title card with its actions. Text and code families (and documents) are the ones that open in the Board slot.
+ */
+export type ArtifactPresentation = 'preview' | 'snippet' | 'card';
+export function artifactPresentation(family: ArtifactFamily): ArtifactPresentation {
+  if (['image', 'svg', 'html', 'mermaid', 'pdf', 'spreadsheet', 'presentation', 'audio', 'video'].includes(family)) return 'preview';
+  if (['markdown', 'code', 'text'].includes(family)) return 'snippet';
+  return 'card';
+}
+/** The families that open by themselves when created in the live turn: the ones chat cannot draw. */
+export function opensAutomatically(family: ArtifactFamily): boolean {
+  return ['markdown', 'code', 'text', 'document'].includes(family);
 }
 export function artifactPreviewKind(family: ArtifactFamily): ArtifactPreview['kind'] {
   if (['image', 'svg', 'html', 'mermaid', 'audio', 'video'].includes(family)) return 'object';

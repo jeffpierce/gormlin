@@ -57,9 +57,6 @@ import { useActiveGoal } from './useActiveGoal';
 import { useStableInboxView } from './useStableInboxView';
 import { useModelPriceRefresh } from './useModelPriceRefresh';
 import { landOnAutoSetup } from '../admin/RoutePoolsDecisionModel';
-import { ArtifactPanel } from './ArtifactPanel';
-import { artifactDocument, type ArtifactDocument } from './artifactDocument';
-import './ArtifactPanel.css';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelPicker>;
@@ -103,12 +100,6 @@ export function ChatSurface({
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
-  const [artifact, setArtifact] = useState<ArtifactDocument | null>(null);
-  useEffect(() => {
-    const open = (event: Event): void => { const doc = artifactDocument(JSON.stringify((event as CustomEvent<unknown>).detail)); if (doc) setArtifact(doc); };
-    window.addEventListener('gormlin:artifact-open', open); return () => window.removeEventListener('gormlin:artifact-open', open);
-  }, []);
-  useEffect(() => { setArtifact(null); }, [host.activeId]);
   const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '', announce);
   const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
     conversationId, seeded: false, seen: new Set()
@@ -248,8 +239,7 @@ export function ChatSurface({
   return (
     <SurfaceErrorBoundary surface="chat">
     <PlanSurfaceContext.Provider value={planSurface}>
-    <div className={`layout__chat-surface${artifact ? ' layout__chat-surface--artifact' : ''}`} data-focus-zone="chat" data-context-menu-pane={conversationId} {...drop.handlers}>
-      <ArtifactPanel document={artifact} onClose={() => setArtifact(null)} />
+    <div className="layout__chat-surface" data-focus-zone="chat" data-context-menu-pane={conversationId} {...drop.handlers}>
       <ChatDropOverlay active={drop.active} />
       {!compact ? <ChatTabStrip
           tabs={chatTabs}

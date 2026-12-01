@@ -5,7 +5,7 @@ import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { useRovingTabIndex } from '../primitives/focus';
 import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import '../primitives/target-size/target-size.css';
-import { StageTabBadge, boardBadgeText } from './StageTabBadge';
+import { StageTabBadge, artifactsBadgeText, boardBadgeText } from './StageTabBadge';
 import './Stage.css';
 
 /**
@@ -14,7 +14,7 @@ import './Stage.css';
  * tab in the current shell contract; the older conditional/closable Admin
  * treatment is superseded by the project lead's current UI instruction.
  */
-export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help' | 'document';
+export type StageTab = 'board' | 'jobs' | 'browser' | 'artifacts' | 'teams' | 'admin' | 'help' | 'document';
 
 /**
  * Compact layout: below the measured collapse point the split is
@@ -46,18 +46,21 @@ export interface StageTabBarProps {
   toolbar?: ReactNode;
   /** Compact (surface) strip only: the alerts badge, shown on the Board tab so a parked ceiling or hold is visible from Chat. */
   boardBadge?: AlertBadgeObservation;
+  /** Text artifacts that arrived while another surface was in front; shown on the Artifacts tab until it is opened. */
+  artifactsBadge?: number;
 }
 
 // Keep Admin in the roving sequence at every width. Removing it from the
 // order while another surface is selected made the permanent destination
 // disappear from keyboard and compact navigation.
-const TAB_ORDER: readonly StageTab[] = ['board', 'browser', 'jobs', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
+const TAB_ORDER: readonly StageTab[] = ['board', 'browser', 'jobs', 'artifacts', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
 
 const TAB_LABEL: Record<SurfaceTab, string> = {
   chat: 'Chat',
   board: 'Board',
   jobs: 'Jobs',
   browser: 'Browser',
+  artifacts: 'Artifacts',
   teams: 'Teams',
   admin: 'Admin',
   help: 'Help',
@@ -100,6 +103,12 @@ const ICONS: Record<SurfaceTab, ReactElement> = {
       <circle cx="9" cy="9" r="7.7" />
       <ellipse cx="9" cy="9" rx="3.2" ry="7.7" />
       <line x1="1.3" y1="9" x2="16.7" y2="9" />
+    </svg>
+  ),
+  artifacts: (
+    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <rect x="3" y="3.2" width="14" height="13.6" rx="1.8" />
+      <path d="M3 7.6h14M7.4 7.6v9.2" />
     </svg>
   ),
   teams: (
@@ -148,8 +157,9 @@ export function StageTabBar({
   onNaturalWidth,
   toolbar,
   boardBadge,
+  artifactsBadge,
 }: StageTabBarProps): ReactElement {
-  const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
+  const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', 'artifacts', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
   const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER).filter(tab => !isBrowserView() || tab !== 'browser')];
   // Help is opened from the top bar, F1 or the Help menu, and a document from a link to it, rather than from the strip, so while either shows no strip tab is selected.
   const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab === 'help' || stageTab === 'document' || order.includes(stageTab) ? stageTab : 'board';
@@ -232,6 +242,7 @@ export function StageTabBar({
                 <span className="stage-tab__icon">{ICONS[tab]}</span>
                 <span className="stage-tab__label">{TAB_LABEL[tab]}</span>
                 {tab === 'board' ? <StageTabBadge badge={boardBadgeText(boardBadge)} /> : null}
+                {tab === 'artifacts' ? <StageTabBadge badge={artifactsBadgeText(artifactsBadge)} /> : null}
               </button>
             </div>
           );

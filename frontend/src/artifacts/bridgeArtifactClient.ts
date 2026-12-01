@@ -1,6 +1,6 @@
 import type { artifactRequests } from '../bridge/artifactClient';
 import type { ArtifactFailure, ArtifactsPreviewReply } from '../bridge/generated/artifacts.gen';
-import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
+import { objectDownloadURI } from '../shell/objectDownloadUri';
 import { isArtifactFamily, parseArtifactReceipt } from './artifactTypes';
 import type { ArtifactClient, ArtifactPreview, ArtifactQuery, ArtifactReceipt } from './artifactTypes';
 
@@ -33,9 +33,9 @@ function toPreview(reply: ArtifactsPreviewReply): ArtifactPreview {
   switch (reply.kind) {
     case 'object': return { kind: 'object', uri: reply.uri ?? reply.receipt.uri };
     case 'text': return { kind: 'text', text: reply.text ?? '', truncated: reply.truncated === true, language: reply.language ?? '' };
-    case 'pdf': return { kind: 'pdf', page_count: reply.page_count ?? reply.pages.length, pages: reply.pages };
+    case 'pdf': return { kind: 'pdf', page_count: reply.page_count ?? reply.pages.length, first_page: reply.first_page ?? 1, pages: reply.pages };
     case 'spreadsheet':
-      return { kind: 'spreadsheet', sheets: reply.sheets, sheet: reply.sheet ?? '', row_offset: reply.row_offset ?? 0, rows: reply.rows, col_count: reply.col_count ?? 0, truncated: reply.truncated === true };
+      return { kind: 'spreadsheet', sheets: reply.sheets, sheet: reply.sheet ?? '', row_offset: reply.row_offset ?? 0, rows: reply.rows, col_count: reply.col_count ?? 0, columns: reply.columns, truncated: reply.truncated === true };
     // The host inlines a document's pictures as data: URIs inside the HTML, so there are no separate images.
     case 'document': return { kind: 'document', html: reply.html ?? '', images: [], fidelity, notes: reply.notes };
     case 'presentation': return { kind: 'presentation', width: reply.width ?? 0, height: reply.height ?? 0, slides: reply.slides, fidelity, notes: reply.notes };
@@ -46,7 +46,7 @@ function toPreview(reply: ArtifactsPreviewReply): ArtifactPreview {
 
 /** The object route accepts only ASCII letters, digits, space, dot, dash and underscore in a download name. */
 export function downloadFileName(name: string): string {
-  const cleaned = name.replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[. ]+$/, '').slice(0, 120);
+  const cleaned = name.replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/^ +/, '').replace(/[. ]+$/, '').slice(0, 120).replace(/[. ]+$/, '');
   const base = cleaned === '' || cleaned === '.' || cleaned === '..' ? 'artifact' : cleaned;
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base) ? `_${base}` : base;
 }
@@ -79,8 +79,9 @@ export function bridgeArtifactClient(requests: Requests): ArtifactClient {
     },
     async preview(receipt, options) {
       return toPreview(await requests.previewArtifact({
-        id: receipt.id, version: receipt.version, mode: 'full',
+        id: receipt.id, version: receipt.version, mode: options?.mode ?? 'full',
         ...(options?.sheet ? { sheet: options.sheet } : {}), ...(options?.row_offset ? { row_offset: options.row_offset } : {}),
+        ...(options?.page && options.page > 1 ? { page: options.page } : {}),
       }));
     },
     async openExternal(receipt) {
@@ -92,10 +93,8 @@ export function bridgeArtifactClient(requests: Requests): ArtifactClient {
       if (!reply.ok) throw new ArtifactHostError(reply.failure ?? { code: 'ERR-ARTIFACT-OPEN', message: 'The file could not be shown.' });
     },
     downloadHref(receipt) {
-      const url = new URL(artifactImageSrc(receipt.uri));
-      url.searchParams.set('download', '1');
-      url.searchParams.set('filename', downloadFileName(receipt.filename));
-      return url.href;
+      // The existing owned-object download: an app URL in the window, a /lan/objects URL in the LAN view.
+      return objectDownloadURI(receipt.uri, downloadFileName(receipt.filename));
     },
   };
 }
