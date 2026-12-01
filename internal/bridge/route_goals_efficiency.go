@@ -27,7 +27,7 @@ func init() {
 
 func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.GoalEfficiency == nil || deps.Endpoint == nil || deps.Lanes == nil || deps.Conversations == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Goal efficiency comparisons are unavailable on this host.", log)
+		r.replyUnwired(env, "Goal efficiency comparisons are unavailable on this host.", log)
 		return
 	}
 	lane := seam.LaneDiagnostic
