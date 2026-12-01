@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
 import { artifactPresentation } from './artifactTypes';
-import { artifactFailure, artifactOpened, artifactProvenance, artifactShown, formatArtifactSize } from './artifactHelpers';
+import { artifactFailure, artifactOpened, artifactPreviewArrived, artifactProvenance, artifactShown, formatArtifactSize } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { ArtifactContent } from './ArtifactContent';
-import { reportRenderOk } from './artifactFailureGate';
 
 /**
- * An artifact in a chat card. Image, SVG, HTML, diagram, PDF, spreadsheet, slide, audio and video families draw in place;
+ * An artifact in a chat card. Image, SVG, HTML, diagram, PDF, spreadsheet, slide, audio, video and archive (its first entries) families draw in place;
  * markdown, code and text show the head of their text; a document or other file is a title card. Whatever the family, the
  * actions stay: Open (the Artifacts tab), Download, and Open in app. A preview that cannot be drawn says so and keeps them.
  */
@@ -24,8 +23,8 @@ export function ArtifactInline({ receipt, client, onOpen, surface = 'chat' }: {
     if (form === 'card') { artifactShown(receipt, surface, form); return undefined; }
     void client.preview(receipt, { mode: 'inline' }).then((value) => {
       if (!active) return;
-      setPreview(value); artifactShown(receipt, surface, form); reportRenderOk();
-    }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface)); });
+      setPreview(value); artifactShown(receipt, surface, form); artifactPreviewArrived();
+    }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface, 'preview')); });
     return () => { active = false; };
   }, [client, receipt, form, surface]);
   const download = client.downloadHref(receipt);

@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ArtifactClient, ArtifactPreview, ArtifactReceipt } from './artifactTypes';
 import { parseArtifactReceipt } from './artifactTypes';
-import { artifactFailure, artifactProvenance, artifactShown, formatArtifactSize } from './artifactHelpers';
+import { artifactFailure, artifactLoaded, artifactPreviewArrived, artifactProvenance, artifactShown, formatArtifactSize } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { ArtifactContent, HighlightedCode } from './ArtifactContent';
 import { ArtifactSource } from './ArtifactSource';
 import { ArtifactToolbar } from './ArtifactToolbar';
-import { reportRenderOk } from './artifactFailureGate';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
 import { TranscriptMarkdown } from '../shell/TranscriptMarkdown';
 
@@ -32,8 +31,8 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
         ? { ...value, row_offset: prior.row_offset, rows: [...prior.rows, ...value.rows], truncated: value.truncated }
         : value);
       if (value.kind === 'spreadsheet' && !sheet) setSheet(value.sheet);
-      artifactShown(receipt, surface, 'viewer'); reportRenderOk();
-    }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface)); });
+      artifactShown(receipt, surface, 'viewer'); artifactPreviewArrived();
+    }).catch((cause: unknown) => { if (active) setError(artifactFailure(receipt, cause, surface, 'preview')); });
     return () => { active = false; };
   }, [client, receipt, offset, sheet, page, surface]);
   const versions = useMemo(() => Array.from({ length: receipt.version }, (_, index) => receipt.version - index), [receipt.version]);
@@ -55,7 +54,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
       </div> : preview.kind === 'text' && receipt.family === 'markdown'
         ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={preview.text} /></div>
         : preview.kind === 'pdf' ? <div className="gormlinArtifact__pages">{preview.pages.map((uri, index) =>
-          <img key={uri} loading="lazy" style={{ width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' }} src={artifactImageSrc(uri)} alt={`PDF page ${preview.first_page + index}`} onError={() => { artifactFailure(receipt, 'page_image_load_failed', surface); }} />)}</div>
+          <img key={uri} loading="lazy" style={{ width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' }} src={artifactImageSrc(uri)} alt={`PDF page ${preview.first_page + index}`} onLoad={() => { artifactLoaded('page_image_load_failed'); }} onError={() => { artifactFailure(receipt, 'page_image_load_failed', surface); }} />)}</div>
           : preview.kind === 'presentation' ? <Presentation preview={preview} slide={slide} onSelect={setSlide} title={receipt.title} receipt={receipt} surface={surface} />
             : <ArtifactContent receipt={receipt} preview={preview} surface={surface} onPreview={(options) => more(options)} />;
   return <section className="gormlinArtifact gormlinArtifact--viewer" data-artifact-family={receipt.family} aria-label="Artifact viewer">
@@ -75,8 +74,8 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
 function Presentation({ preview, slide, onSelect, title, receipt, surface }: { preview: Extract<ArtifactPreview,{kind:'presentation'}>; slide: number; onSelect:(slide:number)=>void; title:string; receipt:ArtifactReceipt; surface: ArtifactSurfaceKind }) {
   return <div className="gormlinArtifact__presentation">
     {preview.fidelity === 'approximate' && <p className="gormlinArtifact__note">Approximate preview{preview.notes.length ? `: ${preview.notes.join(' ')}` : '.'}</p>}
-    {preview.slides[slide] ? <img className="gormlinArtifact__image" src={artifactImageSrc(preview.slides[slide])} alt={`${title}, slide ${slide + 1}`} onError={() => { artifactFailure(receipt, 'slide_image_load_failed', surface); }} /> : <p>No slides to preview.</p>}
+    {preview.slides[slide] ? <img className="gormlinArtifact__image" src={artifactImageSrc(preview.slides[slide])} alt={`${title}, slide ${slide + 1}`} onLoad={() => { artifactLoaded('slide_image_load_failed'); }} onError={() => { artifactFailure(receipt, 'slide_image_load_failed', surface); }} /> : <p>No slides to preview.</p>}
     <div className="gormlinArtifact__thumbnails" aria-label="Slide thumbnails">{preview.slides.map((uri,index) =>
-      <button key={index} type="button" aria-label={`Show slide ${index + 1}`} aria-current={slide === index} onClick={() => onSelect(index)}><img loading="lazy" src={artifactImageSrc(uri)} alt="" onError={() => { artifactFailure(receipt, 'slide_thumbnail_load_failed', surface); }} /></button>)}</div>
+      <button key={index} type="button" aria-label={`Show slide ${index + 1}`} aria-current={slide === index} onClick={() => onSelect(index)}><img loading="lazy" src={artifactImageSrc(uri)} alt="" onLoad={() => { artifactLoaded('slide_thumbnail_load_failed'); }} onError={() => { artifactFailure(receipt, 'slide_thumbnail_load_failed', surface); }} /></button>)}</div>
   </div>;
 }

@@ -1,6 +1,7 @@
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import type { UISurface } from '../bridge/uiEventClient';
-import { reportRenderFailure } from './artifactFailureGate';
+import { reportRenderFailure, reportRenderOk } from './artifactFailureGate';
+import type { OutageStage } from './artifactFailureGate';
 import type { ArtifactReceipt } from './artifactTypes';
 
 /** Where an artifact is drawn: the chat's inline card, the Artifacts stage tab, or the Board's review slot. */
@@ -11,12 +12,18 @@ function identity(receipt: ArtifactReceipt): Record<string, string | number> {
   return { id: receipt.id, version: receipt.version, digest: receipt.digest, family: receipt.family, size: receipt.size };
 }
 
-/** A preview that could not be drawn, logged per cause as one outage (artifactFailureGate). The caller keeps Download on offer. */
-export function artifactFailure(receipt: ArtifactReceipt, cause: unknown, surface: ArtifactSurfaceKind = 'chat'): string {
+/** A preview that could not be drawn, logged per cause as one outage (artifactFailureGate). The caller keeps Download on offer.
+ * `stage` is what failed: the host's preview answer (`preview`) or drawing what the host sent (`draw`, the default). */
+export function artifactFailure(receipt: ArtifactReceipt, cause: unknown, surface: ArtifactSurfaceKind = 'chat', stage: OutageStage = 'draw'): string {
   const code = cause instanceof Error ? cause.message || cause.name || 'render_error' : typeof cause === 'string' ? cause : 'render_error';
-  reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface });
+  reportRenderFailure(code, UI_SURFACE[surface], { ...identity(receipt), surface }, stage);
   return 'This preview could not be shown. You can still download the file.';
 }
+
+/** The host answered a preview request: ends the open preview-request outages, and nothing else (an image that failed to load stays failed). */
+export function artifactPreviewArrived(): void { reportRenderOk({ stage: 'preview' }); }
+/** An image or media element loaded: ends the open outage of that load cause (e.g. `image_load_failed`), and nothing else. */
+export function artifactLoaded(cause: string): void { reportRenderOk({ stage: 'draw', cause }); }
 
 const shown = new Set<string>();
 /** An artifact is on screen (debug). One line per artifact version, place and form, not one per redraw. */
