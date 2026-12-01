@@ -24,6 +24,8 @@ type pagePermissionOperation struct {
 	ingressPending, terminal                                     bool
 	terminalState                                                cef.PagePermissionCallbackState
 	terminalCause, remembered                                    string
+	answerSent, releaseLogged, releaseFailureWarned              bool
+	releaseFailures                                              uint32
 }
 
 func (b *browserWiring) ensurePagePermissionOperation(req cef.PagePermissionRequest, handle cef.Handle, origin string) *pagePermissionOperation {
@@ -117,18 +119,24 @@ func (b *browserWiring) finishPagePermissionAnswer(op *pagePermissionOperation, 
 		}
 	default:
 		op.visible = true
+		op.answerSent = o.Callback == cef.PagePermissionCallbackConsumed && o.NativeReturned && o.NativeResult != -2
 		if o.ShadowConfirmed {
 			op.releaseWanted = true
 			op.recovery = "applied"
 			op.detail = "Known browser setting readbacks are confirmed. Original device or resource delivery is not confirmed."
 		} else {
+			op.releaseWanted = true
 			op.recovery = "unknown"
-			op.detail = "The original request will not be replayed. Its effect is unconfirmed. Retry current settings or cancel this pending choice."
+			op.detail = "Answer not confirmed. Ask again if you still want it."
+			if op.answerSent {
+				op.detail = "Answer sent."
+			}
 		}
 		if o.NativeReturned && o.NativeResult == -2 {
 			op.detail = "The native request was denied because allow-once capacity was full. It will not be replayed. Current settings can be checked separately."
 		}
 		if op.effectRetired && !o.ShadowConfirmed {
+			op.releaseWanted = true
 			op.recovery = "unavailable"
 			op.detail = "The exact native effect context retired. Original delivery is unconfirmed. Cancel this pending choice or wait for exact session retirement."
 		}
@@ -144,8 +152,11 @@ func (b *browserWiring) finishPagePermissionAnswer(op *pagePermissionOperation, 
 		op.detail = "A newer choice supersedes this intent. The original request will not be replayed. Finishing native cleanup."
 		b.pageAccess.operationMu.Unlock()
 	}
+	b.pageAccess.operationMu.Lock()
+	recovery := op.recovery
+	b.pageAccess.operationMu.Unlock()
 	b.log.Info("browser page permission callback observed", "module", "browser", "receipt", true, "request_id", requestID,
-		"callback_state", string(o.Callback), "native_returned", o.NativeReturned, "native_result", o.NativeResult, "shadow_confirmed", o.ShadowConfirmed, "answer_error", err != nil,
+		"callback_state", string(o.Callback), "recovery_state", recovery, "native_returned", o.NativeReturned, "native_result", o.NativeResult, "shadow_confirmed", o.ShadowConfirmed, "answer_error", err != nil,
 		"remembered_choice_outcome", remembered)
 	b.projectPagePermissionOperations()
 	b.wakePagePermissionWork()

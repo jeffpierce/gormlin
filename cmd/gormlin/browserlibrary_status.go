@@ -23,6 +23,10 @@ type browserPersistenceState struct {
 	startupPresentation *browserTabRestoreState
 	failing             diag.Transition
 	reopenSequence      uint64 // guarded by b.mu, solely orders the existing ClosedTabs slice
+	lastSaveStatus      string
+	lastSaveLatest      uint64
+	lastSavePersisted   uint64
+	lastSnapshotError   string
 }
 
 func (b *browserWiring) sessionSaveFenced() bool {
@@ -40,10 +44,14 @@ func (b *browserWiring) sessionSaveStatus() *seam.BrowserSessionSaveStatus {
 	o, _ := b.libraryStore.ObserveSessionSave()
 	status.State, status.LatestRevision, status.PersistedRevision = o.State, uint64(o.LatestRevision), uint64(o.PersistedRevision)
 	status.Retryable = o.Retryable
+	logStateChanged := b.sessionSaveLogStateChanged(status.State, status.LatestRevision, status.PersistedRevision)
 	status.ErrorCode, status.Message = "", ""
 	switch o.State {
 	case "pending", "saving":
-		status.Message = "Browser session changes are waiting to be saved."
+		if logStateChanged {
+			b.log.Debug("browser session save pending", "module", "browser", "cause", "session_snapshot_pending",
+				"latest_revision", status.LatestRevision, "persisted_revision", status.PersistedRevision)
+		}
 	case "failed":
 		status.ErrorCode = "session_save_failed"
 		status.Message = "Browser session changes were not saved. A restart may restore the older session."
@@ -57,12 +65,32 @@ func (b *browserWiring) sessionSaveStatus() *seam.BrowserSessionSaveStatus {
 	b.persistence.mu.Unlock()
 	if frozen {
 		capture, _ := prepared.Observe()
+		cause := ""
 		if capture.Error != nil {
+			cause = capture.Error.Error()
 			status.State, status.ErrorCode, status.Retryable = "failed", "session_snapshot_queue_failed", true
-			status.Message = "The retained Browser restart snapshot was not accepted for saving. Retry keeps that same snapshot."
+		}
+		if b.sessionSnapshotErrorChanged(cause) && cause != "" {
+			b.log.Debug("browser restart snapshot queue failed", "module", "browser", "cause", cause)
 		}
 	}
 	return status
+}
+
+func (b *browserWiring) sessionSaveLogStateChanged(state string, latest, persisted uint64) bool {
+	b.persistence.mu.Lock()
+	defer b.persistence.mu.Unlock()
+	changed := b.persistence.lastSaveStatus != state || b.persistence.lastSaveLatest != latest || b.persistence.lastSavePersisted != persisted
+	b.persistence.lastSaveStatus, b.persistence.lastSaveLatest, b.persistence.lastSavePersisted = state, latest, persisted
+	return changed
+}
+
+func (b *browserWiring) sessionSnapshotErrorChanged(cause string) bool {
+	b.persistence.mu.Lock()
+	defer b.persistence.mu.Unlock()
+	changed := b.persistence.lastSnapshotError != cause
+	b.persistence.lastSnapshotError = cause
+	return changed
 }
 
 func (b *browserWiring) startSessionPersistence(ctx context.Context) {

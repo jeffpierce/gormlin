@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -113,8 +114,9 @@ func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages goalr
 		obs.Cause = cancelErr.Error()
 	} else if outcome == seam.CancelNotFound {
 		obs.State = "dispatch_pending"
-		obs.Cause = "Cancellation returned not_found; the exact operation was unavailable and cancellation was not confirmed."
-		cancelErr = fmt.Errorf("goal child operation %s was not found; cancellation was not confirmed", op)
+		slog.Warn("goal conversation child stop handling incomplete", "module", "goals", "receipt", true,
+			"goal_id", goal, "operation_id", op, "cause", "message_cancel_not_found", "outcome", "dispatch_pending",
+			"effect", "cancellation outcome remains pending")
 	}
 	if runtime == nil {
 		return errors.Join(cancelErr, fmt.Errorf("goal child cancellation observer is unavailable"))

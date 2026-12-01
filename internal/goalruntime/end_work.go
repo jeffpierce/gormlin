@@ -68,7 +68,7 @@ func (r *Runtime) endOutstandingWork(ctx context.Context, goal, principal seam.O
 			failures = errors.Join(failures, err)
 			log.Warn("goal conversation child stop handling incomplete", "module", "goals", "goal_id", goal, "cause", err.Error(), "effect", "cancellation outcomes remain incomplete")
 		} else {
-			log.Info("goal conversation child stop handling finished", "module", "goals", "goal_id", goal, "goal_cause", cause)
+			log.Info("goal conversation child stop observations recorded", "module", "goals", "goal_id", goal, "goal_cause", cause)
 		}
 	}
 	if r.stopRun != nil {

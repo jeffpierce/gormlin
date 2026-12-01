@@ -16,11 +16,21 @@ func (b *browserWiring) projectPagePermissionOperations() {
 		}
 		p := op.base
 		p.prompt.CallbackState = string(op.callback)
-		p.prompt.RecoveryState = op.recovery
-		p.prompt.RecoveryDetail = op.detail
-		if op.cancelRequested {
-			p.prompt.RecoveryState = "cancelling"
-			p.prompt.RecoveryDetail = "Cancellation is pending. This request will not be granted or replayed."
+		if op.callback == cef.PagePermissionCallbackHeld {
+			p.prompt.RecoveryState = op.recovery
+			p.prompt.RecoveryDetail = op.detail
+			if op.cancelRequested {
+				p.prompt.RecoveryState = "cancelling"
+				p.prompt.RecoveryDetail = "Cancellation is pending. This request will not be granted or replayed."
+			}
+		} else {
+			p.prompt.RecoveryState = ""
+			p.prompt.RecoveryDetail = ""
+			if op.answerSent {
+				p.prompt.RecoveryDetail = "Answer sent."
+			} else if op.callback == cef.PagePermissionCallbackUnknown {
+				p.prompt.RecoveryDetail = op.detail
+			}
 		}
 		rows[id] = p
 	}
@@ -83,7 +93,7 @@ func (b *browserWiring) withdrawPagePermissionOperation(ev cef.Event) {
 func (b *browserWiring) observePagePermissionEffectRetired(id uint64, cause string) {
 	b.pageAccess.operationMu.Lock()
 	if op := b.pageAccess.operations[id]; op != nil {
-		op.effectRetired, op.visible = true, true
+		op.effectRetired, op.visible, op.releaseWanted = true, true, true
 		if op.callback == cef.PagePermissionCallbackHeld {
 			op.callback = cef.PagePermissionCallbackUnknown
 		}
