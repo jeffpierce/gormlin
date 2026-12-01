@@ -55,7 +55,9 @@ func TestSimilarityToolRouteKeepsNeighborsWhenCoverageStampMoves(t *testing.T) {
 			t.Errorf("unavailable coverage field %q was present: %s", field, result.Content)
 		}
 	}
-	if !strings.Contains(logs.String(), "coverage counts not returned") || !strings.Contains(logs.String(), "level=WARN") {
+	if !strings.Contains(logs.String(), `msg="palace similarity coverage reread"`) ||
+		!strings.Contains(logs.String(), "cause=coverage_stamp_mismatch") || !strings.Contains(logs.String(), "receipt=true") ||
+		!strings.Contains(logs.String(), "coverage counts not returned") || !strings.Contains(logs.String(), "level=WARN") {
 		t.Fatalf("coverage mismatch WARN receipt missing: %s", logs.String())
 	}
 }

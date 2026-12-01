@@ -62,6 +62,9 @@ func TestHandlerUnknownProfileUsesPersonalAndSetupAbout(t *testing.T) {
 	if !strings.Contains(logs.String(), `requested_profile=typo`) || !strings.Contains(logs.String(), `cause_type=bootstrap_unknown_profile`) {
 		t.Fatalf("fallback log does not name the unknown profile and cause: %s", logs.String())
 	}
+	if !strings.Contains(logs.String(), `receipt=true`) {
+		t.Fatalf("fallback log is missing its operator receipt: %s", logs.String())
+	}
 	if !strings.Contains(logs.String(), `recent:99->25`) {
 		t.Fatalf("bootstrap limit adjustment is missing from the result log: %s", logs.String())
 	}

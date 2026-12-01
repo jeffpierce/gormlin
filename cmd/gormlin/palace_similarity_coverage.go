@@ -57,15 +57,8 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 // neighborsWithCoverage attaches counts only when independent observations agree
 // on database, generation, cohort and configuration revision. A stamped
 // mismatch retries both observations as current. Generation races retry while
-// observations advance; a repeated mismatch refuses rather than spinning.
-//
-// A COVERAGE REFUSAL REFUSES THE WHOLE READ, and that is the point rather than an
-// oversight: the four fields are how the contract keeps "an empty compatible cohort
-// is an honest incomplete index" distinguishable from "nothing is similar", and
-// there is no wire value for "these counts could not be read" — every one of them
-// is a plain int whose zero already means a real count. Serving zeros would assert
-// an unobserved state. The refusal carries the coverage projection's own typed code
-// and cause, so an operator sees which read failed.
+// observations advance; a repeated mismatch keeps the neighbors and omits coverage
+// counts, so their zero values cannot be mistaken for observed counts.
 func (s *similarityCoverageReader) neighborsWithCoverage(ctx context.Context,
 	in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
 	var reply seam.PalaceSimilarityNeighborsReply

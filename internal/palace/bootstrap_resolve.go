@@ -72,7 +72,7 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 		b.log.Info("palace bootstrap unknown profile; using personal and setup about roles",
 			"module", "palace", "operation_id", operationID, "decision_point", "bootstrap_profile_fallback",
 			"requested_profile", req.Profile, "cause_type", "bootstrap_unknown_profile",
-			"personal_database", route.Personal, "about_database", route.About, "effect", "bootstrap continues")
+			"personal_database", route.Personal, "about_database", route.About, "effect", "bootstrap continues", "receipt", true)
 		req.Profile = ""
 	}
 	if route.Personal == "" && personalFallback != "" {
