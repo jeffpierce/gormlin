@@ -8,10 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/palacescope"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/toolface"
 )
 
 const (
@@ -24,22 +22,10 @@ const (
 // while allowing any exact-anchor results to remain usable.
 var ErrWhiffDegraded = errors.New("automatic Palace whiff degraded")
 
-// ScopedWhiff reuses the composition root's recall service and Store-backed
-// pipeline while limiting this operation to its already-resolved database.
-type ScopedWhiff interface {
-	Whiff(context.Context, string, string) (palace.WhiffPayload, error)
-}
-
-type ScopedWhiffFunc func(context.Context, string, string) (palace.WhiffPayload, error)
-
-func (f ScopedWhiffFunc) Whiff(ctx context.Context, database, prompt string) (palace.WhiffPayload, error) {
-	return f(ctx, database, prompt)
-}
-
 type Service struct {
 	bootstrap   seam.PalaceBootstrapService
 	whiff       ScopedWhiff
-	habituation *toolface.SessionHabituation
+	habituation *topicHabituation
 	log         *slog.Logger
 }
 
@@ -49,7 +35,7 @@ func New(bootstrap seam.PalaceBootstrapService, whiff ScopedWhiff, log *slog.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: toolface.NewSessionHabituation(), log: log}
+	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: &topicHabituation{}, log: log}
 }
 
 // PreparePalaceTurnContext performs independent best-effort reads. A failure
@@ -132,6 +118,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
+	session, topic := "chat:"+string(req.ConversationID), promptTopic(req.Prompt)
 	if len(req.Prompt) >= minPromptBytes {
 		switch {
 		case req.Database == "":
@@ -148,7 +135,12 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			data.WhiffCause = readCause(ctx, ctx.Err())
 		default:
 			started := time.Now()
-			payload, err := s.whiff.Whiff(ctx, req.Database, req.Prompt)
+			whiffReq := whiffRequestFor(route.ResolvedScope, req.Database, route.Request.Profile)
+			whiffReq.ConversationID, whiffReq.Prompt = req.ConversationID, req.Prompt
+			whiffReq.Skip = func(database string, id int64) bool {
+				return s.habituation.recent(session, topic, database, id, defaultHabituation, started)
+			}
+			payload, err := s.whiff.Whiff(ctx, whiffReq)
 			data.WhiffMS = time.Since(started).Milliseconds()
 			if err != nil {
 				failed.whiff = true
@@ -172,22 +164,17 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		return seam.PalaceTurnContext{}, err
 	}
 	if hasContextData(data, out.BootstrapRead) {
-		_, rendered, err := boundedJSON(data)
+		text, rendered, err := boundedJSON(data)
 		if err != nil {
 			failed.render = true
 		} else {
-			if len(rendered.Whiffs) > 0 {
-				session := "chat:" + string(req.ConversationID)
-				rendered.Whiffs = s.habituation.Filter(session, rendered.Whiffs, defaultHabituation, time.Now())
-			}
+			// Session habituation already ruled before the pack (Skip above), so
+			// a held-back memory gave its slot away; only what renders is recorded.
 			out.WhiffCount = len(rendered.Whiffs)
-			text, final, finalErr := boundedJSON(rendered)
-			if finalErr != nil {
-				failed.render = true
-			} else if hasContextData(final, out.BootstrapRead) {
+			if hasContextData(rendered, out.BootstrapRead) {
 				out.Text = text
-				out.WhiffCount = len(final.Whiffs)
-				out.OmittedCount = final.OmittedCount
+				out.OmittedCount = rendered.OmittedCount
+				s.habituation.record(session, topic, rendered.Whiffs, defaultHabituation, time.Now())
 			}
 		}
 	}

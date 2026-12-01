@@ -120,6 +120,7 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 		if !p.admitWhiffCandidate(run, source, item, arm, page.Degradation != nil) {
 			continue
 		}
+		run.noteRank(item, memory, segment.Index, arm)
 		candidates = append(candidates, WhiffCandidate{
 			Database:      item.Database,
 			MemoryID:      item.Memory.ID,

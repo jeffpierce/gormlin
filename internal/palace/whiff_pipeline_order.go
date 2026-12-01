@@ -181,6 +181,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// run's Views and every query vector are prepared once, then each segment
 	// is retrieved and ruled on in turn until the segments end or the caller
 	// cancels.
+	run.weights = whiffSegmentWeights(queries)
 	p.prepare(run, queries, anchorBatch)
 	report.preparedAt = time.Since(report.started)
 	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
@@ -244,11 +245,16 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// disagree: NewWhiffPackStage is a per-stream counter with no other state.
 	// Deriving one from the other would mean a third implementation of the quota
 	// rule, which is exactly what the pack leaf exists to prevent.
+	// Ranked once across every segment and database, cited neighbours pulled
+	// in, caller-habituated and over-budget secondary hits dropped
+	// (whiff_pipeline_finalize.go).
+	survivors = p.finalize(run, survivors)
 	pack := NewWhiffPackStage()
 	for i := range survivors {
 		run.record(pack.Evaluate(&survivors[i]))
 	}
 	observation.Payload = packWhiffPayload(survivors)
+	p.recordWhiffBudget(unit, run, observation.Payload)
 	observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
 	return observation
 }

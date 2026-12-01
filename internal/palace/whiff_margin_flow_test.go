@@ -7,7 +7,9 @@ import (
 
 // Exercise the candidate gate chain and packer with synthetic recall results.
 // This does not call a provider or substitute for a full retrieval witness.
-func TestWhiffUniqueLeaderFlowAndTieRecovery(t *testing.T) {
+// Recall first (Jeff, 2026-12-01 12:46 PT): a tie or a runner-up on its arm is
+// no longer suppressed; the ranked pack order decides what fits.
+func TestWhiffTiedRunnersUpReachThePack(t *testing.T) {
 	denyWhiffFixtureNetwork(t)
 	pipeline := NewWhiffPipeline(WhiffPipelineConfig{})
 	pipeline.Habituation = NewWhiffHabituationStage()
@@ -28,16 +30,15 @@ func TestWhiffUniqueLeaderFlowAndTieRecovery(t *testing.T) {
 		}
 	}
 	first := PackWhiffPayload(admitted)
-	if len(first.Hits) != 2 || first.Hits[0].MemoryID != 3 || first.Hits[1].MemoryID != 4 {
-		t.Fatalf("tied dense arm should not suppress lexical or anchor: %+v", first.Hits)
+	if len(first.Hits) != 4 {
+		t.Fatalf("tied dense candidates were suppressed: %+v", first.Hits)
 	}
-	// The tied dense candidates were never shown or habituated. On a later
-	// retrieval one becomes a distinct leader and must reach the packed result.
+	// A later retrieval with a distinct leader still reaches the packed result.
 	cohort[0].Score = 0.91
 	next := pipeline.newRun(context.Background(), &WhiffObservation{}, "", "same prompt shape")
 	defer next.release()
 	if !next.evaluate(&cohort[0], NewWhiffMarginStage(cohort), NewAuthorityWhiffStage(cohort, nil)) {
-		t.Fatalf("distinct dense leader did not recover through the candidate gates: %+v", next.candidate)
+		t.Fatalf("distinct dense leader did not pass the candidate gates: %+v", next.candidate)
 	}
 	recovered := PackWhiffPayload([]WhiffCandidate{cohort[0]})
 	if len(recovered.Hits) != 1 || recovered.Hits[0].MemoryID != 1 || recovered.Hits[0].Arm != WhiffArmDense {

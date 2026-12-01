@@ -179,7 +179,7 @@ func TestMalformedWorkspaceScopeDoesNotFallbackToIdentityDatabase(t *testing.T) 
 }
 
 func TestWhiffFailureWithoutBootstrapEmitsNoPromptContext(t *testing.T) {
-	service := New(nil, ScopedWhiffFunc(func(context.Context, string, string) (palace.WhiffPayload, error) {
+	service := New(nil, ScopedWhiffFunc(func(context.Context, WhiffRequest) (palace.WhiffPayload, error) {
 		return palace.WhiffPayload{}, errors.New("private fixture detail")
 	}), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	prepared, err := service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
