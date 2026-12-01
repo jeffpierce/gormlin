@@ -17,10 +17,8 @@ import (
 // history is still loading. The gate never answers with an empty book, which
 // would look like "nothing to review".
 const (
-	loadWaitBound  = 2 * time.Second         // longest a route or tool request waits for the load
-	innerWaitBound = 30 * time.Second        // longest the host's own work (a DAG offer) waits: it cannot be asked again
-	loadRetryAfter = 1500 * time.Millisecond // what a loading refusal tells the caller
-	loadRetryEvery = 15 * time.Second        // a failed load is tried again by a request at most this often
+	innerWaitBound = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
+	loadRetryEvery = 15 * time.Second // a failed load is tried again by a request at most this often
 )
 
 type gateState int
@@ -133,7 +131,12 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 	if state == gateFailed {
 		outcome, err = "load_failed", loadFailedError(cause)
 	} else {
-		timer := time.NewTimer(bound)
+		var timer *time.Timer
+		var timeout <-chan time.Time
+		if bound > 0 {
+			timer = time.NewTimer(bound)
+			timeout = timer.C
+		}
 		select {
 		case <-done:
 			g.mu.Lock()
@@ -142,12 +145,14 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 			if state != gateLoaded {
 				outcome, err = "load_failed", loadFailedError(cause)
 			}
-		case <-timer.C:
-			outcome, err = "still_loading", loadingError()
+		case <-timeout:
+			outcome, err = "wait_bound_exceeded", context.DeadlineExceeded
 		case <-ctx.Done():
 			outcome, err = "cancelled", ctx.Err()
 		}
-		timer.Stop()
+		if timer != nil {
+			timer.Stop()
+		}
 	}
 	if caller == "" {
 		caller = "review.internal"
@@ -155,18 +160,11 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 	attrs := []any{"module", "review", "caller", caller, "waited_ms", time.Since(started).Milliseconds(), "outcome", outcome}
 	if err != nil {
 		attrs = append(attrs, "cause", err.Error())
+	} else {
+		attrs = append(attrs, "cause", "review_history_load_in_progress", "receipt", true)
 	}
 	log.Info("review request waited for load", attrs...)
 	return err
-}
-
-func loadingError() error {
-	retry := loadRetryAfter.Milliseconds()
-	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetrySafeAfterBackoff,
-		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient, CauseType: seam.RefusalStartupIncomplete,
-		Message: "Review history is still loading. Try again in a couple of seconds.",
-		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: "review_loading", Reason: "review_loading",
-			Message: "the retained review runs are being read after startup", RetryAfterMS: &retry}}
 }
 
 func loadFailedError(cause error) error {
@@ -208,5 +206,5 @@ func (s *Store) ready(ctx context.Context, method string) error {
 	if s == nil || s.book == nil {
 		return nil
 	}
-	return s.book.gate.await(ctx, callerOf(ctx, method), loadWaitBound, s.log)
+	return s.book.gate.await(ctx, callerOf(ctx, method), 0, s.log)
 }

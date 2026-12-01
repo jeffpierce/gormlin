@@ -11,7 +11,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // validSnapshot is a snapshot that passes the integrity check a load makes.
@@ -125,7 +124,7 @@ func TestRequestDuringLoadWaitsThenSucceeds(t *testing.T) {
 	select {
 	case err := <-got:
 		t.Fatalf("a request answered before the load finished: %v", err)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(2100 * time.Millisecond):
 	}
 	close(release)
 	if err := <-loadDone; err != nil {
@@ -136,21 +135,15 @@ func TestRequestDuringLoadWaitsThenSucceeds(t *testing.T) {
 	}
 }
 
-// A load that outlasts the bound is refused plainly, never answered with an empty list.
-func TestRequestRefusedPlainlyWhileLoadingTooLong(t *testing.T) {
+// The request context, rather than a startup retry refusal, bounds the wait.
+func TestRequestContextBoundsWaitForLoad(t *testing.T) {
 	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), quiet()), log: quiet()}
 	store.book.gate.arm(func() {})
-	started := time.Now()
-	rows, err := store.RunProposals(context.Background(), "p", "run1")
-	if err == nil || rows != nil || !IsLoading(err) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	rows, err := store.RunProposals(ctx, "p", "run1")
+	if !errors.Is(err, context.DeadlineExceeded) || rows != nil || IsLoading(err) {
 		t.Fatalf("rows %v err %v", rows, err)
-	}
-	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.CauseType != seam.RefusalStartupIncomplete || typed.UnderlyingCause.RetryAfterMS == nil || !strings.Contains(typed.Message, "still loading") {
-		t.Fatalf("refusal is not the typed loading answer: %+v", typed)
-	}
-	if waited := time.Since(started); waited < loadWaitBound-100*time.Millisecond || waited > loadWaitBound+time.Second {
-		t.Fatalf("waited %v, bound %v", waited, loadWaitBound)
 	}
 }
 
