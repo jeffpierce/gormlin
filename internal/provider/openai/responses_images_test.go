@@ -14,7 +14,7 @@ import (
 
 // The Responses image_generation_call wire contract: usage facts for pricing,
 // a named failure row for a failed call, and replay in the form OpenAI takes
-// back with store=false (id + status + base64 result), only for this account
+// back with store=false (a user-side input_image), only for this account
 // and only while the tool is offered; otherwise a text note.
 
 type witnessMediaStore struct{ stored, failed int }
@@ -99,15 +99,21 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 		}
 		return string(raw)
 	}
+	// With store=false OpenAI resolves an image_generation_call by its ig_ id
+	// and answers 404 (req_d8d12b39afc54001819b33a888540856), so the image goes
+	// back as a user-side input_image after the assistant's turn, never by id.
 	on := encode(true, "account")
-	if !strings.Contains(on, `"type":"image_generation_call"`) || !strings.Contains(on, `"id":"ig_1"`) ||
-		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
-		t.Fatalf("opted-in replay lost the image call: %s", on)
+	if strings.Contains(on, "image_generation_call") || strings.Contains(on, `"ig_1"`) ||
+		!strings.Contains(on, `{"content":"Here.","role":"assistant"},{"content":[{"text":"[Gormlin: the image attached here is one you generated`) ||
+		!strings.Contains(on, `{"image_url":"data:image/png;base64,cG5nIQ==","type":"input_image"}],"role":"user"}`) ||
+		!strings.Contains(on, `Prompt it was drawn from: \"a cat\"`) ||
+		!strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
+		t.Fatalf("opted-in replay is not the stateless input_image form: %s", on)
 	}
 	// Off for the account, another account, or another chat model on the same
 	// account (its reasoning item is not replayed, so neither is the call).
 	for _, off := range []string{encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
-		if strings.Contains(off, "image_generation_call") || strings.Contains(off, "cG5nIQ==") || !strings.Contains(off, "[Gormlin: an image generated earlier") {
+		if strings.Contains(off, "input_image") || strings.Contains(off, "cG5nIQ==") || !strings.Contains(off, "[Gormlin: an image generated earlier") {
 			t.Fatalf("image replayed where it must be a note: %s", off)
 		}
 	}

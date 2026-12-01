@@ -4,6 +4,7 @@ import { objectDownloadURI } from './ToolResultContent';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import { generatedImageAlt, generatedImageCaption, type GeneratedImageInfo } from './generatedImage';
+import { useGeneratedImageAccountLabel } from './generatedImageAccount';
 import './GeneratedImageView.css';
 import type { ImagePresentationContext } from './imagePresentationReceipt';
 
@@ -18,6 +19,7 @@ export function GeneratedImageView({ block, info, rowStateKey, presentation, pre
   readonly presentationRowKey?: string;
   readonly thumbnail?: boolean;
 }) {
+  const accountLabel = useGeneratedImageAccountLabel(info.accountId);
   if (info.failure || block.uri === '') {
     const failure = info.failure ?? { code: 'not_reported', message: 'The image was not generated.' };
     return <div className="generatedImage__failure" role={presentation ? 'alert' : 'note'} data-failure-code={failure.code}>
@@ -30,7 +32,7 @@ export function GeneratedImageView({ block, info, rowStateKey, presentation, pre
   return <figure className="generatedImage">
     <VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={alt} className="generatedImage__image" rowStateKey={rowStateKey} presentation={presentation} presentationRowKey={presentationRowKey} thumbnail={thumbnail} />
     <figcaption className="generatedImage__caption">
-      <span>{generatedImageCaption(info)}</span>
+      <span>{generatedImageCaption(info, accountLabel)}</span>
       {download && <a className="generatedImage__download" href={download} download={block.filename || true}>Download</a>}
     </figcaption>
   </figure>;

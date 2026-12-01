@@ -77,8 +77,13 @@ type HTTPError struct {
 	Param        string
 	Message      string
 	// ReplayedImages is how many earlier generated images the rejected request
-	// sent back as image_generation_call items.
+	// sent back from history.
 	ReplayedImages int
+	// VendorMessage is OpenAI's error sentence after redactVendorMessage.
+	VendorMessage string
+	// ReplayedItem is the id of an item this request replayed from history
+	// that VendorMessage names (rejection_detail.go).
+	ReplayedItem string
 }
 
 // GeneratedImageReplayRejected reports that OpenAI refused the input of a

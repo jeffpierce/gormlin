@@ -29,8 +29,9 @@ func (a *Adapter) DeliversToolResultImagesFor(req seam.DispatchRequest) bool {
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
 
 // DeliversAssistantImage: an image this exact chat model generated with the
-// hosted tool on this account goes back as the Responses image_generation_call
-// item, and only while the tool is offered (request_generated_images.go). The
+// hosted tool on this account goes back as a user-side input_image (never the
+// unstored image_generation_call item), and only while the tool is offered
+// (request_generated_images.go). The
 // host reads and budgets exactly those blocks; every other generated image
 // (Gemini, Codex, another account or model) stays a reference for the note.
 func (*Adapter) DeliversAssistantImage(req seam.DispatchRequest, block seam.ContentBlock) bool {

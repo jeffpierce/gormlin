@@ -51,6 +51,11 @@ func presentationMessage(code seam.Code, ev seam.ClassificationEvidence, fallbac
 			return "OpenAI reports insufficient API quota (HTTP 429). Check this account's credits, billing, and project limits before sending again."
 		}
 		status := observedHTTPFailure(ev.Evidence)
+		if ev.Cause != nil && ev.Cause.Source == "provider.openai" && ev.Cause.Reason == "replayed_history_item_rejected" {
+			// openai.ReasonReplayedItemRejected: not a model or route problem.
+			return "OpenAI refused an item Gormlin re-sent from this chat's history" + httpSuffix(status) +
+				"OpenAI does not keep that item between requests. Gormlin leaves it out from now on, so sending your message again continues this chat."
+		}
 		if status == 0 {
 			return provider + " could not complete this request. Check the selected model and provider setup in Admin."
 		}
@@ -72,6 +77,13 @@ func presentationMessage(code seam.Code, ev seam.ClassificationEvidence, fallbac
 		}
 	}
 	return fallback
+}
+
+func httpSuffix(status int) string {
+	if status == 0 {
+		return ". "
+	}
+	return " (HTTP " + strconv.Itoa(status) + "). "
 }
 
 func providerName(binding *seam.BindingCoordinate) string {

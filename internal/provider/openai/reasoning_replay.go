@@ -28,6 +28,19 @@ type reasoningReplay struct {
 	images, imageNotes int
 	// toolImages: tool-result images sent or withheld on Chat Completions (chat_tool_images.go).
 	toolImages chatToolImageReport
+	// sentIDs: provider item ids this request sends back from history, so a
+	// rejection that names one is attributed to it (rejection_detail.go).
+	sentIDs map[string]bool
+}
+
+func (r *reasoningReplay) sent(id string) {
+	if id == "" {
+		return
+	}
+	if r.sentIDs == nil {
+		r.sentIDs = map[string]bool{}
+	}
+	r.sentIDs[id] = true
 }
 
 const maxForeignModels = 8
@@ -49,8 +62,13 @@ func (r *reasoningReplay) admit(block seam.ContentBlock, binding seam.BindingCoo
 		r.foreign(part.Binding, binding)
 	case !responses:
 		r.omit("chat_completions_route")
+	case rejectedReplayItem(binding.AccountID, block.ProviderItemID):
+		// OpenAI refused this exact item when it was replayed before
+		// (rejection_detail.go); sending it again would fail the turn again.
+		r.omit("provider_rejected_item")
 	default:
 		r.replayed++
+		r.sent(block.ProviderItemID)
 		return true
 	}
 	return false

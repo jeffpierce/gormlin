@@ -17,6 +17,7 @@ import { TranscriptOutcomeLabel } from './TranscriptOutcomeLabel';
 import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox';
 import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
+import { GeneratedImageAccountLabels } from './generatedImageAccount';
 import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';
 import type { WaitingReply } from './conversationWaitingReply';
@@ -290,7 +291,7 @@ function TranscriptView<TToolCall = unknown>({ messages, renderToolCall, parentC
     <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript" onKeyDown={handleMessageKeyDown}>
       <div className="gormlinTranscript__measure">
         {messages.length === 0 && emptyMessage !== null && <p className="gormlinTranscript__empty">{emptyMessage}</p>}
-        <TranscriptRowStateProvider><TranscriptWindow items={presentation.messages} renderItem={renderMessage} /></TranscriptRowStateProvider>
+        <GeneratedImageAccountLabels routes={turnRoutes}><TranscriptRowStateProvider><TranscriptWindow items={presentation.messages} renderItem={renderMessage} /></TranscriptRowStateProvider></GeneratedImageAccountLabels>
         {waitingReply && <TranscriptWaitingRow key={waitingReply.operationId} assistantLabel={assistantLabel}
           modelName={waitingReply.modelName} parkId={waitingReply.parkId} onOpenPolicyPark={onOpenPolicyPark} announce={announceWaiting} />}
         {localNotices}

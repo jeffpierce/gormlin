@@ -44,9 +44,10 @@ type requestBuilder struct {
 	responses bool
 	binding   seam.BindingCoordinate
 	replay    reasoningReplay
-	// imageReplay: the hosted image tool is offered on this request, so an
-	// image this account generated replays as its image_generation_call item.
-	imageReplay bool
+	// imageReplay: the hosted image tool is offered, so an image this account
+	// generated replays as an input_image (pendingImages: request_generated_images.go).
+	imageReplay   bool
+	pendingImages []wireMessage
 }
 
 // encodeRequest also reports which saved reasoning parts it replayed or left
@@ -243,9 +244,9 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			}
 		case seam.ContentBlockImage:
 			// Neither endpoint accepts images in assistant content: a model's
-			// own image replays as its hosted-tool item or as a text note.
+			// own image replays as a user-side input_image or as a text note.
 			if role != "user" {
-				b.assistantImage(role, block, &current, flush)
+				b.assistantImage(block, &current)
 				continue
 			}
 			url, err := imageDataURL(block)
@@ -297,7 +298,7 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 		}
 	}
 	flush()
-	return nil
+	return b.flushGeneratedImages()
 }
 
 func jsonObject(raw []byte) bool {

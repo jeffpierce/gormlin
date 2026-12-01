@@ -13,6 +13,12 @@ import (
 // internal/provider/openai response_helpers.go).
 type generatedImageReplayRejection interface{ GeneratedImageReplayRejected() bool }
 
+// replayedItemRejection is implemented by a provider error naming one item the
+// request replayed from the chat's own history (OpenAI: "Item with id 'rs_…'
+// not found"). The adapter leaves that item out of later requests, so one
+// more request is the recovery; the account keeps every other replay.
+type replayedItemRejection interface{ ReplayedHistoryItemRejected() string }
+
 // recoverImageReplayRejection sends a request again, once, when the provider
 // refused it over a replayed generated image. The account is remembered for
 // the life of the process, so the retry and every later request for that
@@ -23,13 +29,22 @@ func (a *Authority) recoverImageReplayRejection(ctx context.Context, job *dispat
 	req seam.DispatchRequest, wrapped *sequencedSink, guard *overflowGuardSink,
 	first seam.DispatchOutcome, firstErr error) (seam.DispatchOutcome, *overflowGuardSink, error) {
 	var rejection generatedImageReplayRejection
-	if !errors.As(firstErr, &rejection) || !rejection.GeneratedImageReplayRejected() {
+	var item replayedItemRejection
+	imageRefused := errors.As(firstErr, &rejection) && rejection.GeneratedImageReplayRejected()
+	namedItem := ""
+	if errors.As(firstErr, &item) {
+		namedItem = item.ReplayedHistoryItemRejected()
+	}
+	if !imageRefused && namedItem == "" {
 		return first, guard, firstErr
 	}
 	log := a.logWith(job.op.operationID, job.op.traceID).With("decision_point", "image_replay_rejection_recovery",
 		"conversation_id", job.cmd.ConversationID, "model", req.Binding.VendorModelID, "account_id", req.Binding.AccountID,
 		"route_instance_id", req.Binding.RouteInstanceID, "provider_cause_type", dispatchCause(firstErr, ctx).Type,
-		"rejected_usage_attempt_id", job.currentUsageAttemptID)
+		"rejected_usage_attempt_id", job.currentUsageAttemptID, "rejected_item", namedItem)
+	if !imageRefused {
+		return a.retryWithoutRejectedItem(ctx, job, adapter, req, wrapped, guard, first, firstErr, log)
+	}
 	a.imageReplayRefused.Store(req.Binding.AccountID, true)
 	reason := ""
 	switch {
