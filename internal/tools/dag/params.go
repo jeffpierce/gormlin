@@ -54,12 +54,22 @@ func decode(raw []byte) (params, error) {
 		return p, errors.New("Jobs system arguments must be an object")
 	}
 	var action string
+	if _, present := fields["action"]; !present {
+		return p, errors.New("Jobs system action is required; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
+	}
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
-		return p, errors.New("invalid Jobs system arguments: action must be a string")
+		return p, errors.New("invalid Jobs system arguments: action must be a string; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
 	decodeRaw := raw
 	if action != "spec_submit" {
 		used := dagActionFields(action)
+		for field := range fields {
+			if !used[field] {
+				if reason := dagActionSelectorRefusal(action, field); reason != "" {
+					return p, errors.New(reason)
+				}
+			}
+		}
 		filtered := make(map[string]json.RawMessage, len(fields))
 		var ignored []string
 		for field, value := range fields {
@@ -133,12 +143,12 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system stop_run requires run_id")
 		}
 	case "log_completed", "log_suggested":
-		allowed["text"] = true
+		allowed["text"], allowed["run_id"] = true, true // the handler verifies any supplied run_id
 		if p.Text == "" {
 			return p, errors.New("Jobs system " + p.Action + " requires text")
 		}
 	case "log_verdict":
-		allowed["text"], allowed["decision"] = true, true
+		allowed["text"], allowed["decision"], allowed["run_id"] = true, true, true // the handler verifies any supplied run_id
 		if p.Decision != "accept" && p.Decision != "reject" || p.Decision == "reject" && p.Text == "" {
 			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
 		}
@@ -151,6 +161,37 @@ func decode(raw []byte) (params, error) {
 		}
 	}
 	return p, nil
+}
+
+func dagActionSelectorRefusal(action, field string) string {
+	switch field {
+	case "task_id":
+		return "task_id narrows the target to one task: use cancel, retry, accept_anyway, retry_at, cancel_task, rule_hold or a merge_conflict action"
+	case "expected_attempt_id":
+		return "expected_attempt_id scopes the task attempt: use cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
+	case "attempt_id", "current_attempt_id":
+		return field + " selects a task attempt but is not a request field: use expected_attempt_id with cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
+	case "hold_id":
+		return "hold_id scopes a merge-conflict decision: use merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve"
+	case "retry_choice":
+		return "retry_choice selects a retry route: use retry_at"
+	case "operation_id":
+		return "operation_id selects a worker operation: use worker_control query, stop, steer or detach"
+	case "command_id":
+		return "command_id selects a worker-control receipt: use worker_control read"
+	case "job_id", "job_attempt_id":
+		return field + " selects a command job or attempt: use jobs status/output, or worker_control detach by job_id"
+	case "waiter_id":
+		return "waiter_id selects one command waiter: use worker_control detach"
+	case "usage_attempt_id":
+		return "usage_attempt_id selects worker-control history: use worker_control history"
+	case "version", "expected_version", "revision", "run_revision", "task_revision":
+		return field + " selects a Jobs revision, but no DAG action accepts version selectors: refresh with status and use the selected action's supported run/task/hold fields"
+	case "route_model", "route_model_id", "route_id", "pool_id", "route_instance_id", "route_generation", "route_type_id", "credential_reference_id", "credential_generation", "configuration_revision", "billing_lane_id", "vendor_model_id", "account_id", "execution_mode":
+		return field + " selects a route or billing lane: use spec_submit, or retry_at with retry_choice"
+	default:
+		return ""
+	}
 }
 
 func dagActionFields(action string) map[string]bool {
@@ -179,9 +220,9 @@ func dagActionFields(action string) map[string]bool {
 	case "stop_run":
 		add("run_id")
 	case "log_completed", "log_suggested":
-		add("text")
+		add("text", "run_id")
 	case "log_verdict":
-		add("text", "decision")
+		add("text", "decision", "run_id")
 	}
 	return fields
 }

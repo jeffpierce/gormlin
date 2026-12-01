@@ -1,6 +1,7 @@
 package jobs_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -46,6 +47,11 @@ func (o *currentAttemptOutput) Read(_ context.Context, query seam.JobOutputQuery
 type unusedLauncher struct{ seam.JobProcessLauncher }
 
 func TestJobsRouteUsesHostCurrentAttemptWhenOmitted(t *testing.T) {
+	var routeLogs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&routeLogs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
 	record := seam.JobRecord{
 		JobTarget: seam.JobTarget{JobID: "job-1", JobAttemptID: "attempt-current"},
 		JobStartIntent: seam.JobStartIntent{
@@ -91,6 +97,11 @@ func TestJobsRouteUsesHostCurrentAttemptWhenOmitted(t *testing.T) {
 		!strings.Contains(logs.String(), "attempt_id_omitted") ||
 		!strings.Contains(logs.String(), "attempt-current") {
 		t.Fatalf("current attempt resolution was not logged once per route: %s", logs.String())
+	}
+	if strings.Count(routeLogs.String(), "jobs read target resolved") != 2 ||
+		strings.Count(routeLogs.String(), "job_attempt_id=attempt-current") != 2 ||
+		strings.Count(routeLogs.String(), "cause=attempt_id_omitted") != 2 {
+		t.Fatalf("tool route logged the unresolved input instead of its host target: %s", routeLogs.String())
 	}
 	store.record.Producer.PrincipalID = "other-principal"
 	_, err = handler(ctx, tools.ToolCall{ID: "foreign-call", Arguments: json.RawMessage(

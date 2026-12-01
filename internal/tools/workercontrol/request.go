@@ -40,40 +40,34 @@ func decode(raw []byte) (request, error) {
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
 		return p, errors.New("invalid worker_control arguments")
 	}
-	decodeRaw := raw
-	if action == "stop" || action == "steer" || action == "detach" {
-		used := map[string]bool{"action": true, "operation_id": true}
-		switch action {
-		case "steer":
-			used["text"], used["mode"] = true, true
-		case "detach":
-			used["job_id"], used["waiter_id"] = true, true
+	for _, key := range []string{"target", "waiter"} {
+		if _, present := fields[key]; present {
+			return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
 		}
-		filtered := make(map[string]json.RawMessage, len(fields))
-		var ignored []string
-		for key, value := range fields {
-			if used[key] {
-				filtered[key] = value
-			} else {
-				ignored = append(ignored, key)
-			}
+	}
+	for key := range fields {
+		if reason := controlSelectorRefusal(action, key); reason != "" {
+			return p, errors.New(reason)
 		}
-		fields = filtered
-		if len(ignored) > 0 {
-			sort.Strings(ignored)
-			slog.Debug("worker_control ignored unused arguments", "module", "worker_control", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+	}
+	used := workerActionFields(action)
+	filtered := make(map[string]json.RawMessage, len(fields))
+	var ignored []string
+	for key, value := range fields {
+		if used[key] {
+			filtered[key] = value
+		} else {
+			ignored = append(ignored, key)
 		}
-		var err error
-		decodeRaw, err = json.Marshal(filtered)
-		if err != nil {
-			return p, errors.New("invalid worker_control arguments")
-		}
-	} else {
-		for _, key := range []string{"target", "waiter"} {
-			if _, present := fields[key]; present {
-				return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
-			}
-		}
+	}
+	fields = filtered
+	if len(ignored) > 0 {
+		sort.Strings(ignored)
+		slog.Debug("worker_control ignored unused arguments", "module", "worker_control", "action", action, "ignored_fields", ignored, "cause", "field_not_used_by_action")
+	}
+	decodeRaw, err := json.Marshal(filtered)
+	if err != nil {
+		return p, errors.New("invalid worker_control arguments")
 	}
 	d := json.NewDecoder(bytes.NewReader(decodeRaw))
 	d.DisallowUnknownFields()
@@ -135,6 +129,68 @@ func decode(raw []byte) (request, error) {
 		}
 	}
 	return p, nil
+}
+
+func workerActionFields(action string) map[string]bool {
+	fields := map[string]bool{"action": true}
+	add := func(names ...string) {
+		for _, name := range names {
+			fields[name] = true
+		}
+	}
+	switch action {
+	case "query":
+		add("operation_id")
+	case "read":
+		add("command_id")
+	case "history":
+		add("operation_id", "usage_attempt_id", "limit")
+	case "stop":
+		add("operation_id")
+	case "steer":
+		add("operation_id", "text", "mode")
+	case "detach":
+		add("operation_id", "job_id", "waiter_id")
+	}
+	return fields
+}
+
+func controlSelectorRefusal(action, field string) string {
+	switch field {
+	case "job_id":
+		if action != "detach" {
+			return "worker_control job_id selects a job waiter and is not valid for " + action + ": use detach"
+		}
+	case "waiter_id":
+		if action != "detach" {
+			return "worker_control waiter_id selects a waiter and is not valid for " + action + ": use detach"
+		}
+	case "usage_attempt_id":
+		if action != "history" {
+			return "worker_control usage_attempt_id narrows history and is not valid for " + action + ": use history"
+		}
+	case "command_id":
+		if action != "read" {
+			return "worker_control command_id selects a control receipt and is not valid for " + action + ": use read"
+		}
+	case "operation_id":
+		if action == "read" {
+			return "worker_control operation_id selects a worker operation and is not valid for read: use query, history, stop, steer or detach"
+		}
+	case "mode":
+		if action != "steer" {
+			return "worker_control mode selects steer delivery and is not valid for " + action + ": use steer"
+		}
+	case "job_attempt_id":
+		return "worker_control job_attempt_id selects a job attempt but is not accepted: use jobs status/output; detach takes job_id or waiter_id"
+	case "attempt_id", "current_attempt_id":
+		return "worker_control " + field + " selects a task attempt: use DAG expected_attempt_id with cancel, retry, accept_anyway, retry_at, cancel_task or rule_hold"
+	case "version", "expected_version", "revision", "run_revision", "task_revision":
+		return "worker_control " + field + " selects a version that this action does not accept: use query for the current worker operation"
+	case "route_model", "route_model_id", "route_id", "pool_id", "route_instance_id", "route_generation", "route_type_id", "credential_reference_id", "credential_generation", "configuration_revision", "billing_lane_id", "vendor_model_id", "account_id", "execution_mode":
+		return "worker_control " + field + " selects a model route or billing lane; worker_control does not change model routing"
+	}
+	return ""
 }
 
 func disallowedFieldError(key string) error {

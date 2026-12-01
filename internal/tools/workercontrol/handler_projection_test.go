@@ -16,9 +16,13 @@ import (
 type projectionControl struct {
 	command    seam.LiveControlCommand
 	inspection seam.WorkerControlInspection
+	beginCalls *int
 }
 
 func (c projectionControl) ControlLive(_ context.Context, begin seam.LiveControlBegin) (seam.LiveControlCommand, error) {
+	if c.beginCalls != nil {
+		*c.beginCalls = *c.beginCalls + 1
+	}
 	command := c.command
 	command.CommandID, command.ReceiptID = begin.CommandID, seam.NewOpaqueID()
 	command.Target.OperationID = begin.Target.OperationID
@@ -119,9 +123,9 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 	for _, tc := range []struct {
 		action, args, ignored string
 	}{
-		{"stop", `{"action":"stop","operation_id":"operation-1","text":"unused","job_id":"unused-job","typo":true}`, "[job_id text typo]"},
-		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","job_id":"unused-job","waiter_id":"unused-waiter","typo":true}`, "[job_id typo waiter_id]"},
-		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","mode":"unused","typo":true}`, "[mode text typo]"},
+		{"stop", `{"action":"stop","operation_id":"operation-1","text":"unused","typo":true}`, "[text typo]"},
+		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","mode":"graceful","typo":true}`, "[typo]"},
+		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","typo":true}`, "[text typo]"},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -147,8 +151,38 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 	if err := json.Unmarshal(Definition().InputSchema, &schema); err != nil || !schema.AdditionalProperties {
 		t.Fatalf("worker_control schema blocks unused fields: schema=%s err=%v", Definition().InputSchema, err)
 	}
-	if !strings.Contains(Definition().Description, "Fields unused by stop, steer or detach are ignored and logged.") {
+	if !strings.Contains(Definition().Description, "Fields unused by worker_control actions are ignored and logged;") {
 		t.Fatalf("worker_control description omits ignored-field behavior: %s", Definition().Description)
+	}
+}
+
+func TestControlRoutesRefuseSelectorsOnStop(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{"job_id", "use detach"},
+		{"waiter_id", "use detach"},
+		{"mode", "use steer"},
+		{"attempt_id", "expected_attempt_id"},
+		{"version", "use query"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			field := tc.field
+			calls := 0
+			control := projectionControl{beginCalls: &calls}
+			call := tools.ToolCall{ID: "call-1", Arguments: json.RawMessage(
+				`{"action":"stop","operation_id":"operation-1","` + field + `":"selected"}`,
+			)}
+			origin := seam.AcceptedOrigin{Kind: "work", Work: &seam.AcceptedWorkOrigin{
+				Producer: seam.WorkProducerIdentity{PrincipalID: "principal"},
+			}}
+			ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{
+				OperationID: "caller-operation", ToolCallID: call.ID, StandingAgentID: "agent",
+				ConfigRevision: seam.ConfigRevisionInt(1), AcceptedOrigin: &origin,
+			})
+			_, err := Handler(control)(ctx, call)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || calls != 0 {
+				t.Fatalf("stop with %s did not fail before the broad stop route: err=%v control_calls=%d", field, err, calls)
+			}
+		})
 	}
 }
 

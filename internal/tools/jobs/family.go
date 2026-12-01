@@ -48,19 +48,24 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 			}
 		}
 		slog.DebugContext(ctx, "jobs tool request", "module", "jobs", "action", p.Action,
-			"operation_id", actor.OperationID, "tool_call_id", actor.ToolCallID,
-			"job_id", p.JobID, "job_attempt_id", p.JobAttemptID)
+			"operation_id", actor.OperationID, "tool_call_id", actor.ToolCallID, "job_id", p.JobID)
 		var result any
 		switch p.Action {
 		case "list":
 			result, err = service.List(ctx, actor, seam.JobListQuery{PrincipalID: actor.Endpoint.PrincipalID,
 				HostID: actor.Endpoint.HostID, BeforeJobID: seam.OpaqueID(p.listCursor), Limit: value(p.Limit)})
 		case "status":
-			result, err = service.Status(ctx, actor, p.JobTarget)
+			var status seam.JobStatus
+			status, err = service.Status(ctx, actor, p.JobTarget)
+			result = status
+			if err == nil {
+				logReadTarget(ctx, actor, p.Action, seam.JobTarget{JobID: status.Job.JobID, JobAttemptID: status.Job.JobAttemptID}, p.JobAttemptID)
+			}
 		case "output":
 			var page seam.JobOutputPage
 			page, err = service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor, MaxBytes: value(p.MaxBytes)})
 			if err == nil {
+				logReadTarget(ctx, actor, p.Action, page.Coverage.JobTarget, p.JobAttemptID)
 				var redacted int
 				result, redacted = redactOutputPage(page)
 				decision, cause := "pass", "no additional credential-shaped value found in returned projection"
@@ -100,6 +105,15 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 		}
 		return tools.JSONResult(result)
 	}
+}
+
+func logReadTarget(ctx context.Context, actor seam.JobControlActor, action string, target seam.JobTarget, suppliedAttempt seam.OpaqueID) {
+	cause := "attempt_id_supplied"
+	if suppliedAttempt == "" {
+		cause = "attempt_id_omitted"
+	}
+	slog.DebugContext(ctx, "jobs read target resolved", "module", "jobs", "action", action,
+		"operation_id", actor.OperationID, "job_id", target.JobID, "job_attempt_id", target.JobAttemptID, "cause", cause)
 }
 
 func value(p *int) int {

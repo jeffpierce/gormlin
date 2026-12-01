@@ -9,15 +9,42 @@ func TestDecodeControlActionsIgnoreUnusedFields(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw string
 	}{
-		{"stop", `{"action":"stop","operation_id":"op","text":"unused","job_id":"job"}`},
-		{"steer", `{"action":"steer","operation_id":"op","text":"fix it","job_id":"unused","waiter_id":"unused"}`},
-		{"detach", `{"action":"detach","operation_id":"op","waiter_id":"waiter","text":"unused","mode":"unused"}`},
+		{"stop", `{"action":"stop","operation_id":"op","text":"unused"}`},
+		{"steer", `{"action":"steer","operation_id":"op","text":"fix it","mode":"graceful","limit":1}`},
+		{"detach", `{"action":"detach","operation_id":"op","waiter_id":"waiter","text":"unused"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := decode([]byte(tc.raw)); err != nil {
 				t.Fatalf("decode %s with unused fields: %v", tc.name, err)
 			}
 		})
+	}
+}
+
+func TestDecodeStopRefusesJobAndWaiterSelectors(t *testing.T) {
+	for _, field := range []string{"job_id", "waiter_id"} {
+		if _, err := decode([]byte(`{"action":"stop","operation_id":"op","` + field + `":"selected"}`)); err == nil || !strings.Contains(err.Error(), "use detach") {
+			t.Fatalf("stop with %s must be refused as a broad target: %v", field, err)
+		}
+	}
+}
+
+func TestDecodeReadRefusesOperationSelector(t *testing.T) {
+	if _, err := decode([]byte(`{"action":"read","command_id":"command","operation_id":"operation"}`)); err == nil || !strings.Contains(err.Error(), "use query") {
+		t.Fatalf("read with operation_id must preserve the target selector refusal: %v", err)
+	}
+}
+
+func TestDecodeRefusesModeAndVersionSelectorsOutsideTheirAction(t *testing.T) {
+	for _, tc := range []struct{ action, field, want string }{
+		{"stop", "mode", "use steer"},
+		{"query", "version", "use query"},
+		{"stop", "attempt_id", "expected_attempt_id"},
+	} {
+		raw := `{"action":"` + tc.action + `","operation_id":"op","` + tc.field + `":"selected"}`
+		if _, err := decode([]byte(raw)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s with %s must preserve its selector: %v", tc.action, tc.field, err)
+		}
 	}
 }
 
