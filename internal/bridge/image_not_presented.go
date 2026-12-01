@@ -11,8 +11,15 @@ import (
 var imageObjectDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var imageLoadStatusCause = regexp.MustCompile(`^Saved image could not be loaded \([1-5][0-9]{2}\)\.$`)
 
+// maxImageWarnings bounds the per-session WARN dedupe: any bridge caller can
+// report a well-formed digest, so an unbounded set would grow with every
+// invented one (review of imgnotice round 3, F5). Past the bound the oldest
+// key is forgotten, which at worst repeats one WARN for that image.
+const maxImageWarnings = 1024
+
 var imageWarningMu sync.Mutex
 var imageWarnings = map[string]struct{}{}
+var imageWarningOrder []string
 
 func firstImageWarning(report imageNotPresented) bool {
 	key := report.digest + "\x00" + report.cause
@@ -21,7 +28,12 @@ func firstImageWarning(report imageNotPresented) bool {
 	if _, exists := imageWarnings[key]; exists {
 		return false
 	}
+	if len(imageWarningOrder) >= maxImageWarnings {
+		delete(imageWarnings, imageWarningOrder[0])
+		imageWarningOrder = imageWarningOrder[1:]
+	}
 	imageWarnings[key] = struct{}{}
+	imageWarningOrder = append(imageWarningOrder, key)
 	return true
 }
 
