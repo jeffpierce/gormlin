@@ -14,7 +14,7 @@ const officeDocumentRelationships = "officedocument/2006/relationships"
 // are resolved through their r:id relationship, entries without a relationship
 // or part are skipped (and logged), and slide parts the list does not name are
 // never rendered. Only a presentation without an sldIdLst falls back to
-// slideN.xml filename order.
+// slideN.xml filename order, as does a list that resolves to no slide part at\n// all (a damaged list; logged at INFO with a receipt).
 func pptSlideParts(z *archive) []string {
 	available := map[string]bool{}
 	for name := range z.entries {
@@ -25,7 +25,10 @@ func pptSlideParts(z *archive) []string {
 	if raw := z.entries["ppt/presentation.xml"]; len(raw) > 0 {
 		if root, err := readNode(raw); err == nil {
 			if list := root.child("sldIdLst"); list.Name != "" {
-				return pptListedSlideParts(z, list, available)
+				if listed := pptListedSlideParts(z, list, available); len(listed) > 0 || len(available) == 0 {
+					return listed
+				}
+				slog.Info("office presentation slide list resolved no slide; rendering slide parts in filename order", "module", "artifactpreview.office", "slide_parts", len(available), "cause", "sldIdLst resolved no slide part", "receipt", true)
 			}
 		}
 	}
