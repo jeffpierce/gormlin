@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
-import { artifactImageSrc } from './transcriptModel';
 import { useAnnouncer } from './useAnnouncer';
 import { useFocusRing } from '../primitives/focus';
 import { VerifiedImageView } from './VerifiedImageView';
@@ -8,27 +7,11 @@ import { withoutUntrustedFrames } from './untrustedFrameText';
 import { GeneratedImageView } from './GeneratedImageView';
 import { prettyJSON, ToolResultStreams } from './ToolResultStreams';
 import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
-import { artifactToolResultDocument } from './artifactDocument';
-import { ArtifactCard } from './ArtifactCard';
+import { artifactToolResult } from './artifactDocument';
+import { useArtifactSurface } from '../artifacts/artifactSurface';
+import { objectDownloadURI, safeObjectURI } from './objectDownloadUri';
 
-function safeObjectURI(uri: string | undefined): string | null {
-  if (!uri) return null;
-  if (/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(uri)
-    || uri.startsWith('gormlin-artifacts://')) return artifactImageSrc(uri);
-  return null;
-}
-
-export function objectDownloadURI(uri: string | undefined, filename = ''): string | null {
-  const href = safeObjectURI(uri);
-  if (!href || !/^gormlin-objects:\/\/sha256\//.test(uri || '')) return null;
-  const download = new URL(href);
-  download.searchParams.set('download', '1');
-  const base = filename.split('.')[0].toUpperCase();
-  if (filename && filename.length <= 120 && filename.trim() === filename && /^[A-Za-z0-9 ._-]+$/.test(filename)
-    && filename !== '.' && filename !== '..' && !filename.endsWith('.')
-    && !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base)) download.searchParams.set('filename', filename);
-  return download.href;
-}
+export { objectDownloadURI } from './objectDownloadUri';
 
 function safeRemoteLink(uri: string): string | null {
   try { const parsed = new URL(uri); return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null; }
@@ -53,13 +36,16 @@ function SourceText({ text }: { text: string }) {
 
 function BlockView({ block, index, rowStateKey, conversationId, toolName }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string; toolName: string }) {
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
-  if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
+  const artifactSurface = useArtifactSurface();
+  const artifact = useMemo(() => block.kind === 'json' || block.kind === 'text' ? artifactToolResult(toolName, block.text) : null, [block, toolName]);
+  if (block.kind === 'text') return artifact && artifactSurface
+    ? <div key={index} className="toolCallRow__artifact">{artifactSurface.renderCard(artifact)}</div> // a result history cut to a text block
+    : <div key={index}><SourceText text={block.text} /></div>;
   if (block.kind === 'image') return block.generated
     ? <GeneratedImageView key={index} block={block} info={block.generated} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'generated' }} />
     : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} rowStateKey={rowStateChild(rowStateKey, `block:${index}`)} presentationRowKey={rowStateKey} presentation={{ conversationId, source: 'tool' }} /></div>;
   if (block.kind === 'json') {
-    const artifact = artifactToolResultDocument(toolName, block.text);
-    if (artifact) return <ArtifactCard key={index} document={artifact} />;
+    if (artifact && artifactSurface) return <div key={index} className="toolCallRow__artifact">{artifactSurface.renderCard(artifact)}</div>;
     return <div key={index}><ToolResultStreams text={block.text} /><details className="toolCallRow__sourceJSON" open={jsonOpen}><summary onClick={(event) => { event.preventDefault(); setJsonOpen((value) => !value); }}>Structured result data</summary><CopyJSON text={prettyJSON(block.text)} label="structured result data" /></details></div>;
   }
   if (block.kind === 'audio') {

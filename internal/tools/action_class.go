@@ -89,7 +89,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"agents", "message_main"}: ActionExternal,
 	{"agents", "list"}:         ActionRead, {"agents", "get"}: ActionRead, {"agents", "retired"}: ActionRead,
 	{"agents", "save"}: ActionExternal, {"agents", "retire"}: ActionExternal, {"agents", "restore"}: ActionExternal,
-	{"artifact", "create"}: ActionExternal, {"artifact", "update"}: ActionExternal, {"artifact", "get"}: ActionRead,
+	{"artifact", "create"}: ActionExternal, {"artifact", "update"}: ActionExternal, {"artifact", "get"}: ActionRead, {"artifact", "list"}: ActionRead,
 	{"jobs", "worker_query"}: ActionRead, {"jobs", "worker_read"}: ActionRead,
 	{"jobs", "worker_history"}: ActionRead, {"jobs", "worker_stop"}: ActionExternal,
 	{"jobs", "worker_steer"}: ActionExternal, {"jobs", "worker_detach"}: ActionExternal,

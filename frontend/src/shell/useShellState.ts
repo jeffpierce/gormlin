@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { TabId } from '../primitives/tabs/types';
 import { readShellLayout, saveShellLayout, startupShellLayout } from './shellLayoutPreferences';
 
-export type StageTab = 'board' | 'browser' | 'jobs' | 'admin' | 'teams' | 'help' | 'document';
+export type StageTab = 'board' | 'browser' | 'jobs' | 'artifacts' | 'admin' | 'teams' | 'help' | 'document';
 export type StageLayout = 'single' | 'stacked' | 'side';
 export type PanePosition = 'left' | 'right';
 export type Density = 'aaa' | 'compact';

@@ -1,5 +1,5 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DAGAgentSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { avatarInitials } from '../control-plane/TeamsAvatar';
 import type { ReviewModel } from './useReview';
@@ -32,7 +32,9 @@ export interface ReviewAttributionProjection {
 }
 
 /** `onSelectRetained` is accepted from callers; the pane no longer lists saved requests, which are sent again on their own. */
-export function ReviewPane({ model, embedded = false, projection }: { readonly model: ReviewModel; readonly embedded?: boolean; readonly projection?: ReviewAttributionProjection; readonly onSelectRetained?: (runId: string, proposalId: string) => void }) {
+export function ReviewPane({ model, embedded = false, projection, emptyState }: { readonly model: ReviewModel; readonly embedded?: boolean; readonly projection?: ReviewAttributionProjection; readonly onSelectRetained?: (runId: string, proposalId: string) => void;
+  /** Shown in place of "No change to review." while no change is pending (the Board slot puts the artifact here). */
+  readonly emptyState?: ReactNode }) {
   const { proposal, diffs, loading } = model;
   const historyLoading = useReviewHistoryLoading();
   const scroll = useRef<HTMLDivElement>(null);
@@ -88,7 +90,8 @@ export function ReviewPane({ model, embedded = false, projection }: { readonly m
     if (embedded && !notice && !model.actionError) return null;
     return <section ref={keepFocus} tabIndex={-1} className={`reviewPane reviewPane--empty${embedded ? ' reviewPane--embedded' : ''}`} aria-label="Changeset review" aria-busy={loading}>
       <ReviewLeftLine notice={notice} />
-      {model.actionError ? <p role="alert"><CodedMessage text={model.actionError} /></p> : historyLoading ? <p role="status">Loading review history...</p> : !embedded && !loading && <p>No change to review.</p>}
+      {model.actionError ? <p role="alert"><CodedMessage text={model.actionError} /></p> : historyLoading ? <p role="status">Loading review history...</p> : !embedded && !loading && emptyState === undefined && <p>No change to review.</p>}
+      {!embedded && emptyState !== undefined && <div className="reviewPane__artifact">{emptyState}</div>}
     </section>;
   }
   const added = manifest.reduce((sum, file) => sum + file.added, 0);

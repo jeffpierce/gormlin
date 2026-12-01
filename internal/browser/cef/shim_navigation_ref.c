@@ -16,7 +16,10 @@
  * rounded up to NAV_TAIL_ALIGN, and the header keeps that offset. */
 #define NAV_TAIL_ALIGN ((size_t)8)
 
-typedef struct { size_t tail_offset; } nav_header_t;
+typedef struct {
+  size_t tail_offset;
+  void (*dtor)(void*); /* optional: runs once, before the storage is freed */
+} nav_header_t;
 
 static nav_header_t* nav_header(cef_base_ref_counted_t* base) {
   return ((nav_header_t*)base) - 1;
@@ -33,7 +36,9 @@ static void CEF_CALLBACK nav_add_ref(cef_base_ref_counted_t* base) {
 static int CEF_CALLBACK nav_release(cef_base_ref_counted_t* base) {
   LONG refs = InterlockedDecrement(nav_tail(base));
   if (refs == 0) {
-    free(nav_header(base));
+    nav_header_t* header = nav_header(base);
+    if (header->dtor != NULL) header->dtor(base);
+    free(header);
     return 1;
   }
   return 0;
@@ -47,7 +52,7 @@ static int CEF_CALLBACK nav_has_any(cef_base_ref_counted_t* base) {
   return *nav_tail(base) >= 1;
 }
 
-void* shim_nav_rc_new(size_t api_size, size_t storage_size) {
+void* shim_nav_rc_new_dtor(size_t api_size, size_t storage_size, void (*dtor)(void*)) {
   nav_header_t* header;
   cef_base_ref_counted_t* base;
   unsigned char* memory;
@@ -59,6 +64,7 @@ void* shim_nav_rc_new(size_t api_size, size_t storage_size) {
   if (memory == NULL) return NULL;
   header = (nav_header_t*)memory;
   header->tail_offset = tail_offset;
+  header->dtor = dtor;
   base = (cef_base_ref_counted_t*)(memory + sizeof(*header));
   base->size = api_size;
   base->add_ref = nav_add_ref;
@@ -67,4 +73,8 @@ void* shim_nav_rc_new(size_t api_size, size_t storage_size) {
   base->has_at_least_one_ref = nav_has_any;
   *(LONG*)((unsigned char*)base + tail_offset) = 1;
   return base;
+}
+
+void* shim_nav_rc_new(size_t api_size, size_t storage_size) {
+  return shim_nav_rc_new_dtor(api_size, storage_size, NULL);
 }

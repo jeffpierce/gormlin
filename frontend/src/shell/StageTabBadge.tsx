@@ -12,6 +12,12 @@ export function boardBadgeText(badge: AlertBadgeObservation | undefined): { read
   return undefined;
 }
 
+/** The Artifacts tab's badge: how many artifacts arrived while it was not in front. */
+export function artifactsBadgeText(count: number | undefined): ReturnType<typeof boardBadgeText> {
+  if (count === undefined || count <= 0) return undefined;
+  return { text: count > 9 ? '9+' : String(count), stopped: false, speech: count === 1 ? '1 new artifact' : `${count} new artifacts` };
+}
+
 export function StageTabBadge({ badge }: { readonly badge: ReturnType<typeof boardBadgeText> }): ReactElement | null {
   if (badge === undefined) return null;
   return <>

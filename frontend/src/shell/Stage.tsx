@@ -52,6 +52,10 @@ export interface StageProps {
   browserAnswer?: BrowserAnswerState | null;
   /** Command jobs operator surface. It queries independently of chat readiness. */
   jobs?: ReactNode;
+  /** The Artifacts library and viewer; mounted only while its tab is the open surface. */
+  artifacts?: ReactNode;
+  /** New text artifacts that arrived while another surface was in front. */
+  artifactsBadge?: number;
   board?: ReactNode;
   teams?: ReactNode;
   /** The in-app manual; mounted only while Help is the open surface. */
@@ -76,6 +80,7 @@ function panelClassName(active: SurfaceTab): string {
     case 'chat': return 'stage__panel stage__panel--chat';
     case 'admin': return 'stage__panel stage__panel--admin';
     case 'jobs': return 'stage__panel stage__panel--jobs';
+    case 'artifacts': return 'stage__panel stage__panel--control-plane stage__panel--artifacts';
     case 'help': case 'document': return 'stage__panel stage__panel--help';
     case 'browser': return 'stage__panel stage__panel--browser';
     default: return 'stage__panel stage__panel--control-plane';
@@ -102,6 +107,8 @@ export function Stage({
   browserAskTargetId,
   browserAnswer,
   jobs,
+  artifacts,
+  artifactsBadge,
   board,
   teams,
   help,
@@ -138,6 +145,7 @@ export function Stage({
         variant={chatTab === undefined ? 'stage' : 'surface'}
         onNaturalWidth={onTabBarNaturalWidth}
         boardBadge={boardBadge}
+        artifactsBadge={artifactsBadge}
 	        toolbar={active === 'board' ? toolbar : undefined}
       />
       {banner}
@@ -169,6 +177,8 @@ export function Stage({
             <SurfaceErrorBoundary key="document" surface="document">{openDocument?.view ?? <p className="stage__empty-copy">No document is open. Click a link to a Markdown file in chat to open one.</p>}</SurfaceErrorBoundary>
           ) : active === 'jobs' ? (
             <SurfaceErrorBoundary key="jobs" surface="jobs">{jobs ?? <p className="stage__empty-copy">Jobs surface unavailable.</p>}</SurfaceErrorBoundary>
+          ) : active === 'artifacts' ? (
+            <SurfaceErrorBoundary key="artifacts" surface="artifacts">{artifacts ?? <p className="stage__empty-copy">Artifacts unavailable.</p>}</SurfaceErrorBoundary>
           ) : (
             active === 'board' ? null : <SurfaceErrorBoundary key="teams" surface="teams">{teams ?? <p className="stage__empty-copy">Teams unavailable.</p>}</SurfaceErrorBoundary>
           )}

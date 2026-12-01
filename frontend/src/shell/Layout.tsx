@@ -59,6 +59,9 @@ import { windowChoiceAnnouncement, windowChoiceOptions } from '../usage/contextW
 import { useWindowChoiceMutation } from './useWindowChoiceMutation';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
 import { useBoardPanes } from './useBoardPanes';
+import { useArtifactSurfaceOwner } from '../artifacts/useArtifactSurfaceOwner';
+import { ArtifactSurfaceContext } from '../artifacts/artifactSurface';
+import { ArtifactsStage } from '../artifacts/ArtifactsStage';
 import { BoardPanesProvider } from './BoardPaneDragLayer';
 import { useBackgroundCalls } from './useBackgroundCalls'; import { BackgroundCallsContext } from './backgroundCallsContext';
 function LayoutContent() {
@@ -178,6 +181,9 @@ function LayoutContent() {
   }, [host.send]);
   const renderToolCall = useLayoutToolCalls(host.selectedRouteModel !== null, sendAgainFromFailure);
   const boardPanes = useBoardPanes({ host, compact, stageTab: shell.stageTab, openStage, announce, renderToolCall, openLink: openTranscriptLink, modelOptions: modelPicker.options });
+  // One client and one selection for the chat's artifact cards, the Artifacts tab and the Board's review slot.
+  const artifactSurface = useArtifactSurfaceOwner({ requests: host.client, activeId: host.activeId ?? undefined, messages: host.messages,
+    stageTab: shell.stageTab, chatShown: compact && compactChat, openStage });
   const selectedModel = modelPicker.options.find((option) => option.routeModel && effectiveRouteChoice
     && (option.routeModel.pool_id ?? '') === (effectiveRouteChoice.pool_id ?? '')
     && option.routeModel.account_id === effectiveRouteChoice.account_id
@@ -218,6 +224,7 @@ function LayoutContent() {
       browserAskTargets={browserAnswer.askTargets}
       browserAskTargetId={browserAnswer.askTargetId}
       jobs={controlPanels.jobs} board={controlPanels.board} teams={controlPanels.teams}
+      artifacts={<ArtifactsStage />} artifactsBadge={artifactSurface.badge}
       help={<HelpView onOpenLink={openTranscriptLink} />}
       openDocument={localFiles.document === null ? null : { name: localFiles.documentName, view: <DocumentView client={host.client} target={localFiles.document} canGoBack={localFiles.canGoBack} onBack={localFiles.back} onOpenLink={openTranscriptLink} /> }}
       boardProbeGeneration={boardProbeGeneration}
@@ -225,7 +232,7 @@ function LayoutContent() {
       {controlPanels.admin}
     </Stage>
   ); return (
-    <WebMCPContext.Provider value={webmcp}><BackgroundCallsContext.Provider value={background}><LocalFileContext.Provider value={localFiles.actions}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
+    <WebMCPContext.Provider value={webmcp}><ArtifactSurfaceContext.Provider value={artifactSurface.value}><BackgroundCallsContext.Provider value={background}><LocalFileContext.Provider value={localFiles.actions}><BoardPanesProvider value={boardPanes.context} store={boardPanes.store}>
     <div
       className="layout"
       data-shell-mode={compact ? 'compact' : responsive.mode}
@@ -281,7 +288,7 @@ function LayoutContent() {
         )}
       </div>
     </div>
-    </BoardPanesProvider></LocalFileContext.Provider></BackgroundCallsContext.Provider></WebMCPContext.Provider>
+    </BoardPanesProvider></LocalFileContext.Provider></BackgroundCallsContext.Provider></ArtifactSurfaceContext.Provider></WebMCPContext.Provider>
   );
 }
 export function Layout() {

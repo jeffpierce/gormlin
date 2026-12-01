@@ -49,6 +49,7 @@ import { policyParkRequests } from './policyParkClient';
 import { reviewRequests } from './reviewClient';
 import { runArtifactsRequests } from './runArtifactsClient';
 import { fileOpenRequests } from './fileOpenClient';
+import { artifactRequests } from './artifactClient';
 import { runReviewRequests } from './runReviewClient';
 import { sourceModelsRequests } from './sourceModelsClient';
 import { teamsRequests } from './teamsClient';
@@ -83,6 +84,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...reviewRequests(request),
     ...runArtifactsRequests(request),
     ...fileOpenRequests(request),
+    ...artifactRequests(request),
     ...runReviewRequests(request),
     ...alertsRequests(request),
     ...goalsRequests(request),

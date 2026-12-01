@@ -1,36 +1,66 @@
 package artifact
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 )
 
-const MaxContent = 1 << 20
+const (
+	MaxContent = 1 << 20
+	MaxFile    = 128 << 20
+)
 
 type Version struct {
 	Version      int    `json:"version"`
 	Title        string `json:"title"`
-	Kind         string `json:"kind"`
+	Kind         string `json:"kind,omitempty"`
+	Family       string `json:"family,omitempty"`
+	MediaType    string `json:"media_type,omitempty"`
+	Filename     string `json:"filename,omitempty"`
+	Language     string `json:"language,omitempty"`
 	Digest       string `json:"digest"`
 	Size         int64  `json:"size"`
+	URI          string `json:"uri,omitempty"`
 	Conversation string `json:"conversation"`
 	Author       string `json:"author_agent"`
 	Operation    string `json:"operation_id"`
+	CreatedAt    string `json:"created_at,omitempty"`
 }
+
 type manifest struct {
 	ID       string    `json:"id"`
 	Versions []Version `json:"versions"`
 }
 type Document struct {
 	Version
-	Content string `json:"content"`
+	Content string `json:"content,omitempty"`
+}
+type Receipt struct {
+	Schema       string `json:"schema"`
+	ID           string `json:"id"`
+	Version      int    `json:"version"`
+	Title        string `json:"title"`
+	Family       string `json:"family"`
+	MediaType    string `json:"media_type"`
+	Filename     string `json:"filename"`
+	Language     string `json:"language,omitempty"`
+	Digest       string `json:"digest"`
+	Size         int64  `json:"size"`
+	URI          string `json:"uri"`
+	Conversation string `json:"conversation"`
+	Author       string `json:"author_agent"`
+	Operation    string `json:"operation_id"`
+	CreatedAt    string `json:"created_at"`
 }
 type Store struct {
 	Root    string
@@ -39,78 +69,168 @@ type Store struct {
 }
 
 func (s *Store) Create(ctx context.Context, id, title, kind, content, conversation, author, operation string) (Document, error) {
-	if err := validate(title, kind, content); err != nil {
+	family, media, filename, language := legacyKind(kind)
+	return s.CreateBytes(ctx, id, title, family, media, filename, language, []byte(content), conversation, author, operation)
+}
+func (s *Store) CreateBytes(ctx context.Context, id, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
+	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.Root, 0700); err != nil {
 		return Document{}, err
 	}
-	path := s.path(id)
-	if _, err := os.Stat(path); err == nil {
-		return Document{}, fmt.Errorf("artifact id already exists")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	return s.write(ctx, manifest{ID: id}, title, family, media, filename, language, data, conversation, author, operation)
+}
+func (s *Store) CreateFile(ctx context.Context, id, title, family, media, filename, language string, f *os.File, conversation, author, operation string) (Document, error) {
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
+	info, err := f.Stat()
+	if err != nil {
 		return Document{}, err
 	}
-	return s.write(ctx, manifest{ID: id}, title, kind, content, conversation, author, operation)
+	if !info.Mode().IsRegular() || info.Size() > MaxFile {
+		return Document{}, fmt.Errorf("ERR-ARTIFACT-OVERSIZE: source file exceeds 128 MiB or is not regular")
+	}
+	if err := validate(title, family, info.Size()); err != nil {
+		return Document{}, err
+	}
+	if err := os.MkdirAll(s.Root, 0700); err != nil {
+		return Document{}, err
+	}
+	return s.writeReader(ctx, manifest{ID: id}, title, family, media, filename, language, f, info.Size(), "", conversation, author, operation)
 }
 func (s *Store) Update(ctx context.Context, id, title, kind, content, conversation, author, operation string) (Document, error) {
+	var family, media, filename, language string
+	if kind != "" {
+		family, media, filename, language = legacyKind(kind)
+	}
+	return s.UpdateBytes(ctx, id, title, family, media, filename, language, []byte(content), conversation, author, operation)
+}
+func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	row, err := s.load(id)
+	s.mu.Unlock()
 	if err != nil {
 		return Document{}, err
 	}
 	if len(row.Versions) == 0 {
 		return Document{}, fmt.Errorf("artifact has no stored versions")
 	}
+	previous := row.Versions[len(row.Versions)-1]
+	previous = normalizeLegacy(previous)
 	if title == "" {
-		title = row.Versions[len(row.Versions)-1].Title
+		title = previous.Title
 	}
-	if kind == "" {
-		kind = row.Versions[len(row.Versions)-1].Kind
+	if family == "" {
+		family = familyFor(previous)
 	}
-	if err := validate(title, kind, content); err != nil {
+	if media == "" {
+		media = mediaFor(previous)
+	}
+	if filename == "" {
+		filename = compatibleFilename(previous.Filename, family, media)
+	}
+	if language == "" {
+		language = previous.Language
+	}
+	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
-	return s.write(ctx, row, title, kind, content, conversation, author, operation)
+	return s.write(ctx, row, title, family, media, filename, language, data, conversation, author, operation)
 }
-func (s *Store) Get(ctx context.Context, id string, version int) (Document, error) {
+func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filename, language string, f *os.File, conversation, author, operation string) (Document, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return Document{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > MaxFile {
+		return Document{}, fmt.Errorf("ERR-ARTIFACT-OVERSIZE: source file exceeds 128 MiB or is not regular")
+	}
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
+	s.mu.Lock()
+	row, err := s.load(id)
+	s.mu.Unlock()
+	if err != nil {
+		return Document{}, err
+	}
+	if len(row.Versions) == 0 {
+		return Document{}, fmt.Errorf("artifact has no stored versions")
+	}
+	previous := normalizeLegacy(row.Versions[len(row.Versions)-1])
+	if title == "" {
+		title = previous.Title
+	}
+	if family == "" {
+		family = familyFor(previous)
+	}
+	if media == "" {
+		media = mediaFor(previous)
+	}
+	if filename == "" {
+		filename = compatibleFilename(previous.Filename, family, media)
+	}
+	if language == "" {
+		language = previous.Language
+	}
+	if err := validate(title, family, info.Size()); err != nil {
+		return Document{}, err
+	}
+	return s.writeReader(ctx, row, title, family, media, filename, language, f, info.Size(), "", conversation, author, operation)
+}
+func (s *Store) write(ctx context.Context, row manifest, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
+	return s.writeReader(ctx, row, title, family, media, filename, language, bytes.NewReader(data), int64(len(data)), "", conversation, author, operation)
+}
+func (s *Store) writeReader(ctx context.Context, row manifest, title, family, media, filename, language string, input io.Reader, size int64, content, conversation, author, operation string) (Document, error) {
+	if seeker, ok := input.(io.Seeker); ok {
+		if _, err := seeker.Seek(0, io.SeekStart); err != nil {
+			return Document{}, err
+		}
+	}
+	objectsStore := s.Objects
+	objectsStore.Limit = MaxFile
+	ref, err := objectsStore.PutReader(ctx, input, media)
+	if err != nil {
+		return Document{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.load(id)
-	if err != nil {
-		return Document{}, err
+	if len(row.Versions) == 0 {
+		if _, statErr := os.Stat(s.path(row.ID)); statErr == nil {
+			return Document{}, fmt.Errorf("artifact id already exists")
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return Document{}, statErr
+		}
+	} else {
+		current, loadErr := s.load(row.ID)
+		if loadErr != nil {
+			return Document{}, loadErr
+		}
+		row = current
 	}
-	if version == 0 {
-		version = len(row.Versions)
+	meta := Version{Version: len(row.Versions) + 1, Title: title, Family: family, MediaType: media, Filename: filename, Language: language, Digest: ref.Digest, Size: ref.Size, URI: objectsStore.URI(ref), Conversation: conversation, Author: author, Operation: operation, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	switch family {
+	case "html", "svg", "markdown", "mermaid":
+		meta.Kind = family
 	}
-	if version < 1 || version > len(row.Versions) {
-		return Document{}, fmt.Errorf("artifact version unavailable")
-	}
-	meta := row.Versions[version-1]
-	data, err := s.Objects.Read(ctx, objects.Ref{Digest: meta.Digest, MediaType: "text/plain", Size: meta.Size})
-	if err != nil {
-		return Document{}, err
-	}
-	return Document{Version: meta, Content: string(data)}, nil
-}
-func (s *Store) write(ctx context.Context, row manifest, title, kind, content, conversation, author, operation string) (Document, error) {
-	ref, err := s.Objects.Put(ctx, []byte(content), "text/plain")
-	if err != nil {
-		return Document{}, err
-	}
-	meta := Version{Version: len(row.Versions) + 1, Title: title, Kind: kind, Digest: ref.Digest, Size: ref.Size, Conversation: conversation, Author: author, Operation: operation}
 	row.Versions = append(row.Versions, meta)
-	data, err := json.Marshal(row)
+	encoded, err := json.Marshal(row)
 	if err != nil {
 		return Document{}, err
 	}
-	if err = atomicWrite(s.path(row.ID), data); err != nil {
+	if err = atomicWrite(s.path(row.ID), encoded); err != nil {
 		return Document{}, err
 	}
-	return Document{Version: meta, Content: content}, nil
+	doc := Document{Version: meta}
+	if textFamily(family) && content != "" {
+		doc.Content = content
+	}
+	return doc, nil
 }
 func (s *Store) load(id string) (manifest, error) {
 	if !validID(id) {
@@ -142,27 +262,4 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(name, path)
-}
-func validate(title, kind, content string) error {
-	if kind != "html" && kind != "svg" && kind != "markdown" && kind != "mermaid" {
-		return fmt.Errorf("ERR-ARTIFACT-DISALLOWED-KIND: kind must be html, svg, markdown, or mermaid")
-	}
-	if len(content) > MaxContent {
-		return fmt.Errorf("ERR-ARTIFACT-OVERSIZE: content exceeds 1 MiB")
-	}
-	if title == "" || len(title) > 200 {
-		return fmt.Errorf("artifact title must be 1–200 characters")
-	}
-	return nil
-}
-func validID(id string) bool {
-	if len(id) != 32 {
-		return false
-	}
-	for _, c := range id {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
 }
