@@ -111,6 +111,19 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 			"operation_id", wake.OperationID, "work_origin_id", wake.WorkOriginID, "conversation_id", wake.Destination.ConversationID,
 			"head_id", wake.Destination.HeadID, "generation", wake.Destination.Generation, "restored", false)
 		return nil
+	case seam.GoalBoundaryJoinInbox:
+		return resumeWaiting(receipt, d, joinedQueuedInput, fmt.Sprintf("No new turn was queued: the conversation already has %d queued item(s) that carry the goal forward when delivered.", len(d.ExistingInboxItems)))
+	}
+	if err := resumeAwaitOutcome(receipt, view, d); err != nil {
+		return err
+	}
+	return r.resumeUnboundOutcome(ctx, receipt, view.Target.PrincipalID, d)
+}
+
+// resumeAwaitOutcome answers a decision that parks the goal (children, operator, provider) with its
+// waiting cause; it returns nil for any other outcome.
+func resumeAwaitOutcome(receipt seam.GoalReceipt, view seam.GoalView, d *seam.GoalContinuationDecision) error {
+	switch d.Outcome {
 	case seam.GoalBoundaryAwaitChildren:
 		parts := []string{}
 		if n := len(view.ChildWorkOrigins); n > 0 {
@@ -124,10 +137,8 @@ func (r *Runtime) resumeOutcome(ctx context.Context, receipt seam.GoalReceipt, v
 		return resumeWaiting(receipt, d, "waiting_for_operator", "No turn started: the goal is waiting for your next message in this chat or its regular check-in.")
 	case seam.GoalBoundaryAwaitProvider:
 		return resumeWaiting(receipt, d, "waiting_for_provider", "No turn started: the model provider was unavailable on the last turn and the goal is waiting to try again; it continues by itself.")
-	case seam.GoalBoundaryJoinInbox:
-		return resumeWaiting(receipt, d, joinedQueuedInput, fmt.Sprintf("No new turn was queued: the conversation already has %d queued item(s) that carry the goal forward when delivered.", len(d.ExistingInboxItems)))
 	}
-	return r.resumeUnboundOutcome(ctx, receipt, view.Target.PrincipalID, d)
+	return nil
 }
 
 // When admission was overtaken or the exact decision prevented a turn, report
@@ -156,7 +167,15 @@ func (r *Runtime) resumeUnboundOutcome(ctx context.Context, receipt seam.GoalRec
 			return resumeFailed(receipt, "continuation_decision", fmt.Errorf("this Resume recorded no continuation decision and the goal's later decisions could not be read: %w", err))
 		}
 		if later != nil {
-			return resumeJoinedLater(receipt, *later)
+			// The later decision is answered as the Resume's own would be: only a continuation that will run is joined.
+			switch later.Outcome {
+			case seam.GoalBoundaryContinueReady, seam.GoalBoundaryJoinInbox:
+				return resumeJoinedLater(receipt, *later)
+			}
+			if err := resumeAwaitOutcome(receipt, view, later); err != nil {
+				return err
+			}
+			return resumeChanged(receipt, view, later)
 		}
 		return resumeFailed(receipt, "continuation_decision", fmt.Errorf("this Resume recorded no continuation decision and none followed it (%s); no continuation is running", cause))
 	}
