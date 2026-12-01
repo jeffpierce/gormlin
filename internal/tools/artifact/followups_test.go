@@ -72,3 +72,20 @@ func TestExplicitTxtNameWinsOverCSVAndMarkdownSniffing(t *testing.T) {
 		t.Errorf("unnamed csv sniffed as %s", r.Family)
 	}
 }
+
+// An explicit .md name wins over the JSON/XML retarget, on create and on update,
+// the same as an explicit .txt name. Only an update that names nothing retargets.
+func TestExplicitMarkdownNameWinsOverStructuredContent(t *testing.T) {
+	for _, content := range []string{"{\"a\": [1, 2], \"b\": \"c\"}\n", "<?xml version=\"1.0\"?>\n<root><a>1</a></root>\n"} {
+		s, ctx := testStore(t), testContext("")
+		c := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "create", "filename": "notes.md", "content": content}))
+		if c.Filename != "notes.md" || c.Family != "markdown" {
+			t.Errorf("create notes.md with %.12q became %s (%s)", content, c.Filename, c.Family)
+		}
+		first := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "create", "filename": "notes.md", "content": "# Notes\n\ndraft\n"}))
+		u := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "update", "id": first.ID, "filename": "notes.md", "content": content}))
+		if u.Filename != "notes.md" || u.Family != "markdown" {
+			t.Errorf("update with explicit notes.md and %.12q became %s (%s)", content, u.Filename, u.Family)
+		}
+	}
+}

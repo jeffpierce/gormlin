@@ -20,7 +20,7 @@ func sniffText(data []byte, name string, ext detected, known bool, familyHint, k
 		return extensions[".html"]
 	case firstElement(lower) == "svg":
 		return extensions[".svg"]
-	case known && ext.family == "markdown" && !structuredPayload(s, data):
+	case known && ext.family == "markdown":
 		return ext
 	case known && ext.family == "mermaid":
 		return ext
@@ -59,15 +59,23 @@ func sniffText(data []byte, name string, ext detected, known bool, familyHint, k
 	}
 }
 
-// structuredPayload reports content that is unmistakably JSON (an object or an
-// array) or an XML document, so a markdown artifact updated with it retargets
-// the same way a txt/toml/go base does. Markdown that merely starts with inline
-// HTML, or a bare number, stays markdown.
-func structuredPayload(s string, data []byte) bool {
-	if strings.HasPrefix(s, "<?xml") {
-		return true
+// inheritedName is the name an update with no new filename and no new family
+// sniffs against: the stored one, exactly as at create, so config.toml stays
+// code. The one exception is a stored .md name when the new content is
+// unmistakably JSON (an object or an array) or an XML document: the stored name
+// then stops speaking and the content retargets, as it does from a txt/toml/go
+// base. Inline HTML or a bare number in markdown stays markdown. An explicit
+// filename never comes through here, so a caller-given notes.md wins on create
+// and on update (the same rule as the explicit .txt name).
+func inheritedName(stored string, data []byte) string {
+	if !strings.EqualFold(filepath.Ext(stored), ".md") {
+		return stored
 	}
-	return (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid(data)
+	s := strings.TrimSpace(strings.TrimPrefix(string(data[:min(len(data), 8192)]), "\ufeff"))
+	if strings.HasPrefix(s, "<?xml") || (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid(data) {
+		return ""
+	}
+	return stored
 }
 
 func htmlDocument(s string) bool {

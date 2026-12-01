@@ -53,38 +53,42 @@ func TestOpenExternalMarksTheCopyAndReceiptsIt(t *testing.T) {
 	}
 }
 
-// A failing stream write does not stop the open, is never silent, and WARNs
-// once when it keeps failing (gormlin:284), not on every retry.
-func TestMotwFailureIsReportedAndWarnsOnlyWhenItRepeats(t *testing.T) {
+// A failing stream write does not stop the open and is never quiet: every
+// failure is an ERROR (each open is its own operator action), with the count of
+// consecutive failures, and the first success afterwards is one INFO recovery.
+func TestMotwEveryFailedWriteIsAnErrorAndSuccessRecovers(t *testing.T) {
 	s, logs, id, l := motwService(t)
 	old := writeZone
 	writeZone = func(string) error { return errors.New("volume has no alternate streams") }
 	t.Cleanup(func() { writeZone = old })
-	for i := 1; i <= 5; i++ {
+	for i := 1; i <= 2; i++ {
 		if r := s.OpenExternal(context.Background(), seam.ArtifactsOpenCommand{ID: id}); !r.OK {
 			t.Fatalf("open %d refused: %+v", i, r)
 		}
-		wantWarn := 0
-		if i >= motwWarnAfter {
-			wantWarn = 1
+		if got := logs.count(slog.LevelError, "artifact mark-of-the-web write failed"); got != i {
+			t.Fatalf("after failure %d: %d ERROR lines, want %d", i, got, i)
 		}
-		if got := logs.count(slog.LevelWarn, "artifact mark-of-the-web write keeps failing"); got != wantWarn {
-			t.Fatalf("after failure %d: %d WARNs, want %d", i, got, wantWarn)
+		if n := logs.countAttr(slog.LevelError, "artifact mark-of-the-web write failed", "consecutive_failures", int64(i)); n != 1 {
+			t.Fatalf("failure %d: ERROR lines with consecutive_failures=%d: %d, want 1", i, i, n)
 		}
 	}
-	if got := logs.count(slog.LevelDebug, "artifact mark-of-the-web write failed"); got != 4 {
-		t.Fatalf("DEBUG lines: %d, want 4", got)
+	if n := logs.countAttr(slog.LevelError, "artifact mark-of-the-web write failed", "effect", "opened without protected view"); n != 2 {
+		t.Fatalf("ERROR lines carrying the effect: %d", n)
 	}
-	if n := logs.countAttr(slog.LevelInfo, "artifact open_external", "motw", "failed"); n != 5 || len(l.opened) != 5 {
+	for _, lv := range []slog.Level{slog.LevelDebug, slog.LevelWarn} {
+		if n := logs.count(lv, "artifact mark-of-the-web write failed") + logs.count(lv, "artifact mark-of-the-web write keeps failing"); n != 0 {
+			t.Fatalf("a failed write must not log at level %v (%d lines)", lv, n)
+		}
+	}
+	if n := logs.countAttr(slog.LevelInfo, "artifact open_external", "motw", "failed"); n != 2 || len(l.opened) != 2 {
 		t.Fatalf("receipts with motw=failed: %d, launches %d", n, len(l.opened))
 	}
 	writeZone = func(string) error { return nil }
 	s.OpenExternal(context.Background(), seam.ArtifactsOpenCommand{ID: id})
-	if got := logs.count(slog.LevelInfo, "artifact mark-of-the-web write recovered"); got != 1 {
-		t.Fatalf("recovery lines: %d", got)
+	if n := logs.countAttr(slog.LevelInfo, "artifact mark-of-the-web write recovered", "failed_before", int64(2)); n != 1 {
+		t.Fatalf("recovery lines with failed_before=2: %d", n)
 	}
 }
-
 func (s *sink) countAttr(level slog.Level, msg, key string, want any) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
