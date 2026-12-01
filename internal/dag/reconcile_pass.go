@@ -101,7 +101,7 @@ func passCommitted(recovered, saved bool, offers offerCounts) bool {
 // observeRun gathers what the conversation side says about each admitted
 // attempt, outside the registry mutex.
 func (s *Store) observeRun(ctx context.Context, runID seam.OpaqueID) (*runDoc, []observed, error) {
-	producer, identity, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
+	producer, identity, err := s.OpenReconcileProducer(ctx, s.lifetime, runID)
 	if err != nil {
 		return nil, nil, err
 	}

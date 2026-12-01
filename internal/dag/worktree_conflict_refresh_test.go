@@ -1,10 +1,41 @@
 package dag
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
+	"strings"
 	"testing"
 )
+
+func TestMergeConflictRefreshReturnsCurrentInputsAsSuccess(t *testing.T) {
+	f := newMergeResolutionFixture(t, false)
+	var logs bytes.Buffer
+	f.store.log = slog.New(slog.NewTextHandler(&logs, nil))
+
+	got, err := f.store.RefreshMergeConflict(f.ctx, f.key, "refresh-current", f.qualify)
+	if err != nil {
+		t.Fatalf("refresh of current hold refused: %v", err)
+	}
+	raw, err := json.Marshal(got)
+	var rendered struct {
+		Outcome string                 `json:"outcome"`
+		Current *MergeConflictSnapshot `json:"current_conflict"`
+	}
+	if err != nil || json.Unmarshal(raw, &rendered) != nil || got.Outcome != "inputs_current" ||
+		rendered.Outcome != "inputs_current" || rendered.Current == nil || rendered.Current.MergeConflictKey != f.key ||
+		rendered.Current.Pair.Into == "" || rendered.Current.Pair.Tip == "" ||
+		!strings.Contains(string(raw), `"current_conflict"`) {
+		t.Fatalf("rendered current hold receipt: %s, %v", raw, err)
+	}
+	if !strings.Contains(logs.String(), "merge_conflict_inputs_unchanged") ||
+		!strings.Contains(logs.String(), "returned_current_hold") ||
+		!strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("current-input receipt log missing cause/effect: %s", logs.String())
+	}
+}
 
 func TestMergeConflictRefreshReplacesMovedTailAndKeepsEveryInput(t *testing.T) {
 	f := newMergeResolutionFixture(t, false)

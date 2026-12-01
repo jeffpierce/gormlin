@@ -51,6 +51,11 @@ func (s *Store) prepareStop(ctx context.Context, cmd seam.DAGTaskCommand, fence 
 	return decision, targets, nil
 }
 
+func neverStartedTask(task *taskDoc) bool {
+	return task != nil && task.Current == "" && task.QueuedRetry == nil &&
+		(task.State == "pending" || task.State == "ready" || task.State == "held")
+}
+
 func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision, []CancelWork, error) {
 	locks := s.locksForRun(cmd.RunID)
 	locks.enrollment.Lock()
@@ -73,8 +78,7 @@ func (s *Store) stopDecision(cmd seam.DAGTaskCommand, fence bool) (StopDecision,
 			}
 			return decision, nil, nil
 		}
-		if task := run.task(cmd.TaskID); task != nil && task.State == "pending" && task.Current == "" &&
-			task.QueuedRetry == nil && terminalDependency(run, task) != nil {
+		if task := run.task(cmd.TaskID); neverStartedTask(task) {
 			return decision, nil, nil
 		}
 		task, attempt, err := s.controlTarget(run, cmd)

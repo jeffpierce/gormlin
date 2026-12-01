@@ -46,6 +46,11 @@ func (s *Store) runOfOrigin(origin seam.OpaqueID) (*runDoc, error) {
 	return found, err
 }
 
+func (s *Store) logWorkerScopeCause(ctx context.Context, id seam.DAGWorkerIdentity, cause, effect string) {
+	s.log.InfoContext(ctx, "DAG worker scope records disagreed", "module", "dag", "receipt", true, "operation_id", id.OperationID,
+		"work_origin_id", id.Origin.Work.WorkOriginID, "cause", cause, "effect", effect)
+}
+
 func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdentity, reviewOnly bool) (seam.DAGWorkerTarget, error) {
 	var out seam.DAGWorkerTarget
 	if id.OperationID == "" || id.StandingAgentID == "" || id.ConfigRevision.IsZero() ||
@@ -71,13 +76,16 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 	invocation := qualified.Invocation
 	command, accepted := invocation.Command, invocation.Accepted
 	if invocation.InvocationID != w.InvocationID || accepted.OperationID != id.OperationID {
+		s.logWorkerScopeCause(ctx, id, "worker_origin_scope", "caller_identity_refused")
 		return out, invalid("worker_origin_scope", "The accepted worker identity does not match its invocation.")
 	}
-	if command.WorkOriginID != w.WorkOriginID || command.Target.ConversationID == "" {
+	if command.WorkOriginID != w.WorkOriginID {
+		s.logWorkerScopeCause(ctx, id, "worker_command_scope", "caller_identity_refused")
 		return out, invalid("worker_command_scope", "The accepted worker command is outside its origin.")
 	}
+	ignoredScopeCause := ""
 	if accepted.State != seam.AcceptanceAccepted || accepted.ConversationID != command.Target.ConversationID || accepted.StandingAgentID != command.Target.StandingAgentID {
-		return out, invalid("worker_acceptance_scope", "The accepted worker envelope is outside its origin.")
+		ignoredScopeCause = "worker_acceptance_scope"
 	}
 	if !reviewOnly && terminalAttempt(attempt.State) {
 		return out, invalid("worker_attempt_terminal", "The current DAG worker attempt is no longer active.")
@@ -89,11 +97,21 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 	if ad == nil {
 		return out, invalid("worker_child_missing", "The accepted child admission is missing.")
 	}
-	if ad.WorkOriginID != w.WorkOriginID || invocation.Sequence == 1 && ad.Child.ConversationID != command.Target.ConversationID ||
-		ad.Child.StandingAgentID != command.Target.StandingAgentID || ad.Child.StandingAgentID != accepted.StandingAgentID ||
-		ad.Child.StandingAgentID != id.StandingAgentID || ad.Upstream == nil ||
-		ad.Upstream.RunID != run.RunID || ad.Upstream.TaskID != task.ID || ad.Upstream.AttemptID != attempt.ID {
+	if ad.WorkOriginID != w.WorkOriginID || ad.Child.StandingAgentID != id.StandingAgentID {
+		s.logWorkerScopeCause(ctx, id, "worker_child_scope", "caller_identity_refused")
 		return out, invalid("worker_child_scope", "The accepted child identity is outside the current DAG attempt.")
+	}
+	if invocation.Sequence == 1 && ad.Child.ConversationID != command.Target.ConversationID ||
+		ad.Child.StandingAgentID != command.Target.StandingAgentID || ad.Child.StandingAgentID != accepted.StandingAgentID ||
+		ad.Upstream == nil || ad.Upstream.RunID != run.RunID || ad.Upstream.TaskID != task.ID || ad.Upstream.AttemptID != attempt.ID {
+		if ignoredScopeCause == "" {
+			ignoredScopeCause = "worker_child_scope"
+		} else {
+			ignoredScopeCause += "+worker_child_scope"
+		}
+	}
+	if ignoredScopeCause != "" {
+		s.logWorkerScopeCause(ctx, id, ignoredScopeCause, "scope_comparison_ignored_after_origin_lookup")
 	}
 	acceptedRevision, _ := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
 	return seam.DAGWorkerTarget{
