@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ func main() {
 	logPath := flag.String("log", "", "write DEBUG JSON logs here")
 	only := flag.String("only", "", "run only this case id")
 	extra := flag.String("extra", "", "comma-separated databases appended to the prime profile's database list in the copy")
+	outPath := flag.String("out", "", "write per-case results as JSON here, to compare two builds hit by hit")
 	flag.Parse()
 	ctx := context.Background()
 	if *snapshot == "" {
@@ -77,7 +79,13 @@ func main() {
 	recall := palacestore.NewRecallService(store, palacestore.NewStoreRecallEmbedder(store), authority, authority, log)
 	bootstrap := palacestore.NewBootstrapService(store, store, log)
 	service := palacecontext.New(bootstrap, palacecontext.NewStoreWhiff(store, recall, log), log)
-	runCases(ctx, os.Stdout, service, cases, workspace, memoryExists(ctx, store))
+	results := runCases(ctx, os.Stdout, service, cases, workspace, memoryExists(ctx, store))
+	if *outPath != "" {
+		data, _ := json.MarshalIndent(results, "", " ")
+		if err := os.WriteFile(*outPath, data, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "whiffeval: out:", err)
+		}
+	}
 }
 
 // addProfileDatabases appends names to one profile's database list in the

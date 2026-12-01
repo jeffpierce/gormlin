@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/palacecontext"
@@ -20,6 +21,30 @@ type evalCase struct {
 	Prompt string   `json:"prompt"`
 	Expect []string `json:"expect"`
 	Good   bool     `json:"good,omitempty"`
+	// Kind is "paraphrase" for round 2's cases written as Jeff talks; empty
+	// marks round 1's set (mostly quotes of the expected memory).
+	Kind string `json:"kind,omitempty"`
+}
+
+// caseResult is one case's outcome, written with -out so two builds' runs
+// can be compared hit by hit.
+type caseResult struct {
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Injected []string `json:"injected"`
+	Hits     []string `json:"hits"`
+	Expected int      `json:"expected"`
+	Millis   int64    `json:"ms"`
+}
+
+// tally counts expected-id recall for one kind of case.
+type tally struct{ expected, hit, cases, casesHit int }
+
+func kindOf(c evalCase) string {
+	if c.Kind == "" {
+		return "round1"
+	}
+	return c.Kind
 }
 
 type injectedWhiff struct {
@@ -33,14 +58,27 @@ type injectedWhiff struct {
 // prime standing agent with no workspace route, so routing comes from the
 // agent's Palace profile exactly as it does for Prime's chat. Each case uses
 // its own conversation so session habituation never carries between cases.
-func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service, cases []evalCase, workspace string, check func(string) bool) {
-	expected, hit, casesHit := 0, 0, 0
-	fmt.Fprintf(out, "| case | injected (rank:db:id) | expected hit (rank) | miss |\n|---|---|---|---|\n")
+func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service, cases []evalCase, workspace string, check func(string) bool) []caseResult {
+	tallies := map[string]*tally{}
+	var results []caseResult
+	var totalMS, maxMS int64
+	fmt.Fprintf(out, "| case | ms | injected (rank:db:id) | expected hit (rank) | miss |\n|---|---|---|---|---|\n")
 	for _, c := range cases {
+		started := time.Now()
 		res, err := service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
 			ConversationID: seam.OpaqueID("whiffeval-" + c.ID), StandingAgentID: "agent:prime:main",
 			Database: "prime", WorkspaceRoot: workspace, Prompt: c.Prompt,
 		})
+		ms := time.Since(started).Milliseconds()
+		totalMS += ms
+		maxMS = max(maxMS, ms)
+		t := tallies[kindOf(c)]
+		if t == nil {
+			t = &tally{}
+			tallies[kindOf(c)] = t
+		}
+		t.cases++
+		result := caseResult{ID: c.ID, Kind: kindOf(c), Expected: len(c.Expect), Millis: ms}
 		whiffs := parseWhiffs(res.Text)
 		rank := map[string]int{}
 		var injected []string
@@ -48,24 +86,27 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 			ref := w.Database + ":" + strconv.FormatInt(w.MemoryID, 10)
 			rank[ref] = i + 1
 			injected = append(injected, fmt.Sprintf("%d:%s", i+1, ref))
+			result.Injected = append(result.Injected, ref)
 		}
 		var hits, misses []string
 		for _, want := range c.Expect {
-			expected++
+			t.expected++
 			if !check(want) {
 				misses = append(misses, want+"(absent-in-snapshot)")
 				continue
 			}
 			if r, ok := rank[want]; ok {
-				hit++
+				t.hit++
+				result.Hits = append(result.Hits, want)
 				hits = append(hits, fmt.Sprintf("%s(%d)", want, r))
 			} else {
 				misses = append(misses, want)
 			}
 		}
 		if len(hits) > 0 {
-			casesHit++
+			t.casesHit++
 		}
+		results = append(results, result)
 		label := c.ID
 		if c.Good {
 			label += " [GOOD]"
@@ -73,10 +114,20 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		if err != nil {
 			label += " ERR=" + err.Error()
 		}
-		fmt.Fprintf(out, "| %s | %s | %s | %s |\n", label, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
+		fmt.Fprintf(out, "| %s | %d | %s | %s | %s |\n", label, ms, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
 	}
-	fmt.Fprintf(out, "\nexpected-id recall: %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d\n",
-		hit, expected, 100*float64(hit)/float64(max(1, expected)), casesHit, len(cases))
+	all := tally{}
+	for _, kind := range []string{"round1", "paraphrase"} {
+		if t := tallies[kind]; t != nil {
+			fmt.Fprintf(out, "\n%s: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d",
+				kind, t.hit, t.expected, 100*float64(t.hit)/float64(max(1, t.expected)), t.casesHit, t.cases)
+			all.hit, all.expected, all.casesHit, all.cases = all.hit+t.hit, all.expected+t.expected, all.casesHit+t.casesHit, all.cases+t.cases
+		}
+	}
+	fmt.Fprintf(out, "\nall: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d\n",
+		all.hit, all.expected, 100*float64(all.hit)/float64(max(1, all.expected)), all.casesHit, all.cases)
+	fmt.Fprintf(out, "turn-context time: avg %d ms, max %d ms over %d cases\n", totalMS/int64(max(1, len(cases))), maxMS, len(cases))
+	return results
 }
 
 func parseWhiffs(text string) []injectedWhiff {
