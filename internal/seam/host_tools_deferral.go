@@ -17,9 +17,11 @@ type ToolDeferral struct {
 // the model had: the always-loaded set, the deferred ones it loaded through
 // tool_search, and the deferred ones it never loaded.
 type DeferredToolsTurn struct {
-	AlwaysLoaded []string `json:"always_loaded"`
-	Loaded       []string `json:"loaded"`
-	NotLoaded    []string `json:"not_loaded"`
+	AlwaysLoaded       []string          `json:"always_loaded"`
+	InitiallyLoaded    []string          `json:"initially_loaded,omitempty"`
+	InitialLoadReasons map[string]string `json:"initial_load_reasons,omitempty"`
+	Loaded             []string          `json:"loaded"`
+	NotLoaded          []string          `json:"not_loaded"`
 }
 
 // Advertised returns the definitions a provider request carries.

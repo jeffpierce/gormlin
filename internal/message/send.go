@@ -218,7 +218,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	op.hostCallsChanged = make(chan struct{})
 	job := &dispatchJob{cmd: cmd, binding: binding, routeModel: routeModel, provider: provider, sink: sink, op: op, acceptedAt: now,
 		receiptID: receiptID, ready: make(chan struct{}), agentDefinition: agentDefinition, hostDefinitions: hostDefs, admitted: admitted}
-	job.toolLoad = a.newToolLoad(op, hostDefs)
+	job.toolLoad = a.newToolLoad(op, hostDefs, cmd.Origin)
 
 	if !a.admitAgainstRecovery(op) {
 		typed := conversationBusyError("conversation already has an active operation or recovery mutation")

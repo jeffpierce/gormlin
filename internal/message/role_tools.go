@@ -48,7 +48,7 @@ func (a *Authority) applyFullAuthorityCatalog(ctx context.Context, job *dispatch
 		return
 	}
 	job.hostDefinitions = copiedHostDefinitions(a.toolRegistry)
-	job.toolLoad = a.newToolLoad(job.op, job.hostDefinitions)
+	job.toolLoad = a.newToolLoad(job.op, job.hostDefinitions, job.cmd.Origin)
 }
 
 func toSeamDefinitions(defs []tools.ToolDefinition) []seam.ToolDefinition {
@@ -74,6 +74,6 @@ func (a *Authority) admitRestoredRole(ctx context.Context, job *dispatchJob) err
 		return fmt.Errorf("message: restored operation role tools: %s", typed.Message)
 	}
 	job.admitted, job.hostDefinitions = admitted, defs
-	job.toolLoad = a.newToolLoad(job.op, defs)
+	job.toolLoad = a.newToolLoad(job.op, defs, job.cmd.Origin)
 	return nil
 }
