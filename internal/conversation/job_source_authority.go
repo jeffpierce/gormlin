@@ -81,8 +81,8 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	var binding seam.WorkBindingIntent
 	if accepted.SelectedRouteModel == nil {
 		if legacyJobSourceDiffers(accepted, validationAttribution) && s.log != nil {
-			s.log.Debug("conversation.job_source.legacy_usage_authority", "module", "conversation", "operation_id", input.OperationID,
-				"usage_attempt_id", input.UsageAttemptID, "cause", "legacy_usage_is_billing_authority")
+			s.log.Warn("conversation.job_source.legacy_usage_authority", "module", "conversation", "operation_id", input.OperationID,
+				"usage_attempt_id", input.UsageAttemptID, "cause", "legacy_usage_differs_from_provider_snapshot")
 		}
 		binding, err = legacyJobSourceBinding(accepted, validationAttribution)
 		if err != nil {

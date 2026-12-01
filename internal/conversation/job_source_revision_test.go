@@ -71,6 +71,15 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
 		t.Fatal("unobserved tool call accepted")
 	}
+	producer.ToolCallID = "tool"
+	usageSource.mu.Lock()
+	usageSource.source = jobSourceUsageFixture{seam.UsageAttemptView{Attribution: seam.UsageAttribution{AttemptID: "attempt", OperationID: accepted.OperationID,
+		SelectedBinding: seam.BindingCoordinate{ModelBindingID: "other-binding", AccountID: "other-account", RouteInstanceID: "other-route", RouteTypeID: "other-type",
+			RouteGeneration: 1, VendorModelID: "other-model", ExecutionMode: seam.ExecutionModeOrdinary}, Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}}
+	usageSource.mu.Unlock()
+	if _, _, err = store.QualifyJobProducer(ctx, producer); err == nil {
+		t.Fatal("usage binding from another route/account/model produced a hybrid job binding")
+	}
 }
 
 func TestLegacyJobSourceRetainsKnownEvidenceWithoutSourceRow(t *testing.T) {

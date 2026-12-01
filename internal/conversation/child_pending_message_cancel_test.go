@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -38,7 +37,7 @@ func TestChildCancellationGuardReachesActualMessageOwner(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s, producer, dispatch, _, _ := workStopFixture(t)
-			var observedLog bytes.Buffer
+			var observedLog childWaitLogBuffer
 			s.log = slog.New(slog.NewTextHandler(&observedLog, nil))
 			var active atomic.Bool
 			adapter := &childCancelGuardAdapter{entered: make(chan struct{}), cancelled: make(chan bool, 1), scope: &active}
@@ -130,7 +129,7 @@ func TestChildCancellationGuardReachesActualMessageOwner(t *testing.T) {
 			if err != nil || outcome != seam.CancelEffectUnobserved {
 				t.Fatalf("retry cancellation: %s %v", outcome, err)
 			}
-			if !strings.Contains(observedLog.String(), "conversation.child.cancel_noop") ||
+			if !strings.Contains(observedLog.String(), "conversation.child.cancel_unobserved") ||
 				!strings.Contains(observedLog.String(), "cause_type=latest_invocation_changed") {
 				t.Fatalf("latest-invocation cause was not retained in diagnostics: %s", observedLog.String())
 			}

@@ -101,7 +101,7 @@ func (s *Store) GuardLatestChildWorkCancellation(ctx context.Context, producer *
 				}
 			}
 			if latestChanged && s.log != nil {
-				s.log.Info("conversation.child.cancel_noop", "receipt", true, "module", "conversation",
+				s.log.Info("conversation.child.cancel_unobserved", "receipt", true, "module", "conversation",
 					"work_origin_id", origin, "operation_id", operation, "cause_type", "latest_invocation_changed")
 			}
 			var once sync.Once

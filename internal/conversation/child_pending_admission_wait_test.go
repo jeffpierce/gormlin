@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,29 @@ import (
 type childWaitEventHandler struct {
 	next slog.Handler
 	seen chan slog.Record
+}
+
+type childWaitLogBuffer struct {
+	mu sync.Mutex
+	bytes.Buffer
+}
+
+func (b *childWaitLogBuffer) Write(data []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.Write(data)
+}
+
+func (b *childWaitLogBuffer) Bytes() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]byte(nil), b.Buffer.Bytes()...)
+}
+
+func (b *childWaitLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.String()
 }
 
 func (h *childWaitEventHandler) Enabled(ctx context.Context, level slog.Level) bool {
@@ -65,7 +89,7 @@ func TestChildCancellationWaitsForPendingAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s, producer, dispatch, _, _ := workStopFixture(t)
-	var observedLog bytes.Buffer
+	var observedLog childWaitLogBuffer
 	waitEvents := make(chan slog.Record, 1)
 	s.log = slog.New(&childWaitEventHandler{next: slog.NewTextHandler(&observedLog, nil), seen: waitEvents})
 

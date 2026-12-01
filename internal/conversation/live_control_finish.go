@@ -40,7 +40,7 @@ func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, command
 		}
 	}
 	if cause := liveControlFinishInconsistency(command.State, result); cause != "" && s.log != nil {
-		s.log.Debug("conversation.live_control.result_inconsistent", "module", "conversation", "command_id", commandID, "cause", cause)
+		s.log.Warn("conversation.live_control.result_inconsistent", "module", "conversation", "command_id", commandID, "cause", cause)
 	}
 	if err = validateLiveControlFinish(command.Action, command.State, result); err != nil {
 		return err
