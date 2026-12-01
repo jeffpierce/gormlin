@@ -18,7 +18,7 @@ export interface ArtifactSpreadsheetPreview {
 }
 export interface ArtifactDocumentPreview { kind: 'document'; html: string; images: readonly string[]; fidelity: 'faithful' | 'approximate'; notes: readonly string[]; }
 export interface ArtifactPresentationPreview { kind: 'presentation'; width: number; height: number; slides: readonly string[]; fidelity: 'faithful' | 'approximate'; notes: readonly string[]; }
-export interface ArtifactArchivePreview { kind: 'archive'; entries: readonly { name: string; size: number }[]; }
+export interface ArtifactArchivePreview { kind: 'archive'; entries: readonly { name: string; size: number }[]; total_entries: number; truncated: boolean; }
 export interface ArtifactFilePreview { kind: 'file'; }
 export type ArtifactPreview = ArtifactTextPreview | ArtifactObjectPreview | ArtifactPdfPreview | ArtifactSpreadsheetPreview | ArtifactDocumentPreview | ArtifactPresentationPreview | ArtifactArchivePreview | ArtifactFilePreview;
 

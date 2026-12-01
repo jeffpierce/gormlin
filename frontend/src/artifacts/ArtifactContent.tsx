@@ -7,6 +7,7 @@ import { artifactFailure } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import { hljs } from './artifactHighlight';
 import { ArtifactSpreadsheet } from './ArtifactSpreadsheet';
+import { archiveSummary } from './archiveSummary';
 import { useArtifactFrame } from './artifactFrame';
 
 type Fail = (cause: unknown) => string;
@@ -103,7 +104,7 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
     case 'spreadsheet': body = <ArtifactSpreadsheet preview={preview} compact={compact} onPreview={onPreview} />; break;
     case 'document': body = <div>{note}<Frame html={preview.html} title={receipt.title} fail={fail} />{preview.images.map((uri) => <img key={uri} loading="lazy" src={artifactImageSrc(uri)} alt="Document image" onError={() => { fail('document_image_load_failed'); }} />)}</div>; break;
     case 'presentation': body = preview.slides[0] ? <div>{note}<img className="gormlinArtifact__image" loading="lazy" src={artifactImageSrc(preview.slides[0])} alt={`${receipt.title}, slide 1`} onError={() => { fail('slide_image_load_failed'); }} /></div> : <p>No slides to preview.</p>; break;
-    case 'archive': body = <div className="gormlinArtifact__archive"><strong>{preview.entries.length} entries</strong><ul>{preview.entries.slice(0, compact ? 5 : undefined).map((entry) => <li key={entry.name}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
+    case 'archive': body = <div className="gormlinArtifact__archive"><strong>{archiveSummary(preview)}</strong><ul>{preview.entries.map((entry) => <li key={entry.name}>{entry.name} <small>{entry.size.toLocaleString()} B</small></li>)}</ul></div>; break;
     case 'file': body = <p>Preview is unavailable for this file type.</p>; break;
   }
   return <div className={`gormlinArtifact__content${compact ? ' gormlinArtifact__content--compact' : ''}`}>{body}</div>;

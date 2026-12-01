@@ -39,7 +39,7 @@ function toPreview(reply: ArtifactsPreviewReply): ArtifactPreview {
     // The host inlines a document's pictures as data: URIs inside the HTML, so there are no separate images.
     case 'document': return { kind: 'document', html: reply.html ?? '', images: [], fidelity, notes: reply.notes };
     case 'presentation': return { kind: 'presentation', width: reply.width ?? 0, height: reply.height ?? 0, slides: reply.slides, fidelity, notes: reply.notes };
-    case 'archive': return { kind: 'archive', entries: reply.entries };
+    case 'archive': return { kind: 'archive', entries: reply.entries, total_entries: reply.total_entries ?? reply.entries.length, truncated: (reply.total_entries ?? 0) > reply.entries.length };
     default: return { kind: 'file' };
   }
 }
