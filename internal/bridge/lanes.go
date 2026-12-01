@@ -88,7 +88,14 @@ func NewLanes(log *slog.Logger) *Lanes {
 
 // HostShutdownStarted reports the terminal lifetime signal. A declined close
 // cancels jobCtx but leaves lifetime active, so it is not a shutdown receipt.
-func (l *Lanes) HostShutdownStarted() bool { return l != nil && l.lifetime.Err() != nil }
+func (l *Lanes) HostShutdownStarted() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lifetime.Err() != nil
+}
 
 // Submit admits a job under the lane's default key (defaultLaneKey). It never
 // waits for another job and never refuses for capacity.
