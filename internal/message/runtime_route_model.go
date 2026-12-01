@@ -115,7 +115,7 @@ func routeModelRefusal(cause string) (seam.BindingCoordinate, providerSnapshot, 
 		message = "The selected route has no working provider adapter."
 	case "route_model_native_home_unavailable":
 		message = "The selected native provider route is unavailable."
-	case "route_choice_conflicts_with_legacy_binding", "route_model_current_coordinate_incomplete":
+	case "route_choice_conflicts_with_legacy_binding":
 		message = "The selected account, route, and model did not form a complete request."
 	}
 	return seam.BindingCoordinate{}, providerSnapshot{}, nil, &seam.TypedError{Code: code,
