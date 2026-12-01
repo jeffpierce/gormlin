@@ -4,11 +4,13 @@ import "time"
 
 // Schema names the page and host exchange for command jobs and their files.
 const (
-	SchemaJobsList    = "gormlin.jobs.list.v1"
-	SchemaJobsStatus  = "gormlin.jobs.status.v1"
-	SchemaJobsOutput  = "gormlin.jobs.output.v1"
-	SchemaJobsCancel  = "gormlin.jobs.cancel.v1"
-	SchemaJobsActions = "gormlin.jobs.actions.v1"
+	SchemaJobsList              = "gormlin.jobs.list.v1"
+	SchemaJobsStatus            = "gormlin.jobs.status.v1"
+	SchemaJobsOutput            = "gormlin.jobs.output.v1"
+	SchemaJobsCancel            = "gormlin.jobs.cancel.v1"
+	SchemaJobsHeldResults       = "gormlin.jobs.held_results.v1"
+	SchemaJobsHeldResultResolve = "gormlin.jobs.held_result.resolve.v1"
+	SchemaJobsActions           = "gormlin.jobs.actions.v1"
 
 	// The operator's add-to-goal control: the active goals it can pick from, and the tag itself.
 	SchemaJobsGoalChoices = "gormlin.jobs.goal_choices.v1"
@@ -26,6 +28,15 @@ const (
 // the page size (the host defaults and bounds it); Cursor is the job ID the
 // previous page ended before. State narrows the list: empty is every job, "unfinished" (JobListUnfinished)
 // is only the jobs that have not ended, however old they are.
+// HeldJobResultsRequest lists unresolved results in the selected principal and owner machine.
+type HeldJobResultsRequest struct{}
+
+// HeldJobResultResolveRequest is the operator or authorized agent's one-result decision.
+type HeldJobResultResolveRequest struct {
+	ResultID OpaqueID                  `json:"result_id"`
+	Choice   JobResultResolutionChoice `json:"choice"`
+}
+
 type JobsListRequest struct {
 	Limit  int      `json:"limit"`
 	Cursor OpaqueID `json:"cursor"`

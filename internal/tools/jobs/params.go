@@ -11,9 +11,11 @@ import (
 type params struct {
 	Action string `json:"action"`
 	seam.JobTarget
-	Cursor     json.RawMessage `json:"cursor"`
-	Limit      *int            `json:"limit"`
-	MaxBytes   *int            `json:"max_bytes"`
+	Cursor     json.RawMessage                `json:"cursor"`
+	Limit      *int                           `json:"limit"`
+	MaxBytes   *int                           `json:"max_bytes"`
+	ResultID   seam.OpaqueID                  `json:"result_id"`
+	Choice     seam.JobResultResolutionChoice `json:"choice"`
 	listCursor string
 	byteCursor int64
 }
@@ -48,8 +50,11 @@ func decode(raw json.RawMessage) (params, error) {
 		allowed["job_id"] = true
 	case "archived":
 		allowed["limit"], allowed["cursor"] = true, true
+	case "held_results":
+	case "held_result_resolve":
+		allowed["result_id"], allowed["choice"] = true, true
 	default:
-		return p, invalid("jobs action must be list, status, output, cancel, archive, unarchive, delete, archived or archived_review")
+		return p, invalid("jobs action must be list, status, output, cancel, archive, unarchive, delete, archived, archived_review, held_results or held_result_resolve")
 	}
 	for name, raw := range fields {
 		if !allowed[name] || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -65,7 +70,11 @@ func decode(raw json.RawMessage) (params, error) {
 		if p.JobID == "" {
 			return p, invalid("job_id is required")
 		}
-	} else if p.Action != "list" && (p.JobID == "" || p.JobAttemptID == "") {
+	} else if p.Action == "held_result_resolve" {
+		if p.ResultID == "" || (p.Choice != seam.JobResultChoiceDeliver && p.Choice != seam.JobResultChoiceDismiss) {
+			return p, invalid("held_result_resolve requires result_id and choice deliver or dismiss")
+		}
+	} else if p.Action != "list" && p.Action != "held_results" && (p.JobID == "" || p.JobAttemptID == "") {
 		return p, invalid("both job_id and job_attempt_id are required")
 	}
 	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > 100) {

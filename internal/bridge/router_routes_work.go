@@ -12,7 +12,7 @@ func (r *Router) routeForWork(schema string) routeHandler {
 		return r.routeDAGLogExport
 	case seam.DAGQuerySchema, seam.DAGCreateSchema, seam.DAGControlSchema, seam.DAGHoldRulingSchema:
 		return r.routeDAG
-	case SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, SchemaJobsCancel, seam.SchemaJobsActions, seam.SchemaJobsGoalChoices, seam.SchemaJobsGoalTag, seam.SchemaJobsResolveResources:
+	case SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, SchemaJobsCancel, SchemaJobsHeldResults, SchemaJobsHeldResultResolve, seam.SchemaJobsActions, seam.SchemaJobsGoalChoices, seam.SchemaJobsGoalTag, seam.SchemaJobsResolveResources:
 		return r.routeJobs
 	case SchemaJobsArchive, SchemaJobsUnarchive, SchemaJobsDelete, SchemaJobsArchived, SchemaJobsArchivedPage, SchemaJobsArchivedChildReview:
 		return r.routeJobFiles

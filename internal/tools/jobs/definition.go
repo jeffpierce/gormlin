@@ -18,10 +18,12 @@ func Definition() tools.ToolDefinition {
 			"cancel takes job_id alone and stops the job at once; cancelling again, or a job already stopping or finished, also succeeds (the reply's disposition says which). Check status to see it end. Only the host that started a command can cancel it. Background commands outlive the turn that started them, and a restart never reruns them. "+
 			"archive (job_id) moves a finished job of any kind (command, DAG run, goal, child) out of the active view, unarchive brings it back, and delete removes it and its log for good, including one a goal used (the goal keeps its own record and lists the job by id); a running or held job is refused until it is stopped. Archive also refuses a command job whose result has not reached its conversation. "+
 			"archived lists archived jobs newest first (next_cursor, limit up to 100); total_exact=false means total counts only the jobs that could be ordered. "+
-			"archived_review reads one archived child job, including results not yet delivered, without unarchiving it.", seam.JobOutputQueryBytes, seam.JobOutputQueryParts),
+			"archived_review reads one archived child job, including results not yet delivered, without unarchiving it. "+
+			"held_results lists held job-result ids and parent coordinates for your principal on this machine. Prime or an agent with full authority from its own turn may resolve one with held_result_resolve (result_id, choice=deliver|dismiss). deliver queues the result as an ordinary inbox item and wakes the parent; the receipt records that you accepted a possible duplicate wake because the original wake outcome is unknown. Ended parents are dismissed automatically. ", seam.JobOutputQueryBytes, seam.JobOutputQueryParts),
 		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{
-			"action":{"type":"string","enum":["list","status","output","cancel","archive","unarchive","delete","archived","archived_review"]},
+			"action":{"type":"string","enum":["list","status","output","cancel","archive","unarchive","delete","archived","archived_review","held_results","held_result_resolve"]},
 			"job_id":{"type":"string","minLength":1},"job_attempt_id":{"type":"string","minLength":1},
+			"result_id":{"type":"string","minLength":1},"choice":{"type":"string","enum":["deliver","dismiss"]},
 			"cursor":{"description":"Opaque string for list; nonnegative integer byte offset for output.","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},
 			"limit":{"type":"integer","minimum":1,"maximum":100},
 			"max_bytes":{"type":"integer","minimum":1,"maximum":%d}

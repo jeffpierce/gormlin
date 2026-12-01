@@ -69,7 +69,7 @@ func (l *Lanes) reportHold(j laneJob, startedAt time.Time, waits *depwait.Record
 // controlSchema is a request through which the operator takes control.
 func controlSchema(schema string) bool {
 	switch schema {
-	case SchemaConversationStop, SchemaInboxSubmit, SchemaJobsCancel, SchemaMessageCancel,
+	case SchemaConversationStop, SchemaInboxSubmit, SchemaJobsCancel, SchemaJobsHeldResultResolve, SchemaMessageCancel,
 		seam.DAGControlSchema, seam.DAGHoldRulingSchema, seam.SchemaLiveControlCommand, SchemaGoalsApply:
 		return true
 	}

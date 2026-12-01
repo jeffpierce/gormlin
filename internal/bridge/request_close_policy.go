@@ -20,7 +20,7 @@ func closeSafeRequest(env Envelope) bool {
 			SchemaUsageSummary, seam.SchemaUsageHistory, seam.SchemaBillingReport,
 			SchemaConversationFrames, SchemaConversationCatalog, seam.SchemaPricingStatus,
 			SchemaLiveControlQuery, SchemaLiveControlRead, SchemaLiveControlHistory,
-			SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, seam.SchemaJobsActions, SchemaContextStatus,
+			SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, SchemaJobsHeldResults, seam.SchemaJobsActions, SchemaContextStatus,
 			seam.WorkerRosterSchema:
 			return true
 		case seam.SchemaComputerUse:

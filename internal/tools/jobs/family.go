@@ -42,6 +42,11 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 		if service == nil {
 			return tools.ToolResult{}, &Error{CodeUnavailable, "command jobs are unavailable"}
 		}
+		if p.Action == "held_results" || p.Action == "held_result_resolve" {
+			if err := heldResultToolAuthority(ctx, p.Action); err != nil {
+				return tools.ToolResult{}, err
+			}
+		}
 		slog.DebugContext(ctx, "jobs tool request", "module", "jobs", "action", p.Action,
 			"operation_id", actor.OperationID, "tool_call_id", actor.ToolCallID,
 			"job_id", p.JobID, "job_attempt_id", p.JobAttemptID)
@@ -72,6 +77,23 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 		case "cancel":
 			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,
 				CommandID: CancelCommandID(actor), Actor: actor})
+		case "held_results":
+			var controller seam.HeldJobResultController
+			controller, _ = service.(seam.HeldJobResultController)
+			if controller == nil {
+				err = seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Held job result review is unavailable."}
+			} else {
+				result, err = controller.ListHeldJobResults(ctx, actor)
+			}
+		case "held_result_resolve":
+			controller, ok := service.(seam.HeldJobResultController)
+			if !ok {
+				err = seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Held job result review is unavailable."}
+			} else {
+				exec := tools.ExecutionContextFrom(ctx)
+				command := seam.HeldJobResultResolveCommand{ResultID: p.ResultID, Choice: p.Choice, Actor: string(exec.StandingAgentID)}
+				result, err = controller.ResolveHeldJobResult(ctx, actor, command)
+			}
 		}
 		if err != nil {
 			return tools.ToolResult{}, err
