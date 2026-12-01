@@ -37,28 +37,42 @@ func decode(raw []byte) (request, error) {
 		return p, errors.New("worker_control arguments must be an object")
 	}
 	var action string
+	if _, present := fields["action"]; !present {
+		for field := range fields {
+			if strings.EqualFold(field, "action") {
+				return p, errors.New(`worker_control field "` + field + `" has incorrect casing; use action`)
+			}
+		}
+	}
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
 		return p, errors.New("invalid worker_control arguments")
 	}
 	for _, key := range []string{"target", "waiter"} {
-		if _, present := fields[key]; present {
-			return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
-		}
-	}
-	for key := range fields {
-		if reason := controlSelectorRefusal(action, key); reason != "" {
-			return p, errors.New(reason)
+		for field := range fields {
+			if strings.EqualFold(field, key) {
+				return p, errors.New("worker_control no longer takes " + key + ": pass operation_id (detach also job_id or waiter_id)")
+			}
 		}
 	}
 	used := workerActionFields(action)
 	filtered := make(map[string]json.RawMessage, len(fields))
 	var ignored []string
 	for key, value := range fields {
+		if key != strings.ToLower(key) {
+			return p, errors.New(`worker_control field "` + key + `" has incorrect casing; use ` + strings.ToLower(key))
+		}
 		if used[key] {
 			filtered[key] = value
-		} else {
-			ignored = append(ignored, key)
+			continue
 		}
+		if harmlessUnusedField(key) {
+			ignored = append(ignored, key)
+			continue
+		}
+		if reason := controlSelectorRefusal(action, key); reason != "" {
+			return p, errors.New(reason)
+		}
+		return p, errors.New("worker_control field is not valid for " + action + ": " + key)
 	}
 	fields = filtered
 	if len(ignored) > 0 {
@@ -120,12 +134,12 @@ func decode(raw []byte) (request, error) {
 	}
 	for _, key := range []string{"operation_id", "usage_attempt_id", "job_id", "waiter_id", "text", "command_id", "limit", "mode"} {
 		if _, present := fields[key]; present && !allowed[key] {
-			return p, disallowedFieldError(key)
+			return p, errors.New("worker_control field is not valid for " + p.Action + ": " + key)
 		}
 	}
 	for key := range fields {
 		if !allowed[key] {
-			return p, errors.New("worker_control field is not allowed for this action")
+			return p, errors.New("worker_control field is not valid for " + p.Action + ": " + key)
 		}
 	}
 	return p, nil
@@ -153,6 +167,15 @@ func workerActionFields(action string) map[string]bool {
 		add("operation_id", "job_id", "waiter_id")
 	}
 	return fields
+}
+
+func harmlessUnusedField(field string) bool {
+	switch field {
+	case "text", "detail", "limit", "before_sequence", "decision", "title", "intent", "reason":
+		return true
+	default:
+		return false
+	}
 }
 
 func controlSelectorRefusal(action, field string) string {
@@ -191,25 +214,6 @@ func controlSelectorRefusal(action, field string) string {
 		return "worker_control " + field + " selects a model route or billing lane; worker_control does not change model routing"
 	}
 	return ""
-}
-
-func disallowedFieldError(key string) error {
-	switch key {
-	case "operation_id":
-		return errors.New("worker_control operation_id is not allowed for read")
-	case "usage_attempt_id":
-		return errors.New("worker_control usage_attempt_id is only allowed for history")
-	case "job_id", "waiter_id":
-		return errors.New("worker_control job_id and waiter_id are only allowed for detach")
-	case "text":
-		return errors.New("worker_control text is only allowed for steer")
-	case "command_id":
-		return errors.New("worker_control command_id is only allowed for read")
-	case "limit":
-		return errors.New("worker_control limit is only allowed for history")
-	default:
-		return errors.New("worker_control field is not allowed for this action")
-	}
 }
 
 func actorFrom(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor, error) {

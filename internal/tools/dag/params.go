@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sort"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -55,6 +56,11 @@ func decode(raw []byte) (params, error) {
 	}
 	var action string
 	if _, present := fields["action"]; !present {
+		for field := range fields {
+			if strings.EqualFold(field, "action") {
+				return p, errors.New(`Jobs system field "` + field + `" has incorrect casing; use action`)
+			}
+		}
 		return p, errors.New("Jobs system action is required; must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, rule_hold, log_completed, log_suggested, log_verdict, merge_conflict_read, merge_conflict_refresh or merge_conflict_resolve")
 	}
 	if err := json.Unmarshal(fields["action"], &action); err != nil {
@@ -64,10 +70,17 @@ func decode(raw []byte) (params, error) {
 	if action != "spec_submit" {
 		used := dagActionFields(action)
 		for field := range fields {
+			if field != strings.ToLower(field) {
+				return p, errors.New(`Jobs system field "` + field + `" has incorrect casing; use ` + strings.ToLower(field))
+			}
 			if !used[field] {
+				if isHarmlessUnusedDAGField(field) {
+					continue
+				}
 				if reason := dagActionSelectorRefusal(action, field); reason != "" {
 					return p, errors.New(reason)
 				}
+				return p, errors.New("Jobs system field is not valid for " + action + ": " + field)
 			}
 		}
 		filtered := make(map[string]json.RawMessage, len(fields))
@@ -75,7 +88,7 @@ func decode(raw []byte) (params, error) {
 		for field, value := range fields {
 			if used[field] {
 				filtered[field] = value
-			} else {
+			} else if isHarmlessUnusedDAGField(field) {
 				ignored = append(ignored, field)
 			}
 		}
@@ -191,6 +204,15 @@ func dagActionSelectorRefusal(action, field string) string {
 		return field + " selects a route or billing lane: use spec_submit, or retry_at with retry_choice"
 	default:
 		return ""
+	}
+}
+
+func isHarmlessUnusedDAGField(field string) bool {
+	switch field {
+	case "text", "detail", "limit", "before_sequence", "decision", "title", "intent", "reason":
+		return true
+	default:
+		return false
 	}
 }
 

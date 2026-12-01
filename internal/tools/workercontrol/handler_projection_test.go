@@ -123,9 +123,9 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 	for _, tc := range []struct {
 		action, args, ignored string
 	}{
-		{"stop", `{"action":"stop","operation_id":"operation-1","text":"unused","typo":true}`, "[text typo]"},
-		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","mode":"graceful","typo":true}`, "[typo]"},
-		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","typo":true}`, "[text typo]"},
+		{"stop", `{"action":"stop","operation_id":"operation-1","text":{"ignored":true},"detail":true}`, "[detail text]"},
+		{"steer", `{"action":"steer","operation_id":"operation-1","text":"correct","mode":"graceful","detail":true}`, "[detail]"},
+		{"detach", `{"action":"detach","operation_id":"operation-1","waiter_id":"waiter-1","text":"unused","detail":true}`, "[detail text]"},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -151,7 +151,7 @@ func TestControlRoutesIgnoreUnusedFields(t *testing.T) {
 	if err := json.Unmarshal(Definition().InputSchema, &schema); err != nil || !schema.AdditionalProperties {
 		t.Fatalf("worker_control schema blocks unused fields: schema=%s err=%v", Definition().InputSchema, err)
 	}
-	if !strings.Contains(Definition().Description, "Fields unused by worker_control actions are ignored and logged;") {
+	if !strings.Contains(Definition().Description, "Only unused text, detail, limit, before_sequence, decision, title, intent and reason fields are ignored and logged") {
 		t.Fatalf("worker_control description omits ignored-field behavior: %s", Definition().Description)
 	}
 }

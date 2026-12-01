@@ -74,7 +74,7 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 				}
 				slog.InfoContext(ctx, "jobs output credential redaction evaluated",
 					"module", "tools.jobs", "operation_id", actor.OperationID,
-					"job_id", p.JobID, "job_attempt_id", p.JobAttemptID,
+					"job_id", page.Coverage.JobID, "job_attempt_id", page.Coverage.JobAttemptID,
 					"decision", decision, "cause", cause,
 					"redacted_credential_values", redacted, "redacted_bytes", page.RedactedBytes,
 					"redaction_context_incomplete", page.RedactionContextIncomplete, "cursor", p.byteCursor, "receipt", true)

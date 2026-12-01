@@ -99,8 +99,9 @@ func TestJobsRouteUsesHostCurrentAttemptWhenOmitted(t *testing.T) {
 		t.Fatalf("current attempt resolution was not logged once per route: %s", logs.String())
 	}
 	if strings.Count(routeLogs.String(), "jobs read target resolved") != 2 ||
-		strings.Count(routeLogs.String(), "job_attempt_id=attempt-current") != 2 ||
-		strings.Count(routeLogs.String(), "cause=attempt_id_omitted") != 2 {
+		strings.Count(routeLogs.String(), "job_attempt_id=attempt-current") != 3 ||
+		strings.Count(routeLogs.String(), "cause=attempt_id_omitted") != 2 ||
+		!strings.Contains(routeLogs.String(), `msg="jobs output credential redaction evaluated" module=tools.jobs operation_id=operation job_id=job-1 job_attempt_id=attempt-current`) {
 		t.Fatalf("tool route logged the unresolved input instead of its host target: %s", routeLogs.String())
 	}
 	store.record.Producer.PrincipalID = "other-principal"

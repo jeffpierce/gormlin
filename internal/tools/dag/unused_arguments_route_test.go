@@ -44,7 +44,7 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 	}{
 		{"status", `{"action":"status","run_id":"run-1","text":"unused"}`, "[text]", 1},
 		{"retry", `{"action":"retry","run_id":"run-1","task_id":"task-1","text":"unused"}`, "[text]", 1},
-		{"stop_run", `{"action":"stop_run","run_id":"run-1","text":"unused"}`, "[text]", 1},
+		{"stop_run", `{"action":"stop_run","run_id":"run-1","text":{"ignored":true}}`, "[text]", 1},
 		{"log_completed", `{"action":"log_completed","text":"finished","run_id":"run-1","detail":true}`, "[detail]", 2},
 		{"log_suggested", `{"action":"log_suggested","text":"next","run_id":"run-1","detail":true}`, "[detail]", 2},
 	} {
@@ -100,7 +100,7 @@ func TestActionRoutesIgnoreUnusedFieldsAndLogCause(t *testing.T) {
 	if err := json.Unmarshal(Definition().InputSchema, &schema); err != nil || !schema.AdditionalProperties {
 		t.Fatalf("DAG tool schema blocks unused fields: schema=%s err=%v", Definition().InputSchema, err)
 	}
-	if !strings.Contains(Definition().Description, "Fields unused by an action are ignored and logged") {
+	if !strings.Contains(Definition().Description, "Only unused text, detail, limit, before_sequence, decision, title, intent and reason fields are ignored and logged") {
 		t.Fatalf("DAG tool description omits ignored-field behavior: %s", Definition().Description)
 	}
 }
@@ -130,6 +130,35 @@ func TestActionRoutesRefuseSelectorsThatWouldBroadenTheAction(t *testing.T) {
 			_, err := handler(ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(tc.raw)})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || len(control.commands) != 0 {
 				t.Fatalf("route accepted a selector that broadens the action: err=%v commands=%+v args=%s", err, control.commands, tc.raw)
+			}
+		})
+	}
+}
+
+func TestControlRoutesRefuseUnlistedFieldsAndCaseVariants(t *testing.T) {
+	control := &unusedDAGControl{}
+	handler := Handler(Config{
+		Lifetime: context.Background(), Store: &mergeCallerFixture{}, Control: control,
+		ReadConfig: func(context.Context) (config.Snapshot, error) { return config.Snapshot{}, nil },
+		Reports:    &unusedReportCapture{},
+	})
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{
+		OperationID: "operation", ToolCallID: "call", StandingAgentID: "worker",
+		ConfigRevision: seam.ConfigRevisionInt(1),
+		AcceptedOrigin: &seam.AcceptedOrigin{Kind: "work", Work: &seam.AcceptedWorkOrigin{
+			Producer: seam.WorkProducerIdentity{PrincipalID: "principal"},
+		}},
+	})
+	for _, tc := range []struct{ name, raw, want string }{
+		{"stop_task_case", `{"action":"stop_run","run_id":"run-1","Task_ID":"task-1"}`, "use task_id"},
+		{"stop_tasks", `{"action":"stop_run","run_id":"run-1","tasks":[{"key":"task-1"}]}`, "tasks"},
+		{"retry_choice_case", `{"action":"retry","run_id":"run-1","task_id":"task-1","RETRY_CHOICE":"member"}`, "use retry_choice"},
+		{"retry_model_binding", `{"action":"retry","run_id":"run-1","task_id":"task-1","model_binding_id":"other-account"}`, "model_binding_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := handler(ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(tc.raw)})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || len(control.commands) != 0 {
+				t.Fatalf("route accepted unlisted selector: err=%v commands=%+v args=%s", err, control.commands, tc.raw)
 			}
 		})
 	}
