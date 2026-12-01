@@ -83,7 +83,11 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 		if reply.Invocation == nil || reply.Invocation.Accepted.OperationID == "" || reply.Invocation.Result == nil {
 			return "", errors.New("the child stop returned no qualified terminal invocation")
 		}
-		if reply.Invocation.WorkOriginID != w.WorkOriginID || reply.Invocation.Result.OperationID != reply.Invocation.Accepted.OperationID {
+		if reply.Invocation.WorkOriginID != w.WorkOriginID {
+			deliveryCause = "foreign_work_origin"
+			return "", errors.New("the child stop returned a foreign work origin")
+		}
+		if reply.Invocation.Result.OperationID != reply.Invocation.Accepted.OperationID {
 			deliveryCause = "host_reply_records_disagreed"
 		}
 		operation = reply.Invocation.Accepted.OperationID
@@ -92,8 +96,11 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 		if reply.Invocation == nil || reply.WorkStop == nil || reply.WorkStop.LatestOperationID == "" || reply.Invocation.Accepted.OperationID == "" {
 			return "", errors.New("the child stop returned no matching latest operation to cancel")
 		}
-		if reply.Invocation.WorkOriginID != w.WorkOriginID || reply.WorkStop.WorkOriginID != w.WorkOriginID ||
-			reply.WorkStop.LatestOperationID != reply.Invocation.Accepted.OperationID || reply.WorkStop.InvocationSequence != reply.Invocation.Sequence {
+		if reply.Invocation.WorkOriginID != w.WorkOriginID || reply.WorkStop.WorkOriginID != w.WorkOriginID {
+			deliveryCause = "foreign_work_origin"
+			return "", errors.New("the child stop returned a foreign work origin")
+		}
+		if reply.WorkStop.LatestOperationID != reply.Invocation.Accepted.OperationID || reply.WorkStop.InvocationSequence != reply.Invocation.Sequence {
 			deliveryCause = "host_reply_records_disagreed"
 		}
 		operation = reply.Invocation.Accepted.OperationID
@@ -105,9 +112,8 @@ func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, er
 			if result := reply.Invocation.Result; result != nil && result.OperationID == operation {
 				return string(seam.CompletedBeforeCancel), nil
 			}
-			response = string(outcome)
 			deliveryCause = "child_operation_not_found"
-			return response, nil
+			return "", errors.New("the message authority did not find the exact child operation")
 		}
 		return string(outcome), nil
 	}

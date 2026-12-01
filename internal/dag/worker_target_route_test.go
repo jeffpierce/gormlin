@@ -90,4 +90,16 @@ func TestWorkerReportRouteIgnoresHostRecordDisagreementAfterOriginLookup(t *test
 		!strings.Contains(text, "effect=scope_comparison_ignored_after_origin_lookup") {
 		t.Fatalf("ignored host mismatch cause was not logged as an INFO receipt: %s", text)
 	}
+	foreign := actor
+	foreignOrigin := *actor.Origin.Work
+	foreignOrigin.InvocationID = "foreign-invocation"
+	foreignWork := actor.Origin
+	foreignWork.Work = &foreignOrigin
+	foreign.Origin = foreignWork
+	if _, err := f.s.LogWorkerReport(f.ctx, foreign, "completed", "forged worker report"); err == nil {
+		t.Fatal("a report with a foreign caller-claimed invocation was accepted")
+	}
+	if text := f.logs.String(); !strings.Contains(text, "cause=worker_origin_scope") || !strings.Contains(text, "effect=caller_identity_refused") || !strings.Contains(text, "DAG worker report refused") {
+		t.Fatalf("foreign caller identity refusal lacks its cause: %s", text)
+	}
 }

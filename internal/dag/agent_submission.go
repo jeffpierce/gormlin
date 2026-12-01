@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (seam.ConversationAttachment, seam.ConversationCoordinate, error) {
+func (s *Store) createParent(ctx context.Context, cmd *seam.DAGCreateCommand) (seam.ConversationAttachment, seam.ConversationCoordinate, error) {
 	var attachment seam.ConversationAttachment
 	if cmd.Agent == nil {
 		var err error
@@ -23,12 +23,20 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 			caller.ExpectedConversationGeneration != cmd.ExpectedGeneration {
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_parent", "The Jobs system parent differs from this accepted agent operation.")
 		}
+		selectionChanged := false
 		if caller.SelectedRouteModel != nil {
-			if cmd.ParentRouteModel == nil || !seam.SameRouteModelSelection(caller.SelectedRouteModel.RouteModelIntent, cmd.ParentRouteModel.RouteModelIntent) || cmd.ParentBindingID != "" {
-				return attachment, seam.ConversationCoordinate{}, invalid("agent_result_route", "The Jobs system result route differs from the accepted parent selection.")
-			}
-		} else if cmd.ParentRouteModel != nil || caller.SelectedBinding.ModelBindingID != cmd.ParentBindingID {
-			return attachment, seam.ConversationCoordinate{}, invalid("agent_result_binding", "The Jobs system result binding differs from the accepted parent selection.")
+			selectionChanged = cmd.ParentRouteModel == nil || !seam.SameRouteModelSelection(caller.SelectedRouteModel.RouteModelIntent, cmd.ParentRouteModel.RouteModelIntent) || cmd.ParentBindingID != ""
+			cmd.ParentRouteModel = seam.CloneRouteModelCoordinate(caller.SelectedRouteModel)
+			cmd.ParentBindingID = ""
+		} else {
+			selectionChanged = cmd.ParentRouteModel != nil || caller.SelectedBinding.ModelBindingID != cmd.ParentBindingID
+			cmd.ParentRouteModel = nil
+			cmd.ParentBindingID = caller.SelectedBinding.ModelBindingID
+		}
+		if selectionChanged {
+			s.log.Info("DAG parent selection derived from accepted caller", "module", "dag", "receipt", true,
+				"command_id", cmd.CommandID, "operation_id", cmd.Agent.Actor.OperationID,
+				"cause", "accepted_caller_selection_is_authoritative", "effect", "used accepted route or binding for the run parent")
 		}
 	}
 	// The run's parent is the conversation as it is now. A head that moved since

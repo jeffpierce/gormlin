@@ -44,6 +44,27 @@ func TestUnstartedTaskControlsUseRealControlRoutes(t *testing.T) {
 	}
 }
 
+func TestCancelHeldNeverStartedTaskClearsConflictForCleanup(t *testing.T) {
+	f := newRetryFixture(t)
+	if err := f.s.mutate(f.run, func(r *runDoc) error {
+		task := r.task("after")
+		task.State = "held"
+		task.MergeConflict = &mergeConflictDoc{ID: "hold", NotificationOwed: true}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	text := pendingControlRouteText(t, f, seam.DAGActionCancel, "cancel-held-conflict")
+	if !strings.Contains(text, `"disposition":"cancelled"`) {
+		t.Fatalf("cancel route response = %s", text)
+	}
+	run, err := f.state()
+	if err != nil || run.task("after").State != "cancelled" || run.task("after").MergeConflict != nil ||
+		!terminalTaskForCleanup(run.task("after")) {
+		t.Fatalf("cancelled held task still blocks cleanup: task=%+v err=%v", run.task("after"), err)
+	}
+}
+
 func setUnstartedControlState(t *testing.T, f *retryFixture, state string) {
 	t.Helper()
 	if err := f.s.mutate(f.run, func(r *runDoc) error {

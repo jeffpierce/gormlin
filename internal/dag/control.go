@@ -127,6 +127,7 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 				cause = "operator_cancelled_blocked_dependency"
 			}
 			task.State, task.Reason = "cancelled", cause
+			task.MergeConflict = nil
 			r.appendLog("task_cancelled", string(task.ID), "", cause, "")
 			refreshRunState(r)
 			r.touch()
