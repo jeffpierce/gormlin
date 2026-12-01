@@ -179,9 +179,7 @@ func (s *Store) newGoal(ctx context.Context, command seam.GoalCommand, caller se
 	}
 	spec := *command.Spec
 	spec.Steps = append([]seam.GoalStep(nil), spec.Steps...)
-	if defaulted := defaultMissingStepStatuses(spec.Steps); defaulted > 0 {
-		s.log.Info("goal step status defaulted", "module", "goals", "action", "create", "status", seam.GoalStepPending, "steps", defaulted, "cause", "status_omitted")
-	}
+	defaultMissingStepStatuses(spec.Steps)
 	if err := validateSpec(spec, caller.PrincipalID, nil); err != nil {
 		return nil, err
 	}
@@ -224,9 +222,7 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 		if command.Action == seam.GoalRevise {
 			spec.Target = g.body.Spec.Target
 		}
-		if defaulted := defaultMissingStepStatuses(spec.Steps); defaulted > 0 {
-			s.log.Info("goal step status defaulted", "module", "goals", "action", "revise", "status", seam.GoalStepPending, "steps", defaulted, "cause", "status_omitted")
-		}
+		defaultMissingStepStatuses(spec.Steps)
 		if err := validateSpec(spec, caller.PrincipalID, g.body.Spec.Budgets); err != nil {
 			return err
 		}

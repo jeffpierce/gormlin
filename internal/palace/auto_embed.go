@@ -144,8 +144,11 @@ func (s *IndexService) runAuto(database string) {
 		state, cause := "indexed", ""
 		if embedErr != nil {
 			state, cause = "failed", "embedding_failed"
-			if indexStale(embedErr) {
+			if indexStale(embedErr) || indexMemoryMissing(embedErr) {
 				state, cause = "superseded", "memory_revision_changed"
+				if indexMemoryMissing(embedErr) {
+					cause = "memory_deleted"
+				}
 			} else {
 				var typed seam.TypedError
 				if errors.As(embedErr, &typed) {

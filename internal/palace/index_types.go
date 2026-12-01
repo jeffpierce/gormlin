@@ -152,6 +152,11 @@ func indexStale(err error) bool {
 	return errors.As(err, &typed) && typed.Code == seam.CodeGenerationStale
 }
 
+func indexMemoryMissing(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeProtocolUnqualified && typed.UnderlyingCause.Type == "memory_missing"
+}
+
 func indexPersistenceFailure(err error) bool {
 	var typed seam.TypedError
 	if !errors.As(err, &typed) {
