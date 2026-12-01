@@ -12,10 +12,9 @@ import (
 )
 
 // The review book is read from disk after startup, off the path that paints
-// the chat (Host.Load). A host holds its store's gate shut until that read
-// finishes: a request waits for it a little, then is told plainly that review
-// history is still loading. The gate never answers with an empty book, which
-// would look like "nothing to review".
+// the chat (Host.Load). Requests wait for the load for up to 30 seconds, then
+// get a plain review_loading refusal with the real cause in the warning log.
+// The gate never answers with an empty book, which would look like "nothing to review".
 const (
 	loadWaitBound  = 30 * time.Second // ceiling for a route or tool request waiting on review history
 	innerWaitBound = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
@@ -115,10 +114,9 @@ func (g *loadGate) nudge() {
 	}
 }
 
-// await returns nil once the book is readable. While the load runs it waits up
-// to bound; then it returns a typed refusal that says review is still
-// loading, or the real cause when the load failed. caller names the route or
-// tool for the log line that records the wait.
+// await returns nil once the book is readable. It waits up to bound; expiry
+// returns the established review_loading refusal and a warning receipt, while a
+// failed load returns its real cause. caller names the route or tool for the log.
 func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration, log *slog.Logger) error {
 	if !g.held.Load() {
 		return nil

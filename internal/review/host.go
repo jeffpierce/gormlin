@@ -31,8 +31,8 @@ type Host struct {
 // NewHostWithCoAuthors builds the host and holds its store's gate shut. It
 // reads nothing: Load reads the retained runs, settles what the last stop left
 // running and starts the executor. Composition calls Load in the background
-// once the chat is up; a request that arrives first waits for it a little
-// (load_gate.go), and starts it if nobody has.
+// once the chat is up; a request that arrives first waits up to 30 seconds
+// (load_gate.go), and starts it if nobody has. A longer load returns review_loading.
 func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader, feedback *FeedbackAuthority, coAuthors func() []string) (*Host, error) {
 	if store == nil || store.book == nil {
 		return nil, errors.New("review: host needs a store with retained run files")

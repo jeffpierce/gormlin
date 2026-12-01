@@ -19,8 +19,8 @@ func (s *Store) readSource(runID seam.OpaqueID, source string, out *catalogSnaps
 		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: source, Code: "source_read_failed"})
 		attrs := append([]any{"run_id", runID, "source", source, "decision", "list_marked_incomplete"}, errorAttrs(err)...)
 		if review.IsLoading(err) {
-			// Review history is read in the background after startup; the list is read again
-			// when that finishes (the review change count moves), so this is not a fault.
+			// A review load may outlast the 30-second wait; keep this source incomplete
+			// without a second warning. A later load changes the review count and refreshes it.
 			s.log.Debug("run artifact source waiting for review load", attrs...)
 			return
 		}
