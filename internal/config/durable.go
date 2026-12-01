@@ -234,22 +234,3 @@ func (a *Authority) activeSnapshot() (Snapshot, error) {
 	snapshot.Config = cfg
 	return snapshot, nil
 }
-
-// revisionSnapshot returns the live configuration when revision is the live
-// revision. Older revisions are not kept anywhere. Only exact reads use it
-// (job provenance, the gormlin.json preview); work accepted at an older
-// revision reads the live settings through readCurrent instead.
-func (a *Authority) revisionSnapshot(revision uint64) (Snapshot, error) {
-	if revision == 0 {
-		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_missing", "The accepted configuration revision is missing.")
-	}
-	snapshot, err := a.activeSnapshot()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if snapshot.Revision != revision {
-		a.log.Debug("configuration revision not live", "module", "config", "wanted_revision", revision, "live_revision", snapshot.Revision)
-		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
-	}
-	return snapshot, nil
-}

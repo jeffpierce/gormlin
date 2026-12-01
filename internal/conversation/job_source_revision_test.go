@@ -2,11 +2,15 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -67,6 +71,80 @@ func TestJobSourceQualificationWithoutOldConfiguration(t *testing.T) {
 	producer.ToolCallID = "other-tool"
 	if _, _, err = (&Store{}).qualifyJobProducer(ctx, producer); err == nil {
 		t.Fatal("unobserved tool call accepted")
+	}
+}
+
+func TestLegacyJobSourceDoesNotInventSourceFromLaterConfiguration(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	log := slog.New(slog.DiscardHandler)
+	h, err := homes.Open(root, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, ok := providerconfig.DefaultRegistry().Lookup("RT-OPENAI-API-HTTP")
+	if !ok {
+		t.Fatal("Anthropic route descriptor missing")
+	}
+	desired := providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion,
+		Vendors: []providerconfig.Vendor{{ID: descriptor.VendorID, Enabled: true}},
+		Accounts: []providerconfig.Account{{ID: "account", VendorID: descriptor.VendorID, Label: "Account", Enabled: true}},
+		BillingLanes: []providerconfig.BillingLane{{ID: "payer", IntendedClass: descriptor.IntendedBillingClass}},
+		Credentials: []providerconfig.CredentialReference{{ID: "credential", AccountID: "account", SourceID: "LATER-SOURCE", Enabled: true,
+			Uses: []providerconfig.CredentialUse{{RouteID: "route", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, ExpectedCredentialClass: descriptor.CredentialClass}}}},
+		Routes: []providerconfig.Route{{ID: "route", AccountID: "account", TypeID: descriptor.ID, CredentialID: "credential", BillingLaneID: "payer",
+			Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, Enabled: true, Settings: []byte(`{"schema_version":1,"base_url":"https://api.example.test/v1"}`)}},
+		Bindings: []providerconfig.Binding{{ID: "binding", RouteID: "route", VendorModelID: "gpt-5.1", Mode: seam.ExecutionModeOrdinary, BillingLaneID: "payer", Enabled: true}}}
+	state, err := config.BuildProviderState(desired, map[string]int{"route": 1}, providerconfig.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := config.Defaults().WithDataRoot(filepath.Clean(root))
+	seed.Providers = &state
+	seed.ProviderOrigin = config.LegacyAdoptedProviderOrigin
+	authority, err := config.OpenAuthorityWithOptions(ctx, h, seed, config.InitialSeedOptions{}, log)
+	if err != nil {
+		t.Fatalf("open authority: %v", err)
+	}
+	defer authority.Close()
+	if _, err := authority.ApplyDebugModules([]string{"bridge"}); err != nil {
+		t.Fatalf("advance live config: %v", err)
+	}
+
+	choice := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: seam.OpaqueID(descriptor.ID),
+		RouteGeneration: 1, VendorModelID: "gpt-5.1", ExecutionMode: seam.ExecutionModeOrdinary}
+	metadata := seam.UsageBindingMetadata{VendorID: descriptor.VendorID, BillingLaneID: "payer"}
+	accepted := seam.Accepted{Envelope: seam.Envelope{SchemaVersion: seam.SchemaAccepted, OperationID: "job-source-later-source-op", ConfigRevision: seam.ConfigRevisionInt(1)},
+		CommandID: "command", ReceiptID: "receipt", MessageID: "message", ConversationID: "conversation", StandingAgentID: "agent", ConversationHeadID: "head",
+		ExpectedConversationGeneration: 2, State: seam.AcceptanceAccepted, SelectedBinding: choice,
+		ProviderSnapshot: &seam.AcceptedProviderSnapshot{Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}
+	origin := seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "conversation", Endpoint: seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal"}}}
+	if err := admitDispatchIntent(dispatchIntent{OperationID: string(accepted.OperationID), Accepted: accepted, Origin: origin}); err != nil {
+		t.Fatal(err)
+	}
+	RecordToolStarted(accepted.OperationID, "tool")
+	usageSource.mu.Lock()
+	previous := usageSource.source
+	usageSource.source = jobSourceUsageFixture{seam.UsageAttemptView{Attribution: seam.UsageAttribution{AttemptID: "attempt-later-source", OperationID: accepted.OperationID,
+		SelectedBinding: choice, Metadata: metadata, CredentialReferenceID: "credential", CredentialGeneration: 3}}}
+	usageSource.mu.Unlock()
+	t.Cleanup(func() {
+		usageSource.mu.Lock()
+		usageSource.source = previous
+		usageSource.mu.Unlock()
+		ForgetOperation(accepted.OperationID)
+		journal.mu.Lock()
+		delete(journal.intents, string(accepted.OperationID))
+		journal.mu.Unlock()
+	})
+	producer := seam.JobProducer{PrincipalID: "principal", OperationID: accepted.OperationID, UsageAttemptID: "attempt-later-source", ToolCallID: "tool",
+		ConversationID: "conversation", StandingAgentID: "agent", ConfigRevision: accepted.ConfigRevision, Origin: &origin}
+	_, parent, err := (&Store{}).qualifyJobProducer(ctx, producer)
+	if err != nil {
+		t.Fatalf("qualify legacy producer: %v", err)
+	}
+	if parent.Binding.CredentialSourceID != "" {
+		t.Fatalf("later configuration invented historical credential source %q", parent.Binding.CredentialSourceID)
 	}
 }
 

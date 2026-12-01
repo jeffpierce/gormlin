@@ -142,6 +142,21 @@ func TestAuthorityCurrentDuringApplyIsSafe(t *testing.T) {
 	}
 }
 
+func TestReadRevisionUsesLiveConfigurationForConfigFilePreview(t *testing.T) {
+	a := NewAuthority(Defaults(), slog.New(slog.DiscardHandler))
+	if _, err := a.ApplyDebugModules([]string{"bridge"}); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot, err := a.ReadRevision(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("config file preview refused the current settings after a revision change: %v", err)
+	}
+	if snapshot.Revision != 2 || len(snapshot.Config.DebugModules) != 1 || snapshot.Config.DebugModules[0] != "bridge" {
+		t.Fatalf("preview snapshot = %#v, want live revision 2 with bridge debug module", snapshot)
+	}
+}
+
 func equalStrings(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
