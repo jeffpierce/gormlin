@@ -94,9 +94,13 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 		cache.mu.Lock()
 		cache.entries[key] = corpus
 		cache.mu.Unlock()
-		replaced := s.corpora.put(key, corpus, time.Since(started))
+		replaced, size, retained := s.corpora.put(key, corpus, time.Since(started))
+		// approx_bytes is derived from the maps and lists this corpus built
+		// (recall_corpus_footprint.go); shared_text_bytes is memory text it
+		// borrows from the snapshot and does not own.
 		log.Debug("recall_corpus_retained", "pool", len(corpus.pool), "build_ms", time.Since(started).Milliseconds(),
-			"replaced_older_generation", replaced)
+			"replaced_older_generation", replaced, "approx_bytes", size.owned, "shared_text_bytes", size.sharedText,
+			"retained_all_databases_bytes", retained)
 	}
 	return corpus, false, nil
 }

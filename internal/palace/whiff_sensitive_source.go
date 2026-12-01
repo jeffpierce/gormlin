@@ -72,14 +72,22 @@ func (r *whiffRun) admissionSource(segment WhiffSegment, query string) whiffAdmi
 		source.contained = true
 	}
 	source.sensitive = mergeWhiffTerms(r.sensitive, own)
+	// The one-word rule is about what the PERSON asked: a prompt of one
+	// meaningful word. Counting per segment let 'I like Option C.' (one
+	// segment of a long prompt) admit six memories on 'option' alone.
+	source.queryTerms = whiffMeaningfulTermCount(r.promptShape)
+	return source
+}
+
+// whiffMeaningfulTermCount is how many distinct meaningful words text has.
+func whiffMeaningfulTermCount(text string) int {
 	distinct := map[string]struct{}{}
-	for _, term := range TokenizeFieldStats(query) {
+	for _, term := range TokenizeFieldStats(text) {
 		if WhiffMeaningfulTerm(term) {
 			distinct[term] = struct{}{}
 		}
 	}
-	source.queryTerms = len(distinct)
-	return source
+	return len(distinct)
 }
 
 // placed is where segment's text starts in the run's prompt, when extraction

@@ -30,6 +30,9 @@ func main() {
 	extra := flag.String("extra", "", "comma-separated databases appended to the prime profile's database list in the copy")
 	outPath := flag.String("out", "", "write per-case results as JSON here, to compare two builds hit by hit")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of the case runs here")
+	flag.BoolVar(&bootstrapTurns, "bootstrap", false, "make every case a session's first turn (bootstrap read plus whiff)")
+	recallOnly := flag.Bool("recall", false, "instead of whiffs, run explicit recall for every case prompt plus the anchor queries")
+	recallDBs := flag.String("recall-dbs", "prime,prime_sessions,prime_handoff,jeff,gormlin,gormlin_bugs", "databases for -recall")
 	flag.Parse()
 	ctx := context.Background()
 	if *snapshot == "" {
@@ -89,7 +92,16 @@ func main() {
 			}
 		}
 	}
-	results := runCases(ctx, os.Stdout, service, cases, workspace, memoryExists(ctx, store))
+	var results any
+	if *recallOnly {
+		queries := append([]string(nil), recallAnchorQueries...)
+		for _, c := range cases {
+			queries = append(queries, c.Prompt)
+		}
+		results = runRecall(ctx, os.Stdout, recall, queries, strings.Split(*recallDBs, ","))
+	} else {
+		results = runCases(ctx, os.Stdout, service, cases, workspace, memoryExists(ctx, store))
+	}
 	if *outPath != "" {
 		data, _ := json.MarshalIndent(results, "", " ")
 		if err := os.WriteFile(*outPath, data, 0o600); err != nil {

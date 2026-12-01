@@ -35,7 +35,14 @@ type caseResult struct {
 	Hits     []string `json:"hits"`
 	Expected int      `json:"expected"`
 	Millis   int64    `json:"ms"`
+	// Bytes is the whole context the model receives; Handoff says whether
+	// the bootstrap handoff is in it (-bootstrap runs).
+	Bytes   int  `json:"bytes"`
+	Handoff bool `json:"handoff"`
 }
+
+// bootstrapTurns makes every case a session's first turn (-bootstrap).
+var bootstrapTurns bool
 
 // tally counts expected-id recall for one kind of case.
 type tally struct{ expected, hit, cases, casesHit int }
@@ -67,7 +74,7 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		started := time.Now()
 		res, err := service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
 			ConversationID: seam.OpaqueID("whiffeval-" + c.ID), StandingAgentID: "agent:prime:main",
-			Database: "prime", WorkspaceRoot: workspace, Prompt: c.Prompt,
+			Database: "prime", WorkspaceRoot: workspace, Prompt: c.Prompt, Bootstrap: bootstrapTurns,
 		})
 		ms := time.Since(started).Milliseconds()
 		totalMS += ms
@@ -78,8 +85,9 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 			tallies[kindOf(c)] = t
 		}
 		t.cases++
-		result := caseResult{ID: c.ID, Kind: kindOf(c), Expected: len(c.Expect), Millis: ms}
-		whiffs := parseWhiffs(res.Text)
+		result := caseResult{ID: c.ID, Kind: kindOf(c), Expected: len(c.Expect), Millis: ms, Bytes: len(res.Text)}
+		whiffs, handoff := parseWhiffs(res.Text)
+		result.Handoff = handoff
 		rank := map[string]int{}
 		var injected []string
 		for i, w := range whiffs {
@@ -114,10 +122,13 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		if err != nil {
 			label += " ERR=" + err.Error()
 		}
+		if bootstrapTurns {
+			label += fmt.Sprintf(" bytes=%d handoff=%v", result.Bytes, result.Handoff)
+		}
 		fmt.Fprintf(out, "| %s | %d | %s | %s | %s |\n", label, ms, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
 	}
 	all := tally{}
-	for _, kind := range []string{"round1", "paraphrase"} {
+	for _, kind := range []string{"round1", "paraphrase", "w2fix"} {
 		if t := tallies[kind]; t != nil {
 			fmt.Fprintf(out, "\n%s: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d",
 				kind, t.hit, t.expected, 100*float64(t.hit)/float64(max(1, t.expected)), t.casesHit, t.cases)
@@ -130,14 +141,17 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 	return results
 }
 
-func parseWhiffs(text string) []injectedWhiff {
+func parseWhiffs(text string) ([]injectedWhiff, bool) {
 	var envelope struct {
-		Whiffs []injectedWhiff `json:"whiffs"`
+		Whiffs    []injectedWhiff `json:"whiffs"`
+		Bootstrap *struct {
+			Handoff *struct{ ID int64 } `json:"handoff"`
+		} `json:"bootstrap"`
 	}
 	if text == "" || json.Unmarshal([]byte(text), &envelope) != nil {
-		return nil
+		return nil, false
 	}
-	return envelope.Whiffs
+	return envelope.Whiffs, envelope.Bootstrap != nil && envelope.Bootstrap.Handoff != nil
 }
 
 func loadCases(path string) ([]evalCase, error) {

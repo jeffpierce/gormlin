@@ -68,7 +68,7 @@ func promptEligibleForWhiff(prompt string) bool {
 	if isGreetingPrompt(trimmed) {
 		return false
 	}
-	if isControlPrompt(trimmed) {
+	if isControlPrompt(trimmed) || isAcknowledgementPrompt(trimmed) {
 		return false
 	}
 	if isToolResultTurn(trimmed) || isCommandShaped(trimmed) {

@@ -68,8 +68,11 @@ func (c *recallCorpusShared) get(key recallCorpusKey) *recallCorpus {
 }
 
 // put retains corpus as its slot's latest, replacing an older Generation, and
-// reports whether it replaced one. At the slot bound the oldest slot goes.
-func (c *recallCorpusShared) put(key recallCorpusKey, corpus *recallCorpus, build time.Duration) (replaced bool) {
+// reports whether it replaced one, the corpus's measured size and the owned
+// bytes of every retained corpus after the put. At the slot bound the oldest
+// slot goes.
+func (c *recallCorpusShared) put(key recallCorpusKey, corpus *recallCorpus, build time.Duration) (replaced bool, size recallCorpusSize, retained int64) {
+	size = measureRecallCorpus(corpus)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.slots == nil {
@@ -78,7 +81,7 @@ func (c *recallCorpusShared) put(key recallCorpusKey, corpus *recallCorpus, buil
 	slot := recallCorpusSlotOf(key)
 	previous, had := c.slots[slot]
 	if had && previous.key.sequence > key.sequence {
-		return false // a slower build of an older Generation never replaces a newer one
+		return false, size, c.retainedLocked() // a slower build of an older Generation never replaces a newer one
 	}
 	if !had && len(c.slots) >= recallCorpusSharedMaxSlots {
 		var oldest recallCorpusSlot
@@ -90,9 +93,17 @@ func (c *recallCorpusShared) put(key recallCorpusKey, corpus *recallCorpus, buil
 		}
 		delete(c.slots, oldest)
 	}
-	c.slots[slot] = recallCorpusHeld{key: key, corpus: corpus, bytes: recallCorpusBytes(corpus),
+	c.slots[slot] = recallCorpusHeld{key: key, corpus: corpus, bytes: size.owned,
 		builtAt: time.Now(), buildMS: build.Milliseconds()}
-	return had && previous.key != key
+	return had && previous.key != key, size, c.retainedLocked()
+}
+
+func (c *recallCorpusShared) retainedLocked() int64 {
+	var total int64
+	for _, held := range c.slots {
+		total += held.bytes
+	}
+	return total
 }
 
 // footprint totals what is retained for one database.
@@ -114,14 +125,4 @@ func (c *recallCorpusShared) footprint(database string) ProjectionFootprint {
 		}
 	}
 	return out
-}
-
-// recallCorpusBytes is this file's own estimate of a corpus's size: the pooled
-// memories' text, which dominates the statistics and the index built from it.
-func recallCorpusBytes(corpus *recallCorpus) int64 {
-	var n int64
-	for _, memory := range corpus.pool {
-		n += int64(len(memory.Subject) + len(memory.Content) + 64)
-	}
-	return n
 }

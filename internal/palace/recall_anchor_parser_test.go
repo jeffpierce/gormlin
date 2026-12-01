@@ -67,6 +67,13 @@ func TestParseAcronymPluralIsNotASymbol(t *testing.T) {
 	if got := Parse("HTTPServer OAuth"); len(got) != 2 {
 		t.Fatalf("acronym-then-word symbols = %+v, want HTTPServer and OAuth", got)
 	}
+	// One lowercase letter that is not a plural 's' is still a symbol
+	// (w2rank_review2 R4: c25eb8ffe lost these three).
+	for _, symbol := range []string{"IPv4", "IPv6", "WSLg"} {
+		if got := Parse("check " + symbol + " here"); len(got) != 1 || got[0].Kind != AnchorKindSymbol || got[0].Normalized != symbol {
+			t.Fatalf("%s anchors = %+v, want one symbol anchor", symbol, got)
+		}
+	}
 }
 
 func TestParseReturnsByteSpans(t *testing.T) {

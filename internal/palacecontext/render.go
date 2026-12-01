@@ -3,6 +3,7 @@ package palacecontext
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -24,6 +25,9 @@ type contextEnvelope struct {
 	Whiffs          modelWhiffHits                `json:"whiffs,omitempty"`
 	WhiffsTruncated bool                          `json:"whiffs_truncated,omitempty"`
 	OmittedCount    int                           `json:"omitted_count"`
+	// cuts names every record boundedJSON dropped to fit the bound, in the
+	// order it dropped them (envelope_cuts.go logs them).
+	cuts []string
 }
 
 // modelWhiffHits preserves admission order for bounding and habituation. Only
@@ -68,17 +72,19 @@ func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 		if len(raw) <= maxContextJSONBytes {
 			return string(raw), data, nil
 		}
-		removed := dropOne(&data)
-		if removed == 0 {
+		cut := dropOne(&data)
+		if cut == "" {
 			return "", data, errors.New("automatic Palace context metadata exceeds 16 KiB")
 		}
-		data.OmittedCount += removed
+		data.cuts = append(data.cuts, cut)
+		data.OmittedCount++
 	}
 }
 
 func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	out := in
 	out.Whiffs = cloneHits(in.Whiffs)
+	out.cuts = append([]string(nil), in.cuts...)
 	if in.Bootstrap != nil {
 		copy := *in.Bootstrap
 		copy.Roles = append([]seam.PalaceBootstrapRoleStatus(nil), in.Bootstrap.Roles...)
@@ -100,28 +106,43 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	return out
 }
 
-func dropOne(data *contextEnvelope) int {
-	if data.Bootstrap != nil {
-		for _, rows := range []*[]seam.PalaceBootstrapStub{&data.Bootstrap.Recent, &data.Bootstrap.Project,
-			&data.Bootstrap.Sessions, &data.Bootstrap.About, &data.Bootstrap.Shared} {
-			if len(*rows) > 0 {
-				*rows = (*rows)[:len(*rows)-1]
-				return 1
-			}
-		}
-		if data.Bootstrap.PreviousHandoff != nil {
-			data.Bootstrap.PreviousHandoff = nil
-			return 1
-		}
-		if data.Bootstrap.Handoff != nil {
-			data.Bootstrap.Handoff = nil
-			return 1
-		}
-	}
-	if len(data.Whiffs) > 0 {
-		data.Whiffs = data.Whiffs[:len(data.Whiffs)-1]
+// dropOne removes the least important record and names it. Whiffs go first,
+// lowest-admitted first: a session's orientation (stubs, then the previous
+// handoff, then the handoff itself) never loses to a whiff (w2rank_review2 R1:
+// twelve whiffs pushed the prime handoff and all six stubs out of a bootstrap
+// turn). It returns "" when nothing is left to drop.
+func dropOne(data *contextEnvelope) string {
+	if n := len(data.Whiffs); n > 0 {
+		last := data.Whiffs[n-1]
+		data.Whiffs = data.Whiffs[:n-1]
 		data.WhiffsTruncated = true
-		return 1
+		return cutWhiff + ":" + last.Database + ":" + strconv.FormatInt(last.MemoryID, 10)
 	}
-	return 0
+	boot := data.Bootstrap
+	if boot == nil {
+		return ""
+	}
+	for _, arm := range []struct {
+		name, database string
+		rows           *[]seam.PalaceBootstrapStub
+	}{{"recent", boot.Scope.Personal, &boot.Recent}, {"project", boot.Scope.Project, &boot.Project},
+		{"sessions", boot.Scope.Sessions, &boot.Sessions}, {"about", boot.Scope.About, &boot.About},
+		{"shared", boot.Scope.Shared, &boot.Shared}} {
+		if n := len(*arm.rows); n > 0 {
+			id := (*arm.rows)[n-1].ID
+			*arm.rows = (*arm.rows)[:n-1]
+			return arm.name + ":" + arm.database + ":" + strconv.FormatInt(id, 10)
+		}
+	}
+	if boot.PreviousHandoff != nil {
+		id := boot.PreviousHandoff.ID
+		boot.PreviousHandoff = nil
+		return cutPreviousHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(id, 10)
+	}
+	if boot.Handoff != nil {
+		id := boot.Handoff.ID
+		boot.Handoff = nil
+		return cutHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(id, 10)
+	}
+	return ""
 }

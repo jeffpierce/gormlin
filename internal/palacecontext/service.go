@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/palacescope"
@@ -166,11 +167,17 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceTurnContext{}, err
 	}
+	var envelope envelopeReport
 	if hasContextData(data, out.BootstrapRead) {
 		text, rendered, err := boundedJSON(data)
 		if err != nil {
 			failed.render = true
 		} else {
+			envelope = reportEnvelope(text, rendered)
+			if !hasContextData(rendered, out.BootstrapRead) {
+				envelope = reportEnvelope("", rendered)
+			}
+			envelope.logCuts(s.log, req)
 			// Session habituation already ruled before the pack (Skip above), so
 			// a held-back memory gave its slot away; only what renders is recorded.
 			out.WhiffCount = len(rendered.Whiffs)
@@ -182,11 +189,11 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		}
 	}
 	if !failed.any() {
-		s.log.Info("palace automatic context prepared", "module", "palace", "config_revision", req.ConfigRevision,
+		s.log.Info("palace automatic context prepared", append([]any{"module", "palace", "config_revision", req.ConfigRevision,
 			"conversation_id", req.ConversationID, "bootstrap_read", out.BootstrapRead,
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
-			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause)
+			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause}, envelope.attrs()...)...)
 		return out, nil
 	}
 	s.log.Warn("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",
@@ -195,7 +202,8 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		"bootstrap_read", out.BootstrapRead, "whiff_count", out.WhiffCount,
 		"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
 		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
-		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus)
+		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus,
+		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","))
 	return out, failed
 }
 
