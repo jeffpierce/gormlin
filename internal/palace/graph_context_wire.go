@@ -72,7 +72,11 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 			"The Palace graph context mode must be summary or full.", "graph_context_mode_invalid")
 	}
 
-	result, err := svc.Context(ctx, in.Database, in.SeedIDs, depth, mode)
+	_, activeOnly, err := graphReadIntent(in.Intent)
+	if err != nil {
+		return seam.PalaceGraphContextReply{}, err
+	}
+	result, err := svc.Context(ctx, in.Database, in.SeedIDs, depth, mode, activeOnly)
 	if err != nil {
 		return seam.PalaceGraphContextReply{}, err
 	}
@@ -174,7 +178,8 @@ func (svc *GraphContextService) ExpandGraph(ctx context.Context, in seam.PalaceG
 		Decisions:    graphExpandDecisionsWire(result.Decisions),
 		VisitedNodes: result.Walk.VisitedNodes, LiftRefused: result.LiftRefused,
 		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
-		EdgeClassCounts: result.ClassCounts, SimilarityState: result.SimilarityState}, nil
+		EdgeClassCounts: result.ClassCounts, SimilarityState: result.SimilarityState,
+		SkippedArchived: result.SkippedArchived}, nil
 }
 
 // graphExpandPathsWire renders each walked path with its receipt verdict. A path

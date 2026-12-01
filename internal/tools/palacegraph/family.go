@@ -77,6 +77,7 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: FamilyName, Description: "Relationships between memories in one database. Omit database to use your personal database, then the global default. " +
 		"query lists one memory's edges: memory_id, optional direction (outgoing, incoming or both; default both), offset and limit (default 25, max 100). " +
 		"context reads the neighborhood of seed_ids: optional depth (1 or 2, default 1) and mode (summary or full, default summary); it says whether its node cap truncated the answer. " +
+		"query, context and expand take optional intent: current (default) hides archived memories, historical shows them marked archived. " +
 		"expand walks from seed_ids and needs fanout_cap and visited_node_cap, with optional intent (current or historical, default current); it explains each relation it followed or skipped and each cap it hit. " +
 		"link takes source_id, target_id, relation_type and strength (0 or more), plus optional bidirectional; unlink takes the same without strength. command_id is optional on link/unlink; one is generated if you leave it out. Reads change nothing.", InputSchema: []byte(schema)}
 }

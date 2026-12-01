@@ -18,6 +18,7 @@ type request struct {
 	Direction string `json:"direction"`
 	Offset    int    `json:"offset"`
 	Limit     int    `json:"limit"`
+	Intent    string `json:"intent"`
 }
 
 type mutationRequest struct {
@@ -68,7 +69,7 @@ func decode(raw []byte) (request, error) {
 }
 
 func (p request) query() seam.PalaceGraphQuery {
-	return seam.PalaceGraphQuery{Database: p.Database, MemoryID: p.MemoryID, Direction: seam.PalaceGraphDirection(p.Direction), Offset: p.Offset, Limit: p.Limit}
+	return seam.PalaceGraphQuery{Database: p.Database, MemoryID: p.MemoryID, Direction: seam.PalaceGraphDirection(p.Direction), Offset: p.Offset, Limit: p.Limit, Intent: p.Intent}
 }
 
 func decodeMutation(raw []byte) (mutationRequest, error) {

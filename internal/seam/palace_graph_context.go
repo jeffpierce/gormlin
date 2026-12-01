@@ -63,6 +63,11 @@ type PalaceGraphContextQuery struct {
 	SeedIDs  []int64 `json:"seed_ids"`
 	Depth    int     `json:"depth"`
 	Mode     string  `json:"mode"`
+	// Intent is "current" (the default) or "historical". Under current an
+	// archived memory is never a node, never takes the cap and is never walked
+	// through; under historical it is returned with IsArchived set (Jeff
+	// 2026-12-01 14:00 PT, "Hide on current").
+	Intent string `json:"intent,omitempty"`
 }
 
 // PalaceGraphContextNode is one node in the expanded neighborhood. Node is the
@@ -214,4 +219,7 @@ type PalaceGraphExpandReply struct {
 	// SimilarityState is "ready" or the cause derived edges were absent.
 	EdgeClassCounts map[string]int `json:"edge_class_counts"`
 	SimilarityState string         `json:"similarity_state"`
+	// SkippedArchived counts stored rows left out of the walk because an end is
+	// archived and the intent is current.
+	SkippedArchived int `json:"skipped_archived,omitempty"`
 }

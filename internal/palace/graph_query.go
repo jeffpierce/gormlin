@@ -50,6 +50,10 @@ func (s *Store) queryGraphStored(ctx context.Context, in seam.PalaceGraphQuery) 
 	if direction != "outgoing" && direction != "incoming" && direction != "both" {
 		return seam.PalaceGraphPage{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph direction is invalid.", "invalid_direction")
 	}
+	intent, activeOnly, err := graphReadIntent(in.Intent)
+	if err != nil {
+		return seam.PalaceGraphPage{}, err
+	}
 	limit := in.Limit
 	if limit == 0 {
 		limit = 25
@@ -86,6 +90,7 @@ func (s *Store) queryGraphStored(ctx context.Context, in seam.PalaceGraphQuery) 
 		s.graphDiagnostic(in, string(direction), 0, "malformed", err.Error(), time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The named Palace snapshot contains an invalid relationship.", "snapshot_malformed")
 	}
+	edges, skippedArchived := graphQueryActiveEdges(engine, in.MemoryID, edges, activeOnly)
 	sort.SliceStable(edges, func(i, j int) bool { return graphEdgeLess(edges[i], edges[j]) })
 	total := len(edges)
 	start := in.Offset
@@ -108,7 +113,7 @@ func (s *Store) queryGraphStored(ctx context.Context, in seam.PalaceGraphQuery) 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	s.graphDiagnostic(in, string(direction), total, "success", "", time.Since(started))
 	return seam.PalaceGraphPage{Database: in.Database, Memory: s.graphMemoryWire(*root), GraphRevision: engine.GraphRevision, Direction: direction,
-		Edges: out, Total: total, Offset: in.Offset, Limit: limit, ObservedAt: now}, nil
+		Edges: out, Total: total, Offset: in.Offset, Limit: limit, ObservedAt: now, Intent: intent, SkippedArchived: skippedArchived}, nil
 }
 
 func collectGraphEdges(ctx context.Context, engine *snapshotData, root int64, direction string) ([]*Edge, error) {

@@ -258,6 +258,8 @@ export interface PalaceGraphPage {
   readonly observed_at: string;
   readonly derived_edges: readonly PalaceGraphEdge[];
   readonly derived_state: string;
+  readonly intent: string;
+  readonly skipped_archived?: number;
 }
 
 export interface PalaceGraphQuery {
@@ -266,6 +268,7 @@ export interface PalaceGraphQuery {
   readonly direction: PalaceGraphDirection;
   readonly offset: number;
   readonly limit: number;
+  readonly intent?: string;
 }
 
 export interface PalaceGraphReceipt {

@@ -40,6 +40,7 @@ type contextRequest struct {
 	SeedIDs  []int64 `json:"seed_ids"`
 	Depth    int     `json:"depth"`
 	Mode     string  `json:"mode"`
+	Intent   string  `json:"intent"`
 }
 
 type expandRequest struct {
@@ -95,7 +96,7 @@ func strictDecode(raw []byte, target any, action string) error {
 // query copies the seed list so the service never holds the decoder's slice.
 func (p contextRequest) query() seam.PalaceGraphContextQuery {
 	return seam.PalaceGraphContextQuery{Database: p.Database,
-		SeedIDs: append([]int64(nil), p.SeedIDs...), Depth: p.Depth, Mode: p.Mode}
+		SeedIDs: append([]int64(nil), p.SeedIDs...), Depth: p.Depth, Mode: p.Mode, Intent: p.Intent}
 }
 
 func (p expandRequest) query() seam.PalaceGraphExpandQuery {

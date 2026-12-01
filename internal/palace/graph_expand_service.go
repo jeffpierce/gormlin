@@ -59,6 +59,7 @@ type GraphExpandResult struct {
 	// SimilarityState is "ready" or why derived similar edges were absent.
 	ClassCounts       map[string]int
 	SimilarityState   string
+	SkippedArchived   int
 	SeedNodes         []NodeRef
 	Database          string
 	GenerationDigest  string
@@ -90,6 +91,10 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 		svc.expandDiagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", intent, 0, 0)
 		return GraphExpandResult{}, err
 	}
+	// Under current intent an archived memory is never walked to or through and
+	// spends no cap (Jeff 2026-12-01 14:00 PT, "Hide on current"); historical
+	// keeps every row.
+	edges, skippedArchived := recallScopedClaims(view, database, edges, intent == AuthorityIntentCurrent)
 	derived := similarityDerivedFor(ctx, svc.source, view)
 	edges = append(edges, derived.claims(database)...)
 	classCounts := graphClaimClassCounts(edges)
@@ -111,12 +116,12 @@ func (svc *GraphContextService) Expand(ctx context.Context, database string, see
 		len(walk.Nodes), len(walk.CapHits), "visited_nodes", walk.VisitedNodes,
 		"hop_budget", policy.HopBudget(), "fanout_cap", fanoutCap, "visited_node_cap", visitedNodeCap,
 		"lift_refused", refused, "receipts", len(receipts), "receipts_refused", len(causes),
-		"edge_class_counts", classCounts, "similarity_state", derived.state)
+		"edge_class_counts", classCounts, "similarity_state", derived.state, "skipped_archived", skippedArchived)
 
 	return GraphExpandResult{
 		Walk: walk, Policy: policy, Decisions: policy.Decisions(),
 		Receipts: receipts, ReceiptCauses: causes, LiftRefused: refused, SeedNodes: seeds,
-		ClassCounts: classCounts, SimilarityState: derived.state,
+		ClassCounts: classCounts, SimilarityState: derived.state, SkippedArchived: skippedArchived,
 		Database: database, GenerationDigest: generation.Digest,
 		GenerationSeq: generation.Sequence, GenerationGraphRv: generation.GraphRevision,
 	}, nil

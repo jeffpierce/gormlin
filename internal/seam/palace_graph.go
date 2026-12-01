@@ -14,6 +14,9 @@ type PalaceGraphQuery struct {
 	Direction PalaceGraphDirection `json:"direction"`
 	Offset    int                  `json:"offset"`
 	Limit     int                  `json:"limit"`
+	// Intent is "current" (the default) or "historical": under current a row
+	// whose other end is archived is not listed (Jeff 2026-12-01 14:00 PT).
+	Intent string `json:"intent,omitempty"`
 }
 
 type PalaceGraphMemory struct {
@@ -58,4 +61,9 @@ type PalaceGraphPage struct {
 	// not stored and not paged. DerivedState is "ready" or why they are absent.
 	DerivedEdges []PalaceGraphEdge `json:"derived_edges"`
 	DerivedState string            `json:"derived_state"`
+	// Intent is the intent the page was read under; under current, rows whose
+	// other end is archived are left out of Edges and Total and counted in
+	// SkippedArchived.
+	Intent          string `json:"intent"`
+	SkippedArchived int    `json:"skipped_archived,omitempty"`
 }
