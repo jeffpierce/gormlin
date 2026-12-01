@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -11,49 +10,24 @@ import (
 )
 
 func TestOperatorInboxRestartAfterClaim(t *testing.T) {
-	for _, phase := range []string{"aborted_before_admission", "admission_written"} {
-		t.Run(phase, func(t *testing.T) {
-			ctx := context.Background()
-			s, target, _ := rehomeFixture(t)
-			item, err := s.SubmitInbox(ctx, localGateCommand(target.ConversationID))
-			if err != nil {
-				t.Fatal(err)
-			}
-			batch := requireSingleReplayItem(t, s, target.ConversationID, item.ItemID)
-			cmd, op := claimCommand(target, []seam.InboxItem{batch}), seam.NewOpaqueID()
-			t.Cleanup(func() {
-				journal.mu.Lock()
-				delete(journal.intents, string(op))
-				journal.mu.Unlock()
-			})
-
-			beforeAdmission := errors.New("synthetic config failure before admission")
-			aborted := phase == "aborted_before_admission"
-			if aborted {
-				s.configRevisionCheck = func(context.Context, uint64) error { return beforeAdmission }
-			}
-			err = s.BeginDispatch(ctx, cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}})
-			if aborted {
-				if !errors.Is(err, beforeAdmission) {
-					t.Fatalf("expected pre-admission config failure, got %v", err)
-				}
-				claimSettleWG.Wait()
-			} else if err != nil {
-				t.Fatalf("write admission: %v", err)
-			}
-
-			restartInboxForReplayTest(t, s)
-			requireReplayClaim(t, s, item, op, aborted)
-			if aborted {
-				got := requireSingleReplayItem(t, s, target.ConversationID, item.ItemID)
-				if got.OperationID != "" {
-					t.Fatalf("pending item kept the aborted operation: %+v", got)
-				}
-			} else {
-				requireReplayReview(t, s, item, op)
-			}
-		})
+	ctx := context.Background()
+	s, target, _ := rehomeFixture(t)
+	item, err := s.SubmitInbox(ctx, localGateCommand(target.ConversationID))
+	if err != nil {
+		t.Fatal(err)
 	}
+	batch := requireSingleReplayItem(t, s, target.ConversationID, item.ItemID)
+	cmd, op := claimCommand(target, []seam.InboxItem{batch}), seam.NewOpaqueID()
+	t.Cleanup(func() {
+		journal.mu.Lock()
+		delete(journal.intents, string(op))
+		journal.mu.Unlock()
+	})
+	if err = s.BeginDispatch(ctx, cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}}); err != nil {
+		t.Fatalf("write admission: %v", err)
+	}
+	restartInboxForReplayTest(t, s)
+	requireReplayReview(t, s, item, op)
 }
 
 func TestAgentMainMessageRestartBeforeAndAfterClaim(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -16,52 +15,6 @@ func requireCommandConflict(t *testing.T, err error) {
 	if !errors.As(err, &typed) || typed.Code != seam.CodeConversationActionConflict {
 		t.Fatalf("expected command conflict, got %v", err)
 	}
-}
-
-func TestInFlightDispatchExcludesRealOrphanAction(t *testing.T) {
-	s, target, items := claimFixture(t)
-	cmd := claimCommand(target, items)
-	t.Cleanup(func() {
-		pendingCommands.Lock()
-		delete(pendingCommands.entries, cmd.CommandID)
-		pendingCommands.Unlock()
-	})
-	entered, release := make(chan struct{}), make(chan struct{})
-	defer func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	}()
-	s.configRevisionCheck = func(context.Context, uint64) error {
-		close(entered)
-		<-release
-		return errors.New("synthetic pre-admission failure")
-	}
-	op := seam.NewOpaqueID()
-	done := make(chan error, 1)
-	go func() {
-		done <- s.BeginDispatch(context.Background(), cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}})
-	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("dispatch did not reach its barrier")
-	}
-	_, err := s.ReleaseOrphan(context.Background(), seam.OrphanReleaseCommand{CommandID: cmd.CommandID})
-	requireCommandConflict(t, err)
-	orphanMem.mu.Lock()
-	_, installed := orphanMem.releases[cmd.CommandID]
-	orphanMem.mu.Unlock()
-	if installed {
-		t.Fatal("conflicting orphan action installed a release")
-	}
-	close(release)
-	if err = <-done; err == nil {
-		t.Fatal("synthetic failure admitted dispatch")
-	}
-	assertClaimsAborted(t, s, target, op, items)
 }
 
 // Exercise real entry owners while a distinct action owns the same command.

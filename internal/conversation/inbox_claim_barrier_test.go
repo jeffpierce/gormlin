@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -114,63 +112,6 @@ func TestClaimAbortOnActualToolRoundFailure(t *testing.T) {
 	work.mu.Unlock()
 	if turns != 0 {
 		t.Fatal("failed preparation installed a working turn")
-	}
-}
-
-func TestClaimAbortBeforeAdmissionMutation(t *testing.T) {
-	s, target, items := claimFixture(t)
-	cmd := claimCommand(target, items)
-	op := seam.NewOpaqueID()
-	s.configRevisionCheck = func(context.Context, uint64) error { return errors.New("synthetic config failure") }
-	err := s.BeginDispatch(context.Background(), cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}})
-	if err == nil {
-		t.Fatal("failed configuration admitted dispatch")
-	}
-	assertClaimsAborted(t, s, target, op, items)
-	if _, ok := dispatchIntentFor(string(op)); ok {
-		t.Fatal("pre-admission failure installed a dispatch owner")
-	}
-}
-
-func TestClaimNotAbortedAfterAdmissionMutation(t *testing.T) {
-	s, target, items := claimFixture(t)
-	cmd := claimCommand(target, items)
-	op := seam.NewOpaqueID()
-	good := s.transcriptFiles
-	blocked := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(blocked, []byte("blocked"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.configRevisionCheck = func(context.Context, uint64) error {
-		s.transcriptFiles = &TranscriptFiles{root: blocked, open: map[string]*transcriptFileState{}}
-		return nil
-	}
-	err := s.BeginDispatch(context.Background(), cmd, seam.Accepted{Envelope: seam.Envelope{OperationID: op, ConfigRevision: seam.ConfigRevisionInt(1)}})
-	s.transcriptFiles = good
-	if err == nil {
-		t.Fatal("failed admission write reported success")
-	}
-	if intent, ok := dispatchIntentFor(string(op)); !ok || !intent.Active {
-		t.Fatalf("admission owner missing: %+v", intent)
-	}
-	for _, item := range items {
-		got, ok := s.ReadInboxItem(item.ItemID)
-		if !ok || got.State != "preparing" || got.OperationID != op {
-			t.Fatalf("potentially admitted item was reset: %+v", got)
-		}
-	}
-	rows, err := s.strictInboxClaimHistory(context.Background(), target.ConversationID, goalWakeFactName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range rows {
-		var v goalWakeFact
-		if err := json.Unmarshal(raw, &v); err != nil {
-			t.Fatal(err)
-		}
-		if v.Operation == op && v.Phase == "claim_aborted" {
-			t.Fatal("potentially admitted claim was aborted")
-		}
 	}
 }
 

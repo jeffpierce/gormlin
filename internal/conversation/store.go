@@ -25,7 +25,6 @@ type Store struct {
 	homes                           *homes.Homes
 	log                             *slog.Logger
 	standingAuthority               *config.Authority
-	configRevisionCheck             func(context.Context, uint64) error
 	workBindingValidator            func(context.Context, uint64, seam.WorkBindingIntent) error
 	workDispatchValidator           func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error
 	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
@@ -58,12 +57,6 @@ type Store struct {
 func (s *Store) SetStandingAgentAuthority(authority *config.Authority) {
 	s.standingAuthority = authority
 	hub.setAuthority(authority)
-}
-
-// SetConfigRevisionCheck is configured once before the production store is
-// shared. The config owner fences acceptance in the journal.
-func (s *Store) SetConfigRevisionCheck(check func(context.Context, uint64) error) {
-	s.configRevisionCheck = check
 }
 
 // SetDAGWorkerTargetQualifier installs the DAG-owned exact target reader once

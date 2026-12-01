@@ -9,9 +9,8 @@ import (
 )
 
 // activeAuthority is the authority most recently opened in this process. It
-// exists only so the package-level ReadActiveRevision and CheckRevision, which
-// callers in other packages invoke, can reach the live
-// configuration. ReadActiveRevision is called from dag and conversation.
+// exists so the package-level ReadActiveRevision, which callers in other
+// packages invoke, can reach the live configuration.
 var activeAuthority atomic.Pointer[Authority]
 
 func liveAuthority(cause string) (*Authority, error) {
@@ -77,25 +76,6 @@ func (a *Authority) readCurrent(observed uint64, operation string) (Snapshot, er
 // caller. Configuration history is not retained.
 func (a *Authority) ReadRevision(_ context.Context, revision uint64) (Snapshot, error) {
 	return a.readCurrent(revision, "configuration file preview")
-}
-
-// CheckRevision fails with a stale-settings error unless revision is live.
-func CheckRevision(_ context.Context, revision uint64) error {
-	a, err := liveAuthority("revision_authority_unopened")
-	if err != nil {
-		return err
-	}
-	return a.checkRevision(revision)
-}
-
-func (a *Authority) checkRevision(revision uint64) error {
-	a.mu.RLock()
-	live := a.revision
-	a.mu.RUnlock()
-	if revision == 0 || live != revision {
-		return configError(seam.CodeConfigStale, "revision_changed", "Settings changed before this request was accepted. Refresh and send a new request.")
-	}
-	return nil
 }
 
 // Read returns the live configuration after its consumers have observed it.
