@@ -55,7 +55,8 @@ export function measureDocument(fallback) {
   }
   borders.sort((a, b) => a.ratio - b.ratio);
   const root = getComputedStyle(document.documentElement); const body = document.body ? getComputedStyle(document.body) : null;
-  return { url: location.href.slice(0, 60), html_bg: root.backgroundColor, body_bg: body?.backgroundColor ?? '', body_color: body?.color ?? '',
+  const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
+  return { url: location.href.slice(0, 60), csp, html_bg: root.backgroundColor, body_bg: body?.backgroundColor ?? '', body_color: body?.color ?? '',
     text_nodes: rows.length, min_ratio: rows[0]?.ratio ?? null, below_4_5: rows.filter((row) => row.ratio < 4.5 && !row.image).length, worst: rows.slice(0, 6), all: rows.length <= 40 ? rows : undefined,
     borders: borders.length, border_min_ratio: borders[0]?.ratio ?? null, borders_below_4_5: borders.filter((b) => b.ratio < 4.5).length, worst_borders: borders.slice(0, 4) };
 }
@@ -100,7 +101,13 @@ export function measureShell() {
   const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height) }; });
   const ring = typeof window.__shotsDiagnostics === 'function' ? window.__shotsDiagnostics() : [];
   const events = ring.filter((e) => /^artifact\./.test(e.kind) && e.kind !== 'artifact.shown').slice(-8).map((e) => ({ kind: e.kind, level: e.level, ...e.fields }));
-  return { events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
+  // Round-1 results to keep: one card per artifact, no 1969 date, Download a styled control, 12.5px controls.
+  const controls = Array.from(document.querySelectorAll('.gormlinArtifact button, .gormlinArtifact a.gormlinArtifact__button, .gormlinArtifactLibrary button, .boardArtifactSlot button'), (el) => parseFloat(getComputedStyle(el).fontSize));
+  const download = Array.from(document.querySelectorAll('.gormlinArtifact a, .gormlinArtifact button')).find((el) => el.textContent.trim() === 'Download');
+  const keep = { artifact_cards: document.querySelectorAll('.gormlinArtifact').length, says_1969: document.body.textContent.includes('1969'),
+    control_font_px: controls.length ? [Math.min(...controls), Math.max(...controls)] : null,
+    download: download ? { tag: download.tagName.toLowerCase(), border: getComputedStyle(download).borderTopStyle, min_height: getComputedStyle(download).minHeight } : null };
+  return { keep, events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
     surface: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim() };
 }
 
