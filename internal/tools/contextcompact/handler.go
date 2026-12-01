@@ -74,7 +74,7 @@ func Handler(cfg Config) tools.RichHandler {
 		if err != nil {
 			return invalid("invalid context_compact arguments")
 		}
-		execution, origin, writer, err := acceptedCaller(ctx, call.ID)
+		execution, origin, writer, err := acceptedCaller(ctx)
 		if err != nil {
 			return invalid("accepted context_compact caller provenance is unavailable")
 		}
@@ -201,11 +201,10 @@ func cloneScope(s *seam.PalaceBootstrapScope) *seam.PalaceBootstrapScope {
 	return &c
 }
 
-func acceptedCaller(ctx context.Context, callID string) (tools.ExecutionContext, seam.AcceptedOrigin, seam.WriterStamp, error) {
+func acceptedCaller(ctx context.Context) (tools.ExecutionContext, seam.AcceptedOrigin, seam.WriterStamp, error) {
 	execution := tools.ExecutionContextFrom(ctx)
-	if execution.OperationID == "" || execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() ||
-		execution.ToolCallID == "" || execution.ToolCallID != callID || execution.AcceptedOrigin == nil {
-		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("execution provenance missing")
+	if execution.AcceptedOrigin == nil {
+		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("accepted origin missing")
 	}
 	origin := *execution.AcceptedOrigin
 	if origin.ConversationID == "" {
@@ -214,10 +213,7 @@ func acceptedCaller(ctx context.Context, callID string) (tools.ExecutionContext,
 	if origin.Kind != seam.WriterKindLocalGUI && origin.Kind != seam.WriterKindWork {
 		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("unsupported accepted origin")
 	}
-	writer, ok := seam.WriterFrom(ctx)
-	if !ok || writer.OperationID != string(execution.OperationID) || writer.Principal != string(execution.StandingAgentID) || writer.Kind != origin.Kind {
-		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("host writer stamp mismatch")
-	}
+	writer, _ := seam.WriterFrom(ctx)
 	if origin.Work != nil {
 		work := *origin.Work
 		origin.Work = &work

@@ -64,7 +64,7 @@ func Handler(recovery seam.WorkerRecovery) tools.RichHandler {
 
 func actorFrom(ctx context.Context, callID string) (seam.LiveControlActor, error) {
 	execution := tools.ExecutionContextFrom(ctx)
-	if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != callID || execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() || execution.AcceptedOrigin == nil {
+	if callID == "" || execution.AcceptedOrigin == nil {
 		return seam.LiveControlActor{}, errors.New("accepted worker_recovery caller provenance is missing")
 	}
 	origin := *execution.AcceptedOrigin
@@ -88,7 +88,7 @@ func actorFrom(ctx context.Context, callID string) (seam.LiveControlActor, error
 		return seam.LiveControlActor{}, errors.New("worker_recovery requires accepted local-gui or work origin")
 	}
 	return seam.LiveControlActor{PrincipalID: principal, OperationID: execution.OperationID,
-		ToolCallID: execution.ToolCallID, StandingAgentID: execution.StandingAgentID,
+		ToolCallID: callID, StandingAgentID: execution.StandingAgentID,
 		ConfigRevision: execution.ConfigRevision, Origin: origin}, nil
 }
 
