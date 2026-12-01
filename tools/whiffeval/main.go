@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"slices"
 	"strings"
 
@@ -28,6 +29,7 @@ func main() {
 	only := flag.String("only", "", "run only this case id")
 	extra := flag.String("extra", "", "comma-separated databases appended to the prime profile's database list in the copy")
 	outPath := flag.String("out", "", "write per-case results as JSON here, to compare two builds hit by hit")
+	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of the case runs here")
 	flag.Parse()
 	ctx := context.Background()
 	if *snapshot == "" {
@@ -79,6 +81,14 @@ func main() {
 	recall := palacestore.NewRecallService(store, palacestore.NewStoreRecallEmbedder(store), authority, authority, log)
 	bootstrap := palacestore.NewBootstrapService(store, store, log)
 	service := palacecontext.New(bootstrap, palacecontext.NewStoreWhiff(store, recall, log), log)
+	if *cpuProfile != "" {
+		if file, err := os.Create(*cpuProfile); err == nil {
+			defer file.Close()
+			if pprof.StartCPUProfile(file) == nil {
+				defer pprof.StopCPUProfile()
+			}
+		}
+	}
 	results := runCases(ctx, os.Stdout, service, cases, workspace, memoryExists(ctx, store))
 	if *outPath != "" {
 		data, _ := json.MarshalIndent(results, "", " ")
