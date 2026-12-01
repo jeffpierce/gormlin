@@ -25,6 +25,8 @@ func (p *process) observe() {
 	// one end line instead of a line per change.
 	var membershipChanges int
 	var peakActive uint32
+	var members memberCensus
+	defer members.close()
 	defer func() {
 		if recover() != nil {
 			observedErr = errors.Join(observedErr, failure("observer_panic", errors.New("process observation was interrupted")))
@@ -54,12 +56,18 @@ func (p *process) observe() {
 	var watch foreignWatch
 	for tick := 0; ; tick++ {
 		exited, code, counts, err := p.snapshot()
+		if err == nil && counts.ActiveProcesses != lastActive {
+			p.noteMembers(&members)
+		}
 		if exited && !result.RootExited {
 			result.RootExited, result.RootExitCode = true, &code
 			p.recordRootExit(code)
 			p.log.Info("job root exit observed", "module", "jobs", "pid", p.id.PID, "root_exit_code", code,
 				"active_processes", counts.ActiveProcesses, "group_terminal", err == nil && counts.ActiveProcesses == 0,
 				"descendants_running", err == nil && counts.ActiveProcesses > 0)
+			if code != 0 {
+				p.logNonzeroExit(&members, code, counts)
+			}
 		}
 		if err != nil {
 			observedErr = err
