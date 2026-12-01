@@ -20,8 +20,9 @@ import (
 // on every page, so a roster over hundreds of children costs one stat and one
 // small file per row, not a parse of every child's transcript.
 //
-// Otherwise the latest meta fact is read from transcript chunks. This leaves
-// the parse cache empty while still finding the current value in a cold file.
+// Otherwise the transcript is parsed once (meta is a set-once fact near the
+// start of the file, so a newest-first chunk scan cannot stop early), and the
+// summary made from that parse is saved so the next cold read answers from it.
 func readMetaFrom(ctx context.Context, files *TranscriptFiles, conversationID string) (ConversationMeta, bool, error) {
 	if files == nil {
 		return ConversationMeta{}, false, errors.New("conversation transcript files are not open")
@@ -75,22 +76,34 @@ func (f *TranscriptFiles) summaryMeta(conversationID string) (ConversationMeta, 
 	return meta, ""
 }
 
-// tailMeta reads the current meta fact from newest transcript chunks, unless
-// the parsed cache already holds the state.
+// tailMeta is the meta fact from the parsed transcript, read under one hold
+// of the conversation's lock. When this read had to parse the file, the
+// summary is made from that same parse and saved, as parsedCoordinate does,
+// so the next cold process answers from the summary instead of parsing again.
 func (f *TranscriptFiles) tailMeta(ctx context.Context, conversationID, unused string) (ConversationMeta, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return ConversationMeta{}, false, err
+	}
 	unlock := f.lockConv(conversationID, "read_meta")
-	if state := f.openState(conversationID); state != nil {
-		var meta ConversationMeta
-		found, err := readFoldedFact(conversationID, state, factMeta, &meta)
+	state, path, _, parsed, err := f.stateParsed(conversationID)
+	if err != nil {
 		unlock()
-		slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
-			"conversation_id", conversationID, "path", "open", "summary_unused", unused, "found", found, "revision", meta.Revision)
-		return meta, found, err
+		return ConversationMeta{}, false, err
+	}
+	var meta ConversationMeta
+	found, err := readFoldedFact(conversationID, state, factMeta, &meta)
+	if parsed && err == nil && found {
+		f.noteAppendedLocked(conversationID, path, state)
 	}
 	unlock()
-	var meta ConversationMeta
-	found, err := f.ReadFact(ctx, conversationID, factMeta, &meta)
+	if parsed && err == nil && found {
+		f.saveSummary(conversationID)
+	}
+	served := "open"
+	if parsed {
+		served = "parsed"
+	}
 	slog.Default().Debug("conversation meta read", "module", string(seam.ModuleConversation),
-		"conversation_id", conversationID, "path", "cached_parse", "summary_unused", unused, "found", found, "revision", meta.Revision)
+		"conversation_id", conversationID, "path", served, "summary_unused", unused, "found", found, "revision", meta.Revision)
 	return meta, found, err
 }

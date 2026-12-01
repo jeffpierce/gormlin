@@ -126,8 +126,9 @@ func TestRosterOverChildrenWithSavedSummariesParsesNoTranscript(t *testing.T) {
 	}
 }
 
-// A summary that is missing (or saved before the transcript changed) falls
-// back to the parsed cache; a renamed title is in the summary the rename saved,
+// A summary that is missing (or saved before the transcript changed) is
+// answered by one parse, which saves the summary, so the next cold process
+// does not parse again; a renamed title is in the summary the rename saved,
 // so the next cold read neither parses nor shows the old title.
 func TestConversationMetaParsesOnceWithoutASummaryAndFollowsARename(t *testing.T) {
 	s, _ := rosterMetaFixture(t, 2)
@@ -146,7 +147,18 @@ func TestConversationMetaParsesOnceWithoutASummaryAndFollowsARename(t *testing.T
 		t.Fatalf("meta without a summary: %+v %v", meta, err)
 	}
 	if parsed := s.transcriptFiles.loads.Load() - before; parsed != 1 {
-		t.Fatalf("meta without a summary parsed %d times, want one cached parse", parsed)
+		t.Fatalf("meta without a summary parsed %d times, want 1", parsed)
+	}
+	// Review finding A on t3 b774d441a: the summary from that parse must be
+	// saved, or every cold process (each restart, each cache eviction) parses
+	// the whole transcript again.
+	coldStore(s)
+	before = s.transcriptFiles.loads.Load()
+	if meta, err := readConversationMeta(ctx, child); err != nil || meta.ParentID != "parent-conv" {
+		t.Fatalf("meta on the next cold read: %+v %v", meta, err)
+	}
+	if parsed := s.transcriptFiles.loads.Load() - before; parsed != 0 {
+		t.Fatalf("meta on the next cold read parsed %d times; the first parse's summary should answer", parsed)
 	}
 	if err = setManualTitle(ctx, child, "renamed"); err != nil {
 		t.Fatal(err)
