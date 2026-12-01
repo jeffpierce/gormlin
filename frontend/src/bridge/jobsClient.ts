@@ -1,5 +1,5 @@
-import { SchemaJobsActions, SchemaJobsCancel, SchemaJobsResolveResources, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
-import type { GoalJobTagReceipt, JobActionPage, JobActionPageQuery, JobAdmission, JobResolveResourcesCommand, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
+import { SchemaJobsActions, SchemaJobsCancel, SchemaJobsResolveResources, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsHeldResults, SchemaJobsHeldResultResolve, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
+import type { GoalJobTagReceipt, HeldJobResultList, HeldJobResultResolveReply, JobResultResolutionChoice, JobActionPage, JobActionPageQuery, JobAdmission, JobResolveResourcesCommand, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
 
 import type { ClientRequest } from './clientRequests';
 
@@ -16,6 +16,8 @@ export interface JobsClient {
   readonly jobsResolveResources: (command: JobResolveResourcesCommand) => Promise<JobAdmission>;
   readonly jobsGoalChoices: () => Promise<JobGoalChoices>;
   readonly jobsGoalTag: (request: JobGoalTagRequest) => Promise<GoalJobTagReceipt>;
+  readonly jobsHeldResults: () => Promise<HeldJobResultList>;
+  readonly jobsHeldResultResolve: (resultId: string, choice: JobResultResolutionChoice) => Promise<HeldJobResultResolveReply>;
 }
 
 export function newJobCommandId(): string {
@@ -67,6 +69,12 @@ export function jobsRequests(request: ClientRequest): JobsClient {
     },
     async jobsGoalTag(tag) {
       return (await request('command', SchemaJobsGoalTag, { job_id: tag.job_id, goal_id: tag.goal_id, standing_agent_id: tag.standing_agent_id }, [SchemaJobsGoalTag], 30_000)) as GoalJobTagReceipt;
+    },
+    async jobsHeldResults() {
+      return (await request('query', SchemaJobsHeldResults, {}, [SchemaJobsHeldResults], 30_000)) as HeldJobResultList;
+    },
+    async jobsHeldResultResolve(resultId, choice) {
+      return (await request('command', SchemaJobsHeldResultResolve, { result_id: resultId, choice }, [SchemaJobsHeldResultResolve], 30_000)) as HeldJobResultResolveReply;
     },
   };
 }

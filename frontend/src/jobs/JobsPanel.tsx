@@ -8,6 +8,7 @@ import { JobActionHistory } from './JobActionHistory';
 import { JobOutputCoverageReasons } from './JobOutputCoverageReasons';
 import { JobResourceResolution } from './JobResourceResolution';
 import { JobsListRow } from './JobsListRow';
+import { HeldJobResults } from './HeldJobResults';
 import { actionHeading, actionMessage } from './jobActionText';
 import { deliveryText, waiterText } from './jobForegroundText';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
@@ -278,6 +279,7 @@ export function useJobsPanel(client: HostClient | undefined, visible = true): Re
           <div className={`jobs__observation jobs__observation--${detailDisplayState}`} role="status" aria-live="polite"><StatusIndicator state={observationIndicator(detailDisplayState)} /><span>{detailMessage}</span><button type="button" className="jobs__load-more" disabled={client === undefined} onClick={() => { const target = selectedRef.current; if (target) void requestDetail(target, generationRef.current, true); }}>Refresh selected job</button></div>
           <div className="jobs__detail-heading"><StatusIndicator state={detailCurrent ? statusState(shownJob) : observationIndicator(detailDisplayState)} /><div><h2>{commandLabel(shownJob)}</h2><p>{displayId(shownJob.job_id)} · attempt {displayId(shownJob.job_attempt_id)}</p></div></div>
           <dl className="jobs__facts jobs__facts--essential"><div><dt>{detailCurrent ? 'State' : selectedStatus ? 'Last observed state' : 'State from last jobs page'}</dt><dd>{shownJob.state}</dd></div><div><dt>Revision</dt><dd>{shownJob.control_revision}</dd></div><div><dt>Outcome</dt><dd>{shownJob.outcome || 'not observed'}</dd></div><div><dt>Reason</dt><dd title={shownJob.reason_code || undefined}>{shownJob.reason_code ? reasonText(shownJob.reason_code) : 'not observed'}</dd></div>{selectedStatus?.owner_observation ? <div><dt>Owner hold</dt><dd>{textValue(selectedStatus.owner_observation.state)}: {textValue(selectedStatus.owner_observation.reason)}</dd></div> : null}{selectedStatus?.waiter ? <div><dt>Conversation turn</dt><dd title={selectedStatus.waiter.fence_reason || undefined}>{waiterText(selectedStatus.waiter)}</dd></div> : null}{selectedStatus?.result_delivery ? <div><dt>Result delivery</dt><dd title={selectedStatus.result_delivery.reason_code || undefined}>{deliveryText(selectedStatus.result_delivery)}</dd></div> : null}</dl>
+          <HeldJobResults client={client} jobId={shownJob.job_id} enabled={visible && detailCurrent} />
           {latestAction ? <p className="jobs__action-state" role="status">{actionHeading(latestAction)}: {actionMessage(latestAction)}</p> : null}
           <JobActionHistory key={targetKey(shownJob)} client={client} target={{ job_id: shownJob.job_id, job_attempt_id: shownJob.job_attempt_id }} status={selectedStatus} current={detailCurrent} refresh={() => { const target = selectedRef.current; if (target) void requestDetail(target, generationRef.current, true, []); }} />
           {canCancel ? <button type="button" className="jobs__cancel" onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation.' : 'Cancel command'}</button> : null}

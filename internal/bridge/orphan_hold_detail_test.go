@@ -39,6 +39,21 @@ func TestTypedCauseDetailCarriesOnlyTheOrphanHoldCause(t *testing.T) {
 	}
 }
 
+func TestTypedCauseDetailCarriesHeldJobResolutionCause(t *testing.T) {
+	for _, cause := range []string{"parent_work_ended", "parent_conversation_gone", "parent_status_unreadable", "manual_inbox_unavailable", "resolution_in_progress"} {
+		err := seam.TypedError{Code: seam.CodeJobConflict, Message: "The held result cannot be delivered.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "internal/jobs", Type: cause}}
+		if got := typedCauseDetail(err); got != cause {
+			t.Fatalf("held result cause detail = %q, want %q", got, cause)
+		}
+	}
+	spoofed := seam.TypedError{Code: seam.CodeJobConflict,
+		UnderlyingCause: seam.UnderlyingCause{Source: "other", Type: "parent_work_ended"}}
+	if got := typedCauseDetail(spoofed); got != "" {
+		t.Fatalf("untrusted source exposed held result detail %q", got)
+	}
+}
+
 func TestBridgeErrorReplyAndReceiptCarryTheOrphanHoldCause(t *testing.T) {
 	seen := Envelope{Kind: KindQuery, SchemaVersion: seam.SchemaOrphanInspect, CorrelationID: "corr-orphan"}
 	_, payload := ErrorReplyCauseDetail("corr-orphan", seam.CodeOrphanHeld, "The exact retained request is unavailable.",

@@ -18,6 +18,11 @@
 .jobs__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); margin: var(--space-md) 0; }
 .jobs__facts--essential { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: var(--space-md); }
 .jobs__facts div { padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.jobs__held-results { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.jobs__held-result { display: grid; gap: var(--space-sm); padding: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.jobs__held-result p { margin: 0; color: var(--color-text-secondary); }
+.jobs__held-result-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.jobs__held-result-actions button:focus-visible { outline: 3px solid var(--color-info-text); outline-offset: 2px; }
 .jobs__facts dt { margin-bottom: var(--space-xs); }
 .jobs__facts dd { margin: 0; overflow-wrap: anywhere; }
 .jobs__action-state { color: var(--color-warning-text); }
