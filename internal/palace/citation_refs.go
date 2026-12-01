@@ -40,7 +40,9 @@ type MemoryRef struct {
 // ExtractMemoryRefs scans text for explicit "<database>:<id>" references
 // against knownDBs (the caller's vocabulary) and returns each distinct
 // reference once, in first-seen order. Returns nil if text is empty or
-// knownDBs is empty — never panics on a nil/empty map.
+// knownDBs is empty — never panics on a nil/empty map. A match inside a URL
+// (its whitespace-delimited token contains "://") is not a reference
+// (citation_url.go).
 func ExtractMemoryRefs(text string, knownDBs map[string]bool) []MemoryRef {
 	if text == "" || len(knownDBs) == 0 {
 		return nil
@@ -61,9 +63,10 @@ func ExtractMemoryRefs(text string, knownDBs map[string]bool) []MemoryRef {
 	re := regexp.MustCompile(`\b(` + strings.Join(names, "|") + `):([0-9]+)\b`)
 	seen := make(map[MemoryRef]bool)
 	var out []MemoryRef
+	urls := citationURLTokens{text: text}
 	for _, loc := range re.FindAllStringSubmatchIndex(text, -1) {
 		start := loc[0]
-		if start > 0 && citationDatabaseNameByte(text[start-1]) || start >= 2 && text[start-2:start] == "//" {
+		if start > 0 && citationDatabaseNameByte(text[start-1]) || start >= 2 && text[start-2:start] == "//" || urls.inURL(start) {
 			continue
 		}
 		id, err := strconv.ParseInt(text[loc[4]:loc[5]], 10, 64)

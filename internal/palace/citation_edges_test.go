@@ -28,6 +28,7 @@ func citationEdgeStore(t *testing.T, log *slog.Logger) (context.Context, *Store,
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() }) // stops its citation retry loop
 	citationCreateDatabase(t, store, "vault")
 	citationSaveMemory(t, ctx, store, "p1", "prime", 0, "", "prime target", "body")
 	citationSaveMemory(t, ctx, store, "v1", "vault", 0, "", "vault target", "body")

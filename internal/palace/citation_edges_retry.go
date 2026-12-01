@@ -106,22 +106,41 @@ func (c *citationRetryState) set(source MemoryRef, cause string, now time.Time) 
 }
 
 // kickCitationRetryLocked starts the retry loop when something is pending.
+// The loop gets the delay schedule here, on the kicking goroutine, and stops
+// when the store closes (s.citeStop), so no loop outlives its store.
 func (s *Store) kickCitationRetryLocked() {
 	if (len(s.cite.pending) == 0 && s.cite.sweepFrom.IsZero()) || s.cite.running {
 		return
 	}
 	s.cite.running = true
-	go s.citationRetryLoop()
+	go s.citationRetryLoop(citationRetryDelay, s.citeStop)
 }
 
-func (s *Store) citationRetryLoop() {
+func (s *Store) citationRetryLoop(delay func(int) time.Duration, stop <-chan struct{}) {
 	for attempt := 1; ; attempt++ {
-		time.Sleep(citationRetryDelay(attempt))
+		timer := time.NewTimer(delay(attempt))
+		closed := false
+		select {
+		case <-timer.C:
+		case <-stop:
+			timer.Stop()
+			closed = true
+		}
 		s.similarityMu.Lock()
-		closed := s.similarityClosed
+		closed = closed || s.similarityClosed
 		s.similarityMu.Unlock()
 		s.mu.Lock()
-		if closed || s.retryPendingCitationsLocked() == 0 {
+		if closed {
+			// Pending rows are in the catalog file; the next Open resumes them.
+			if left := len(s.cite.pending); left > 0 && s.log != nil {
+				s.log.Info("palace citation edges retry stopped: store closed", "module", string(seam.ModulePalaceCitations),
+					"operation", "citation_edges_retry", "cause", "store_closed", "pending_sources", left)
+			}
+			s.cite.running = false
+			s.mu.Unlock()
+			return
+		}
+		if s.retryPendingCitationsLocked() == 0 {
 			s.cite.running = false
 			s.mu.Unlock()
 			return

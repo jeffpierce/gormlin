@@ -44,6 +44,8 @@ type Store struct {
 	// cite holds citation edge follow-ups still pending and their retry loop
 	// (citation_edges_retry.go); guarded by mu.
 	cite citationRetryState
+	// citeStop is closed by Close and stops the citation retry loop.
+	citeStop chan struct{}
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -63,7 +65,7 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 		return nil, errors.New("palace: invalid default database name")
 	}
 	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, engines: map[string]*snapshotData{},
-		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log}
+		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log, citeStop: make(chan struct{})}
 	if err := s.loadCatalog(filepath.Join(s.dir, "_gormlin-meta.gob")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("palace: decode catalog: %w", err)
 	}

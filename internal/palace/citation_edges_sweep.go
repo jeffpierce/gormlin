@@ -125,10 +125,14 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 	for source, rowCause := range pending {
 		pendingChanged = s.cite.set(source, rowCause, now) || pendingChanged
 	}
-	// The persisted clean point advances only when the whole sweep landed;
-	// what did land for the readable databases is kept either way.
-	if cause == "" {
+	// The persisted clean point advances only when the whole sweep landed,
+	// and then always - even when the sweep changed nothing - so the next
+	// boot sweeps from here, not from an ever older point. What did land for
+	// the readable databases is kept either way.
+	complete := cause == ""
+	if complete {
 		s.cite.sweepFrom = time.Time{}
+		s.cite.settled(now) // every write before now ran under s.mu and was swept
 	}
 	written := true
 	if added+removed > 0 {
@@ -141,6 +145,12 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 	if written && (added+removed > 0 || pendingChanged) {
 		if commitErr := s.commitCrosslinkStateLocked(cross); commitErr != nil {
 			cause, detail, written = "catalog_save_failed", commitErr.Error(), false
+		}
+	} else if written && complete {
+		// No row changed: persist the advanced clean point alone, from the
+		// live crosslink state (nothing to swap in).
+		if saveErr := s.saveCatalogLocked(); saveErr != nil {
+			cause, detail = "catalog_save_failed", saveErr.Error()
 		}
 	}
 	if !written {
@@ -158,7 +168,7 @@ func (s *Store) sweepCitationsSinceLocked(trigger string) (cause, detail string)
 		s.log.Info("palace citation edges sweep", "module", string(seam.ModulePalaceCitations), "operation", "citation_edges_sweep",
 			"receipt", true, "trigger", trigger, "clean_point", from.Format(time.RFC3339Nano), "databases_scanned", scanned,
 			"sources", sources, "citations_added", added, "citations_removed", removed, "pending_sources", len(s.cite.pending),
-			"edge_write_outcome", outcome, "cause", cause, "error", detail, "duration_ms", time.Since(started).Milliseconds())
+			"edge_write_outcome", outcome, "clean_point_after", s.cite.cleanPoint().Format(time.RFC3339Nano), "cause", cause, "error", detail, "duration_ms", time.Since(started).Milliseconds())
 	}
 	return cause, detail
 }

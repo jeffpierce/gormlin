@@ -90,6 +90,13 @@ func (s *Store) writeCrossCitationsLocked(plan citationSourcePlan, writer *seam.
 			break
 		}
 	}
+	if cause == "" && len(plan.cross) == 0 && !s.citationCrossRowsFor(plan) {
+		// Nothing to add or remove: skip the catalog clone (Store.Set on
+		// browser history and bookmarks writes often and rarely cites).
+		if _, pending := s.cite.pending[plan.source]; !pending {
+			return 0, 0, "", ""
+		}
+	}
 	candidate, err := s.crosslinkStateLocked().clone()
 	if err != nil {
 		s.cite.set(plan.source, "metadata_detach_unsupported", now)
@@ -116,6 +123,22 @@ func (s *Store) writeCrossCitationsLocked(plan citationSourcePlan, writer *seam.
 		return 0, 0, "catalog_save_failed", err.Error()
 	}
 	return added, removed, cause, detail
+}
+
+// citationCrossRowsFor reports whether a stored citation crosslink is the
+// source's (or, for a deleted source, points at it): the rows
+// applyCrossCitationEdges could remove.
+func (s *Store) citationCrossRowsFor(plan citationSourcePlan) bool {
+	src := plan.source
+	for _, edge := range s.crosslinkStateLocked().edges {
+		if !isCitationCrosslink(edge) {
+			continue
+		}
+		if edge.SourceDB == src.Database && edge.SourceID == src.ID || plan.deleted && edge.TargetDB == src.Database && edge.TargetID == src.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // citationVocabularyLocked is every catalogued name: an edge is a store fact,
