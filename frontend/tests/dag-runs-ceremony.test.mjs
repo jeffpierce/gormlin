@@ -21,18 +21,19 @@ const task = { task_id: 'task-a', spec: { key: 'work', title: 'Do the work', sta
     cancel_requested: false, created_at: '2026-10-16T20:00:00Z', worktree: { worktree_id: 'worktree-private', state: 'offered',
       branch: 'private-branch', proposal_id: 'changeset-private' } }] };
 
-test('mounted task details do not dump per-attempt IDs into the operator view', () => {
+test('mounted task details omit per-attempt IDs but retain worktree branch and changeset', () => {
   const root = createRoot(document.getElementById('root'));
   try {
     flushSync(() => root.render(React.createElement(TaskRow, { client: {}, task, taskById: new Map(), onControl: () => {}, onOpenChild: async () => {}, childOpenId: null, childOpenAvailable: false })));
     const shown = document.getElementById('root').textContent;
-    for (const id of ['task-a', 'attempt-private', 'origin-private', 'child-private', 'head-private', 'child-receipt-private', 'operation-private', 'result-private', 'result-receipt-private', 'dependency-attempt', 'dependency-result', 'dependency-receipt', 'worktree-private', 'private-branch', 'changeset-private']) {
+    for (const id of ['task-a', 'attempt-private', 'origin-private', 'child-private', 'head-private', 'child-receipt-private', 'operation-private', 'result-private', 'result-receipt-private', 'dependency-attempt', 'dependency-result', 'dependency-receipt', 'worktree-private']) {
       assert.equal(shown.includes(id), false, `unexpected ID in mounted task view: ${id}`);
     }
-    assert.doesNotMatch(document.getElementById('root').innerHTML, /child-private|worktree-private|private-branch|changeset-private/);
+    assert.doesNotMatch(document.getElementById('root').innerHTML, /child-private|worktree-private/);
     assert.equal(document.querySelector('button[aria-label*="child-private"]'), null);
     assert.match(document.querySelector('button[aria-label^="Open child conversation"]').getAttribute('aria-label'), /Do the work/);
     assert.match(shown, /Do the work/);
+    assert.match(shown, /branch private-branch · changeset changeset-private/);
   } finally {
     flushSync(() => root.unmount());
   }
