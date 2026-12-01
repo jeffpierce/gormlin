@@ -89,11 +89,12 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
           for (const server of reply.servers) {
             if (!server.catalog_stale || autoCatalogRefreshes.current.has(server.name)) continue;
             autoCatalogRefreshes.current.add(server.name);
-            try { await client.mcpCatalog({ server: server.name, offset: 0, refresh: true }); guard.check(); }
-            catch (cause) {
+            void client.mcpCatalog({ server: server.name, offset: 0, refresh: true }).then(() => {
+              if (guard.isCurrent()) void controller.refresh().catch(() => undefined);
+            }).catch((cause: unknown) => {
               if (guard.isCurrent()) void client.uiEvent({ level: 'warn', event: 'mcp.catalog.open_refresh_failed', surface: 'admin',
                 cause: errorText(cause), fields: { server: server.name } }).catch(() => undefined);
-            }
+            });
           }
         });
         // Offset is an index into the current catalog, not a process cursor.
