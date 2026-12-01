@@ -1,0 +1,9 @@
+.toolResultThumbnails { align-items: center; display: flex; gap: var(--space-xs); min-height: 44px; padding: 2px 0 2px calc(var(--space-sm) * 2 + 15px); }
+.toolResultThumbnails__item { flex: 0 0 auto; height: 32px; max-width: 56px; }
+.toolResultThumbnails__item .verifiedImageView__trigger { border: 1px solid var(--color-border-default); border-radius: var(--radius-control); height: 32px; max-width: 56px; width: 56px; }
+.toolResultThumbnails__item .verifiedImageView__image { border-radius: var(--radius-control); height: 30px; max-height: 30px; max-width: 54px; object-fit: cover; width: 54px; }
+.toolResultThumbnails__item .generatedImage { margin: 0; }
+.toolResultThumbnails__item .generatedImage__caption { display: none; }
+.toolResultThumbnails__item .generatedImage__image { height: 30px; max-height: 30px; max-width: 54px; object-fit: cover; width: 54px; }
+.toolResultThumbnails__item:has(.verifiedImageView__status) { flex: 1 1 100%; height: auto; max-width: none; overflow: visible; }
+.toolResultThumbnails__more { color: var(--color-text-secondary); font-size: 0.75rem; }
