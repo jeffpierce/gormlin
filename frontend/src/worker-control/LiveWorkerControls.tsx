@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { LiveControlClient, LiveControlInput } from '../bridge/liveControlClient';
 import type { LiveControlResult, LiveControlTarget } from '../bridge/generated/liveControl.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { reasonText } from '../control-plane/reasonText';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { stateFor } from '../state-vocab';
 import './liveWorkerControls.css';
 
@@ -13,21 +15,27 @@ const messageOf = (cause: unknown): string => cause instanceof Error ? cause.mes
   : typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : 'Control failed';
 
 function outcome(action: string, result?: LiveControlResult, state?: string): string {
-  if (result?.failure) return `Failed: ${result.failure.message}`;
+  if (action === 'stop' && result?.terminal_status === 'failed') return 'Ended with a failure';
+  if (action === 'stop' && (result?.terminal_observed || result?.issued)) return 'Stopped';
+  if (action === 'stop' && result?.local_cancellation_requested) return 'Stopping';
   switch (result?.disposition) {
     case 'already_stopping': return 'Already stopping';
     case 'already_ended': return 'Already ended';
     case 'already_background': return 'Already in background';
     case 'not_found': return 'Not found';
   }
+  if (action === 'detach' && (result?.state === 'detached' || state === 'detached' || result?.disposition === 'acted')) return 'Detached';
+  if (action === 'steer' && result?.request_handed_off) return 'Sent';
+  if (result?.failure) return `Failed: ${reasonText(result.failure.message || result.failure.code)}`;
   if (result?.no_effect || state === 'refused_no_effect' || state === 'rejected' || state === 'failed') {
-    return `Failed: ${result?.reason || state || 'control had no effect'}`;
+    if (result?.reason === 'turn_already_terminal') return 'Already ended';
+    return `Failed: ${reasonText(result?.reason || state || 'control_had_no_effect')}`;
   }
-  if (state === 'interrupted') return 'Failed: interrupted';
+  if (state === 'interrupted') return action === 'steer' && result?.request_handed_off ? 'Sent' : 'Failed: Interrupted';
   if (state === 'queued') return 'Queued';
   if (result?.terminal_observed) return action === 'stop' ? 'Stopped' : 'Finished';
-  if (result?.local_cancellation_requested || result?.request_handed_off || result?.issued || result?.acknowledged) return 'Sent';
-  return `Failed: ${result?.reason || state || 'control was not applied'}`;
+  if (result?.request_handed_off || result?.issued || result?.acknowledged) return 'Sent';
+  return `Failed: ${reasonText(result?.reason || state || 'control_was_not_applied')}`;
 }
 
 function indicator(target?: LiveControlTarget) {
@@ -119,7 +127,13 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       const reply = await client.controlLive(input);
       if (epoch.current !== token || currentOperation.current !== operation) return;
       if (reply.error) setLastOutcome({ action, text: `Failed: ${reply.error.message}` });
-      else setLastOutcome({ action, text: outcome(action, reply.command?.result, reply.command?.state) });
+      else {
+        const result = reply.command?.result;
+        if (result?.failure) reportActiveUIEvent({ level: 'warn', event: 'worker.control.failure', surface: 'jobs',
+          operation_id: operation, cause: result.failure.message || result.failure.code,
+          fields: { action, local_cancellation_requested: result.local_cancellation_requested, terminal_observed: result.terminal_observed } });
+        setLastOutcome({ action, text: outcome(action, result, reply.command?.state) });
+      }
     } catch (cause: unknown) {
       if (epoch.current === token && currentOperation.current === operation) setLastOutcome({ action, text: `Failed: ${messageOf(cause)}` });
     } finally {
