@@ -1,10 +1,12 @@
 package artifact
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 )
@@ -16,8 +18,8 @@ func validate(title, family string, size int64) error {
 	if size > MaxFile {
 		return fmt.Errorf("ERR-ARTIFACT-OVERSIZE: file exceeds 128 MiB")
 	}
-	if title == "" || len(title) > 200 {
-		return fmt.Errorf("ERR-ARTIFACT-INVALID: title must be 1–200 characters")
+	if title == "" || len([]rune(title)) > 200 {
+		return fmt.Errorf("ERR-ARTIFACT-INVALID: title must be 1-200 characters")
 	}
 	return nil
 }
@@ -81,7 +83,35 @@ func textFamily(f string) bool {
 }
 func receipt(id string, version int, v Version) Receipt {
 	v = normalizeLegacy(v)
+	v.Title = receiptText(v.Title, 200, 450)
+	v.Filename = receiptText(v.Filename, 255, 550)
+	v.Language = receiptText(v.Language, 64, 100)
 	return Receipt{Schema: "gormlin.artifact.receipt.v1", ID: id, Version: version, Title: v.Title, Family: v.Family, MediaType: v.MediaType, Filename: v.Filename, Language: v.Language, Digest: v.Digest, Size: v.Size, URI: v.URI, Conversation: v.Conversation, Author: v.Author, Operation: v.Operation, CreatedAt: v.CreatedAt}
+}
+
+func receiptText(s string, chars, jsonBytes int) string {
+	r := []rune(cleanReceiptText(s, chars))
+	for len(r) > 0 {
+		b, _ := json.Marshal(string(r))
+		if len(b) <= jsonBytes {
+			return string(r)
+		}
+		r = r[:len(r)-1]
+	}
+	return ""
+}
+
+func cleanReceiptText(s string, max int) string {
+	r := make([]rune, 0, min(len([]rune(s)), max))
+	for _, c := range s {
+		if !unicode.IsControl(c) {
+			r = append(r, c)
+		}
+		if len(r) == max {
+			break
+		}
+	}
+	return string(r)
 }
 func compatibleFilename(name, family, media string) string {
 	if name == "" {

@@ -121,6 +121,22 @@ func TestRefValidationAndCancelledPublication(t *testing.T) {
 	}
 }
 
+func TestPerStoreLimitDoesNotWidenGlobalObjectBound(t *testing.T) {
+	ref := Ref{Digest: strings.Repeat("a", 64), MediaType: "application/octet-stream", Size: MaxSize + 1}
+	ordinary := Store{Root: filepath.Join(t.TempDir(), "objects")}
+	if _, err := ordinary.Path(ref); err == nil {
+		t.Fatal("ordinary object store accepted size above global cap")
+	}
+	artifact := ordinary
+	artifact.Limit = 128 << 20
+	if got, err := artifact.Path(ref); err != nil || !strings.HasSuffix(got, ref.Digest) {
+		t.Fatalf("artifact-specific path rejected: %q %v", got, err)
+	}
+	if MaxSize != 32<<20 {
+		t.Fatalf("global cap=%d", MaxSize)
+	}
+}
+
 func assertCode(t *testing.T, err error, code string) {
 	t.Helper()
 	var objectErr *Error

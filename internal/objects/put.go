@@ -17,7 +17,7 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 	if err = checkContext(ctx, "put"); err != nil {
 		return Ref{}, err
 	}
-	if int64(len(data)) > MaxSize {
+	if int64(len(data)) > s.maxSize() {
 		return Ref{}, failure("put", CodeTooLarge, nil)
 	}
 	if !validMediaType(mediaType) {
@@ -29,7 +29,7 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 	if err != nil {
 		return Ref{}, err
 	}
-	if _, err = readPath(ctx, path, ref, false); err == nil {
+	if _, err = readPath(ctx, path, ref, false, s.maxSize()); err == nil {
 		return ref, nil
 	} else {
 		var objectErr *Error
@@ -69,7 +69,7 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 	// filesystems fail explicitly; there is no clobbering rename fallback.
 	if err = os.Link(tempPath, path); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			if _, err = readPath(ctx, path, ref, false); err == nil {
+			if _, err = readPath(ctx, path, ref, false, s.maxSize()); err == nil {
 				return ref, nil
 			}
 			return Ref{}, err
@@ -80,6 +80,71 @@ func (s Store) Put(ctx context.Context, data []byte, mediaType string) (ref Ref,
 		// The immutable object may exist, but no successful reference is returned.
 		// Only this call's temporary alias is cleaned; canonical objects stay.
 		return Ref{}, err
+	}
+	return ref, nil
+}
+
+// PutReader stores a bounded stream without retaining it in memory. A caller
+// may use it for large user artifacts while ordinary Put stays byte-oriented.
+func (s Store) PutReader(ctx context.Context, input io.Reader, mediaType string) (Ref, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !validMediaType(mediaType) {
+		return Ref{}, failure("put", CodeInvalid, nil)
+	}
+	if err := checkContext(ctx, "put"); err != nil {
+		return Ref{}, err
+	}
+	if s.maxSize() <= 0 {
+		return Ref{}, failure("put", CodeInvalid, nil)
+	}
+	// Stage once while hashing, then publish the staged file at its digest path.
+	tmpDir := filepath.Join(s.Root, ".staging")
+	if err := os.MkdirAll(tmpDir, 0700); err != nil {
+		return Ref{}, failure("put", CodeIO, err)
+	}
+	f, err := os.CreateTemp(tmpDir, ".pending-")
+	if err != nil {
+		return Ref{}, failure("put", CodeIO, err)
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	h := sha256.New()
+	n, err := io.CopyBuffer(io.MultiWriter(f, h), &contextReader{ctx: ctx, reader: io.LimitReader(input, s.maxSize()+1)}, make([]byte, 64<<10))
+	if err != nil {
+		_ = f.Close()
+		return Ref{}, failure("put", CodeIO, err)
+	}
+	if n > s.maxSize() {
+		_ = f.Close()
+		return Ref{}, failure("put", CodeTooLarge, nil)
+	}
+	if err = f.Sync(); err == nil {
+		err = f.Close()
+	} else {
+		_ = f.Close()
+	}
+	if err != nil {
+		return Ref{}, failure("put", CodeIO, err)
+	}
+	ref := Ref{Digest: hex.EncodeToString(h.Sum(nil)), MediaType: mediaType, Size: n}
+	path, err := s.Path(ref)
+	if err != nil {
+		return Ref{}, err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return Ref{}, failure("put", CodeIO, err)
+	}
+	if err = os.Link(name, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			if _, readErr := readPath(ctx, path, ref, false, s.maxSize()); readErr == nil {
+				return ref, nil
+			} else {
+				return Ref{}, readErr
+			}
+		}
+		return Ref{}, failure("publish", CodeIO, err)
 	}
 	return ref, nil
 }
@@ -105,6 +170,6 @@ func writePrepared(ctx context.Context, file *os.File, data []byte, ref Ref) err
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return failure("verify", CodeIO, err)
 	}
-	_, err := readVerified(ctx, file, ref, false)
+	_, err := readVerified(ctx, file, ref, false, MaxSize)
 	return err
 }

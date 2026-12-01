@@ -1,13 +1,14 @@
 package artifact
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 
@@ -78,18 +79,34 @@ func (s *Store) CreateBytes(ctx context.Context, id, title, family, media, filen
 	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.Root, 0700); err != nil {
 		return Document{}, err
 	}
-	path := s.path(id)
-	if _, err := os.Stat(path); err == nil {
-		return Document{}, fmt.Errorf("artifact id already exists")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	return s.write(ctx, manifest{ID: id}, title, family, media, filename, language, data, conversation, author, operation)
+}
+func (s *Store) CreateFile(ctx context.Context, id, title, family, media, filename, language, path, conversation, author, operation string) (Document, error) {
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
+	f, err := os.Open(path)
+	if err != nil {
 		return Document{}, err
 	}
-	return s.write(ctx, manifest{ID: id}, title, family, media, filename, language, data, conversation, author, operation)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return Document{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > MaxFile {
+		return Document{}, fmt.Errorf("ERR-ARTIFACT-OVERSIZE: source file exceeds 128 MiB or is not regular")
+	}
+	if err := validate(title, family, info.Size()); err != nil {
+		return Document{}, err
+	}
+	if err := os.MkdirAll(s.Root, 0700); err != nil {
+		return Document{}, err
+	}
+	return s.writeReader(ctx, manifest{ID: id}, title, family, media, filename, language, f, info.Size(), "", conversation, author, operation)
 }
 func (s *Store) Update(ctx context.Context, id, title, kind, content, conversation, author, operation string) (Document, error) {
 	var family, media, filename, language string
@@ -100,8 +117,8 @@ func (s *Store) Update(ctx context.Context, id, title, kind, content, conversati
 }
 func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	row, err := s.load(id)
+	s.mu.Unlock()
 	if err != nil {
 		return Document{}, err
 	}
@@ -109,6 +126,7 @@ func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filen
 		return Document{}, fmt.Errorf("artifact has no stored versions")
 	}
 	previous := row.Versions[len(row.Versions)-1]
+	previous = normalizeLegacy(previous)
 	if title == "" {
 		title = previous.Title
 	}
@@ -129,90 +147,78 @@ func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filen
 	}
 	return s.write(ctx, row, title, family, media, filename, language, data, conversation, author, operation)
 }
-func (s *Store) Get(ctx context.Context, id string, version int) (Document, error) {
+func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filename, language, path, conversation, author, operation string) (Document, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Document{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return Document{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > MaxFile {
+		return Document{}, fmt.Errorf("ERR-ARTIFACT-OVERSIZE: source file exceeds 128 MiB or is not regular")
+	}
+	if !validID(id) {
+		return Document{}, fmt.Errorf("invalid artifact id")
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	row, err := s.load(id)
+	s.mu.Unlock()
 	if err != nil {
 		return Document{}, err
 	}
-	meta, err := versionAt(row, version)
-	if err != nil {
+	if len(row.Versions) == 0 {
+		return Document{}, fmt.Errorf("artifact has no stored versions")
+	}
+	previous := normalizeLegacy(row.Versions[len(row.Versions)-1])
+	if title == "" {
+		title = previous.Title
+	}
+	if family == "" {
+		family = familyFor(previous)
+	}
+	if media == "" {
+		media = mediaFor(previous)
+	}
+	if filename == "" {
+		filename = compatibleFilename(previous.Filename, family, media)
+	}
+	if language == "" {
+		language = previous.Language
+	}
+	if err := validate(title, family, info.Size()); err != nil {
 		return Document{}, err
 	}
-	meta = normalizeLegacy(meta)
-	data, err := s.Objects.Read(ctx, objects.Ref{Digest: meta.Digest, MediaType: meta.MediaType, Size: meta.Size})
-	if err != nil {
-		return Document{}, err
-	}
-	doc := Document{Version: meta}
-	if textFamily(meta.Family) {
-		doc.Content = string(data)
-	}
-	return doc, nil
-}
-func (s *Store) Receipt(id string, version int, doc Document) Receipt {
-	return receipt(id, version, doc.Version)
-}
-func (s *Store) List(conversation string, offset, limit int) ([]Receipt, int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := os.ReadDir(s.Root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, 0, nil
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	all := make([]Receipt, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		data, e := os.ReadFile(filepath.Join(s.Root, entry.Name()))
-		if e != nil {
-			return nil, 0, e
-		}
-		var row manifest
-		if e = json.Unmarshal(data, &row); e != nil {
-			return nil, 0, e
-		}
-		if len(row.Versions) == 0 {
-			continue
-		}
-		meta := normalizeLegacy(row.Versions[len(row.Versions)-1])
-		if meta.Conversation != conversation {
-			continue
-		}
-		all = append(all, receipt(row.ID, meta.Version, meta))
-	}
-	sort.Slice(all, func(i, j int) bool {
-		a, _ := time.Parse(time.RFC3339Nano, all[i].CreatedAt)
-		b, _ := time.Parse(time.RFC3339Nano, all[j].CreatedAt)
-		if a.Equal(b) {
-			return all[i].ID > all[j].ID
-		}
-		return a.After(b)
-	})
-	total := len(all)
-	if offset < 0 {
-		offset = 0
-	}
-	if offset >= total {
-		return []Receipt{}, total, nil
-	}
-	all = all[offset:]
-	if limit > 0 && len(all) > limit {
-		all = all[:limit]
-	}
-	return all, total, nil
+	return s.writeReader(ctx, row, title, family, media, filename, language, f, info.Size(), "", conversation, author, operation)
 }
 func (s *Store) write(ctx context.Context, row manifest, title, family, media, filename, language string, data []byte, conversation, author, operation string) (Document, error) {
-	ref, err := s.Objects.Put(ctx, data, media)
+	return s.writeReader(ctx, row, title, family, media, filename, language, bytes.NewReader(data), int64(len(data)), "", conversation, author, operation)
+}
+func (s *Store) writeReader(ctx context.Context, row manifest, title, family, media, filename, language string, input io.Reader, size int64, content, conversation, author, operation string) (Document, error) {
+	objectsStore := s.Objects
+	objectsStore.Limit = MaxFile
+	ref, err := objectsStore.PutReader(ctx, input, media)
 	if err != nil {
 		return Document{}, err
 	}
-	meta := Version{Version: len(row.Versions) + 1, Title: title, Family: family, MediaType: media, Filename: filename, Language: language, Digest: ref.Digest, Size: ref.Size, URI: s.Objects.URI(ref), Conversation: conversation, Author: author, Operation: operation, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(row.Versions) == 0 {
+		if _, statErr := os.Stat(s.path(row.ID)); statErr == nil {
+			return Document{}, fmt.Errorf("artifact id already exists")
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return Document{}, statErr
+		}
+	} else {
+		current, loadErr := s.load(row.ID)
+		if loadErr != nil {
+			return Document{}, loadErr
+		}
+		row = current
+	}
+	meta := Version{Version: len(row.Versions) + 1, Title: title, Family: family, MediaType: media, Filename: filename, Language: language, Digest: ref.Digest, Size: ref.Size, URI: objectsStore.URI(ref), Conversation: conversation, Author: author, Operation: operation, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	switch family {
 	case "html", "svg", "markdown", "mermaid":
 		meta.Kind = family
@@ -226,8 +232,8 @@ func (s *Store) write(ctx context.Context, row manifest, title, family, media, f
 		return Document{}, err
 	}
 	doc := Document{Version: meta}
-	if textFamily(family) {
-		doc.Content = string(data)
+	if textFamily(family) && content != "" {
+		doc.Content = content
 	}
 	return doc, nil
 }

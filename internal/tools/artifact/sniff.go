@@ -4,8 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -21,9 +24,9 @@ var extensions = map[string]detected{
 	".csv": {"spreadsheet", "text/csv", ".csv", ""}, ".tsv": {"spreadsheet", "text/tab-separated-values", ".tsv", ""},
 	".xlsx": {"spreadsheet", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx", ""}, ".xlsm": {"spreadsheet", "application/vnd.ms-excel.sheet.macroEnabled.12", ".xlsm", ""},
 	".xls": {"spreadsheet", "application/vnd.ms-excel", ".xls", ""}, ".ods": {"spreadsheet", "application/vnd.oasis.opendocument.spreadsheet", ".ods", ""},
-	".docx": {"document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx", ""}, ".odt": {"document", "application/vnd.oasis.opendocument.text", ".odt", ""},
+	".docx": {"document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx", ""}, ".docm": {"document", "application/vnd.ms-word.document.macroEnabled.12", ".docm", ""}, ".odt": {"document", "application/vnd.oasis.opendocument.text", ".odt", ""},
 	".rtf": {"document", "application/rtf", ".rtf", ""}, ".doc": {"document", "application/msword", ".doc", ""},
-	".pptx": {"presentation", "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx", ""}, ".odp": {"presentation", "application/vnd.oasis.opendocument.presentation", ".odp", ""},
+	".pptx": {"presentation", "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx", ""}, ".pptm": {"presentation", "application/vnd.ms-powerpoint.presentation.macroEnabled.12", ".pptm", ""}, ".odp": {"presentation", "application/vnd.oasis.opendocument.presentation", ".odp", ""},
 	".ppt": {"presentation", "application/vnd.ms-powerpoint", ".ppt", ""},
 	".mp3": {"audio", "audio/mpeg", ".mp3", ""}, ".wav": {"audio", "audio/wav", ".wav", ""}, ".ogg": {"audio", "audio/ogg", ".ogg", ""},
 	".flac": {"audio", "audio/flac", ".flac", ""}, ".m4a": {"audio", "audio/mp4", ".m4a", ""},
@@ -68,6 +71,10 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 		}
 	} else if bytes.HasPrefix(data, []byte("%PDF-")) {
 		d = extensions[".pdf"]
+	} else if bytes.HasPrefix(data, []byte("MZ")) {
+		d = detected{"file", "application/octet-stream", ".bin", ""}
+	} else if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) && known && (ext == ".doc" || ext == ".xls" || ext == ".ppt") {
+		d = byExt
 	} else if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE" {
 		d = extensions[".wav"]
 	} else if bytes.HasPrefix(data, []byte("\x1a\x45\xdf\xa3")) {
@@ -89,9 +96,11 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 	} else if bytes.HasPrefix(data, []byte("{\\rtf")) {
 		d = extensions[".rtf"]
 	} else if len(data) > 0 && utf8.Valid(data) && !bytes.Contains(data, []byte{0}) {
-		d = sniffText(data, byExt, known, familyHint, kindHint, languageHint)
-	} else if known {
-		d = byExt
+		if legacyTextKind(kindHint) {
+			d = legacyDetected(kindHint)
+		} else {
+			d = sniffText(data, byExt, known, familyHint, kindHint, languageHint)
+		}
 	}
 	overridden := false
 	hint := familyHint
@@ -112,59 +121,109 @@ func sniff(data []byte, name, familyHint, kindHint, languageHint string) (detect
 	}
 	return d, overridden
 }
-func zipFamily(data []byte, ext detected, hasExt bool) detected {
+
+func legacyTextKind(kind string) bool {
+	return kind == "html" || kind == "svg" || kind == "markdown" || kind == "mermaid"
+}
+func legacyDetected(kind string) detected {
+	switch kind {
+	case "html":
+		return extensions[".html"]
+	case "svg":
+		return extensions[".svg"]
+	case "markdown":
+		return extensions[".md"]
+	default:
+		return extensions[".mmd"]
+	}
+}
+func zipFamily(data []byte, _ detected, _ bool) detected {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err == nil {
-		for _, f := range r.File {
-			if f.Name == "mimetype" {
-				rc, e := f.Open()
-				if e == nil {
-					b := make([]byte, 128)
-					n, _ := rc.Read(b)
-					_ = rc.Close()
-					v := string(b[:n])
-					if strings.Contains(v, "opendocument.spreadsheet") {
-						return extensions[".ods"]
-					}
-					if strings.Contains(v, "opendocument.text") {
-						return extensions[".odt"]
-					}
-					if strings.Contains(v, "opendocument.presentation") {
-						return extensions[".odp"]
-					}
-				}
+	if err != nil {
+		return extensions[".zip"]
+	}
+	return classifyZip(r)
+}
+
+func sniffPath(path string, size int64, name, familyHint, kindHint, languageHint string) (detected, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return detected{}, false, err
+	}
+	defer f.Close()
+	if size < 0 || size > MaxFile {
+		return detected{}, false, fmt.Errorf("source exceeds artifact size cap")
+	}
+	if size >= 4 {
+		header := make([]byte, 8<<10)
+		n, readErr := f.ReadAt(header, 0)
+		if readErr != nil && readErr != io.EOF {
+			return detected{}, false, readErr
+		}
+		header = header[:n]
+		if bytes.HasPrefix(header, []byte("PK\x03\x04")) || bytes.HasPrefix(header, []byte("PK\x05\x06")) || bytes.HasPrefix(header, []byte("PK\x07\x08")) {
+			zr, zerr := zip.NewReader(f, size)
+			if zerr != nil {
+				return extensions[".zip"], familyHint != "" && familyHint != "archive", nil
 			}
-			if f.Name == "[Content_Types].xml" {
-				rc, e := f.Open()
-				if e == nil {
-					b := make([]byte, 1<<20)
-					n, _ := rc.Read(b)
-					_ = rc.Close()
-					v := string(b[:n])
-					if strings.Contains(strings.ToLower(v), "macroenabled") {
-						return extensions[".xlsm"]
-					}
-					if strings.Contains(v, "spreadsheetml") {
-						return extensions[".xlsx"]
-					}
-					if strings.Contains(v, "wordprocessingml") {
-						return extensions[".docx"]
-					}
-					if strings.Contains(v, "presentationml") {
-						return extensions[".pptx"]
-					}
-				}
-			}
+			d := classifyZip(zr)
+			return d, (familyHint != "" && familyHint != d.family) || (kindHint != "" && kindHint != d.family), nil
+		}
+		d, over := sniff(header, name, familyHint, kindHint, languageHint)
+		return d, over, nil
+	}
+	d, over := sniff(nil, name, familyHint, kindHint, languageHint)
+	return d, over, nil
+}
+
+func classifyZip(r *zip.Reader) detected {
+	for _, f := range r.File {
+		if f.Name != "mimetype" {
+			continue
+		}
+		rc, e := f.Open()
+		if e != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(rc, 128))
+		_ = rc.Close()
+		v := string(b)
+		if strings.Contains(v, "opendocument.spreadsheet") {
+			return extensions[".ods"]
+		}
+		if strings.Contains(v, "opendocument.text") {
+			return extensions[".odt"]
+		}
+		if strings.Contains(v, "opendocument.presentation") {
+			return extensions[".odp"]
 		}
 	}
-	if hasExt && ext.family == "spreadsheet" {
-		return ext
-	}
-	if hasExt && ext.family == "document" {
-		return ext
-	}
-	if hasExt && ext.family == "presentation" {
-		return ext
+	for _, f := range r.File {
+		if f.Name != "[Content_Types].xml" {
+			continue
+		}
+		rc, e := f.Open()
+		if e != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(rc, 1<<20))
+		_ = rc.Close()
+		v := strings.ToLower(string(b))
+		// Main part wins over embedded chart workbook defaults.
+		switch {
+		case strings.Contains(v, `/word/document.xml`) && strings.Contains(v, "macroenabled"):
+			return detected{"document", "application/vnd.ms-word.document.macroEnabled.12", ".docm", ""}
+		case strings.Contains(v, `/word/document.xml`):
+			return extensions[".docx"]
+		case strings.Contains(v, `/ppt/presentation.xml`) && strings.Contains(v, "macroenabled"):
+			return detected{"presentation", "application/vnd.ms-powerpoint.presentation.macroEnabled.12", ".pptm", ""}
+		case strings.Contains(v, `/ppt/presentation.xml`):
+			return extensions[".pptx"]
+		case strings.Contains(v, `/xl/workbook.xml`) && strings.Contains(v, "macroenabled"):
+			return extensions[".xlsm"]
+		case strings.Contains(v, `/xl/workbook.xml`):
+			return extensions[".xlsx"]
+		}
 	}
 	return extensions[".zip"]
 }

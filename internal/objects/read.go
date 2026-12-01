@@ -21,10 +21,10 @@ func (s Store) Read(ctx context.Context, ref Ref) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readPath(ctx, path, ref, true)
+	return readPath(ctx, path, ref, true, s.maxSize())
 }
 
-func readPath(ctx context.Context, path string, ref Ref, retain bool) ([]byte, error) {
+func readPath(ctx context.Context, path string, ref Ref, retain bool, maxSize int64) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		code := CodeIO
@@ -41,12 +41,12 @@ func readPath(ctx context.Context, path string, ref Ref, retain bool) ([]byte, e
 		return nil, failure("read", CodeIO, err)
 	}
 	defer file.Close()
-	return readVerified(ctx, file, ref, retain)
+	return readVerified(ctx, file, ref, retain, maxSize)
 }
 
 // Verify actual bytes, even when a file is already at the correct digest path.
 // The limit also covers a file growing between Stat and Read.
-func readVerified(ctx context.Context, file *os.File, ref Ref, retain bool) ([]byte, error) {
+func readVerified(ctx context.Context, file *os.File, ref Ref, retain bool, maxSize int64) ([]byte, error) {
 	if err := checkContext(ctx, "read"); err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func readVerified(ctx context.Context, file *os.File, ref Ref, retain bool) ([]b
 	if err != nil {
 		return nil, failure("read", CodeIO, err)
 	}
-	if info.Size() > MaxSize {
+	if info.Size() > maxSize {
 		return nil, failure("read", CodeTooLarge, nil)
 	}
 	if !info.Mode().IsRegular() || info.Size() != ref.Size {

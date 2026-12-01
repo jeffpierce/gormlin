@@ -6,19 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/objects"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
-	fsactions "github.com/jeffpierce/gormlin/internal/tools/fs"
 )
 
 type request struct {
@@ -65,11 +60,11 @@ func Handler(store *Store) tools.RichHandler {
 			if (req.Content == nil) == (req.Path == "") {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "Provide exactly one of content or path.")
 			}
-			data, source, sourceName, err := readSource(ctx, req)
+			data, source, sourceName, sourcePath, sourceSize, err := readSource(ctx, req)
 			if err != nil {
 				return tools.ToolResult{}, err
 			}
-			if int64(len(data)) > MaxFile {
+			if sourceSize > MaxFile {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
 			}
 			if source == "content" && !utf8.Valid(data) {
@@ -78,13 +73,31 @@ func Handler(store *Store) tools.RichHandler {
 			if source == "content" && len(data) > MaxContent {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-OVERSIZE", "Text content exceeds 1 MiB.")
 			}
-			d, overridden := sniff(data, firstNonEmpty(req.Filename, sourceName), req.Family, req.Kind, req.Language)
+			if req.Action == "update" && req.Kind == "" {
+				req.Kind = store.LegacyKind(req.ID)
+			}
+			name := firstNonEmpty(req.Filename, sourceName)
+			d, overridden := detected{}, false
+			if source == "path" {
+				d, overridden, err = sniffPath(sourcePath, sourceSize, name, req.Family, req.Kind, req.Language)
+			} else {
+				d, overridden = sniff(data, name, req.Family, req.Kind, req.Language)
+			}
+			if err != nil {
+				return tools.ToolResult{}, typedCause("ERR-ARTIFACT-PATH", "The source file could not be inspected.", err)
+			}
 			if source == "content" && !textFamily(d.family) && !(d.family == "spreadsheet" && (d.mediaType == "text/csv" || d.mediaType == "text/tab-separated-values")) {
 				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "Use path for binary artifacts; content accepts UTF-8 text families.")
 			}
 			if req.Action == "create" {
+				if len([]rune(req.Title)) > 200 {
+					return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "title must be at most 200 characters.")
+				}
 				req.Title = titleFrom(req.Title, firstNonEmpty(req.Filename, sourceName))
+			} else if len([]rune(req.Title)) > 200 {
+				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "title must be at most 200 characters.")
 			}
+			req.Title = cleanReceiptText(req.Title, 200)
 			hintName := req.Filename
 			if hintName == "" {
 				hintName = sourceName
@@ -97,10 +110,18 @@ func Handler(store *Store) tools.RichHandler {
 				filename = strings.TrimSuffix(filename, filepath.Ext(filename)) + d.extension
 				overridden = true
 			}
+			filename = cleanReceiptText(filename, 255)
+			if len([]rune(filename)) > 255 {
+				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "filename must be at most 255 characters.")
+			}
 			language := d.language
 			if req.Language != "" && d.family == "code" {
 				language = req.Language
 			}
+			if len([]rune(language)) > 64 {
+				return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "language must be at most 64 characters.")
+			}
+			language = cleanReceiptText(language, 64)
 			if req.Family != "" && req.Family != d.family {
 				overridden = true
 			}
@@ -114,9 +135,17 @@ func Handler(store *Store) tools.RichHandler {
 					return tools.ToolResult{}, typedCause("ERR-ARTIFACT-ID", "Could not allocate an artifact identity.", err)
 				}
 				req.ID = hex.EncodeToString(id)
-				doc, err = store.CreateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
+				if source == "path" {
+					doc, err = store.CreateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourcePath, conversation, author, operation)
+				} else {
+					doc, err = store.CreateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
+				}
 			} else {
-				doc, err = store.UpdateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
+				if source == "path" {
+					doc, err = store.UpdateFile(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, sourcePath, conversation, author, operation)
+				} else {
+					doc, err = store.UpdateBytes(ctx, req.ID, req.Title, d.family, d.mediaType, filename, language, data, conversation, author, operation)
+				}
 			}
 			if err != nil {
 				return tools.ToolResult{}, storeFailure(ctx, err, req.ID, operation)
@@ -139,13 +168,20 @@ func Handler(store *Store) tools.RichHandler {
 				if !textFamily(rec.Family) {
 					return tools.ToolResult{}, typed("ERR-ARTIFACT-BINARY-CONTENT", "Binary artifact content is not returned; keep or reread the source file.")
 				}
-				if len(doc.Content) > MaxContent {
+				if doc.Size > MaxContent {
+					return tools.ToolResult{}, typed("ERR-ARTIFACT-OVERSIZE", "Text artifact content exceeds 1 MiB.")
+				}
+				content, readErr := store.ReadContent(ctx, doc)
+				if readErr != nil {
+					return tools.ToolResult{}, storeFailure(ctx, readErr, req.ID, operation)
+				}
+				if len(content) > MaxContent {
 					return tools.ToolResult{}, typed("ERR-ARTIFACT-OVERSIZE", "Text artifact content exceeds 1 MiB.")
 				}
 				return jsonResult(struct {
 					Receipt Receipt `json:"receipt"`
 					Content string  `json:"content"`
-				}{rec, doc.Content})
+				}{rec, content})
 			}
 			return jsonResult(rec)
 		case "list":
@@ -176,106 +212,4 @@ func Handler(store *Store) tools.RichHandler {
 			return tools.ToolResult{}, typed("ERR-ARTIFACT-INVALID", "Action must be create, update, get, or list.")
 		}
 	}
-}
-func readSource(ctx context.Context, req request) ([]byte, string, string, error) {
-	if req.Content != nil {
-		return []byte(*req.Content), "content", "", nil
-	}
-	path, err := fsactions.ResolvePath(ctx, req.Path)
-	if err != nil {
-		return nil, "", "", typedCause("ERR-ARTIFACT-PATH", "The source path is not permitted.", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, "", "", typedCause("ERR-ARTIFACT-PATH", "The source file could not be accessed.", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, "", "", typed("ERR-ARTIFACT-PATH", "The source path must be a regular file.")
-	}
-	if info.Size() > MaxFile {
-		return nil, "", "", typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, "", "", typedCause("ERR-ARTIFACT-PATH", "The source file could not be read.", err)
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxFile+1))
-	if err != nil {
-		return nil, "", "", typedCause("ERR-ARTIFACT-PATH", "The source file could not be read.", err)
-	}
-	if int64(len(data)) > MaxFile {
-		return nil, "", "", typed("ERR-ARTIFACT-OVERSIZE", "File exceeds 128 MiB.")
-	}
-	return data, "path", filepath.Base(path), nil
-}
-func titleFrom(title, hint string) string {
-	if title != "" {
-		return title
-	}
-	base := filepath.Base(hint)
-	if base == "." || base == "" {
-		return "Artifact"
-	}
-	base = strings.TrimSuffix(base, filepath.Ext(base))
-	if base == "" {
-		return "Artifact"
-	}
-	return base
-}
-func displayFilename(title, hint string, d detected) string {
-	if hint == "" {
-		return title + extensionFor(d)
-	}
-	base := filepath.Base(hint)
-	if base == "." || base == string(filepath.Separator) || base == "" {
-		base = title
-	}
-	if filepath.Ext(base) == "" {
-		base += extensionFor(d)
-	} else if d.extension != "" && filepath.Ext(strings.ToLower(base)) != d.extension {
-		base = strings.TrimSuffix(base, filepath.Ext(base)) + d.extension
-	}
-	return base
-}
-func storeFailure(ctx context.Context, err error, id, operation string) error {
-	if strings.HasPrefix(err.Error(), "ERR-ARTIFACT-OVERSIZE") {
-		return typedCause("ERR-ARTIFACT-OVERSIZE", "Artifact exceeds its size limit.", err)
-	}
-	if strings.HasPrefix(err.Error(), "ERR-ARTIFACT-INVALID") {
-		return typedCause("ERR-ARTIFACT-INVALID", err.Error(), err)
-	}
-	cause := causeName(err)
-	if isActionableStoreFailure(err) && warnedStoreFailure.CompareAndSwap(false, true) {
-		slog.WarnContext(ctx, "artifact store failure requires operator attention", "module", "artifact", "receipt", true, "id", id, "operation_id", operation, "cause", cause)
-	}
-	return typedCause("ERR-ARTIFACT-STORE", "Artifact store operation failed.", err)
-}
-func isActionableStoreFailure(err error) bool {
-	var objectErr *objects.Error
-	if errors.As(err, &objectErr) {
-		return objectErr.Code == objects.CodeIO || objectErr.Code == objects.CodeCorrupt || objectErr.Code == objects.CodeMissing
-	}
-	return errors.Is(err, os.ErrPermission)
-}
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-func jsonResult(value any) (tools.ToolResult, error) { return tools.JSONResult(value) }
-func typed(code, msg string) error                   { return typedCause(code, msg, nil) }
-func typedCause(code, msg string, cause error) error {
-	underlying := seam.UnderlyingCause{Source: "internal/tools/artifact", Type: code}
-	if cause != nil {
-		underlying.Message = causeName(cause)
-		underlying.CauseChain = []string{underlying.Message}
-		if !strings.Contains(msg, underlying.Message) {
-			msg += " Cause: " + underlying.Message + "."
-		}
-	}
-	return seam.TypedError{Code: seam.Code(code), Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: msg, UnderlyingCause: underlying}
 }

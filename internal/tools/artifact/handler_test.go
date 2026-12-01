@@ -41,27 +41,35 @@ func call(t *testing.T, s *Store, ctx context.Context, body any) tools.ToolResul
 	return result
 }
 func TestDetectedFamiliesFromGeneratedFixtures(t *testing.T) {
-	zipFixture := func(ct string) []byte {
+	zipFixtureFiles := func(files map[string]string) []byte {
 		var b bytes.Buffer
 		w := zip.NewWriter(&b)
-		f, _ := w.Create("[Content_Types].xml")
-		_, _ = f.Write([]byte(ct))
+		for name, content := range files {
+			f, _ := w.Create(name)
+			_, _ = f.Write([]byte(content))
+		}
 		_ = w.Close()
 		return b.Bytes()
 	}
+	zipFixture := func(ct string) []byte { return zipFixtureFiles(map[string]string{"[Content_Types].xml": ct}) }
 	tests := []struct {
 		name   string
 		data   []byte
 		family string
 	}{
 		{"minimal.png", []byte("\x89PNG\r\n\x1a\n"), "image"}, {"minimal.pdf", []byte("%PDF-1.7\n"), "pdf"},
-		{"book.xlsx", zipFixture("<Types><Override ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"/></Types>"), "spreadsheet"},
-		{"report.docx", zipFixture("<Types><Override ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document\"/></Types>"), "document"},
-		{"slides.pptx", zipFixture("<Types><Override ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation\"/></Types>"), "presentation"},
+		{"book.xlsx", zipFixture("<Types><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"/></Types>"), "spreadsheet"},
+		{"report.docx", zipFixture("<Types><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document\"/></Types>"), "document"},
+		{"slides.pptx", zipFixture("<Types><Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation\"/></Types>"), "presentation"},
 		{"sound.wav", []byte("RIFF\x24\x00\x00\x00WAVEfmt "), "audio"}, {"clip.mp4", []byte("\x00\x00\x00\x18ftypisom"), "video"},
 		{"bundle.zip", []byte("PK\x03\x04"), "archive"}, {"rows.csv", []byte("a,b\n1,2\n"), "spreadsheet"},
 		{"art.svg", []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"), "svg"}, {"page.html", []byte("<!doctype html><html></html>"), "html"},
 		{"readme.md", []byte("# Heading\n"), "markdown"}, {"main.go", []byte("package main\nfunc main() {}"), "code"},
+		{"fake.png", []byte("MZ fake executable"), "file"}, {"plain.docx", zipFixtureFiles(map[string]string{"notes.txt": "plain zip"}), "archive"},
+		{"chart.docx", zipFixtureFiles(map[string]string{"[Content_Types].xml": "<Types><Default Extension=\"xlsx\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"}), "document"},
+		{"macro.docm", zipFixture("<Types><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.ms-word.document.macroEnabled.main+xml\"/></Types>"), "document"},
+		{"macro.pptm", zipFixture("<Types><Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml\"/></Types>"), "presentation"},
+		{"macro.xlsm", zipFixture("<Types><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.ms-excel.sheet.macroEnabled.main+xml\"/></Types>"), "spreadsheet"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,6 +80,7 @@ func TestDetectedFamiliesFromGeneratedFixtures(t *testing.T) {
 		})
 	}
 }
+
 func TestLyingExtensionAndFamilyHintAreOverridden(t *testing.T) {
 	got, over := sniff([]byte("\x89PNG\r\n\x1a\n"), "fake.txt", "code", "", "")
 	if !over || got.family != "image" || got.mediaType != "image/png" {
@@ -185,12 +194,18 @@ func TestLegacyV1RecordReadsAsReceiptAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc, err := s.Get(context.Background(), id, 1)
-	if err != nil || doc.Content != "# old" || doc.Family != "markdown" {
+	content, readErr := s.ReadContent(context.Background(), doc)
+	if err != nil || readErr != nil || content != "# old" || doc.Family != "markdown" {
 		t.Fatalf("legacy read %+v %v", doc, err)
 	}
 	rec := receipt(id, 1, doc.Version)
 	if rec.Family != "markdown" || rec.Filename != "artifact.md" {
 		t.Fatalf("legacy receipt %+v", rec)
+	}
+	updated := call(t, s, testContext(""), map[string]any{"action": "update", "id": id, "content": "Plain prose, with commas"})
+	var next Receipt
+	if updated.IsError || json.Unmarshal([]byte(updated.Content), &next) != nil || next.Family != "markdown" || next.Filename != "artifact.md" {
+		t.Fatalf("legacy update lost kind or filename: %s", updated.Content)
 	}
 }
 
