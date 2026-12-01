@@ -68,6 +68,11 @@ type requestBuilder struct {
 	binding           seam.BindingCoordinate
 	current           bool
 	plan              *requestPlan
+	// route, pending, answered: earlier generated images bound for a user-role
+	// content once every call so far has its response (request_model_images.go).
+	route    *seam.RouteModelCoordinate
+	pending  []wirePart
+	answered int
 }
 
 // requestPlan is the adapter's record of the decisions it made while encoding:
@@ -84,6 +89,7 @@ type requestPlan struct {
 	thinking       thinkingPlan
 	outputCap      int
 	contentsByRole map[string]int
+	generated      provider.GeneratedImageReplay
 }
 
 type systemPart struct {
@@ -93,7 +99,7 @@ type systemPart struct {
 
 func buildRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinition) ([]byte, *requestPlan, error) {
 	plan := &requestPlan{contentsByRole: map[string]int{}}
-	b := requestBuilder{calls: map[seam.OpaqueID]seam.ToolCall{}, binding: req.Binding, plan: plan}
+	b := requestBuilder{calls: map[seam.OpaqueID]seam.ToolCall{}, binding: req.Binding, plan: plan, route: req.RouteModel}
 	model := strings.TrimPrefix(req.Binding.VendorModelID, "models/")
 	profile := chatProfileFor(model)
 	// Every instruction source gets its own system part: a standing agent's

@@ -87,6 +87,7 @@ func (o *dispatchObs) planned(ctx context.Context, req seam.DispatchRequest, pla
 		attrs = append(attrs, "thinking_budget", *plan.thinking.budget)
 	}
 	o.log.InfoContext(ctx, "gemini request dispatch", attrs...)
+	plan.generated.Log(ctx, o.log, "gemini", req)
 	if p := plan.projection; p != (projectionStats{}) {
 		o.log.InfoContext(ctx, "gemini history projection", "receipt", true, "decision_point", "continuation_scope",
 			"foreign_signatures_dropped", p.foreignSignatures, "foreign_reasoning_dropped", p.foreignReasoning,

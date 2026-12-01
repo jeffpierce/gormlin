@@ -54,6 +54,7 @@ type requestBuilder struct {
 	// textTools replays tool calls and results in the text protocol
 	// (text_tools.go) for a model that does not advertise native tools.
 	textTools bool
+	generated generatedImages // earlier generated images held for a user message
 }
 
 // encodeWithPlan reports the foreign reasoning it omitted through reasoning
@@ -68,7 +69,7 @@ func (a *Adapter) encodeWithPlan(req seam.DispatchRequest, observe bool, plan *r
 	// on a turn whose tools were withheld (tools_window.go).
 	replayText := len(text) > 0 || (plan.tools.withheld && plan.tools.decision == toolsNotAdvertised)
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), supportsImageInput: a.SupportsImageInputFor(req), textTools: replayText,
-		toolResultImages: a.DeliversToolResultImagesFor(req)}
+		toolResultImages: a.DeliversToolResultImagesFor(req), generated: generatedImages{route: req.RouteModel}}
 	hostContextInstructions := provider.HostContextInstructions(req)
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
@@ -141,6 +142,7 @@ func (a *Adapter) encodeWithPlan(req seam.DispatchRequest, observe bool, plan *r
 	}
 	if reasoning != nil {
 		*reasoning = b.foreign
+		a.logGeneratedImages(req, b.generated)
 	}
 	return raw, observation, nil
 }
@@ -229,6 +231,7 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			if !ok {
 				return fail("tool_result_call_not_found")
 			}
+			b.generated.results++
 			text, images, err := b.toolResultContent(*result)
 			if err != nil {
 				return err
@@ -256,6 +259,7 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 		}
 	}
 	flush()
+	b.flushGeneratedImages()
 	return nil
 }
 

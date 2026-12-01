@@ -44,9 +44,9 @@ type requestBuilder struct {
 	responses bool
 	binding   seam.BindingCoordinate
 	replay    reasoningReplay
-	// imageReplay: the hosted image tool is offered, so an image this account
-	// generated replays as an input_image (pendingImages: request_generated_images.go).
-	imageReplay   bool
+	// route: the selected model's recorded facts; an earlier generated image
+	// replays as an input_image when they take images (request_generated_images.go).
+	route         *seam.RouteModelCoordinate
 	pendingImages []wireMessage
 }
 
@@ -66,7 +66,7 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 		return nil, reasoningReplay{}, err
 	}
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), answered: make(map[seam.OpaqueID]bool),
-		responses: responsesModel, binding: req.Binding, imageReplay: !opts.Compat && imageGenerationOffer(req).offered}
+		responses: responsesModel, binding: req.Binding, route: req.RouteModel}
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
 	}

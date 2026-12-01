@@ -82,6 +82,9 @@ func (h *imageHydrator) block(b *seam.ContentBlock, assistant, inResult bool, to
 	if childImage {
 		return h.hydrateChildImage(b, attachment)
 	}
+	if image && !inResult && assistant && b.Generated != nil {
+		return h.hydrateGenerated(b) // image_generated_unread.go: never refuses the turn
+	}
 	return h.hydrate(b, attachment)
 }
 

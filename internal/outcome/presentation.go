@@ -54,7 +54,7 @@ func presentationMessage(code seam.Code, ev seam.ClassificationEvidence, fallbac
 		if ev.Cause != nil && ev.Cause.Source == "provider.openai" && ev.Cause.Reason == "replayed_history_item_rejected" {
 			// openai.ReasonReplayedItemRejected: not a model or route problem.
 			return "OpenAI refused an item Gormlin re-sent from this chat's history" + httpSuffix(status) +
-				"OpenAI does not keep that item between requests. Gormlin leaves it out from now on, so sending your message again continues this chat."
+				"Gormlin now leaves that item out of this chat's requests until Gormlin restarts, so sending your message again continues this chat."
 		}
 		if status == 0 {
 			return provider + " could not complete this request. Check the selected model and provider setup in Admin."

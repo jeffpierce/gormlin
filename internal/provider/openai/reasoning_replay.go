@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,9 +24,11 @@ type reasoningReplay struct {
 	omitted       map[string]int // reason code -> parts
 	foreignFields map[string]int // differing binding coordinate -> parts
 	foreignModels map[string]int // source vendor model -> parts (bounded)
-	// images and imageNotes count earlier model-produced images replayed as
-	// image_generation_call items or sent as text notes (request_generated_images.go).
-	images, imageNotes int
+	// images counts earlier model-produced images this request sends as
+	// input_image; generated is the per-dispatch tally by form and reason
+	// (request_generated_images.go).
+	images    int
+	generated provider.GeneratedImageReplay
 	// toolImages: tool-result images sent or withheld on Chat Completions (chat_tool_images.go).
 	toolImages chatToolImageReport
 	// sentIDs: provider item ids this request sends back from history, so a

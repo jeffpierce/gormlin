@@ -83,6 +83,7 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
+	h.generatedUnread.log(ctx, a.imageLog(req), req)
 	a.observeImagesNotAccepted(ctx, req, h.tally, basis)
 	report := a.observeRequestImages(ctx, req, h.tally, adapterReplaysHistory(adapter, req))
 	report.computerUse = h.computerUseTrim

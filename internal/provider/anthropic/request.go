@@ -127,7 +127,9 @@ func buildAPIRequest(input RequestInput) (apiRequest, BuildReport, error) {
 		return apiRequest{}, report, refuseDetail("invalid_request_setting", "max_tokens must be positive")
 	}
 
-	messages, err := translateMessages(input.Messages, input.Binding)
+	images := newGeneratedImages(input.Capabilities)
+	messages, err := translateMessages(input.Messages, input.Binding, images)
+	report.GeneratedImages = images.tally
 	if err != nil {
 		return apiRequest{}, report, err
 	}
@@ -208,7 +210,7 @@ func TurnsFromTranscript(transcript seam.Transcript) []Turn {
 // Ported from the earlier implementation's translate_messages.  Its
 // appendToolMessageWithCapabilities entry is the coalescing seam the
 // clean-room helper below retains.
-func translateMessages(turns []Turn, binding seam.BindingCoordinate) ([]apiMessage, error) {
+func translateMessages(turns []Turn, binding seam.BindingCoordinate, images *generatedImages) ([]apiMessage, error) {
 	messages := make([]apiMessage, 0, len(turns))
 	for turnIndex, turn := range turns {
 		if turn.Role != "user" && turn.Role != "assistant" {
@@ -222,7 +224,14 @@ func translateMessages(turns []Turn, binding seam.BindingCoordinate) ([]apiMessa
 			if block.Type == seam.ContentBlockReasoning && turn.Role != "assistant" {
 				return nil, refuseDetail("invalid_reasoning_continuation", fmt.Sprintf("turn %d block %d has thinking outside the assistant role", turnIndex, blockIndex))
 			}
-			translated, err := translateContentBlock(assistantMediaAsNote(turn.Role, block), binding)
+			images.track(block)
+			if turn.Role == "assistant" && block.Type == seam.ContentBlockImage {
+				var keep bool
+				if block, keep = images.assistantImage(block); !keep {
+					continue // goes in a user message after this turn (request_generated_images.go)
+				}
+			}
+			translated, err := translateContentBlock(block, binding)
 			if err != nil {
 				return nil, fmt.Errorf("anthropic request: turn %d block %d: %w", turnIndex, blockIndex, err)
 			}
@@ -250,6 +259,7 @@ func translateMessages(turns []Turn, binding seam.BindingCoordinate) ([]apiMessa
 			appendToolMessageWithCapabilities(&messages, toolResults)
 		}
 		appendMessage(&messages, turn.Role, current)
+		images.flush(&messages)
 	}
 	return messages, nil
 }

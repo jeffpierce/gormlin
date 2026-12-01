@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 
 	provanthropic "github.com/jeffpierce/gormlin/internal/provider/anthropic"
@@ -29,6 +30,7 @@ func logAnthropicRequestDecisions(log *slog.Logger, req seam.DispatchRequest, re
 	if log == nil {
 		return
 	}
+	report.GeneratedImages.Log(context.Background(), log, "anthropic", req)
 	ids := []any{"module", "provider.anthropic", "receipt", true, "operation_id", string(req.Command.OperationID),
 		"trace_id", string(req.Command.TraceID), "account_id", string(req.Binding.AccountID),
 		"route_type_id", string(req.Binding.RouteTypeID), "model_id", req.Binding.VendorModelID,
