@@ -44,6 +44,7 @@ test('mounted provider model status stays quiet for refresh races and retains ac
     const shown = await mountedText(cause);
     assert.equal(shown.includes(text), false, `${cause} should not add operator-facing reason text`);
   }
+  assert.doesNotMatch(await mountedText('revision_stale'), /failed/i, 'quiet automatic refresh must not leave a failed status');
   assert.match(await mountedText('invalid_route'), /missing an account, route type, credential or configuration revision/);
   assert.match(await mountedText('persistence_failed'), /read but could not be saved locally/);
   assert.match(await mountedText('credential_rejected'), /rejected this account’s credential/);

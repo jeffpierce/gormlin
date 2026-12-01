@@ -90,7 +90,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
       const state = !route.enabled || route.availability === 'disabled' || route.availability === 'unavailable'
         ? stateFor('unavailable')
         : active && currentListing?.state === 'success' ? stateFor('completed')
-          : active && currentListing?.state === 'failed' ? stateFor('failed')
+          : active && currentListing?.state === 'failed' && currentListing.cause ? stateFor('failed')
             : active && currentListing?.state === 'loading' ? stateFor('loading') : topologyState;
       return <section key={route.route_instance_id} className="providerAccounts__routeModels"
         aria-label={`${route.label} models`}>
