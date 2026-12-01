@@ -1,7 +1,10 @@
 package message
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +92,36 @@ func TestRouteModelSendFreezesUnboundCoordinate(t *testing.T) {
 	}
 }
 
+func TestSendUsesActiveRuntimeForNonNumericConfigRevision(t *testing.T) {
+	ctx := context.Background()
+	conversationID, headID := seam.NewOpaqueID(), seam.NewOpaqueID()
+	store := newFakeStore()
+	store.seed(seam.Conversation{ConversationID: conversationID, HeadID: headID, Generation: 1, StandingAgentID: seam.StandingAgentID})
+	adapter := &fakeAdapter{bindingID: testBindingID, behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		err := sink.Emit(seam.StreamEvent{Sequence: 0, EventType: seam.StreamMessageCompleted, MessageID: req.Command.MessageID, Terminal: true})
+		return seam.DispatchOutcome{TerminalEventType: seam.StreamMessageCompleted}, err
+	}}
+	runtime := providerruntime.New(providerruntime.Options{})
+	t.Cleanup(runtime.Close)
+	activateUsageBinding(t, runtime, 0, 1, 1, "payer", adapter)
+	done := make(chan seam.OpaqueID, 1)
+	var logs bytes.Buffer
+	a := New(Config{Runtime: runtime, Store: store, Classifier: fakeClassifier{}, ConfigRevision: seam.ConfigRevisionString("late-effort-observation"),
+		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), OnTerminal: func(id seam.OpaqueID) { done <- id }})
+	t.Cleanup(a.Close)
+	accepted, err := a.Send(ctx, newTestCommand(conversationID, headID, 1), &fakeSink{})
+	if err != nil || accepted.State != seam.AcceptanceAccepted {
+		t.Fatalf("active runtime was blocked by observed revision: %+v err=%v", accepted, err)
+	}
+	waitTerminal(t, done)
+	if adapter.callCount() != 1 {
+		t.Fatalf("provider calls=%d, want 1", adapter.callCount())
+	}
+	if !strings.Contains(logs.String(), "runtime_revision_invalid") {
+		t.Fatalf("invalid revision cause was not retained in diagnostics: %s", logs.String())
+	}
+}
+
 func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *testing.T) {
 	ctx := context.Background()
 	conversationID, headID := seam.NewOpaqueID(), seam.NewOpaqueID()
@@ -97,7 +130,7 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 	current := seam.RouteModelCoordinate{RouteModelIntent: seam.RouteModelIntent{
 		AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES",
 		RouteGeneration: 4, CredentialReference: "new-credential", CredentialGeneration: 0,
-		ConfigurationRevision: 2, BillingLaneID: "payer", VendorModelID: "claude-opus-5-5",
+		ConfigurationRevision: 3, BillingLaneID: "payer", VendorModelID: "claude-opus-5-5",
 		ExecutionMode: seam.ExecutionModeOrdinary,
 	}, ObservationProvenance: seam.RouteModelObservationUnavailable}
 	selected := current.RouteModelIntent
@@ -141,8 +174,9 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 		t.Fatal(err)
 	}
 	done := make(chan seam.OpaqueID, 1)
+	var logs bytes.Buffer
 	configReads := 0
-	authority := New(Config{Runtime: runtime, Store: store, Classifier: fakeClassifier{},
+	authority := New(Config{Runtime: runtime, Store: store, Classifier: fakeClassifier{}, Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		ConfigRevision: seam.ConfigRevisionInt(1), OnTerminal: func(id seam.OpaqueID) { done <- id },
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			configReads++
@@ -164,7 +198,7 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 	sink := &fakeSink{}
 	accepted, err := authority.Send(ctx, cmd, sink)
 	if err != nil || accepted.State != seam.AcceptanceAccepted || accepted.SelectedRouteModel == nil ||
-		accepted.SelectedRouteModel.CredentialGeneration != 6 || accepted.SelectedRouteModel.ConfigurationRevision != 2 ||
+		accepted.SelectedRouteModel.CredentialGeneration != 6 || accepted.SelectedRouteModel.ConfigurationRevision != 3 ||
 		accepted.Envelope.ConfigRevision.String() != "2" || configReads != 2 {
 		t.Fatalf("refreshed route not accepted: %+v err=%v", accepted, err)
 	}
@@ -172,5 +206,8 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 	_, _, results, _ := sink.snapshot()
 	if len(results) != 1 || results[0].Outcome != seam.OutcomeCompleted {
 		t.Fatalf("refreshed route did not complete: %+v", results)
+	}
+	if !strings.Contains(logs.String(), "runtime_config_revision_not_converged") {
+		t.Fatalf("revision drift cause was not retained in diagnostics: %s", logs.String())
 	}
 }
