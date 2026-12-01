@@ -37,9 +37,6 @@ func validateProviderCommand(cmd ProviderCommand) error {
 	if !boundedCommandID(cmd.CommandID) {
 		return configError(seam.CodeConfigInvalid, "provider_command_id", "The provider command ID is missing or too long.")
 	}
-	if cmd.ExpectedRevision == 0 {
-		return configError(seam.CodeConfigInvalid, "provider_command_revision", "The provider command revision is invalid.")
-	}
 	if !boundedCommandText(cmd.Source, maxProviderCommandTextBytes) {
 		return configError(seam.CodeConfigInvalid, "provider_command_source", "The provider command source is missing or too long.")
 	}
