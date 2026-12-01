@@ -216,12 +216,12 @@ func TestUpdateKeepsTitleAndRetargetsFilenameWhenContentChangesFamily(t *testing
 	if err := json.Unmarshal([]byte(created.Content), &first); err != nil {
 		t.Fatal(err)
 	}
-	updated := call(t, s, ctx, map[string]any{"action": "update", "id": first.ID, "content": "plain words"})
+	updated := call(t, s, ctx, map[string]any{"action": "update", "id": first.ID, "content": "<!doctype html><html><body>x</body></html>"})
 	var second Receipt
 	if err := json.Unmarshal([]byte(updated.Content), &second); err != nil {
 		t.Fatal(err)
 	}
-	if second.Title != "Plan" || second.Filename != "Plan.txt" || second.Family != "text" || second.Version != 2 {
+	if second.Title != "Plan" || second.Filename != "Plan.html" || second.Family != "html" || second.Version != 2 {
 		t.Fatalf("updated receipt=%+v", second)
 	}
 }

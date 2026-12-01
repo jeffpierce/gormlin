@@ -32,6 +32,9 @@ func init() {
 // extension kept when the extension is not one we recognise and the bytes are
 // generic text, so notes.log or data.jsonl stay what the operator named them.
 func keepTextExtension(d detected, name string) detected {
+	if nd, ok := namedCodeDetected(name); ok {
+		return nd
+	}
 	ext := filepath.Ext(name)
 	if _, known := extensions[normalizedExt(ext)]; known || d.family != "text" || len(ext) < 2 || len(ext) > 11 {
 		return d

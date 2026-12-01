@@ -118,6 +118,9 @@ func compatibleFilename(name, family, media string) string {
 	if name == "" {
 		return ""
 	}
+	if _, named := namedCodeLanguage(name); named && family == "code" {
+		return name
+	}
 	ext := strings.ToLower(filepath.Ext(name))
 	if info, ok := extensions[ext]; ok && info.family == family && info.mediaType == media {
 		return name

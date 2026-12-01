@@ -14,6 +14,8 @@ func TestPathSniffKeepsConfigAndScriptNames(t *testing.T) {
 		{"config.toml", "[server]\nname = \"a, b\"\nport = 8080\n", "code", ".toml", "toml"},
 		{"build.sh", "#!/bin/sh\necho a, b\nexit 0\n", "code", ".sh", "bash"},
 		{"run.ps1", "Write-Output 'a, b'\n", "code", ".ps1", "powershell"},
+		{"Dockerfile", "# base\nFROM alpine\nRUN echo a, b\n", "code", "", "dockerfile"},
+		{"Makefile", "# build\nall:\n\techo a, b\n", "code", "", ""},
 		{"notes.log", "started at noon\nended\n", "text", ".log", ""},
 		{"Data.JSONL", "not json at all\nline two\n", "text", ".jsonl", ""},
 	}

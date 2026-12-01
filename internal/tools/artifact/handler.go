@@ -83,6 +83,13 @@ func Handler(store *Store) tools.RichHandler {
 				req.Kind = store.LegacyKind(req.ID)
 			}
 			name := firstNonEmpty(req.Filename, sourceName)
+			if req.Action == "update" && name == "" && req.Family == "" {
+				// No new name and no new family: the stored name decides what the
+				// bytes are, exactly as it did at create, so config.toml stays code.
+				if prev, getErr := store.Get(ctx, req.ID, 0); getErr == nil {
+					name = prev.Version.Filename
+				}
+			}
 			d, overridden := detected{}, false
 			if source == "path" {
 				d, overridden, err = sniffPath(sourceFile, sourceSize, name, req.Family, req.Kind, req.Language)

@@ -71,6 +71,9 @@ func displayFilename(title, hint string, d detected) string {
 	if base == "." || base == string(filepath.Separator) || base == "" {
 		base = title
 	}
+	if _, named := namedCodeLanguage(base); named {
+		return base
+	}
 	if filepath.Ext(base) == "" {
 		base += extensionFor(d)
 	} else if d.extension != "" && filepath.Ext(strings.ToLower(base)) != d.extension {
