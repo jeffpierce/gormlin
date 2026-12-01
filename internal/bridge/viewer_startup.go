@@ -14,8 +14,9 @@ import (
 // registered endpoint and saved-chat owners and keeps them alive through Retire.
 // Start sends ChatOnly Ready. Saved chat, retained goal and DAG controls,
 // command-job Cancel and provider Recovery Stop run before full publication.
-// Other known requests get route-unavailable/startup-incomplete. Retry background
-// reads after full Ready. A refused command must be submitted again explicitly.
+// Other known reads and page events wait in a bounded queue for full Ready.
+// Expired waits get route-unavailable/startup-incomplete. A refused command
+// must be submitted again explicitly.
 func NewStartupViewerSession(ch seam.PageChannel, early Deps, ready hostwire.HostReady) (*ViewerSession, error) {
 	if early.Conversations == nil || early.Journal == nil || early.Lanes == nil {
 		return nil, errors.New("bridge: startup viewer requires conversation, journal and lane owners")
