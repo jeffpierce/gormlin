@@ -6,6 +6,11 @@ export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
+/** What Copy / Copy source says it copied: the whole text, or only the start the preview holds (the file is longer). */
+export function textCopied(truncated: boolean, what = 'text'): string {
+  return truncated ? 'Copied only the shown start of the text: the file is longer. Download it for the rest.' : `Copied ${what}.`;
+}
+
 /** The loaded rows of a sheet as tab-separated text, which pastes into a spreadsheet as a table. */
 export function sheetAsTSV(preview: Extract<ArtifactPreview, { kind: 'spreadsheet' }>): string {
   const clean = (cell: string): string => cell.replace(/[\t\r\n]+/g, ' ');

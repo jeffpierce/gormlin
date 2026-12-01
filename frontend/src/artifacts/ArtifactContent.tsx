@@ -93,10 +93,14 @@ export function ArtifactContent({ receipt, preview, compact = false, surface = '
   switch (preview.kind) {
     case 'object': body = <MediaObject preview={preview} receipt={receipt} compact={compact} fail={fail} />; break;
     case 'text': {
-      const text = maxLines ? preview.text.split('\n').slice(0, maxLines).join('\n') : preview.text;
+      const lines = preview.text.split('\n');
+      const text = maxLines ? lines.slice(0, maxLines).join('\n') : preview.text;
+      // A card that stops at 12 lines, or at what the host sent, says so.
+      const more = compact && ((maxLines !== undefined && lines.length > maxLines) || preview.truncated) ? <span className="gormlinArtifact__more" aria-label="More not shown">…</span> : null;
       body = receipt.family === 'markdown' ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={text} /></div>
         : receipt.family === 'code' ? <HighlightedCode text={text} language={preview.language || receipt.language} />
           : <pre className="gormlinArtifact__plain">{text}</pre>;
+      if (more) body = <>{body}{more}</>;
       break;
     }
     case 'pdf': body = <div className="gormlinArtifact__pages">{preview.pages.slice(0, compact ? 1 : undefined).map((uri, index) =>

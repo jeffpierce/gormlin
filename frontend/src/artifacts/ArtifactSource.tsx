@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { HighlightedCode } from './ArtifactContent';
-import { copyText } from './artifactClipboard';
-import { artifactFailure } from './artifactHelpers';
+import { copyText, textCopied } from './artifactClipboard';
+import { fetchSourceText } from './artifactSourceText';
+import type { SourceText } from './artifactSourceText';
+import { artifactFailure, formatArtifactSize } from './artifactHelpers';
 import type { ArtifactSurfaceKind } from './artifactHelpers';
 import type { ArtifactPreview, ArtifactReceipt } from './artifactTypes';
 import { artifactImageSrc } from '../shell/transcriptToolResultParsing';
@@ -11,22 +13,26 @@ const LANGUAGE: Readonly<Record<string, string>> = { svg: 'xml', html: 'xml', me
 /** Whether the viewer offers a Source toggle: the families that draw from text. */
 export function hasSource(receipt: ArtifactReceipt): boolean { return receipt.family in LANGUAGE; }
 
-/** The text an artifact is drawn from, with Copy. Markdown has it in the preview; markup and diagrams are read from their stored object. */
+/** The text an artifact is drawn from, with Copy. Markdown has it in the preview; markup and diagrams are read from their stored object, at most SOURCE_LIMIT of it. */
 export function ArtifactSource({ receipt, preview, surface }: { receipt: ArtifactReceipt; preview: ArtifactPreview; surface: ArtifactSurfaceKind }) {
-  const [text, setText] = useState(preview.kind === 'text' ? preview.text : preview.kind === 'object' ? preview.source ?? null : null);
+  const [source, setSource] = useState<SourceText | null>(preview.kind === 'text' ? { text: preview.text, truncated: preview.truncated }
+    : preview.kind === 'object' && preview.source !== undefined ? { text: preview.source, truncated: false } : null);
   const [note, setNote] = useState('');
+  const [copied, setCopied] = useState('');
   const uri = preview.kind === 'object' ? preview.uri : '';
   useEffect(() => {
-    if (text !== null || uri === '') return undefined;
+    if (source !== null || uri === '') return undefined;
     let active = true;
-    void fetch(artifactImageSrc(uri)).then((response) => { if (!response.ok) throw new Error(`http_${response.status}`); return response.text(); })
-      .then((body) => { if (active) setText(body); }).catch((cause: unknown) => { if (active) setNote(artifactFailure(receipt, cause, surface)); });
+    void fetchSourceText(artifactImageSrc(uri), { size: receipt.size }).then((body) => { if (active) setSource(body); })
+      .catch((cause: unknown) => { if (active) setNote(artifactFailure(receipt, cause, surface)); });
     return () => { active = false; };
-  }, [text, uri, receipt, surface]);
+  }, [source, uri, receipt, surface]);
   if (note) return <p className="gormlinArtifact__error" role="alert">{note}</p>;
-  if (text === null) return <p role="status">Loading source…</p>;
+  if (source === null) return <p role="status">Loading source.</p>;
   return <div className="gormlinArtifact__source">
-    <button type="button" onClick={() => { void copyText(text).catch((cause: unknown) => { setNote(artifactFailure(receipt, cause, surface)); }); }}>Copy source</button>
-    <HighlightedCode text={text} language={LANGUAGE[receipt.family] ?? 'plaintext'} />
+    <button type="button" onClick={() => { void copyText(source.text).then(() => { setCopied(textCopied(source.truncated, 'source')); }).catch((cause: unknown) => { setNote(artifactFailure(receipt, cause, surface)); }); }}>Copy source</button>
+    {copied && <span role="status" className="gormlinArtifact__copied">{copied}</span>}
+    {source.truncated && <p className="gormlinArtifact__note" role="status">Showing only the start of this {formatArtifactSize(receipt.size)} source. Download it for the rest.</p>}
+    <HighlightedCode text={source.text} language={LANGUAGE[receipt.family] ?? 'plaintext'} />
   </div>;
 }
