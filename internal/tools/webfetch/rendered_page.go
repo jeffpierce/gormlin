@@ -8,10 +8,32 @@ import (
 	"time"
 )
 
+// readRenderedPage polls the page until it is complete and has text, within
+// bound. A page that was complete when last read but still has no text when
+// the bound runs out is returned as a complete, empty page, never as a render
+// timeout: the deadline can expire inside a read (the session then answers
+// Page{} plus an error), so the last complete observation is kept apart from
+// the read that overran.
 func readRenderedPage(ctx context.Context, s Session, bound, interval time.Duration) (Page, int64, int64, *failure) {
 	started := time.Now()
 	deadline := started.Add(bound)
 	var readMS int64
+	var lastComplete *Page
+	note := func(p Page) {
+		if p.DocumentReadyState == "complete" {
+			kept := p
+			lastComplete = &kept
+		}
+	}
+	// settle ends the wait: a render timeout after a complete observation is
+	// that complete page; every other failure stands.
+	settle := func(f *failure) (Page, int64, int64, *failure) {
+		elapsed := time.Since(started).Milliseconds()
+		if f != nil && f.code == "ERR-WEB-FETCH-RENDER-TIMEOUT" && lastComplete != nil {
+			return *lastComplete, readMS, elapsed, nil
+		}
+		return Page{}, readMS, elapsed, f
+	}
 	read := func() (Page, *failure) {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
@@ -35,17 +57,15 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 	}
 	page, failed := read()
 	if failed != nil {
-		return Page{}, readMS, time.Since(started).Milliseconds(), failed
+		return settle(failed)
 	}
+	note(page)
 	if renderComplete(page) {
 		return page, readMS, time.Since(started).Milliseconds(), nil
 	}
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
-		if page.DocumentReadyState == "complete" {
-			return page, readMS, time.Since(started).Milliseconds(), nil
-		}
-		return Page{}, readMS, time.Since(started).Milliseconds(), renderTimeout(bound)
+		return settle(renderTimeout(bound))
 	}
 	timer := time.NewTimer(remaining)
 	ticker := time.NewTicker(interval)
@@ -56,15 +76,13 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 		case <-ctx.Done():
 			return Page{}, readMS, time.Since(started).Milliseconds(), timeoutFailure(ctx, "waiting for rendered page text")
 		case <-timer.C:
-			if page.DocumentReadyState == "complete" {
-				return page, readMS, time.Since(started).Milliseconds(), nil
-			}
-			return Page{}, readMS, time.Since(started).Milliseconds(), renderTimeout(bound)
+			return settle(renderTimeout(bound))
 		case <-ticker.C:
 			page, failed = read()
 			if failed != nil {
-				return Page{}, readMS, time.Since(started).Milliseconds(), failed
+				return settle(failed)
 			}
+			note(page)
 			if renderComplete(page) {
 				return page, readMS, time.Since(started).Milliseconds(), nil
 			}

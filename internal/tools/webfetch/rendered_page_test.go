@@ -62,6 +62,34 @@ func TestRenderedPageBoundIncludesFirstRead(t *testing.T) {
 	}
 }
 
+// completeThenStalled answers one complete, empty page, then every later read
+// blocks until its context ends and returns Page{} with the error, as the
+// production session does (cmd/gormlin/webfetch_host.go).
+type completeThenStalled struct{ reads int }
+
+func (*completeThenStalled) Events() <-chan Event { return nil }
+func (s *completeThenStalled) Read(ctx context.Context) (Page, error) {
+	s.reads++
+	if s.reads == 1 {
+		return Page{DocumentReadyState: "complete"}, nil
+	}
+	<-ctx.Done()
+	return Page{}, ctx.Err()
+}
+func (*completeThenStalled) Close(context.Context) error { return nil }
+
+// Review of dagdiag3 (child result 81ab3928), finding 1: a page that was
+// complete and empty came back as ERR-WEB-FETCH-RENDER-TIMEOUT whenever the
+// read in flight at the bound overran it, because the production session
+// answers Page{} plus an error on its deadline.
+func TestRenderedPageCompleteEmptyIsNotATimeoutWhenTheLastReadOverruns(t *testing.T) {
+	s := &completeThenStalled{}
+	page, _, _, failure := readRenderedPage(context.Background(), s, 40*time.Millisecond, time.Millisecond)
+	if failure != nil || page.DocumentReadyState != "complete" || page.Text != "" || s.reads < 2 {
+		t.Fatalf("page=%+v reads=%d failure=%v", page, s.reads, failure)
+	}
+}
+
 func TestRenderedPageReturnsCompleteEmptyAfterBound(t *testing.T) {
 	s := &renderedSequence{pages: []Page{{DocumentReadyState: "complete"}}}
 	page, _, waitMS, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond)
