@@ -75,6 +75,7 @@ func Handler(cfg Config) tools.RichHandler {
 						"account_id", account.AccountID, "route_instance_id", route.RouteInstanceID, "route_generation", route.RouteGeneration,
 						"configuration_revision", result.Revision, "listing_status", route.Listing.Status, "listing_cause", route.Listing.Cause,
 						"latest_outcome", route.Listing.LatestOutcome, "latest_cause", route.Listing.LatestCause,
+						"observation_provenance", route.Listing.ObservationProvenance, "observed_at", route.Listing.ObservedAt,
 						"observation_id", route.Listing.ObservationID, "model_count", len(route.Listing.Models))
 				}
 			}

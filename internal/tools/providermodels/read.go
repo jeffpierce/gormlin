@@ -10,7 +10,7 @@ import (
 )
 
 type reply struct {
-	Revision            uint64        `json:"configuration_revision"`
+	Revision            uint64        `json:"-"`
 	ProviderGraphStatus string        `json:"provider_graph_status"`
 	TotalModels         int           `json:"total_models"`
 	Offset              int           `json:"offset"`
@@ -42,7 +42,7 @@ type routeView struct {
 	RouteTypeID         string               `json:"route_type_id"`
 	RouteLabel          string               `json:"label"`
 	Enabled             bool                 `json:"enabled"`
-	RouteGeneration     int                  `json:"route_generation,omitempty"`
+	RouteGeneration     int                  `json:"-"`
 	CredentialReference string               `json:"credential_reference_id,omitempty"`
 	BillingLaneID       string               `json:"billing_lane_id,omitempty"`
 	ExecutionModes      []seam.ExecutionMode `json:"execution_modes,omitempty"`
@@ -53,9 +53,9 @@ type routeView struct {
 type listingView struct {
 	Status                string                 `json:"status"`
 	Cause                 string                 `json:"cause,omitempty"`
-	ObservationProvenance string                 `json:"observation_provenance"`
-	ObservedAt            *string                `json:"observed_at,omitempty"`
-	ObservationID         string                 `json:"observation_id,omitempty"`
+	ObservationProvenance string                 `json:"-"`
+	ObservedAt            *string                `json:"-"`
+	ObservationID         string                 `json:"-"`
 	LatestOutcome         modeldiscovery.Outcome `json:"latest_outcome,omitempty"`
 	LatestCause           string                 `json:"latest_cause,omitempty"`
 	TotalModels           int                    `json:"total_models"`

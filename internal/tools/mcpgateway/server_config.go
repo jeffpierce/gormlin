@@ -26,8 +26,8 @@ type serverConfigReply struct {
 	Action                 string               `json:"action"`
 	ServerName             string               `json:"server_name"`
 	Outcome                string               `json:"outcome"`
-	ConfigRevision         *uint64              `json:"config_revision,omitempty"`
-	PreviousConfigRevision uint64               `json:"previous_config_revision"`
+	ConfigRevision         *uint64              `json:"-"`
+	PreviousConfigRevision uint64               `json:"-"`
 	ErrorCode              seam.Code            `json:"error_code,omitempty"`
 	Message                string               `json:"message,omitempty"`
 	Server                 *seam.MCPServerView  `json:"server,omitempty"`
