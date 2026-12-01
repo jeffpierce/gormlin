@@ -64,3 +64,10 @@ func hasDAGContention(err error, depth int) bool {
 	}
 	return false
 }
+
+// IsDAGContention reports whether an error tree contains one of the DAG
+// admission/ownership contention causes. Consumers use this to avoid treating
+// self-clearing contention as an operator-actionable failure.
+func IsDAGContention(err error) bool {
+	return hasDAGContention(err, 0)
+}
