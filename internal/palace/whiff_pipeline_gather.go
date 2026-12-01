@@ -74,18 +74,60 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	// The segment's recall unit carries its index. Protected terms include the
 	// whole prompt's credential spans and those of the text recall tokenizes.
 	source := run.admissionSource(segment, opts.Query)
+	// The routed roles are one page; every profile-added database is a page
+	// of its own, so adding one never takes a page slot, a fusion rank or a
+	// pull-in seed from the routed roles (whiff_hit_budget.go).
+	var candidates []WhiffCandidate
+	complete := false
+	for _, group := range p.recallGroups() {
+		got, ok := p.gatherGroup(run, segment, opts, source, group)
+		if run.ctx.Err() != nil {
+			return nil, false
+		}
+		candidates = append(candidates, got...)
+		complete = complete || ok
+	}
+	return candidates, complete
+}
+
+// recallGroups is the routed roles' databases, then each added database alone.
+func (p *WhiffPipeline) recallGroups() [][]string {
+	if len(p.extra) == 0 {
+		return [][]string{p.databases}
+	}
+	var base []string
+	for _, name := range p.databases {
+		if !p.isExtra(name) {
+			base = append(base, name)
+		}
+	}
+	groups := [][]string{}
+	if len(base) > 0 {
+		groups = append(groups, base)
+	}
+	for _, name := range p.extra {
+		groups = append(groups, []string{name})
+	}
+	return groups
+}
+
+// gatherGroup is one recall page over one group of databases, ruled on by
+// lexical admission.
+func (p *WhiffPipeline) gatherGroup(run *whiffRun, segment WhiffSegment, opts seam.RecallOptions,
+	source whiffAdmissionSource, databases []string) ([]WhiffCandidate, bool) {
 	retrievalStarted := time.Now()
-	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts)
+	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts, databases)
 	run.report.observeStage(whiffStageRecall, time.Since(retrievalStarted))
+	run.report.recallTime += time.Since(retrievalStarted)
 	if err != nil {
 		if run.ctx.Err() != nil {
 			// The caller cancelled; the run reports that.
 			return nil, false
 		}
-		// Fail closed and explicable: retrieval refused, so this segment
+		// Fail closed and explicable: retrieval refused, so this group
 		// contributes nothing and the run is degraded. The reserved reason
 		// vocabulary is not extended for it (whiff_pipeline.go's divergence).
-		run.failRetrieval(whiffRetrievalCause(err), "", segment.Index)
+		run.failRetrieval(whiffRetrievalCause(err), strings.Join(databases, "+"), segment.Index)
 		return nil, false
 	}
 	if page.Degradation != nil {
@@ -155,16 +197,16 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 // Views with the run's batch vector when recall can take them, otherwise
 // through the seam, naming its scope from how many databases the pipeline was
 // built over.
-func (p *WhiffPipeline) recallPage(ctx context.Context, run *whiffRun, opts seam.RecallOptions) (seam.PalaceRecallPage, error) {
+func (p *WhiffPipeline) recallPage(ctx context.Context, run *whiffRun, opts seam.RecallOptions, databases []string) (seam.PalaceRecallPage, error) {
 	if run.pinned != nil {
-		return run.pinned.recallOnViews(ctx, run.set, p.databases, opts, run.vectors[opts.Query], run.profile)
+		return run.pinned.recallOnViews(ctx, run.set, databases, opts, run.vectors[opts.Query], run.profile)
 	}
-	if len(p.databases) == 1 {
+	if len(databases) == 1 {
 		return p.recall.RecallSingle(ctx, seam.PalaceRecallSingleRequest{
-			Database: p.databases[0], RecallOptions: opts})
+			Database: databases[0], RecallOptions: opts})
 	}
 	return p.recall.RecallMany(ctx, seam.PalaceRecallManyRequest{
-		Databases: p.databases, RecallOptions: opts})
+		Databases: databases, RecallOptions: opts})
 }
 
 // whiffRecallQuery is the text one segment asks recall for. Recall refuses a

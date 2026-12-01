@@ -249,6 +249,13 @@ func anchorASCIILetter(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
+// isAnchorCodeSymbol reports a code-shaped identifier: snake_case, or a camel
+// boundary. An acronym boundary ("HTTPServer") needs a lowercase WORD after
+// it, not one trailing letter: "LLMs", "PRs", "DAGs" are an acronym's plural,
+// prose, and as anchors each one exact-matched every memory that mentions the
+// acronym and outranked the prompt's topic (whiffs round 2: 12 of 25 whiff
+// candidates for Jeff's 12:45 prompt were LLMs anchor hits at page ranks 1-4,
+// gormlin_bugs:532 at 19). Lexical and dense retrieval still match them.
 func isAnchorCodeSymbol(symbol string) bool {
 	if len(symbol) < 2 {
 		return false
@@ -259,7 +266,8 @@ func isAnchorCodeSymbol(symbol string) bool {
 		if isAnchorLower(symbol[i-1]) && isAnchorUpper(symbol[i]) {
 			hasCamelBoundary = true
 		}
-		if i+1 < len(symbol) && isAnchorUpper(symbol[i-1]) && isAnchorUpper(symbol[i]) && isAnchorLower(symbol[i+1]) {
+		if i+2 < len(symbol) && isAnchorUpper(symbol[i-1]) && isAnchorUpper(symbol[i]) &&
+			isAnchorLower(symbol[i+1]) && isAnchorLower(symbol[i+2]) {
 			hasCamelBoundary = true
 		}
 	}

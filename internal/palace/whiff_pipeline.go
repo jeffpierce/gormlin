@@ -112,7 +112,10 @@ type WhiffPipelineConfig struct {
 	// Secondary databases (sessions, handoff) are searched with the others but
 	// may fill at most WhiffSecondaryMaxHits of the payload.
 	Secondary []string
-	Log       *slog.Logger
+	// Extra names the Databases a profile ADDED beyond its routed roles; each
+	// brings its own share of the hit cap (whiff_hit_budget.go).
+	Extra []string
+	Log   *slog.Logger
 }
 
 // WhiffPipeline composes the whiff stages into one involuntary-recall pass over
@@ -132,6 +135,7 @@ type WhiffPipeline struct {
 	// silence. secondary is the low-budget subset.
 	databases []string
 	secondary []string
+	extra     []string
 
 	// Skip, when set, reports a memory the caller already showed on this
 	// topic (session habituation). It is asked before the pack, so a skipped
@@ -195,7 +199,13 @@ func NewWhiffPipeline(cfg WhiffPipelineConfig) *WhiffPipeline {
 			secondary = append(secondary, name)
 		}
 	}
-	return &WhiffPipeline{databases: databases, secondary: secondary, recall: cfg.Recall, source: cfg.Source,
+	var extra []string
+	for _, name := range cfg.Extra {
+		if slices.Contains(cfg.Databases, name) && !slices.Contains(extra, name) {
+			extra = append(extra, name)
+		}
+	}
+	return &WhiffPipeline{databases: databases, secondary: secondary, extra: extra, recall: cfg.Recall, source: cfg.Source,
 		embedder: cfg.Embedder, log: log}
 }
 

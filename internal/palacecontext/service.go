@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	minPromptBytes      = 16
+	// minPromptBytes only skips the empty and the near-empty: a one-word
+	// question ('birthday?') is a real query (whiffs round 2), and the whiff's
+	// own eligibility gate already declines greetings and acknowledgements.
+	minPromptBytes      = 3
 	maxContextJSONBytes = 16 << 10
 	defaultHabituation  = 20 * time.Minute
 )

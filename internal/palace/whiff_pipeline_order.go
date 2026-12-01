@@ -50,8 +50,8 @@
 //     superseded or duplicate record must be settled while the cohort
 //     that explains it is still intact.
 //
-//  6. PACK (whiff_token_pack.go). Last, always, and the only place WhiffMaxHits
-//     is enforced. Truncation is announced.
+//  6. PACK (whiff_token_pack.go). Last, always, under the run's hit cap
+//     (whiff_hit_budget.go chose what fits it). Truncation is announced.
 //
 // ★ FAIL CLOSED, AND EXPLICABLE. Evaluation stops at a candidate's first
 // suppression — later gates did not run and are not represented as if they had,
@@ -238,7 +238,8 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 		return observation
 	}
 
-	// STEP 6 — the pack, last, and the only enforcer of WhiffMaxHits.
+	// STEP 6 — the pack, last, and the only enforcer of the run's hit cap
+	// (whiff_hit_budget.go decides the cap and what fits it).
 	//
 	// The receipts and the rendering come from two fresh instances of the same
 	// landed stage over the same slice in the same order, so they cannot
@@ -248,13 +249,21 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// Ranked once across every segment and database, cited neighbours pulled
 	// in, caller-habituated and over-budget secondary hits dropped
 	// (whiff_pipeline_finalize.go).
+	report.finalizeAt = time.Since(report.started)
 	survivors = p.finalize(run, survivors)
-	pack := NewWhiffPackStage()
+	limit := run.budget.hits.MaxHits
+	pack := &WhiffPackStage{limit: limit}
 	for i := range survivors {
 		run.record(pack.Evaluate(&survivors[i]))
 	}
-	observation.Payload = packWhiffPayload(survivors)
-	p.recordWhiffBudget(unit, run, observation.Payload)
+	observation.Payload = packWhiffPayloadLimit(survivors, limit)
+	// What the hit budget cut is announced as truncation, like the pack's own.
+	if cut := run.budget.hits.DroppedOverQuota + run.budget.hits.DroppedExtraBudget + run.budget.hits.DroppedPullInBudget; cut > 0 {
+		observation.Payload.Truncated = true
+		observation.Payload.TruncatedCount += cut
+	}
+	p.recordWhiffBudget(unit, run, &observation)
 	observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+	observation.StageMillis = whiffStageMillis(report)
 	return observation
 }

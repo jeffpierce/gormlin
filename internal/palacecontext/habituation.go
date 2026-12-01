@@ -76,14 +76,17 @@ func sameTopic(a, b map[string]struct{}) bool {
 	return float64(shared) >= topicSameShare*float64(smaller)
 }
 
-// promptTopic is the prompt's topic words: lowercased letter/digit runs of at
-// least four characters, which drops most function words without a list.
+// promptTopic is the prompt's topic words: lowercased letter/digit runs that
+// palace.WhiffMeaningfulTerm keeps (three runes or more, not a stopword).
+// Round 1 kept every run of four or more, so 'what' and 'about' counted as
+// topic and 'what about xcom permadeath?' matched 'what about Fortune's Weave
+// tonight?', while three-letter ids (WSL, LLC) never counted at all.
 func promptTopic(prompt string) map[string]struct{} {
 	topic := map[string]struct{}{}
 	for _, word := range strings.FieldsFunc(strings.ToLower(prompt), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
-		if len([]rune(word)) >= 4 {
+		if palace.WhiffMeaningfulTerm(word) {
 			topic[word] = struct{}{}
 		}
 	}

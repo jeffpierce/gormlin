@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,25 +76,31 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 	}
 	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (palace.WhiffPayload, error) {
 		started := time.Now()
-		primary, secondary, missing := whiffDatabases(ctx, store, req)
+		primary, secondary, extra, missing := whiffDatabases(ctx, store, req)
 		pipeline := palace.NewWhiffPipeline(palace.WhiffPipelineConfig{
 			Recall: recall, Source: store, Embedder: palace.NewStoreWhiffEmbedder(store),
-			Databases: primary, Secondary: secondary, Log: log,
+			Databases: primary, Secondary: secondary, Extra: extra, Log: log,
 		})
 		pipeline.Skip = req.Skip
 		observation := pipeline.Run(ctx, req.Prompt, "")
-		bytes := 0
-		for _, hit := range observation.Payload.Hits {
-			bytes += len(hit.Subject) + len(hit.Snippet)
-		}
+		budget := observation.Budget
+		// One INFO line per turn: what was searched, what each arm found, what
+		// the budget kept and dropped and why, and where the time went. Ids
+		// stay in the log (palace.whiff unit, DEBUG whiff_candidate), never here.
 		log.Info("palace automatic whiff receipt", "module", "palace", "decision_point", "palace_context_whiff",
 			"conversation_id", req.ConversationID, "profile", req.Profile,
 			"databases", strings.Join(primary, ","), "secondary_databases", strings.Join(secondary, ","),
-			"databases_left_out", strings.Join(missing, ","), "considered", observation.Considered,
-			"admitted", len(observation.Payload.Hits), "dropped_over_quota", observation.Payload.TruncatedCount,
-			"hit_bytes", bytes, "budget_max_hits", palace.WhiffMaxHits, "budget_secondary_hits", palace.WhiffSecondaryMaxHits,
+			"extra_databases", strings.Join(extra, ","), "databases_left_out", strings.Join(missing, ","),
+			"considered", observation.Considered, "candidates_per_arm", whiffArmCounts(observation.Candidates),
+			"admitted", len(observation.Payload.Hits), "hit_bytes", palace.WhiffHitBytes(observation.Payload),
+			"budget_max_hits", budget.MaxHits, "budget_base_hits", budget.BaseHits, "budget_pull_in_hits", budget.PullInHits,
+			"budget_extra_hits_per_database", budget.ExtraHitsPerDatabase, "budget_secondary_hits", budget.SecondaryHits,
+			"dropped_over_quota", budget.DroppedOverQuota, "dropped_extra_budget", budget.DroppedExtraBudget,
+			"dropped_pull_in_budget", budget.DroppedPullInBudget,
+			"dropped_secondary_budget", budget.DroppedSecondaryBudget, "dropped_habituated", budget.DroppedHabituated,
+			"pulled_in", budget.PulledIn, "pulled_in_shown", budget.PulledInShown,
 			"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause,
-			"elapsed_ms", time.Since(started).Milliseconds())
+			"stage_ms", whiffStageCounts(observation.StageMillis), "elapsed_ms", time.Since(started).Milliseconds())
 		if err := ctx.Err(); err != nil {
 			return observation.Payload, err
 		}
@@ -105,8 +112,42 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 }
 
 // whiffDatabases adds the profile's extra databases to primary and keeps only
-// names the catalog holds, within the View-set bound.
-func whiffDatabases(ctx context.Context, store whiffStore, req WhiffRequest) (primary, secondary, missing []string) {
+// names the catalog holds, within the View-set bound. extra is the profile's
+// additions that were kept, which bring their own share of the hit cap.
+func whiffDatabases(ctx context.Context, store whiffStore, req WhiffRequest) (primary, secondary, extra, missing []string) {
+	primary, secondary, missing = whiffRoutedDatabases(ctx, store, req)
+	for _, name := range primary {
+		if !slices.Contains(req.Primary, name) {
+			extra = append(extra, name)
+		}
+	}
+	return primary, secondary, extra, missing
+}
+
+// whiffArmCounts renders per-arm candidate counts as "anchor=3,dense=10".
+func whiffArmCounts(counts map[string]int) string {
+	keys := make([]string, 0, len(counts))
+	for key := range counts {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+strconv.Itoa(counts[key]))
+	}
+	return strings.Join(parts, ",")
+}
+
+// whiffStageCounts renders stage timings as "prepare=12,recall=9,..." (ms).
+func whiffStageCounts(millis map[string]int64) string {
+	counts := make(map[string]int, len(millis))
+	for key, ms := range millis {
+		counts[key] = int(ms)
+	}
+	return whiffArmCounts(counts)
+}
+
+func whiffRoutedDatabases(ctx context.Context, store whiffStore, req WhiffRequest) (primary, secondary, missing []string) {
 	primary = append([]string(nil), req.Primary...)
 	secondary = append([]string(nil), req.Secondary...)
 	if req.Profile != "" && store != nil {

@@ -74,16 +74,42 @@ func whiffUnitOutcome(outcome string) seam.UnitOutcome {
 
 // recordWhiffStages turns the report's offsets into stage timings:
 // segmentation (from the prompt arriving), prepare (views and query vectors)
-// and retrieve (every segment's recall, the candidate gates and the pack).
+// and retrieve (every segment's recall, the candidate gates and the pack),
+// with retrieve's two named parts: recall (the recall calls) and finalize
+// (rank, pull-ins, budget and pack).
 func recordWhiffStages(unit *diag.Unit, report *whiffReport) {
-	elapsed := time.Since(report.started)
+	for _, stage := range whiffStageTimes(report, time.Since(report.started)) {
+		unit.AddStage(stage.name, stage.d)
+	}
+}
+
+type whiffStageTime struct {
+	name string
+	d    time.Duration
+}
+
+func whiffStageTimes(report *whiffReport, elapsed time.Duration) []whiffStageTime {
+	var out []whiffStageTime
 	if report.segmentedAt > 0 {
-		unit.AddStage("segmentation", report.segmentedAt)
+		out = append(out, whiffStageTime{"segmentation", report.segmentedAt})
 	}
 	if report.preparedAt > 0 {
-		unit.AddStage("prepare", report.preparedAt-report.segmentedAt)
-		unit.AddStage("retrieve", elapsed-report.preparedAt)
+		out = append(out, whiffStageTime{"prepare", report.preparedAt - report.segmentedAt},
+			whiffStageTime{"retrieve", elapsed - report.preparedAt}, whiffStageTime{"recall", report.recallTime})
 	}
+	if report.finalizeAt > 0 {
+		out = append(out, whiffStageTime{"finalize", elapsed - report.finalizeAt})
+	}
+	return out
+}
+
+// whiffStageMillis is the same timings for the caller's receipt.
+func whiffStageMillis(report *whiffReport) map[string]int64 {
+	out := map[string]int64{"total": time.Since(report.started).Milliseconds()}
+	for _, stage := range whiffStageTimes(report, time.Since(report.started)) {
+		out[stage.name] = stage.d.Milliseconds()
+	}
+	return out
 }
 
 // recordWhiffLostContext counts each cause that lost context and names them

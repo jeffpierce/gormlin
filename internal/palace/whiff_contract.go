@@ -69,6 +69,12 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 // DefaultHookRecallLimit is a historical HookOptions knob name that applies
 // no numeric cap, and the face renders exactly the WhiffPayload.Hits the
 // pack already bounded.
+//
+// WHIFFS ROUND 2 (2026-12-01, brief item 1 under Jeff's recall-first ruling):
+// 5 is now the routed roles' share of DIRECT hits. A run's cap adds room for
+// cited neighbours and for each database a profile adds, within a ceiling;
+// whiff_hit_budget.go is the one place that decides it, and the pack enforces
+// the run's cap.
 const WhiffMaxHits = 5
 
 // WhiffArm names which retrieval arm's own evidence cleared
@@ -231,4 +237,10 @@ type WhiffObservation struct {
 	Degraded       bool
 	// DegradedCause is a bounded, body-free classification for diagnostics.
 	DegradedCause string
+	// Budget and Candidates (per arm) are the run's account for the turn's
+	// receipt: counts and database names only (whiff_hit_budget.go).
+	Budget     WhiffBudget
+	Candidates map[string]int
+	// StageMillis is how long each stage held the message.
+	StageMillis map[string]int64
 }

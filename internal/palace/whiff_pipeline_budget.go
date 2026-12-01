@@ -46,10 +46,12 @@ type whiffReport struct {
 	retrieved     int // segments whose retrieval completed
 	segmentedAt   time.Duration
 	preparedAt    time.Duration
-	changed       int      // candidates left out because their revision moved since recall
-	queryVectors  int      // query vectors the run embedded or reused in its one batch
-	views         string   // "held": one ViewSet served the run; "per_call": recall acquired its own
-	generations   []string // database:sequence/digest-prefix of each View the run held
+	finalizeAt    time.Duration // when ranking, pull-ins, budget and pack began
+	recallTime    time.Duration // summed over every segment's recall call
+	changed       int           // candidates left out because their revision moved since recall
+	queryVectors  int           // query vectors the run embedded or reused in its one batch
+	views         string        // "held": one ViewSet served the run; "per_call": recall acquired its own
+	generations   []string      // database:sequence/digest-prefix of each View the run held
 	causes        map[string]*whiffCause
 	order         []string
 	slowStage     string

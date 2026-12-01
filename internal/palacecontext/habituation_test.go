@@ -30,6 +30,17 @@ func TestTopicHabituationHoldsRepeatsButNotNewTopics(t *testing.T) {
 	}
 }
 
+// Function words are not topic and three-letter ids are (whiffs round 2,
+// item 3: round 1 counted 'what about' as the shared topic of these two).
+func TestPromptTopicIgnoresFunctionWordsKeepsShortIDs(t *testing.T) {
+	if sameTopic(promptTopic("what about xcom permadeath?"), promptTopic("what about Fortune's Weave tonight?")) {
+		t.Fatal("two prompts sharing only 'what about' counted as one topic")
+	}
+	if _, ok := promptTopic("is WSL broken again?")["wsl"]; !ok {
+		t.Fatal("three-letter id WSL was dropped from the topic")
+	}
+}
+
 // The whiff searches every routed role; sessions and handoff go to the
 // low-budget list (gormlin_bugs:532).
 func TestWhiffRequestCoversEveryRoutedRole(t *testing.T) {

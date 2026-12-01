@@ -4,8 +4,8 @@ package palace
 // between the candidate gates and the pack. It ranks every survivor on one
 // key (whiff_rank.go), lets the strongest hits pull in the memories they cite
 // (graph neighbours), drops what the caller already showed on this topic and
-// what is over the secondary databases' budget, and reports all of it on the
-// run's unit. The pack stage is still the only enforcer of WhiffMaxHits.
+// what is over the run's hit budget (whiff_hit_budget.go), and reports all of
+// it on the run's unit.
 //
 // Archived memories never reach this point from recall (recall_pool.go drops
 // them from the stage-2 pool every arm ranks over), and a pulled-in neighbour
@@ -43,10 +43,8 @@ var whiffCitation = regexp.MustCompile(`\b([A-Za-z0-9][A-Za-z0-9_-]{0,63}):([0-9
 
 // whiffBudgetReport is what the final order kept and dropped, for the unit.
 type whiffBudgetReport struct {
-	arms             map[WhiffArm]int
-	pulledIn         int
-	skipped          int
-	secondaryDropped int
+	arms map[WhiffArm]int
+	hits WhiffBudget
 }
 
 func (b *whiffBudgetReport) countArm(arm WhiffArm) {
@@ -60,30 +58,24 @@ func (b *whiffBudgetReport) countArm(arm WhiffArm) {
 	b.arms[name]++
 }
 
-// finalize returns the ranked list the pack stage rules on.
+// finalize returns what the pack shows, in rank order: direct hits ranked on
+// one key, then the memories they cite (a pull-in never outranks a direct
+// hit), less what the session already showed on this topic, cut to the run's
+// hit budget (whiff_hit_budget.go).
 func (p *WhiffPipeline) finalize(run *whiffRun, survivors []WhiffCandidate) []WhiffCandidate {
 	run.orderWhiffSurvivors(survivors)
-	survivors = append(survivors, run.pullCited(survivors, p.databases)...)
-	run.orderWhiffSurvivors(survivors)
-	kept := survivors[:0]
-	secondary := 0
-	for _, candidate := range survivors {
+	pulled, seeds := run.pullCited(survivors, p.databases, p.extra)
+	run.orderWhiffSurvivors(pulled)
+	ranked := make([]WhiffCandidate, 0, len(survivors)+len(pulled))
+	for _, candidate := range append(survivors, pulled...) {
 		if p.Skip != nil && p.Skip(candidate.Database, candidate.MemoryID) {
-			run.budget.skipped++
+			run.budget.hits.DroppedHabituated++
 			run.record(WhiffDecision{Stage: whiffSkipStage, Reason: WhiffReasonHabituated, Applied: WhiffAdmissionThreshold()})
 			continue
 		}
-		if slices.Contains(p.secondary, candidate.Database) {
-			if secondary >= WhiffSecondaryMaxHits {
-				run.budget.secondaryDropped++
-				run.record(WhiffDecision{Stage: whiffBudgetStage, Reason: WhiffReasonOverQuota, Applied: WhiffAdmissionThreshold()})
-				continue
-			}
-			secondary++
-		}
-		kept = append(kept, candidate)
+		ranked = append(ranked, candidate)
 	}
-	return kept
+	return p.selectWhiffBudget(run, ranked, seeds)
 }
 
 // pullCited follows the citations of the best-ranked survivors: the stored
@@ -91,46 +83,83 @@ func (p *WhiffPipeline) finalize(run *whiffRun, survivors []WhiffCandidate) []Wh
 // populates) and the "<database>:<id>" references written in its body. A
 // neighbour must be in a searched database, present, not archived, not already
 // a survivor, and pass the authority stage on its own.
-func (r *whiffRun) pullCited(survivors []WhiffCandidate, databases []string) []WhiffCandidate {
+//
+// Each class seeds on its own (the routed roles first, then each database a
+// profile added, by extra): its whiffPullSeeds best survivors. A pull-in
+// belongs to the added database it lands in, else to its seed's class, and
+// owners maps each pulled memory to that owner ("" for the routed roles), so
+// whiff_hit_budget.go charges it to the class that brought it. A routed
+// seed's citation into an added database does not use up the seed's own
+// whiffPullPerSeed: without that database it would not have been followed.
+func (r *whiffRun) pullCited(survivors []WhiffCandidate, databases []string, extra []string) ([]WhiffCandidate, map[whiffCandidateKey]string) {
+	owners := map[whiffCandidateKey]string{}
 	have := make(map[whiffCandidateKey]bool, len(survivors))
 	for _, c := range survivors {
 		have[whiffCandidateKey{database: c.Database, memoryID: c.MemoryID}] = true
 	}
+	classOf := func(database string) string {
+		if slices.Contains(extra, database) {
+			return database
+		}
+		return ""
+	}
 	var pulled []WhiffCandidate
-	for i := 0; i < len(survivors) && i < whiffPullSeeds; i++ {
-		seed := survivors[i]
-		taken := 0
-		for _, ref := range r.citedBy(seed, databases) {
-			if taken >= whiffPullPerSeed {
+	for _, class := range append([]string{""}, extra...) {
+		seeded := 0
+		for _, seed := range survivors {
+			if seeded >= whiffPullSeeds {
 				break
 			}
-			if have[ref] {
+			if classOf(seed.Database) != class {
 				continue
 			}
-			view := r.viewFor(ref.database)
-			if view == nil {
-				continue
-			}
-			memory, ok := view.Memory(ref.memoryID)
-			if !ok || memory.IsArchived {
-				continue
-			}
-			neighbour := WhiffCandidate{Database: ref.database, MemoryID: ref.memoryID, Subject: memory.Subject,
-				Body: memory.Content, Score: WhiffAdmissionThreshold(), SegmentIndex: seed.SegmentIndex}
-			stage := NewAuthorityWhiffStage([]WhiffCandidate{neighbour}, r.claimsFor(ref.database))
-			if decision := stage.Evaluate(&neighbour); !decision.Admit {
-				r.record(WhiffDecision{Stage: whiffPullStage, Reason: decision.Reason, Applied: decision.Applied})
-				continue
-			}
-			have[ref] = true
-			taken++
-			rank := r.ranks[whiffCandidateKey{database: seed.Database, memoryID: seed.MemoryID}]
-			rank.score *= whiffPullDecay
-			r.ranks[ref] = rank
-			r.budget.pulledIn++
-			r.record(WhiffDecision{Stage: whiffPullStage, Admit: true, Reason: WhiffReasonAdmittedThreshold, Applied: WhiffAdmissionThreshold()})
-			pulled = append(pulled, neighbour)
+			seeded++
+			pulled = r.pullFromSeed(seed, class, databases, classOf, have, owners, pulled)
 		}
+	}
+	return pulled, owners
+}
+
+// pullFromSeed follows one seed's citations, at most whiffPullPerSeed per
+// owning class.
+func (r *whiffRun) pullFromSeed(seed WhiffCandidate, class string, databases []string, classOf func(string) string,
+	have map[whiffCandidateKey]bool, owners map[whiffCandidateKey]string, pulled []WhiffCandidate) []WhiffCandidate {
+	taken := map[string]int{}
+	for _, ref := range r.citedBy(seed, databases) {
+		owner := classOf(ref.database)
+		if owner == "" {
+			owner = class
+		}
+		if taken[owner] >= whiffPullPerSeed {
+			continue
+		}
+		if have[ref] {
+			continue
+		}
+		view := r.viewFor(ref.database)
+		if view == nil {
+			continue
+		}
+		memory, ok := view.Memory(ref.memoryID)
+		if !ok || memory.IsArchived {
+			continue
+		}
+		neighbour := WhiffCandidate{Database: ref.database, MemoryID: ref.memoryID, Subject: memory.Subject,
+			Body: memory.Content, Score: WhiffAdmissionThreshold(), SegmentIndex: seed.SegmentIndex}
+		stage := NewAuthorityWhiffStage([]WhiffCandidate{neighbour}, r.claimsFor(ref.database))
+		if decision := stage.Evaluate(&neighbour); !decision.Admit {
+			r.record(WhiffDecision{Stage: whiffPullStage, Reason: decision.Reason, Applied: decision.Applied})
+			continue
+		}
+		have[ref] = true
+		owners[ref] = owner
+		taken[owner]++
+		rank := r.ranks[whiffCandidateKey{database: seed.Database, memoryID: seed.MemoryID}]
+		rank.score *= whiffPullDecay
+		r.ranks[ref] = rank
+		r.budget.hits.PulledIn++
+		r.record(WhiffDecision{Stage: whiffPullStage, Admit: true, Reason: WhiffReasonAdmittedThreshold, Applied: WhiffAdmissionThreshold()})
+		pulled = append(pulled, neighbour)
 	}
 	return pulled
 }
@@ -158,30 +187,44 @@ func (r *whiffRun) citedBy(seed WhiffCandidate, databases []string) []whiffCandi
 }
 
 // recordWhiffBudget writes the run's scope, per-arm candidate counts and what
-// the budget kept and dropped onto the whiff unit (INFO at unit end).
-func (p *WhiffPipeline) recordWhiffBudget(unit *diag.Unit, run *whiffRun, payload WhiffPayload) {
-	if unit == nil {
+// the budget kept and dropped onto the whiff unit (INFO at unit end), and
+// hands the same account to the caller's receipt (WhiffObservation.Budget).
+func (p *WhiffPipeline) recordWhiffBudget(unit *diag.Unit, run *whiffRun, observation *WhiffObservation) {
+	if unit == nil || run == nil {
 		return
 	}
-	unit.Set("databases", strings.Join(p.databases, ","))
-	unit.Set("secondary_databases", strings.Join(p.secondary, ","))
-	unit.Set("budget_max_hits", WhiffMaxHits)
-	unit.Set("budget_secondary_hits", WhiffSecondaryMaxHits)
-	unit.Set("budget_snippet_runes", whiffBodySnippetMaxRunes)
-	if run == nil {
-		return
-	}
+	observation.Budget = run.budget.hits
+	observation.Candidates = map[string]int{}
 	for arm, count := range run.budget.arms {
 		unit.Count("candidates."+string(arm), int64(count))
+		observation.Candidates[string(arm)] = count
 	}
+	hits := run.budget.hits
+	unit.Set("databases", strings.Join(p.databases, ","))
+	unit.Set("secondary_databases", strings.Join(p.secondary, ","))
+	unit.Set("extra_databases", strings.Join(p.extra, ","))
+	unit.Set("budget_max_hits", hits.MaxHits)
+	unit.Set("budget_base_hits", hits.BaseHits)
+	unit.Set("budget_pull_in_hits", hits.PullInHits)
+	unit.Set("budget_extra_hits_per_database", hits.ExtraHitsPerDatabase)
+	unit.Set("budget_secondary_hits", hits.SecondaryHits)
+	unit.Set("budget_snippet_runes", whiffBodySnippetMaxRunes)
+	unit.Set("admitted", len(observation.Payload.Hits))
+	unit.Set("hit_bytes", WhiffHitBytes(observation.Payload))
+	unit.Set("pulled_in", hits.PulledIn)
+	unit.Set("pulled_in_shown", hits.PulledInShown)
+	unit.Set("dropped_habituated", hits.DroppedHabituated)
+	unit.Set("dropped_secondary_budget", hits.DroppedSecondaryBudget)
+	unit.Set("dropped_extra_budget", hits.DroppedExtraBudget)
+	unit.Set("dropped_pull_in_budget", hits.DroppedPullInBudget)
+	unit.Set("dropped_over_quota", hits.DroppedOverQuota)
+}
+
+// WhiffHitBytes is what the shown hits weigh: subjects plus snippets.
+func WhiffHitBytes(payload WhiffPayload) int {
 	bytes := 0
 	for _, hit := range payload.Hits {
 		bytes += len(hit.Subject) + len(hit.Snippet)
 	}
-	unit.Set("admitted", len(payload.Hits))
-	unit.Set("hit_bytes", bytes)
-	unit.Set("pulled_in", run.budget.pulledIn)
-	unit.Set("dropped_habituated", run.budget.skipped)
-	unit.Set("dropped_secondary_budget", run.budget.secondaryDropped)
-	unit.Set("dropped_over_quota", payload.TruncatedCount)
+	return bytes
 }

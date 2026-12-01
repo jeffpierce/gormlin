@@ -21,6 +21,8 @@
 package palace
 
 import (
+	"slices"
+
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -32,6 +34,7 @@ const (
 	whiffRuleMultiField           = "multi_field"
 	whiffRuleMultiTerm            = "multi_term"
 	whiffRuleSingleTermNeedsDense = "single_term_needs_dense"
+	whiffRuleSingleTermSubject    = "single_term_subject"
 	whiffRuleSingleTermDenseDown  = "single_term_dense_unavailable"
 	whiffRuleTermsUnobserved      = "single_field_terms_unobserved"
 	whiffRuleStopwordsOnly        = "stopword_terms_only"
@@ -86,6 +89,16 @@ func (p *WhiffPipeline) admitWhiffCandidate(run *whiffRun, source whiffAdmission
 	}
 	admitted, rule := whiffLexicalAdmission(arm, evidence, denseDown)
 	terms, dropped := whiffMeaningfulTerms(evidence.BM25FMatchedTerms)
+	// A ONE-WORD QUERY has no second word to match. The two-word rule above
+	// exists so one shared word in a long prompt ('GPT', gormlin_bugs:54)
+	// cannot admit a memory; when that word is the whole of what the person
+	// asked about and it names the memory's subject, the memory is the answer
+	// (whiffs round 2: jeff:194 'Jeff's birthday is December 1' was refused
+	// single_term_needs_dense for a birthday prompt, cosine 0.41).
+	if !admitted && (rule == whiffRuleSingleTermNeedsDense || rule == whiffRuleSingleTermDenseDown) &&
+		source.queryTerms == 1 && len(terms) == 1 && slices.Contains(evidence.BM25FMatchedFields, "subject") {
+		admitted, rule = true, whiffRuleSingleTermSubject
+	}
 	recordWhiffMatchedTerms(run, source, item, arm, rule, admitted, terms)
 	unit := diag.UnitFrom(run.ctx)
 	if admitted {

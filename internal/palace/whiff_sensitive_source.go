@@ -72,6 +72,13 @@ func (r *whiffRun) admissionSource(segment WhiffSegment, query string) whiffAdmi
 		source.contained = true
 	}
 	source.sensitive = mergeWhiffTerms(r.sensitive, own)
+	distinct := map[string]struct{}{}
+	for _, term := range TokenizeFieldStats(query) {
+		if WhiffMeaningfulTerm(term) {
+			distinct[term] = struct{}{}
+		}
+	}
+	source.queryTerms = len(distinct)
 	return source
 }
 
