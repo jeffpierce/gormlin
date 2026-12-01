@@ -169,14 +169,16 @@ func sniffPath(f *os.File, size int64, name, familyHint, kindHint, languageHint 
 		return detected{}, false, readErr
 	}
 	header = header[:n]
-	isBinary := validatedBinary(header, size)
+	text, textOK := pathText(header)
+	utf16BOM := bytes.HasPrefix(header, []byte{0xff, 0xfe}) || bytes.HasPrefix(header, []byte{0xfe, 0xff})
+	isBinary := validatedBinary(header, size) && !(utf16BOM && textOK)
 	if bytes.HasPrefix(header, []byte("%PDF-")) && size > int64(len(header)) {
 		tail := make([]byte, min(size, 1024))
 		if n, tailErr := f.ReadAt(tail, size-int64(len(tail))); tailErr == nil || tailErr == io.EOF {
 			isBinary = bytes.Contains(tail[:n], []byte("%%EOF"))
 		}
 	}
-	if text, ok := pathText(header); ok && !isBinary {
+	if textOK && !isBinary {
 		ext := strings.ToLower(filepath.Ext(name))
 		byExt, known := extensions[ext]
 		d := sniffText([]byte(text), byExt, known, familyHint, kindHint, languageHint)

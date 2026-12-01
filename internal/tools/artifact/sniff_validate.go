@@ -53,8 +53,20 @@ func validatedBinary(data []byte, size int64) bool {
 }
 
 func validGIF(b []byte) bool {
-	return len(b) >= 13 && (string(b[:6]) == "GIF87a" || string(b[:6]) == "GIF89a") &&
-		binary.LittleEndian.Uint16(b[6:8]) > 0 && binary.LittleEndian.Uint16(b[8:10]) > 0
+	if len(b) < 13 || (string(b[:6]) != "GIF87a" && string(b[:6]) != "GIF89a") ||
+		binary.LittleEndian.Uint16(b[6:8]) == 0 || binary.LittleEndian.Uint16(b[8:10]) == 0 {
+		return false
+	}
+	// The logical screen descriptor's packed byte determines whether a global
+	// color table follows and its exact size. A signature plus arbitrary text
+	// often has plausible dimensions but cannot contain this required table.
+	packed := b[10]
+	tableBytes := 0
+	if packed&0x80 != 0 {
+		tableBytes = 3 * (2 << (packed & 7))
+	}
+	block := 13 + tableBytes
+	return len(b) > block && (b[block] == 0x21 || b[block] == 0x2c || b[block] == 0x3b)
 }
 
 func validBMP(b []byte) bool {
