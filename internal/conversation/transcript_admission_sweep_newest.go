@@ -24,6 +24,8 @@ func (f *TranscriptFiles) readOpenAdmissionsNewest(ctx context.Context, id strin
 		return nil, transcriptScanStats{}, err
 	}
 	admissions := make(map[string]AdmissionLine, len(wanted))
+	// Boot recovery must tolerate a crash-torn final line to find the admission
+	// that preceded it; AppendResult repairs the tail before writing the result.
 	stats, err := f.scanTranscriptNewest(ctx, id, transcript, "interrupted_turn", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
 		if line.Kind == "admission" && wanted[line.OperationID] {
 			if !newestFirst || admissions[line.OperationID].EntryID == "" {

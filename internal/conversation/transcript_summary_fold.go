@@ -25,20 +25,23 @@ type summaryFold struct {
 	holdOrder   []seam.OpaqueID
 	holdsUnread string
 	// Inbox queue, as unclaimedInConversation reads it.
-	queued      map[seam.OpaqueID]bool
-	queueOrder  []seam.OpaqueID
-	queueCounts map[seam.OpaqueID]int
-	settled     map[seam.OpaqueID]bool
-	listedBy    map[seam.OpaqueID][]string // message entries that name an item
-	inboxUnread string
-	rollovers   []json.RawMessage
-	discord     int
+	queued           map[seam.OpaqueID]bool
+	queueOrder       []seam.OpaqueID
+	queueCounts      map[seam.OpaqueID]int
+	queuePositions   map[seam.OpaqueID]int
+	latestQueueEpoch map[seam.OpaqueID]seam.OpaqueID
+	settled          map[seam.OpaqueID]bool
+	listedBy         map[seam.OpaqueID][]string // message entries that name an item
+	inboxUnread      string
+	rollovers        []json.RawMessage
+	discord          int
 }
 
 func newSummaryFold() *summaryFold {
 	return &summaryFold{lastFact: map[string]int{}, admissionLine: map[string]int{}, closed: map[string]bool{},
 		holds: map[seam.OpaqueID]bool{}, queued: map[seam.OpaqueID]bool{}, settled: map[seam.OpaqueID]bool{},
-		queueCounts: map[seam.OpaqueID]int{}, listedBy: map[seam.OpaqueID][]string{}}
+		queueCounts: map[seam.OpaqueID]int{}, queuePositions: map[seam.OpaqueID]int{},
+		latestQueueEpoch: map[seam.OpaqueID]seam.OpaqueID{}, listedBy: map[seam.OpaqueID][]string{}}
 }
 
 // summaryOf is the state's summary fold through its last line. The caller
@@ -110,7 +113,12 @@ func (f *summaryFold) addQueue(index int, line transcriptFileLine) {
 		f.queueCounts[q.ItemID]++
 		if !f.queued[q.ItemID] {
 			f.queued[q.ItemID] = true
+			f.queuePositions[q.ItemID] = len(f.queueOrder)
 			f.queueOrder = append(f.queueOrder, q.ItemID)
+		}
+		f.latestQueueEpoch[q.ItemID] = ""
+		if q.Replay != nil {
+			f.latestQueueEpoch[q.ItemID] = q.Replay.Epoch
 		}
 	}
 }
@@ -194,6 +202,18 @@ func summarizeState(id string, state *transcriptFileState) *transcriptSummary {
 	out.InboxQueueCounts = make(map[string]int, len(fold.queueCounts))
 	for id, n := range fold.queueCounts {
 		out.InboxQueueCounts[string(id)] = n
+	}
+	out.InboxQueuePositions = make(map[string]int, len(fold.queuePositions))
+	out.InboxReplayEpochPositions = make(map[string]int)
+	for id, pos := range fold.queuePositions {
+		out.InboxQueuePositions[string(id)] = pos
+	}
+	for _, id := range fold.queueOrder {
+		if epoch := fold.latestQueueEpoch[id]; epoch != "" {
+			if _, exists := out.InboxReplayEpochPositions[string(epoch)]; !exists {
+				out.InboxReplayEpochPositions[string(epoch)] = fold.queuePositions[id]
+			}
+		}
 	}
 	out.Rollovers = append([]json.RawMessage(nil), fold.rollovers...)
 	if i, ok := fold.lastFact[wakeSequenceFact]; ok {

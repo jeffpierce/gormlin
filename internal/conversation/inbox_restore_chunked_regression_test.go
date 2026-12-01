@@ -128,6 +128,76 @@ func TestChunkedInboxRestoreUsesFirstQueueArrival(t *testing.T) {
 	}
 }
 
+func TestChunkedInboxRestorePreservesReplayEpochAcrossSettledQueue(t *testing.T) {
+	s := newRestoreFixture(t)
+	s.queue("settled", 1, "E1", "settled")
+	if err := s.f.AppendFact(context.Background(), s.id, factInboxQueue,
+		inboxQueueLine{Op: inboxLineSettle, ItemID: "settled"}); err != nil {
+		t.Fatal(err)
+	}
+	s.queue("live", 2, "", "live")
+	s.queue("replay", 3, "E1", "replay")
+	rows := s.compare(t)
+	if len(rows) != 2 || string(rows[0].item.ItemID) != "replay" || string(rows[1].item.ItemID) != "live" {
+		t.Fatalf("settled replay epoch order = %+v, want [replay live]", rows)
+	}
+}
+
+func TestChunkedInboxRestoreToleratesTornTail(t *testing.T) {
+	s := newRestoreFixture(t)
+	s.queue("waiting", 1, "", "waiting")
+	appendTornTranscriptTail(t, s.f, s.id)
+	rows := s.compare(t)
+	if len(rows) != 1 || string(rows[0].item.ItemID) != "waiting" {
+		t.Fatalf("restore after torn tail = %+v, want waiting item", rows)
+	}
+}
+
+func TestAdmissionSweepFindsOpenAdmissionBeforeTornTail(t *testing.T) {
+	ctx := context.Background()
+	s := newRestoreFixture(t)
+	accepted, err := json.Marshal(seam.Accepted{Envelope: seam.Envelope{OperationID: "open-op"}, ConversationID: seam.OpaqueID(s.id),
+		State: seam.AcceptanceAccepted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.f.AppendAdmission(ctx, s.id, "open-op", 1, accepted, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
+		t.Fatal(err)
+	}
+	appendTornTranscriptTail(t, s.f, s.id)
+	files, err := NewTranscriptFiles(s.f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled, failed, err := files.SettleUnfinishedAdmissions(ctx, nil)
+	if err != nil || failed != 0 || settled != 1 {
+		t.Fatalf("sweep after torn tail settled=%d failed=%d err=%v", settled, failed, err)
+	}
+	results, _, _, err := files.TerminalResults(ctx, s.id)
+	if err != nil || len(results) != 1 || results[0].OperationID != "open-op" {
+		t.Fatalf("recovered results=%+v err=%v", results, err)
+	}
+}
+
+func appendTornTranscriptTail(t *testing.T, files *TranscriptFiles, id string) {
+	t.Helper()
+	path, _, err := files.path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = file.Write([]byte(`{"version":1,"entry_id":"crashed-mid-json"`)); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestChunkedInboxRestoreKeepsReplayClaimAcrossEdit(t *testing.T) {
 	s := newRestoreFixture(t)
 	if err := s.f.AppendFact(context.Background(), s.id, factRoot, ConversationRoot{StandingAgentID: "agent", CreatedAt: time.Now().UTC()}); err != nil {

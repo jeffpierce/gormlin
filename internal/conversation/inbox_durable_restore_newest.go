@@ -38,7 +38,13 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 	firstQueue := make(map[seam.OpaqueID]inboxQueueLine, len(wanted))
 	remainingQueues := make(map[seam.OpaqueID]int, len(wanted))
 	legacyCounts := false
+	legacyOrder := sum.InboxQueuePositions == nil || sum.InboxReplayEpochPositions == nil
 	observedQueueCounts := make(map[string]int)
+	oldestQueueOrdinal := make(map[seam.OpaqueID]int)
+	forwardQueueOrder := make([]seam.OpaqueID, 0)
+	forwardQueueSeen := make(map[seam.OpaqueID]bool)
+	latestQueueEpoch := make(map[seam.OpaqueID]seam.OpaqueID)
+	reverseQueueOrdinal := 0
 	for item := range wanted {
 		count, ok := sum.InboxQueueCounts[string(item)]
 		if !ok || count < 1 {
@@ -46,7 +52,14 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 		} else {
 			remainingQueues[item] = count
 		}
+		if _, ok := sum.InboxQueuePositions[string(item)]; !ok {
+			legacyOrder = true
+		}
 	}
+	if legacyCounts {
+		legacyOrder = true
+	}
+	queuePositions, epochPositions := sum.InboxQueuePositions, sum.InboxReplayEpochPositions
 	claimed := make(map[seam.OpaqueID]inboxClaimFact, len(wanted))
 	claimFound := make(map[seam.OpaqueID]bool, len(wanted))
 	aborted := map[seam.OpaqueID]bool{}
@@ -70,6 +83,8 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 		}
 		possible[item.ItemID], possibleFound[item.ItemID] = item, true
 	}
+	// Boot recovery must tolerate a crash-torn final line so earlier queued
+	// items remain visible before a later append repairs the tail.
 	stats, err := f.scanTranscriptNewest(ctx, id, transcript, "inbox_unclaimed", time.Time{}, func(line transcriptFileLine, newestFirst bool) bool {
 		if line.Kind == factKinds && line.Fact == factInboxClaim {
 			var fact inboxClaimFact
@@ -93,13 +108,28 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 				scanErr = fmt.Errorf("decode inbox_queue line %s: %w", line.EntryID, decodeErr)
 				return false
 			}
+			if q.Item != nil && (legacyCounts || legacyOrder) {
+				observedQueueCounts[string(q.ItemID)]++
+				if legacyOrder {
+					if newestFirst {
+						reverseQueueOrdinal++
+						oldestQueueOrdinal[q.ItemID] = reverseQueueOrdinal
+						if _, seen := latestQueueEpoch[q.ItemID]; !seen {
+							latestQueueEpoch[q.ItemID] = queueReplayEpoch(q)
+						}
+					} else {
+						if !forwardQueueSeen[q.ItemID] {
+							forwardQueueSeen[q.ItemID] = true
+							forwardQueueOrder = append(forwardQueueOrder, q.ItemID)
+						}
+						latestQueueEpoch[q.ItemID] = queueReplayEpoch(q)
+					}
+				}
+			}
 			if q.Op == inboxLineReview && wanted[q.ItemID] && (!newestFirst || !reviewFound[q.ItemID]) {
 				review[q.ItemID], reviewFound[q.ItemID] = q.Cause, true
 			}
 			if q.Item != nil && wanted[q.ItemID] {
-				if legacyCounts {
-					observedQueueCounts[string(q.ItemID)]++
-				}
 				if !newestFirst || !queueFound[q.ItemID] {
 					queued[q.ItemID], queueFound[q.ItemID] = q, true
 				}
@@ -148,7 +178,7 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 		}
 		// Stop only at every waiting item's oldest queue line. Earlier claims,
 		// handoffs, reviews and replay aborts cannot affect that item.
-		return !newestFirst || legacyCounts || !allQueuesFound()
+		return !newestFirst || legacyCounts || legacyOrder || !allQueuesFound()
 	})
 	if scanErr != nil {
 		return nil, stats, scanErr
@@ -161,12 +191,13 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 			"reason", "gzip cannot seek newest first; the still-waiting items' queue and claim evidence is streamed to EOF",
 			"bytes_read", stats.bytes, "lines_decoded", stats.lines)
 	}
-	if legacyCounts && stats.direction == "backward" {
+	if legacyCounts || legacyOrder {
+		queuePositions, epochPositions = inboxQueuePositions(stats.direction == "backward", oldestQueueOrdinal, forwardQueueOrder, latestQueueEpoch)
 		slog.Info("conversation inbox restore scanned legacy queue history", "module", "conversation", "conversation_id", id,
-			"reason", "the saved summary predates queue-line counts needed to identify each waiting item's first queue line",
+			"reason", "the saved summary predates queue counts or first-arrival positions needed to preserve exact restore order",
 			"bytes_read", stats.bytes, "lines_decoded", stats.lines, "stop", stats.stop,
-			"effect", "queue counts are saved into the summary when the transcript still matches the scanned snapshot")
-		f.saveLegacyQueueCounts(id, path, sum, observedQueueCounts)
+			"effect", "queue counts and first-arrival positions are saved when the transcript still matches the scanned snapshot")
+		f.saveLegacyQueueMetadata(id, path, sum, observedQueueCounts, queuePositions, epochPositions)
 	}
 	if !allQueuesFound() {
 		return nil, stats, fmt.Errorf("transcript summary says inbox items are waiting but their queue lines are missing")
@@ -188,14 +219,21 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 		}
 	}
 	arrivals := make(map[seam.OpaqueID]inboxArrival, len(wanted))
-	epochs := map[seam.OpaqueID]int{}
-	for i, raw := range sum.WaitingInbox {
+	epochs := make(map[seam.OpaqueID]int, len(epochPositions))
+	for epoch, position := range epochPositions {
+		epochs[seam.OpaqueID(epoch)] = position
+	}
+	for _, raw := range sum.WaitingInbox {
 		item := seam.OpaqueID(raw)
 		arrivalQueue := firstQueue[item]
 		if arrivalQueue.Item == nil {
 			arrivalQueue = queued[item]
 		}
-		arrivals[item] = inboxRestoreArrival(arrivalQueue, epochs, i)
+		position, ok := queuePositions[string(item)]
+		if !ok {
+			position = len(arrivals)
+		}
+		arrivals[item] = inboxRestoreArrival(arrivalQueue, epochs, position)
 	}
 	order := make([]seam.OpaqueID, 0, len(wanted))
 	for _, raw := range sum.WaitingInbox {
@@ -237,21 +275,4 @@ func (f *TranscriptFiles) readInboxRestoreNewest(ctx context.Context, id string,
 		out = append(out, restoredInboxItem{item: item, replay: q.Replay})
 	}
 	return out, stats, claimErr
-}
-
-func (f *TranscriptFiles) saveLegacyQueueCounts(id, path string, sum *transcriptSummary, counts map[string]int) {
-	info, err := statTranscript(path)
-	if err != nil || info.Size() != sum.Size || info.ModTime().UnixNano() != sum.ModTime {
-		return
-	}
-	b := f.book()
-	b.mu.Lock()
-	if b.entries[id] != sum {
-		b.mu.Unlock()
-		return
-	}
-	sum.InboxQueueCounts = counts
-	b.dirty[id] = true
-	b.mu.Unlock()
-	f.saveSummary(id)
 }
