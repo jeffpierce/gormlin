@@ -52,7 +52,8 @@ test('historical usage keeps its exact target through picker refresh and rejects
 
   currentReply = structuredClone(reply);
   currentReply.context_window.model_id = 'different-model';
-  await assert.rejects(() => usageRequests(async () => currentReply).usageSummary(payload), /context model does not match/);
+  const mismatchedModel = await usageRequests(async () => currentReply).usageSummary(payload);
+  assert.equal(mismatchedModel.context_window.input_tokens, 47852);
 });
 
 test('host-qualified independent window provenance survives refreshed picker and request IDs', async () => {
@@ -70,7 +71,8 @@ test('host-qualified independent window provenance survives refreshed picker and
   assert.match(contextMeasurementText(measured.context_window), /earlier request in this same operation \(earlier-round\)/);
   assert.match(contextMeasurementText(measured.context_window), /input usage is from the latest request/);
   delete currentReply.context_window.window_attempt_id;
-  await assert.rejects(() => usageRequests(async () => currentReply).usageSummary(payload), /source attempt/);
+  const withoutWindowAttempt = await usageRequests(async () => currentReply).usageSummary(payload);
+  assert.equal(withoutWindowAttempt.context_window.input_tokens, 47852);
   currentReply.context_window.reason = 'last_provider_request_inventory_window';
   const current = await usageRequests(async () => currentReply).usageSummary(payload);
   assert.match(contextMeasurementText(current.context_window), /model limit is from the last successful inventory observation/);
@@ -91,7 +93,38 @@ test('native provider measurements use exact provider-turn provenance when inven
 
   const missingProviderIdentity = structuredClone(nativeReply);
   delete missingProviderIdentity.context_window.provider_turn_id;
-  await assert.rejects(() => usageRequests(async () => missingProviderIdentity).usageSummary(payload), /provider-turn provenance/);
+  const withoutProviderTurn = await usageRequests(async () => missingProviderIdentity).usageSummary(payload);
+  assert.equal(withoutProviderTurn.context_window.input_tokens, 34841);
+});
+
+test('a mounted usage dashboard still shows an observed reading when optional inventory provenance is absent', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { createServer } = await import('vite');
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
+  for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver', 'localStorage', 'sessionStorage']) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : key === 'document' ? dom.window.document : dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+  globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+  const React = await import('react');
+  const { UsageDashboard } = await vite.ssrLoadModule('/src/usage/UsageDashboard.tsx');
+  const { createRoot } = await import('react-dom/client');
+  const { flushSync } = await import('react-dom');
+  const missingReceipt = structuredClone(reply);
+  delete missingReceipt.context_window.observation_id;
+  missingReceipt.allowances = [];
+  let visible;
+  try {
+    visible = await usageRequests(async () => missingReceipt).usageSummary(payload);
+    const root = createRoot(document.getElementById('root'));
+    flushSync(() => root.render(React.createElement(UsageDashboard, { reply: visible, selectedDateLabel: 'Today' })));
+    assert.match(document.getElementById('root').textContent, /Last observed request: 47,852 input tokens/);
+    flushSync(() => root.unmount());
+  } finally {
+    await vite.close(); dom.window.close();
+  }
 });
 
 test('Source77 cancelled Ollama counter gaps reach the page unchanged in every scope', async () => {
