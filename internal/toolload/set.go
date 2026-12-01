@@ -18,10 +18,19 @@ var Core = map[string]bool{"fs": true, "palace": true, "exec": true}
 // Set is the deferred/loaded state of one operation. It is shared by every
 // provider round of that operation and safe for concurrent use.
 type Set struct {
-	mu       sync.Mutex
-	deferred map[string]entry
-	loaded   map[string]bool
-	eager    []string
+	mu                 sync.Mutex
+	deferred           map[string]entry
+	loaded             map[string]bool
+	eager              []string
+	initiallyLoaded    []string
+	initialLoadReasons map[string]string
+}
+
+// InitialLoad records a host-selected tool that must be advertised from the
+// operation's first provider request, with the reason kept in its receipt.
+type InitialLoad struct {
+	Name   string
+	Reason string
 }
 
 type entry struct {
@@ -30,12 +39,18 @@ type entry struct {
 	schema   string
 }
 
-// New splits the admitted catalog. It returns nil when nothing would be
-// deferred (a role granted only core tools), so such a request carries no
-// tool_search and no deferral at all.
-func New(all []seam.ToolDefinition) *Set {
-	s := &Set{deferred: map[string]entry{}, loaded: map[string]bool{}}
+// New splits the admitted catalog. Host-selected initial tools are moved to
+// the always-advertised set and retain their reason in the turn receipt. It
+// returns nil when nothing would be deferred.
+func New(all []seam.ToolDefinition, initial ...InitialLoad) *Set {
+	s := &Set{deferred: map[string]entry{}, loaded: map[string]bool{}, initialLoadReasons: map[string]string{}}
 	for _, def := range all {
+		if reason, ok := initialReason(def.Name, initial); ok {
+			s.eager = append(s.eager, def.Name)
+			s.initiallyLoaded = append(s.initiallyLoaded, def.Name)
+			s.initialLoadReasons[def.Name] = reason
+			continue
+		}
 		if Core[def.Name] {
 			s.eager = append(s.eager, def.Name)
 			continue
@@ -46,7 +61,29 @@ func New(all []seam.ToolDefinition) *Set {
 	if len(s.deferred) == 0 {
 		return nil
 	}
+	sort.Strings(s.initiallyLoaded)
 	return s
+}
+
+func initialReason(name string, initial []InitialLoad) (string, bool) {
+	for _, item := range initial {
+		if item.Name == name && item.Reason != "" {
+			return item.Reason, true
+		}
+	}
+	return "", false
+}
+
+// InitiallyLoaded returns a copy of the host-selected initial tools.
+func (s *Set) InitiallyLoaded() []string { return append([]string(nil), s.initiallyLoaded...) }
+
+// InitialLoadReasons returns a copy of the reasons for host-selected tools.
+func (s *Set) InitialLoadReasons() map[string]string {
+	out := make(map[string]string, len(s.initialLoadReasons))
+	for name, reason := range s.initialLoadReasons {
+		out[name] = reason
+	}
+	return out
 }
 
 // Deferral is the seam view of the set for one dispatch.

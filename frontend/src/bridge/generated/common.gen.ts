@@ -359,6 +359,8 @@ export type CredentialSourceState = 'found' | 'absent' | 'unreachable' | 'not-ch
 
 export interface DeferredToolsTurn {
   readonly always_loaded: readonly string[];
+  readonly initially_loaded?: readonly string[];
+  readonly initial_load_reasons?: Readonly<Record<string, string>>;
   readonly loaded: readonly string[];
   readonly not_loaded: readonly string[];
 }

@@ -13,8 +13,12 @@ import (
 // newToolLoad splits the operation's admitted tools into the always-loaded core
 // and the deferred rest (DESIGN 6.7). It returns nil, and says so, when the
 // role admits nothing that could be deferred.
-func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition) *toolload.Set {
-	set := toolload.New(defs)
+func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition, origin *seam.AcceptedOrigin) *toolload.Set {
+	var initial []toolload.InitialLoad
+	if origin != nil && origin.Work != nil && origin.Work.Producer.Kind == seam.DAGRunWorkProducerKind {
+		initial = append(initial, toolload.InitialLoad{Name: "dag", Reason: "jobs_task_worker"})
+	}
+	set := toolload.New(defs, initial...)
 	log := a.logWith(op.operationID, op.traceID)
 	names := make([]string, len(defs))
 	for i, d := range defs {
@@ -28,7 +32,8 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition) *toollo
 	deferred := set.DeferredNames()
 	log.Info("message: deferred tool loading enabled",
 		"decision_point", "tool_deferral", "decision", "deferred", "admitted_tools", len(defs),
-		"always_loaded", len(defs)-len(deferred), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
+		"always_loaded", len(defs)-len(deferred), "initially_loaded", strings.Join(set.InitiallyLoaded(), ","),
+		"initial_load_reasons", set.InitialLoadReasons(), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
 	return set
 }
 
@@ -89,7 +94,8 @@ func (job *dispatchJob) deferredToolsTurn() *seam.DeferredToolsTurn {
 	if job.toolLoad == nil {
 		return nil
 	}
-	turn := &seam.DeferredToolsTurn{Loaded: job.toolLoad.Loaded(), AlwaysLoaded: []string{}, NotLoaded: []string{}}
+	turn := &seam.DeferredToolsTurn{Loaded: job.toolLoad.Loaded(), AlwaysLoaded: []string{}, NotLoaded: []string{},
+		InitiallyLoaded: job.toolLoad.InitiallyLoaded(), InitialLoadReasons: job.toolLoad.InitialLoadReasons()}
 	for _, def := range job.hostDefinitions {
 		switch {
 		case !job.toolLoad.IsDeferred(def.Name):
