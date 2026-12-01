@@ -56,6 +56,9 @@ func (s *Service) tick(wokenBy string) {
 			cancelled = true
 			return
 		}
+		if finishedRun(run.State) {
+			s.endHold(run.RunID, "run_ended")
+		}
 		if run.State == "running" {
 			s.startQueuedRetries(run.RunID)
 		}
@@ -238,6 +241,12 @@ func (s *Service) releaseHolds() {
 	if n := len(s.holds); n > 0 {
 		for run, hold := range s.holds {
 			hold.until = time.Time{}
+			if hold.warned && !hold.ended {
+				s.cfg.Logger.Info("DAG reconciliation hold released", "receipt", true, "run_id", run,
+					"ended_as", "released", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries,
+					"outage_ms", time.Since(hold.first).Milliseconds())
+				hold.ended = true
+			}
 			s.holds[run] = hold
 		}
 		s.cfg.Logger.Debug("held DAG runs released for this pass", "held", n, "effect", "runs retry now; outage episodes remain open until a successful pass")

@@ -77,6 +77,7 @@ type holdState struct {
 	tries  int
 	warned bool
 	parked bool // its conversation no longer exists: it waits for one to come back, not for a timer
+	ended  bool // a warning already has its one closing receipt
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -142,10 +143,12 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 	prior := s.holds[run]
 	now := time.Now()
 	tries, first, warned := 1, now, false
+	ended := false
 	if prior.tries > 0 {
 		// A streak ends only when a pass succeeds. Changes in the failing stage
 		// or cause still belong to the same outage for this run.
 		tries, first, warned = prior.tries+1, prior.first, prior.warned
+		ended = prior.ended
 		if first.IsZero() {
 			first = now
 		}
@@ -173,23 +176,65 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
 		}
 	}
-	if len(s.holds) >= 4096 {
-		clear(s.holds)
+	if _, exists := s.holds[run]; !exists && len(s.holds) >= 4096 {
+		s.makeHoldRoom(run)
 	}
 	s.holds[run] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
-		parked: parked}
+		parked: parked, ended: ended}
+	if parked && !prior.parked {
+		s.cfg.Logger.Info("DAG run parked: parent conversation no longer exists", "receipt", true, "run_id", run,
+			"cause", causeKey(err), "effect", "run waits for its parent conversation to return")
+	}
 	return true
 }
 
 func (s *Service) recoverHold(run seam.OpaqueID) {
+	s.endHold(run, "recovered")
+}
+
+func (s *Service) endHold(run seam.OpaqueID, outcome string) {
 	prior, ok := s.holds[run]
 	if !ok {
 		return
 	}
 	delete(s.holds, run)
-	if prior.warned {
-		s.cfg.Logger.Info("DAG reconciliation recovered", "receipt", true, "recovered", true, "run_id", run,
-			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries, "outage_ms", time.Since(prior.first).Milliseconds())
+	if prior.warned && !prior.ended {
+		attrs := []any{"receipt", true, "run_id", run, "ended_as", outcome,
+			"prior_hold_reason", prior.reason, "failed_attempts", prior.tries, "outage_ms", time.Since(prior.first).Milliseconds()}
+		if outcome == "recovered" {
+			s.cfg.Logger.Info("DAG reconciliation recovered", append(attrs, "recovered", true)...)
+		} else {
+			s.cfg.Logger.Info("DAG reconciliation hold ended", attrs...)
+		}
+	}
+}
+
+func (s *Service) makeHoldRoom(except seam.OpaqueID) {
+	var victim seam.OpaqueID
+	for run := range s.holds {
+		if run != except {
+			if _, settled := s.settled[run]; settled {
+				victim = run
+				break
+			}
+		}
+	}
+	if victim == "" {
+		oldest := time.Time{}
+		for run, hold := range s.holds {
+			if run != except && (oldest.IsZero() || hold.first.Before(oldest)) {
+				victim, oldest = run, hold.first
+			}
+		}
+	}
+	if victim != "" {
+		hold := s.holds[victim]
+		delete(s.holds, victim)
+		if hold.warned && !hold.ended {
+			s.cfg.Logger.Info("DAG reconciliation hold tracking evicted", "receipt", true, "run_id", victim,
+				"ended_as", "evicted", "prior_hold_reason", hold.reason, "failed_attempts", hold.tries,
+				"outage_ms", time.Since(hold.first).Milliseconds())
+		}
 	}
 }
 

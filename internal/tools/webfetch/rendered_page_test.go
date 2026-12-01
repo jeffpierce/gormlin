@@ -62,10 +62,50 @@ func TestRenderedPageBoundIncludesFirstRead(t *testing.T) {
 	}
 }
 
-func TestRenderedPageReturnsCompleteEmptyAfterBound(t *testing.T) {
+func TestRenderedPageReturnsCompleteEmptyAfterShortSettle(t *testing.T) {
 	s := &renderedSequence{pages: []Page{{DocumentReadyState: "complete"}}}
-	page, _, waitMS, failure := readRenderedPage(context.Background(), s, 30*time.Millisecond, time.Millisecond)
-	if failure != nil || page.DocumentReadyState != "complete" || page.Text != "" || waitMS < 30 {
+	page, _, waitMS, failure := readRenderedPage(context.Background(), s, 500*time.Millisecond, time.Millisecond)
+	if failure != nil || page.DocumentReadyState != "complete" || page.Text != "" || time.Duration(waitMS)*time.Millisecond < emptyPageSettle || waitMS >= 500 {
 		t.Fatalf("page=%+v wait_ms=%d failure=%v", page, waitMS, failure)
+	}
+}
+
+type lateCompleteRead struct {
+	started chan struct{}
+	reads   int
+	delay   time.Duration
+}
+
+func (*lateCompleteRead) Events() <-chan Event { return nil }
+func (s *lateCompleteRead) Read(context.Context) (Page, error) {
+	s.reads++
+	if s.reads == 1 {
+		return Page{DocumentReadyState: "interactive"}, nil
+	}
+	close(s.started)
+	time.Sleep(s.delay)
+	return Page{DocumentReadyState: "complete"}, context.DeadlineExceeded
+}
+func (*lateCompleteRead) Close(context.Context) error { return nil }
+
+func TestLastCompleteObservationWinsAfterBound(t *testing.T) {
+	s := &lateCompleteRead{started: make(chan struct{}), delay: 600 * time.Millisecond}
+	type result struct {
+		page    Page
+		failure *failure
+	}
+	done := make(chan result, 1)
+	go func() {
+		page, _, _, failed := readRenderedPage(context.Background(), s, 500*time.Millisecond, time.Millisecond)
+		done <- result{page: page, failure: failed}
+	}()
+	select {
+	case <-s.started:
+	case got := <-done:
+		t.Fatalf("render wait timed out before the final read began: page=%+v failure=%v", got.page, got.failure)
+	}
+	got := <-done
+	if got.failure != nil || got.page.DocumentReadyState != "complete" {
+		t.Fatalf("last complete observation became a timeout: page=%+v failure=%v", got.page, got.failure)
 	}
 }

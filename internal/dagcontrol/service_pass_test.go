@@ -122,15 +122,21 @@ func TestNotDueCleanPassKeepsDependencyAdmissionOutageStreak(t *testing.T) {
 	}
 }
 
-func TestConversationMissingRemainsSilentWhenRepeated(t *testing.T) {
+func TestConversationMissingParksWithOneInfoReceipt(t *testing.T) {
 	var out bytes.Buffer
 	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{}}
 	err := seam.TypedError{Code: seam.CodeConversationMissing, Message: "parent conversation missing"}
 	for i := 0; i < 5; i++ {
 		s.hold("deleted-run", "running", "source_reconcile", err, time.Second)
 	}
-	if !s.holds["deleted-run"].parked || out.Len() != 0 {
+	if !s.holds["deleted-run"].parked || strings.Count(out.String(), "DAG run parked: parent conversation no longer exists") != 1 || !strings.Contains(out.String(), "level=INFO") || strings.Contains(out.String(), "level=WARN") {
 		t.Fatalf("deleted conversation hold was not silent and parked: hold=%+v logs=%s", s.holds["deleted-run"], out.String())
+	}
+	for i := 0; i < 4; i++ {
+		s.hold("deleted-run", "running", "source_reconcile", err, time.Second)
+	}
+	if strings.Count(out.String(), "DAG run parked: parent conversation no longer exists") != 1 {
+		t.Fatalf("park receipt repeated for the same run: %s", out.String())
 	}
 }
 
@@ -151,13 +157,46 @@ func TestHoldStreakSurvivesCauseFlappingAndRelease(t *testing.T) {
 	if len(s.holds) != 1 || !s.holds["flapping-run"].warned {
 		t.Fatalf("release erased outage episode: %+v", s.holds)
 	}
+	if strings.Count(out.String(), "DAG reconciliation hold released") != 1 || !strings.Contains(out.String(), "ended_as=released") {
+		t.Fatalf("warned hold release receipt missing: %s", out.String())
+	}
 	s.hold("flapping-run", "running", "source_reconcile", errors.New("third cause"), time.Second)
 	if strings.Count(out.String(), "level=WARN") != 1 {
 		t.Fatalf("same outage warned again after release: %s", out.String())
 	}
 	s.recoverHold("flapping-run")
-	if strings.Count(out.String(), "level=INFO") != 1 || !strings.Contains(out.String(), "DAG reconciliation recovered") {
-		t.Fatalf("warned outage recovery receipt missing: %s", out.String())
+	if strings.Count(out.String(), "level=INFO") != 1 || !strings.Contains(out.String(), "DAG reconciliation hold released") {
+		t.Fatalf("warned outage must have one closing receipt: %s", out.String())
+	}
+}
+
+func TestHoldCapacityEvictsOldestButKeepsUpdatedLiveStreak(t *testing.T) {
+	s := &Service{cfg: Config{Logger: slog.New(slog.DiscardHandler)}, holds: map[seam.OpaqueID]holdState{}}
+	old := time.Now().Add(-time.Hour)
+	for i := 0; i < 4096; i++ {
+		run := seam.OpaqueID(fmt.Sprintf("run-%04d", i))
+		s.holds[run] = holdState{first: old.Add(time.Duration(i) * time.Millisecond), tries: 2}
+	}
+	live := seam.OpaqueID("run-2048")
+	s.holds[live] = holdState{first: time.Now(), tries: 2, warned: true}
+	s.hold("run-new", "running", "source_reconcile", errors.New("new failure"), time.Second)
+	if got := s.holds[live]; got.tries != 2 || !got.warned {
+		t.Fatalf("live outage streak was evicted: %+v", got)
+	}
+	if len(s.holds) != 4096 || s.holds["run-0000"].tries != 0 {
+		t.Fatalf("capacity did not evict only the oldest hold: len=%d oldest=%+v", len(s.holds), s.holds["run-0000"])
+	}
+}
+
+func TestEndedWarnedHoldClosesOnce(t *testing.T) {
+	var out bytes.Buffer
+	s := &Service{cfg: Config{Logger: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))}, holds: map[seam.OpaqueID]holdState{
+		"finished-run": {reason: "source_reconcile:failure", tries: 3, warned: true, first: time.Now().Add(-time.Minute)},
+	}}
+	s.endHold("finished-run", "run_ended")
+	s.endHold("finished-run", "run_ended")
+	if strings.Count(out.String(), "DAG reconciliation hold ended") != 1 || !strings.Contains(out.String(), "ended_as=run_ended") || !strings.Contains(out.String(), "level=INFO") {
+		t.Fatalf("run-ended closure receipt missing or repeated: %s", out.String())
 	}
 }
 
