@@ -2,12 +2,25 @@ package palace
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func TestGraphQueryMissingMemoryUsesMemoryNotFound(t *testing.T) {
+	store, err := Open(context.Background(), t.TempDir(), "main", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.QueryGraph(context.Background(), seam.PalaceGraphQuery{Database: "main", MemoryID: 999999})
+	var got seam.TypedError
+	if !errors.As(err, &got) || got.Code != seam.CodeProtocolUnqualified || got.Message != "memory 999999 does not exist in main" {
+		t.Fatalf("graph query missing id = %v", err)
+	}
+}
 
 func TestGraphQueryBothHandlesIncomingBeforeSelfAndPreservesDuplicates(t *testing.T) {
 	dir := t.TempDir()

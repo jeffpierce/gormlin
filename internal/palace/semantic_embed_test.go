@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,18 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func TestEmbedMissingMemoryUsesMemoryNotFound(t *testing.T) {
+	store, err := Open(context.Background(), t.TempDir(), "main", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.EmbedMemory(context.Background(), seam.PalaceEmbedRequest{CommandID: "missing", Database: "main", MemoryID: 999999})
+	var got seam.TypedError
+	if !errors.As(err, &got) || got.Code != seam.CodeProtocolUnqualified || got.Message != "memory 999999 does not exist in main" {
+		t.Fatalf("embed missing id = %v", err)
+	}
+}
 
 func TestExplicitEmbedEmbedsNewestVersionWhenMemoryIsSavedDuringProviderCall(t *testing.T) {
 	ctx := context.Background()
