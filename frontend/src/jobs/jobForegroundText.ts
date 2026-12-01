@@ -30,7 +30,6 @@ export function deliveryText(delivery: Delivery): string {
   if (delivery.state === 'pending') return 'Waiting to be sent to the conversation';
   const reason = delivery.reason_code ?? '';
   if (reason === 'job_result_delivery_unknown') return 'The chat may already have this result; choose below';
-  if (reason === 'job_result_source_evidence_unavailable') return 'Original job source evidence is unavailable; the result is retained and will be checked again';
   if (reason === 'job_result_withdrawn') return 'The result was removed from the conversation and will not be sent again';
   if (reason === 'job_result_parent_deleted') return 'Its conversation was deleted, so the result was not sent; it stays here';
   const cause = reason.includes(':') ? reason.slice(reason.indexOf(':') + 1) : '';
