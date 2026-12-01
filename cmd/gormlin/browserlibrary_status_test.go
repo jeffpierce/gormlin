@@ -69,7 +69,11 @@ func TestBrowserStateRouteHidesRestartSnapshotFailureMessage(t *testing.T) {
 	if _, err := b.BrowserControl(context.Background(), bridge.BrowserControlEvent{Action: bridge.BrowserActionState}); err != nil {
 		t.Fatal(err)
 	}
-	if count := strings.Count(logs.String(), "browser restart snapshot queue failed"); count != 1 {
-		t.Fatalf("snapshot queue failure poll logged %d times, want one: %s", count, logs.String())
+	logged := logs.String()
+	if count := strings.Count(logged, "browser restart snapshot queue failed"); count != 1 {
+		t.Fatalf("snapshot queue failure poll logged %d times, want one: %s", count, logged)
+	}
+	if !strings.Contains(logged, `level=INFO msg="browser restart snapshot queue failed"`) || !strings.Contains(logged, "receipt=true") || !strings.Contains(logged, `cause="retained queue failure"`) {
+		t.Fatalf("snapshot queue failure log lacks INFO receipt and cause: %s", logged)
 	}
 }

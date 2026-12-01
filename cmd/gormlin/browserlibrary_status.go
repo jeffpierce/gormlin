@@ -71,7 +71,7 @@ func (b *browserWiring) sessionSaveStatus() *seam.BrowserSessionSaveStatus {
 			status.State, status.ErrorCode, status.Retryable = "failed", "session_snapshot_queue_failed", true
 		}
 		if b.sessionSnapshotErrorChanged(cause) && cause != "" {
-			b.log.Debug("browser restart snapshot queue failed", "module", "browser", "cause", cause)
+			b.log.Info("browser restart snapshot queue failed", "module", "browser", "receipt", true, "cause", cause)
 		}
 	}
 	return status
