@@ -30,7 +30,7 @@ function permissionOutcomeText(p: BrowserPagePermission): string {
 
 function requestText(p: BrowserPagePermission): string {
   if (p.callback_state && p.callback_state !== 'held') {
-    return `${hostOf(p.origin)}. ${permissionOutcomeText(p)}`;
+    return `${hostOf(p.origin)} ${permissionOutcomeText(p)}`;
   }
   const scope = p.scope === 'secure_session' ? ` ${securePermissionScopeNote}` : '';
   const appScheme = p.permissions[0]?.slice('open_app_'.length) ?? 'application';
@@ -57,7 +57,10 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
   currentMine.current = mine;
   const currentTabId = useRef(activeTabId);
   currentTabId.current = activeTabId;
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useState(() => mine
+    .filter((p) => p.callback_state && p.callback_state !== 'held')
+    .map(requestText)
+    .join(' '));
   const promptIds = mine.map((prompt) => prompt.id);
   const firstId = promptIds[0];
   const promptSignature = JSON.stringify(promptIds);
@@ -69,9 +72,12 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
     for (const prompt of mine) seenPromptIds.current.add(key(prompt));
     if (added.length > 0) {
       announcedPromptIds.current = added.map(key);
-      const ended = added.some((p) => p.callback_state && p.callback_state !== 'held');
-      const label = ended ? 'Permission outcome' : added.length === 1 ? 'New permission request' : 'New permission requests';
-      setAnnouncement(`${label}: ${added.map(requestText).join(' ')} ${ended ? '' : 'Use Tab to reach the request; no choice has been made.'}`);
+      const outcomes = added.filter((p) => p.callback_state && p.callback_state !== 'held');
+      if (outcomes.length > 0) setAnnouncement(outcomes.map(requestText).join(' '));
+      else {
+        const label = added.length === 1 ? 'New permission request' : 'New permission requests';
+        setAnnouncement(`${label}: ${added.map(requestText).join(' ')} Use Tab to reach the request; no choice has been made.`);
+      }
     } else if (announcedPromptIds.current.some((id) => !mine.some((prompt) => key(prompt) === id))) {
       announcedPromptIds.current = [];
       setAnnouncement('');

@@ -15,35 +15,24 @@ for (const key of ['window', 'document', 'Element', 'HTMLElement', 'navigator'])
 const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
 try {
   const { BrowserPageAccess } = await vite.ssrLoadModule('/src/browser/BrowserPageAccess.tsx');
+  const outcomeDetails = [
+    ['confirmed', 'Answer sent.'],
+    ['unconfirmed', 'Answer sent.'],
+    ['native-completed', 'Answer sent.'],
+    ['unknown', 'Answer not confirmed. Ask again if you still want it.'],
+    ['denied', 'Not granted. Ask again if you still want it.'],
+  ];
   const html = renderToStaticMarkup(React.createElement(BrowserPageAccess, {
-    prompts: [{
-      id: '7',
-      origin: 'https://example.test',
+    prompts: outcomeDetails.map(([id, recovery_detail], index) => ({
+      id,
+      origin: `https://${id}.example.test`,
       permissions: ['geolocation'],
       tab_id: '',
-      content_revision: 2,
-      callback_state: 'unknown',
-      recovery_state: '',
-      recovery_detail: 'Answer not confirmed. Ask again if you still want it.',
-    }, {
-      id: '8',
-      origin: 'https://answer.example.test',
-      permissions: ['camera'],
-      tab_id: '',
-      content_revision: 3,
+      content_revision: index + 1,
       callback_state: 'consumed',
       recovery_state: '',
-      recovery_detail: 'Answer sent.',
-    }, {
-      id: '9',
-      origin: 'https://denied.example.test',
-      permissions: ['microphone'],
-      tab_id: '',
-      content_revision: 4,
-      callback_state: 'consumed',
-      recovery_state: '',
-      recovery_detail: '',
-    }],
+      recovery_detail,
+    })),
     popups: [],
     rules: [],
     rulesOpen: false,
@@ -52,9 +41,12 @@ try {
     disabled: false,
     onAction: () => {},
   }));
-  assert.match(html, /Answer not confirmed\. Ask again if you still want it\./);
-  assert.match(html, /Not granted\. Ask again if you still want it\./);
-  assert.match(html, /Answer sent\./);
+  const rendered = new JSDOM(html).window.document;
+  const visibleRows = [...rendered.querySelectorAll('.browser-page-access__prompt > p:first-of-type')].map((row) => row.textContent.trim());
+  const expectedRows = outcomeDetails.map(([id, detail]) => `${id}.example.test ${detail}`);
+  assert.deepEqual(visibleRows, expectedRows);
+  const liveText = rendered.querySelector('[role="status"][aria-live="polite"]').textContent;
+  assert.equal(liveText, expectedRows.join(' '));
   assert.doesNotMatch(html, /Not granted\. Ask again if you still want it\.\./);
   assert.doesNotMatch(html, /exact native effect context|Original delivery is unconfirmed|Retry current settings|Finish cleanup/);
 } finally {

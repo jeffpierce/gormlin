@@ -53,6 +53,7 @@ func TestBrowserStateRouteProjectsOnlyHonestPermissionOutcomes(t *testing.T) {
 		wantDetail  string
 	}{
 		{name: "confirmed success", observation: cef.PagePermissionAnswerObservation{Callback: cef.PagePermissionCallbackConsumed, NativeReturned: true, NativeResult: 1, ShadowConfirmed: true}, wantDetail: "Answer sent."},
+		{name: "unconfirmed success", observation: cef.PagePermissionAnswerObservation{Callback: cef.PagePermissionCallbackConsumed, NativeReturned: true, NativeResult: 1}, wantDetail: "Answer sent."},
 		{name: "completed native answer", observation: cef.PagePermissionAnswerObservation{Callback: cef.PagePermissionCallbackConsumed, NativeReturned: true, NativeResult: -5}, wantDetail: "Answer sent."},
 		{name: "unknown delivery", observation: cef.PagePermissionAnswerObservation{Callback: cef.PagePermissionCallbackUnknown}, wantDetail: "Answer not confirmed. Ask again if you still want it."},
 		{name: "denied", observation: cef.PagePermissionAnswerObservation{Callback: cef.PagePermissionCallbackConsumed, NativeReturned: true, NativeResult: -2}, wantDetail: ""},
