@@ -1,6 +1,7 @@
 package office
 
 import (
+	"log/slog"
 	"sort"
 	"strings"
 )
@@ -106,35 +107,37 @@ func inheritMasterPlaceholder(layout, master node) node {
 			layout.Kids = append(layout.Kids, master.child("spPr"))
 		}
 	}
-	masterDefaults := findNodes(master.child("txBody"), "defRPr")
-	if len(masterDefaults) == 0 {
-		return layout
-	}
+	masterBody := master.child("txBody")
 	for i := range layout.Kids {
 		if layout.Kids[i].Name != "txBody" {
 			continue
 		}
 		body := &layout.Kids[i]
+		masterBodyPr := masterBody.child("bodyPr")
+		for bi := range body.Kids {
+			if body.Kids[bi].Name == "bodyPr" {
+				if len(masterBodyPr.Attr) != 0 || len(masterBodyPr.Kids) != 0 {
+					slog.Debug("office presentation body properties inherited", "source", "master_placeholder", "attribute_count", len(masterBodyPr.Attr), "property_count", len(masterBodyPr.Kids))
+				}
+				mergeNodeDefaults(&body.Kids[bi], masterBodyPr)
+				masterBodyPr = node{}
+				break
+			}
+		}
+		if masterBodyPr.Name != "" {
+			if len(masterBodyPr.Attr) != 0 || len(masterBodyPr.Kids) != 0 {
+				slog.Debug("office presentation body properties inherited", "source", "master_placeholder", "attribute_count", len(masterBodyPr.Attr), "property_count", len(masterBodyPr.Kids))
+			}
+			body.Kids = append(body.Kids, masterBodyPr)
+		}
+		masterParagraphs := masterBody.children("p")
 		for pi := range body.Kids {
 			if body.Kids[pi].Name != "p" {
 				continue
 			}
 			p := &body.Kids[pi]
-			hasDefault := false
-			for j := range p.Kids {
-				if p.Kids[j].Name == "pPr" {
-					for _, x := range p.Kids[j].Kids {
-						if x.Name == "defRPr" {
-							hasDefault = true
-						}
-					}
-					if !hasDefault {
-						p.Kids[j].Kids = append(p.Kids[j].Kids, masterDefaults[0])
-					}
-				}
-			}
-			if !hasDefault {
-				p.Kids = append(p.Kids, node{Name: "pPr", Kids: []node{masterDefaults[0]}})
+			if source, ok := paragraphAtLevel(masterParagraphs, paragraphLevel(*p)); ok {
+				mergePPrIntoParagraph(p, source.child("pPr"), "master_placeholder")
 			}
 		}
 	}
@@ -144,12 +147,16 @@ func inheritMasterPlaceholder(layout, master node) node {
 func mergeTextBody(layoutBody, slideBody node) node {
 	out := layoutBody
 	paragraphs := slideBody.children("p")
-	defaults := findNodes(layoutBody, "defRPr")
-	var inherited node
-	if len(defaults) > 0 {
-		inherited = defaults[0]
-	}
+	layoutParagraphs := layoutBody.children("p")
 	for pi := range paragraphs {
+		if source, ok := paragraphAtLevel(layoutParagraphs, paragraphLevel(paragraphs[pi])); ok {
+			mergePPrIntoParagraph(&paragraphs[pi], source.child("pPr"), "layout_placeholder")
+		}
+		if source, ok := paragraphAtLevel(layoutParagraphs, paragraphLevel(paragraphs[pi])); ok {
+			if defaults := findNodes(source, "defRPr"); len(defaults) > 0 {
+				mergeRunDefaults(&paragraphs[pi], defaults[0])
+			}
+		}
 		for ri := range paragraphs[pi].Kids {
 			run := &paragraphs[pi].Kids[ri]
 			if run.Name != "r" && run.Name != "fld" {
@@ -169,23 +176,6 @@ func mergeTextBody(layoutBody, slideBody node) node {
 			if run.Kids[rp].Attr == nil {
 				run.Kids[rp].Attr = map[string]string{}
 			}
-			for key, value := range inherited.Attr {
-				if run.Kids[rp].Attr[key] == "" {
-					run.Kids[rp].Attr[key] = value
-				}
-			}
-			for _, prop := range inherited.Kids {
-				found := false
-				for _, existing := range run.Kids[rp].Kids {
-					if existing.Name == prop.Name {
-						found = true
-						break
-					}
-				}
-				if !found {
-					run.Kids[rp].Kids = append(run.Kids[rp].Kids, prop)
-				}
-			}
 		}
 	}
 	kept := make([]node, 0, len(out.Kids)+len(paragraphs))
@@ -196,6 +186,39 @@ func mergeTextBody(layoutBody, slideBody node) node {
 	}
 	out.Kids = append(kept, paragraphs...)
 	return out
+}
+
+func paragraphLevel(p node) int {
+	level := atoi(p.child("pPr").attr("lvl"))
+	if level < 0 || level > 8 {
+		return 0
+	}
+	return level
+}
+
+func paragraphAtLevel(paragraphs []node, level int) (node, bool) {
+	for _, p := range paragraphs {
+		if paragraphLevel(p) == level {
+			return p, true
+		}
+	}
+	return node{}, false
+}
+
+func mergeNodeDefaults(dst *node, src node) {
+	if dst.Attr == nil {
+		dst.Attr = map[string]string{}
+	}
+	for key, value := range src.Attr {
+		if dst.Attr[key] == "" {
+			dst.Attr[key] = value
+		}
+	}
+	for _, child := range src.Kids {
+		if !hasChild(*dst, child.Name) {
+			dst.Kids = append(dst.Kids, child)
+		}
+	}
 }
 
 func withSlideGeometry(layout, slide node) node {

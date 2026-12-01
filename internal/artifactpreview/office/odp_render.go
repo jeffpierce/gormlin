@@ -1,7 +1,6 @@
 package office
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -34,79 +33,8 @@ func odpParagraphs(n node, list bool) []struct {
 }
 
 func renderODPText(b *strings.Builder, shape node, frameStyle, styles node, x, y, width, height float64) {
-	base := frameStyle.child("text-properties")
-	cursor := y + 20
-	for _, entry := range odpParagraphs(shape, false) {
-		p := entry.n
-		pStyle := odpStyle(styles, p.attrNS("style-name", "text"))
-		if pStyle.Name == "" {
-			pStyle = odpStyle(styles, p.attr("style-name"))
-		}
-		props := pStyle.child("text-properties")
-		size := odpPropSize(props, base)
-		color := odpProp(props, base, "color")
-		if color == "" {
-			color = "#222"
-		}
-		bold := strings.EqualFold(odpProp(props, base, "font-weight"), "bold")
-		italic := strings.EqualFold(odpProp(props, base, "font-style"), "italic")
-		align := pStyle.child("paragraph-properties").attr("text-align")
-		anchor, startX := "start", x+8
-		if align == "center" {
-			anchor, startX = "middle", x+width/2
-		}
-		if align == "end" || align == "right" {
-			anchor, startX = "end", x+width-8
-		}
-		b.WriteString(fmt.Sprintf("<text x=\"%g\" y=\"%g\" text-anchor=\"%s\">", startX, cursor, anchor))
-		if entry.bullet {
-			b.WriteString(fmt.Sprintf("<tspan x=\"%g\" font-size=\"%g\" fill=\"%s\">• </tspan>", startX, size, color))
-		}
-		segments := odpInlineSegments(p, styles, props)
-		maxChars := int(width / (size * .55))
-		if maxChars < 1 {
-			maxChars = 1
-		}
-		first := true
-		if len(segments) == 0 {
-			segments = append(segments, struct {
-				text  string
-				props node
-			}{strings.TrimSpace(nodeText(p)), props})
-		}
-		for _, seg := range segments {
-			if seg.text == "" {
-				continue
-			}
-			runSize := odpFontFromProperties(seg.props, size)
-			runColor := odpColor(seg.props.attr("color"))
-			if runColor == "" {
-				runColor = color
-			}
-			runBold := bold || strings.EqualFold(seg.props.attr("font-weight"), "bold")
-			runItalic := italic || strings.EqualFold(seg.props.attr("font-style"), "italic")
-			weight, style := "", ""
-			if runBold {
-				weight = " font-weight=\"bold\""
-			}
-			if runItalic {
-				style = " font-style=\"italic\""
-			}
-			for _, line := range wrapOfficeText(strings.TrimSpace(seg.text), maxChars) {
-				dy := 0.0
-				if !first {
-					dy = runSize * 1.2
-				}
-				b.WriteString(fmt.Sprintf("<tspan x=\"%g\" dy=\"%g\" font-size=\"%g\" fill=\"%s\"%s%s>%s</tspan>", startX, dy, runSize, runColor, weight, style, esc(line)))
-				cursor += dy
-				first = false
-			}
-		}
-		b.WriteString("</text>")
-		cursor += size * 1.35
-	}
+	renderODPTextFlow(b, shape, frameStyle, styles, x, y, width)
 }
-
 func odpInlineSegments(n node, styles node, inherited node) []struct {
 	text  string
 	props node

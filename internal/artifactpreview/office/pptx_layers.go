@@ -116,17 +116,21 @@ func pptLayoutPlaceholder(z *archive, layoutPart, masterPart string, slide node)
 		return node{}, false
 	}
 	merged := *layoutShape
+	styleKey := placeholderKey(slide)
 	if masterPart != "" {
 		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
 			if masterShape := matchingPlaceholder(pptShapeTree(masterRoot).Kids, placeholderKey(slide)); masterShape != nil {
 				merged = inheritMasterPlaceholder(merged, *masterShape)
+				if key := placeholderKey(*masterShape); key != "" {
+					styleKey = key
+				}
 			}
 		}
 	}
 	merged = withTextBody(merged, slide.child("txBody"))
 	if masterPart != "" {
 		if masterRoot, e := readNode(z.entries[masterPart]); e == nil {
-			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), placeholderKey(slide))
+			merged = inheritMasterTxStyle(merged, masterRoot.child("txStyles"), styleKey)
 		}
 	}
 	merged = withSlideGeometry(merged, slide)
