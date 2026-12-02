@@ -1,7 +1,7 @@
 package palacecontext
 
 import (
-	"encoding/json"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,12 +28,14 @@ func stubArm(boot *seam.PalaceBootstrapResponse, arm string) (*[]seam.PalaceBoot
 }
 
 // envelopeCut is one record dropOne left out, kept so refill can put it back.
-// Exactly one of whiff, stub, previous and handoff is set.
+// Exactly one of whiff, stub, notice (arm's dedupe notice), previous and
+// handoff is set.
 type envelopeCut struct {
 	name     string
 	whiff    *palace.WhiffRenderedHit
 	arm      string
 	stub     *seam.PalaceBootstrapStub
+	notice   bool
 	previous *seam.PalaceBootstrapStub
 	handoff  *seam.PalaceBootstrapHandoff
 }
@@ -47,6 +49,8 @@ func (c envelopeCut) restore(data *contextEnvelope) {
 	case c.stub != nil:
 		rows, _ := stubArm(data.Bootstrap, c.arm)
 		*rows = append(*rows, *c.stub)
+	case c.notice:
+		data.noticesCut = slices.DeleteFunc(data.noticesCut, func(arm string) bool { return arm == c.arm })
 	case c.previous != nil:
 		data.Bootstrap.PreviousHandoff = c.previous
 	case c.handoff != nil:
@@ -70,12 +74,14 @@ func refill(text string, data contextEnvelope, dropped []envelopeCut, truncatedI
 	for i := len(dropped) - 1; i >= 0; i-- {
 		trial := cloneEnvelope(data)
 		dropped[i].restore(&trial)
-		trial.OmittedCount--
-		raw, err := json.Marshal(trial)
+		if !dropped[i].notice {
+			trial.OmittedCount--
+		}
+		raw, err := marshalEnvelope(&trial)
 		if err != nil {
 			return "", data, err
 		}
-		if len(raw) <= maxContextJSONBytes {
+		if len(raw) <= trial.bound() {
 			text, data, back[i], restored = string(raw), trial, true, true
 		}
 	}
@@ -93,7 +99,7 @@ func refill(text string, data contextEnvelope, dropped []envelopeCut, truncatedI
 	if data.WhiffsTruncated && !truncatedIn && !whiffOut {
 		// Every whiff cut for size came back; dropping the flag only shrinks.
 		data.WhiffsTruncated = false
-		raw, err := json.Marshal(data)
+		raw, err := marshalEnvelope(&data)
 		if err != nil {
 			return "", data, err
 		}

@@ -123,12 +123,12 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 			label += " ERR=" + err.Error()
 		}
 		if bootstrapTurns {
-			label += fmt.Sprintf(" bytes=%d handoff=%v", result.Bytes, result.Handoff)
+			label += fmt.Sprintf(" bytes=%d handoff=%v %s", result.Bytes, result.Handoff, bootstrapSummary(res.Text))
 		}
 		fmt.Fprintf(out, "| %s | %d | %s | %s | %s |\n", label, ms, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
 	}
 	all := tally{}
-	for _, kind := range []string{"round1", "paraphrase", "w2fix"} {
+	for _, kind := range []string{"round1", "paraphrase", "w2fix", "w2fix-a2", "w2fix-a3"} {
 		if t := tallies[kind]; t != nil {
 			fmt.Fprintf(out, "\n%s: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d",
 				kind, t.hit, t.expected, 100*float64(t.hit)/float64(max(1, t.expected)), t.casesHit, t.cases)

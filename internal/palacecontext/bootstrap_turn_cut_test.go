@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -53,7 +54,7 @@ func prepareBootstrapTurn(t *testing.T, boot seam.PalaceBootstrapResponse, hits 
 		t.Fatal(err)
 	}
 	var envelope contextEnvelope
-	if err := json.Unmarshal([]byte(prepared.Text), &envelope); err != nil || len(prepared.Text) > maxContextJSONBytes {
+	if err := json.Unmarshal([]byte(prepared.Text), &envelope); err != nil || len(prepared.Text) > seam.PalaceTurnContextBootstrapMaxBytes {
 		t.Fatalf("context malformed or over the bound (%d bytes): %v", len(prepared.Text), err)
 	}
 	var lines []map[string]any
@@ -102,7 +103,7 @@ func TestBootstrapTurnKeepsHandoffAndStubsOverWhiffs(t *testing.T) {
 		named = nil
 	}
 	t.Logf("context_bytes=%v whiffs_sent=%d envelope_cut=%s stubs_deduped=%v", prepared["context_bytes"], len(envelope.Whiffs), cuts, prepared["stubs_deduped"])
-	if len(named) != len(hits)-len(envelope.Whiffs)+len(missing) || (len(named) > 0 && prepared["envelope_cut_cause"] != cutCause) {
+	if len(named) != len(hits)-len(envelope.Whiffs)+len(missing) || (len(named) > 0 && prepared["envelope_cut_cause"] != cutCauseFor(seam.PalaceTurnContextBootstrapMaxBytes)) {
 		t.Fatalf("prepared line does not name every cut: %v", prepared)
 	}
 	seenStub := false
@@ -123,16 +124,22 @@ func TestBootstrapTurnKeepsHandoffAndStubsOverWhiffs(t *testing.T) {
 func TestBootstrapTurnHandoffCutIsAnError(t *testing.T) {
 	boot, hits := loadBootstrapTurn(t)
 	handoff := *boot.Handoff
-	handoff.Content = strings.Repeat("x", maxContextJSONBytes)
+	handoff.Content = strings.Repeat("x", seam.PalaceTurnContextBootstrapMaxBytes)
 	boot.Handoff = &handoff
 	envelope, lines := prepareBootstrapTurn(t, boot, hits)
-	if envelope.Bootstrap != nil && envelope.Bootstrap.Handoff != nil {
+	if envelope.Bootstrap == nil || envelope.Bootstrap.Handoff != nil {
 		t.Fatal("an over-bound handoff was sent")
 	}
 	line := logLine(lines, "palace automatic context cut the handoff")
 	want := cutHandoff + ":" + boot.Scope.Handoff + ":"
 	if line == nil || line["level"] != "ERROR" || !strings.HasPrefix(line["handoff_cut"].(string), want) {
 		t.Fatalf("handoff cut not logged at ERROR by name: %v", line)
+	}
+	// The model is told which handoff it did not get (w2fix review a2).
+	for _, role := range envelope.Bootstrap.Roles {
+		if role.Role == "handoff" && (role.Available || !strings.Contains(role.Notice, want+strconv.FormatInt(boot.Handoff.ID, 10))) {
+			t.Fatalf("handoff role does not name the cut handoff: %+v", role)
+		}
 	}
 	if prepared := logLine(lines, "palace automatic context prepared"); prepared == nil || prepared["handoff_sent"] != false {
 		t.Fatalf("prepared line still claims the handoff: %v", prepared)

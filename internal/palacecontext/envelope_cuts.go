@@ -3,25 +3,33 @@ package palacecontext
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Cut names are "<section>:<database>:<id>": the section is whiff, recent,
-// project, sessions, about, shared, previous_handoff or handoff.
+// project, sessions, about, shared, previous_handoff or handoff. A role's
+// dedupe notice is "dedupe_notice:<database>:<arm>".
 const (
 	cutWhiff           = "whiff"
 	cutPreviousHandoff = "previous_handoff"
 	cutHandoff         = "handoff"
-	// cutCause is the only reason boundedJSON cuts anything.
-	cutCause = "context_json_over_16KiB"
+	cutDedupeNotice    = "dedupe_notice"
 )
+
+// cutCauseFor is the only reason boundedJSON cuts anything: the JSON was over
+// this turn's bound (context_json_over_16KiB, or _26KiB on a first turn).
+func cutCauseFor(limit int) string {
+	return "context_json_over_" + strconv.Itoa(limit>>10) + "KiB"
+}
 
 // envelopeReport is what the prepared line says about the rendered context:
 // its size, whether the handoff reached the model, and each record cut.
 type envelopeReport struct {
 	bytes       int
+	limit       int
 	handoffSent bool
 	handoffID   int64
 	cuts        []string
@@ -29,7 +37,7 @@ type envelopeReport struct {
 }
 
 func reportEnvelope(text string, rendered contextEnvelope) envelopeReport {
-	report := envelopeReport{bytes: len(text), cuts: rendered.cuts, deduped: rendered.deduped}
+	report := envelopeReport{bytes: len(text), limit: rendered.bound(), cuts: rendered.cuts, deduped: rendered.deduped}
 	if text != "" && rendered.Bootstrap != nil && rendered.Bootstrap.Handoff != nil {
 		report.handoffSent, report.handoffID = true, rendered.Bootstrap.Handoff.ID
 	}
@@ -38,12 +46,12 @@ func reportEnvelope(text string, rendered contextEnvelope) envelopeReport {
 
 // attrs are the prepared/degraded line's keys for the envelope.
 func (r envelopeReport) attrs() []any {
-	attrs := []any{"context_bytes", r.bytes, "handoff_sent", r.handoffSent, "envelope_cut_count", len(r.cuts)}
+	attrs := []any{"context_bytes", r.bytes, "context_limit_bytes", r.limit, "handoff_sent", r.handoffSent, "envelope_cut_count", len(r.cuts)}
 	if r.handoffSent {
 		attrs = append(attrs, "handoff_id", r.handoffID)
 	}
 	if len(r.cuts) > 0 {
-		attrs = append(attrs, "envelope_cut", strings.Join(r.cuts, ","), "envelope_cut_cause", cutCause)
+		attrs = append(attrs, "envelope_cut", strings.Join(r.cuts, ","), "envelope_cut_cause", cutCauseFor(r.limit))
 	}
 	if len(r.deduped) > 0 {
 		attrs = append(attrs, "stubs_deduped", strings.Join(r.deduped, ","))
@@ -67,7 +75,7 @@ func (r envelopeReport) logCuts(ctx context.Context, log *slog.Logger, req seam.
 	for _, cut := range r.cuts {
 		if strings.HasPrefix(cut, cutHandoff+":") {
 			log.Log(ctx, level, "palace automatic context cut the handoff", "module", "palace", "config_revision", req.ConfigRevision,
-				"conversation_id", req.ConversationID, "cause_type", cutCause, "handoff_cut", cut, "estimate", req.Estimate,
+				"conversation_id", req.ConversationID, "cause_type", cutCauseFor(r.limit), "handoff_cut", cut, "estimate", req.Estimate,
 				"context_bytes", r.bytes, "envelope_cut", strings.Join(r.cuts, ","))
 		}
 	}

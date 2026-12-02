@@ -122,7 +122,9 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
-	data.deduped = dedupeBootstrapStubs(data.Bootstrap)
+	data.limit = seam.PalaceTurnContextLimit(req.Bootstrap)
+	var writtenByDropped int
+	data.deduped, writtenByDropped = prepareBootstrap(&data)
 	session, topic := "chat:"+string(req.ConversationID), promptTopic(req.Prompt)
 	if len(req.Prompt) >= minPromptBytes {
 		switch {
@@ -185,7 +187,12 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			if hasContextData(rendered, out.BootstrapRead) {
 				out.Text = text
 				out.OmittedCount = rendered.OmittedCount
-				s.habituation.record(session, topic, rendered.Whiffs, defaultHabituation, time.Now())
+				// The context meter's estimate sends nothing, so it shows the
+				// model nothing to habituate to: recording it cut the next real
+				// turn from 7 whiffs to 1 (w2fix review a2).
+				if !req.Estimate {
+					s.habituation.record(session, topic, rendered.Whiffs, defaultHabituation, time.Now())
+				}
 			}
 		}
 	}
@@ -199,7 +206,8 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			"conversation_id", req.ConversationID, "bootstrap_read", out.BootstrapRead,
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
-			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause}, envelope.attrs()...)...)
+			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
+			"stub_written_by_dropped", writtenByDropped}, envelope.attrs()...)...)
 		return out, nil
 	}
 	s.log.Warn("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",

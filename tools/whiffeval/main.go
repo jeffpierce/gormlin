@@ -18,6 +18,7 @@ import (
 
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/palacecontext"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func main() {
@@ -31,6 +32,7 @@ func main() {
 	outPath := flag.String("out", "", "write per-case results as JSON here, to compare two builds hit by hit")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of the case runs here")
 	flag.BoolVar(&bootstrapTurns, "bootstrap", false, "make every case a session's first turn (bootstrap read plus whiff)")
+	handoffID := flag.Int64("handoff-id", 0, "with -bootstrap, replace the latest handoff by this id of the handoff database")
 	recallOnly := flag.Bool("recall", false, "instead of whiffs, run explicit recall for every case prompt plus the anchor queries")
 	recallDBs := flag.String("recall-dbs", "prime,prime_sessions,prime_handoff,jeff,gormlin,gormlin_bugs", "databases for -recall")
 	flag.Parse()
@@ -82,7 +84,11 @@ func main() {
 	defer os.RemoveAll(workspace)
 	authority := palacestore.NewAuthorityProjection(store, log)
 	recall := palacestore.NewRecallService(store, palacestore.NewStoreRecallEmbedder(store), authority, authority, log)
-	bootstrap := palacestore.NewBootstrapService(store, store, log)
+	bootstrapService := palacestore.NewBootstrapService(store, store, log)
+	var bootstrap seam.PalaceBootstrapService = bootstrapService
+	if *handoffID != 0 {
+		bootstrap = handoffSwap{inner: bootstrapService, store: store, id: *handoffID}
+	}
 	service := palacecontext.New(bootstrap, palacecontext.NewStoreWhiff(store, recall, log), log)
 	if *cpuProfile != "" {
 		if file, err := os.Create(*cpuProfile); err == nil {

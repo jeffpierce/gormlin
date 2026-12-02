@@ -2,6 +2,7 @@ package palacecontext
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,6 +48,7 @@ func missingStubs(boot seam.PalaceBootstrapResponse, envelope contextEnvelope) [
 		for _, stub := range *rows {
 			key := database + ":" + strconv.FormatInt(stub.ID, 10)
 			if !seen[key] && !sent[key] {
+				stub.WrittenBy = nil // the envelope never carries a stub's written_by (jeff:218)
 				missing = append(missing, stubCut{arm: arm, stub: stub})
 			}
 			seen[key] = true
@@ -63,7 +65,7 @@ func fitsWith(t *testing.T, envelope contextEnvelope, add func(*contextEnvelope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(raw) <= maxContextJSONBytes
+	return len(raw) <= seam.PalaceTurnContextBootstrapMaxBytes
 }
 
 func fitsWithoutWhiffs(t *testing.T, envelope contextEnvelope, cut stubCut) bool {
@@ -76,16 +78,16 @@ func fitsWithoutWhiffs(t *testing.T, envelope contextEnvelope, cut stubCut) bool
 
 // w2fix review D1: once the handoff itself was cut, 8827a87e5 had already cut
 // every whiff, stub and the previous handoff and never put them back - a
-// 20,000 B handoff left the model 1,486 B of roles with ~14.5 KB free. Now
+// 20,000 B handoff left the model 1,486 B of roles with ~14.5 KB free (27,000 B now, over the 26 KiB first-turn bound). Now
 // every dropped record that fits goes back, and only real cuts are named.
 func TestBootstrapTurnRefillsAfterHandoffCut(t *testing.T) {
 	boot, hits := loadBootstrapTurn(t)
 	handoff := *boot.Handoff
-	handoff.Content = strings.Repeat("x", 20000)
+	handoff.Content = strings.Repeat("x", 27000)
 	boot.Handoff = &handoff
 	envelope, lines := prepareBootstrapTurn(t, boot, hits)
 	if envelope.Bootstrap == nil || envelope.Bootstrap.Handoff != nil {
-		t.Fatal("a 20,000 B handoff was sent inside a 16 KiB envelope")
+		t.Fatal("a 27,000 B handoff was sent inside a 26 KiB envelope")
 	}
 	raw, _ := json.Marshal(envelope)
 	missing := missingStubs(boot, envelope)
@@ -127,29 +129,26 @@ func TestBootstrapTurnRefillsAfterHandoffCut(t *testing.T) {
 
 // w2fix review D3: project and shared both read gormlin, so gormlin:300-302
 // were sent twice while prime's recent stubs were cut. Each database:id is
-// sent once, under the first role in wire order, and the later role says so.
+// sent once, under the role cut last (shared; review a2 D3), and the role
+// that lost its copy says where it is.
 func TestBootstrapStubsSentOnceAcrossRoles(t *testing.T) {
 	boot, hits := loadBootstrapTurn(t)
 	envelope, lines := prepareBootstrapTurn(t, boot, hits[:0])
-	if envelope.Bootstrap == nil || len(envelope.Bootstrap.Shared) != 0 {
-		t.Fatalf("shared repeated project's stubs: %+v", envelope.Bootstrap)
-	}
-	for _, stub := range envelope.Bootstrap.Project[:min(3, len(envelope.Bootstrap.Project))] {
-		if stub.ID < 300 {
-			t.Fatalf("project lost the stubs shared repeated: %+v", envelope.Bootstrap.Project)
-		}
+	if envelope.Bootstrap == nil || !slices.Equal(stubIDs(envelope.Bootstrap.Shared), []int64{302, 301, 300}) ||
+		!slices.Equal(stubIDs(envelope.Bootstrap.Project), []int64{299, 298, 297}) {
+		t.Fatalf("project/shared not deduped into shared: %+v", envelope.Bootstrap)
 	}
 	notice := ""
 	for _, role := range envelope.Bootstrap.Roles {
-		if role.Role == "shared" {
+		if role.Role == "project" {
 			notice = role.Notice
 		}
 	}
-	if !strings.Contains(notice, "302, 301, 300") || !strings.Contains(notice, "project") {
-		t.Fatalf("shared role does not say its entries are listed under project: %q", notice)
+	if notice != "entries 302, 301, 300 of gormlin are listed under shared, not repeated here" {
+		t.Fatalf("project role does not say its entries are listed under shared: %q", notice)
 	}
 	prepared := logLine(lines, "palace automatic context prepared")
-	want := "shared:gormlin:302=project,shared:gormlin:301=project,shared:gormlin:300=project"
+	want := "project:gormlin:302=shared,project:gormlin:301=shared,project:gormlin:300=shared"
 	if prepared == nil || prepared["stubs_deduped"] != want {
 		t.Fatalf("prepared line does not name the deduped stubs: %v", prepared)
 	}

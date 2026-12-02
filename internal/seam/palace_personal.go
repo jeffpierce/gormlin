@@ -53,6 +53,22 @@ type PalaceTurnContextRequest struct {
 	Estimate bool
 }
 
+// The automatic context's whole JSON value is bounded at 16 KiB on every turn
+// but a session's first (Bootstrap) turn, which carries ~23 KB of session
+// orientation before any whiff and so gets 26 KiB (jeff:218, 2026-12-01).
+const (
+	PalaceTurnContextMaxBytes          = 16 << 10
+	PalaceTurnContextBootstrapMaxBytes = 26 << 10
+)
+
+// PalaceTurnContextLimit is the bound for one turn's automatic context.
+func PalaceTurnContextLimit(bootstrap bool) int {
+	if bootstrap {
+		return PalaceTurnContextBootstrapMaxBytes
+	}
+	return PalaceTurnContextMaxBytes
+}
+
 type PalaceTurnContext struct {
 	// Text is bounded source data with observed provenance.
 	Text             string

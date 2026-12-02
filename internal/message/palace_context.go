@@ -152,12 +152,15 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		}
 	}
 	text := ""
-	if result.Text != "" && utf8.ValidString(result.Text) && len(result.Text) <= 16<<10 {
+	// A session's first turn is bounded at 26 KiB, every other at 16 KiB
+	// (seam.PalaceTurnContextLimit, jeff:218).
+	limit := seam.PalaceTurnContextLimit(bootstrap)
+	if result.Text != "" && utf8.ValidString(result.Text) && len(result.Text) <= limit {
 		text = result.Text
 	}
 	if bootstrapUnavailable {
 		const unavailable = `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"rollover_evidence_unavailable"}`
-		if len(text)+len(unavailable)+1 > 16<<10 {
+		if len(text)+len(unavailable)+1 > limit {
 			text = ""
 		}
 		if text != "" {
@@ -168,6 +171,6 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	log.Log(ctx, level, "message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
 		"bootstrap_requested", bootstrap, "bootstrap_read", result.BootstrapRead, "whiff_count", result.WhiffCount,
 		"omitted_count", result.OmittedCount, "missing_role_count", result.MissingRoleCount,
-		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
+		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "limit_bytes", limit, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
 	return text
 }

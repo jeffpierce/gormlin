@@ -28,9 +28,22 @@ type contextEnvelope struct {
 	// cuts names every record boundedJSON left out to fit the bound, in the
 	// order it dropped them (envelope_cuts.go logs them).
 	cuts []string
-	// deduped names the bootstrap stubs a later role repeated from an earlier
-	// one and were sent once (bootstrap_dedupe.go).
+	// deduped names the bootstrap stubs one role repeated from another and
+	// were sent once (bootstrap_dedupe.go).
 	deduped []string
+	// notes and noticesCut let settleRoles write role notices that match
+	// the records sent (envelope_notices.go).
+	notes      *bootstrapNotes
+	noticesCut []string
+	// limit is this turn's bound (seam.PalaceTurnContextLimit); 0 = 16 KiB.
+	limit int
+}
+
+func (data contextEnvelope) bound() int {
+	if data.limit > 0 {
+		return data.limit
+	}
+	return maxContextJSONBytes
 }
 
 // modelWhiffHits preserves admission order for bounding and habituation. Only
@@ -63,28 +76,31 @@ func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {
 	return out
 }
 
-// boundedJSON drops complete records only. The contract's 16 KiB bound is on
-// the whole UTF-8 JSON value; bodies, subjects and provenance are never sliced.
+// boundedJSON drops complete records only. The bound (16 KiB, 26 KiB on a
+// session's first turn) is on the whole UTF-8 JSON value; bodies, subjects
+// and provenance are never sliced.
 // Once it fits, every dropped record that still fits goes back (refill).
 func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	data = cloneEnvelope(data)
 	truncatedIn := data.WhiffsTruncated
 	var dropped []envelopeCut
 	for {
-		raw, err := json.Marshal(data)
+		raw, err := marshalEnvelope(&data)
 		if err != nil {
 			return "", data, err
 		}
-		if len(raw) <= maxContextJSONBytes {
+		if len(raw) <= data.bound() {
 			return refill(string(raw), data, dropped, truncatedIn)
 		}
 		cut := dropOne(&data)
 		if cut.name == "" {
-			return "", data, errors.New("automatic Palace context metadata exceeds 16 KiB")
+			return "", data, errors.New("automatic Palace context metadata exceeds its bound")
 		}
 		dropped = append(dropped, cut)
 		data.cuts = append(data.cuts, cut.name)
-		data.OmittedCount++
+		if !cut.notice {
+			data.OmittedCount++ // a notice is not a record
+		}
 	}
 }
 
@@ -92,6 +108,7 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	out := in
 	out.Whiffs = cloneHits(in.Whiffs)
 	out.cuts = append([]string(nil), in.cuts...)
+	out.noticesCut = append([]string(nil), in.noticesCut...)
 	if in.Bootstrap != nil {
 		copy := *in.Bootstrap
 		copy.Roles = append([]seam.PalaceBootstrapRoleStatus(nil), in.Bootstrap.Roles...)
@@ -117,7 +134,10 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 // lowest-admitted first: a session's orientation (stubs, then the previous
 // handoff, then the handoff itself) never loses to a whiff (w2rank_review2 R1:
 // twelve whiffs pushed the prime handoff and all six stubs out of a bootstrap
-// turn). It returns a cut with no name when nothing is left to drop.
+// turn). A role's "listed under" notice goes right after its own stubs: that
+// is where its copies of those stubs would have gone without the dedupe, so a
+// deduped stub is cut no sooner than it would have been (w2fix review a2 D3).
+// It returns a cut with no name when nothing is left to drop.
 func dropOne(data *contextEnvelope) envelopeCut {
 	if n := len(data.Whiffs); n > 0 {
 		last := data.Whiffs[n-1]
@@ -135,6 +155,10 @@ func dropOne(data *contextEnvelope) envelopeCut {
 			stub := (*rows)[n-1]
 			*rows = (*rows)[:n-1]
 			return envelopeCut{name: arm + ":" + database + ":" + strconv.FormatInt(stub.ID, 10), arm: arm, stub: &stub}
+		}
+		if noticeLive(data, arm) {
+			data.noticesCut = append(data.noticesCut, arm)
+			return envelopeCut{name: cutDedupeNotice + ":" + database + ":" + arm, arm: arm, notice: true}
 		}
 	}
 	if previous := boot.PreviousHandoff; previous != nil {

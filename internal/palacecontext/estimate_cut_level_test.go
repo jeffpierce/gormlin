@@ -17,7 +17,7 @@ import (
 func TestEstimateHandoffCutIsDebugNotError(t *testing.T) {
 	boot, hits := loadBootstrapTurn(t)
 	handoff := *boot.Handoff
-	handoff.Content = strings.Repeat("x", 20000)
+	handoff.Content = strings.Repeat("x", 27000)
 	boot.Handoff = &handoff
 	for _, estimate := range []bool{true, false} {
 		var logs bytes.Buffer
