@@ -42,16 +42,20 @@ func (p *WhiffPipeline) claimOutageOwner(report *whiffReport) {
 }
 
 // segmentationOutage reports a failed segmenter embedding into the episode.
-func (p *WhiffPipeline) segmentationOutage(ctx context.Context, report *whiffReport) {
+func (p *WhiffPipeline) segmentationOutage(ctx context.Context, report *whiffReport, err error) {
 	owner := p.queryEmbeddingOwner()
 	if owner == nil || p.embedder == nil {
 		return // no episode, or no embedder configured: the run keeps its own mark
 	}
 	unit := diag.UnitFrom(ctx)
-	owner.embedFailing.Fail(owner.log, slog.LevelWarn, "embed", "", "recall_degraded", "module", string(seam.ModulePalaceRecall),
-		"trace_id", unit.TraceID(), "unit_id", unit.UnitID(), "mode", RetrievalModeDegradedNoEmbedding, "stage", "whiff_segmentation",
+	attrs := []any{"module", string(seam.ModulePalaceRecall), "trace_id", unit.TraceID(), "unit_id", unit.UnitID(),
+		"mode", RetrievalModeDegradedNoEmbedding, "stage", "whiff_segmentation",
 		"effect", "automatic context splits prompts by anchors only, and recall is keyword-only, until embeddings return",
-		"cause", "whiff_segmentation_embedding_failed")
+		"cause", "whiff_segmentation_embedding_failed"}
+	if err != nil {
+		attrs = append(attrs, embedErrorAttrs(err)...)
+	}
+	owner.embedFailing.Fail(owner.log, slog.LevelWarn, "embed", "", "recall_degraded", attrs...)
 	report.owned["segmentation_degraded"] = true
 }
 

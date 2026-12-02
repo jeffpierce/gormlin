@@ -100,6 +100,10 @@ type WhiffSegmentation struct {
 	// WhiffReasonDegradedFailClosed. Present so the observation can carry
 	// the suppression reason without the caller inventing one.
 	Reason WhiffReason
+
+	// Kept within Palace so the owner can log the typed embedding cause
+	// without exposing it in the prompt observation.
+	embeddingErr error
 }
 
 // Anchors reports how many segments are exact anchors. Cheap; used by
@@ -216,6 +220,7 @@ func (s *WhiffSegmenter) Segment(ctx context.Context, prompt string) WhiffSegmen
 		// drown the log for a feature whose silence is a correct outcome.
 		slog.Debug("palace: whiff prose segmentation skipped — embed unavailable",
 			"module", "palace", "blocks", len(blocks), "err", err)
+		out.embeddingErr = err
 		out.Degraded = true
 		out.Reason = WhiffReasonDegradedFailClosed
 		return out

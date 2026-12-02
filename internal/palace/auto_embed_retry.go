@@ -20,7 +20,8 @@ package palace
 // success afterwards is one INFO "recovered" line and re-queues the stuck jobs.
 // Re-arming at Open for jobs that failed in an earlier process is INFO: nothing
 // has failed in this process yet, and the embedder may well be up (review of
-// 8eb4d84e9, D2). The WARN comes with the first failure this process observes.
+// 8eb4d84e9, D2). The WARN comes with the first failure this process observes, across all
+// databases. A successful automatic embedding ends that shared streak.
 
 import (
 	"context"
@@ -39,7 +40,6 @@ type autoEmbedRetry struct {
 	timer   *time.Timer
 	since   time.Time // first failure of this outage; zero when none
 	cause   string
-	warned  bool
 	gaveUp  bool
 }
 
@@ -84,14 +84,19 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 	if r.gaveUp || r.timer != nil {
 		// A retry is already armed (perhaps the INFO re-arm at Open): the first
 		// failure this process observes still raises the outage's one WARN.
-		warn := observed && !r.gaveUp && !r.warned
-		if warn {
-			r.warned, r.cause = true, cause
+		observed = observed && !r.gaveUp
+		warn := observed && !s.autoRetryWarned
+		if observed {
+			s.autoRetryWarned, r.cause = true, cause
 		}
 		attempt, outage := r.attempt, now.Sub(r.since)
 		s.mu.Unlock()
-		if warn {
-			s.autoRetryLog(slog.LevelWarn, "failing", "action", "auto_embed_retry_scheduled", "database", database, "attempt", attempt,
+		if observed {
+			level := slog.LevelInfo
+			if warn {
+				level = slog.LevelWarn
+			}
+			s.autoRetryLog(level, "failing", "action", "auto_embed_retry_scheduled", "database", database, "attempt", attempt,
 				"outage_ms", outage.Milliseconds(), "cause", cause,
 				"effect", "saved memories are kept; their vectors and similarity neighbors are pending until the embedder answers")
 		}
@@ -113,8 +118,8 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 	}
 	delay := autoEmbedRetryBackoff[min(r.attempt, len(autoEmbedRetryBackoff)-1)]
 	r.attempt++
-	attempt, warn := r.attempt, observed && !r.warned
-	r.warned = r.warned || observed
+	attempt, warn := r.attempt, observed && !s.autoRetryWarned
+	s.autoRetryWarned = s.autoRetryWarned || observed
 	r.timer = time.AfterFunc(delay, func() { s.fireAutoRetry(database) })
 	s.mu.Unlock()
 	level := slog.LevelInfo
@@ -130,12 +135,19 @@ func (s *IndexService) scheduleAutoRetry(database, cause string, observed bool) 
 // INFO recovered line, and the failed jobs are re-queued at once.
 func (s *IndexService) resetAutoRetry(database string) {
 	s.mu.Lock()
+	warned := s.autoRetryWarned
+	s.autoRetryWarned = false
 	r := s.autoRetry[database]
 	if r == nil || r.since.IsZero() {
 		s.mu.Unlock()
+		if warned {
+			// A success in a database without failed jobs still proves the
+			// shared embedder is reachable again.
+			s.autoRetryLog(slog.LevelInfo, "recovered", "action", "auto_embed_retry", "database", database, "had_warned", true)
+		}
 		return
 	}
-	attempts, outage, cause, gaveUp, warned := r.attempt, time.Since(r.since), r.cause, r.gaveUp, r.warned
+	attempts, outage, cause, gaveUp := r.attempt, time.Since(r.since), r.cause, r.gaveUp
 	*r = autoEmbedRetry{timer: r.timer}
 	s.mu.Unlock()
 	s.autoRetryLog(slog.LevelInfo, "recovered", "action", "auto_embed_retry", "database", database, "attempts", attempts,
