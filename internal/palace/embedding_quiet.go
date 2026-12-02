@@ -41,3 +41,16 @@ func supplementProjectionAttrs(ctx context.Context) []any {
 	}
 	return nil
 }
+
+// outageDiscoveryAttrs names the query that opened an embedder outage on the
+// outage's one WARN (the shared recall episode). A short follow-up skips its
+// own query, so its previous-turn query can be the first to see the outage;
+// that is still the outage's one page (jeff:215, confirmed by Jeff 14:27 PT:
+// embedder down = WARN, one per outage; jeff:167: never re-level to hide
+// something real), and this says who saw it. No mark = the turn's own query.
+func outageDiscoveryAttrs(ctx context.Context) []any {
+	if supplementEmbedding(ctx) {
+		return []any{"discovered_by", "previous_turn_query"}
+	}
+	return nil
+}

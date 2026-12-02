@@ -26,7 +26,7 @@ import (
 // embedding still feeds wave 2's shared outage episode (recall_degraded, one
 // WARN per outage, gormlin_bugs:545): the first such turn of the outage pages
 // once with that WARN, and no turn after it adds any.
-func TestPreviousTurnOutageAddsNoWarnAndTellsTheModel(t *testing.T) {
+func TestPreviousTurnOutagePagesOncePerOutageAndTellsTheModel(t *testing.T) {
 	ctx := context.Background()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := server.URL
@@ -60,6 +60,9 @@ func TestPreviousTurnOutageAddsNoWarnAndTellsTheModel(t *testing.T) {
 		for _, record := range logRecords(t, &logs) {
 			if record["level"] == "WARN" && record["msg"] == "recall_degraded" && i == 0 {
 				episodeWarns++ // the outage's one page, from the shared episode
+				if record["discovered_by"] != "previous_turn_query" {
+					t.Errorf("%q: the outage WARN does not say the previous-turn query saw it: %v", prompt, record)
+				}
 			} else if record["level"] == "WARN" || record["level"] == "ERROR" {
 				t.Errorf("%q: %s %q: %v", prompt, record["level"], record["msg"], record)
 			}

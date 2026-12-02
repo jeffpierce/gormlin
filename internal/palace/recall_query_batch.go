@@ -104,7 +104,8 @@ func (s *RecallService) embedWhiffQueries(ctx context.Context, texts []string) (
 		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", append([]any{"module", string(seam.ModulePalaceRecall),
 			"trace_id", unit.TraceID(), "unit_id", unit.UnitID(), "mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
 			"effect", "recall is keyword-only until embeddings return", "cause", cause,
-			"queries", len(texts), "profile_revision", profile.ConfigRevision, "profile_model", profile.Model}, embedErrorAttrs(err)...)...)
+			"queries", len(texts), "profile_revision", profile.ConfigRevision, "profile_model", profile.Model},
+			append(embedErrorAttrs(err), outageDiscoveryAttrs(ctx)...)...)...)
 		return nil, profile
 	}
 	recordQueryEmbedding(diag.UnitFrom(ctx), "embedded", profile, nil)
