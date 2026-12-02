@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/testwsl"
 	"golang.org/x/sys/windows"
 )
 
@@ -37,15 +38,6 @@ type capture struct {
 
 func (c *capture) sink(_ seam.JobOutputSource, b []byte) { c.mu.Lock(); c.out.Write(b); c.mu.Unlock() }
 func (c *capture) text() string                          { c.mu.Lock(); defer c.mu.Unlock(); return c.out.String() }
-
-func wslPath(t *testing.T) string {
-	t.Helper()
-	wsl := filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe")
-	if _, err := os.Stat(wsl); err != nil {
-		t.Skip("wsl.exe not installed")
-	}
-	return wsl
-}
 
 func startOwned(t *testing.T, l *Launcher, exe string, out *capture, args ...string) *process {
 	t.Helper()
@@ -81,7 +73,7 @@ func jobMembers(t *testing.T, p *process) []seenMember {
 // AppX container existed. The root is now created without the host's
 // identity, so no member of the WSL client tree carries one.
 func TestWSLRootRunsWithoutHostIdentity(t *testing.T) {
-	wsl := wslPath(t)
+	wsl := testwsl.RequireDefaultDistribution(t)
 	logs := &lockedBuffer{}
 	l := NewWithLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	out := &capture{}
@@ -119,7 +111,7 @@ func TestWSLRootRunsWithoutHostIdentity(t *testing.T) {
 
 // Cancel still stops the whole WSL client tree.
 func TestWSLRootTerminateStopsClientTree(t *testing.T) {
-	wsl := wslPath(t)
+	wsl := testwsl.RequireDefaultDistribution(t)
 	out := &capture{}
 	p := startOwned(t, NewWithLogger(nil), wsl, out, "-e", "sh", "-c", "echo started; sleep 60")
 	waitText(t, out, "started", 30*time.Second)

@@ -38,6 +38,9 @@ func TestCancelEndsDescendantsThatLeftTheJob(t *testing.T) {
 	w := newWinWorld(t)
 	for _, s := range scenarios {
 		t.Run(s.name, func(t *testing.T) {
+			if s.name == "python3 alias" {
+				requirePython3Alias(t, aliases)
+			}
 			if _, err := os.Stat(s.exe); s.exe == "" || err != nil {
 				t.Skipf("%q not present", s.exe)
 			}
@@ -47,6 +50,26 @@ func TestCancelEndsDescendantsThatLeftTheJob(t *testing.T) {
 			}
 			cancelEscapedTree(t, w, script)
 		})
+	}
+}
+
+// Do not run the shell alias to check availability: Windows ships a placeholder
+// that opens the Store even when no Python runtime is installed. Check the
+// actual alias tag and the current user's Python Store registration instead.
+func requirePython3Alias(t *testing.T, aliasDir string) {
+	t.Helper()
+	if hit, alias := pathHit(aliasDir, "python3"); hit == "" || !alias {
+		t.Skip("python3 App Execution Alias not installed")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := osexec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command",
+		`$ErrorActionPreference = 'Stop'; (Get-AppxPackage -Name 'PythonSoftwareFoundation.Python*').Name`).CombinedOutput()
+	if err != nil {
+		t.Fatalf("query current user's Python AppX registrations: %v (output %q)", err, out)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		t.Skip("python3 App Execution Alias is a Store placeholder; no Python AppX package is registered")
 	}
 }
 

@@ -5,6 +5,9 @@ import (
 	"os"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // le16 is s as UTF-16LE bytes without a BOM, the way wsl.exe writes to a pipe.
@@ -101,5 +104,25 @@ func TestDecodeWindowsTextTotal(t *testing.T) {
 		if got := decodeWindowsText(context.Background(), "stdout", string(b)); len(got) > len(b)*3/2+3 {
 			t.Fatalf("input %x grew to %d bytes", b, len(got))
 		}
+	}
+}
+
+// The no-distro message is the BOM-less UTF-16LE recorded in Windows Actions
+// job 143129885066. The launcher captures raw bytes; commandOutput is what
+// renders them to the agent.
+func TestCommandOutputDecodesWSLNoDistroAndPreservesOrdinaryOutput(t *testing.T) {
+	const diagnostic = "Windows Subsystem for Linux has no installed distributions.\r\n" +
+		"You can resolve this by installing a distribution with the instructions below:\r\n\r\n" +
+		"Use 'wsl.exe --list --online' to list available distributions\r\n" +
+		"and 'wsl.exe --install <Distro>' to install.\r\n"
+	const ordinary = "raw\x00byte-separated\x00records\x00"
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull}})
+	stdout, stderr := commandOutput(ctx, le16(diagnostic), ordinary)
+	if stdout != diagnostic || stderr != ordinary {
+		t.Fatalf("stdout = %q, stderr = %q", stdout, stderr)
+	}
+	stdout, stderr = commandOutput(ctx, ordinary, le16(diagnostic))
+	if stdout != ordinary || stderr != diagnostic {
+		t.Fatalf("stdout = %q, stderr = %q", stdout, stderr)
 	}
 }
