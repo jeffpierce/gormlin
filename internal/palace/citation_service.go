@@ -214,7 +214,7 @@ func citationValidateScope(databases []string) ([]string, error) {
 	if len(databases) == 0 {
 		return nil, projectionRefused("A Palace citation query must name at least one database.", "citation_scope_empty")
 	}
-	if len(databases) > ProjectionMaxViewSetDatabases {
+	if len(databases) > CitationMaxScopeDatabases {
 		return nil, projectionRefused("The Palace citation query names too many databases.", "citation_scope_bound_exceeded")
 	}
 	seen := make(map[string]struct{}, len(databases))

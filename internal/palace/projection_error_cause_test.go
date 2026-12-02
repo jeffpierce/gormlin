@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -97,9 +98,9 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 			want:     seam.RefusalRequestTooLarge,
 			refuse: func(t *testing.T) error {
 				store := causeStore(t)
-				names := make([]string, ProjectionMaxViewSetDatabases+1)
+				names := make([]string, CitationMaxScopeDatabases+1)
 				for i := range names {
-					names[i] = "db" + string(rune('a'+i))
+					names[i] = "db" + strconv.Itoa(i)
 				}
 				_, err := NewCitationsService(store, nil).QueryCitations(ctx,
 					seam.PalaceCitationsQuery{Action: "forward", Databases: names, MemoryID: 1})

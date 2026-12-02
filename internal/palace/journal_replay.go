@@ -62,6 +62,9 @@ func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
 		}
 		memory := detached(frame.Memory)
 		snap.Memories[memory.ID] = &memory
+		if frame.CitationEdges != nil {
+			replaceCitationEdges(snap, *frame.CitationEdges)
+		}
 	} else {
 		if snap.Memories[frame.Memory.ID] == nil {
 			return errors.New("palace: journal delete targets an absent memory")

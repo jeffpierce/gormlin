@@ -9,9 +9,9 @@
 // Engine.EdgeClassQuarantine has no port in v1, because the
 // classifier that would refuse a row to quarantine is
 // the authority maintenance stage's, not this projection's. The apply half
-// (LinkUniqueClass, UnlinkClass, Applied=true) does not port: it owns bytes
-// and belongs to the Gormlin-native citation reconciliation repair contract (a
-// later item).
+// owns bytes and lives with the store, not here: memory writes keep citation
+// edges in step (citation_edges_write.go) and palace_citations repair
+// backfills them (citation_edges_repair.go); this diff stays read-only.
 package palace
 
 import (

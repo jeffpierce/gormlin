@@ -175,6 +175,7 @@ func (m *citationMatcher) extract(ctx context.Context, text string, reserve cita
 	root := &m.root
 	node := root
 	cursor, work := 0, 0
+	urls := citationURLTokens{text: text}
 	for i := 0; i < len(text); i++ {
 		work++
 		if work&255 == 0 {
@@ -215,7 +216,7 @@ func (m *citationMatcher) extract(ctx context.Context, text string, reserve cita
 					// The longest qualifying name has the earliest start.
 					// Regex filtering still consumes the selected span.
 					cursor = end
-					filtered := start > 0 && citationDatabaseNameByte(text[start-1]) || start >= 2 && text[start-2:start] == "//"
+					filtered := start > 0 && citationDatabaseNameByte(text[start-1]) || start >= 2 && text[start-2:start] == "//" || urls.inURL(start)
 					if !filtered {
 						id, err := strconv.ParseInt(text[i+1:end], 10, 64)
 						if err == nil {

@@ -16,7 +16,7 @@ type PalaceCitationsService interface {
 }
 
 // PalaceCitationsQuery names the request. Databases is the explicit scope —
-// at most 16 catalogued names, no wildcard, no implicit default — and is what
+// at most 256 catalogued names, no wildcard, no implicit default — and is what
 // gets read; a citation to a catalogued database outside this list is
 // reported out_of_scope rather than resolved or dangling. Database/MemoryID
 // name the one memory a forward or backlinks read is about; Database must be
