@@ -40,16 +40,41 @@ enum {
 enum { SHIM_DOWNLOAD_CANCEL_SLOTS = 64 };
 static struct {
   unsigned int id;
+  int browser_id; /* owner of the download, for the tab-close sweep */
   cef_download_item_callback_t* callback;
 } g_cancel[SHIM_DOWNLOAD_CANCEL_SLOTS];
 
+/* The one place a remembered callback is released: the slot is emptied first,
+ * so the terminal update, the tab-close sweep and the shutdown sweep can each
+ * reach the same slot and only the first one releases. */
+static void cancel_release(int i) {
+  cef_download_item_callback_t* cb = g_cancel[i].callback;
+  g_cancel[i].callback = NULL;
+  g_cancel[i].id = 0;
+  g_cancel[i].browser_id = 0;
+  if (cb != NULL) cb->base.release(&cb->base);
+}
+
 static void cancel_forget(unsigned int id) {
+  for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++)
+    if (g_cancel[i].callback != NULL && g_cancel[i].id == id) cancel_release(i);
+}
+
+/* Releases the callbacks remembered for browser_id (a closing tab), or every
+ * remembered callback when browser_id is 0 (shutdown, before cef_shutdown).
+ * The CEF headers promise no terminal on_download_updated once the owning
+ * browser is gone, so a download that never finishes would keep its callback.
+ * Returns how many were released. UI thread only, like the table. */
+int shim_download_release_callbacks(int browser_id) {
+  int released = 0;
+  if (browser_id < 0) return 0;
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
-    if (g_cancel[i].callback != NULL && g_cancel[i].id == id) {
-      g_cancel[i].callback->base.release(&g_cancel[i].callback->base);
-      g_cancel[i].callback = NULL;
-    }
+    if (g_cancel[i].callback == NULL) continue;
+    if (browser_id != 0 && g_cancel[i].browser_id != browser_id) continue;
+    cancel_release(i);
+    released++;
   }
+  return released;
 }
 
 /* Downloads Go refused a save location for, cancelled at their first update.
@@ -78,13 +103,15 @@ static void refused_forget(unsigned int id) {
 /* Keeps the newest callback for an in-progress download. Returns 0 when all
  * slots hold other live downloads; that download then cannot be cancelled
  * from the Downloads view and Go reports it. */
-static int cancel_remember(unsigned int id, cef_download_item_callback_t* cb) {
+static int cancel_remember(unsigned int id, int browser_id,
+                           cef_download_item_callback_t* cb) {
   if (cb == NULL) return 0;
   cancel_forget(id);
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
     if (g_cancel[i].callback == NULL) {
       cb->base.add_ref(&cb->base);
       g_cancel[i].id = id;
+      g_cancel[i].browser_id = browser_id;
       g_cancel[i].callback = cb;
       return 1;
     }
@@ -248,7 +275,9 @@ static void download_updated(cef_browser_t* browser,
     state = SHIM_DOWNLOAD_INTERRUPTED;
   int cancellable = 0;
   if (state == SHIM_DOWNLOAD_IN_PROGRESS)
-    cancellable = cancel_remember(id, callback);
+    cancellable = cancel_remember(id,
+        browser != NULL && browser->get_identifier != NULL ? browser->get_identifier(browser) : 0,
+        callback);
   else
     cancel_forget(id);
   report_download(browser, item, state, cancellable, NULL);
