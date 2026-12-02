@@ -21,8 +21,9 @@ import (
 
 // gormlin_bugs:591 witness in real CEF, in a throwaway profile (the private
 // access witness's temp dir), never the operator's data. A page tab is
-// navigated, searched, zoomed, right-clicked, made to download a file and to
-// open a popup; another tab's renderer is crashed; a third is left alone.
+// navigated, typed into, searched, zoomed, right-clicked, made to download a
+// file and to open a popup; a Home tab is served by the gormlin:// scheme
+// handler; another tab's renderer is crashed; a fourth is left alone.
 // After each closes, the closed-browser watch must free its browser: every
 // CEF callback released the references it was handed. The host then shuts
 // down. Build and run like TestBrowserAXTreeWitness:
@@ -34,8 +35,8 @@ const refsWitnessPage = `<!doctype html><meta charset=utf-8><title>Refs witness 
  onclick="window.open('/popup','_blank','popup,width=320,height=240')">Open popup</button>
 <p style="margin-top:140px">findme alpha findme beta findme gamma</p>`
 
-// refsWitnessLog prints INFO and above plus the closed-browser watch's DEBUG
-// lines, and remembers every message it saw.
+// refsWitnessLog prints INFO and above plus the closed-browser watch's and
+// the page canvas probe's DEBUG lines, and remembers every message it saw.
 type refsWitnessLog struct {
 	slog.Handler
 	seen *sync.Map
@@ -50,7 +51,8 @@ func (l refsWitnessLog) WithGroup(name string) slog.Handler {
 }
 func (l refsWitnessLog) Handle(ctx context.Context, record slog.Record) error {
 	l.seen.Store(record.Message, true)
-	if record.Level < slog.LevelInfo && !strings.HasPrefix(record.Message, "cef.browser.") {
+	if record.Level < slog.LevelInfo && !strings.HasPrefix(record.Message, "cef.browser.") &&
+		!strings.HasPrefix(record.Message, "cef.page_canvas.") {
 		return nil
 	}
 	return l.Handler.Handle(ctx, record)
@@ -132,6 +134,11 @@ func TestBrowserRefsWitness(t *testing.T) {
 	must("reload", host.ReloadContext(ctx, exercised))
 	title(exercised, "Refs witness second")
 	t.Log("navigated three documents, back and reload")
+	// Raw down, char, up for 'a', then Esc (the page keyboard handlers'
+	// observed key: a cef.event of kind keyboard).
+	for _, key := range []struct{ kind, code, char int32 }{{0, 0x41, 0}, {3, 0x41, 'a'}, {2, 0x41, 0}, {0, 0x1b, 0}, {2, 0x1b, 0}} {
+		must("key", host.Key(exercised, key.kind, key.code, 0, 0, uint16(key.char), uint16(key.char)))
+	}
 	must("find", host.Find(ctx, exercised, "findme", true, false))
 	must("find next", host.Find(ctx, exercised, "findme", true, true))
 	time.Sleep(300 * time.Millisecond)
@@ -141,7 +148,7 @@ func TestBrowserRefsWitness(t *testing.T) {
 			t.Fatalf("zoom %s: %v", action, err)
 		}
 	}
-	t.Log("find in page and zoom done")
+	t.Log("keys, find in page and zoom done")
 	must("right click", host.ClickContext(ctx, exercised, 400, 300, 2, 1, 0))
 	waitFor("the context menu policy receipt", func() bool { return logged("cef.context_menu.policy") })
 	t.Log("context menu raised (it closes with its tab)")
@@ -173,11 +180,22 @@ func TestBrowserRefsWitness(t *testing.T) {
 	must("crash renderer", host.NavigateContext(ctx, crashed, "chrome://crash"))
 	waitFor("the crashed renderer's report", func() bool { _, gone := host.RendererGone(crashed); return gone })
 	t.Log("renderer crashed and was reported")
+	homeID, err := b.createTab(ctx, localBrowserHomeURL, false)
+	must("open Home", err)
+	waitFor("Home served by the gormlin:// scheme handler", func() bool {
+		for _, tab := range b.listToolTabs().Tabs {
+			if tab.ID == homeID && !tab.Loading && tab.Title != "" {
+				return logged("cef.home.lookup")
+			}
+		}
+		return false
+	})
+	t.Log("Home tab loaded through the scheme handler")
 	controlID, _ := open("control")
 
 	holds := []browserRefHold{}
 	for _, tab := range []struct{ label, id string }{
-		{"exercised", exercisedID}, {"crashed renderer", crashID}, {"control (nothing done)", controlID},
+		{"exercised", exercisedID}, {"crashed renderer", crashID}, {"Home", homeID}, {"control (nothing done)", controlID},
 	} {
 		hold := browserRefHold{label: tab.label, tabID: tab.id}
 		b.mu.Lock()
