@@ -110,6 +110,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"palace_backup", "backup"}:     ActionExternal,
 	{"palace_citations", "forward"}: ActionRead, {"palace_citations", "backlinks"}: ActionRead,
 	{"palace_citations", "stats"}: ActionRead, {"palace_citations", "drift"}: ActionRead,
+	{"palace_citations", "dangling"}:  ActionRead,
 	{"palace_citations", "repair"}:    ActionExternal,
 	{"palace_bootstrap", "bootstrap"}: ActionRead,
 }

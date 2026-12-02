@@ -286,9 +286,8 @@ type Projection interface {
 	Footprint(database string) ProjectionFootprint
 }
 
-// SetProjection is the cross-database half of the seam, and only
-// citations and crosslink implement it, the two whose conclusions are
-// inherently set-scoped. There is no third interface, and one state is held
+// SetProjection is the cross-database half of the seam. Crosslink uses it
+// because its conclusions are inherently set-scoped. One state is held
 // under one form, never both. RebuildSet reads the ViewSet it is handed and
 // publishes state stamped with every member Generation; StampSet reports that
 // set under one state, because a cross-database conclusion is only as fresh as

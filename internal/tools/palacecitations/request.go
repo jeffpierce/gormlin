@@ -1,7 +1,7 @@
 package palacecitations
 
 // request.go — strict decoding and the per-action field partition for
-// palace_citations' four actions. Same header as family.go; a named split at a
+// palace_citations' read actions. Same header as family.go; a named split at a
 // function boundary for the 300-line file limit.
 //
 // Gormlin-native; nothing ported.
@@ -17,11 +17,12 @@ package palacecitations
 // struct with DisallowUnknownFields and is then mapped onto the one seam query.
 // The refusal falls out of the shape.
 //
-//	forward:   action, databases, database, memory_id, limit.
+//	forward:   action, databases, database, memory_id, limit, cursor.
 //	           include_archived is REFUSED — see below.
-//	backlinks: action, databases, database, memory_id, include_archived, limit.
+//	backlinks: action, databases, database, memory_id, include_archived, limit, cursor.
 //	stats:     action, databases.
-//	drift:     action, databases.
+//	drift:     action, databases, limit, cursor.
+//	dangling:  action, databases, limit, cursor.
 //
 // ★ WHY include_archived IS REFUSED ON forward AND ACCEPTED ON backlinks. The
 // contract filters on the SOURCE's archive state, and internal/palace applies it
@@ -31,9 +32,8 @@ package palacecitations
 // own archive state does not hide its postings: the caller is asking about that
 // memory, not discovering it through a filtered listing. Accepting the flag there
 // would let a caller believe they had filtered a page that was never filtered.
-// stats and drift are whole-scope aggregates over a built projection, and the
-// projection counts archived sources rather than filtering them, so the flag has
-// no meaning on either.
+// The projection counts archived sources instead of filtering them on
+// stats, drift and dangling, so the flag has no meaning on those actions.
 //
 // ★ ABSENT AND ZERO ARE THE SAME THING HERE, ON PURPOSE. Nothing in this file is
 // a pointer. The projection's ZERO VALUE IS the contract's documented default and
@@ -56,6 +56,7 @@ const (
 	actionBacklinks = "backlinks"
 	actionStats     = "stats"
 	actionDrift     = "drift"
+	actionDangling  = "dangling"
 )
 
 // forwardRequest is action `forward`: one already-identified source memory's
@@ -67,6 +68,7 @@ type forwardRequest struct {
 	Database  string   `json:"database"`
 	MemoryID  int64    `json:"memory_id"`
 	Limit     int      `json:"limit"`
+	Cursor    string   `json:"cursor"`
 }
 
 // backlinksRequest is action `backlinks`: which memories cite one target ref.
@@ -79,14 +81,21 @@ type backlinksRequest struct {
 	MemoryID        int64    `json:"memory_id"`
 	IncludeArchived bool     `json:"include_archived"`
 	Limit           int      `json:"limit"`
+	Cursor          string   `json:"cursor"`
 }
 
-// scopeRequest is actions `stats` and `drift`: a whole-scope aggregate over the
-// built projection. Both take exactly action and databases, so every
-// memory-scoped and page-scoped field is refused on both.
+// scopeRequest is stats, a whole-scope aggregate with no paging fields.
 type scopeRequest struct {
 	Action    string   `json:"action"`
 	Databases []string `json:"databases"`
+}
+
+// pageRequest is drift and dangling: paged inspection of an explicit scope.
+type pageRequest struct {
+	Action    string   `json:"action"`
+	Databases []string `json:"databases"`
+	Limit     int      `json:"limit"`
+	Cursor    string   `json:"cursor"`
 }
 
 // actionProbe reads ONLY the action, so the handler can route to the right strict
@@ -107,10 +116,10 @@ func decodeAction(raw []byte) (string, error) {
 		return "", invalid("Palace citations arguments are invalid JSON")
 	}
 	switch probe.Action {
-	case actionForward, actionBacklinks, actionStats, actionDrift, actionRepair:
+	case actionForward, actionBacklinks, actionStats, actionDrift, actionDangling, actionRepair:
 		return probe.Action, nil
 	default:
-		return "", invalid("action must be forward, backlinks, stats, drift or repair")
+		return "", invalid("action must be forward, backlinks, stats, drift, dangling or repair")
 	}
 }
 
@@ -124,29 +133,40 @@ func decodeQuery(raw []byte, action string) (seam.PalaceCitationsQuery, error) {
 	case actionForward:
 		var p forwardRequest
 		if err := strictDecode(raw, &p, actionForward,
-			"forward takes action, databases, database, memory_id and limit only; include_archived filters a discovered page and belongs to backlinks"); err != nil {
+			"forward takes action, databases, database, memory_id, limit and cursor only; include_archived filters a discovered page and belongs to backlinks"); err != nil {
 			return seam.PalaceCitationsQuery{}, err
 		}
 		return seam.PalaceCitationsQuery{Action: actionForward, Databases: copyNames(p.Databases),
-			Database: p.Database, MemoryID: p.MemoryID, Limit: p.Limit}, nil
+			Database: p.Database, MemoryID: p.MemoryID, Limit: p.Limit, Cursor: p.Cursor}, nil
 	case actionBacklinks:
 		var p backlinksRequest
 		if err := strictDecode(raw, &p, actionBacklinks,
-			"backlinks takes action, databases, database, memory_id, include_archived and limit only"); err != nil {
+			"backlinks takes action, databases, database, memory_id, include_archived, limit and cursor only"); err != nil {
 			return seam.PalaceCitationsQuery{}, err
 		}
 		return seam.PalaceCitationsQuery{Action: actionBacklinks, Databases: copyNames(p.Databases),
-			Database: p.Database, MemoryID: p.MemoryID, IncludeArchived: p.IncludeArchived, Limit: p.Limit}, nil
-	default:
+			Database: p.Database, MemoryID: p.MemoryID, IncludeArchived: p.IncludeArchived, Limit: p.Limit, Cursor: p.Cursor}, nil
+	case actionDrift, actionDangling:
+		var p pageRequest
+		if err := strictDecode(raw, &p, action, action+" takes action, databases, limit and cursor only"); err != nil {
+			return seam.PalaceCitationsQuery{}, err
+		}
+		if p.Action != action {
+			return seam.PalaceCitationsQuery{}, invalid("action must be " + action)
+		}
+		return seam.PalaceCitationsQuery{Action: action, Databases: copyNames(p.Databases), Limit: p.Limit, Cursor: p.Cursor}, nil
+	case actionStats:
 		var p scopeRequest
 		if err := strictDecode(raw, &p, action,
-			action+" takes action and databases only; it is a whole-scope aggregate, so database, memory_id, include_archived and limit are refused"); err != nil {
+			action+" takes action and databases only; it is a whole-scope aggregate, so database, memory_id, include_archived, limit and cursor are refused"); err != nil {
 			return seam.PalaceCitationsQuery{}, err
 		}
 		if p.Action != action {
 			return seam.PalaceCitationsQuery{}, invalid("action must be " + action)
 		}
 		return seam.PalaceCitationsQuery{Action: action, Databases: copyNames(p.Databases)}, nil
+	default:
+		return seam.PalaceCitationsQuery{}, invalid("unknown Palace citations action")
 	}
 }
 

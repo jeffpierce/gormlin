@@ -126,6 +126,8 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"projection_min_score_invalid": seam.RefusalMalformedRequest,
 	"projection_cohort_invalid":    seam.RefusalMalformedRequest,
 	"invalid_request":              seam.RefusalMalformedRequest,
+	"citation_cursor_invalid":      seam.RefusalMalformedRequest,
+	"citation_cursor_stale":        seam.RefusalGenerationStale,
 	"citation_limit_invalid":       seam.RefusalMalformedRequest,
 	"citation_query_invalid":       seam.RefusalMalformedRequest,
 	"citation_scope_invalid":       seam.RefusalMalformedRequest,
@@ -156,6 +158,7 @@ type projectionRefusalCodePhase struct {
 var projectionRefusalByCode = map[projectionRefusalCodePhase]seam.RefusalCause{
 	{seam.CodeProtocolUnqualified, seam.PhaseValidation}:  seam.RefusalMalformedRequest,
 	{seam.CodeRouteUnavailable, seam.PhaseRouting}:        seam.RefusalDependencyUnavailable,
+	{seam.CodeCitationSizeLimit, seam.PhaseValidation}:    seam.RefusalRequestTooLarge,
 	{seam.CodeRouteUnavailable, seam.PhaseValidation}:     seam.RefusalRequestTooLarge,
 	{seam.CodeRouteUnavailable, seam.PhaseReconciliation}: seam.RefusalInternalError,
 	{seam.CodeGenerationStale, seam.PhaseValidation}:      seam.RefusalGenerationStale,

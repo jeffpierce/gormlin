@@ -84,6 +84,8 @@ var codeDefaults = []CodeDefault{
 		Meaning: "Inbound bridge message schema_version is not registered for its kind."},
 	{Code: CodeContextSummaryFailed, Status: CodeStatusAmendmentProposal, Phase: PhaseValidation, Retryability: RetryAfterUserAction, Presentation: PresentationOperatorAttention,
 		Meaning: "The selected route could not produce a complete bounded context summary."},
+	{Code: CodeCitationSizeLimit, Status: CodeStatusAmendmentProposal, Phase: PhaseValidation, Retryability: RetryAfterUserAction, Presentation: PresentationUserAction,
+		Meaning: "A Palace citation request exceeded its computation or reply size limit."},
 	contextOverflowCodeDefault,
 }
 
