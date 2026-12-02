@@ -22,6 +22,13 @@ package palace
 // frame replays) differs from T plus the frames only in its receipts, and those
 // are T's receipts with each carried frame's receipts set in order.
 // publishAfter builds exactly that, copying nothing but the kept receipts.
+//
+// What PinnedCohortFromStore selects does not always commute with the trim. A
+// receipt key is the writer and command_id (receiptKeyFor), so a carried embed
+// reusing them under another model replaces the receipt the trim kept as a
+// model's pin: untrimmed, that model falls back to an older receipt; trimmed,
+// it may have none. pinClash finds that case at the swap, which is then
+// abandoned, and the next checkpoint trims from the receipts as they are then.
 
 import (
 	"maps"
@@ -34,6 +41,9 @@ type checkpointTrim struct {
 	snap          *snapshotData
 	kept, dropped int
 	took          time.Duration
+	// pins is each model's pinned receipt in snap, by receipt key; set only
+	// when the trim dropped something.
+	pins map[string]pinnedCohortCandidate
 }
 
 // trimCheckpointEngine runs off the lock on the captured engine, which is
@@ -47,7 +57,58 @@ func trimCheckpointEngine(captured *snapshotData) checkpointTrim {
 	}
 	trimmed := *captured
 	trimmed.EmbeddingReceipts = receipts
-	return checkpointTrim{snap: &trimmed, kept: kept, dropped: dropped, took: time.Since(started)}
+	pins := map[string]pinnedCohortCandidate{}
+	for _, pin := range receiptWinners(receipts) {
+		pins[pin.key] = pin
+	}
+	return checkpointTrim{snap: &trimmed, kept: kept, dropped: dropped, took: time.Since(started), pins: pins}
+}
+
+// receiptWinners is, per model (canonical spelling), the receipt
+// PinnedCohortFromStore would select from receipts, by the same consider
+// ordering retainEmbeddingReceipts keeps by.
+func receiptWinners(receipts map[string]semanticEmbeddingReceipt) map[string]pinnedCohortCandidate {
+	winners := map[string]pinnedCohortCandidate{}
+	for key, receipt := range receipts {
+		model := canonicalEmbeddingModel(receipt.Profile.Model)
+		best := winners[model]
+		consider(&best, receipt.Profile, model, key, receipt.SavedAt)
+		if best.found {
+			winners[model] = best
+		}
+	}
+	return winners
+}
+
+// receiptClash is a receipt carried from the encode that replaced the receipt
+// pinning oldModel in the trimmed snapshot.
+type receiptClash struct{ key, oldModel, newModel string }
+
+// pinClash reports a carried receipt that replaced a model's pin in the
+// trimmed snapshot while no carried receipt of that model supersedes the pin.
+// Without one, every model selects the same receipt in the untrimmed engine as
+// in the trimmed one with the carried frames applied (what the swap publishes
+// and a reopen replays): a pin nothing replaced is in both and outranks every
+// receipt the trim dropped for its model, and a replaced pin superseded by a
+// carried receipt is superseded by it in both. It runs under the swap's lock
+// and reads only the carried receipts.
+func (t checkpointTrim) pinClash(carried []journalFrame) (receiptClash, bool) {
+	if t.dropped == 0 {
+		return receiptClash{}, false
+	}
+	last := map[string]semanticEmbeddingReceipt{}
+	for _, frame := range carried {
+		if isStateFrame(frame.Action) && frame.Delta != nil {
+			maps.Copy(last, frame.Delta.Receipts)
+		}
+	}
+	newest := receiptWinners(last)
+	for key, receipt := range last {
+		if pin, ok := t.pins[key]; ok && !pin.better(newest[pin.cohort.Model]) {
+			return receiptClash{key: key, oldModel: pin.cohort.Model, newModel: canonicalEmbeddingModel(receipt.Profile.Model)}, true
+		}
+	}
+	return receiptClash{}, false
 }
 
 // publishAfter is the engine to publish once the swap has landed: the trimmed
@@ -81,4 +142,17 @@ func (s *Store) checkpointTrimmed(database, trigger string, sequence uint64, t c
 	s.log.Info("palace checkpoint trimmed embedding receipts", "module", "palace", "operation", "checkpoint",
 		"database", database, "trigger", trigger, "sequence", sequence, "receipts_kept", t.kept, "receipts_dropped", t.dropped,
 		"receipts_with_carried_frames", len(after.EmbeddingReceipts), "debug_tail", receiptDebugTail, "trim_ms", t.took.Milliseconds())
+}
+
+// checkpointPinAbandoned is the one INFO of a checkpoint pinClash abandoned:
+// its temp file is removed and the old snapshot, journal and published engine
+// stay exactly as they were.
+func (s *Store) checkpointPinAbandoned(database, trigger string, sequence uint64, clash receiptClash, carried int, encoded, held time.Duration) {
+	if s.log == nil {
+		return
+	}
+	s.log.Info("palace checkpoint abandoned", "module", "palace", "operation", "checkpoint", "database", database,
+		"trigger", trigger, "sequence", sequence, "cause", "carried_receipt_replaced_pinned_receipt", "receipt_key", clash.key,
+		"old_model", clash.oldModel, "new_model", clash.newModel, "carried_frames", carried,
+		"encode_ms", encoded.Milliseconds(), "lock_hold_ms", held.Milliseconds(), "effect", "checkpoint skipped; next checkpoint trims")
 }

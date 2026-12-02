@@ -195,6 +195,12 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	seq, walPath := start.p.snap.AppliedWALSequence, journalPath(s.dir, database)
 	newWAL, frames, err := rebasedJournal(walPath, database, start.p, p, digests.snapshotDigest())
 	if err == nil {
+		if clash, found := start.trim.pinClash(frames); found { // the trim would move a pinned cohort
+			held := hold.unlock()
+			_ = os.Remove(tmp)
+			s.checkpointPinAbandoned(database, trigger, seq, clash, len(frames), encoded, held)
+			return nil
+		}
 		err = os.Rename(tmp, filepath.Join(s.dir, database+".gob"))
 	}
 	if err != nil {
