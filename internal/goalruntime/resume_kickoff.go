@@ -2,11 +2,13 @@ package goalruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -78,6 +80,9 @@ func (r *Runtime) ResumeKickoff(ctx, lifetime context.Context, store resumeKicko
 	handled, err := r.ReconcileResumeContinuation(ctx, store, receipt, caller.PrincipalID, view.Target)
 	if _, waiting := err.(ResumeNotStarted); waiting {
 		return err
+	}
+	if errors.Is(err, goals.ErrContinuationInactive) {
+		return r.resumeUnboundOutcome(ctx, receipt, caller.PrincipalID, nil)
 	}
 	if err != nil {
 		return resumeFailed(receipt, "reconcile_previous_continuation", err)
@@ -159,15 +164,19 @@ func (r *Runtime) resumeUnboundOutcome(ctx context.Context, receipt seam.GoalRec
 	if view.State != seam.GoalActive || materialDecision {
 		return resumeChanged(receipt, view, d)
 	}
+	// A Stop fences continuations before its durable receipt can change the
+	// Active projection. This is a lifecycle transition, not a failed Resume.
+	if r.store.GoalStopInFlight(receipt.GoalID) {
+		return resumeChangedBecause(receipt, view, d, "A Stop of this goal is in flight.")
+	}
 	if d == nil {
-		// This Resume recorded no decision. A turn or child that ended after the Resume's reconcile may have
-		// decided first; that later decision owns the next step and the Resume joins it.
+		// A turn or child that ended after the Resume's reconcile may have
+		// decided first. Report its actual outcome, not a generic join.
 		later, cause, err := r.store.DecisionAfterResume(ctx, receipt)
 		if err != nil {
 			return resumeFailed(receipt, "continuation_decision", fmt.Errorf("this Resume recorded no continuation decision and the goal's later decisions could not be read: %w", err))
 		}
 		if later != nil {
-			// The later decision is answered as the Resume's own would be: only a continuation that will run is joined.
 			switch later.Outcome {
 			case seam.GoalBoundaryContinueReady, seam.GoalBoundaryJoinInbox:
 				return resumeJoinedLater(receipt, *later)
@@ -177,23 +186,40 @@ func (r *Runtime) resumeUnboundOutcome(ctx context.Context, receipt seam.GoalRec
 			}
 			return resumeChanged(receipt, view, later)
 		}
+		if r.store.GoalStopInFlight(receipt.GoalID) {
+			return resumeChangedBecause(receipt, view, nil, "A Stop of this goal is in flight.")
+		}
 		return resumeFailed(receipt, "continuation_decision", fmt.Errorf("this Resume recorded no continuation decision and none followed it (%s); no continuation is running", cause))
 	}
-	return resumeFailed(receipt, "wake_bind", fmt.Errorf("the goal changed before the continuation could be queued (decision %s); no continuation is running", d.DecisionID))
+	if changed, err := r.store.ResumeLifecycleChange(receipt); err != nil {
+		return resumeFailed(receipt, "wake_bind", err)
+	} else if changed != nil {
+		return resumeChangedBecause(receipt, view, d, fmt.Sprintf("A later %s command %s changed the goal at revision %d.", changed.Action, changed.CommandID, changed.Revision))
+	}
+	if d.InboxBinding != nil {
+		return resumeChangedBecause(receipt, view, d, fmt.Sprintf("Decision %s is already bound to inbox item %s.", d.DecisionID, d.InboxBinding.InboxItemID))
+	}
+	return resumeFailed(receipt, "wake_bind", fmt.Errorf("continuation decision %s was not bound to an inbox item", d.DecisionID))
 }
 
 func resumeChanged(receipt seam.GoalReceipt, view seam.GoalView, d *seam.GoalContinuationDecision) error {
+	return resumeChangedBecause(receipt, view, d, "")
+}
+
+func resumeChangedBecause(receipt seam.GoalReceipt, view seam.GoalView, d *seam.GoalContinuationDecision, detail string) error {
 	state := string(view.State)
 	if view.State == seam.GoalBudgetExhausted {
 		state = "out of budget"
 	}
-	cause := fmt.Sprintf("No turn was queued. The goal is now %s.", state)
+	cause := fmt.Sprintf("This Resume queued no turn. The goal is now %s.", state)
 	var decisionID seam.OpaqueID
 	var reason string
 	if d != nil {
 		decisionID, reason = d.DecisionID, d.Reason
 	}
-	if view.Blocker != nil && view.Blocker.Cause != "" {
+	if detail != "" {
+		cause += " " + detail
+	} else if view.Blocker != nil && view.Blocker.Cause != "" {
 		cause += " " + view.Blocker.Cause
 	} else if reason != "" && reason != string(view.State) {
 		cause += fmt.Sprintf(" The continuation decision reported %s.", reason)
@@ -221,7 +247,13 @@ func resumeJoinedLater(receipt seam.GoalReceipt, d seam.GoalContinuationDecision
 	if d.Admission != nil {
 		running = d.Admission.OperationID
 	}
-	slog.Default().Info("goal resume joined a running continuation", "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
+	message := "goal resume left the next step to a later continuation decision"
+	if d.Outcome == seam.GoalBoundaryJoinInbox {
+		message = "goal resume joined existing queued input"
+	} else if running != "" {
+		message = "goal resume joined a running continuation"
+	}
+	slog.Default().Info(message, "module", "goals", "receipt", true, "goal_id", receipt.GoalID,
 		"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "resume_revision", receipt.Revision, "decision_id", d.DecisionID,
 		"decision_goal_revision", d.GoalRevision, "decision_outcome", d.Outcome, "continuation_command_id", d.ContinuationCommand,
 		"boundary_operation_id", d.BoundaryOperationID, "boundary_command_id", d.BoundaryCommandID, "running_operation_id", running,

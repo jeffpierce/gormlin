@@ -46,7 +46,11 @@ func (s *Store) logResumeOrder(g *goal, receipt seam.GoalReceipt, d *seam.GoalCo
 	attrs := resumeOrderAttrs(g, receipt, len(g.body.Decisions)-1)
 	switch {
 	case errors.Is(err, ErrContinuationInactive):
-		attrs = append(attrs, "cause", err.Error(), "effect", "a decision made after this Resume owns the next step; Resume starts nothing and the goal stays active")
+		effect := "a later boundary owns the next step; this Resume starts nothing"
+		if g.body.State != seam.GoalActive {
+			effect = "the goal is no longer active; this Resume starts nothing"
+		}
+		attrs = append(attrs, "cause", err.Error(), "effect", effect)
 	case err != nil:
 		attrs = append(attrs, "cause", err.Error(), "effect", "resume refused")
 	case d != nil:

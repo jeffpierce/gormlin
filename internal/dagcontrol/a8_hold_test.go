@@ -2,6 +2,7 @@ package dagcontrol
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func TestA8RefusalHoldsRunAndRetriesAtBackoff(t *testing.T) {
 	out := passUnit(t, s, func(unit *diag.Unit) {
 		settlePass(unit, admissionsPerScan, s.recordRun(unit, run, "dependency_admission", a8, time.Now(), true), false)
 	})
-	requireFields(t, out, "DAG reconciliation held", "stage=dependency_admission", "cause.type=merge_conflict_inputs_recurred", "counts.runs_held=1")
+	requireFields(t, out, "level=INFO", "DAG reconciliation still held", "stage=dependency_admission", "cause.type=merge_conflict_inputs_recurred", "counts.runs_held=1")
 	first, held := s.holds[run.RunID]
 	if !held || first.reason != "dependency_admission:ERR-DAG-HELD:merge_conflict_inputs_recurred" || first.delay != time.Second ||
 		first.until.Before(before.Add(time.Second)) || first.until.After(time.Now().Add(time.Second)) {
@@ -36,9 +37,29 @@ func TestA8RefusalHoldsRunAndRetriesAtBackoff(t *testing.T) {
 	if again := s.holds[run.RunID]; again.tries != 2 || again.delay != 2*time.Second {
 		t.Fatalf("a second A8 refusal did not back off: %+v", again)
 	}
-	passUnit(t, s, func(unit *diag.Unit) {
+	refuse := func() string {
+		return passUnit(t, s, func(unit *diag.Unit) {
+			settlePass(unit, admissionsPerScan, s.recordRun(unit, run, "dependency_admission", a8, time.Now(), true), false)
+		})
+	}
+	if third := refuse(); strings.Contains(third, "level=WARN") || strings.Contains(third, "level=ERROR") {
+		t.Fatalf("the pass duplicated the admission owner's WARN: %s", third)
+	}
+	atBound := s.holds[run.RunID]
+	atBound.first = time.Now().Add(-wedgedAfter)
+	s.holds[run.RunID] = atBound
+	if got := refuse(); strings.Count(got, "DAG run wedged: not advanced past its bound") != 1 || strings.Contains(got, "level=WARN") {
+		t.Fatalf("past the bound want exactly one wedge ERROR, not another WARN: %s", got)
+	}
+	if got := refuse(); strings.Contains(got, "level=ERROR") || strings.Contains(got, "level=WARN") {
+		t.Fatalf("the pass repeated an alert after diagnosing the wedge: %s", got)
+	}
+	recovered := passUnit(t, s, func(unit *diag.Unit) {
 		settlePass(unit, admissionsPerScan, s.recordRun(unit, run, "dependency_admission", nil, time.Now(), true), false)
 	})
+	if strings.Count(recovered, "DAG reconciliation recovered") != 1 {
+		t.Fatalf("expected one recovery receipt: %s", recovered)
+	}
 	if h, still := s.holds[run.RunID]; still {
 		t.Fatalf("the due pass that admitted the task left the run held: %+v", h)
 	}

@@ -35,7 +35,7 @@ func TestResumeOvertakenByJoinInboxBoundaryJoins(t *testing.T) {
 		t.Fatalf("Resume reply err=%v kickoff=%v effect=%+v, want success joined", err, kickoffErr, effect)
 	}
 	out := f.logs.String()
-	if strings.Contains(out, "level=ERROR") || !strings.Contains(out, `level=INFO msg="goal resume joined a running continuation"`) ||
+	if strings.Contains(out, "level=ERROR") || !strings.Contains(out, `level=INFO msg="goal resume joined existing queued input"`) ||
 		!strings.Contains(out, "decision_id="+string(turn.DecisionID)) {
 		t.Fatalf("log: want the joined INFO line naming %s and no ERROR:\n%s", turn.DecisionID, out)
 	}
@@ -80,7 +80,7 @@ func TestResumeOvertakenByParkingBoundaryDoesNotClaimJoin(t *testing.T) {
 				t.Fatalf("Resume reply err=%v kickoff=%v effect=%+v, want not joined (waiting: success; otherwise state_changed)", err, kickoffErr, effect)
 			}
 			out := f.logs.String()
-			if strings.Contains(out, "level=ERROR") || strings.Contains(out, "goal resume joined a running continuation") {
+			if strings.Contains(out, "level=ERROR") || strings.Contains(out, "goal resume joined") {
 				t.Fatalf("a Resume overtaken by a %s decision logged ERROR or a join:\n%s", tc.outcome, out)
 			}
 			if tc.waiting != "" {
