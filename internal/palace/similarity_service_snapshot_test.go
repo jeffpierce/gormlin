@@ -40,17 +40,24 @@ func simcAssertFailedReads(t *testing.T, f *simcFixture, id int64, wantAnswer st
 	if failed == nil {
 		t.Fatal("no failure retained")
 	}
+	// Nothing is building: no previous state is unavailable, a previous one is stale.
+	wantState := map[string]string{"none": string(ProjectionUnavailable), "previous_state": string(ProjectionStale)}[wantAnswer]
+	var slowest time.Duration
 	for i := 0; i < 100; i++ {
 		started := time.Now()
 		reply, err := f.service.SimilarityNeighbors(context.Background(), seam.PalaceSimilarityNeighborsRequest{
 			Database: "main", MemoryID: id, Limit: 50, Freshness: seam.PalaceSimilarityFreshnessCurrent})
-		d := reply.Degradation
-		if elapsed := time.Since(started); err != nil || elapsed > 50*time.Millisecond || d == nil ||
+		d, elapsed := reply.Degradation, time.Since(started)
+		slowest = max(slowest, elapsed)
+		if err != nil || elapsed > 50*time.Millisecond || d == nil || reply.State != wantState ||
 			d.Mode != seam.PalaceSimilarityDegradationBuilding || d.Phase != "failed" || d.Cause != "similarity_unavailable" ||
 			d.OperationID != failed.operationID || d.Answer != wantAnswer {
-			t.Fatalf("read %d after the failure = %s, %+v (%v), want an immediate typed failure of %s", i, elapsed, d, err, failed.operationID)
+			t.Fatalf("read %d after the failure = %s, state %q, %+v (%v), want an immediate typed failure of %s, state %q",
+				i, elapsed, reply.State, d, err, failed.operationID, wantState)
 		}
 	}
+	t.Logf("100 current reads after failed build %s: slowest %s, state %q, cause %q, ERROR lines %d, failed_read DEBUG lines %d",
+		failed.operationID, slowest, wantState, failed.cause, f.logs.count(`"level":"ERROR"`), f.logs.count(`"operation":"failed_read"`))
 	if n := f.logs.count(`"level":"ERROR"`); n != errorsBefore {
 		t.Fatalf("ERROR lines after 100 reads = %d, want still %d: the read path must not log ERROR", n, errorsBefore)
 	}
@@ -73,10 +80,10 @@ func TestSimilarityReadAfterFailedBuildAnswersAtOnceWithTheCause(t *testing.T) {
 	}
 	simcFailBuilds(t, f)
 	// The read that waits for the build sees it fail; it is allowed to say so as an error.
-	if _, err := f.service.SimilarityNeighbors(context.Background(), seam.PalaceSimilarityNeighborsRequest{
-		Database: "main", MemoryID: first, Limit: 50, Freshness: seam.PalaceSimilarityFreshnessCurrent}); err == nil {
-		t.Log("the first read answered without an error")
-	}
+	started := time.Now()
+	reply, err := f.service.SimilarityNeighbors(context.Background(), seam.PalaceSimilarityNeighborsRequest{
+		Database: "main", MemoryID: first, Limit: 50, Freshness: seam.PalaceSimilarityFreshnessCurrent})
+	t.Logf("first read (waits on the build) after %s: state %q, degradation %+v, error: %v", time.Since(started), reply.State, reply.Degradation, err)
 	simcAssertFailedReads(t, f, first, "none")
 	if n := f.logs.count(`"outcome":"started"`); n != 1 {
 		t.Fatalf("builds started = %d, want exactly 1 for 101 reads", n)

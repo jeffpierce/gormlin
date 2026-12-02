@@ -116,10 +116,7 @@ func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in s
 			return seam.PalaceSimilarityNeighborsReply{}, err
 		}
 		if !ok {
-			state := string(ProjectionEmpty)
-			if degradation != nil && freshness == seam.PalaceSimilarityFreshnessCurrent {
-				state = string(ProjectionRebuilding)
-			}
+			state := similarityUnbuiltState(degradation, freshness)
 			if degradation != nil {
 				unit.Set("degradation", degradation.Mode)
 				unit.Set("build_operation_id", degradation.OperationID)

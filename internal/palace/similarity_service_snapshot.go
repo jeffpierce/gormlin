@@ -52,7 +52,7 @@ func (p *SimilarityProjection) invalidateSelected(database string, id uint64) {
 func (p *SimilarityProjection) failedRead(f *similarityFailure, reader, answer string) *seam.PalaceSimilarityDegradation {
 	p.diagnostic("debug", "failed_read", f.database, f.generation, f.at, "degraded", f.cause, "operation_id", f.operationID, "reader", reader,
 		"attempt", f.attempt, "retry_after_ms", time.Until(f.retryAt).Milliseconds(), "answer", answer, "error", f.err)
-	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: f.cause, Phase: "failed",
+	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: f.cause, Phase: similarityPhaseFailed,
 		OperationID: f.operationID, ElapsedMS: time.Since(f.at).Milliseconds(), Answer: answer}
 }
 
@@ -280,8 +280,12 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 	if !ok || selectedNow.identity != selected.identity {
 		return similaritySelection{}, false, nil
 	}
+	// This answer's own state, from its own comparison as in selectForRead; the
+	// published state is not written, so it may still say stale.
 	if stale {
-		selectedNow.stamp.state = ProjectionStale // this answer's own; the published state is not written
+		selectedNow.stamp.state = ProjectionStale
+	} else if selectedNow.stamp.state == ProjectionStale {
+		selectedNow.stamp.state = ProjectionReady
 	}
 	if stale && freshness == seam.PalaceSimilarityFreshnessCurrent {
 		return similaritySelection{}, false, nil

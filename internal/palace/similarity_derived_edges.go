@@ -102,7 +102,11 @@ func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *simila
 		}
 		err = p.rebuildHeld(ctx, view, true)
 		if cause, ok := similarityNeedsBuild(err); ok {
-			if p.startJob(database, cause) == nil {
+			job, failed := p.startOrJoin(ctx, database, cause)
+			if failed != nil { // the last build failed and its retry is not due: its typed cause, at once
+				return &similarityDerived{state: failed.cause, build: p.failedRead(failed, "graph", "none")}
+			}
+			if job == nil {
 				return &similarityDerived{state: CauseProjectionUnavailable}
 			}
 			continue

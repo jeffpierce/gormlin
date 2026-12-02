@@ -140,7 +140,11 @@ type PalaceSimilarityNeighborsReply struct {
 	EmbeddingCause string `json:"embedding_cause,omitempty"`
 	// Degradation is present when the projection is being built or loaded off
 	// the caller's path: State is then "rebuilding" and Records are empty, or
-	// the previous state's when Degradation.Answer is "previous_state".
+	// the previous state's when Degradation.Answer is "previous_state". When
+	// Degradation.Phase is "failed" the last build failed and its retry is not
+	// due: nothing is building, so State is "unavailable" (or the previous
+	// state's own), Cause is the failure's typed cause and OperationID the
+	// failed build's.
 	Degradation *PalaceSimilarityDegradation `json:"degradation,omitempty"`
 }
 

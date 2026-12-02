@@ -27,11 +27,7 @@ func (s *SimilarityService) stats(ctx context.Context, unit *diag.Unit, in seam.
 			return seam.PalaceSimilarityStatsReply{}, err
 		}
 		if !ok {
-			state := string(ProjectionEmpty)
-			if degradation != nil && freshness == seam.PalaceSimilarityFreshnessCurrent {
-				state = string(ProjectionRebuilding)
-			}
-			return seam.PalaceSimilarityStatsReply{Database: in.Database, State: state, Degradation: degradation}, nil
+			return seam.PalaceSimilarityStatsReply{Database: in.Database, State: similarityUnbuiltState(degradation, freshness), Degradation: degradation}, nil
 		}
 		degraded = degradation
 		var finish func()

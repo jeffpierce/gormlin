@@ -158,9 +158,15 @@ func (p *SimilarityProjection) Discard(database string) {
 	delete(p.built, database)
 	p.compactSimilarityBuiltLocked()
 	file := p.retireSimilarityLocked(old)
+	forgot := p.failed[database] // a discarded database answers no old failure
+	delete(p.failed, database)
 	p.mu.Unlock()
 	p.closeSimilarityFile(file)
 	p.removeSaved(database)
+	if forgot != nil {
+		p.diagnostic("info", "discard", database, forgot.generation, time.Now(), "failure_forgotten", forgot.cause,
+			"operation_id", forgot.operationID, "attempt", forgot.attempt, "effect", "the next read starts a fresh build; no backoff")
+	}
 }
 
 // Footprint reports what this projection retains for database, for the Admin

@@ -63,7 +63,9 @@ type PalaceGraphPage struct {
 	DerivedState string            `json:"derived_state"`
 	// SimilarityBuild is the typed degraded state while the similarity
 	// projection is built off the caller's path (DerivedState
-	// "similarity_building"): cause, phase, progress, operation id.
+	// "similarity_building"): cause, phase, progress, operation id. With phase
+	// "failed" it is the last failed build, whose retry is not due; DerivedState
+	// is then that failure's typed cause.
 	SimilarityBuild *PalaceSimilarityDegradation `json:"similarity_build,omitempty"`
 	// Intent is the intent the page was read under; under current, rows whose
 	// other end is archived are left out of Edges and Total and counted in

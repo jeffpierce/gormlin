@@ -17,7 +17,26 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+// similarityPhaseFailed is the degradation phase of a read answered from a
+// retained failure (failedRead): the last build failed, its retry is not due.
+const similarityPhaseFailed = "failed"
+
+// similarityUnbuiltState is the reply state of a read with no state to answer
+// from. A retained failure is unavailable, not rebuilding: nothing runs until
+// its retry. A running build is rebuilding for a current read; else empty.
+func similarityUnbuiltState(d *seam.PalaceSimilarityDegradation, freshness seam.PalaceSimilarityFreshness) string {
+	switch {
+	case d != nil && d.Phase == similarityPhaseFailed:
+		return string(ProjectionUnavailable)
+	case d != nil && freshness == seam.PalaceSimilarityFreshnessCurrent:
+		return string(ProjectionRebuilding)
+	}
+	return string(ProjectionEmpty)
+}
 
 // The backoff between a failed build and its restart. Vars so a test can
 // shorten them.
