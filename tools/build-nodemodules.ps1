@@ -1,105 +1,100 @@
-# Helper for tools/build.ps1: finds a frontend\node_modules that a junction or
-# symbolic link places outside this checkout. npm ci deletes the contents of
-# node_modules and follows such a link into its target, so it would delete
-# another checkout's modules (gormlin_bugs:576). Each link's target is read
-# from the link itself (Get-Item .Target works in Windows PowerShell 5.1 and
-# PowerShell 7); the path is never resolved by a call that may return the
-# junction's own path (gormlin_bugs:572). Anything the guard cannot resolve is
-# refused (fail closed), never judged inside.
+# Helper for tools/build.ps1: finds a frontend\node_modules (or a frontend) that
+# a junction or symbolic link places outside this checkout. npm ci deletes the
+# contents of node_modules and follows such a link into its target, so it would
+# delete another checkout's modules (gormlin_bugs:576).
+#
+# Inside or outside is decided only by the OS: each path is opened with
+# CreateFileW (following every reparse point) and named by
+# GetFinalPathNameByHandleW, then the two final paths are compared exactly
+# (Ordinal, case-sensitive) at a separator boundary. No string normalization
+# decides it: GetFullPath drops a trailing dot or space the OS keeps, and
+# a case-insensitive compare is wrong in a case-sensitive directory (both seen
+# in review of d838b8054), and EvalSymlinks-style resolution can return a
+# junction's own path (gormlin_bugs:572). A path that is or sits behind a link
+# and that the OS cannot open (dangling, access denied, ...) is refused: fail
+# closed. The link's .Target is read only for the ERROR and INFO text.
 
-# Get-BuildVolumeMount maps 'Volume{GUID}' to where that volume is mounted
-# (C:\, or a mount folder), or $null when it has none or cannot be read.
-function Get-BuildVolumeMount {
-    param([Parameter(Mandatory)] [string]$Guid)
-    $device = '\\?\' + $Guid + '\'
-    try {
-        foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Property DeviceID, Name -ErrorAction Stop)) {
-            if ("$($v.DeviceID)".Equals($device, [StringComparison]::OrdinalIgnoreCase) -and
-                "$($v.Name)" -match '^[A-Za-z]:\\') {
-                return "$($v.Name)"
+$buildFinalPathSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public static class GormlinBuildFinalPath {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint length, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFileAttributesW(string name);
+
+    // EntryExists reports whether the path itself exists, without following a
+    // final link (a dangling link exists).
+    public static bool EntryExists(string path) {
+        return GetFileAttributesW(path) != 0xFFFFFFFF;
+    }
+
+    // Get opens the path following every reparse point and returns the final
+    // path the OS reached, with \\?\ dropped (\\?\UNC\ becomes \\).
+    public static string Get(string path) {
+        // access 0, share read|write|delete, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS (opens a directory)
+        using (SafeFileHandle h = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+            if (h.IsInvalid) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+            StringBuilder sb = new StringBuilder(1024);
+            uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+            if (n >= sb.Capacity) {
+                sb = new StringBuilder((int)n + 1);
+                n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
             }
+            if (n == 0 || n >= sb.Capacity) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+            string s = sb.ToString(0, (int)n);
+            if (s.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) { return @"\\" + s.Substring(8); }
+            if (s.StartsWith(@"\\?\", StringComparison.Ordinal)) { return s.Substring(4); }
+            return s;
         }
     }
-    catch { }
-    return $null
 }
+'@
+if (-not ('GormlinBuildFinalPath' -as [type])) { Add-Type -TypeDefinition $buildFinalPathSource }
 
-function New-BuildUnresolvedLink {
-    param($Item, [string]$Target, [string]$Why)
-    return [pscustomobject]@{ UnresolvedLink = $Item.FullName; Target = $Target; Reason = "cannot resolve link target ($Why)" }
-}
-
-# Get-BuildLinkTarget returns $null for a path that is not a link, a rooted
-# Win32 path (C:\x or \\server\share\x), or a plain relative path the caller
-# resolves against the link's folder. NT namespace forms are mapped: the \??\,
-# \\?\ and \\.\ prefixes are dropped (PowerShell 7 drops \??\ itself, so
-# Volume{GUID}\x arrives unrooted), UNC\server\share becomes \\server\share and
-# Volume{GUID}\x becomes its mount point. Any other form throws a record the
-# caller turns into a refusal.
-function Get-BuildLinkTarget {
-    param([Parameter(Mandatory)] $Item)
-    if (($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { return $null }
-    # 5.1 returns string[], 7 a string. A reparse point with no readable target
-    # (a cloud placeholder, say) is not a link here.
-    $raw = @($Item.Target) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
-    if (-not $raw) { return $null }
-    $target = $raw.Replace('/', '\')
-    $prefixed = $false
-    foreach ($prefix in @('\??\', '\\?\', '\\.\')) {
-        if ($target.StartsWith($prefix)) { $target = $target.Substring(4); $prefixed = $true; break }
-    }
-    if ($target -match '^UNC\\[^\\]') { return '\\' + $target.Substring(4) }
-    if ($target -match '^(Volume\{[0-9A-Fa-f-]+\})(\\.*)?$') {
-        $mount = Get-BuildVolumeMount -Guid $Matches[1]
-        if (-not $mount) { throw (New-BuildUnresolvedLink -Item $Item -Target $raw -Why "volume $($Matches[1]) has no drive or folder mount") }
-        return [IO.Path]::Combine($mount, "$($Matches[2])".TrimStart('\'))
-    }
-    if ($target -match '^[A-Za-z]:\\' -or $target -match '^\\\\[^\\?.]') { return $target }
-    if ($prefixed -or $target -match '^(GLOBALROOT|GLOBAL\?\?|Device|\?\?|Volume\{)' -or
-        $target -match '^[A-Za-z]:' -or $target.StartsWith('\')) {
-        throw (New-BuildUnresolvedLink -Item $Item -Target $raw -Why 'NT namespace, drive-relative or root-relative path with no drive path mapping')
-    }
-    return $target
-}
-
-# Resolve-BuildRealPath follows every junction and symbolic link from the drive
-# root down, so the result names no link. A missing component ends the walk and
-# the rest of the path is kept as written.
-function Resolve-BuildRealPath {
+# Get-BuildFinalPath returns @{ Path = final path } or @{ Error = OS error text }.
+function Get-BuildFinalPath {
     param([Parameter(Mandatory)] [string]$Path)
-    $pending = [IO.Path]::GetFullPath($Path)
-    for ($hops = 0; $hops -le 40; $hops++) {
-        $root = [IO.Path]::GetPathRoot($pending)
-        $parts = @($pending.Substring($root.Length).Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries))
-        $current = $root
-        $relinked = $false
-        for ($k = 0; $k -lt $parts.Count; $k++) {
-            $next = [IO.Path]::Combine($current, $parts[$k])
-            $item = Get-Item -LiteralPath $next -Force -ErrorAction SilentlyContinue
-            if (-not $item) {
-                return [IO.Path]::Combine([string[]](@($current) + $parts[$k..($parts.Count - 1)]))
-            }
-            $target = Get-BuildLinkTarget -Item $item
-            if ($target) {
-                if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine($current, $target) }
-                $rest = if ($k + 1 -lt $parts.Count) { @($parts[($k + 1)..($parts.Count - 1)]) } else { @() }
-                $pending = [IO.Path]::GetFullPath([IO.Path]::Combine([string[]](@($target) + $rest)))
-                $relinked = $true
-                break
-            }
-            $current = $next
-        }
-        if (-not $relinked) { return $current }
+    try { return @{ Path = [GormlinBuildFinalPath]::Get($Path); Error = $null } }
+    catch {
+        $e = $_.Exception
+        while ($e.InnerException) { $e = $e.InnerException }
+        $code = if ($e -is [ComponentModel.Win32Exception]) { " (win32 error $($e.NativeErrorCode))" } else { '' }
+        return @{ Path = $null; Error = "$($e.Message)$code" }
     }
-    throw "link chain longer than 40 hops: $Path"
+}
+
+# Get-BuildLinkText returns the link's own target text for the log, or $null
+# when the path is not a link. 5.1 returns string[], 7 a string.
+function Get-BuildLinkText {
+    param($Item)
+    if (-not $Item -or ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { return $null }
+    $raw = @($Item.Target) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+    if ($raw) { return "$raw" }
+    return $null
 }
 
 function Test-BuildPathWithin {
     param([string]$Root, [string]$Path)
-    $r = $Root.TrimEnd('\', '/')
-    $p = $Path.TrimEnd('\', '/')
-    return $p.Equals($r, [StringComparison]::OrdinalIgnoreCase) -or
-        $p.StartsWith($r + '\', [StringComparison]::OrdinalIgnoreCase)
+    $r = $Root.TrimEnd('\')
+    return $Path.Equals($r, [StringComparison]::Ordinal) -or
+        $Path.StartsWith($r + '\', [StringComparison]::Ordinal)
+}
+
+function New-BuildModulesRefusal {
+    param([string]$Link, [bool]$Frontend, [string]$RealTarget, [string]$Checkout, [string]$Reason)
+    $item = Get-Item -LiteralPath $Link -Force -ErrorAction SilentlyContinue
+    $text = Get-BuildLinkText -Item $item
+    $type = if ($text) { "$($item.LinkType)" } else { 'link chain' }
+    if (-not $type) { $type = 'reparse point' }
+    if (-not $text) { $text = $RealTarget }
+    return [pscustomobject]@{ Link = $Link; LinkType = $type; Target = $text; RealTarget = $RealTarget; Frontend = $Frontend; Reason = $Reason; Checkout = $Checkout }
 }
 
 # Get-ExternalFrontendModulesLink returns $null when npm ci may run as it always
@@ -112,35 +107,25 @@ function Get-ExternalFrontendModulesLink {
     param([Parameter(Mandatory)] [string]$RepoRoot)
     $frontend = [IO.Path]::Combine($RepoRoot, 'frontend')
     $modules = [IO.Path]::Combine($frontend, 'node_modules')
-    $phase = 'frontend'
-    try {
-        $realRoot = Resolve-BuildRealPath -Path $RepoRoot
-        $realFrontend = Resolve-BuildRealPath -Path $frontend
-        if (-not (Test-BuildPathWithin -Root $realRoot -Path $realFrontend)) {
-            $item = Get-Item -LiteralPath $frontend -Force -ErrorAction SilentlyContinue
-            $target = if ($item) { Get-BuildLinkTarget -Item $item } else { $null }
-            $type = if ($target) { "$($item.LinkType)" } else { 'link chain' }
-            if (-not $target) { $target = $realFrontend }
-            return [pscustomobject]@{ Link = $frontend; LinkType = $type; Target = $target; RealTarget = $realFrontend; Frontend = $true; Reason = 'frontend itself is outside this checkout'; Checkout = $realRoot }
-        }
-        $phase = 'node_modules'
-        $item = Get-Item -LiteralPath $modules -Force -ErrorAction SilentlyContinue
-        if (-not $item) { return $null }
-        $realModules = Resolve-BuildRealPath -Path $modules
-        if (Test-BuildPathWithin -Root $realRoot -Path $realModules) { return $null }
-        $target = Get-BuildLinkTarget -Item $item
-        # No link on node_modules itself, yet it resolves outside: a link deeper
-        # in the chain moved it. Name node_modules itself.
-        $type = if ($target) { "$($item.LinkType)" } else { 'link chain' }
-        if (-not $target) { $target = $realModules }
-        return [pscustomobject]@{ Link = $modules; LinkType = $type; Target = $target; RealTarget = $realModules; Frontend = $false; Reason = 'real target is outside this checkout'; Checkout = $realRoot }
+    $root = Get-BuildFinalPath -Path $RepoRoot
+    if (-not $root.Path) {
+        return New-BuildModulesRefusal -Link $RepoRoot -Frontend $true -RealTarget 'unresolved' -Checkout $RepoRoot -Reason "the OS cannot open the checkout root: $($root.Error)"
     }
-    catch {
-        $u = $_.TargetObject
-        $isFrontend = $phase -eq 'frontend'
-        if ($u -and $u.PSObject.Properties['UnresolvedLink']) {
-            return [pscustomobject]@{ Link = $u.UnresolvedLink; LinkType = 'unresolvable link'; Target = $u.Target; RealTarget = 'unresolved'; Frontend = $isFrontend; Reason = $u.Reason; Checkout = $RepoRoot }
-        }
-        return [pscustomobject]@{ Link = $(if ($isFrontend) { $frontend } else { $modules }); LinkType = 'unknown'; Target = 'unknown'; RealTarget = 'unresolved'; Frontend = $isFrontend; Reason = "the guard could not resolve the path: $($_.Exception.Message)"; Checkout = $RepoRoot }
+    $realRoot = $root.Path
+    # A missing frontend is left to npm to report, as before.
+    if (-not [GormlinBuildFinalPath]::EntryExists($frontend)) { return $null }
+    $front = Get-BuildFinalPath -Path $frontend
+    if (-not $front.Path) {
+        return New-BuildModulesRefusal -Link $frontend -Frontend $true -RealTarget 'unresolved' -Checkout $realRoot -Reason "the OS cannot open frontend: $($front.Error)"
     }
+    if (-not (Test-BuildPathWithin -Root $realRoot -Path $front.Path)) {
+        return New-BuildModulesRefusal -Link $frontend -Frontend $true -RealTarget $front.Path -Checkout $realRoot -Reason 'frontend itself is outside this checkout'
+    }
+    if (-not [GormlinBuildFinalPath]::EntryExists($modules)) { return $null }
+    $mods = Get-BuildFinalPath -Path $modules
+    if (-not $mods.Path) {
+        return New-BuildModulesRefusal -Link $modules -Frontend $false -RealTarget 'unresolved' -Checkout $realRoot -Reason "the OS cannot open node_modules: $($mods.Error)"
+    }
+    if (Test-BuildPathWithin -Root $realRoot -Path $mods.Path) { return $null }
+    return New-BuildModulesRefusal -Link $modules -Frontend $false -RealTarget $mods.Path -Checkout $realRoot -Reason 'real target is outside this checkout'
 }

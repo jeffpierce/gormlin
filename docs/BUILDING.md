@@ -26,9 +26,10 @@ powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
 ```
 
 The build refuses to run `npm ci` when `frontend\node_modules` is a junction or
-symbolic link to a place outside the checkout, or to a target it cannot map to
-a drive path (an unmounted volume GUID or other NT namespace path), because
-`npm ci` would delete the target's contents. To build with such a shared module
+symbolic link to a place outside the checkout, or to a target the OS cannot
+open (a dangling link, for one), because `npm ci` would delete the target's
+contents. Inside or outside is decided by the final path Windows itself
+resolves for the checkout and for the link, compared exactly (case-sensitive). To build with such a shared module
 cache on purpose, pass `-LinkedNodeModules`: `npm ci` is skipped and the linked
 modules are used as they are. A `frontend` directory linked outside the
 checkout is refused even with that switch, since `npm run build` writes into
