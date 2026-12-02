@@ -59,13 +59,25 @@ type sweepState struct {
 	nestedGeneration uint64
 	// Compare the re-read run's current end with the same pass reference
 	// instant. A resumed run can have ended again since candidate selection.
-	ageAt  time.Time
-	maxAge time.Duration
-	tally  *sweepTally
+	ageAt           time.Time
+	maxAge          time.Duration
+	removalAttempts int
+	history         *WorktreeSweepHistory
+	tally           *sweepTally
 }
 
 func newSweepState() *sweepState {
-	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}, tally: newSweepTally()}
+	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}, tally: newSweepTally(), history: new(WorktreeSweepHistory)}
+}
+
+func (st *sweepState) removalLimitHit() bool { return st.removalAttempts >= maxSweepRemovals }
+
+func (st *sweepState) beginRemoval() bool {
+	if st.removalLimitHit() {
+		return false
+	}
+	st.removalAttempts++
+	return true
 }
 
 func (st *sweepState) isAged(run *runDoc) bool {
@@ -87,6 +99,9 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 	var cleanupErrors []error
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
+			if st.removalLimitHit() {
+				return errors.Join(cleanupErrors...)
+			}
 			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" && !st.isAged(run) {
 				cause := ""
 				if wt.Cleanup != nil {

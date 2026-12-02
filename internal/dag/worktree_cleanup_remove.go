@@ -104,10 +104,22 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		// Git itself refuses a checkout with untracked or modified files. Only
 		// retire the untracked out/ leaves, after the registration and dirty
 		// checks and still under the command/run-removal fence.
+		if !st.beginRemoval() {
+			if removeErr != nil {
+				return s.recordStuck(ctx, run, task, attempt, st, removeErr)
+			}
+			return nil
+		}
 		if halfDeleted {
 			removeErr = gitworktree.RemoveHalfDeleted(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
-		} else if removeErr = gitworktree.RemoveWorktreeBuildOutput(removeCtx, s.log, wt.Path); removeErr == nil {
-			removeErr = remove(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
+		} else {
+			removeErr = nil
+			if st.isAged(run) && settledRun(run) {
+				removeErr = gitworktree.RemoveWorktreeBuildOutput(removeCtx, s.log, wt.Path)
+			}
+			if removeErr == nil {
+				removeErr = remove(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
+			}
 		}
 		if removeErr == nil {
 			break
@@ -129,7 +141,7 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		if only, _ := gitworktree.OnlyDeletions(ctx, s.log, wt.Path); only {
 			halfDeleted = true // git stopped part way through a checkout proven clean above
 		}
-		if try < 3 && !waitRemovalRetry(ctx, try) {
+		if try < 3 && !st.removalLimitHit() && !waitRemovalRetry(ctx, try) {
 			return ctx.Err()
 		}
 	}
@@ -166,7 +178,7 @@ func waitRemovalRetry(ctx context.Context, try int) bool {
 // set (git status hides those and `git worktree remove` deletes them).
 func (s *Store) keepWorkHeld(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc) (bool, error) {
 	path := attempt.Worktree.Path
-	count, err := gitworktree.WorktreeCleanupPathCount(ctx, s.log, path)
+	count, err := gitworktree.UncommittedPathCount(ctx, s.log, path)
 	if err != nil {
 		return false, err
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,14 +50,16 @@ func TestCreateUnlinksExternalJunctionLeftByPostCheckoutHook(t *testing.T) {
 		t.Fatalf("external junction still present after creation: %v", err)
 	}
 	type event struct {
-		Level, Phase, Path, Target string
+		Level, Phase, Path string
+		ExternalLinks      []string `json:"external_links"`
 	}
 	warned := false
 	for _, line := range bytes.Split(rows.Bytes(), []byte{'\n'}) {
 		var e event
 		if json.Unmarshal(line, &e) == nil && e.Level == "WARN" && e.Phase == "setup" &&
-			e.Path != "" && e.Target != "" && samePath(e.Path, junction) && samePath(e.Target, canary) {
-			warned = true
+			e.Path != "" && samePath(e.Path, path) && len(e.ExternalLinks) == 1 {
+			link, target, ok := strings.Cut(e.ExternalLinks[0], " -> ")
+			warned = ok && samePath(link, junction) && samePath(target, canary)
 		}
 	}
 	if !warned {

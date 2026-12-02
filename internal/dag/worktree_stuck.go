@@ -149,6 +149,9 @@ func (s *Store) finishStuckLeftover(ctx context.Context, run *runDoc, task *task
 	if err != nil {
 		return s.recordStuck(ctx, run, task, attempt, st, err)
 	}
+	if !st.beginRemoval() {
+		return nil
+	}
 	if err := gitworktree.RemoveLeftover(ctx, s.log, path); err != nil {
 		return s.recordStuck(ctx, run, task, attempt, st, err)
 	}

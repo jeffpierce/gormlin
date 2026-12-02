@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,8 +17,8 @@ import (
 // maxListedPaths bounds the kept_dirty list in the receipt; the count is always exact.
 const maxListedPaths = 50
 
-// maxSweepCandidates bounds how many settled runs one pass can offer and recheck.
-const maxSweepCandidates = 64
+// maxSweepRemovals bounds actual removal attempts, not inspected runs.
+const maxSweepRemovals = 64
 
 // sweepTally is what one worktree pass did, for its one receipt.
 type sweepTally struct {
@@ -51,6 +52,16 @@ func newSweepTally() *sweepTally {
 // the older rules (only released reviews, only known build output). A run that
 // is running, held, stopping or not settled is never touched. One INFO receipt.
 func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigger string) error {
+	return new(WorktreeSweepHistory).Sweep(ctx, s, maxAge, trigger)
+}
+
+// WorktreeSweepHistory belongs to one sequential sweep scheduler. A failed
+// prune remains pending for its next pass, even if that pass removes nothing.
+type WorktreeSweepHistory struct {
+	failedPrunes map[string]int
+}
+
+func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.Duration, trigger string) error {
 	started := time.Now()
 	jobs, err := s.jobs()
 	if err != nil {
@@ -61,9 +72,13 @@ func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigge
 		return err
 	}
 	st := newSweepState()
-	st.ageAt, st.maxAge = started, maxAge
+	st.ageAt, st.maxAge, st.history = started, maxAge, h
 	deferred, seen, processed := 0, 0, 0
-	var candidates []*runDoc
+	type sweepCandidate struct {
+		run   *runDoc
+		ended time.Time
+	}
+	var candidates []sweepCandidate
 	for _, job := range rows {
 		seen++
 		if err := ctx.Err(); err != nil {
@@ -81,24 +96,26 @@ func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigge
 		if liveWorktrees(run) == 0 {
 			continue
 		}
-		if ended, source := runEndedAt(run); maxAge > 0 && !ended.IsZero() && started.Sub(ended) >= maxAge {
+		ended, source := runEndedAt(run)
+		if maxAge > 0 && !ended.IsZero() && started.Sub(ended) >= maxAge {
 			s.log.DebugContext(ctx, "DAG worktree sweep: run past the age policy", "module", "dag", "run_id", run.RunID, "run_state", run.State, "ended_at", ended, "ended_at_source", source)
 		}
-		candidates = append(candidates, run)
+		candidates = append(candidates, sweepCandidate{run, ended})
 	}
-	// Newest first: a run started inside another run's worker checkout is always
-	// newer than that run, so its own checkouts are settled before the checkout
-	// it lived in is judged.
+	// Oldest-ended first. A nested checkout still protects its parent via the
+	// ordinary cleanup gate; the parent can be reconsidered on the next pass.
 	sort.SliceStable(candidates, func(i, j int) bool {
-		if a, b := parseTime(candidates[i].CreatedAt), parseTime(candidates[j].CreatedAt); !a.Equal(b) {
-			return a.After(b)
+		a, b := candidates[i], candidates[j]
+		if !a.ended.Equal(b.ended) {
+			return !a.ended.IsZero() && (b.ended.IsZero() || a.ended.Before(b.ended))
 		}
-		return candidates[i].RunID > candidates[j].RunID
+		return a.run.RunID < b.run.RunID
 	})
-	for _, run := range candidates {
-		if processed == maxSweepCandidates {
+	for _, candidate := range candidates {
+		if st.removalLimitHit() {
 			break
 		}
+		run := candidate.run
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -141,7 +158,7 @@ func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigge
 	}
 	s.log.InfoContext(ctx, "DAG worktree sweep complete", "module", "dag", "receipt", true, "trigger", trigger,
 		"delete_after_hours", maxAge.Hours(), "runs_seen", seen, "candidates_processed", processed, "candidates_remaining", len(candidates)-processed,
-		"candidate_limit", maxSweepCandidates, "candidate_limit_hit", processed < len(candidates), "removed", t.removed, "removed_open_review", t.removedOpenReview,
+		"candidate_limit", maxSweepRemovals, "removal_attempts", st.removalAttempts, "candidate_limit_hit", st.removalLimitHit(), "removed", t.removed, "removed_open_review", t.removedOpenReview,
 		"bytes_freed", t.bytesFreed, "kept_dirty_count", len(t.keptDirty), "kept_dirty", listed, "kept_recent", t.keptRecent,
 		"skipped_unsettled", t.skippedUnsettled, "kept_other", keptText(t.kept), "stuck", t.stuck,
 		"runs_with_deferred_cleanup", deferred, "elapsed_ms", time.Since(started).Milliseconds())
@@ -152,10 +169,38 @@ func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigge
 // checkout this pass, and removes each run folder left empty (os.Remove never
 // deletes a folder that still holds anything).
 func (s *Store) finishSweep(ctx context.Context, st *sweepState) {
+	if st.history.failedPrunes == nil {
+		st.history.failedPrunes = make(map[string]int)
+	}
+	repos := make(map[string]bool, len(st.tally.repos)+len(st.history.failedPrunes))
 	for repo := range st.tally.repos {
-		if err := gitworktree.Prune(ctx, s.log, repo); err != nil {
-			s.log.ErrorContext(ctx, "DAG worktree sweep: git worktree prune failed", "module", "dag", "repo", repo, "cause", err.Error(), "effect", "stale worktree records stay until the next pass")
+		repos[repo] = true
+	}
+	for repo := range st.history.failedPrunes {
+		repos[repo] = true
+	}
+	for repo := range repos {
+		previous := st.history.failedPrunes[repo]
+		err := gitworktree.Prune(ctx, s.log, repo)
+		if err == nil {
+			delete(st.history.failedPrunes, repo)
+			if previous != 0 {
+				s.log.InfoContext(ctx, "DAG worktree sweep: git worktree prune recovered", "module", "dag", "repo", repo, "failures", previous)
+			}
+			continue
 		}
+		if ctx.Err() != nil {
+			s.log.InfoContext(ctx, "DAG worktree sweep: git worktree prune interrupted", "module", "dag", "repo", repo, "cause", err.Error())
+			continue
+		}
+		failures := previous + 1
+		st.history.failedPrunes[repo] = failures
+		level := slog.LevelInfo
+		if failures == 3 {
+			level = slog.LevelWarn
+		}
+		s.log.Log(ctx, level, "DAG worktree sweep: git worktree prune failed", "module", "dag", "repo", repo,
+			"cause", err.Error(), "failures", failures, "effect", "stale worktree records stay until the next pass")
 	}
 	for dir := range st.tally.runDirs {
 		if err := os.Remove(dir); err == nil {

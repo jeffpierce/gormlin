@@ -38,6 +38,9 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	if !terminalTaskForCleanup(task) {
 		return nil, nil, nil, false, nil
 	}
+	if !settledRun(run) {
+		return keep("DAG startup kept worktree while the run still has unsettled attempts", "run_not_settled")
+	}
 	// "empty": the task-end offer already removed this checkout and recorded its
 	// branch disposition.
 	// A run past the age policy has its retained checkouts judged again: ignored

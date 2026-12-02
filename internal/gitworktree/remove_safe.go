@@ -153,7 +153,12 @@ func guardCheckoutReparsePoints(ctx context.Context, log *slog.Logger, root, pha
 	if log == nil {
 		log = slog.Default()
 	}
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	type unlinkPlan struct {
+		rel, path, target string
+	}
+	var links []unlinkPlan
+	var external []string
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -174,40 +179,43 @@ func guardCheckoutReparsePoints(ctx context.Context, log *slog.Logger, root, pha
 		if err != nil {
 			return err
 		}
-		if err := unlinkCheckoutReparsePoint(ctx, log, opened, resolvedRoot, rel, info, phase); err != nil {
-			return err
+		target, err := opened.Readlink(rel)
+		if err != nil {
+			return fmt.Errorf("reading reparse target of %q: %w", p, err)
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			target = resolved
+		}
+		if !PathWithin(resolvedRoot, target) {
+			external = append(external, p+" -> "+target)
+			links = append(links, unlinkPlan{rel, p, target})
+		} else if phase != "setup" && info.Mode()&fs.ModeSymlink == 0 {
+			links = append(links, unlinkPlan{rel, p, target})
 		}
 		if d.IsDir() {
 			return fs.SkipDir
 		}
 		return nil
 	})
-}
-
-func unlinkCheckoutReparsePoint(ctx context.Context, log *slog.Logger, root *os.Root, resolvedRoot, rel string, info fs.FileInfo, phase string) error {
-	path := filepath.Join(root.Name(), rel)
-	target, err := root.Readlink(rel)
 	if err != nil {
-		return fmt.Errorf("reading reparse target of %q: %w", path, err)
+		return err
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(path), target)
+	if len(external) != 0 {
+		log.WarnContext(ctx, "external worktree reparse points will be unlinked", "module", "gitworktree",
+			"phase", phase, "path", root, "external_links", external, "effect", "only the links are removed; targets are not touched")
 	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		target = resolved
-	}
-	external := !PathWithin(resolvedRoot, target)
-	if !external && (phase == "setup" || phase == "teardown" && info.Mode()&fs.ModeSymlink != 0) {
-		return nil
-	}
-	if external {
-		log.WarnContext(ctx, "external worktree reparse point will be unlinked", "module", "gitworktree",
-			"phase", phase, "path", path, "target", target, "effect", "only the link is removed; the target is not touched")
-	}
-	// Root.Remove acts on the entry itself without opening the destination,
-	// and cannot leave the checkout if an ancestor changes during the pass.
-	if err := root.Remove(rel); err != nil {
-		return fmt.Errorf("unlinking reparse point %q to %q: %w", path, target, err)
+	for _, link := range links {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Root.Remove acts on the entry itself and cannot leave the checkout
+		// if an ancestor changes after the scan.
+		if err := opened.Remove(link.rel); err != nil {
+			return fmt.Errorf("unlinking reparse point %q to %q: %w", link.path, link.target, err)
+		}
 	}
 	return nil
 }

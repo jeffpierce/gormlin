@@ -25,6 +25,7 @@ func TestPolishSweepRemovesOnlyReproducibleUntrackedOutput(t *testing.T) {
 					t.Error(err)
 				}
 			})
+			agePolishSweepFixture(t, f, "untracked-output")
 			out := filepath.Join(f.worktree.Path, "out")
 			if err := os.Mkdir(out, 0o700); err != nil {
 				t.Fatal(err)
@@ -33,7 +34,7 @@ func TestPolishSweepRemovesOnlyReproducibleUntrackedOutput(t *testing.T) {
 			if dirty {
 				cleanupWrite(t, filepath.Join(f.worktree.Path, "stay.txt"), "unsaved")
 			}
-			if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
+			if err := f.store.SweepWorktrees(context.Background(), 24*time.Hour, "test"); err != nil {
 				t.Fatal(err)
 			}
 			if f.hasPath() != dirty {
@@ -56,6 +57,7 @@ func TestPolishSweepOutputLinkDoesNotTouchItsTarget(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	agePolishSweepFixture(t, f, "untracked-output-link")
 	target := t.TempDir()
 	canary := filepath.Join(target, "canary.txt")
 	cleanupWrite(t, canary, "unrelated data")
@@ -66,7 +68,7 @@ func TestPolishSweepOutputLinkDoesNotTouchItsTarget(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(out, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
+	if err := f.store.SweepWorktrees(context.Background(), 24*time.Hour, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(canary); string(got) != "unrelated data" || err != nil {
@@ -74,6 +76,17 @@ func TestPolishSweepOutputLinkDoesNotTouchItsTarget(t *testing.T) {
 	}
 	if f.hasPath() {
 		t.Fatalf("checkout with only the output link was retained: %s", f.logText)
+	}
+}
+
+func agePolishSweepFixture(t *testing.T, f *cleanupFixture, id seam.OpaqueID) {
+	t.Helper()
+	if err := f.store.mutate(id, func(r *runDoc) error {
+		r.EndedAt = time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339Nano)
+		r.touch()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -105,41 +118,87 @@ func TestPolishSweepRechecksAgeUnderCommandFence(t *testing.T) {
 	}
 }
 
-func TestPolishSweepReportsCandidateCap(t *testing.T) {
+func TestPolishSweepHeldCandidatesDoNotStarveTheOldest(t *testing.T) {
 	f := newAgeFixture(t)
 	t.Cleanup(func() {
 		if err := f.store.homes.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	// Recent retained attempts exercise the candidate cap without real
-	// worktrees or Git processes. Already cleaned runs do not use the budget.
+	old, _, _ := f.add("oldest-removable", ageRun{run: "completed", task: "completed", attempt: "completed", ended: 48 * time.Hour})
+	// These newer checkouts are retained for unsaved work. Looking at them
+	// should not consume the only budget or starve the older removable run.
 	for i := 0; i < 65; i++ {
-		if err := writePolishSweepCandidate(f, fmt.Sprintf("run-%03d", i), "retained_dirty"); err != nil {
+		if err := writePolishSweepCandidate(f, fmt.Sprintf("held-%03d", i), "retained_dirty"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := writePolishSweepCandidate(f, "already-removed", "removed"); err != nil {
-		t.Fatal(err)
-	}
 	f.sweep()
-	for _, want := range []string{"runs_seen=66", "candidates_processed=64", "candidates_remaining=1", "candidate_limit=64", "candidate_limit_hit=true"} {
+	if exists(old) {
+		t.Fatal("older removable checkout was starved by retained candidates")
+	}
+	for _, want := range []string{"runs_seen=66", "candidates_processed=66", "candidates_remaining=0", "removal_attempts=1", "candidate_limit_hit=false"} {
 		if !strings.Contains(f.receipt(), want) {
 			t.Errorf("receipt missing %q: %s", want, f.receipt())
 		}
 	}
+	rows := f.logText.String()
+	removed, kept := strings.Index(rows, "DAG terminal worktree removed"), strings.Index(rows, "DAG startup kept worktree already retained")
+	if removed < 0 || kept < removed {
+		t.Fatalf("oldest removable checkout was not processed before newer held ones: %s", rows)
+	}
 }
 
-func TestPolishSweepPruneFailureNamesTheErrorAtErrorLevel(t *testing.T) {
+func TestPolishSweepRemovalBudgetStopsBeforeTheNextCheckout(t *testing.T) {
+	f := newAgeFixture(t)
+	t.Cleanup(func() {
+		if err := f.store.homes.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	f.store.SetWorktreeCleanupReview(cleanupReviewGate(true))
+	old := ageRun{run: "completed", task: "completed", attempt: "completed", ended: 48 * time.Hour}
+	first, _, _ := f.add("first-removal", old)
+	second, _, _ := f.add("last-removal", old)
+	st := newSweepState()
+	st.removalAttempts = maxSweepRemovals - 1
+	for _, id := range []seam.OpaqueID{"first-removal", "last-removal"} {
+		if err := f.store.cleanupTerminalRunWith(f.ctx, id, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exists(first) || !exists(second) || !st.removalLimitHit() || st.removalAttempts != maxSweepRemovals {
+		t.Fatalf("removal budget not enforced: first=%v second=%v count=%d", exists(first), exists(second), st.removalAttempts)
+	}
+}
+
+func TestPolishSweepPruneWarnsThirdFailureAndRecoversOnce(t *testing.T) {
 	var rows strings.Builder
 	s := &Store{log: slog.New(slog.NewTextHandler(&rows, nil))}
 	st := newSweepState()
 	repo := t.TempDir()
 	st.tally.repos[repo] = true
+	for i := 0; i < 4; i++ {
+		s.finishSweep(context.Background(), st)
+		delete(st.tally.repos, repo)
+	}
+	cleanupGit(t, repo, "init", "--quiet", "-b", "main")
 	s.finishSweep(context.Background(), st)
-	if !strings.Contains(rows.String(), "level=ERROR") || !strings.Contains(rows.String(), "git worktree prune failed") ||
-		!strings.Contains(rows.String(), "not a git repository") {
-		t.Fatalf("prune failure not reported at ERROR with cause: %s", rows.String())
+	s.finishSweep(context.Background(), st)
+	failure, recovered := "git worktree prune failed", "git worktree prune recovered"
+	var levels []string
+	for _, line := range strings.Split(rows.String(), "\n") {
+		if strings.Contains(line, failure) {
+			level := strings.Fields(line)[1]
+			levels = append(levels, level)
+			if !strings.Contains(line, "not a git repository") {
+				t.Errorf("prune log lost its cause: %s", line)
+			}
+		}
+	}
+	if strings.Join(levels, ",") != "level=INFO,level=INFO,level=WARN,level=INFO" ||
+		strings.Count(rows.String(), recovered) != 1 || !strings.Contains(rows.String(), "failures=4") {
+		t.Fatalf("incorrect prune streak: %s", rows.String())
 	}
 }
 

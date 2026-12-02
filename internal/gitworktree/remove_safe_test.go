@@ -46,16 +46,19 @@ func TestRemoveNeverFollowsAJunctionIntoItsTarget(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(path, "node_modules"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(path, "node_modules", "linked"), canary).CombinedOutput(); err != nil {
-		t.Fatalf("mklink /J: %v: %s", err, out)
+	for _, link := range []string{"linked-one", "linked-two"} {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(path, "node_modules", link), canary).CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J: %v: %s", err, out)
+		}
 	}
 	var rows bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&rows, nil))
 	if err := Remove(ctx, logger, repo, path); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "external worktree reparse point") ||
-		!strings.Contains(got, "target=") || !strings.Contains(got, "canary") || !strings.Contains(got, "linked") {
+	if got := rows.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "external worktree reparse points") ||
+		!strings.Contains(got, "external_links=") || strings.Count(got, " -> ") != 2 ||
+		!strings.Contains(got, "canary") || !strings.Contains(got, "linked-one") || !strings.Contains(got, "linked-two") {
 		t.Fatalf("missing path/target WARN for the junction: %s", got)
 	}
 	got, err := os.ReadFile(filepath.Join(canary, "keep.js"))

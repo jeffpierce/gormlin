@@ -35,3 +35,26 @@ func TestSweepReportsLostSettingsAndJobStoreAtErrorWithCause(t *testing.T) {
 		}
 	}
 }
+
+func TestSweepFailuresReportOneErrorAndOneRecoveryPerStreak(t *testing.T) {
+	ctx := context.Background()
+	var rows strings.Builder
+	log := slog.New(slog.NewTextHandler(&rows, nil))
+	for _, label := range []string{"settings", "deferred"} {
+		var streak sweepFailureStreak
+		for _, err := range []error{errors.New("cause A"), errors.New("cause B"), errors.New("cause C"), nil, nil, errors.New("cause D"), nil} {
+			streak.observe(ctx, log, err, label+" failed", label+" recovered")
+		}
+		var levels []string
+		for _, line := range strings.Split(rows.String(), "\n") {
+			if strings.Contains(line, label+" failed") || strings.Contains(line, label+" recovered") {
+				levels = append(levels, strings.Fields(line)[1])
+			}
+		}
+		if strings.Join(levels, ",") != "level=ERROR,level=INFO,level=INFO,level=INFO,level=ERROR,level=INFO" ||
+			!strings.Contains(rows.String(), `cause="cause C" failures=3`) ||
+			!strings.Contains(rows.String(), label+` recovered" module=dag failures=3`) {
+			t.Fatalf("incorrect failure/recovery streak: %s", rows.String())
+		}
+	}
+}

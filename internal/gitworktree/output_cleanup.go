@@ -40,6 +40,11 @@ func RemoveWorktreeBuildOutput(ctx context.Context, log *slog.Logger, path strin
 	if len(paths) == 0 {
 		return nil
 	}
+	// Batch outside links for the entire checkout before any output is
+	// removed. The later Git-removal guard will not log these links again.
+	if err := guardCheckoutReparsePoints(ctx, log, path, "build_output"); err != nil {
+		return fail("worktree_output_links", "Cannot guard links in worktree %q before removing build output: %v", path, err)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -52,25 +57,18 @@ func RemoveWorktreeBuildOutput(ctx context.Context, log *slog.Logger, path strin
 		return err
 	}
 	defer root.Close()
-	if log == nil {
-		log = slog.Default()
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := removeOutputLeaf(ctx, log, root, resolvedRoot, name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeOutputLeaf(root, name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fail("worktree_output_remove", "Cannot remove build output %q in %q: %v", name, path, err)
 		}
 	}
 	return nil
 }
 
-func removeOutputLeaf(ctx context.Context, log *slog.Logger, root *os.Root, resolvedRoot, path string) error {
+func removeOutputLeaf(root *os.Root, path string) error {
 	// Localize rejects cross-platform special names (e.g. Windows devices).
 	local, err := filepath.Localize(path)
 	if err != nil {
@@ -83,10 +81,10 @@ func removeOutputLeaf(ctx context.Context, log *slog.Logger, root *os.Root, reso
 		if err != nil {
 			return err
 		}
-		if worktreeReparsePoint(info) {
-			// Remove the link itself, never a child below it, and name any
-			// external target at the same severity as the full checkout guard.
-			return unlinkCheckoutReparsePoint(ctx, log, root, resolvedRoot, p, info, "build_output")
+		if worktreeReparsePoint(info) && info.Mode()&fs.ModeSymlink == 0 {
+			// The batch guard removed all junctions. Do not silently handle
+			// one introduced after that scan or traverse its children.
+			return &os.PathError{Op: "remove output through a new reparse point", Path: p, Err: os.ErrInvalid}
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
 			return root.Remove(p)
