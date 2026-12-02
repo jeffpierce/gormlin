@@ -66,10 +66,9 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	replacedUpdatedAt, replacedState, replacedAttempt := run.UpdatedAt, run.State, run.Attempt
 	if in.Action == "stop" {
 		if run.State != indexStateQueued && run.State != indexStateRunning {
+			// The original Stop recorded the request before releasing the
+			// snapshot lock. An idempotent repeat cannot reassign its actor.
 			s.store.mu.Unlock()
-			if run.State == indexStateStopping {
-				s.cancelRun(in.Database, run.RunID, run.Attempt)
-			}
 			return s.controlUnchangedRun(in, writer, run, "not_live"), nil
 		}
 		run.State, run.Revision, run.UpdatedAt = indexStateStopping, run.Revision+1, indexNow()
@@ -109,6 +108,11 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The index control could not be persisted.", "snapshot_save_failed")
 	}
+	if in.Action == "stop" {
+		// A worker can see the stopping state as soon as the snapshot lock
+		// is released. Record the actor before it can end its unit.
+		s.cancelRun(in.Database, run.RunID, run.Attempt, indexStopRequest(ctx))
+	}
 	s.changed(in.Database)
 	s.store.mu.Unlock()
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
@@ -119,7 +123,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		"control", in.Action, "config_revision", run.Profile.ConfigRevision, "model", run.Profile.Model,
 		"model_digest", run.Profile.ModelDigest)
 	if in.Action == "stop" {
-		s.cancelRun(in.Database, run.RunID, run.Attempt)
 		return indexRunWire(run), nil
 	}
 	if !s.launch(ctx, in.Database, run.RunID, run.Attempt) {
@@ -129,14 +132,28 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	return indexRunWire(run), nil
 }
 
-func (s *IndexService) cancelRun(database, runID string, attempt int) bool {
+func indexStopRequest(ctx context.Context) seam.CancelRequest {
+	actor, ok := seam.CancelActorFrom(ctx)
+	if !ok {
+		actor = seam.CancelActor{Actor: seam.CancelActorUnattributed, Via: "palace.index.control"}
+	}
+	return seam.CancelRequest{Actor: actor.Actor, Via: actor.Via, Reason: "Palace index maintenance was stopped."}
+}
+
+func (s *IndexService) cancelRun(database, runID string, attempt int, request seam.CancelRequest) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if handle := s.active[database]; handle != nil && handle.runID == runID && handle.attempt == attempt && handle.cancel != nil {
-		handle.cancel()
-		return true
+	handle := s.active[database]
+	if handle == nil || handle.runID != runID || (handle.attempt != 0 && handle.attempt != attempt) {
+		return
 	}
-	return false
+	if handle.cancel != nil {
+		handle.cancel(request)
+	} else if handle.stop == nil {
+		// Start/resume has committed a queued run but may not have handed
+		// its reservation to a worker yet. The worker inherits this request.
+		handle.stop = &request
+	}
 }
 
 func recomputeIndexCounts(run *indexRun) {
