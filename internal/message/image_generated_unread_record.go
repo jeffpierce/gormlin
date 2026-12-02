@@ -2,6 +2,8 @@ package message
 
 import (
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -11,29 +13,47 @@ import (
 // carrying it sends the note, which an operator can fix.
 const unreadRepeatWarnAt = 3
 
-// unreadRecordLimit bounds the objects the process remembers. When it is
-// full the record stops taking new objects (one INFO says so) and keeps the
-// ones it has, so an object already reported is never reported again.
+// Bound the tracked objects. Discard old one-off failures before refusing a
+// new object; never evict a permanent ERROR or an emitted WARN just to make room.
 const unreadRecordLimit = 4096
 
+const unreadWarnAfter = 30 * time.Second
+
+// Keep only this many IDs per object. Completed operations cannot redispatch,
+// so they can be dropped without changing the accumulated distinct count.
+// If all slots are occupied by live operations, do not evict a live ID and
+// accidentally double-count it. The recovery then reports a lower bound.
+const unreadOperationLimit = 64
+
+var generatedImageReaderErrorReported atomic.Bool
+
 type unreadOutage struct {
-	image         unreadImage
-	lastOperation seam.OpaqueID
-	operations    int
-	warned        bool
+	first, last  time.Time
+	seen         map[seam.OpaqueID]struct{}
+	operations   int
+	warned       bool
+	countBounded bool
+}
+
+type unreadWarning struct {
+	image      unreadImage
+	operations int
 }
 
 type unreadRecovery struct {
-	uri        string
-	operations int
+	uri          string
+	operations   int
+	countBounded bool
 }
 
 // unreadEvents is what one request's reads add to the record.
 type unreadEvents struct {
-	lost      []unreadImage    // first time this process finds the object lost: ERROR
-	sustained []unreadImage    // a temporary failure reached unreadRepeatWarnAt operations: WARN
-	recovered []unreadRecovery // a warned outage ended with a good read: INFO
-	saturated bool             // the record became full just now: one INFO
+	readerMissing *unreadImage
+	countBounded  []string
+	lost          []unreadImage    // first permanent read failure in this process: ERROR
+	sustained     []unreadWarning  // a temporary failure reached the count or duration threshold: WARN
+	recovered     []unreadRecovery // a warned outage ended with a good read: INFO
+	saturated     bool             // the record became full just now: one INFO
 }
 
 // generatedUnreadRecord remembers, for the life of the process and keyed by
@@ -48,18 +68,38 @@ type generatedUnreadRecord struct {
 
 // record counts this operation for each unread object (a tool-loop redispatch
 // of the same operation counts once) and ends the outage of each object read.
-func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnread) (ev unreadEvents) {
+func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnread) unreadEvents {
+	return r.recordAt(operation, u, time.Time{})
+}
+
+func (r *generatedUnreadRecord) recordAt(operation seam.OpaqueID, u generatedUnread, now time.Time) unreadEvents {
+	return r.recordWithLive(operation, u, now, nil)
+}
+
+// live reports whether an operation can still redispatch. The caller owns its
+// view of active operations for the duration of this call.
+func (r *generatedUnreadRecord) recordWithLive(operation seam.OpaqueID, u generatedUnread, now time.Time, live func(seam.OpaqueID) bool) (ev unreadEvents) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if now.IsZero() {
+		now = time.Now()
+	}
 	for _, uri := range u.read {
 		if outage, ok := r.outages[uri]; ok {
 			delete(r.outages, uri)
 			if outage.warned {
-				ev.recovered = append(ev.recovered, unreadRecovery{uri: uri, operations: outage.operations})
+				ev.recovered = append(ev.recovered, unreadRecovery{uri: uri, operations: outage.operations, countBounded: outage.countBounded})
 			}
 		}
 	}
 	for _, image := range u.images {
+		if image.code == reasonImageStoreUnavailable {
+			// Wiring is shared by every object, including objects never tracked.
+			if generatedImageReaderErrorReported.CompareAndSwap(false, true) {
+				ev.readerMissing = &image
+			}
+			continue
+		}
 		if _, reported := r.lost[image.uri]; reported {
 			continue
 		}
@@ -67,7 +107,7 @@ func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnrea
 		if !tracked && !r.room(&ev) {
 			continue
 		}
-		if image.lost() {
+		if image.permanent() {
 			delete(r.outages, image.uri)
 			if r.lost == nil {
 				r.lost = map[string]struct{}{}
@@ -80,16 +120,35 @@ func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnrea
 			if r.outages == nil {
 				r.outages = map[string]*unreadOutage{}
 			}
-			outage = &unreadOutage{}
+			outage = &unreadOutage{first: now, seen: map[seam.OpaqueID]struct{}{}}
 			r.outages[image.uri] = outage
 		}
-		if outage.operations > 0 && outage.lastOperation == operation {
+		outage.last = now
+		if _, seen := outage.seen[operation]; seen {
 			continue
 		}
-		outage.image, outage.lastOperation, outage.operations = image, operation, outage.operations+1
-		if outage.operations == unreadRepeatWarnAt && !outage.warned {
+		if len(outage.seen) >= unreadOperationLimit && live != nil {
+			for id := range outage.seen {
+				if !live(id) {
+					delete(outage.seen, id)
+				}
+			}
+		}
+		if len(outage.seen) >= unreadOperationLimit {
+			if !outage.countBounded {
+				outage.countBounded = true
+				ev.countBounded = append(ev.countBounded, image.uri)
+			}
+			continue
+		}
+		outage.seen[operation] = struct{}{}
+		outage.operations++
+		operations := outage.operations
+		// A later failed read must confirm the timed streak; a solitary
+		// failure might already have healed without another observation.
+		if !outage.warned && (operations >= unreadRepeatWarnAt || (operations >= 2 && now.Sub(outage.first) >= unreadWarnAfter)) {
 			outage.warned = true
-			ev.sustained = append(ev.sustained, image)
+			ev.sustained = append(ev.sustained, unreadWarning{image: image, operations: operations})
 		}
 	}
 	return ev
@@ -99,6 +158,20 @@ func (r *generatedUnreadRecord) record(operation seam.OpaqueID, u generatedUnrea
 // the record saturated, once per process.
 func (r *generatedUnreadRecord) room(ev *unreadEvents) bool {
 	if len(r.lost)+len(r.outages) < unreadRecordLimit {
+		return true
+	}
+	// An old, unwarned entry is expendable. Reported entries are retained so
+	// a later failure without an intervening good read cannot WARN twice.
+	var oldest string
+	var at time.Time
+	found := false
+	for uri, outage := range r.outages {
+		if !outage.warned && (!found || outage.last.Before(at)) {
+			oldest, at, found = uri, outage.last, true
+		}
+	}
+	if found {
+		delete(r.outages, oldest)
 		return true
 	}
 	if !r.saturated {

@@ -69,16 +69,33 @@ func chatProfileFor(model string) chatProfile {
 }
 
 // capabilitiesFor publishes the facts the composer and request capture read:
-// effort levels for a model Google lists as thinking, and image input for the
-// multimodal Gemini and Gemma chat families.
+// effort levels for a model Google lists as thinking, and input modalities
+// from inventory when present, with a conservative fallback for specialist models.
 func capabilitiesFor(model modelWire) *seam.ModelCapabilities {
 	id := strings.TrimPrefix(strings.ToLower(model.Name), "models/")
 	out := &seam.ModelCapabilities{}
 	if model.Thinking != nil && *model.Thinking {
 		out.Effort = thinkingControlFor(id).effortCapability()
 	}
-	if strings.HasPrefix(id, "gemini-") || strings.HasPrefix(id, "gemma-4") {
-		out.InputModalities = []string{"text", "image"}
+	reported := model.InputModalities
+	if len(reported) == 0 {
+		reported = model.SupportedInputModalities
+	}
+	for _, modality := range reported {
+		kind := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modality)), "modality_")
+		if kind != "" {
+			out.InputModalities = append(out.InputModalities, kind)
+		}
+	}
+	if len(out.InputModalities) == 0 {
+		switch {
+		case strings.Contains(id, "-tts"):
+			out.InputModalities = []string{"text"} // the Gemini TTS API accepts text, not images
+		case strings.Contains(id, "transcribe") || strings.Contains(id, "audio-only") || strings.Contains(id, "native-audio"):
+			out.InputModalities = []string{"audio"}
+		case strings.HasPrefix(id, "gemini-") || strings.HasPrefix(id, "gemma-4"):
+			out.InputModalities = []string{"text", "image"}
+		}
 	}
 	if out.Effort == nil && len(out.InputModalities) == 0 {
 		return nil

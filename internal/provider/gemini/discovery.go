@@ -24,6 +24,8 @@ type modelWire struct {
 	InputTokenLimit            *int64   `json:"inputTokenLimit"`
 	OutputTokenLimit           *int64   `json:"outputTokenLimit"`
 	SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+	InputModalities            []string `json:"inputModalities,omitempty"`
+	SupportedInputModalities   []string `json:"supportedInputModalities,omitempty"`
 	// Thinking is Google's "this model thinks" fact. It decides whether the
 	// model advertises effort levels; absent means it does not think.
 	Thinking *bool `json:"thinking,omitempty"`
