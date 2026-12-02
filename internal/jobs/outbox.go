@@ -9,6 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A successfully read job proved its queue projection is not its retained result.
+var errStaleOutboxRow = jobErr(seam.CodeJobConflict, "the queued result does not match the retained result; its delivery was not recorded")
+
 var _ seam.JobResultOutbox = (*Store)(nil)
 
 // The bounded in-process queue is refilled from retained job delivery records.
@@ -31,7 +34,7 @@ func (s *Store) retainedOutboxRow(row seam.JobResultOutboxRecord) (body, seam.Jo
 		return body{}, seam.JobResultOutboxRecord{}, err
 	}
 	if b.Delivery == nil || b.Delivery.ResultID != row.ResultID || !reflect.DeepEqual(b.Delivery.Result, row.Result) {
-		return body{}, seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "this job result was replaced by a newer one; its delivery was not recorded")
+		return body{}, seam.JobResultOutboxRecord{}, errStaleOutboxRow
 	}
 	current := *b.Delivery
 	// An enrolled receipt from a previous host remains subject to transcript
@@ -73,7 +76,8 @@ func (s *Store) PendingJobResults(ctx context.Context, limit int) ([]seam.JobRes
 	if _, err := s.refillOutbox(ctx); err != nil {
 		return nil, err
 	}
-	return s.queuedRows(limit)
+	rows, _, err := s.queuedRows(limit)
+	return rows, err
 }
 
 func (s *Store) RecordJobResultDelivery(ctx context.Context, resultID seam.OpaqueID, expectedRevision int64, delivery seam.JobResultDelivery) (seam.JobResultOutboxRecord, error) {
