@@ -63,7 +63,7 @@ func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle)
 			}
 		case "output":
 			var page seam.JobOutputPage
-			page, err = service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor, MaxBytes: value(p.MaxBytes)})
+			page, err = service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor, MaxBytes: value(p.MaxBytes), DecodeWindowsText: true})
 			if err == nil {
 				logReadTarget(ctx, actor, p.Action, page.Coverage.JobTarget, p.JobAttemptID)
 				var redacted int
