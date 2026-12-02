@@ -7,9 +7,9 @@ package palace
 // same Generation (the automatic whiff asks one per prompt segment) carries a
 // corpus cache in its context, and every query after the first reuses that work
 // instead of rebuilding it. The cache key holds everything the work reads, the
-// Generation included, so a cached corpus never answers for other bytes. The
-// whiff's corpora are also retained by the service across turns, one per
-// database and selection (recall_corpus_shared.go).
+// Generation included, so a cached corpus never answers for other bytes. Every
+// recall's corpora, explicit or whiff, are also retained by the service across
+// calls, one per database and selection (recall_corpus_shared.go).
 
 import (
 	"context"
@@ -51,8 +51,8 @@ type recallCorpusCache struct {
 
 type recallCorpusCacheKey struct{}
 
-// withRecallCorpusCache gives one operation its own corpus cache. Recalls made
-// with any other context build their corpus fresh, as every call always has.
+// withRecallCorpusCache gives one operation its own corpus cache. Every recall
+// also reuses the service's retained corpus for the same Generation.
 func withRecallCorpusCache(ctx context.Context) context.Context {
 	return context.WithValue(ctx, recallCorpusCacheKey{}, &recallCorpusCache{entries: map[recallCorpusKey]*recallCorpus{}})
 }
@@ -74,15 +74,21 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 			unit.Count("corpus.reused_operation", 1)
 			return cached, true, nil
 		}
-		// The operation opted into reuse: a corpus an earlier turn built for
-		// this exact Generation answers for it.
-		if held := s.corpora.get(key); held != nil {
+	}
+	// A corpus an earlier recall or whiff built for this exact Generation and
+	// selection answers for it: explicit recall shares the retained corpora
+	// too (gormlin_bugs:580), so a recall pays the build once per Generation.
+	// The key names the archive filter only, so a pool narrowed by any other
+	// filter field is built for its own call and never retained.
+	shared := normalized.Filter == RecallPoolFilter{Archive: normalized.Filter.Archive}
+	if held := s.corpora.get(key); shared && held != nil {
+		if cache != nil {
 			cache.mu.Lock()
 			cache.entries[key] = held
 			cache.mu.Unlock()
-			unit.Count("corpus.reused_retained", 1)
-			return held, true, nil
 		}
+		unit.Count("corpus.reused_retained", 1)
+		return held, true, nil
 	}
 	started := time.Now()
 	corpus, err := s.buildRecallCorpus(ctx, view, normalized, profile, log)
@@ -90,18 +96,22 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 		return nil, false, err
 	}
 	unit.Count("corpus.built", 1)
+	unit.Set("corpus_build_ms", time.Since(started).Milliseconds())
 	if cache != nil {
 		cache.mu.Lock()
 		cache.entries[key] = corpus
 		cache.mu.Unlock()
-		replaced, size, retained := s.corpora.put(key, corpus, time.Since(started))
-		// approx_bytes is the whole heap this corpus keeps alive, derived from
-		// the real sizes of its pool and maps (recall_corpus_footprint.go);
-		// text_bytes and vector_bytes are the pool's share of it.
-		log.Debug("recall_corpus_retained", "pool", len(corpus.pool), "build_ms", time.Since(started).Milliseconds(),
-			"replaced_older_generation", replaced, "approx_bytes", size.owned, "text_bytes", size.text, "vector_bytes", size.vectors,
-			"retained_all_databases_bytes", retained)
 	}
+	if !shared {
+		return corpus, false, nil
+	}
+	replaced, size, retained := s.corpora.put(key, corpus, time.Since(started))
+	// approx_bytes is the whole heap this corpus keeps alive, derived from
+	// the real sizes of its pool and maps (recall_corpus_footprint.go);
+	// text_bytes and vector_bytes are the pool's share of it.
+	log.Debug("recall_corpus_retained", "pool", len(corpus.pool), "build_ms", time.Since(started).Milliseconds(),
+		"replaced_older_generation", replaced, "approx_bytes", size.owned, "text_bytes", size.text, "vector_bytes", size.vectors,
+		"retained_all_databases_bytes", retained)
 	return corpus, false, nil
 }
 

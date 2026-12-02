@@ -143,7 +143,14 @@ func (s *FieldStats) addMemory(m *Memory) {
 	s.TotalDocs = len(s.DocumentIDs)
 }
 
+// ensure fills what an older or hand-built FieldStats lacks. A complete one is
+// left untouched, so a built FieldStats that concurrent recalls share through a
+// retained corpus is only ever read (gormlin_bugs:570: ensure wrote TotalDocs
+// on every read, racing parallel recalls).
 func (s *FieldStats) ensure() {
+	if s.complete() {
+		return
+	}
 	if s.Fields == nil {
 		s.Fields = make(map[string]*FieldStatsField, len(fieldStatsFields))
 	}
@@ -249,4 +256,17 @@ func fieldStatsMemoryTokens(m *Memory, field string) []string {
 		tokens = append(tokens, TokenizeFieldStats(value)...)
 	}
 	return tokens
+}
+
+func (s *FieldStats) complete() bool {
+	if s.Fields == nil || s.DocumentIDs == nil || s.TotalDocs != len(s.DocumentIDs) {
+		return false
+	}
+	for _, name := range fieldStatsFields {
+		f := s.Fields[name]
+		if f == nil || f.TermFrequency == nil || f.DocumentFrequency == nil || f.DocumentLengths == nil {
+			return false
+		}
+	}
+	return true
 }

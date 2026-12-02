@@ -10,11 +10,13 @@ package palace
 // 29.6 s across 53 turns, AnchorIndex.Rebuild's regexes alone 20.7 s). The
 // corpus reads nothing but one Generation (recall_corpus.go), and a Generation
 // never changes once published, so a corpus built for it answers for it
-// forever. The service therefore keeps, for every operation that opted into
-// reuse (withRecallCorpusCache: the whiff), the LATEST corpus per database and
+// forever. The service therefore keeps the LATEST corpus per database and
 // selection: a new Generation replaces it, and the slot count is bounded.
-// Explicit recall does not opt in and builds its corpus fresh, as before.
-// Nothing here changes what any query returns; it only stops paying twice.
+// Explicit recall shares the slots too (gormlin_bugs:580: at 30,000 memories
+// the rebuild was 59% of an explicit recall). A retained corpus is read by
+// concurrent recalls, so nothing in it is written after its build (FieldStats
+// ensure, gormlin_bugs:570). Nothing here changes what any query returns; it
+// only stops paying twice.
 
 import (
 	"sync"
