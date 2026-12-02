@@ -71,3 +71,106 @@ func TestCappedSummaryFallsBackOn4096Window(t *testing.T) {
 		t.Fatalf("text=%q err=%v attempts=%d", text, err, len(requests))
 	}
 }
+
+const retryAttributionMarker = "ATTRIBUTION (source fragment): "
+
+func retryTestSource() string {
+	return `{"prior_summary":"","removed_source_data":[{"assistant_data":[],"at":"2026-12-02T12:00:00Z","input_author":"operator","kind":"committed_entry","user_data":[{"author":"operator","text":"` +
+		strings.Repeat("request ", 6000) + `","type":"text"}]}],"summarized_turns":[]}`
+}
+
+// cappedThenOK answers the first request with an output cap and records every request.
+func cappedThenOK(requests *[]seam.DispatchRequest) *fakeAdapter {
+	return &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		*requests = append(*requests, req)
+		if len(*requests) == 1 {
+			return seam.DispatchOutcome{StopReason: seam.StopReasonMaxTokens}, nil
+		}
+		_ = sink.Emit(seam.StreamEvent{EventType: seam.StreamContentDelta, Delta: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "REQUESTS: continue"}}}})
+		return seam.DispatchOutcome{StopReason: seam.StopReasonEndTurn}, nil
+	}}
+}
+
+func retryChunkText(req seam.DispatchRequest) string { return req.Command.Input.Blocks[1].Text }
+
+func runCappedRetry(t *testing.T, view, source string, window int64) (requests []seam.DispatchRequest, used int, retryErr error) {
+	t.Helper()
+	adapter := cappedThenOK(&requests)
+	a := samplingAuthority(&samplingUsage{})
+	job := samplingTurnJob(adapter)
+	base := *job.policyOuterRequest
+	budget := contextSummaryBudget{ProviderWindow: window, Scale: 1}
+	first, firstUsed, estimate, err := nextContextSummaryChunkWithin(base, view, "", source, budget.inputLimit(2048), 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, used, _, _, retryErr = a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, view, "", source, budget, 2048, firstUsed, estimate, false, nil, nil, 1)
+	return requests, used, retryErr
+}
+
+func TestAttributedRetryChunkCutsInsideBlockWithAttribution(t *testing.T) {
+	source := retryTestSource()
+	requests, used, err := runCappedRetry(t, contextplan.SourceViewAttributed, source, 16384)
+	if err != nil || len(requests) != 2 {
+		t.Fatalf("err=%v requests=%d", err, len(requests))
+	}
+	retry := requests[1]
+	if !retry.ContextSummaryRetry || retry.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
+		t.Fatalf("second request is not the normal retry: retry=%v", retry.ContextSummaryRetry)
+	}
+	chunk := retryChunkText(retry)
+	if used <= 0 || used >= len(source) || !strings.Contains(chunk, "request request") || !strings.Contains(chunk, retryAttributionMarker) {
+		t.Fatalf("retry chunk not an attributed fragment: used=%d of %d attribution=%v", used, len(source), strings.Contains(chunk, retryAttributionMarker))
+	}
+	for _, want := range []string{`"at":"2026-12-02T12:00:00Z"`, `"input_author":"operator"`, `"author":"operator"`} {
+		if !strings.Contains(chunk, want) {
+			t.Fatalf("retry fragment missing %s", want)
+		}
+	}
+}
+
+func TestLegacyRetryChunkIsUnattributedAndUnchanged(t *testing.T) {
+	source := retryTestSource()
+	requests, used, err := runCappedRetry(t, contextplan.SourceViewCanonical, source, 16384)
+	if err != nil || len(requests) != 2 {
+		t.Fatalf("err=%v requests=%d", err, len(requests))
+	}
+	budget := contextSummaryBudget{ProviderWindow: 16384, Scale: 1}
+	want, wantUsed, _, err := nextContextSummaryChunkWithin(requests[1], contextplan.SourceViewCanonical, "", source, budget.inputLimit(4096), 4096)
+	if err != nil || used != wantUsed || retryChunkText(requests[1]) != retryChunkText(want) || strings.Contains(retryChunkText(requests[1]), "ATTRIBUTION") {
+		t.Fatalf("legacy retry changed: used=%d want=%d err=%v", used, wantUsed, err)
+	}
+	if !strings.HasSuffix(retryChunkText(requests[1]), source[:used]) {
+		t.Fatal("legacy retry chunk is not the plain source prefix")
+	}
+}
+
+func TestAttributedCompactFallbackKeepsAttributionAndFits(t *testing.T) {
+	var sent seam.DispatchRequest
+	adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		sent = req
+		_ = sink.Emit(seam.StreamEvent{EventType: seam.StreamContentDelta, Delta: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "REQUESTS: continue"}}}})
+		return seam.DispatchOutcome{StopReason: seam.StopReasonEndTurn}, nil
+	}}
+	a := samplingAuthority(&samplingUsage{})
+	job := samplingTurnJob(adapter)
+	source, budget := retryTestSource(), contextSummaryBudget{ProviderWindow: 16384, Scale: 1}
+	_, used, estimate, _, err := a.compactSummaryFallback(context.Background(), job, adapter, *job.policyOuterRequest, contextplan.SourceViewAttributed, "", source, budget, 2048, 12, 0, nil, 0, nil, 1, errContextSummaryRetryNoSpace)
+	chunk := retryChunkText(sent)
+	if err != nil || used <= 0 || used >= len(source) || sent.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction ||
+		!strings.Contains(chunk, retryAttributionMarker) || !strings.Contains(chunk, `"input_author":"operator"`) {
+		t.Fatalf("err=%v used=%d of %d compact=%v chunk attributed=%v", err, used, len(source), sent.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction, strings.Contains(chunk, retryAttributionMarker))
+	}
+	if limit := budget.inputLimit(1024); estimate > limit || estimate != contextplan.Estimate(sent) {
+		t.Fatalf("estimate %d exceeds limit %d or differs from request estimate %d", estimate, limit, contextplan.Estimate(sent))
+	}
+}
+
+func TestAttributedRetryOnSuffixFallsBackToPlainChunk(t *testing.T) {
+	source := retryTestSource()
+	suffix := source[len(source)/2:]
+	requests, used, err := runCappedRetry(t, contextplan.SourceViewAttributed, suffix, 16384)
+	if err != nil || len(requests) != 2 || used <= 0 || strings.Contains(retryChunkText(requests[1]), retryAttributionMarker) {
+		t.Fatalf("suffix retry: err=%v requests=%d used=%d", err, len(requests), used)
+	}
+}
