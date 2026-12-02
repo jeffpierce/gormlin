@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -34,7 +35,27 @@ type dimsFixture struct {
 	refuse       atomic.Int32 // this many first requests are refused as over-context
 	hold         atomic.Value // func(request number), called before each reply
 	posts, other atomic.Int32
-	logs         bytes.Buffer
+	logs         dimsLogBuffer
+}
+
+// dimsLogBuffer is the fixture's log sink. Index workers write to it while the
+// test reads it, so it is locked (a -race report at :264 against
+// index_worker.go's logging otherwise).
+type dimsLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *dimsLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *dimsLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func newDimsFixture(t *testing.T, dims int) *dimsFixture {

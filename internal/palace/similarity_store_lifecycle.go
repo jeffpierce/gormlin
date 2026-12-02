@@ -4,7 +4,7 @@ import "errors"
 
 // Close retires registered similarity data without holding the Store mutex,
 // and stops the citation retry loop (its pending rows are in the catalog file
-// and resume on the next Open).
+// and resume on the next Open), and closes the embedder's connection pool.
 func (s *Store) Close() error {
 	if s == nil {
 		return nil
@@ -21,6 +21,7 @@ func (s *Store) Close() error {
 	projections := s.similarityProjections
 	s.similarityProjections, s.similarityPrimary = nil, nil
 	s.similarityMu.Unlock()
+	s.embeddingPool.close(s.log)
 	var err error
 	for p := range projections {
 		err = errors.Join(err, p.Close())

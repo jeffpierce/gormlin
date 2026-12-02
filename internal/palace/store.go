@@ -28,6 +28,7 @@ type Store struct {
 	embedding             EmbeddingConfig
 	embeddingReader       func(context.Context) (EmbeddingConfig, error)
 	embeddingGate         chan struct{}
+	embeddingPool         embeddingPool // one keep-alive transport to the embedder (embedding_pool.go)
 	autoIndex             *IndexService
 	log                   *slog.Logger
 	// generations orders published projections in memory; receipts live in the snapshot. acquired: last view acquired (projection_diagnostics.go).

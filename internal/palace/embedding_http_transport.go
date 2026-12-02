@@ -67,7 +67,7 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 		req.Header.Set("Content-Type", "application/json")
 	}
 	var resp *http.Response
-	resp, err = client.Do(req)
+	resp, err = doEmbeddingRequest(ctx, client, req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return embeddingContextError(ctx.Err())

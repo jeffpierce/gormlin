@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"net/http"
 	"strings"
 	"time"
 
@@ -67,6 +66,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	var cfg EmbeddingConfig
 	var phases embeddingPhaseTimes
 	var ollama embeddingRuntimeMetrics
+	conn := embeddingConnRecord{}
 	stage := "entry"
 	inputBytes, inputDigest := embeddingInputsFingerprint(inputs)
 	configuredTimeoutMS := int64(0)
@@ -114,6 +114,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
+			"conn_reused", conn.reused, "conn_attempts", conn.attempts,
 			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
@@ -169,9 +170,10 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		return nil, profile, embeddingContextError(ctx.Err())
 	}
 	phases.gateWait = time.Since(phaseStarted)
-	transport := newEmbeddingTransport()
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// One shared keep-alive transport per Store and endpoint (embedding_pool.go,
+	// gormlin_bugs:577), not a new connection per request.
+	client, release := s.embeddingPool.lease(s.log, base, cfg.Revision)
+	defer release()
 	endpoint := strings.TrimRight(base.String(), "/")
 	// The configured model name is what is sent. Nothing asks the embedder to
 	// resolve a tag, read a manifest digest or declare a context length.
@@ -184,7 +186,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	if len(inputs) > 1 {
 		responseLimit = embeddingBatchResponseLimit
 	}
-	if err = embeddingHTTPWithLimit(ctx, client, "POST", endpoint+"/api/embed", body, responseLimit, &reply); err != nil {
+	if err = embeddingHTTPWithLimit(withEmbeddingConnRecord(ctx, &conn), client, "POST", endpoint+"/api/embed", body, responseLimit, &reply); err != nil {
 		phases.embedPost = time.Since(phaseStarted)
 		return nil, profile, err
 	}
