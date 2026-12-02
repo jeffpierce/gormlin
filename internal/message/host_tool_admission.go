@@ -167,7 +167,7 @@ func (a *Authority) enterOperatorWait(ctx context.Context, op *opState, callID s
 		op.operatorWaitStarted = time.Now()
 		changed = true
 		unlock()
-		a.operatorWaitEvent(op, "operator_wait_parked", callID, "", 0, a.parkedWaitCount())
+		a.operatorWaitEvent(op, "operator_wait_parked", callID, "", 0, a.parkedWaitCount(), waitingOn(ctx))
 		var once sync.Once
 		return func(doneCtx context.Context) error {
 			var completionErr error

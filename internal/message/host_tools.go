@@ -63,13 +63,18 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 // cancel the context observed by the registry handler.
 func hostToolContext(dispatchCtx, adapterCtx context.Context) (context.Context, context.CancelFunc) {
 	merged, cancel := context.WithCancelCause(dispatchCtx)
-	stopAdapter := context.AfterFunc(adapterCtx, func() {
+	forwardAdapterStop := func() {
 		cause := context.Cause(adapterCtx)
 		if cause == nil {
 			cause = adapterCtx.Err()
 		}
 		cancel(cause)
-	})
+	}
+	// An already-ended adapter must be visible even before AfterFunc runs.
+	if adapterCtx.Err() != nil {
+		forwardAdapterStop()
+	}
+	stopAdapter := context.AfterFunc(adapterCtx, forwardAdapterStop)
 	return merged, func() {
 		stopAdapter()
 		cancel(context.Canceled)

@@ -25,7 +25,7 @@ type stopClaim struct {
 // claimStop finds the operation's owner and, when nothing has asked it to stop
 // yet, marks it stopping. It reads the registered owner as it is now: there is
 // no target to compare, so nothing can be "stale".
-func (a *Authority) claimStop(operation seam.OpaqueID) stopClaim {
+func (a *Authority) claimStop(operation seam.OpaqueID, cause CancellationCause) stopClaim {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := stopClaim{target: seam.LiveControlTarget{OperationID: operation}}
@@ -43,7 +43,7 @@ func (a *Authority) claimStop(operation seam.OpaqueID) stopClaim {
 	}
 	op.cancelRequested, op.shutdownCancellation = true, false
 	if op.cancellationCause == "" {
-		op.cancellationCause = CancellationCauseOperatorStop
+		op.cancellationCause = cause
 	}
 	if c.v != nil && c.v.ordinary && c.v.host != nil {
 		c.v.host.stopRequested = true
@@ -66,7 +66,11 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 		a.logWith(operation, "").Warn("live control actor refused", "receipt", true, "control_command_id", req.CommandID, "action", req.Action, "cause", err.Error())
 		return seam.LiveControlCommand{}, err
 	}
-	claim := a.claimStop(operation)
+	request := seam.CancelRequest{Actor: liveControlActor(req.Actor), Via: "live_control.stop", Reason: "stop requested"}
+	ctx = seam.WithCancelActor(ctx, request.Actor, request.Via)
+	cause := CancellationCause(request.Describe())
+	request.Cause = cause
+	claim := a.claimStop(operation, cause)
 	if claim.disposition == seam.LiveDispositionActed {
 		// claimStop marked the operation cancelling under Authority.mu, now released.
 		a.notifyWork(claim.op.conversationID)
@@ -84,7 +88,7 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 	if claim.disposition != seam.LiveDispositionActed {
 		return a.settleControl(command, noOpResult(claim.disposition, "operation_already_stopping"), arrived, nil), nil
 	}
-	result := a.applyStop(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "live_control.stop"), claim, command)
+	result := a.applyStop(ctx, claim, command, request)
 	return a.settleControl(command, result, arrived, func(recorded seam.LiveControlCommand) {
 		if result.LocalCancellationRequested && !result.TerminalObserved && claim.v != nil {
 			a.observeStopSettlement(claim.v, claim.handle, recorded, result)
@@ -96,10 +100,10 @@ func (a *Authority) stopLive(ctx context.Context, req seam.LiveControlBegin, arr
 // native route then also gets its own Stop. Both are requests the operation
 // finishes on its own, so a failed native Stop is a recorded cause, not a
 // reason to undo the cancel.
-func (a *Authority) applyStop(ctx context.Context, claim stopClaim, command seam.LiveControlCommand) seam.LiveControlResult {
+func (a *Authority) applyStop(ctx context.Context, claim stopClaim, command seam.LiveControlCommand, request seam.CancelRequest) seam.LiveControlResult {
 	result := seam.LiveControlResult{Target: command.Target, Disposition: seam.LiveDispositionActed, LocalCancellationRequested: true}
+	claim.op.turn.NoteCancelRequest(request)
 	if claim.cancelCause != nil {
-		request, _ := cancelRequest(ctx, CancellationCauseOperatorStop)
 		claim.cancelCause(request)
 	} else if claim.cancel != nil {
 		claim.cancel()
