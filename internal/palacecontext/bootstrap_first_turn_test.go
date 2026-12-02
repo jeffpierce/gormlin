@@ -107,8 +107,8 @@ func TestLaterTurnStaysInside16KiB(t *testing.T) {
 		many[i].Snippet = strings.Repeat("x", 900)
 	}
 	var logs bytes.Buffer
-	service := New(fixedBootstrap{}, ScopedWhiffFunc(func(context.Context, WhiffRequest) (palace.WhiffPayload, error) {
-		return palace.WhiffPayload{Hits: many}, nil
+	service := New(fixedBootstrap{}, ScopedWhiffFunc(func(context.Context, WhiffRequest) (WhiffResult, error) {
+		return WhiffResult{WhiffPayload: palace.WhiffPayload{Hits: many}}, nil
 	}), slog.New(slog.NewJSONHandler(&logs, nil)))
 	prepared, err := service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
 		ConversationID: "later-turn", Database: "prime", Prompt: "what did we decide about option C?"})
@@ -125,14 +125,14 @@ func TestLaterTurnStaysInside16KiB(t *testing.T) {
 // sends nothing and must not hold anything back.
 func TestEstimateDoesNotHabituate(t *testing.T) {
 	_, hits := loadBootstrapTurn(t)
-	service := New(fixedBootstrap{}, ScopedWhiffFunc(func(_ context.Context, req WhiffRequest) (palace.WhiffPayload, error) {
+	service := New(fixedBootstrap{}, ScopedWhiffFunc(func(_ context.Context, req WhiffRequest) (WhiffResult, error) {
 		var shown []palace.WhiffRenderedHit
 		for _, hit := range hits {
 			if req.Skip == nil || !req.Skip(hit.Database, hit.MemoryID) {
 				shown = append(shown, hit)
 			}
 		}
-		return palace.WhiffPayload{Hits: shown}, nil
+		return WhiffResult{WhiffPayload: palace.WhiffPayload{Hits: shown}}, nil
 	}), slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
 	req := seam.PalaceTurnContextRequest{ConversationID: "meter", Database: "prime", Prompt: "what did we decide about the option C whiff budget?"}
 	estimate := req

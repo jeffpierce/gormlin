@@ -9,7 +9,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Cut names are "<section>:<database>:<id>": the section is whiff, recent,
+// Cut names are "<section>:<database>:<id>": the section is
+// previous_turn_whiff (previous_turn_envelope.go), whiff, recent,
 // project, sessions, about, shared, previous_handoff or handoff. A role's
 // dedupe notice is "dedupe_notice:<database>:<arm>".
 const (
@@ -34,10 +35,13 @@ type envelopeReport struct {
 	handoffID   int64
 	cuts        []string
 	deduped     []string
+	// previousCuts are previous-turn whiffs over their own byte budget.
+	previousCuts []string
 }
 
 func reportEnvelope(text string, rendered contextEnvelope) envelopeReport {
-	report := envelopeReport{bytes: len(text), limit: rendered.bound(), cuts: rendered.cuts, deduped: rendered.deduped}
+	report := envelopeReport{bytes: len(text), limit: rendered.bound(), cuts: rendered.cuts, deduped: rendered.deduped,
+		previousCuts: rendered.previousCuts}
 	if text != "" && rendered.Bootstrap != nil && rendered.Bootstrap.Handoff != nil {
 		report.handoffSent, report.handoffID = true, rendered.Bootstrap.Handoff.ID
 	}
@@ -55,6 +59,9 @@ func (r envelopeReport) attrs() []any {
 	}
 	if len(r.deduped) > 0 {
 		attrs = append(attrs, "stubs_deduped", strings.Join(r.deduped, ","))
+	}
+	if len(r.previousCuts) > 0 {
+		attrs = append(attrs, "previous_turn_whiffs_cut", strings.Join(r.previousCuts, ","), "previous_turn_whiffs_cut_cause", previousTurnCutCause())
 	}
 	return attrs
 }

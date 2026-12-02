@@ -45,8 +45,8 @@ func loadBootstrapTurn(t *testing.T) (seam.PalaceBootstrapResponse, []palace.Whi
 func prepareBootstrapTurn(t *testing.T, boot seam.PalaceBootstrapResponse, hits []palace.WhiffRenderedHit) (contextEnvelope, []map[string]any) {
 	t.Helper()
 	var logs bytes.Buffer
-	service := New(fixedBootstrap(boot), ScopedWhiffFunc(func(context.Context, WhiffRequest) (palace.WhiffPayload, error) {
-		return palace.WhiffPayload{Hits: hits}, nil
+	service := New(fixedBootstrap(boot), ScopedWhiffFunc(func(context.Context, WhiffRequest) (WhiffResult, error) {
+		return WhiffResult{WhiffPayload: palace.WhiffPayload{Hits: hits}}, nil
 	}), slog.New(slog.NewJSONHandler(&logs, nil)))
 	prepared, err := service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
 		ConversationID: "bootstrap-turn", Database: "prime", Bootstrap: true, Prompt: "I like Option C. Let's do it."})

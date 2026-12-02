@@ -52,7 +52,7 @@ func (a *Authority) addAutomaticPalaceContext(ctx context.Context, job *dispatch
 	}
 	log := a.logWith(job.op.operationID, job.op.traceID)
 	text := a.automaticPalaceText(ctx, log, palaceTurn{configRevision: job.op.configRevision, workspaceRoot: job.op.workspaceRoot,
-		cmd: job.cmd, definition: job.agentDefinition, fresh: len(req.History.Entries) == 0, personalFailure: job.personalPalaceFailure,
+		cmd: job.cmd, definition: job.agentDefinition, fresh: palaceFirstTurn(req.History), personalFailure: job.personalPalaceFailure, history: req.History,
 		whiffIncomplete: func() {
 			// Memory recall that could not be completed is the host's own
 			// matter: the turn continues with the context it has, and the
@@ -65,6 +65,17 @@ func (a *Authority) addAutomaticPalaceContext(ctx context.Context, job *dispatch
 	}
 }
 
+// palaceFirstTurn is the one definition of a session's first turn, for the
+// send and the context meter's estimate alike: no committed entry yet. A
+// retried first turn (a settled earlier attempt at this head) is still one:
+// the retry's request carries no bootstrap from the attempt before it, so it
+// bootstraps again with the 26 KiB bound, and the meter counts the same
+// (the meter used to also require no recovered attempt, and so estimated a
+// 16 KiB later turn the send never made; w2fix review FOUND).
+func palaceFirstTurn(history seam.Transcript) bool {
+	return len(history.Entries) == 0
+}
+
 type palaceTurn struct {
 	configRevision  seam.ConfigRevision
 	workspaceRoot   string
@@ -73,6 +84,9 @@ type palaceTurn struct {
 	fresh           bool
 	personalFailure string
 	whiffIncomplete func()
+	// history is the turn's loaded transcript; its last turn (or the handoff
+	// after a compaction) is the whiff's previous-turn context.
+	history seam.Transcript
 }
 
 // automaticPalaceText is the one definition of the Palace context a turn
@@ -135,12 +149,19 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 			"conversation_id", turn.cmd.ConversationID, "excerpt_bytes", len(prompt), "limit_bytes", 8192,
 			"effect", "recall uses a bounded excerpt; the input is unchanged", "estimate", estimate)
 	}
+	// The meter's estimate runs no previous-turn retrieval and reads no
+	// handoff for it: Palace counts the last real turn's previous-turn whiffs
+	// as its size stand-in (palacecontext whiff_turn.go).
+	var previous seam.PalacePreviousTurn
+	if !estimate {
+		previous = a.palacePreviousTurn(ctx, log, level, turn.history)
+	}
 	// The excerpt's credential spans, found before the cut, go with it so
 	// Palace keeps their terms out of its diagnostics (seam.PalacePromptSensitivity).
 	result, err := a.palaceTurnContext.PreparePalaceTurnContext(seam.WithPalacePromptSensitivity(ctx, sensitivity), seam.PalaceTurnContextRequest{
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
-		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure, Estimate: estimate,
+		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure, Estimate: estimate, Previous: previous,
 	})
 	if err != nil {
 		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
@@ -171,6 +192,7 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	log.Log(ctx, level, "message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
 		"bootstrap_requested", bootstrap, "bootstrap_read", result.BootstrapRead, "whiff_count", result.WhiffCount,
 		"omitted_count", result.OmittedCount, "missing_role_count", result.MissingRoleCount,
-		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "limit_bytes", limit, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
+		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "limit_bytes", limit, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate,
+		"previous_turn_whiff_count", result.PreviousTurnWhiffCount, "previous_source", previous.Source, "previous_bytes", len(previous.QueryText()))
 	return text
 }

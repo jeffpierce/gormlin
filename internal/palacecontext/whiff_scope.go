@@ -18,24 +18,41 @@ import (
 // Profile names the routing profile whose configured database list adds
 // explicit extra databases (palace.profiles databases beyond the six roles).
 // Skip reports a memory the session already showed on this topic.
+// Prompt is the current message's own query, empty when it is too short to
+// carry a topic. ContextQuery is the previous turn's bounded text
+// (ContextBytes of it, from ContextSource); its hits fill their own share
+// (runWhiffQueries) and ContextSkip is habituation for that query's topic.
+// Empty on a conversation's first turn.
 type WhiffRequest struct {
 	ConversationID seam.OpaqueID
 	Profile        string
 	Primary        []string
 	Secondary      []string
 	Prompt         string
+	ContextQuery   string
+	ContextBytes   int
+	ContextSource  string
 	Skip           func(database string, memoryID int64) bool
+	ContextSkip    func(database string, memoryID int64) bool
 }
 
 // ScopedWhiff reuses the composition root's recall service and Store-backed
 // pipeline, limited to the databases this turn's routing resolved.
 type ScopedWhiff interface {
-	Whiff(context.Context, WhiffRequest) (palace.WhiffPayload, error)
+	Whiff(context.Context, WhiffRequest) (WhiffResult, error)
 }
 
-type ScopedWhiffFunc func(context.Context, WhiffRequest) (palace.WhiffPayload, error)
+// WhiffResult is the current message's own payload and, after it, the hits
+// only the previous-turn query found (rendered as previous_turn_whiffs, below
+// the own hits, in their own share).
+type WhiffResult struct {
+	palace.WhiffPayload
+	PreviousTurnHits []palace.WhiffRenderedHit
+}
 
-func (f ScopedWhiffFunc) Whiff(ctx context.Context, req WhiffRequest) (palace.WhiffPayload, error) {
+type ScopedWhiffFunc func(context.Context, WhiffRequest) (WhiffResult, error)
+
+func (f ScopedWhiffFunc) Whiff(ctx context.Context, req WhiffRequest) (WhiffResult, error) {
 	return f(ctx, req)
 }
 
@@ -74,15 +91,19 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 	if log == nil {
 		log = slog.Default()
 	}
-	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (palace.WhiffPayload, error) {
+	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (WhiffResult, error) {
 		started := time.Now()
 		primary, secondary, extra, missing := whiffDatabases(ctx, store, req)
-		pipeline := palace.NewWhiffPipeline(palace.WhiffPipelineConfig{
-			Recall: recall, Source: store, Embedder: palace.NewStoreWhiffEmbedder(store),
-			Databases: primary, Secondary: secondary, Extra: extra, Log: log,
-		})
-		pipeline.Skip = req.Skip
-		observation := pipeline.Run(ctx, req.Prompt, "")
+		pipeline := func(skip func(string, int64) bool) *palace.WhiffPipeline {
+			p := palace.NewWhiffPipeline(palace.WhiffPipelineConfig{
+				Recall: recall, Source: store, Embedder: palace.NewStoreWhiffEmbedder(store),
+				Databases: primary, Secondary: secondary, Extra: extra, Log: log,
+			})
+			p.Skip = skip
+			return p
+		}
+		observation, previousHits, previous := runWhiffQueries(ctx, pipeline(req.Skip), pipeline(req.ContextSkip), req, secondary)
+		result := WhiffResult{WhiffPayload: observation.Payload, PreviousTurnHits: previousHits}
 		budget := observation.Budget
 		// One INFO line per turn: what was searched, what each arm found, what
 		// the budget kept and dropped and why, and where the time went. Ids
@@ -100,14 +121,20 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 			"dropped_secondary_budget", budget.DroppedSecondaryBudget, "dropped_habituated", budget.DroppedHabituated,
 			"pulled_in", budget.PulledIn, "pulled_in_shown", budget.PulledInShown,
 			"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause,
-			"stage_ms", whiffStageCounts(observation.StageMillis), "elapsed_ms", time.Since(started).Milliseconds())
+			"stage_ms", whiffStageCounts(observation.StageMillis),
+			"own_query", req.Prompt != "", "context_used", previous.used, "context_source", req.ContextSource,
+			"context_bytes", previous.bytes, "context_limit_bytes", seam.PalacePreviousTurnMaxBytes,
+			"hits_from_context", previous.hits, "context_share_hits", whiffContextMaxHits,
+			"context_considered", previous.considered, "context_already_shown", previous.alreadyShown,
+			"context_dropped_share", previous.droppedShare, "context_degraded_cause", previous.degradedCause,
+			"context_elapsed_ms", previous.elapsedMS, "elapsed_ms", time.Since(started).Milliseconds())
 		if err := ctx.Err(); err != nil {
-			return observation.Payload, err
+			return result, err
 		}
 		if observation.Degraded {
-			return observation.Payload, WhiffDegraded(observation.DegradedCause)
+			return result, WhiffDegraded(observation.DegradedCause)
 		}
-		return observation.Payload, nil
+		return result, nil
 	})
 }
 

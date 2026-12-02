@@ -24,6 +24,20 @@ type evalCase struct {
 	// Kind is "paraphrase" for round 2's cases written as Jeff talks; empty
 	// marks round 1's set (mostly quotes of the expected memory).
 	Kind string `json:"kind,omitempty"`
+	// Previous is the turn before Prompt (whiffs round 2: a short follow-up
+	// finds its topic there). Ignored on -bootstrap runs: a session's first
+	// turn has no previous turn.
+	Previous *previousTurn `json:"previous,omitempty"`
+}
+
+// previousTurn is the turn before the case's prompt. Synthetic marks one
+// written from the Palace memory that records it, not read from a transcript.
+// Source defaults to previous_turn; "handoff" is a compaction handoff.
+type previousTurn struct {
+	Synthetic bool   `json:"synthetic"`
+	Source    string `json:"source,omitempty"`
+	User      string `json:"user"`
+	Assistant string `json:"assistant"`
 }
 
 // caseResult is one case's outcome, written with -out so two builds' runs
@@ -32,9 +46,12 @@ type caseResult struct {
 	ID       string   `json:"id"`
 	Kind     string   `json:"kind"`
 	Injected []string `json:"injected"`
-	Hits     []string `json:"hits"`
-	Expected int      `json:"expected"`
-	Millis   int64    `json:"ms"`
+	// FromPrevious is how many of Injected (the last ones) are
+	// previous_turn_whiffs.
+	FromPrevious int      `json:"from_previous"`
+	Hits         []string `json:"hits"`
+	Expected     int      `json:"expected"`
+	Millis       int64    `json:"ms"`
 	// Bytes is the whole context the model receives; Handoff says whether
 	// the bootstrap handoff is in it (-bootstrap runs).
 	Bytes   int  `json:"bytes"`
@@ -72,10 +89,18 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 	fmt.Fprintf(out, "| case | ms | injected (rank:db:id) | expected hit (rank) | miss |\n|---|---|---|---|---|\n")
 	for _, c := range cases {
 		started := time.Now()
-		res, err := service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
+		req := seam.PalaceTurnContextRequest{
 			ConversationID: seam.OpaqueID("whiffeval-" + c.ID), StandingAgentID: "agent:prime:main",
 			Database: "prime", WorkspaceRoot: workspace, Prompt: c.Prompt, Bootstrap: bootstrapTurns,
-		})
+		}
+		if c.Previous != nil && !bootstrapTurns {
+			source := c.Previous.Source
+			if source == "" {
+				source = seam.PalacePreviousSourceTurn
+			}
+			req.Previous = seam.PalacePreviousTurn{Source: source, User: c.Previous.User, Assistant: c.Previous.Assistant}
+		}
+		res, err := service.PreparePalaceTurnContext(ctx, req)
 		ms := time.Since(started).Milliseconds()
 		totalMS += ms
 		maxMS = max(maxMS, ms)
@@ -86,8 +111,8 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		}
 		t.cases++
 		result := caseResult{ID: c.ID, Kind: kindOf(c), Expected: len(c.Expect), Millis: ms, Bytes: len(res.Text)}
-		whiffs, handoff := parseWhiffs(res.Text)
-		result.Handoff = handoff
+		whiffs, fromPrevious, handoff := parseWhiffs(res.Text)
+		result.Handoff, result.FromPrevious = handoff, fromPrevious
 		rank := map[string]int{}
 		var injected []string
 		for i, w := range whiffs {
@@ -128,7 +153,7 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 		fmt.Fprintf(out, "| %s | %d | %s | %s | %s |\n", label, ms, strings.Join(injected, " "), strings.Join(hits, " "), strings.Join(misses, " "))
 	}
 	all := tally{}
-	for _, kind := range []string{"round1", "paraphrase", "w2fix", "w2fix-a2", "w2fix-a3"} {
+	for _, kind := range []string{"round1", "paraphrase", "w2fix", "w2fix-a2", "w2fix-a3", "conversation", "w2ctx2"} {
 		if t := tallies[kind]; t != nil {
 			fmt.Fprintf(out, "\n%s: expected-id recall %d/%d = %.1f%%; cases with >=1 expected hit: %d/%d",
 				kind, t.hit, t.expected, 100*float64(t.hit)/float64(max(1, t.expected)), t.casesHit, t.cases)
@@ -141,17 +166,21 @@ func runCases(ctx context.Context, out io.Writer, service *palacecontext.Service
 	return results
 }
 
-func parseWhiffs(text string) ([]injectedWhiff, bool) {
+// parseWhiffs is the injected whiffs in the order the model reads them (the
+// message's own, then previous_turn_whiffs), how many of them came from the
+// previous turn, and whether the bootstrap handoff is present.
+func parseWhiffs(text string) ([]injectedWhiff, int, bool) {
 	var envelope struct {
 		Whiffs    []injectedWhiff `json:"whiffs"`
+		Previous  []injectedWhiff `json:"previous_turn_whiffs"`
 		Bootstrap *struct {
 			Handoff *struct{ ID int64 } `json:"handoff"`
 		} `json:"bootstrap"`
 	}
 	if text == "" || json.Unmarshal([]byte(text), &envelope) != nil {
-		return nil, false
+		return nil, 0, false
 	}
-	return envelope.Whiffs, envelope.Bootstrap != nil && envelope.Bootstrap.Handoff != nil
+	return append(envelope.Whiffs, envelope.Previous...), len(envelope.Previous), envelope.Bootstrap != nil && envelope.Bootstrap.Handoff != nil
 }
 
 func loadCases(path string) ([]evalCase, error) {

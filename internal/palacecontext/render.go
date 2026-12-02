@@ -23,11 +23,18 @@ type contextEnvelope struct {
 	WhiffMS         int64                         `json:"-"`
 	Bootstrap       *seam.PalaceBootstrapResponse `json:"bootstrap,omitempty"`
 	Whiffs          modelWhiffHits                `json:"whiffs,omitempty"`
-	WhiffsTruncated bool                          `json:"whiffs_truncated,omitempty"`
-	OmittedCount    int                           `json:"omitted_count"`
+	// PreviousTurnWhiffs are hits only the previous turn's query found
+	// (previous_turn_envelope.go): their own share and byte budget, below
+	// Whiffs, and the first records dropped for size.
+	PreviousTurnWhiffs modelWhiffHits `json:"previous_turn_whiffs,omitempty"`
+	WhiffsTruncated    bool           `json:"whiffs_truncated,omitempty"`
+	OmittedCount       int            `json:"omitted_count"`
 	// cuts names every record boundedJSON left out to fit the bound, in the
 	// order it dropped them (envelope_cuts.go logs them).
 	cuts []string
+	// previousCuts names the previous-turn whiffs over their own byte budget
+	// (capPreviousTurnWhiffs); they are never refilled.
+	previousCuts []string
 	// deduped names the bootstrap stubs one role repeated from another and
 	// were sent once (bootstrap_dedupe.go).
 	deduped []string
@@ -82,6 +89,7 @@ func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {
 // Once it fits, every dropped record that still fits goes back (refill).
 func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	data = cloneEnvelope(data)
+	capPreviousTurnWhiffs(&data)
 	truncatedIn := data.WhiffsTruncated
 	var dropped []envelopeCut
 	for {
@@ -107,7 +115,9 @@ func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	out := in
 	out.Whiffs = cloneHits(in.Whiffs)
+	out.PreviousTurnWhiffs = cloneHits(in.PreviousTurnWhiffs)
 	out.cuts = append([]string(nil), in.cuts...)
+	out.previousCuts = append([]string(nil), in.previousCuts...)
 	out.noticesCut = append([]string(nil), in.noticesCut...)
 	if in.Bootstrap != nil {
 		copy := *in.Bootstrap
@@ -130,8 +140,8 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 	return out
 }
 
-// dropOne removes the least important record and names it. Whiffs go first,
-// lowest-admitted first: a session's orientation (stubs, then the previous
+// dropOne removes the least important record and names it. Previous-turn
+// whiffs go first, then the message's own whiffs, each lowest-admitted first: a session's orientation (stubs, then the previous
 // handoff, then the handoff itself) never loses to a whiff (w2rank_review2 R1:
 // twelve whiffs pushed the prime handoff and all six stubs out of a bootstrap
 // turn). A role's "listed under" notice goes right after its own stubs: that
@@ -139,6 +149,12 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 // deduped stub is cut no sooner than it would have been (w2fix review a2 D3).
 // It returns a cut with no name when nothing is left to drop.
 func dropOne(data *contextEnvelope) envelopeCut {
+	if n := len(data.PreviousTurnWhiffs); n > 0 {
+		last := data.PreviousTurnWhiffs[n-1]
+		data.PreviousTurnWhiffs = data.PreviousTurnWhiffs[:n-1]
+		data.WhiffsTruncated = true
+		return envelopeCut{name: cutPreviousTurnWhiff + ":" + last.Database + ":" + strconv.FormatInt(last.MemoryID, 10), whiff: &last, previousTurn: true}
+	}
 	if n := len(data.Whiffs); n > 0 {
 		last := data.Whiffs[n-1]
 		data.Whiffs = data.Whiffs[:n-1]

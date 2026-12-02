@@ -30,7 +30,9 @@ type Service struct {
 	bootstrap   seam.PalaceBootstrapService
 	whiff       ScopedWhiff
 	habituation *topicHabituation
-	log         *slog.Logger
+	// lastPrevious is the meter estimate's previous-turn stand-in.
+	lastPrevious *previousTurnStandIns
+	log          *slog.Logger
 }
 
 var _ seam.PalaceTurnContextService = (*Service)(nil)
@@ -39,7 +41,7 @@ func New(bootstrap seam.PalaceBootstrapService, whiff ScopedWhiff, log *slog.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: &topicHabituation{}, log: log}
+	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: &topicHabituation{}, lastPrevious: &previousTurnStandIns{}, log: log}
 }
 
 // PreparePalaceTurnContext performs independent best-effort reads. A failure
@@ -125,52 +127,14 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 	data.limit = seam.PalaceTurnContextLimit(req.Bootstrap)
 	var writtenByDropped int
 	data.deduped, writtenByDropped = prepareBootstrap(&data)
-	session, topic := "chat:"+string(req.ConversationID), promptTopic(req.Prompt)
-	if len(req.Prompt) >= minPromptBytes {
-		switch {
-		case req.Database == "":
-			// No personal scope was resolved, so no whiff was attempted. An
-			// invalid workspace route is already recorded as a bootstrap failure.
-			data.WhiffStatus = "skipped_no_scope"
-		case s.whiff == nil:
-			failed.whiff = true
-			data.WhiffStatus = "unavailable"
-			data.WhiffCause = "service_unavailable"
-		case ctx.Err() != nil:
-			failed.whiff = true
-			data.WhiffStatus = "unavailable"
-			data.WhiffCause = readCause(ctx, ctx.Err())
-		default:
-			started := time.Now()
-			whiffReq := whiffRequestFor(route.ResolvedScope, req.Database, route.Request.Profile)
-			whiffReq.ConversationID, whiffReq.Prompt = req.ConversationID, req.Prompt
-			whiffReq.Skip = func(database string, id int64) bool {
-				return s.habituation.recent(session, topic, database, id, defaultHabituation, started)
-			}
-			payload, err := s.whiff.Whiff(ctx, whiffReq)
-			data.WhiffMS = time.Since(started).Milliseconds()
-			if err != nil {
-				failed.whiff = true
-				data.WhiffStatus = "unavailable"
-				if errors.Is(err, ErrWhiffDegraded) {
-					data.WhiffStatus = "degraded"
-				}
-				data.WhiffCause = readCause(ctx, err)
-			} else {
-				data.WhiffStatus = "available"
-			}
-			data.WhiffsTruncated = payload.Truncated
-			data.OmittedCount += max(0, payload.TruncatedCount)
-			data.Whiffs = cloneHits(payload.Hits)
-		}
-	} else if s.whiff != nil {
-		data.WhiffStatus = "skipped_short_prompt"
-	}
+	turn := s.runTurnWhiff(ctx, req, route, &data, &failed)
 
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceTurnContext{}, err
 	}
 	var envelope envelopeReport
+	var shown contextEnvelope
+	sent := false
 	if hasContextData(data, out.BootstrapRead) {
 		text, rendered, err := boundedJSON(data)
 		if err != nil {
@@ -181,21 +145,19 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 				envelope = reportEnvelope("", rendered)
 			}
 			envelope.logCuts(ctx, s.log, req)
-			// Session habituation already ruled before the pack (Skip above), so
-			// a held-back memory gave its slot away; only what renders is recorded.
-			out.WhiffCount = len(rendered.Whiffs)
-			if hasContextData(rendered, out.BootstrapRead) {
+			out.PreviousTurnWhiffCount = len(rendered.PreviousTurnWhiffs)
+			out.WhiffCount = len(rendered.Whiffs) + out.PreviousTurnWhiffCount
+			shown, sent = rendered, hasContextData(rendered, out.BootstrapRead)
+			if sent {
 				out.Text = text
 				out.OmittedCount = rendered.OmittedCount
-				// The context meter's estimate sends nothing, so it shows the
-				// model nothing to habituate to: recording it cut the next real
-				// turn from 7 whiffs to 1 (w2fix review a2).
-				if !req.Estimate {
-					s.habituation.record(session, topic, rendered.Whiffs, defaultHabituation, time.Now())
-				}
 			}
 		}
 	}
+	// Session habituation already ruled before the pack (Skip above), so a
+	// held-back memory gave its slot away; only what renders is recorded, and
+	// never by the meter's estimate (recordShown).
+	s.recordShown(req, turn, shown, sent)
 	if !failed.any() {
 		// The context meter's estimate sends nothing: its receipt is DEBUG.
 		level := slog.LevelInfo
@@ -207,7 +169,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
 			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
-			"stub_written_by_dropped", writtenByDropped}, envelope.attrs()...)...)
+			"stub_written_by_dropped", writtenByDropped}, append(turn.attrs(out), envelope.attrs()...)...)...)
 		return out, nil
 	}
 	s.log.Warn("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",
@@ -218,12 +180,13 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
 		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus,
 		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","),
-		"stubs_deduped", strings.Join(data.deduped, ","), "estimate", req.Estimate)
+		"stubs_deduped", strings.Join(data.deduped, ","), "estimate", req.Estimate,
+		"whiff_skip", turn.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount)
 	return out, failed
 }
 
 func hasContextData(data contextEnvelope, bootstrapRead bool) bool {
-	return bootstrapRead || len(data.Whiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
+	return bootstrapRead || len(data.Whiffs) > 0 || len(data.PreviousTurnWhiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
 		data.WhiffStatus == "degraded" || data.WhiffStatus == "unavailable"
 }
 

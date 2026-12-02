@@ -21,8 +21,8 @@ func TestEstimateHandoffCutIsDebugNotError(t *testing.T) {
 	boot.Handoff = &handoff
 	for _, estimate := range []bool{true, false} {
 		var logs bytes.Buffer
-		service := New(fixedBootstrap(boot), ScopedWhiffFunc(func(context.Context, WhiffRequest) (palace.WhiffPayload, error) {
-			return palace.WhiffPayload{Hits: hits}, nil
+		service := New(fixedBootstrap(boot), ScopedWhiffFunc(func(context.Context, WhiffRequest) (WhiffResult, error) {
+			return WhiffResult{WhiffPayload: palace.WhiffPayload{Hits: hits}}, nil
 		}), slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 		if _, err := service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
 			ConversationID: "estimate-turn", Database: "prime", Bootstrap: true, Prompt: "I like Option C.", Estimate: estimate}); err != nil {

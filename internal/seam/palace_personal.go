@@ -51,6 +51,10 @@ type PalaceTurnContextRequest struct {
 	// Estimate marks the context meter's next-request estimate: nothing is
 	// sent, so what the context would carry or cut is logged at DEBUG only.
 	Estimate bool
+	// Previous is the topic of the turn before this one, an extra whiff query
+	// (PalacePreviousTurn). Zero on a conversation's first turn, and on an
+	// Estimate, which runs no retrieval.
+	Previous PalacePreviousTurn
 }
 
 // The automatic context's whole JSON value is bounded at 16 KiB on every turn
@@ -71,10 +75,13 @@ func PalaceTurnContextLimit(bootstrap bool) int {
 
 type PalaceTurnContext struct {
 	// Text is bounded source data with observed provenance.
-	Text             string
-	BootstrapRead    bool
-	WhiffCount       int
-	OmittedCount     int
-	MissingRoleCount int
-	RoutingStatus    string
+	Text          string
+	BootstrapRead bool
+	WhiffCount    int
+	// PreviousTurnWhiffCount is how many of WhiffCount are previous-turn
+	// whiffs (on an Estimate: the last real turn's, reused for size).
+	PreviousTurnWhiffCount int
+	OmittedCount           int
+	MissingRoleCount       int
+	RoutingStatus          string
 }
