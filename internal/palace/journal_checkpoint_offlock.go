@@ -131,7 +131,7 @@ func (s *Store) checkpointOffLock(database, trigger string) error {
 		}
 		return err
 	}
-	tmp := filepath.Join(s.dir, database+".gob.checkpoint.tmp")
+	tmp := checkpointTempPath(s.dir, database, start.p.snap.AppliedWALSequence)
 	start.trim = trimCheckpointEngine(start.p.snap)
 	digests, err := encodeSnapshotFile(tmp, start.trim.snap)
 	encoded := time.Since(started)
@@ -139,7 +139,7 @@ func (s *Store) checkpointOffLock(database, trigger string) error {
 		err = s.ckpt.hook("encoded", database)
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		s.checkpointFailed(database, trigger, true, err, "the old snapshot and the whole journal, still valid")
 		return err
 	}
@@ -184,7 +184,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	}
 	if abandon != "" {
 		held := hold.unlock()
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		if s.log != nil {
 			s.log.Info("palace checkpoint abandoned", "module", "palace", "operation", "checkpoint", "database", database,
 				"trigger", trigger, "cause", abandon, "encode_ms", encoded.Milliseconds(), "lock_hold_ms", held.Milliseconds(),
@@ -197,7 +197,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	if err == nil {
 		if clash, found := start.trim.pinClash(frames); found { // the trim would move a pinned cohort
 			held := hold.unlock()
-			_ = os.Remove(tmp)
+			s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 			s.checkpointPinAbandoned(database, trigger, seq, clash, len(frames), encoded, held)
 			return nil
 		}
@@ -205,7 +205,7 @@ func (s *Store) checkpointSwap(database, trigger string, start checkpointStart, 
 	}
 	if err != nil {
 		hold.unlock()
-		_ = os.Remove(tmp)
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		s.checkpointFailed(database, trigger, true, err, "the old snapshot and the whole journal, still valid")
 		return err
 	}

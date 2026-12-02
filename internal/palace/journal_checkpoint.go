@@ -45,8 +45,7 @@ func encodeSnapshotFile(path string, engine *snapshotData) (engineDigests, error
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		_ = os.Remove(path)
-		return engineDigests{}, writeErr
+		return engineDigests{}, errors.Join(writeErr, removeCheckpointTemp(path)) // a temp left behind is named in the error
 	}
 	digests := engineDigests{snapshotBytes: sum.n}
 	copy(digests.snapshotSum[:], sum.Sum(nil))
