@@ -13,11 +13,11 @@ type indexPreparation struct {
 	run        seam.PalaceIndexRun
 	commandID  string
 	commandKey string
-	cancel     context.CancelFunc
+	cancel     context.CancelCauseFunc
 	stopping   bool
 }
 
-func (s *IndexService) reservePreparation(in seam.PalaceIndexStart, runID, key string, cancel context.CancelFunc) bool {
+func (s *IndexService) reservePreparation(in seam.PalaceIndexStart, runID, key string, cancel context.CancelCauseFunc) bool {
 	s.mu.Lock()
 	_, occupied := s.active[in.Database]
 	if s.closed || occupied {
@@ -95,7 +95,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	cancel := preparing.cancel
 	s.mu.Unlock()
 	s.store.mu.Unlock()
-	cancel()
+	cancel(indexStopRequest(ctx))
 	s.changed(in.Database)
 	if err != nil {
 		return seam.PalaceIndexRun{}, true, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeNow, "The preparation Stop outcome could not be confirmed. Refresh and retry the same command.", "snapshot_save_failed")

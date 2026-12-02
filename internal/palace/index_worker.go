@@ -13,7 +13,7 @@ import (
 func (s *IndexService) runWorker(ctx context.Context, database, runID string, handle *indexWorkerHandle) {
 	defer s.wg.Done()
 	defer s.releaseHandle(database, handle)
-	defer handle.cancel()
+	defer handle.cancel(nil)
 	ctx, unit := s.startIndexRunUnit(ctx, database, runID, handle.attempt)
 	defer unit.End(nil)
 	committed := false         // a record of this attempt reached the snapshot
@@ -254,6 +254,16 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 		return err
 	}
 	s.changed(database)
+	if settled.State == indexStateInterrupted {
+		if _, requested := seam.RequestedCancelOf(ctx); !requested && s.ctx.Err() != nil {
+			// The host can end its lifetime before it drains the service
+			// through Close. Preserve that attribution on the owner event.
+			unit.NoteCancelRequest(indexShutdownRequest())
+			if cause := context.Cause(s.ctx); cause != context.Canceled {
+				unit.SetCause(indexRunCause(seam.PhaseCancellation, "context_cancelled", cause))
+			}
+		}
+	}
 	indexRunSettled(unit, settled)
 	return nil
 }
