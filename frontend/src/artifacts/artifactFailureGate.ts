@@ -26,18 +26,23 @@ type Fields = Record<string, string | number | boolean | null>;
 /** Broke, not fallout: a script the app needs did not load, or what the host sent cannot be read. The value is what makes it one line. */
 const ERROR_CAUSES: Readonly<Record<string, 'cause' | 'artifact'>> = {
   mermaid_script_load_failed: 'cause', // once per page load: every diagram fails the same way until the app is reloaded
-  receipt_invalid: 'artifact', card_parse_failed: 'artifact', // once per artifact (a list refresh or a redraw must not repeat it)
+  receipt_invalid: 'artifact', // once per artifact (a list refresh or a redraw must not repeat it)
 };
 /** What the artifact's own page did (its script threw, it tried to leave): the app worked, so INFO, not an outage. */
 const NOTICE_CAUSES: ReadonlySet<string> = new Set(['page_script_exception', 'navigation_blocked']);
 const errored = new Set<string>();
+const unreadableResults = new Set<string>();
 
-function reportBroken(cause: string, once: 'cause' | 'artifact', surface: UISurface, fields: Fields): void {
-  const key = once === 'cause' ? cause : `${cause}:${String(fields.digest ?? '')}:${String(fields.id ?? '')}:${String(fields.version ?? '')}:${String(fields.size ?? '')}`;
-  if (errored.has(key)) return;
-  if (errored.size > 200) errored.clear();
-  errored.add(key);
+function reportBroken(seen: Set<string>, key: string, cause: string, surface: UISurface, fields: Fields): void {
+  if (seen.has(key)) return;
+  if (seen.size > 200) seen.clear();
+  seen.add(key);
   reportActiveUIEvent({ level: 'error', event: 'artifact.render_failed', surface, cause, fields });
+}
+
+// An unreadable result has no trusted receipt identity. Use its full text for in-memory dedupe only.
+export function reportCardParseFailure(text: string): void {
+  reportBroken(unreadableResults, text, 'card_parse_failed', 'chat', { family: 'unknown', size: text.length, digest: 'unavailable' });
 }
 
 /** Outages whose cause has been quiet for OUTAGE_MS are over; a WARN that was out is closed, and says it ended by going quiet. */
@@ -60,7 +65,11 @@ function warn(cause: string, outage: Outage, reason: 'failures' | 'duration'): v
 /** One preview failure. Returns nothing; the caller keeps its own on-screen message and Download. */
 export function reportRenderFailure(cause: string, surface: UISurface, fields: Fields, stage: OutageStage = 'draw'): void {
   const broken = ERROR_CAUSES[cause];
-  if (broken) { reportBroken(cause, broken, surface, fields); return; }
+  if (broken) {
+    const key = broken === 'cause' ? cause : `${cause}:${String(fields.digest ?? '')}:${String(fields.id ?? '')}:${String(fields.version ?? '')}:${String(fields.size ?? '')}`;
+    reportBroken(errored, key, cause, surface, fields);
+    return;
+  }
   if (NOTICE_CAUSES.has(cause)) { reportActiveUIEvent({ level: 'info', event: 'artifact.render_failed', surface, cause, fields }); return; }
   const now = Date.now();
   expireQuiet(now);
@@ -95,5 +104,5 @@ export function reportRenderOk(proof: { stage: OutageStage; cause?: string }): v
 
 /** Test seam: forget every outage and pending timer. */
 export function resetRenderFailureGate(): void {
-  outages.clear(); errored.clear();
+  outages.clear(); errored.clear(); unreadableResults.clear();
 }
