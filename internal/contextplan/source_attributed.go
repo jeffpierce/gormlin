@@ -41,9 +41,9 @@ func attributedEntry(e seam.TranscriptEntry) any {
 		out["at"] = e.CreatedAt.UTC().Format(time.RFC3339)
 	}
 	if e.WorkingTurns != nil {
-		out["turn_data"] = attributedTurns(e.WorkingTurns.Turns, author)
+		out["turn_data"] = attributedEntryTurns(e.WorkingTurns.Turns, author, e.InboxItems)
 	} else {
-		out["user_data"] = attributedData(e.Input, func(int) string { return author })
+		out["user_data"] = attributedData(e.Input, inboxBlockAuthors(e.InboxItems, author))
 		out["assistant_data"] = attributedData(derefContent(e.Response), func(int) string { return AuthorAssistant })
 	}
 	return out
@@ -69,15 +69,69 @@ func InputAuthor(p *seam.TranscriptProvenance) string {
 // tool results are tool_result, inbox deliveries are their origin's, and any
 // other block is unknown.
 func attributedTurns(ts []seam.WorkingTurn, inputAuthor string) any {
+	return attributedEntryTurns(ts, inputAuthor, nil)
+}
+
+func attributedEntryTurns(ts []seam.WorkingTurn, inputAuthor string, items []seam.InboxItem) any {
 	rows := make([]any, 0, len(ts))
 	for _, t := range ts {
 		author := func(int) string { return AuthorAssistant }
 		if t.Role != seam.WorkingTurnAssistant {
 			author = userBlockAuthor(t, inputAuthor)
+			if t.Sequence == 0 && len(items) > 0 {
+				itemAuthor := inboxBlockAuthors(items, inputAuthor)
+				author = func(i int) string {
+					if t.Content.Blocks[i].Type == seam.ContentBlockToolResult {
+						return AuthorToolResult
+					}
+					return itemAuthor(i)
+				}
+			}
 		}
 		rows = append(rows, map[string]any{"sequence": t.Sequence, "role": t.Role, "quoted_data": attributedData(t.Content, author)})
 	}
 	return rows
+}
+
+// inboxBlockAuthors follows InboxContent's layout, including its host-only
+// digest and combined image notice. Those host blocks are not operator text.
+func inboxBlockAuthors(items []seam.InboxItem, fallback string) func(int) string {
+	var authors []string
+	if _, ok := seam.ChildResultDigest(items); ok {
+		authors = append(authors, AuthorUnknown)
+	}
+	imagePending, imageAdded := false, false
+	for _, item := range items {
+		if item.IsHostImageNote() {
+			imagePending = true
+			continue
+		}
+		if imagePending && !imageAdded {
+			authors = append(authors, AuthorUnknown)
+			imageAdded = true
+		}
+		author := fallback
+		if item.Origin == seam.InboxOriginOperator {
+			author = AuthorOperator
+		} else if item.Origin != "" {
+			author = "inbox:" + string(item.Origin)
+		}
+		if item.AgentMessage != nil || item.Origin != seam.InboxOriginOperator || item.SourceRef != "" {
+			authors = append(authors, author)
+		}
+		for range item.Content.Blocks {
+			authors = append(authors, author)
+		}
+	}
+	if imagePending && !imageAdded {
+		authors = append(authors, AuthorUnknown)
+	}
+	return func(i int) string {
+		if i < len(authors) {
+			return authors[i]
+		}
+		return fallback
+	}
 }
 
 func userBlockAuthor(t seam.WorkingTurn, inputAuthor string) func(int) string {
