@@ -106,6 +106,8 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 			runtime.WorkingTurns = initial
 		}
 	}
+	// The store rebuilds sequence 0 from accepted input without the inbox-start links.
+	runtime.WorkingTurns = withStartLinks(runtime.WorkingTurns, cmd)
 	if !policyJSONEqual(canonical.WorkingTurns, runtime.WorkingTurns) {
 		return nil, errors.New("message: restored working turns differ from their durable source")
 	}

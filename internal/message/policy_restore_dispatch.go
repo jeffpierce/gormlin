@@ -71,7 +71,10 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if job.policyResume == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || job.policySuspended {
 			break
 		}
-		if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) || isUnmatchedSummarySource(err) {
+		if heldSummarySettles(err) {
+			if !isTypedError(err) { // a raw framing error settles as the typed context_summary_failed
+				err = contextPreparationFailure(err, job.usageAttemptIDs)
+			}
 			a.logHeldSummaryCannotResume(job, parkID, err)
 			break
 		}

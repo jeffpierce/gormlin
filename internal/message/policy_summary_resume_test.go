@@ -78,7 +78,7 @@ func TestResumedV2SummaryRebuildsParkedCompactRetryExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if used != cursor.PendingSourceBytes || !policyJSONEqual(capturePolicyRequest(req), capturePolicyRequest(pending)) || !matchesSummaryPendingDigest(cursor, req) {
+	if used != cursor.PendingSourceBytes || !policyJSONEqual(capturePolicyRequest(req), capturePolicyRequest(pending)) || !cursor.pendingRequestMatches(req) {
 		t.Fatalf("resumed request is not the parked one: used %d, saved %d", used, cursor.PendingSourceBytes)
 	}
 	if req.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction || !req.ContextSummaryRetry {
@@ -151,7 +151,7 @@ func TestResumedLegacySummaryChunkIsUnchanged(t *testing.T) {
 	out := cursor.pendingOutputTokens()
 	got, used, _, err := resumedSummaryChunk(base, plan, cursor, cursor.RollingSummary, cursor.SourceOffset, budget, out, false)
 	want, wantUsed, _, wantErr := nextContextSummaryChunkWithin(base, plan.SourceView, cursor.RollingSummary, plan.Source[cursor.SourceOffset:], budget.inputLimit(out), out)
-	if err != nil || wantErr != nil || used != wantUsed || !policyJSONEqual(capturePolicyRequest(got), capturePolicyRequest(want)) || !matchesSummaryPendingDigest(cursor, got) {
+	if err != nil || wantErr != nil || used != wantUsed || !policyJSONEqual(capturePolicyRequest(got), capturePolicyRequest(want)) || !cursor.pendingRequestMatches(got) {
 		t.Fatalf("legacy chunk changed: %d vs %d bytes, %v / %v", used, wantUsed, err, wantErr)
 	}
 	if got.ContextPreparationInstructions != legacyContextSummaryInstruction {
@@ -214,13 +214,13 @@ func (f *resumeFixture) resume() error {
 	return err
 }
 
-// restoreLoopWaits mirrors runPolicyRestore's branch (policy_restore_dispatch.go:71-77):
-// only an error that is not a settle case, with the grant unused, reaches waitPolicyDependency.
+// restoreLoopWaits mirrors runPolicyRestore's branch (policy_restore_dispatch.go:71-80) over its
+// real predicate: only an error that does not settle, with the grant unused, reaches waitPolicyDependency.
 func restoreLoopWaits(job *dispatchJob, err error) bool {
 	if job.policyResume == nil || errors.Is(err, context.Canceled) || job.policySuspended {
 		return false
 	}
-	return !(isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) || isUnmatchedSummarySource(err))
+	return !heldSummarySettles(err)
 }
 
 type failingParentStore struct{ keyframeContextStore }
@@ -283,7 +283,7 @@ func TestResumeSendsParkedRequestThenSettlesLaterNoFitTyped(t *testing.T) {
 	f := newResumeFixture(t, normal, 2, "REQUESTS: "+strings.Repeat("a long rolling summary line. ", 3000))
 	f.job.policyResume = nil
 	err := f.resume()
-	if len(f.requests) != 1 || !matchesSummaryPendingDigest(f.cursor, f.requests[0]) {
+	if len(f.requests) != 1 || !f.cursor.pendingRequestMatches(f.requests[0]) {
 		t.Fatalf("first dispatch is not the parked request: %d requests, err %v", len(f.requests), err)
 	}
 	var typed seam.TypedError

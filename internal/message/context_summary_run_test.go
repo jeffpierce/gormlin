@@ -229,10 +229,15 @@ func TestChunkNeitherInstructionCanFrameFailsTypedWithoutAProviderCall(t *testin
 	if failure.Chunk != 1 || failure.SourceOffset != 0 || failure.CompactRequestSent {
 		t.Fatalf("failure fields wrong: %+v", failure)
 	}
+	// Both causes: the full instruction's (Unwrap) and the compact request's own.
+	if failure.CompactCause == nil || !strings.Contains(run.err.Error(), failure.CompactCause.Error()) || !strings.Contains(run.err.Error(), failure.Cause.Error()) {
+		t.Fatalf("failure does not carry both causes: %v", run.err)
+	}
 	if len(run.instructions) != 0 {
 		t.Fatalf("%d provider requests were sent for a chunk that cannot be framed", len(run.instructions))
 	}
-	run.line(t, "context summary failed", "source_offset=0", "compact_request_sent=false")
+	run.line(t, "compaction brief compact request cannot be framed", "decision=fail_compact_fallback", "compact_framing_error=")
+	run.line(t, "context summary failed", "source_offset=0", "compact_request_sent=false", "compact_framing_error=")
 }
 
 func TestLaterChunkNeitherInstructionCanFrameFailsTypedAfterTheFirstRequestOnly(t *testing.T) {

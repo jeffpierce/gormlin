@@ -21,17 +21,27 @@ type v2Park struct {
 	pending   seam.DispatchRequest
 }
 
-// pendingV2 is the cursor as a pending-v2 capture would retain it: the digest
-// binds the instruction text. (Capture still writes legacy cursors.)
-func (p v2Park) pendingV2(t *testing.T) policySummaryCursor {
+// legacy is the cursor as a park from before pending-v2 retained it: no digest
+// version, and a digest that does not cover the instruction text. Capture now
+// writes pending-v2 (p.cursor), so the legacy cursor is built here explicitly.
+func (p v2Park) legacy(t *testing.T) policySummaryCursor {
 	t.Helper()
-	digest, err := PendingRequestDigest(PendingDigestV2, p.pending)
+	digest, err := PendingRequestDigest("", p.pending)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cursor := p.cursor
-	cursor.PendingDigestVersion, cursor.PendingRequestDigest = PendingDigestV2, hex.EncodeToString(digest[:])
+	cursor.PendingDigestVersion, cursor.PendingRequestDigest = "", hex.EncodeToString(digest[:])
 	return cursor
+}
+
+// newPark is the cursor the real capture retained, which must be pending-v2.
+func (p v2Park) newPark(t *testing.T) policySummaryCursor {
+	t.Helper()
+	if p.cursor.PendingDigestVersion != PendingDigestV2 {
+		t.Fatalf("capture retained digest version %q, want %q", p.cursor.PendingDigestVersion, PendingDigestV2)
+	}
+	return p.cursor
 }
 
 // parkV2 parks the second attributed chunk the way a summary run would:
@@ -108,7 +118,8 @@ func TestV2CompactParkedChunkRequalifies(t *testing.T) {
 	if p.cursor.PendingInstructionVersion != contextbrief.CompactVersion || !p.cursor.RetryPending {
 		t.Fatalf("compact retry not retained: %+v", p.cursor)
 	}
-	_, pending, err := p.requalify(p.cursor)
+	legacy := p.legacy(t)
+	_, pending, err := p.requalify(legacy)
 	if err != nil {
 		t.Fatalf("v2 compact park did not requalify: %v", err)
 	}
@@ -118,17 +129,18 @@ func TestV2CompactParkedChunkRequalifies(t *testing.T) {
 	// A legacy-version cursor's digest does not cover the instruction text, so
 	// the retained field alone decides which instruction the requalified request
 	// carries: an equal-span marker removal still swaps compact for full.
-	unmarked := p.cursor
+	unmarked := legacy
 	unmarked.PendingInstructionVersion = ""
 	if _, full, err := p.requalify(unmarked); err != nil || full.ContextPreparationInstructions != contextSummaryInstruction {
 		t.Fatalf("an unmarked retry must rebuild with the full instruction: %v", err)
 	}
 }
 
-// A pending-v2 cursor binds the instruction: the same marker removal is refused.
+// A new park (pending-v2, written by the real capture) binds the instruction:
+// the same marker removal is refused.
 func TestV2CompactParkedChunkNewVersionRefusesMarkerSwap(t *testing.T) {
 	p := parkV2(t, true)
-	cursor := p.pendingV2(t)
+	cursor := p.newPark(t)
 	if _, pending, err := p.requalify(cursor); err != nil || pending.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction {
 		t.Fatalf("intact pending-v2 compact park did not requalify: %v", err)
 	}
@@ -142,11 +154,11 @@ func TestV2CompactParkedChunkNewVersionRefusesMarkerSwap(t *testing.T) {
 
 func TestV2FullParkedChunkNewVersionRequalifies(t *testing.T) {
 	p := parkV2(t, false)
-	if _, pending, err := p.requalify(p.pendingV2(t)); err != nil || pending.ContextPreparationInstructions != contextSummaryInstruction {
+	if _, pending, err := p.requalify(p.newPark(t)); err != nil || pending.ContextPreparationInstructions != contextSummaryInstruction {
 		t.Fatalf("intact pending-v2 full park did not requalify: %v", err)
 	}
 	// An unknown digest version is refused by name, never read as legacy.
-	cursor := p.pendingV2(t)
+	cursor := p.newPark(t)
 	cursor.PendingDigestVersion = "pending-v9"
 	_, _, err := p.requalify(cursor)
 	var typed seam.TypedError

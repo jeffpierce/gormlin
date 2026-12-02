@@ -237,7 +237,7 @@ func TestJoinParkedRetriesResumeWithTheSameRequest(t *testing.T) {
 	}{{"compact retry of chunk 2", compact, 2}, {"normal retry of chunk 2", normal, 2}, {"first try of chunk 3", normal, 3}} {
 		t.Run(tc.name, func(t *testing.T) {
 			sent, cursor := tc.run.requests[tc.index], roundTrip(t, tc.run.parks[tc.index])
-			if cursor.SourceOffset == 0 || !matchesSummaryPendingDigest(cursor, sent) {
+			if cursor.SourceOffset == 0 || !cursor.pendingRequestMatches(sent) {
 				t.Fatalf("park at offset %d does not name the request sent", cursor.SourceOffset)
 			}
 			pending, resumed, err := tc.run.requalifyPark(t, cursor, sent)

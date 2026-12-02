@@ -2,9 +2,6 @@ package message
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -48,8 +45,10 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	parent, err := store.LoadContextCheckpoint(ctx, target)
 	if err != nil {
 		// The one dependency wait left: a failed store read is not saved data
-		// that disagrees, so the restore loop may retry it (and logs the cause).
-		return outerRuntime, fmt.Errorf("message: reload parent context checkpoint: %w", err)
+		// that disagrees. It is typed, so the restore loop's dependency WARN
+		// names this step and the store's own (redacted) cause while it waits.
+		return outerRuntime, policyUnavailable("policy_summary_parent_checkpoint",
+			fmt.Sprintf("Could not reload the parent context checkpoint for conversation %s", job.cmd.ConversationID), err)
 	}
 	cursor := *state.Summary
 	if (parent == nil && cursor.ParentCheckpointID != "") || (parent != nil && parent.ID != cursor.ParentCheckpointID) {
@@ -157,16 +156,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	return prepared, nil
-}
-
-func matchesSummaryPendingDigest(cursor policySummaryCursor, pending seam.DispatchRequest) bool {
-	raw, err := json.Marshal(capturePolicyRequest(pending))
-	if err != nil {
-		return false
-	}
-	digest := sha256.Sum256(raw)
-	actual, err := hex.DecodeString(cursor.PendingRequestDigest)
-	return err == nil && len(actual) == sha256.Size && string(actual) == string(digest[:])
 }
 
 func validateCompletedSummaryAttempts(cursor policySummaryCursor, usageIDs []seam.OpaqueID, job *dispatchJob) error {

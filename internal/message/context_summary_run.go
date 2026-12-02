@@ -113,15 +113,20 @@ func (a *Authority) logContextSummaryChunk(job *dispatchJob, chunk, estimatedTot
 
 // contextSummaryFramingFailure is the typed failure of a chunk that neither the
 // full nor the compact summary instruction can frame inside the window. It
-// unwraps to the full instruction's own framing error, the real cause.
+// unwraps to the full instruction's own framing error, the real cause, and
+// names the compact request's own fit error when it could not be framed.
 type contextSummaryFramingFailure struct {
 	Chunk, SourceOffset int
 	CompactRequestSent  bool // the compact request was sent and its response was not usable
 	Cause               error
+	CompactCause        error // why the compact request could not be framed (nil when it was sent)
 }
 
 func (e *contextSummaryFramingFailure) Error() string {
 	compact := "compact instruction does not fit the window either"
+	if e.CompactCause != nil {
+		compact += " (" + e.CompactCause.Error() + ")"
+	}
 	if e.CompactRequestSent {
 		compact = "compact instruction was sent and failed"
 	}
@@ -158,7 +163,13 @@ func (a *Authority) summarizeUnframedChunk(ctx context.Context, job *dispatchJob
 	}
 	sent := len(r.attempts) > 0
 	if !sent {
-		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(fullErr), "source_offset", offset, "compact_request_sent", false)
+		compactCause := ""
+		if r.fitErr != nil {
+			compactCause = r.fitErr.Error()
+		}
+		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(fullErr), "source_offset", offset, "compact_request_sent", false,
+			"framing_error", fullErr.Error(), "compact_framing_error", compactCause)
 	}
-	return "", r.consumed, r.estimate, r.attempts, "", &contextSummaryFramingFailure{Chunk: chunk, SourceOffset: offset, CompactRequestSent: sent, Cause: fullErr}
+	return "", r.consumed, r.estimate, r.attempts, "", &contextSummaryFramingFailure{Chunk: chunk, SourceOffset: offset, CompactRequestSent: sent,
+		Cause: fullErr, CompactCause: r.fitErr}
 }

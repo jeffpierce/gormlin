@@ -61,7 +61,7 @@ func TestLegacyPendingDigestUnchanged(t *testing.T) {
 		t.Fatalf("legacy digest %s, direct %x, golden %s", got, want, legacyDigestGolden)
 	}
 	cursor := policySummaryCursor{PendingRequestDigest: legacyDigestGolden}
-	if !cursor.pendingRequestMatches(req) || !matchesSummaryPendingDigest(cursor, req) {
+	if !cursor.pendingRequestMatches(req) {
 		t.Fatal("cursor with absent digest version no longer validates as legacy")
 	}
 	// A legacy cursor still cannot tell instructions apart: unchanged behaviour.

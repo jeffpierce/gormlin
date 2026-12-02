@@ -64,6 +64,7 @@ type compactSummaryResult struct {
 	estimate          int64
 	attempts          []seam.OpaqueID
 	err               error
+	fitErr            error // why the compact request itself could not be framed, when it could not
 }
 
 // compactSummaryFallback returns, like summarizeContextChunkWithRetry, the
@@ -91,7 +92,10 @@ func (a *Authority) compactSummaryFallbackResult(ctx context.Context, job *dispa
 	limit := budget.inputLimit(reserve)
 	req, best, fitted, fitErr := a.retryChunk(job, chunk, base, view, previous, source, offset, limit, reserve, contextbrief.CompactSummaryInstruction)
 	if fitErr != nil {
-		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original}
+		a.log.Info("message: compaction brief compact request cannot be framed", "module", "message", "receipt", true,
+			"operation_id", job.op.operationID, "decision", "fail_compact_fallback", "cause", contextSummaryFailureReason(fitErr),
+			"chunk", chunk, "source_offset", offset, "compact_framing_error", fitErr.Error(), "original_cause", original.Error())
+		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original, fitErr: fitErr}
 	}
 	estimate = fitted
 	if retain != nil {

@@ -72,22 +72,42 @@ func CheckCarry(previous, next string) Carry {
 	return carry
 }
 
-// carryItems keeps continuation lines with their list item, including multiline quotes.
+// maxQuoteContinuation bounds how many list-looking lines one unclosed quote
+// may absorb, so a stray quote mark (5" pipe) cannot swallow a whole section.
+const maxQuoteContinuation = 8
+
+// carryItems keeps continuation lines with their list item, including multiline
+// quotes. A list-looking line inside an unclosed quote continues the item, but
+// only until a blank line or a heading, and for at most maxQuoteContinuation lines.
 func carryItems(section string) []string {
 	var items []string
+	quoted, absorbed := false, 0 // quoted: the last item's open quote may still absorb list lines
 	for _, line := range strings.Split(section, "\n") {
 		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || isHeading(line) {
+			quoted = false
+		}
 		if line == "" {
 			continue
 		}
-		// A line inside an unclosed quote continues the item even if it looks like a list marker.
-		if len(items) == 0 || (itemStart.MatchString(line) && !openQuote(items[len(items)-1])) {
+		marker := itemStart.MatchString(line)
+		if len(items) == 0 || (marker && !(quoted && absorbed < maxQuoteContinuation)) {
 			items = append(items, itemStart.ReplaceAllString(line, ""))
-		} else {
-			items[len(items)-1] += "\n" + line
+			quoted, absorbed = openQuote(items[len(items)-1]), 0
+			continue
 		}
+		if marker {
+			absorbed++
+		}
+		items[len(items)-1] += "\n" + line
+		quoted = quoted && openQuote(items[len(items)-1])
 	}
 	return items
+}
+
+func isHeading(line string) bool {
+	_, _, ok := headingLine(line)
+	return ok
 }
 
 // openQuote reports whether an item has a quote opened but not yet closed.

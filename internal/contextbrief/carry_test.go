@@ -1,6 +1,10 @@
 package contextbrief
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestCarrySectionsAndItems(t *testing.T) {
 	cases := []struct {
@@ -33,6 +37,35 @@ func TestCarrySectionsAndItems(t *testing.T) {
 		})
 	}
 }
+
+// A stray quote mark must not swallow the rest of the section: its continuation
+// stops at a blank line or a heading, and after maxQuoteContinuation list lines.
+func TestCarryItemsStrayQuoteIsBounded(t *testing.T) {
+	var long strings.Builder
+	long.WriteString("- 5\" pipe (12:30)")
+	for i := 0; i < maxQuoteContinuation+2; i++ {
+		fmt.Fprintf(&long, "\n- item %d", i)
+	}
+	for _, tc := range []struct {
+		name, section string
+		want          int
+	}{
+		{"blank line", "- 5\" pipe (12:30)\n\n- \"keep b\" (12:31)\n- \"keep c\" (12:32)", 3},
+		{"markdown heading", "- 5\" pipe (12:30)\n### Later\n- \"keep b\" (12:31)", 2},
+		{"brief heading", "- 5\" pipe (12:30)\nRULINGS:\n- \"keep b\" (12:31)", 2},
+		{"cap", long.String(), 3},
+	} {
+		if got := carryItems(tc.section); len(got) != tc.want {
+			t.Fatalf("%s: %d items %q, want %d", tc.name, len(got), got, tc.want)
+		}
+	}
+	// Through CheckCarry: the item after the blank line is checked on its own.
+	got := CheckCarry("REQUESTS:\n- 5\" pipe (12:30)\n\n- \"keep b\" (12:31)", "REQUESTS:\n- 5\" pipe (12:30)")
+	if got.Checked != 2 || len(got.Dropped) != 1 || !strings.Contains(got.Dropped[0], "keep b") {
+		t.Fatalf("got %+v, want 2 checked and keep b dropped", got)
+	}
+}
+
 func TestCarryItemsQuoteContinuation(t *testing.T) {
 	section := "- \"a\n2. b\n- c\" (12:30)\n- \"d\" (12:31)\n3) plain\n- “e\n- f” x\n- g"
 	got := carryItems(section)

@@ -29,6 +29,26 @@ func initialWorkingTurn(cmd seam.SendCommand, log *slog.Logger) seam.WorkingTurn
 	return turn
 }
 
+// withStartLinks returns working with sequence 0 carrying the accepted batch's
+// links when it has none. The durable working-turn reader rebuilds sequence 0
+// from the accepted input alone (conversation/working_turns.go readWorkingTurns),
+// while the checkpoint holds the in-memory row initialWorkingTurn built, so a
+// restored inbox-started turn would otherwise differ from its checkpoint.
+// Content is untouched: the restore comparison still checks it.
+func withStartLinks(working *seam.WorkingTurnSequence, cmd seam.SendCommand) *seam.WorkingTurnSequence {
+	if working == nil || len(working.Turns) == 0 || working.Turns[0].Sequence != 0 || len(working.Turns[0].ControlLinks) != 0 {
+		return working
+	}
+	links := initialWorkingTurn(cmd, nil).ControlLinks
+	if len(links) == 0 {
+		return working
+	}
+	out := *working
+	out.Turns = append([]seam.WorkingTurn(nil), working.Turns...)
+	out.Turns[0].ControlLinks = links
+	return &out
+}
+
 // startInboxLinks mirrors the per-item link written by
 // conversation/inbox_delivery.go:75-85 (tool-boundary delivery), except for the
 // delivery boundary and receipt fields: this batch is the turn's accepted

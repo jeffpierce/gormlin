@@ -97,19 +97,32 @@ func unmatchedSummarySourceFailure(causes []string) seam.TypedError {
 
 // logHeldSummaryCannotResume is the receipt of a held summary that settles
 // as a typed failure instead of waiting. A retired view or unqualified budget
-// is a known older format (INFO); saved progress that no longer matches is a
-// broken resume (ERROR), with every view's cause.
+// is a known older format (INFO); saved progress that no longer matches, or a
+// chunk that cannot be framed, is a broken resume (ERROR) with its cause.
 func (a *Authority) logHeldSummaryCannotResume(job *dispatchJob, parkID seam.OpaqueID, err error) {
 	var typed seam.TypedError
 	errors.As(err, &typed)
 	log := a.logWith(job.op.operationID, job.op.traceID)
 	attrs := []any{"receipt", true, "park_id", parkID, "decision", "fail_held_turn", "cause", typed.UnderlyingCause.Reason,
 		"cause_detail", typed.UnderlyingCause.Message, "effect", "the held turn fails with the typed error; the transcript is unchanged"}
-	if isUnmatchedSummarySource(err) {
-		log.Error("message: held summary cannot resume", attrs...)
+	if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) {
+		log.Info("message: held summary cannot resume", attrs...)
 		return
 	}
-	log.Info("message: held summary cannot resume", attrs...)
+	log.Error("message: held summary cannot resume", attrs...)
+}
+
+// heldSummarySettles reports whether a resume error ends the held turn rather
+// than waiting for a dependency. Every context_summary_failed (retired view,
+// unqualified budget, unmatched source, a chunk that cannot be framed) and a
+// raw framing or window-too-small error settle: no wait repairs them. Anything
+// else (a store read, policy runtime) is a dependency the loop may wait on.
+func heldSummarySettles(err error) bool {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return typed.Code == seam.CodeContextSummaryFailed
+	}
+	return errors.Is(err, errContextSummaryFraming) || errors.Is(err, errContextSummaryNoSpace) || errors.Is(err, errContextWindowTooSmall)
 }
 
 func isRetiredSummaryView(err error) bool {

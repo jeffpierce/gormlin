@@ -103,7 +103,7 @@ func TestLegacyParkedSummaryResumesAtSavedOffset(t *testing.T) {
 		out := cursor.pendingOutputTokens()
 		remaining := plan.Source[cursor.SourceOffset:]
 		again, used, _, err := nextContextSummaryChunkWithin(projected, plan.SourceView, cursor.RollingSummary, remaining, budget.inputLimit(out), out)
-		if err != nil || used != cursor.PendingSourceBytes || !matchesSummaryPendingDigest(cursor, again) {
+		if err != nil || used != cursor.PendingSourceBytes || !cursor.pendingRequestMatches(again) {
 			t.Fatalf("%s: pending chunk at offset %d not rebuilt exactly: %d bytes, %v", name, cursor.SourceOffset, used, err)
 		}
 		if again.ContextPreparationInstructions != legacyContextSummaryInstruction || again.SkillsIndex == "" {
