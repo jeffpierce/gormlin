@@ -36,7 +36,7 @@ export function ArtifactToolbar({ receipt, preview, client, zoom, onZoom, page, 
     {preview?.kind === 'object' && receipt.family === 'image' && <button type="button" onClick={() => copy('Copied image.', () => copyImage(preview.uri))}>Copy image</button>}
     {preview?.kind === 'spreadsheet' && <button type="button" onClick={() => copy(tableCopied(preview), () => copyText(sheetAsTSV(preview)))}>Copy table</button>}
     {copied && <span role="status" className="gormlinArtifact__copied">{copied}</span>}
-    {download !== null && <a href={download} download={receipt.filename || undefined}>Download</a>}
+    {download !== null && <a className="gormlinArtifact__button" href={download} download={receipt.filename || undefined}>Download</a>}
     <button type="button" onClick={() => { void client.openExternal(receipt).catch(onFailure); }}>Open in app</button>
     <button type="button" onClick={() => { void client.reveal(receipt).catch(onFailure); }}>Reveal</button>
   </nav>;

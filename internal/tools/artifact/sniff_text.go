@@ -4,13 +4,17 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strings"
 )
 
-func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
+func sniffText(data []byte, name string, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
 	sample := data[:min(len(data), 8192)]
 	s := strings.TrimSpace(strings.TrimPrefix(string(sample), "\ufeff"))
 	lower := strings.ToLower(s)
+	// An explicit .txt name is the caller's answer: the markdown and CSV guesses
+	// below (a comma and a newline, a leading "- ") must not rename it.
+	plainTxt := strings.EqualFold(filepath.Ext(name), ".txt")
 	switch {
 	case htmlDocument(lower):
 		return extensions[".html"]
@@ -42,9 +46,9 @@ func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, lang
 			d = ext
 		}
 		return d
-	case strings.HasPrefix(s, "# ") || strings.Contains(s, "\n## ") || strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* "):
+	case !plainTxt && (strings.HasPrefix(s, "# ") || strings.Contains(s, "\n## ") || strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ")):
 		return extensions[".md"]
-	case strings.Contains(s, ",") && strings.Contains(s, "\n"):
+	case !plainTxt && strings.Contains(s, ",") && strings.Contains(s, "\n"):
 		return extensions[".csv"]
 	default:
 		media, _, err := mime.ParseMediaType(http.DetectContentType(data[:min(len(data), 512)]))
@@ -53,6 +57,25 @@ func sniffText(data []byte, ext detected, known bool, familyHint, kindHint, lang
 		}
 		return detected{"text", media, ".txt", ""}
 	}
+}
+
+// inheritedName is the name an update with no new filename and no new family
+// sniffs against: the stored one, exactly as at create, so config.toml stays
+// code. The one exception is a stored .md name when the new content is
+// unmistakably JSON (an object or an array) or an XML document: the stored name
+// then stops speaking and the content retargets, as it does from a txt/toml/go
+// base. Inline HTML or a bare number in markdown stays markdown. An explicit
+// filename never comes through here, so a caller-given notes.md wins on create
+// and on update (the same rule as the explicit .txt name).
+func inheritedName(stored string, data []byte) string {
+	if !strings.EqualFold(filepath.Ext(stored), ".md") {
+		return stored
+	}
+	s := strings.TrimSpace(strings.TrimPrefix(string(data[:min(len(data), 8192)]), "\ufeff"))
+	if strings.HasPrefix(s, "<?xml") || (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid(data) {
+		return ""
+	}
+	return stored
 }
 
 func htmlDocument(s string) bool {

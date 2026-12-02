@@ -1,0 +1,7 @@
+/* The places the shell puts artifact surfaces, at the sizes they have in a 1600px window. */
+body { overflow: auto; }
+.shots__chat { box-sizing: border-box; width: 820px; min-height: 100vh; padding: 16px 20px; background: var(--color-shell-chat); color: var(--color-text-primary); font-size: var(--font-size-14); }
+.shots__said { margin: 0 0 8px; line-height: var(--line-height-chat); }
+.shots__stage { box-sizing: border-box; width: 1280px; height: 860px; background: var(--color-shell-stage); container: stage-panel / inline-size; }
+.shots__board { box-sizing: border-box; display: flex; flex-direction: column; width: 680px; height: 900px; background: var(--color-panel-content); }
+.shots__board > * { flex: 1 1 0; min-height: 0; }

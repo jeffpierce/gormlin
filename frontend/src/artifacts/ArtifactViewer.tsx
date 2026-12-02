@@ -50,7 +50,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
   const body = !preview ? (error ? null : <p role="status">Loading artifact preview…</p>)
     : source ? <ArtifactSource receipt={receipt} preview={preview} surface={surface} />
       : codePreview ? <div className={wrap ? 'gormlinArtifact__wrapped' : ''}>
-        <ol className="gormlinArtifact__lineNumbers" aria-hidden="true">{codePreview.text.split('\n').map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
+        <ol className="gormlinArtifact__lineNumbers" aria-hidden="true">{codePreview.text.replace(/\n$/, '').split('\n').map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
         <HighlightedCode text={codePreview.text} language={codePreview.language || receipt.language} />
       </div> : preview.kind === 'text' && receipt.family === 'markdown'
         ? <div className="gormlinArtifact__text"><TranscriptMarkdown text={preview.text} /></div>
@@ -59,9 +59,11 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
           : preview.kind === 'presentation' ? <Presentation preview={preview} slide={slide} onSelect={setSlide} title={receipt.title} receipt={receipt} surface={surface} />
             : <ArtifactContent receipt={receipt} preview={preview} surface={surface} onPreview={(options) => more(options)} />;
   return <section className="gormlinArtifact gormlinArtifact--viewer" data-artifact-family={receipt.family} aria-label="Artifact viewer">
-    <header className="gormlinArtifact__header"><div><strong>{receipt.title}</strong><span>{receipt.filename} · {formatArtifactSize(receipt.size)} · {receipt.family}</span><span className="gormlinArtifact__provenance">{artifactProvenance(receipt)}</span></div>
-      <label>Version <select aria-label="Artifact version" value={receipt.version} onChange={(event) => { void switchVersion(Number(event.target.value)); }}>
-        {versions.map((version) => <option key={version} value={version}>v{version}</option>)}</select></label></header>
+    {/* The version picker sits on the title's line, not at the far edge of the viewer. */}
+    <header className="gormlinArtifact__header"><div><span className="gormlinArtifact__titleLine"><strong>{receipt.title}</strong>
+      <label className="gormlinArtifact__version">Version <select aria-label="Artifact version" value={receipt.version} onChange={(event) => { void switchVersion(Number(event.target.value)); }}>
+        {versions.map((version) => <option key={version} value={version}>v{version}</option>)}</select></label></span>
+      <span>{receipt.filename} · {formatArtifactSize(receipt.size)} · {receipt.family}</span><span className="gormlinArtifact__provenance">{artifactProvenance(receipt)}</span></div></header>
     <ArtifactToolbar receipt={receipt} preview={preview} client={client} zoom={zoom} onZoom={setZoom} page={page} onPage={setPage} source={source} onSource={setSource}
       wrap={wrap} onWrap={setWrap} slide={slide} onSlide={setSlide} onFailure={actionFailed} />
     {error && <p className="gormlinArtifact__error" role="alert">{error}</p>}

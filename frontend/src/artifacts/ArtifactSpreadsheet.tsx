@@ -10,7 +10,11 @@ export function columnLetters(index: number): string {
 
 type SheetPreview = Extract<ArtifactPreview, { kind: 'spreadsheet' }>;
 
-/** One window of one sheet. Columns are lettered, rows numbered; scrolling to the end asks for the next window. */
+/**
+ * One window of one sheet. Columns are lettered, rows numbered; scrolling to the end asks for the next window. Each cell
+ * stays on one line at its natural width (a long one stops at 40ch with an ellipsis and its title holds all of it), and
+ * the table scrolls sideways under its sticky header row and row numbers.
+ */
 export function ArtifactSpreadsheet({ preview, compact, onPreview }: { preview: SheetPreview; compact: boolean; onPreview?: (options: { sheet?: string; row_offset?: number }) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   async function more() {
@@ -24,7 +28,7 @@ export function ArtifactSpreadsheet({ preview, compact, onPreview }: { preview: 
     <div className="gormlinArtifact__sheetScroll" tabIndex={0} onScroll={(event) => { const node = event.currentTarget; if (!compact && node.scrollTop + node.clientHeight >= node.scrollHeight - 80) void more(); }}>
       <table><thead><tr><th aria-label="Row number" />{Array.from({ length: preview.col_count }, (_, col) => <th key={col}>{preview.columns[col] ?? columnLetters(col)}</th>)}</tr></thead>
         <tbody>{preview.rows.slice(0, compact ? 10 : undefined).map((row, index) =>
-          <tr key={preview.row_offset + index}><th>{preview.row_offset + index + 1}</th>{row.map((cell, col) => <td key={col}>{cell}</td>)}</tr>)}</tbody></table>
+          <tr key={preview.row_offset + index}><th>{preview.row_offset + index + 1}</th>{row.map((cell, col) => <td key={col} title={cell.length > 40 || cell.includes('\n') ? cell : undefined}><span className="gormlinArtifact__cell">{cell}</span></td>)}</tr>)}</tbody></table>
     </div>{busy && <span role="status">Loading more rows…</span>}
     {compact && preview.truncated && <p className="gormlinArtifact__note">Showing the first rows. Open the artifact for the rest.</p>}
   </div>;

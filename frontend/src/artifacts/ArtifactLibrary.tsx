@@ -57,7 +57,7 @@ export function ArtifactLibrary({ client, conversation, selected, onSelect, refr
       <label>Family <select value={family} onChange={(event) => setFamily(isArtifactFamily(event.target.value) ? event.target.value : '')}>
         <option value="">All families</option>{familyOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       <label><input type="checkbox" checked={autoOpen} onChange={(event) => setAutoOpen(event.target.checked)} /> Open text artifacts automatically</label>
-      <label>Search artifacts <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Title or filename" /></label>
+      <input className="gormlinArtifactLibrary__search" type="search" aria-label="Search artifacts" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or filename" />
     </header>
     {error && <p role="alert">{error}</p>}
     {loading && items.length === 0 ? <p role="status">Loading artifacts…</p> : items.length === 0 && !shown ? <p>No artifacts found for these filters.</p> : <div className="gormlinArtifactLibrary__layout">
