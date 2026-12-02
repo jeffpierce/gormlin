@@ -21,6 +21,10 @@ Flags: `--pkg <dir>` (default: the newest `~/.cache/gormlin-linux-build-*/packag
 default WARN level would hide the INFO receipts the harness waits for).
 Scenario `compact-in-place` sends `/compact`-style work through the mock (`WITNESS_COMPACT`) and
 checks that the same chat continues and the next request carries the handoff, not the old history.
+Scenario `compact-brief` runs compact_controlled and compact_summarize through the mock, once with a
+brief in the host's shape (internal/contextbrief) and once without headings (`WITNESS_COMPACT_BAD`,
+`WITNESS_SUMMARIZE_BAD <tag>`), and prints the brief receipts, the missing-headings WARN and what the
+next request carries. The mock answers every host summary request with its canned brief.
 
 ## What runs
 

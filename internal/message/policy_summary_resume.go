@@ -248,9 +248,12 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Unlock()
 	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
-	a.log.Info("message: resumed conversation context compaction completed", "module", "message",
+	brief := checkBrief(summary, summaryInstructionSHA256)
+	a.log.Info("message: resumed conversation context compaction completed", append([]any{"module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "estimated_tokens_before", created.EstimatedTokensBefore,
-		"estimated_tokens_after", created.EstimatedTokensAfter)
+		"estimated_tokens_after", created.EstimatedTokensAfter}, brief.attrs()...)...)
+	a.warnIncompleteBrief(brief, "summary", "operation_id", job.op.operationID, "conversation_id", target.ConversationID,
+		"checkpoint_id", created.ID, "kind", "policy_resumed")
 	return prepared, nil
 }

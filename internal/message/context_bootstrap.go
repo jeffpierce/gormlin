@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -44,7 +45,7 @@ func (a *Authority) applyCompactionIntent(job *dispatchJob, req *seam.DispatchRe
 		a.mu.Lock()
 		job.op.contextCompactionTrigger = "slash"
 		a.mu.Unlock()
-		job.appendHarnessContext(req, " | Human requested /compact: prepare your session summary and complete continuation handoff, then call introspect action compact_controlled with your explicit Palace profile or role scope. Preserve the user's goals, constraints, pending work and exact child identifiers. Controlled compaction continues this same chat from your handoff after this turn ends; do not claim it completed before the host confirms it.")
+		job.appendHarnessContext(req, " | Human requested /compact: write your session_summary (the record of what happened) and your handoff as the continuation brief that argument describes (headings "+contextbrief.HeadingNames()+"; open requests and rulings quoted verbatim, full ids of work in flight), then call introspect action compact_controlled with your explicit Palace profile or role scope. Controlled compaction continues this same chat from your handoff after this turn ends; do not claim it completed before the host confirms it.")
 	}
 }
 

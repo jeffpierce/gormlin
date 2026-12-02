@@ -45,14 +45,19 @@ func (a *Authority) openControlledCompactionCard(ctx context.Context, job *dispa
 }
 
 // noteControlledCompactionRecorded runs when compact_controlled was accepted.
-func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam.OpaqueID) {
+// The receipt says which brief shape the handoff was asked for and which of
+// its headings the agent wrote; a handoff missing some is kept and warned.
+func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam.OpaqueID, handoff string) {
 	a.mu.Lock()
 	card := op.compaction
 	a.mu.Unlock()
 	card.phase("handoff recorded; this chat continues from it as soon as this turn ends")
-	a.log.Info("message: controlled compaction handoff recorded", "module", "message", "receipt", true,
+	brief := checkBrief(handoff, handoffInstructionSHA256)
+	a.log.Info("message: controlled compaction handoff recorded", append([]any{"module", "message", "receipt", true,
 		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
-		"command_id", commandID, "waited_ms", waitedMS(card))
+		"command_id", commandID, "handoff_bytes", len(handoff), "waited_ms", waitedMS(card)}, brief.attrs()...)...)
+	a.warnIncompleteBrief(brief, "controlled_handoff", "operation_id", op.operationID, "conversation_id", op.conversationID,
+		"command_id", commandID)
 }
 
 func (a *Authority) closeControlledCompactionCard(op *opState, stopped bool) {

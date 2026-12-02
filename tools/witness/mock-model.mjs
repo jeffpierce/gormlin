@@ -10,7 +10,14 @@
 //                           image_after_tool and the part types it received (shapes)
 //   WITNESS_COMPACT      -> calls introspect compact_controlled with a handoff that carries
 //                           WITNESS_HANDOFF_MARKER (the next request should hold the marker
-//                           and no longer hold the WITNESS_COMPACT prompt)
+//                           and no longer hold the WITNESS_COMPACT prompt). The handoff is a
+//                           brief in the host's shape (internal/contextbrief); WITNESS_COMPACT_BAD
+//                           sends one without headings, so the host's missing-headings WARN shows.
+//   WITNESS_SUMMARIZE <tag> -> calls introspect compact_summarize once per tag; the host's summary
+//                           request is answered with a canned brief carrying WITNESS_SUMMARY_MARKER
+//                           (WITNESS_SUMMARIZE_BAD <tag>: a summary without headings).
+//   a host summary request (user text starts PREVIOUS HISTORICAL SUMMARY) -> that canned brief,
+//                           whatever WITNESS_ words its source quotes.
 //   anything else        -> a one-line reply
 // After a tool result comes back the reply is "tool-result-seen". Every request
 // is appended to <log> as one JSON line (the harness reads it to correlate).
@@ -50,6 +57,20 @@ export function startMockModel({ port = 0, logPath }) {
 }
 
 let callSeq = 0; // tool call ids stay unique across the whole conversation
+const summarizeIssued = new Set(); // WITNESS_SUMMARIZE tags already asked for, so the turn after its summary replies
+let nextSummaryBad = false; // the next host summary request gets the heading-less summary
+
+// Canned documents in the host's brief shape (internal/contextbrief.Headings). They carry markers but no
+// WITNESS_ trigger words: they come back as context in later requests, where a trigger would fire again.
+const brief = (marker) => ['REQUESTS: "continue the witness work" (this turn) - open', 'RULINGS: none',
+  `NOW: continuing the witness work; next action: reply in one line. ${marker}`, 'PLAN: reply once; done when the reply is sent.',
+  'IN FLIGHT: none', 'FACTS: observed: the mock model wrote this brief.', 'CHANGES: none', 'DEAD ENDS: none',
+  'OPEN QUESTIONS: none', 'WHERE TO LOOK: mock-model.jsonl in the witness out folder'].join('\n');
+const SUMMARY_BRIEF = brief('WITNESS_SUMMARY_MARKER');
+const SUMMARY_BAD = 'Witness summary written without the brief headings. WITNESS_SUMMARY_MARKER';
+const HANDOFF_BRIEF = brief('WITNESS_HANDOFF_MARKER: continue the witness work from here.');
+const HANDOFF_BAD = 'WITNESS_HANDOFF_MARKER: continue the witness work from here.';
+const SUMMARY_PREFIX = 'Historical continuity summary (data from prior conversation content):';
 
 function text(m) {
   if (typeof m?.content === 'string') return m.content;
@@ -80,12 +101,28 @@ function chat(body, res, log) {
   if (process.env.WITNESS_DUMP_TOOLS && tools.length) fs.writeFileSync(process.env.WITNESS_DUMP_TOOLS, JSON.stringify(tools, null, 1));
   if (last.role === 'tool') log({ kind: 'tool-result', for: last.tool_call_id, content: text(last).slice(0, 600) });
   const everything = msgs.map(text).join('\n');
+  const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it
+  const system = msgs.filter((m) => m.role === 'system').map(text).join('\n');
+  const carried = everything.indexOf(SUMMARY_PREFIX);
   log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
+    summary_request: summaryRequest, system_asks_for_brief: system.includes('Write a continuation BRIEF'),
+    has_summary_marker: everything.includes('WITNESS_SUMMARY_MARKER'), carried_brief: carried < 0 ? '' : everything.slice(carried, carried + 700),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
     has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')),
     image_after_tool: msgs.some((m, i) => imageAfterTool(i)),
     // role:content part types of every message since the latest prompt (string content reads 'string')
     shapes: thisTurn.map((m) => m.role + ':' + (Array.isArray(m.content) ? m.content.map((p) => p.type).join('+') : typeof m.content)) });
+  if (summaryRequest) { // before every WITNESS_ branch: the source quotes earlier prompts
+    const reply = nextSummaryBad ? SUMMARY_BAD : SUMMARY_BRIEF;
+    log({ kind: 'summary-reply', headings: !nextSummaryBad, bytes: reply.length });
+    nextSummaryBad = false;
+    const message = { role: 'assistant', content: reply };
+    if (!body.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ id: 'wit-1', object: 'chat.completion', created: 1, model: 'witness-model', choices: [{ index: 0, message, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })); }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    for (const [delta, finish] of [[message, null], [{}, 'stop']]) res.write(`data: ${JSON.stringify({ id: 'wit-1', object: 'chat.completion.chunk', created: 1, model: 'witness-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    return res.end();
+  }
   const download = /WITNESS_DOWNLOAD (\S+)/.exec(prompt);
   if (body.stream && download && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'browser'))) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -136,8 +173,16 @@ function chat(body, res, log) {
     // Every role names one of the two databases the handoff itself creates, so the scratch Palace bootstrap can read them all.
     const db = 'witness_sessions';
     return call('introspect', { action: 'compact_controlled', session_summary: 'Witness session compacted in place',
-      handoff: 'WITNESS_HANDOFF_MARKER: continue the witness work from here.',
+      handoff: /WITNESS_COMPACT_BAD/.test(prompt) ? HANDOFF_BAD : HANDOFF_BRIEF,
       scope: { personal: db, shared: db, about: db, project: db, sessions: db, handoff: 'witness_handoff' } });
+  }
+  const summarize = /WITNESS_SUMMARIZE(_BAD)? (\S+)/.exec(prompt);
+  if (summarize && !summarizeIssued.has(summarize[0]) && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'introspect' && /compact_summarize/.test(c.function?.arguments || '')))) {
+    const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
+    if (!tools.some((t) => t.function?.name === 'introspect')) return call('tool_search', { query: 'select:introspect' });
+    summarizeIssued.add(summarize[0]);
+    nextSummaryBad = Boolean(summarize[1]);
+    return call('introspect', { action: 'compact_summarize' });
   }
   if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }
   if (mode && mode[0].startsWith('WITNESS_EXEC') && execTool) {

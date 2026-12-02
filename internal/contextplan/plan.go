@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
 	"github.com/jeffpierce/gormlin/internal/contextsummary"
@@ -255,6 +256,13 @@ func marshalSource(prior string, rows []any, summarized []seam.ContextSummarized
 }
 func sourceEntry(e seam.TranscriptEntry) any {
 	out := map[string]any{"kind": "committed_entry", "generation": e.ConversationGeneration, "operation_id": e.OperationID}
+	// When the input was accepted (else committed), so the brief can say when
+	// a request or ruling was given instead of guessing.
+	if at := e.CreatedAt; e.AcceptedAt != nil && !e.AcceptedAt.IsZero() {
+		out["at"] = e.AcceptedAt.UTC().Format(time.RFC3339)
+	} else if !at.IsZero() {
+		out["at"] = at.UTC().Format(time.RFC3339)
+	}
 	if e.WorkingTurns != nil {
 		out["turn_data"] = sourceTurns(e.WorkingTurns.Turns)
 	} else {

@@ -68,10 +68,11 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", firstConsumed, "summary_bytes", len(candidate))
 			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
 		}
-		a.log.Info("message: context summary chunk completed", "module", "message", "receipt", true,
+		a.log.Info("message: context summary chunk completed", append([]any{"module", "message", "receipt", true,
 			"operation_id", job.op.operationID, "decision", "accept_summary_chunk", "cause", "complete_response",
 			"chunk", chunk, "attempt_id", id, "source_bytes", firstConsumed, "chunk_bytes", firstConsumed,
-			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens)
+			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens},
+			checkBrief(candidate, summaryInstructionSHA256).attrs()...)...)
 		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], nil
 	}
 	if retryAlreadyUsed {
@@ -115,10 +116,11 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", retryConsumed, "summary_bytes", len(retrySummary))
 		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
 	}
-	a.log.Info("message: context summary retry completed", "module", "message", "receipt", true,
+	a.log.Info("message: context summary retry completed", append([]any{"module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response",
 		"chunk", chunk, "attempt_id", retryID, "source_bytes", retryConsumed, "chunk_bytes", retryConsumed,
-		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens)
+		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens},
+		checkBrief(retrySummary, summaryInstructionSHA256).attrs()...)...)
 	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
 }
 
