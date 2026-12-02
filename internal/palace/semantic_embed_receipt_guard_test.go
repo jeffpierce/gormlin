@@ -6,9 +6,10 @@ package palace
 // embedding receipt key (embeddingReceiptKey) carries the model, but a receipt
 // written before it was keyed by a bare command_id, which is any string - so an
 // old receipt for model m can sit at exactly the key a new embed under model n
-// computes. embeddingReceiptSlot makes the write itself the guarantee: it never
-// replaces a receipt of another canonical model, it stores the new one under
-// key+receiptCollisionSuffix+N and the state frame carries that key.
+// computes, and a disambiguated key is the ordinary key of another command id.
+// embeddingReceiptSlot makes the write itself the guarantee: it replaces only
+// the same logical receipt (writer, command id, canonical model), stores the new
+// one under key+receiptCollisionSuffix+N otherwise, and the frame carries that key.
 
 import (
 	"context"
@@ -118,7 +119,7 @@ func TestEmbedNeverReplacesAnotherModelsLegacyReceiptAtItsKey(t *testing.T) {
 		t.Fatalf("n's pin = %+v from %q, want 5 dimensions from the embed receipt", pin, source)
 	}
 	for _, want := range []string{"level=DEBUG", "receipt_key=" + guardLegacyKey, "stored_key=" + guardLegacyKey + receiptCollisionSuffix + "1",
-		"existing_model=m", "new_model=n", "cause=receipt_key_held_by_other_model"} {
+		"reason=other_model", "existing_model=m", "new_model=n", "cause=receipt_key_held_by_another_receipt"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Fatalf("the debug line lacks %q:\n%s", want, logs.String())
 		}
@@ -156,27 +157,41 @@ func TestEmbedNeverReplacesAnotherModelsLegacyReceiptAtItsKey(t *testing.T) {
 	}
 }
 
-// TestEmbedSameModelAtTheKeyStillReplaces: the guard only protects another
-// model's receipt - a receipt of the same canonical model (m or m:latest) at the
-// key is replaced in place, and a re-run after a collision replaces its own
-// disambiguated receipt instead of adding another.
-func TestEmbedSameModelAtTheKeyStillReplaces(t *testing.T) {
+// TestEmbedReplacesOnlyItsOwnReceipt: a slot is replaced only by the same
+// logical receipt. A legacy receipt of the same canonical model at the key is
+// another writer's and is kept; the same command under the same canonical model
+// (n:latest, then n) replaces its own receipt in place; and a re-run after a
+// collision replaces its own disambiguated receipt instead of adding another.
+func TestEmbedReplacesOnlyItsOwnReceipt(t *testing.T) {
 	f, _, logs := newGuardFixture(t)
 	a := engineTestSave(t, f.store, "save-a", "alpha", "alpha body")
 	b := engineTestSave(t, f.store, "save-b", "beta", "beta body")
-	f.seedLegacy(guardLegacyKey, guardLegacyKey, "n:latest", 5, a)
+	legacy := f.seedLegacy(guardLegacyKey, guardLegacyKey, "n:latest", 5, a)
 	f.embed("n", "c", b)
-	receipts := f.receipts()
-	if len(receipts) != 1 || receipts[guardLegacyKey].MemoryID != b || receipts[guardLegacyKey].Writer == nil {
-		t.Fatalf("a same-model embed at the key left %v, want it replaced in place by memory %d", receiptModels(receipts), b)
+	receipts, first := f.receipts(), guardLegacyKey+receiptCollisionSuffix+"1"
+	if len(receipts) != 2 || !reflect.DeepEqual(receipts[guardLegacyKey], legacy) || receipts[first].MemoryID != b || receipts[first].Writer == nil {
+		t.Fatalf("an embed at a same-model legacy receipt's key left %v, want the legacy kept and memory %d's at %q", receiptModels(receipts), b, first)
 	}
-	if strings.Contains(logs.String(), "level=DEBUG") && strings.Contains(logs.String(), "disambiguated") {
-		t.Fatalf("a same-model replacement logged a collision:\n%s", logs.String())
+	if !strings.Contains(logs.String(), "reason=other_writer") {
+		t.Fatalf("the debug line does not name other_writer:\n%s", logs.String())
+	}
+
+	h, _, hlogs := newGuardFixture(t)
+	id := engineTestSave(t, h.store, "save", "alpha", "alpha body")
+	h.embed("n:latest", "c", id)
+	before := h.receipts()[guardLegacyKey]
+	time.Sleep(2 * time.Millisecond)
+	h.embed("n", "c", id)
+	if got := h.receipts(); len(got) != 1 || got[guardLegacyKey].SavedAt == before.SavedAt || canonicalEmbeddingModel(got[guardLegacyKey].Profile.Model) != "n" {
+		t.Fatalf("a same-command same-model re-run left %v, want its receipt replaced in place", receiptModels(got))
+	}
+	if strings.Contains(hlogs.String(), "disambiguated") {
+		t.Fatalf("a same-receipt replacement logged a collision:\n%s", hlogs.String())
 	}
 
 	// After a real collision a re-run under n finds its own slot.
 	g, _, _ := newGuardFixture(t)
-	id := engineTestSave(t, g.store, "save", "alpha", "alpha body")
+	id = engineTestSave(t, g.store, "save", "alpha", "alpha body")
 	g.seedLegacy(guardLegacyKey, guardLegacyKey, "m", 3, id)
 	g.embed("n", "c", id)
 	time.Sleep(2 * time.Millisecond)
@@ -214,5 +229,71 @@ func TestEmbedSuccessiveCollisionsGetDistinctKeys(t *testing.T) {
 	reopened, _ := reopenGuard(t, dir)
 	if !reflect.DeepEqual(reopened, receipts) {
 		t.Fatalf("a WAL replay holds %v, want %v", receiptModels(reopened), receiptModels(receipts))
+	}
+}
+
+// TestEmbedAliasedKeyNeverReplacesAnotherCommand is the review's case: c,
+// disambiguated to key#model-collision:1, sits at exactly the ordinary key of the
+// command "c#model-collision:1" under the same writer and model n. In either
+// order the two commands keep a receipt each beside m's, and a re-run of c
+// replaces only c's own.
+func TestEmbedAliasedKeyNeverReplacesAnotherCommand(t *testing.T) {
+	const alias = "c" + receiptCollisionSuffix + "1"
+	first := guardLegacyKey + receiptCollisionSuffix + "1"
+	for _, tc := range []struct{ order, cSlot, aliasSlot, reason string }{
+		{"c_then_alias", first, first + receiptCollisionSuffix + "1", "reason=other_command"},
+		{"alias_then_c", guardLegacyKey + receiptCollisionSuffix + "2", first, "reason=other_model"},
+	} {
+		t.Run(tc.order, func(t *testing.T) {
+			f, dir, logs := newGuardFixture(t)
+			id := engineTestSave(t, f.store, "save", "alpha", "alpha body")
+			if got := guardKey(f, alias, "n"); got != first {
+				t.Fatalf("the ordinary key of %q under n is %q, the review's case needs %q", alias, got, first)
+			}
+			legacy := f.seedLegacy(guardLegacyKey, guardLegacyKey, "m", 3, id)
+			commands := []string{"c", alias}
+			if tc.order == "alias_then_c" {
+				commands = []string{alias, "c"}
+			}
+			for _, command := range commands {
+				f.embed("n", command, id)
+				time.Sleep(2 * time.Millisecond)
+			}
+			receipts := f.receipts()
+			requireAliasKept(t, "after both embeds", receipts, legacy, tc.cSlot, tc.aliasSlot, alias)
+			wantPins := guardPins(f.store)
+			if wantPins != "m=m/3/"+PinnedCohortSourceEmbedReceipt+" n=n/5/"+PinnedCohortSourceEmbedReceipt+" " {
+				t.Fatalf("pins after both embeds %s, want m and n each pinned by an embed receipt", wantPins)
+			}
+			if !strings.Contains(logs.String(), tc.reason) {
+				t.Fatalf("no debug line names %q:\n%s", tc.reason, logs.String())
+			}
+
+			// A re-run of c lands in c's own slot; the alias's receipt is untouched.
+			beforeC, beforeAlias := receipts[tc.cSlot], receipts[tc.aliasSlot]
+			f.embed("n", "c", id)
+			receipts = f.receipts()
+			requireAliasKept(t, "after re-running c", receipts, legacy, tc.cSlot, tc.aliasSlot, alias)
+			if receipts[tc.cSlot].SavedAt == beforeC.SavedAt || !reflect.DeepEqual(receipts[tc.aliasSlot], beforeAlias) {
+				t.Fatalf("the re-run of c did not replace c's own receipt only: c %s -> %s, alias changed=%v",
+					beforeC.SavedAt, receipts[tc.cSlot].SavedAt, !reflect.DeepEqual(receipts[tc.aliasSlot], beforeAlias))
+			}
+			if pins := guardPins(f.store); pins != wantPins {
+				t.Fatalf("pins after re-running c %s, want %s", pins, wantPins)
+			}
+			reopened, pins := reopenGuard(t, dir)
+			if !reflect.DeepEqual(reopened, receipts) || pins != wantPins {
+				t.Fatalf("a WAL replay holds %v pins %s, want %v pins %s", receiptModels(reopened), pins, receiptModels(receipts), wantPins)
+			}
+		})
+	}
+}
+
+func requireAliasKept(t *testing.T, where string, receipts map[string]semanticEmbeddingReceipt, legacy semanticEmbeddingReceipt, cSlot, aliasSlot, alias string) {
+	t.Helper()
+	if len(receipts) != 3 || !reflect.DeepEqual(receipts[guardLegacyKey], legacy) ||
+		receipts[cSlot].CommandID != "c" || receipts[aliasSlot].CommandID != alias ||
+		receipts[cSlot].Profile.Model != "n" || receipts[aliasSlot].Profile.Model != "n" {
+		t.Fatalf("%s: %d receipts %v, want 3: m's legacy at the key, c at %q, %q at %q", where, len(receipts), receiptModels(receipts), cSlot, alias, aliasSlot)
 	}
 }

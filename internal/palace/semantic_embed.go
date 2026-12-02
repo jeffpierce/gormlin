@@ -164,7 +164,7 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	receiptKey := s.embeddingReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), profile.Model, in)
+	receiptKey := s.embeddingReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), receipt)
 	c.receipts()[receiptKey] = receipt
 	touch.receipts = []string{receiptKey}
 	learnFirstProfileInCommit(ctx, c, in, profile)
@@ -196,36 +196,70 @@ func embeddingReceiptKey(writer *seam.WriterStamp, commandID, model string) stri
 // receiptCollisionSuffix joins a receipt key to its disambiguation counter.
 const receiptCollisionSuffix = "#model-collision:"
 
-// embeddingReceiptSlot returns the key a new embedding receipt for model is
-// written under. Normally that is key. Legacy receipts are keyed by a bare
-// command_id, which is any string, so no key prefix can rule out that an
-// existing receipt for ANOTHER model already sits at key; assigning there would
-// destroy the receipt the cohort pin may be standing on. So the write itself
-// checks: an entry at key for the same canonical model is replaced as always; an
-// entry for a different model is kept and the receipt goes to the first
-// key+"#model-collision:N" (N from 1) that is free or already holds this model's
-// receipt. The slot depends only on the map's contents, so it is deterministic,
-// and a re-run under the same model finds its own slot instead of adding another.
+// embeddingReceiptSlot returns the key the new embedding receipt is written
+// under. Key strings alias: a legacy receipt is keyed by a bare command_id (any
+// string), and a disambiguated key is itself the ordinary key of another
+// command_id that ends in "#model-collision:N". So the write decides by the
+// receipt in the slot, never by the key's spelling: it lands only in a slot that
+// is empty or holds the SAME logical receipt (sameLogicalReceipt: writer, command
+// id, canonical model). Anything else there is kept and the next slot,
+// key+"#model-collision:N" (N from 1), is probed. The slot depends only on the
+// map's contents, so it is deterministic, and a re-run of the same command under
+// the same model finds and replaces its own slot instead of adding another.
 // The caller records the returned key in the state frame's touch list.
-func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key, model string, in seam.PalaceEmbedRequest) string {
-	model = canonicalEmbeddingModel(model)
-	slot := key
-	for n := 0; ; n++ {
+//
+// Termination: the probed keys are pairwise distinct (key, then key+suffix+N for
+// distinct N) and the map is not written during the walk (the caller holds the
+// Store lock), so at most len(receipts) of the len(receipts)+1 slots probed can
+// be taken; the loop always breaks on a free or own slot by n == len(receipts).
+func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) string {
+	slot, refused := key, ""
+	for n := 0; n <= len(receipts); n++ {
 		if n > 0 {
 			slot = key + receiptCollisionSuffix + strconv.Itoa(n)
 		}
 		existing, taken := receipts[slot]
-		if !taken || canonicalEmbeddingModel(existing.Profile.Model) == model {
+		reason := ""
+		if taken {
+			reason = otherReceiptReason(existing, next)
+		}
+		if reason == "" {
 			break
 		}
+		if n == 0 {
+			refused = reason
+		}
 	}
-	if slot != key && s != nil && s.log != nil {
-		s.log.Debug("palace embedding receipt key held by another model; receipt stored under a disambiguated key",
-			"module", "palace", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID,
-			"receipt_key", key, "stored_key", slot, "existing_model", canonicalEmbeddingModel(receipts[key].Profile.Model), "new_model", model,
-			"cause", "receipt_key_held_by_other_model", "effect", "existing receipt kept; new receipt stored beside it")
+	if refused != "" && s != nil && s.log != nil {
+		existing := receipts[key]
+		existingWriter := "legacy"
+		if existing.Writer != nil {
+			existingWriter = receiptPrincipal(*existing.Writer)
+		}
+		s.log.Debug("palace embedding receipt key held by another receipt; receipt stored under a disambiguated key",
+			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
+			"receipt_key", key, "stored_key", slot, "reason", refused, "existing_model", canonicalEmbeddingModel(existing.Profile.Model),
+			"new_model", canonicalEmbeddingModel(next.Profile.Model), "existing_command_id", existing.CommandID, "existing_writer", existingWriter,
+			"cause", "receipt_key_held_by_another_receipt", "effect", "existing receipt kept; new receipt stored beside it")
 	}
 	return slot
+}
+
+// otherReceiptReason says why existing is not the same logical receipt as next
+// ("" when it is): another canonical model, another writer identity (the
+// principal receiptKeyFor encodes; a nil writer is legacy and matches only
+// legacy), or another command id.
+func otherReceiptReason(existing, next semanticEmbeddingReceipt) string {
+	switch {
+	case canonicalEmbeddingModel(existing.Profile.Model) != canonicalEmbeddingModel(next.Profile.Model):
+		return "other_model"
+	case (existing.Writer == nil) != (next.Writer == nil),
+		existing.Writer != nil && receiptPrincipal(*existing.Writer) != receiptPrincipal(*next.Writer):
+		return "other_writer"
+	case existing.CommandID != next.CommandID:
+		return "other_command"
+	}
+	return ""
 }
 
 var _ seam.PalaceSemanticService = (*Store)(nil)
