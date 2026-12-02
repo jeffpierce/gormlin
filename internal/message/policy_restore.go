@@ -99,7 +99,7 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		canonical = *state.Outer
 	}
 	if runtime.WorkingTurns == nil && canonical.WorkingTurns != nil && canonical.WorkingTurns.Revision == 0 {
-		initial := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Sequence: 0, Role: seam.WorkingTurnUser, Content: cmd.Input}}}
+		initial := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{initialWorkingTurn(cmd, nil)}}
 		if policyJSONEqual(canonical.WorkingTurns, initial) {
 			// Sequence zero is reconstructed from accepted input; durable
 			// ordinary journal rows begin at one.
