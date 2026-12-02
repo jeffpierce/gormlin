@@ -21,7 +21,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func main() {
+func main() { os.Exit(run()) }
+
+// run returns the exit code, so every deferred cleanup (the snapshot copy, a
+// full copy of the operator's Palace, and the temp workspace) runs on every
+// path; os.Exit inside it would skip them.
+func run() int {
 	snapshot := flag.String("snapshot", "", "read-only Palace snapshot directory (copied before use)")
 	ollama := flag.String("ollama", "http://localhost:11434", "Ollama URL for query embeddings")
 	model := flag.String("model", "qwen3-embedding:0.6b", "embedding model the snapshot's vectors use")
@@ -39,12 +44,21 @@ func main() {
 	ctx := context.Background()
 	if *snapshot == "" {
 		fmt.Fprintln(os.Stderr, "whiffeval: -snapshot is required")
-		os.Exit(2)
+		return 2
+	}
+	// Cases first: a missing or bad cases file must not copy the snapshot.
+	cases, err := loadCases(*casesPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whiffeval: cases:", err)
+		return 1
+	}
+	if *only != "" {
+		cases = slices.DeleteFunc(cases, func(c evalCase) bool { return c.ID != *only })
 	}
 	dir, err := copySnapshot(*snapshot)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whiffeval:", err)
-		os.Exit(1)
+		return 1
 	}
 	defer os.RemoveAll(dir)
 	var logOut io.Writer = io.Discard
@@ -52,7 +66,7 @@ func main() {
 		file, err := os.Create(*logPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "whiffeval:", err)
-			os.Exit(1)
+			return 1
 		}
 		defer file.Close()
 		logOut = file
@@ -61,25 +75,17 @@ func main() {
 	store, err := palacestore.Open(ctx, dir, "prime", log)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whiffeval: open copy:", err)
-		os.Exit(1)
+		return 1
 	}
 	store.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: *ollama, Model: *model, KeepAlive: "5m", TimeoutSeconds: 120})
 	if err := addProfileDatabases(ctx, store, "prime", *extra); err != nil {
 		fmt.Fprintln(os.Stderr, "whiffeval: profile:", err)
-		os.Exit(1)
-	}
-	cases, err := loadCases(*casesPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "whiffeval: cases:", err)
-		os.Exit(1)
-	}
-	if *only != "" {
-		cases = slices.DeleteFunc(cases, func(c evalCase) bool { return c.ID != *only })
+		return 1
 	}
 	workspace, err := os.MkdirTemp("", "whiffeval-ws-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whiffeval:", err)
-		os.Exit(1)
+		return 1
 	}
 	defer os.RemoveAll(workspace)
 	authority := palacestore.NewAuthorityProjection(store, log)
@@ -112,8 +118,10 @@ func main() {
 		data, _ := json.MarshalIndent(results, "", " ")
 		if err := os.WriteFile(*outPath, data, 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, "whiffeval: out:", err)
+			return 1
 		}
 	}
+	return 0
 }
 
 // addProfileDatabases appends names to one profile's database list in the
@@ -145,9 +153,17 @@ func copySnapshot(src string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := copyFiles(src, dir); err != nil {
+		os.RemoveAll(dir) // never leave a partial copy of the Palace behind
+		return "", err
+	}
+	return dir, nil
+}
+
+func copyFiles(src, dir string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() {
@@ -155,11 +171,11 @@ func copySnapshot(src string) (string, error) {
 		}
 		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
 		if err != nil {
-			return "", err
+			return err
 		}
 		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o600); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return dir, nil
+	return nil
 }
