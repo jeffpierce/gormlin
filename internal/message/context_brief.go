@@ -74,7 +74,8 @@ func (a *Authority) noteBriefCarry(job *dispatchJob, format summaryFormat, chunk
 	carry := contextbrief.CheckCarry(previous, next)
 	log := a.log.With("module", "message", "operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID)
 	if len(carry.Dropped) == 0 {
-		log.Debug("message: compaction brief carried every item", "chunk", chunk, "items_checked", carry.Checked)
+		log.Debug("message: compaction brief carried every item", "chunk", chunk, "items_checked", carry.Checked,
+			"instruction_version", format.version)
 		return
 	}
 	log.Warn("message: compaction brief dropped items", "conversation_id", job.cmd.ConversationID, "chunk", chunk,

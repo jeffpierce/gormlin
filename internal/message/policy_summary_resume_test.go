@@ -80,7 +80,7 @@ func TestResumedV2SummaryRebuildsParkedCompactRetryExactly(t *testing.T) {
 	if req.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction || !req.ContextSummaryRetry {
 		t.Fatal("resumed request lost the compact instruction")
 	}
-	format := resumedSummaryFormat(plan.SourceView, req.ContextPreparationInstructions)
+	format := sentSummaryFormat(plan.SourceView, req.ContextPreparationInstructions)
 	if format.version != contextbrief.CompactVersion || format.sha256 != contextbrief.Digest(contextbrief.CompactSummaryInstruction) {
 		t.Fatalf("receipt format = %s %s", format.version, format.sha256)
 	}
@@ -110,7 +110,7 @@ func TestResumedV2SummaryWithoutRetainedVersionUsesFullInstruction(t *testing.T)
 	if !strings.Contains(req.Command.Input.Blocks[1].Text, "ATTRIBUTION (source fragment)") {
 		t.Fatal("a v2 resume must use the attributed chunker")
 	}
-	if v := resumedSummaryFormat(plan.SourceView, req.ContextPreparationInstructions).version; v != contextbrief.Version {
+	if v := sentSummaryFormat(plan.SourceView, req.ContextPreparationInstructions).version; v != contextbrief.Version {
 		t.Fatalf("receipt version = %s", v)
 	}
 }
@@ -153,7 +153,7 @@ func TestResumedLegacySummaryChunkIsUnchanged(t *testing.T) {
 	if got.ContextPreparationInstructions != legacyContextSummaryInstruction {
 		t.Fatal("legacy resume left its frozen prompt")
 	}
-	if v := resumedSummaryFormat(plan.SourceView, got.ContextPreparationInstructions).version; v != legacySummaryInstructionVersion {
+	if v := sentSummaryFormat(plan.SourceView, got.ContextPreparationInstructions).version; v != legacySummaryInstructionVersion {
 		t.Fatalf("legacy receipt version = %s", v)
 	}
 	if _, _, _, err = resumedSummaryChunk(base, plan, cursor, cursor.RollingSummary, cursor.SourceOffset, budget, out, true); err == nil {

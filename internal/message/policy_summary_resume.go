@@ -52,13 +52,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	if cursor.SourceView != "" && !contextplan.ValidSourceView(cursor.SourceView) {
 		return outerRuntime, retiredSummaryViewFailure(cursor.SourceView)
 	}
-	pendingCompact, knownInstruction := cursor.pendingInstruction()
-	if !knownInstruction {
-		a.log.Warn("message: retained summary refused: unknown pending instruction version", "module", "message",
-			"operation_id", job.op.operationID, "pending_instruction_version", cursor.PendingInstructionVersion,
-			"decision", "refuse_resume", "cause", "unknown_pending_instruction_version")
-		return outerRuntime, fmt.Errorf("message: retained context summary names an unknown pending instruction version %q", cursor.PendingInstructionVersion)
-	}
 	summaryBudget, err := cursor.summaryBudget()
 	if err != nil {
 		return outerRuntime, err
@@ -68,10 +61,13 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	if err != nil {
 		return outerRuntime, err
 	}
+	// requalify is the one decision on the pending instruction: an unknown
+	// version settles as typed held_summary_source_unmatched (never a wait).
 	plan, preparedPending, err := requalifyPolicySummarySource(cursor, state, outer, projected, parent, keepTail, job)
 	if err != nil {
 		return outerRuntime, err
 	}
+	pendingCompact, _ := cursor.pendingInstruction()
 	a.log.Debug("message: retained summary source view requalified", "module", "message",
 		"operation_id", job.op.operationID, "source_view", plan.SourceView,
 		"legacy_cursor", cursor.SourceView == "", "source_bytes", len(plan.Source),
@@ -89,7 +85,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	attempts := append([]seam.OpaqueID(nil), cursor.CompletedAttemptIDs...)
 	remaining := plan.Source[cursor.SourceOffset:]
 	index := cursor.ChunkIndex
-	usedInstruction := "" // the instruction the chunk now in flight carries; receipts name it
+	usedInstruction := "" // the instruction of the last accepted chunk's request; receipts name it
 	for {
 		if err = ctx.Err(); err != nil {
 			return outerRuntime, err
@@ -108,7 +104,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 				"chunk", index+1, "source_view", plan.SourceView, "compact_pending", compactPending, "decision", "fail_resume", "cause", fitErr.Error())
 			return outerRuntime, fitErr
 		}
-		usedInstruction = request.ContextPreparationInstructions
 		if index != cursor.ChunkIndex {
 			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
@@ -116,12 +111,11 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			}
 		}
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
-			usedInstruction = retryRequest.ContextPreparationInstructions
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
-		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			chunkBase, request, plan.SourceView, summary, remaining, summaryBudget, cursor.OutputTokens,
+		candidate, used, lastEstimate, chunkAttempts, sent, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
+			chunkBase, request, plan.SourceView, summary, plan.Source, len(plan.Source)-len(remaining), summaryBudget, cursor.OutputTokens,
 			chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
 		if summaryErr != nil {
@@ -135,7 +129,8 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		if len(chunkAttempts) == 0 || strings.TrimSpace(candidate) == "" {
 			return outerRuntime, errContextSummaryUnusable
 		}
-		a.noteBriefCarry(job, resumedSummaryFormat(plan.SourceView, usedInstruction), index+1, carriedBrief(projected, summary), candidate)
+		usedInstruction = sent
+		a.noteBriefCarry(job, sentSummaryFormat(plan.SourceView, usedInstruction), index+1, carriedBrief(projected, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 		if remaining == "" {
@@ -245,7 +240,7 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Unlock()
 	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
-	brief := checkBrief(summary, resumedSummaryFormat(plan.SourceView, usedInstruction))
+	brief := checkBrief(summary, sentSummaryFormat(plan.SourceView, usedInstruction))
 	a.log.Info("message: resumed conversation context compaction completed", append([]any{"module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "estimated_tokens_before", created.EstimatedTokensBefore,
@@ -253,14 +248,6 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.warnIncompleteBrief(brief, "summary", "operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "kind", "policy_resumed")
 	return prepared, nil
-}
-
-// resumedSummaryFormat names the instruction the chunk carried, else the view's.
-func resumedSummaryFormat(view, instruction string) summaryFormat {
-	if format, ok := summaryFormatForInstruction(instruction); ok {
-		return format
-	}
-	return summaryFormatFor(view)
 }
 
 // resumedSummaryChunk prepares the next chunk at the saved offset: legacy views

@@ -211,12 +211,12 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		"estimate_per_provider_token", summaryBudget.Scale, "estimated_tokens_before", before, "source_bytes", len(plan.Source))
 	var attempts []seam.OpaqueID
 	defer func() { job.policySummary = nil }()
-	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
+	summary, sent, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
 		summaryBudget, outputTokens, before, observed, attempts, manual)
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
-	summaryBytes, brief = len(summary), checkBrief(summary, summaryFormatFor(plan.SourceView))
+	summaryBytes, brief = len(summary), checkBrief(summary, sentSummaryFormat(plan.SourceView, sent))
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}

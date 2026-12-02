@@ -29,7 +29,7 @@ type summaryFormat struct {
 }
 
 var (
-	briefSummaryFormat  = summaryFormat{version: contextbrief.Version, instruction: contextSummaryInstruction, sha256: contextbrief.Digest(contextSummaryInstruction)}
+	briefSummaryFormat = summaryFormat{version: contextbrief.Version, instruction: contextSummaryInstruction, sha256: contextbrief.Digest(contextSummaryInstruction)}
 	// compactSummaryFormat is the shorter brief instruction the compact
 	// fallback sends; it asks for the same headings under its own version.
 	compactSummaryFormat = summaryFormat{version: contextbrief.CompactVersion, instruction: contextbrief.CompactSummaryInstruction,
@@ -76,4 +76,14 @@ func SummaryInstructionReceipt(instruction string) (version, sha256 string, ok b
 // the compact brief instructions both do; only the legacy prompt does not).
 func (f summaryFormat) brief() bool {
 	return f.version == contextbrief.Version || f.version == contextbrief.CompactVersion
+}
+
+// sentSummaryFormat names the instruction a sent request carried, so a
+// receipt says brief-v1-compact after the compact fallback; text that is none
+// of the known prompts (never sent by this build) falls back to the view's.
+func sentSummaryFormat(view, instruction string) summaryFormat {
+	if format, ok := summaryFormatForInstruction(instruction); ok {
+		return format
+	}
+	return summaryFormatFor(view)
 }

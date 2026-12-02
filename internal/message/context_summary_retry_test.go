@@ -36,7 +36,7 @@ func TestCompactFallbackWindowAndLegacy(t *testing.T) {
 			}}
 			a := samplingAuthority(&samplingUsage{})
 			job := samplingTurnJob(adapter)
-			text, used, _, _, err := a.compactSummaryFallback(context.Background(), job, adapter, *job.policyOuterRequest, tc.view, "", strings.Repeat("source ", 1000), contextSummaryBudget{ProviderWindow: tc.window, Scale: 1}, 2048, 12, 0, nil, 0, nil, 1, errContextSummaryRetryNoSpace)
+			text, used, _, _, _, err := a.compactSummaryFallback(context.Background(), job, adapter, *job.policyOuterRequest, tc.view, "", strings.Repeat("source ", 1000), 0, contextSummaryBudget{ProviderWindow: tc.window, Scale: 1}, 2048, 12, 0, nil, 0, nil, 1, errContextSummaryRetryNoSpace)
 			if !errors.Is(err, tc.wantErr) || adapter.callCount() != tc.wantCalls {
 				t.Fatalf("error=%v calls=%d", err, adapter.callCount())
 			}
@@ -66,7 +66,7 @@ func TestCappedSummaryFallsBackOn4096Window(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, _, _, _, err := a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, contextplan.SourceViewAttributed, "", source, budget, 2048, used, estimate, false, nil, nil, 1)
+	text, _, _, _, _, err := a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, contextplan.SourceViewAttributed, "", source, 0, budget, 2048, used, estimate, false, nil, nil, 1)
 	if err != nil || text != "REQUESTS: continue" || len(requests) != 2 || requests[1].ContextPreparationInstructions != contextbrief.CompactSummaryInstruction {
 		t.Fatalf("text=%q err=%v attempts=%d", text, err, len(requests))
 	}
@@ -104,7 +104,7 @@ func runCappedRetry(t *testing.T, view, source string, window int64) (requests [
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, used, _, _, retryErr = a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, view, "", source, budget, 2048, firstUsed, estimate, false, nil, nil, 1)
+	_, used, _, _, _, retryErr = a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, view, "", source, 0, budget, 2048, firstUsed, estimate, false, nil, nil, 1)
 	return requests, used, retryErr
 }
 
@@ -155,7 +155,7 @@ func TestAttributedCompactFallbackKeepsAttributionAndFits(t *testing.T) {
 	a := samplingAuthority(&samplingUsage{})
 	job := samplingTurnJob(adapter)
 	source, budget := retryTestSource(), contextSummaryBudget{ProviderWindow: 16384, Scale: 1}
-	_, used, estimate, _, err := a.compactSummaryFallback(context.Background(), job, adapter, *job.policyOuterRequest, contextplan.SourceViewAttributed, "", source, budget, 2048, 12, 0, nil, 0, nil, 1, errContextSummaryRetryNoSpace)
+	_, used, estimate, _, _, err := a.compactSummaryFallback(context.Background(), job, adapter, *job.policyOuterRequest, contextplan.SourceViewAttributed, "", source, 0, budget, 2048, 12, 0, nil, 0, nil, 1, errContextSummaryRetryNoSpace)
 	chunk := retryChunkText(sent)
 	if err != nil || used <= 0 || used >= len(source) || sent.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction ||
 		!strings.Contains(chunk, retryAttributionMarker) || !strings.Contains(chunk, `"input_author":"operator"`) {

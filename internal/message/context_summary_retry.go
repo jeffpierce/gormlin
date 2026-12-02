@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
@@ -51,10 +50,15 @@ func largerContextSummaryOutputReserve(window, current int64) (int64, error) {
 
 type retainContextSummaryRetry func(request seam.DispatchRequest, consumed int, attempts []seam.OpaqueID) error
 
+// summarizeContextChunkWithRetry sends firstRequest, the chunk at offset of the
+// whole summary source, and on an output cap re-cuts from that offset (smaller
+// retry, then the compact brief), so a v2 fragment keeps its author and time at
+// any offset. It returns the instruction of the request whose response was
+// accepted ("" on failure): a compact fallback is brief-v1-compact downstream.
 func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base, firstRequest seam.DispatchRequest, view, previous, remaining string, budget contextSummaryBudget, initialOutputTokens int64,
+	base, firstRequest seam.DispatchRequest, view, previous, source string, offset int, budget contextSummaryBudget, initialOutputTokens int64,
 	firstConsumed int, firstEstimate int64, retryAlreadyUsed bool, priorAttempts []seam.OpaqueID,
-	retain retainContextSummaryRetry, chunk int) (string, int, int64, []seam.OpaqueID, error) {
+	retain retainContextSummaryRetry, chunk int) (string, int, int64, []seam.OpaqueID, string, error) {
 	a.logContextSummaryRequest(job, firstRequest, budget, chunk, firstConsumed, firstEstimate, "dispatch_summary",
 		"initial_chunk", len(previous))
 	candidate, id, err := a.summarizeContextChunk(ctx, job, adapter, firstRequest)
@@ -65,42 +69,42 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 	if !errors.Is(err, errContextSummaryOutputCapped) {
 		if err != nil {
 			a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(err))
-			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], err
+			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], "", err
 		}
 		if strings.TrimSpace(candidate) == "" {
 			a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", firstConsumed, "summary_bytes", len(candidate))
-			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
+			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], "", errContextSummaryUnusable
 		}
 		a.log.Info("message: context summary chunk completed", append([]any{"module", "message", "receipt", true,
 			"operation_id", job.op.operationID, "decision", "accept_summary_chunk", "cause", "complete_response",
 			"chunk", chunk, "attempt_id", id, "source_bytes", firstConsumed, "chunk_bytes", firstConsumed,
 			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens},
-			checkBrief(candidate, summaryFormatFor(view)).attrs()...)...)
-		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], nil
+			checkBrief(candidate, sentSummaryFormat(view, firstRequest.ContextPreparationInstructions)).attrs()...)...)
+		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], firstRequest.ContextPreparationInstructions, nil
 	}
 	if retryAlreadyUsed {
 		a.logContextSummaryCap(job, chunk, id, 2, firstRequest.MaxTokens, compactFallbackDecision(view), "output_cap_exhausted")
-		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, remaining, budget, initialOutputTokens, firstConsumed, firstEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryExhausted)
+		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, source, offset, budget, initialOutputTokens, firstConsumed, firstEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryExhausted)
 	}
 	retryTokens, reserveErr := largerContextSummaryOutputReserve(budget.ProviderWindow, initialOutputTokens)
 	if reserveErr != nil {
 		a.logContextSummaryCap(job, chunk, id, 1, firstRequest.MaxTokens, compactFallbackDecision(view), "retry_window_too_small")
-		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, remaining, budget, initialOutputTokens, firstConsumed, firstEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryNoSpace)
+		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, source, offset, budget, initialOutputTokens, firstConsumed, firstEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryNoSpace)
 	}
 	a.logContextSummaryCap(job, chunk, id, 1, firstRequest.MaxTokens, "retry", "provider_reached_output_cap",
 		"retry_output_reserve_tokens", retryTokens)
 	retryBase := base
 	retryBase.ContextSummaryRetry = true
-	retryRequest, retryConsumed, retryEstimate, fitErr := a.retryChunk(job, chunk, retryBase, view, previous, remaining, budget.inputLimit(retryTokens), retryTokens, "")
+	retryRequest, retryConsumed, retryEstimate, fitErr := a.retryChunk(job, chunk, retryBase, view, previous, source, offset, budget.inputLimit(retryTokens), retryTokens, "")
 	if fitErr != nil {
 		if contextplan.LegacySourceView(view) {
 			a.logContextSummaryFailure(job, chunk, "retry_window_too_small", "retry_output_reserve_tokens", retryTokens)
 		}
-		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, remaining, budget, initialOutputTokens, firstConsumed, retryEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryNoSpace)
+		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, source, offset, budget, initialOutputTokens, firstConsumed, retryEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryNoSpace)
 	}
 	if retain != nil {
 		if err = retain(retryRequest, retryConsumed, attempts); err != nil {
-			return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], err
+			return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], "", err
 		}
 	}
 	a.logContextSummaryRequest(job, retryRequest, budget, chunk, retryConsumed, retryEstimate,
@@ -111,129 +115,22 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 	}
 	if errors.Is(retryErr, errContextSummaryOutputCapped) {
 		a.logContextSummaryCap(job, chunk, retryID, 2, retryRequest.MaxTokens, compactFallbackDecision(view), "output_cap_exhausted")
-		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, remaining, budget, initialOutputTokens, retryConsumed, retryEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryExhausted)
+		return a.compactSummaryFallback(ctx, job, adapter, base, view, previous, source, offset, budget, initialOutputTokens, retryConsumed, retryEstimate, attempts, len(priorAttempts), retain, chunk, errContextSummaryRetryExhausted)
 	}
 	if retryErr != nil {
 		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(retryErr))
-		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], retryErr
+		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], "", retryErr
 	}
 	if strings.TrimSpace(retrySummary) == "" {
 		a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", retryConsumed, "summary_bytes", len(retrySummary))
-		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
+		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], "", errContextSummaryUnusable
 	}
 	a.log.Info("message: context summary retry completed", append([]any{"module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response",
 		"chunk", chunk, "attempt_id", retryID, "source_bytes", retryConsumed, "chunk_bytes", retryConsumed,
 		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens},
-		checkBrief(retrySummary, summaryFormatFor(view)).attrs()...)...)
-	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
-}
-
-// retryChunk fits the smaller retry chunk. A v2 view uses the attributed chunker
-// (row/block attribution repeated before each fragment); legacy views, and a v2
-// remaining that is not a whole canonical source (the suffix left after earlier
-// chunks), use the plain chunker. A non-empty instruction (the compact brief)
-// replaces the standard one after fitting, its size difference reserved from limit.
-func (a *Authority) retryChunk(job *dispatchJob, chunk int, base seam.DispatchRequest, view, previous, remaining string,
-	limit, outputTokens int64, instruction string) (seam.DispatchRequest, int, int64, error) {
-	var delta int64
-	if instruction != "" {
-		std := contextSummaryRequest(base, view, previous, "", outputTokens)
-		alt := std
-		alt.ContextPreparationInstructions = instruction
-		delta = contextplan.Estimate(alt) - contextplan.Estimate(std)
-	}
-	var req seam.DispatchRequest
-	var used int
-	var estimate int64
-	var err error
-	plain := view != contextplan.SourceViewAttributed
-	if !plain {
-		req, used, estimate, err = nextAttributedSummaryChunk(base, previous, remaining, 0, limit-delta, outputTokens)
-		if err != nil && !errors.Is(err, errContextSummaryNoSpace) && !errors.Is(err, errContextSummaryFraming) {
-			a.log.Warn("message: attributed retry chunk unavailable; cutting without repeated attribution", "module", "message",
-				"operation_id", job.op.operationID, "decision", "plain_retry_chunk", "cause", err.Error(), "chunk", chunk, "source_bytes", len(remaining))
-			plain = true
-		}
-	}
-	if plain {
-		req, used, estimate, err = nextContextSummaryChunkWithin(base, view, previous, remaining, limit-delta, outputTokens)
-	}
-	if err == nil && instruction != "" {
-		req.ContextPreparationInstructions = instruction
-		estimate = contextplan.Estimate(req)
-	}
-	return req, used, estimate, err
-}
-
-func compactFallbackDecision(view string) string {
-	if contextplan.LegacySourceView(view) {
-		return "fail"
-	}
-	return "compact_fallback"
-}
-
-// compactSummaryResult retains the instruction identity alongside the produced brief
-// for downstream receipt wiring.
-type compactSummaryResult struct {
-	text, instructionVersion string
-	consumed                 int
-	estimate                 int64
-	attempts                 []seam.OpaqueID
-	err                      error
-}
-
-func (a *Authority) compactSummaryFallback(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base seam.DispatchRequest, view, previous, remaining string, budget contextSummaryBudget, initialTokens int64,
-	consumed int, estimate int64, attempts []seam.OpaqueID, prior int, retain retainContextSummaryRetry, chunk int, original error,
-) (string, int, int64, []seam.OpaqueID, error) {
-	result := a.compactSummaryFallbackResult(ctx, job, adapter, base, view, previous, remaining, budget, initialTokens, consumed, estimate, attempts, prior, retain, chunk, original)
-	return result.text, result.consumed, result.estimate, result.attempts, result.err
-}
-
-func (a *Authority) compactSummaryFallbackResult(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base seam.DispatchRequest, view, previous, remaining string, budget contextSummaryBudget, initialTokens int64,
-	consumed int, estimate int64, attempts []seam.OpaqueID, prior int, retain retainContextSummaryRetry, chunk int, original error,
-) compactSummaryResult {
-	if contextplan.LegacySourceView(view) {
-		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original}
-	}
-	reserve := max(int64(1), initialTokens/2)
-	a.log.Info("compaction brief compact fallback", "module", "message", "cause", contextSummaryFailureReason(original),
-		"window", budget.ProviderWindow, "reserve", reserve, "instruction_version", contextbrief.CompactVersion, "operation_id", job.op.operationID)
-	base.ContextSummaryRetry = true
-	limit := budget.inputLimit(reserve)
-	req, best, fitted, fitErr := a.retryChunk(job, chunk, base, view, previous, remaining, limit, reserve, contextbrief.CompactSummaryInstruction)
-	if fitErr != nil {
-		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original}
-	}
-	estimate = fitted
-	if retain != nil {
-		if err := retain(req, best, attempts); err != nil {
-			return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: err}
-		}
-	}
-	a.logContextSummaryRequest(job, req, budget, chunk, best, estimate, "retry_summary", "compact_fallback", len(previous))
-	text, id, err := a.summarizeContextChunk(ctx, job, adapter, req)
-	if id != "" {
-		attempts = append(attempts, id)
-	}
-	if err != nil || strings.TrimSpace(text) == "" {
-		cause := "summary_unusable"
-		if err != nil {
-			cause = err.Error()
-		}
-		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(original), "compact_failure", cause)
-		return compactSummaryResult{consumed: best, estimate: estimate, attempts: attempts[prior:], err: original}
-	}
-	result := compactSummaryResult{text: text, instructionVersion: contextbrief.CompactVersion}
-	format := summaryFormat{version: result.instructionVersion, instruction: contextbrief.CompactSummaryInstruction, sha256: contextbrief.Digest(contextbrief.CompactSummaryInstruction)}
-	a.log.Info("message: context summary retry completed", append([]any{"module", "message", "receipt", true,
-		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response", "chunk", chunk,
-		"attempt_id", id, "source_bytes", best, "chunk_bytes", best, "summary_bytes", len(result.text), "output_reserve_tokens", reserve},
-		checkBrief(result.text, format).attrs()...)...)
-	result.consumed, result.estimate, result.attempts = best, estimate, attempts[prior:]
-	return result
+		checkBrief(retrySummary, sentSummaryFormat(view, retryRequest.ContextPreparationInstructions)).attrs()...)...)
+	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], retryRequest.ContextPreparationInstructions, nil
 }
 
 func (a *Authority) logContextSummaryRequest(job *dispatchJob, request seam.DispatchRequest, budget contextSummaryBudget,
