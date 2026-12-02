@@ -224,10 +224,19 @@ function frameMain(background: string): void {
   // What the page changed since the last pass: added elements (or the parent of added text), restyled elements.
   // Checked on the next animation frame, before the new text is painted, when the last late pass was at least 100 ms ago
   // (250 ms for a whole-page check); otherwise when that gap is up, so a page that changes every frame is checked at
-  // most 10 times a second.
+  // most 10 times a second. Elements the page only added (no restyle, no stylesheet) are checked at once instead, in the
+  // observer's microtask, so a steady adder's newest line is never seen or painted dark: at most 5 such checks per
+  // 100 ms, each of at most 200 elements; past that the gap applies.
   const pending = new Set<Element>(); let all = false; let timer = 0; let frame = 0; let lastLate = -1e9;
-  const late = (): void => {
-    timer = 0; frame = 0; lastLate = clock(perf); phase = 'late'; enqueue(all ? undefined : Array.from(pending)); pending.clear(); all = false; run();
+  let restyled = false; let quick = 0; let quickFrom = -1e9;
+  const check = (): void => { phase = 'late'; enqueue(all ? undefined : Array.from(pending)); pending.clear(); all = false; restyled = false; run(); };
+  const late = (): void => { timer = 0; frame = 0; lastLate = clock(perf); check(); };
+  const addedOnly = (): boolean => {
+    if (all || restyled || !pending.size) return false;
+    const t = clock(perf); if (t - quickFrom >= 100) { quickFrom = t; quick = 0; }
+    if (quick >= 5) return false;
+    let weight = 0; for (const el of pending) { weight += 1 + count(byTag(el, '*')); if (weight > 200) return false; }
+    quick += 1; return true;
   };
   const watch = new Watcher((records) => {
     for (const r of records) {
@@ -240,11 +249,12 @@ function frameMain(background: string): void {
           if (/^(STYLE|LINK)$/.test(nodeName(node))) all = true;
           if (nodeType(node) === 1) pending.add(node as Element); else if (at) pending.add(at);
         }
-      } else if (at) pending.add(at);
+      } else { restyled = true; if (at) pending.add(at); }
       // A stylesheet the page adds, or more than 200 changed places: check the whole page once.
       if (at && /^(STYLE|LINK|HEAD|HTML)$/.test(nodeName(at))) all = true;
     }
     if (pending.size > 200) all = true;
+    if (addedOnly()) { check(); return; }
     if (timer || frame || !(pending.size || all)) return;
     const wait = (all ? 250 : 100) - (clock(perf) - lastLate);
     if (wait <= 0) frame = nextFrame(w, late); else timer = later(w, late, wait);
