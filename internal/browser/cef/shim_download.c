@@ -40,13 +40,13 @@ enum {
 enum { SHIM_DOWNLOAD_CANCEL_SLOTS = 64 };
 static struct {
   unsigned int id;
-  int browser_id; /* owner of the download, for the tab-close sweep */
+  int browser_id; /* owner of the download (a sweep may filter by it) */
   cef_download_item_callback_t* callback;
 } g_cancel[SHIM_DOWNLOAD_CANCEL_SLOTS];
 
 /* The one place a remembered callback is released: the slot is emptied first,
- * so the terminal update, the tab-close sweep and the shutdown sweep can each
- * reach the same slot and only the first one releases. */
+ * so the terminal update and the shutdown sweep can both reach the same slot
+ * and only the first one releases. */
 static void cancel_release(int i) {
   cef_download_item_callback_t* cb = g_cancel[i].callback;
   g_cancel[i].callback = NULL;
@@ -60,10 +60,11 @@ static void cancel_forget(unsigned int id) {
     if (g_cancel[i].callback != NULL && g_cancel[i].id == id) cancel_release(i);
 }
 
-/* Releases the callbacks remembered for browser_id (a closing tab), or every
- * remembered callback when browser_id is 0 (shutdown, before cef_shutdown).
- * The CEF headers promise no terminal on_download_updated once the owning
- * browser is gone, so a download that never finishes would keep its callback.
+/* Releases the callbacks remembered for browser_id, or every remembered
+ * callback when browser_id is 0 (shutdown, before cef_shutdown: the only
+ * caller). A tab close does not sweep: its download keeps running and stays
+ * controllable, and its terminal update releases it via cancel_forget; only a
+ * download with no terminal update before exit is left for this sweep.
  * Returns how many were released. UI thread only, like the table. */
 int shim_download_release_callbacks(int browser_id) {
   int released = 0;
