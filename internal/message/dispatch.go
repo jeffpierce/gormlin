@@ -154,7 +154,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 
 	wrapped := newSequencedSink(job.sink, job.op.configRevision, op, cmd, streamID)
-	working := seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{initialWorkingTurn(cmd, log)}}
+	working := seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Sequence: 0, Role: seam.WorkingTurnUser, Content: cloneContent(cmd.Input)}}}
 	var workingTurns *seam.WorkingTurnSequence
 	ordinaryWorking := binding.ExecutionMode == seam.ExecutionModeOrdinary && a.live != nil
 	if ordinaryWorking {

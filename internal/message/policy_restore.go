@@ -99,15 +99,13 @@ func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpoint
 		canonical = *state.Outer
 	}
 	if runtime.WorkingTurns == nil && canonical.WorkingTurns != nil && canonical.WorkingTurns.Revision == 0 {
-		initial := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{initialWorkingTurn(cmd, nil)}}
+		initial := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Sequence: 0, Role: seam.WorkingTurnUser, Content: cmd.Input}}}
 		if policyJSONEqual(canonical.WorkingTurns, initial) {
 			// Sequence zero is reconstructed from accepted input; durable
 			// ordinary journal rows begin at one.
 			runtime.WorkingTurns = initial
 		}
 	}
-	// The store rebuilds sequence 0 from accepted input without the inbox-start links.
-	runtime.WorkingTurns = withStartLinks(runtime.WorkingTurns, cmd)
 	if !policyJSONEqual(canonical.WorkingTurns, runtime.WorkingTurns) {
 		return nil, errors.New("message: restored working turns differ from their durable source")
 	}
