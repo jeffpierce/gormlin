@@ -75,7 +75,10 @@ func snapshotReadError(ctx context.Context, action, kind, stage string, err erro
 		return newError(CodeSizeLimit, action, fmt.Sprintf("size_limit: Chromium's computed accessibility tree for this page is %sover the %d-byte native read cap; "+
 			"use read_page (format text or elements, optionally with a selector) for this page", measured, limit), err)
 	}
-	if code == "" && readErrorCode(err) == "timeout" && ctx.Err() == nil {
+	if code == "" && readErrorCode(err) == "timeout" {
+		if ctx.Err() != nil {
+			return callerStoppedRead(ctx, action, kind, stage, err) // the caller's deadline, not the read's
+		}
 		return timeBudgetRefusal(ctx, action, kind, stage, err)
 	}
 	if tool, ok := snapshotToolCodes[code]; ok {
@@ -94,10 +97,52 @@ func snapshotReadError(ctx context.Context, action, kind, stage string, err erro
 	if action == accessibilityKind && stage == "extract" {
 		return axReadRefusal(ctx, kind, code, err) // a fresh tree read: typed, never a cursor hint
 	}
-	slog.ErrorContext(ctx, "browser read failed", "module", FamilyModule, "action", action, "kind", kind,
-		"stage", stage, "read_error_code", code, "cause", dom.AccessibilityShapeCause(err),
-		"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
-	return newError(CodeUnknown, action, "page read failed: "+code+"; read again without a cursor", err)
+	return pageReadFailure(ctx, action, kind, stage, code, err)
+}
+
+// pageReadFailure is the decision for any other untyped read failure. A cursor
+// read (stage owner or cursor) can start over without its cursor. A fresh read
+// has no cursor to drop, so it names the real cause and a next step that can
+// work: WARN when the tab changed under the read, ERROR when the read broke.
+func pageReadFailure(ctx context.Context, action, kind, stage, code string, err error) *Error {
+	execution := tools.ExecutionContextFrom(ctx)
+	cause := readErrorCause(err)
+	if cause == "" {
+		cause = dom.AccessibilityShapeCause(err)
+	}
+	if cause == "" && code == "read_failed" {
+		cause = rootErrorType(err) // not a native read code: say what failed
+	}
+	attrs := []any{"module", FamilyModule, "action", action, "kind", kind, "stage", stage, "read_stage", readStage(err),
+		"read_error_code", code, "cause", cause, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID}
+	if stage == "owner" || stage == "cursor" {
+		slog.ErrorContext(ctx, "browser read failed", attrs...)
+		return newError(CodeUnknown, action, "page read failed: "+code+"; read again without a cursor", err)
+	}
+	detail := fmt.Sprintf("read_error_code=%s, stage=%s", code, stage)
+	if cause != "" {
+		detail += ", cause=" + cause
+	}
+	if axTabChanged[code] {
+		slog.WarnContext(ctx, "browser read refused: the tab changed under the read", attrs...)
+		return newError(CodeUnknown, action, "page read failed: the tab navigated, closed or was busy while it was read ("+
+			detail+"); read again once the tab settles", err)
+	}
+	slog.ErrorContext(ctx, "browser read failed", attrs...)
+	next := "pass a selector to read one container of the page, or use read_accessibility_tree for its roles and names"
+	if action == accessibilityKind {
+		next = "use read_page (format text or elements, optionally with a selector) for this page instead"
+	}
+	return newError(CodeUnknown, action, "page read failed ("+detail+"); "+next, err)
+}
+
+// rootErrorType names the innermost error's Go type, never its text, which
+// can carry page data.
+func rootErrorType(err error) string {
+	for next := errors.Unwrap(err); next != nil; next = errors.Unwrap(err) {
+		err = next
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // pagePayload is one served page. Fresh-read fields (form values, viewport,

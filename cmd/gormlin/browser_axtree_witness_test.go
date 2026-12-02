@@ -105,7 +105,7 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		result, err := family.Dispatch(ctx, tools.ToolCall{ID: string(seam.NewOpaqueID()), Arguments: []byte(arguments)})
 		return result.Content, err
 	}
-	open := func(url string) {
+	open := func(url string) string {
 		t.Helper()
 		id, err := b.createTab(ctx, url, false)
 		if err != nil {
@@ -126,7 +126,7 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 			for _, tab := range b.listToolTabs().Tabs {
 				if tab.ID == id && !tab.Loading && tab.Title != "" {
 					t.Logf("tab loaded: %q", tab.Title)
-					return
+					return id
 				}
 			}
 			if time.Now().After(deadline) {
@@ -135,7 +135,7 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		}
 	}
 
-	open(server.URL + "/")
+	axTab := open(server.URL + "/")
 	started := time.Now()
 	content, err := call(`{"action":"read_accessibility_tree","limit":5}`)
 	if err != nil {
@@ -162,6 +162,8 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		t.Fatalf("viewport screenshot through the same DevTools observer: %v", err)
 	}
 	t.Log("viewport screenshot through the same DevTools observer succeeded")
+	axRef := holdBrowserRef(t, w, "AX read and screenshot", axTab)
+	controlRef := holdBrowserRef(t, w, "control (no AX read)", open(server.URL+"/?control"))
 
 	big := os.Getenv("GORMLIN_AX_WITNESS_BIG_URL")
 	if big == "" {
@@ -180,4 +182,6 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 	default:
 		t.Fatalf("huge page %s: untyped or unexpected refusal in %d ms: %v", big, elapsed, err)
 	}
+	// The huge page stays open, so neither close is the final-tab Home.
+	closeAndProbeBrowserRefs(t, w, axRef, controlRef)
 }

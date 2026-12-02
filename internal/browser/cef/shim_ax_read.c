@@ -14,9 +14,25 @@ typedef struct {
   int browser_id;
 } ax_observer_t;
 
+/* Browser references the AX callbacks consumed, and how many of those releases
+ * dropped the last reference to CEF's per-call wrapper (read by the
+ * ceftrustedinput witness, browser_ref_witness.go). UI thread only. */
+long shim_ax_browser_refs_released, shim_ax_browser_refs_last;
+
+/* CEF hands every observer callback its own reference to `browser` (the C++
+ * wrapper adopts it: libcef_dll/cpptoc/dev_tools_message_observer_cpptoc.cc
+ * with ctocpp_ref_counted.h Wrap). Each callback releases it once, on every
+ * exit, after its last use (gormlin_bugs:588). */
+static void ax_consume(cef_browser_t* browser) {
+  if (browser == NULL) return;
+  shim_ax_browser_refs_released++;
+  if (browser->base.release(&browser->base)) shim_ax_browser_refs_last++;
+}
+
 static int CEF_CALLBACK ax_message(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser, const void* message, size_t message_size) {
-  (void)self; (void)browser; (void)message; (void)message_size;
+  (void)self; (void)message; (void)message_size;
+  ax_consume(browser);
   return 0; /* Let CEF dispatch method results to ax_method_result. */
 }
 
@@ -26,7 +42,8 @@ static int CEF_CALLBACK ax_message(cef_dev_tools_message_observer_t* self,
 static void CEF_CALLBACK ax_event(cef_dev_tools_message_observer_t* self,
     cef_browser_t* browser, const cef_string_t* method,
     const void* params, size_t params_size) {
-  (void)self; (void)browser; (void)method; (void)params; (void)params_size;
+  (void)self; (void)method; (void)params; (void)params_size;
+  ax_consume(browser);
 }
 
 static void CEF_CALLBACK ax_agent_attached(
@@ -37,6 +54,7 @@ static void CEF_CALLBACK ax_agent_attached(
   if (slot && !slot->retiring && slot->browser_id == expected_id &&
       browser != NULL && browser->get_identifier(browser) == expected_id)
     goCefAXLifecycle(observer->handle, observer->browser_id, 1);
+  ax_consume(browser);
 }
 
 static void CEF_CALLBACK ax_agent_detached(
@@ -47,6 +65,7 @@ static void CEF_CALLBACK ax_agent_detached(
   if (slot && !slot->retiring && slot->browser_id == expected_id &&
       browser != NULL && browser->get_identifier(browser) == expected_id)
     goCefAXLifecycle(observer->handle, observer->browser_id, 2);
+  ax_consume(browser);
 }
 
 static void CEF_CALLBACK ax_method_result(
@@ -58,16 +77,18 @@ static void CEF_CALLBACK ax_method_result(
   int expected_id = observer->browser_id;
   if (!slot || slot->retiring || slot->browser == NULL || browser == NULL ||
       slot->browser_id != expected_id ||
-      message_id <= 0) return;
-  if (browser->get_identifier(browser) != expected_id) return;
+      message_id <= 0) goto done;
+  if (browser->get_identifier(browser) != expected_id) goto done;
   if (result_size > AX_RESULT_CAP || result_size > 2147483647u) {
     /* No bytes cross; the length alone tells the receipt how far over it was. */
     goCefAXResult(handle, message_id, success, NULL,
                   result_size > 2147483647u ? 2147483647 : (int)result_size, 1);
-    return;
+    goto done;
   }
   goCefAXResult(handle, message_id, success, (const char*)result,
                 (int)result_size, 0);
+done:
+  ax_consume(browser);
 }
 
 void shim_ax_retire(int handle) {

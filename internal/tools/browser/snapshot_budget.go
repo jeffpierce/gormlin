@@ -65,3 +65,26 @@ func timeBudgetRefusal(ctx context.Context, action, kind, stage string, err erro
 	return newError(CodeTimeBudget, action, fmt.Sprintf("time_budget: %s within the %d ms budget (%ssize unknown); %s",
 		what, budget.Milliseconds(), where, hint), err)
 }
+
+// callerStoppedRead is the decision for a read whose native wait ended because
+// the caller's own context ended (its deadline, or a cancel), not the read's
+// budget. The page and the browser did not fail, so it is INFO (jeff:215).
+func callerStoppedRead(ctx context.Context, action, kind, stage string, err error) *Error {
+	execution := tools.ExecutionContextFrom(ctx)
+	cause := "caller_deadline_exceeded"
+	if errors.Is(ctx.Err(), context.Canceled) {
+		cause = "caller_cancelled"
+	}
+	slog.InfoContext(ctx, "browser read stopped by its caller", "module", FamilyModule, "action", action, "kind", kind,
+		"stage", stage, "read_stage", readStage(err), "read_error_code", "timeout", "cause", cause,
+		"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
+	if cause == "caller_cancelled" {
+		return newError(CodeUnknown, action, "page read cancelled", err)
+	}
+	next := "read again when the call has more time, or read less: read_page with a selector"
+	if action == accessibilityKind {
+		next = "read again when the call has more time, or use read_page (format text or elements) with a selector"
+	}
+	return newError(CodeUnknown, action, fmt.Sprintf("page read stopped: this call's own deadline ran out before the read "+
+		"finished (stage=%s, read_stage=%s); the page and the browser did not fail; %s", stage, readStage(err), next), err)
+}
