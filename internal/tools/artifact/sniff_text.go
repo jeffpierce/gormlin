@@ -9,6 +9,16 @@ import (
 )
 
 func sniffText(data []byte, name string, ext detected, known bool, familyHint, kindHint, languageHint string) detected {
+	// A supplied extension determines how text is stored, even when the
+	// contents resemble another format. Inherited names are cleared by
+	// inheritedName when an unnamed update should retarget.
+	if suffix := filepath.Ext(name); suffix != "" {
+		if known && (textFamily(ext.family) || ext.family == "spreadsheet" && (ext.extension == ".csv" || ext.extension == ".tsv")) {
+			ext.extension = strings.ToLower(suffix)
+			return ext
+		}
+		return detected{"text", "text/plain", strings.ToLower(suffix), ""}
+	}
 	sample := data[:min(len(data), 8192)]
 	s := strings.TrimSpace(strings.TrimPrefix(string(sample), "\ufeff"))
 	lower := strings.ToLower(s)
@@ -59,20 +69,15 @@ func sniffText(data []byte, name string, ext detected, known bool, familyHint, k
 	}
 }
 
-// inheritedName is the name an update with no new filename and no new family
-// sniffs against: the stored one, exactly as at create, so config.toml stays
-// code. The one exception is a stored .md name when the new content is
-// unmistakably JSON (an object or an array) or an XML document: the stored name
-// then stops speaking and the content retargets, as it does from a txt/toml/go
-// base. Inline HTML or a bare number in markdown stays markdown. An explicit
-// filename never comes through here, so a caller-given notes.md wins on create
-// and on update (the same rule as the explicit .txt name).
+// inheritedName retains the stored name for ordinary unnamed updates, but
+// lets unmistakable structured content retarget the artifact. Markdown keeps
+// its existing special treatment of JSON scalars and inline HTML.
 func inheritedName(stored string, data []byte) string {
-	if !strings.EqualFold(filepath.Ext(stored), ".md") {
-		return stored
-	}
 	s := strings.TrimSpace(strings.TrimPrefix(string(data[:min(len(data), 8192)]), "\ufeff"))
-	if strings.HasPrefix(s, "<?xml") || (strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) && json.Valid(data) {
+	lower := strings.ToLower(s)
+	markdown := strings.EqualFold(filepath.Ext(stored), ".md")
+	if htmlDocument(lower) || firstElement(lower) == "svg" || strings.HasPrefix(s, "<?xml") ||
+		json.Valid(data) && (!markdown || strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[")) {
 		return ""
 	}
 	return stored
