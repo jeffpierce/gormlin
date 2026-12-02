@@ -5,13 +5,19 @@ package jobprocess
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"golang.org/x/sys/windows"
 )
 
 // escapeWatch keeps the observer's one-time notices about escapees.
-type escapeWatch struct{ waitNoticed, scanFailed bool }
+type escapeWatch struct {
+	waitNoticed  bool
+	scanFailures int
+	scanStarted  time.Time
+	scanWarned   bool
+}
 
 func (p *process) jobHandle() windows.Handle {
 	p.mu.Lock()
@@ -24,13 +30,8 @@ func (p *process) jobHandle() windows.Handle {
 func (p *process) watchEscapes(w *escapeWatch) {
 	found, err := p.escapes.scan(p.jobHandle())
 	p.logRejects(p.escapes.takeRejects())
+	p.recordEscapeScan(w, time.Now(), err)
 	if err != nil {
-		if !w.scanFailed {
-			w.scanFailed = true
-			p.log.Warn("job escape check unavailable", append([]any{"module", "jobs", "pid", p.id.PID,
-				"creation_token", p.id.CreationToken}, append(errorFields(err),
-				"effect", "a descendant that leaves the job would not be seen or terminated with it")...)...)
-		}
 		return
 	}
 	if len(found) == 0 {
@@ -44,6 +45,31 @@ func (p *process) watchEscapes(w *escapeWatch) {
 		"creation_token", p.id.CreationToken, "escaped", described, "escaped_seen", p.escapes.seenCount(),
 		"cause", "started by a member of this tree but not in its job object (a packaged app such as the Store pwsh or python, started by its alias or its real path, leaves every job)",
 		"effect", "tracked by parent pid; the job is not reported ended while it runs, and termination ends it by handle")
+}
+
+// A successful scan, even one that finds no escapes, ends the streak.
+func (p *process) recordEscapeScan(w *escapeWatch, now time.Time, err error) {
+	fields := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken}
+	if err == nil {
+		if w.scanWarned {
+			p.log.Info("job escape check recovered", append(fields, "failures", w.scanFailures)...)
+		}
+		w.scanFailures, w.scanStarted, w.scanWarned = 0, time.Time{}, false
+		return
+	}
+	if w.scanFailures == 0 {
+		w.scanStarted = now
+	}
+	w.scanFailures++
+	fields = append(fields, errorFields(err)...)
+	fields = append(fields, "failures", w.scanFailures,
+		"effect", "a descendant that leaves the job would not be seen or terminated with it")
+	if !w.scanWarned && (w.scanFailures >= 3 || now.Sub(w.scanStarted) >= 30*time.Second) {
+		w.scanWarned = true
+		p.log.Warn("job escape check unavailable", fields...)
+		return
+	}
+	p.log.Info("job escape check failed", fields...)
 }
 
 // escapesEnded reports whether no escapee runs, scanning once more when none
@@ -65,6 +91,17 @@ func (p *process) escapesEnded(w *escapeWatch) bool {
 	return false
 }
 
+// terminationSurvivors says the cancel confirmation bound has elapsed for
+// at least one escapee. It is not proof the whole tree is empty.
+func (t *escapeTracker) terminationSurvivors() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.survived) > 0
+}
+
 // logRejects records walk matches dropped because the opened process was not
 // the tree member's child: its pid was reused after the walk listed it.
 func (p *process) logRejects(rejected []string) {
@@ -83,7 +120,9 @@ func (p *process) logRejects(rejected []string) {
 // job, starts a child and is gone within one interval (and whose parent has
 // closed its handle) leaves that child unreachable by parent pid: such a child
 // is neither reported nor terminated. The fast start covers the usual case, a
-// launcher that hands off and exits within its first second.
+// launcher that hands off and exits within its first second. A child launched
+// after the fast window can outlive cancel if the ancestry disappears before
+// the next scan.
 func escapeScanDue(tick int) bool {
 	return tick < 80 || tick%censusTicks(tick) == 0
 }

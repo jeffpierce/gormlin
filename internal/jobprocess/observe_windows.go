@@ -49,8 +49,12 @@ func (p *process) observe() {
 			fields = append(fields, errorFields(observedErr)...)
 			fields = append(fields, "effect", "job outcome recorded without full process evidence")
 			p.log.Error("job observation ended with incomplete evidence", fields...)
-		} else {
+		} else if result.GroupEmpty {
 			p.log.Info("job process group observed terminal", fields...)
+		} else {
+			// The termination owner already logged the survivor ERROR. This
+			// receipt reports bounded observation, not a clean group exit.
+			p.log.Info("job observation ended with escaped descendants unconfirmed", fields...)
 		}
 	}()
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -90,15 +94,21 @@ func (p *process) observe() {
 				result.GroupEmpty = true
 				break
 			}
+			if p.escapes.terminationSurvivors() {
+				break
+			}
 		} else if escapeScanDue(tick) {
 			p.watchEscapes(&escapes)
 		}
 		// After the root exits, other jobs' processes counted in this job (a
 		// shared packaged-app environment) are told apart from its own: every
 		// 250 ms for the first 10 s of the observation, then every 2 s.
-		if result.RootExited && counts.ActiveProcesses > 0 && censusTick && p.escapesEnded(&escapes) && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
-			result.GroupEmpty = true
-			break
+		if result.RootExited && counts.ActiveProcesses > 0 && censusTick {
+			ended := p.escapesEnded(&escapes)
+			if (ended || p.escapes.terminationSurvivors()) && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
+				result.GroupEmpty = ended
+				break
+			}
 		}
 		select {
 		case <-ticker.C:
@@ -148,7 +158,8 @@ func (p *process) drain() (bool, error) {
 	// Neither a deadline nor closing the file itself proves callbacks quiescent.
 	// A prompt sink must return before publication of terminal output facts.
 	defer func() { <-p.readersDone }()
-	// This deadline starts only after BOTH the root and whole contained group exit.
+	// This deadline starts after the root and owned members exit. If an
+	// escapee survived cancel, it can still hold a pipe outside the group.
 	timer := time.NewTimer(seam.JobPipeDrainTimeout)
 	defer timer.Stop()
 	var joined error

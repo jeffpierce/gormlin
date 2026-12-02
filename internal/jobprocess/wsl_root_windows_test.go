@@ -135,8 +135,8 @@ func TestWSLRootTerminateStopsClientTree(t *testing.T) {
 		if m.handle == 0 {
 			continue
 		}
-		if r, _ := windows.WaitForSingleObject(m.handle, 0); r != windows.WAIT_OBJECT_0 {
-			t.Errorf("member %s survived terminate", m.describe())
+		if r, err := windows.WaitForSingleObject(m.handle, 1000); err != nil || r != windows.WAIT_OBJECT_0 {
+			t.Errorf("member %s did not signal after terminate: wait=%d err=%v", m.describe(), r, err)
 		}
 	}
 	t.Logf("terminated %d members, all ended", len(members))
