@@ -74,26 +74,91 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	// The segment's recall unit carries its index. Protected terms include the
 	// whole prompt's credential spans and those of the text recall tokenizes.
 	source := run.admissionSource(segment, opts.Query)
+	// The routed roles are one page; every profile-added database is a page
+	// of its own, so adding one never takes a page slot, a fusion rank or a
+	// pull-in seed from the routed roles (whiff_hit_budget.go).
+	var candidates []WhiffCandidate
+	complete := false
+	for _, group := range p.recallGroups() {
+		// A database this run already left out is not asked again.
+		if group = run.readable(group); len(group) == 0 {
+			continue
+		}
+		got, ok := p.gatherGroup(run, segment, opts, source, group)
+		if run.ctx.Err() != nil {
+			return nil, false
+		}
+		candidates = append(candidates, got...)
+		complete = complete || ok
+	}
+	return candidates, complete
+}
+
+// recallGroups is the routed roles' databases, then each added database alone.
+func (p *WhiffPipeline) recallGroups() [][]string {
+	if len(p.extra) == 0 {
+		return [][]string{p.databases}
+	}
+	var base []string
+	for _, name := range p.databases {
+		if !p.isExtra(name) {
+			base = append(base, name)
+		}
+	}
+	groups := [][]string{}
+	if len(base) > 0 {
+		groups = append(groups, base)
+	}
+	for _, name := range p.extra {
+		groups = append(groups, []string{name})
+	}
+	return groups
+}
+
+// gatherGroup is one recall page over one group of databases, ruled on by
+// lexical admission.
+func (p *WhiffPipeline) gatherGroup(run *whiffRun, segment WhiffSegment, opts seam.RecallOptions,
+	source whiffAdmissionSource, databases []string) ([]WhiffCandidate, bool) {
 	retrievalStarted := time.Now()
-	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts)
+	ctx := withRecallSegment(run.ctx, segment)
+	page, err := p.recallPage(ctx, run, opts, databases)
+	if err != nil && run.ctx.Err() == nil {
+		// One failing database must not take its group with it: each member
+		// is asked alone, the failing ones are left out by name, and the
+		// rest are asked again together (whiff_pipeline_databases.go).
+		if healthy := p.isolate(ctx, run, opts, databases, segment.Index, err); len(healthy) == 0 {
+			err = nil
+			databases = nil
+		} else {
+			databases = healthy
+			page, err = p.recallPage(ctx, run, opts, databases)
+		}
+	}
 	run.report.observeStage(whiffStageRecall, time.Since(retrievalStarted))
+	run.report.recallTime += time.Since(retrievalStarted)
+	if len(databases) == 0 {
+		return nil, false // every member failed and was named
+	}
 	if err != nil {
 		if run.ctx.Err() != nil {
 			// The caller cancelled; the run reports that.
 			return nil, false
 		}
-		// Fail closed and explicable: retrieval refused, so this segment
+		// Fail closed and explicable: retrieval refused, so this group
 		// contributes nothing and the run is degraded. The reserved reason
 		// vocabulary is not extended for it (whiff_pipeline.go's divergence).
-		run.failRetrieval(whiffRetrievalCause(err), "", segment.Index)
+		run.failRetrieval(whiffRetrievalCause(err), strings.Join(databases, "+"), segment.Index)
 		return nil, false
 	}
-	if page.Degradation != nil {
+	// An empty or unembedded database degrades only itself; a query with no
+	// vector still degrades the run (whiff_pipeline_databases.go).
+	if page.Degradation != nil && !run.scopeDegradation(page, databases, segment.Index) {
 		run.failRetrieval("recall_degraded", "", segment.Index)
 		if run.degraded == nil {
 			run.degraded = NewWhiffDegradedStage(run.observation)
 		}
 	}
+	run.noteRead(databases)
 
 	candidates := make([]WhiffCandidate, 0, len(page.Results))
 	for _, item := range page.Results {
@@ -117,9 +182,10 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 		arm, score, terms := whiffArmEvidence(item)
 		// A lexical-only candidate must match 2+ distinct terms or 2+ fields
 		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision logs.
-		if !p.admitWhiffCandidate(run, source, item, arm, page.Degradation != nil) {
+		if !p.admitWhiffCandidate(run, source, item, arm, run.degradedFor(item.Database) != nil) {
 			continue
 		}
+		run.noteRank(item, memory, segment.Index, arm)
 		candidates = append(candidates, WhiffCandidate{
 			Database:      item.Database,
 			MemoryID:      item.Memory.ID,
@@ -154,16 +220,16 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 // Views with the run's batch vector when recall can take them, otherwise
 // through the seam, naming its scope from how many databases the pipeline was
 // built over.
-func (p *WhiffPipeline) recallPage(ctx context.Context, run *whiffRun, opts seam.RecallOptions) (seam.PalaceRecallPage, error) {
+func (p *WhiffPipeline) recallPage(ctx context.Context, run *whiffRun, opts seam.RecallOptions, databases []string) (seam.PalaceRecallPage, error) {
 	if run.pinned != nil {
-		return run.pinned.recallOnViews(ctx, run.set, p.databases, opts, run.vectors[opts.Query], run.profile)
+		return run.pinned.recallOnViews(ctx, run.set, databases, opts, run.vectors[opts.Query], run.profile)
 	}
-	if len(p.databases) == 1 {
+	if len(databases) == 1 {
 		return p.recall.RecallSingle(ctx, seam.PalaceRecallSingleRequest{
-			Database: p.databases[0], RecallOptions: opts})
+			Database: databases[0], RecallOptions: opts})
 	}
 	return p.recall.RecallMany(ctx, seam.PalaceRecallManyRequest{
-		Databases: p.databases, RecallOptions: opts})
+		Databases: databases, RecallOptions: opts})
 }
 
 // whiffRecallQuery is the text one segment asks recall for. Recall refuses a

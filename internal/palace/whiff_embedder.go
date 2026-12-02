@@ -23,7 +23,12 @@ import "context"
 // storeWhiffEmbedder adapts a Store to Embedder. A nil Store is legal and
 // reports an error on every call, which segmentation reads as a dead embedder
 // and degrades to anchors.
-type storeWhiffEmbedder struct{ store *Store }
+type storeWhiffEmbedder struct {
+	store *Store
+	// supplement marks every request as the previous-turn query's
+	// (WithSupplementEmbedding): a failure is logged at INFO, not WARN.
+	supplement bool
+}
 
 var _ Embedder = storeWhiffEmbedder{}
 
@@ -32,13 +37,27 @@ var _ Embedder = storeWhiffEmbedder{}
 // so a caller that has no Palace store still gets anchors rather than a panic.
 func NewStoreWhiffEmbedder(store *Store) Embedder { return storeWhiffEmbedder{store: store} }
 
+// NewStoreSupplementWhiffEmbedder is NewStoreWhiffEmbedder for a query that
+// only adds to a turn (the previous-turn whiff): its failed requests are
+// written at INFO, including the uncontexted Embed calls.
+func NewStoreSupplementWhiffEmbedder(store *Store) Embedder {
+	return storeWhiffEmbedder{store: store, supplement: true}
+}
+
+func (e storeWhiffEmbedder) mark(ctx context.Context) context.Context {
+	if e.supplement {
+		return WithSupplementEmbedding(ctx)
+	}
+	return ctx
+}
+
 // Embed embeds one text. The interface carries no context — it was declared for
 // a per-text call on the earlier Engine — so this uses a background context and
 // relies on the embedding HTTP path's own configured timeout for its bound.
 // EmbedBatch below is the context-carrying entry point segmentation actually
 // uses, so the uncontexted form is not the hot path.
 func (e storeWhiffEmbedder) Embed(text string) ([]float32, error) {
-	return e.embed(context.Background(), text)
+	return e.embed(e.mark(context.Background()), text)
 }
 
 // EmbedBatch sends the bounded prompt's texts in one Store-owned Ollama request.
@@ -51,7 +70,7 @@ func (e storeWhiffEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	vectors, _, err := e.store.generateEmbeddings(ctx, texts)
+	vectors, _, err := e.store.generateEmbeddings(e.mark(ctx), texts)
 	return vectors, err
 }
 

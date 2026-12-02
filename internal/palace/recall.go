@@ -117,9 +117,10 @@ type RecallAuthorityStage interface {
 }
 
 // RecallService implements seam.PalaceRecallService by composing this leaf's
-// pure stages over the projection seam. It holds no derived state between
-// calls: recall is FreshnessCurrent only, so there is nothing to stamp, nothing
-// to discard and nothing retained past a Generation.
+// pure stages over the projection seam. Recall is FreshnessCurrent only. The
+// one derived state it keeps between calls is the automatic whiff's corpus per
+// database, keyed by the exact Generation it was built from and replaced by a
+// newer one (recall_corpus_shared.go); explicit recall retains nothing.
 type RecallService struct {
 	source    ProjectionSource
 	embed     RecallQueryEmbedder
@@ -130,6 +131,8 @@ type RecallService struct {
 
 	embedFailing     diag.Transition // the failing episode from the first failed query embedding until one succeeds
 	cohortIncomplete diag.Transition // per database: from an incomplete embedding cohort until a complete one
+
+	corpora recallCorpusShared // the whiff's corpora, latest Generation per database and selection
 }
 
 var _ seam.PalaceRecallService = (*RecallService)(nil)
@@ -151,10 +154,10 @@ func NewRecallService(source ProjectionSource, embed RecallQueryEmbedder, author
 // ProjectionName is the projection name assigned to this pipeline.
 func (s *RecallService) ProjectionName() string { return recallProjectionName }
 
-// Footprint reports honestly that nothing is retained: every artifact this
-// pipeline builds lives for the one call that built it.
+// Footprint reports what is retained for database: the whiff's corpora for it,
+// or empty.
 func (s *RecallService) Footprint(database string) ProjectionFootprint {
-	return ProjectionFootprint{ProjectionName: recallProjectionName, State: ProjectionEmpty}
+	return s.corpora.footprint(database)
 }
 
 // RecallSingle is the single-database call, scope database_local_single_call.

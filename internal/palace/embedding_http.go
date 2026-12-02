@@ -85,8 +85,14 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		// streak: the automatic embedding retry (auto_embed_retry.go), recall's
 		// query embedding (recall.go embedQuery), and the automatic context
 		// (palacecontext degradedOutage). Explicit calls return the error.
+		// A previous-turn whiff query's failure is marked failure_level=
+		// supplement (embedding_quiet.go); its WARN is the same shared episode's.
+		failureLevel := ""
 		if err != nil {
 			outcome = "failed"
+			if supplementEmbedding(callerContext) {
+				failureLevel = "supplement"
+			}
 		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
@@ -116,6 +122,9 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
 			"conn_reused", conn.reused, "conn_attempts", conn.attempts,
 			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
+		if failureLevel != "" {
+			args = append(args, "failure_level", failureLevel)
+		}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,
