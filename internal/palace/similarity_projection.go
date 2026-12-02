@@ -111,6 +111,7 @@ type SimilarityProjection struct {
 	jobs        map[string]*similarityJob
 	jobsRunning sync.WaitGroup
 	retired     map[string]string
+	failed      map[string]*similarityFailure // the last failed build per database, under mu (similarity_async_retain.go)
 	// saveMu orders saving a state's copy against removing it (Discard).
 	saveMu sync.Mutex
 }

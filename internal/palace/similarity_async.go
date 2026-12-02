@@ -58,6 +58,8 @@ type similarityJob struct {
 	progress                     similarityProgress
 	phase                        atomic.Value // string
 	err                          error        // set before done closes
+	generation                   Generation   // what the build read; set by jobWork, read by runJob
+	cohort                       VectorCohort // likewise
 }
 
 func (j *similarityJob) phaseName() string {
@@ -105,17 +107,27 @@ func (p *SimilarityProjection) jobFor(database string) *similarityJob {
 	return p.jobs[database]
 }
 
-// startJob starts the background build of database, or returns the running
-// one. nil means the projection is closed.
-func (p *SimilarityProjection) startJob(database, cause string) *similarityJob {
+// launchJob starts the background build of database, or returns the running
+// one (callers use startOrJoin, similarity_async_retain.go). A retained failure
+// whose backoff has not run out is returned instead, unless it is the failure
+// startOrJoin saw and found outdated. (nil, nil) means the projection is closed.
+func (p *SimilarityProjection) launchJob(database, cause string, seen *similarityFailure, outdated bool) (*similarityJob, *similarityFailure) {
 	p.mu.Lock()
 	if p.closed || p.store == nil {
 		p.mu.Unlock()
-		return nil
+		return nil, nil
 	}
 	if job := p.jobs[database]; job != nil {
 		p.mu.Unlock()
-		return job
+		return job, nil
+	}
+	if f := p.failed[database]; f != nil {
+		if f == seen && outdated {
+			delete(p.failed, database) // another generation or cohort: a fresh attempt
+		} else if time.Now().Before(f.retryAt) {
+			p.mu.Unlock()
+			return nil, f
+		}
 	}
 	if retired := p.retired[database]; retired != "" && cause == "not_built" {
 		cause = retired // the state a read retired names why it is gone
@@ -134,7 +146,7 @@ func (p *SimilarityProjection) startJob(database, cause string) *similarityJob {
 	p.jobsRunning.Add(1)
 	p.mu.Unlock()
 	go p.runJob(ctx, job)
-	return job
+	return job, nil
 }
 
 func (p *SimilarityProjection) runJob(ctx context.Context, job *similarityJob) {
@@ -147,6 +159,7 @@ func (p *SimilarityProjection) runJob(ctx context.Context, job *similarityJob) {
 		delete(p.jobs, job.database)
 	}
 	job.err = err
+	failure := p.settleFailureLocked(job, err) // retained in the same step the job leaves p.jobs
 	p.mu.Unlock()
 	close(job.done)
 	job.cancel()
@@ -155,6 +168,11 @@ func (p *SimilarityProjection) runJob(ctx context.Context, job *similarityJob) {
 		return
 	}
 	level, outcome := "error", "failed"
+	extra := []any{"operation_id", job.operationID, "rebuild_cause", job.cause, "phase", job.phaseName(), "effect", "no similarity state published"}
+	if failure != nil { // the one ERROR of this failed build; reads never log it again
+		extra = append(extra[:6], "error_cause", failure.cause, "attempt", failure.attempt, "retry_after_ms", time.Until(failure.retryAt).Milliseconds(),
+			"effect", "no similarity state published; reads answer the retained failure until the retry, or a changed generation or cohort")
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		level, outcome = "info", "cancelled"
@@ -162,8 +180,7 @@ func (p *SimilarityProjection) runJob(ctx context.Context, job *similarityJob) {
 		level, outcome = "debug", "superseded"
 	}
 	p.diagnostic(level, "projection_build", job.database, Generation{Database: job.database}, job.started, outcome, err.Error(),
-		"operation_id", job.operationID, "rebuild_cause", job.cause, "phase", job.phaseName(),
-		"effect", "no similarity state published; the next similarity or graph read starts the build again")
+		extra...)
 }
 
 // jobWork loads or builds the state, publishes it and saves it.
@@ -173,6 +190,7 @@ func (p *SimilarityProjection) jobWork(ctx context.Context, job *similarityJob) 
 		return err
 	}
 	defer view.Release()
+	job.generation = view.Generation()
 	policy, revision, err := p.resolvePolicy(ctx)
 	if err != nil {
 		return err
@@ -181,6 +199,7 @@ func (p *SimilarityProjection) jobWork(ctx context.Context, job *similarityJob) 
 	if err != nil {
 		return err
 	}
+	job.cohort = cohort
 	job.phase.Store("loading")
 	built, how := p.loadSaved(ctx, job, view, cohort, policy)
 	if built == nil {
