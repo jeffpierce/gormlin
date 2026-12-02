@@ -181,7 +181,8 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus,
 		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","),
 		"stubs_deduped", strings.Join(data.deduped, ","), "estimate", req.Estimate,
-		"whiff_skip", turn.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount, "previous_turn_degraded_cause", turn.previousDegraded)
+		"whiff_skip", turn.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount, "previous_turn_degraded_cause", turn.previousDegraded,
+		"previous_turn_whiffs_cut", strings.Join(envelope.previousCuts, ","))
 	return out, failed
 }
 

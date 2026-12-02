@@ -101,6 +101,27 @@ func TestPreviousTurnQueryNeverChangesTheOwnEnvelopeBytes(t *testing.T) {
 	}
 }
 
+// The degraded-turn WARN names the previous-turn whiffs cut over their byte
+// budget, as the INFO prepared line does (Prime, w2ctx2 a4).
+func TestDegradedLineNamesPreviousTurnCuts(t *testing.T) {
+	_, hits := loadBootstrapTurn(t)
+	long := cloneHits(hits[7:10])
+	for i := range long {
+		long[i].Snippet = strings.Repeat("y", 1500)
+	}
+	var logs bytes.Buffer
+	service := New(nil, ScopedWhiffFunc(func(context.Context, WhiffRequest) (WhiffResult, error) {
+		return WhiffResult{PreviousTurnHits: long}, WhiffDegraded("recall_degraded")
+	}), slog.New(slog.NewJSONHandler(&logs, nil)))
+	// The own whiff degraded, so the turn reports a partial failure.
+	_, _ = service.PreparePalaceTurnContext(context.Background(), seam.PalaceTurnContextRequest{
+		ConversationID: "warn-cuts", Database: "prime", Prompt: "I like Option C.", Previous: restartTurn})
+	line := logLine(logRecords(t, &logs), "palace automatic context degraded")
+	if cuts, _ := line["previous_turn_whiffs_cut"].(string); line == nil || !strings.Contains(cuts, cutPreviousTurnWhiff+":") {
+		t.Fatalf("degraded line lacks previous_turn_whiffs_cut: %v", line)
+	}
+}
+
 func envelopeKeys(t *testing.T, text string) map[string]json.RawMessage {
 	t.Helper()
 	var out map[string]json.RawMessage
