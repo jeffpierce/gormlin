@@ -11,6 +11,7 @@ import (
 
 // Cut names are "<section>:<database>:<id>": the section is
 // previous_turn_whiff (previous_turn_envelope.go), whiff, recent,
+// previous_turn_whiff_status:<status> names the previous query's status cut,
 // project, sessions, about, shared, previous_handoff or handoff. A role's
 // dedupe notice is "dedupe_notice:<database>:<arm>".
 const (

@@ -59,7 +59,11 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 			data.PreviousTurnWhiffs, turn.standIn = hits, true
 		}
 		return turn
-	case !ownQuery && !contextQuery:
+	case !ownQuery:
+		// The own fields read exactly as they would with no previous turn,
+		// whether or not its query runs: a previous-turn status, cause or
+		// truncation in them cost a bootstrap stub at the 26 KiB bound for a
+		// 'k' (w2ctx2 review a3). Its own fields carry its outcome.
 		status := "skipped_short_prompt"
 		turn.skip = "short_prompt"
 		if ack {
@@ -69,7 +73,10 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 		if s.whiff != nil {
 			data.WhiffStatus = status
 		}
-		return turn
+		if !contextQuery || req.Database == "" || s.whiff == nil || ctx.Err() != nil {
+			return turn
+		}
+		turn.skip = ""
 	case req.Database == "":
 		// No personal scope was resolved, so no whiff was attempted. An
 		// invalid workspace route is already recorded as a bootstrap failure.
@@ -102,6 +109,20 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 	}
 	payload, err := s.whiff.Whiff(ctx, whiffReq)
 	data.WhiffMS = time.Since(started).Milliseconds()
+	data.PreviousTurnWhiffs = cloneHits(payload.PreviousTurnHits)
+	if !ownQuery {
+		// Only the previous turn's query ran, so the payload is its own;
+		// an error is its failure, never the turn's.
+		if err != nil {
+			turn.previousDegraded = readCause(ctx, err)
+			data.PreviousTurnWhiffStatus, data.PreviousTurnWhiffCause = "unavailable", turn.previousDegraded
+			if errors.Is(err, ErrWhiffDegraded) {
+				data.PreviousTurnWhiffStatus = "degraded"
+			}
+		}
+		turn.notePreviousDegraded(ctx, payload, data)
+		return turn
+	}
 	if err != nil {
 		failed.whiff = true
 		data.WhiffStatus = "unavailable"
@@ -112,21 +133,25 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 	} else {
 		data.WhiffStatus = "available"
 	}
-	if payload.PreviousTurnDegradedCause != "" {
-		// The previous-turn query failed alone (embedder down after a control
-		// word, '1'): the model is told, but the turn is not failed, so no
-		// WARN is added (whiff_context_outage.go). An own failure keeps its
-		// own status and cause.
-		turn.previousDegraded = readCause(ctx, WhiffDegraded(payload.PreviousTurnDegradedCause))
-		if err == nil {
-			data.WhiffStatus, data.WhiffCause = "degraded", "previous_turn_"+turn.previousDegraded
-		}
-	}
+	turn.notePreviousDegraded(ctx, payload, data)
 	data.WhiffsTruncated = payload.Truncated
 	data.OmittedCount += max(0, payload.TruncatedCount)
 	data.Whiffs = cloneHits(payload.Hits)
-	data.PreviousTurnWhiffs = cloneHits(payload.PreviousTurnHits)
 	return turn
+}
+
+// notePreviousDegraded tells the model the previous-turn query failed alone
+// (embedder down after a control word, '1') in previous_turn_whiff_status and
+// previous_turn_whiff_cause. Those are packed with previous_turn_whiffs, in
+// the room the own envelope leaves (addPreviousTurnWhiffs), so telling it
+// costs no own record; the turn is not failed, so no WARN is added
+// (whiff_context_outage.go).
+func (t *turnWhiff) notePreviousDegraded(ctx context.Context, payload WhiffResult, data *contextEnvelope) {
+	if payload.PreviousTurnDegradedCause == "" {
+		return
+	}
+	t.previousDegraded = readCause(ctx, WhiffDegraded(payload.PreviousTurnDegradedCause))
+	data.PreviousTurnWhiffStatus, data.PreviousTurnWhiffCause = "degraded", t.previousDegraded
 }
 
 // recordShown habituates what a real turn rendered, each list under the

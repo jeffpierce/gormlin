@@ -17,6 +17,33 @@ const previousTurnWhiffMaxBytes = 3 << 10
 // own byte budget (previousCuts) or for the envelope's bound (cuts).
 const cutPreviousTurnWhiff = "previous_turn_whiff"
 
+// cutPreviousTurnStatus names the previous query's status and cause left out
+// for the envelope's bound: "previous_turn_whiff_status:<status>".
+const cutPreviousTurnStatus = "previous_turn_whiff_status"
+
+// addPreviousTurnStatus adds the previous-turn query's failure status and
+// cause to the packed own envelope only if it still fits its bound with
+// them, and otherwise names the cut. Telling the model the embedder is down
+// is worth a line but never one of the message's own records: before
+// w2ctx2 a4 'degraded' + 'previous_turn_segmentation_degraded' rode in the
+// own whiff_status and whiff_cause and could cut a stub at the bound.
+func addPreviousTurnStatus(text string, data contextEnvelope, status, cause string) (string, contextEnvelope, error) {
+	if status == "" {
+		return text, data, nil
+	}
+	trial := cloneEnvelope(data)
+	trial.PreviousTurnWhiffStatus, trial.PreviousTurnWhiffCause = status, cause
+	raw, err := marshalEnvelope(&trial)
+	if err != nil {
+		return "", data, err
+	}
+	if len(raw) <= trial.bound() {
+		return string(raw), trial, nil
+	}
+	data.cuts = append([]string{cutPreviousTurnStatus + ":" + status}, data.cuts...)
+	return text, data, nil
+}
+
 // previousTurnCutCause is why capPreviousTurnWhiffs cut a hit.
 func previousTurnCutCause() string {
 	return "previous_turn_whiffs_over_" + strconv.Itoa(previousTurnWhiffMaxBytes>>10) + "KiB"

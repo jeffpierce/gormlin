@@ -71,14 +71,16 @@ func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, r
 		stats.degradedCause = extra.DegradedCause
 	}
 	if req.Prompt == "" {
-		// The previous turn's observation stands in for the missing own one,
-		// but its degradation stays the previous turn's (stats.degradedCause):
-		// it must not fail the turn as an own whiff failure would.
-		hits := extra.Payload.Hits
+		// The previous turn's observation stands in for the missing own one
+		// on the receipt (considered, budget, stage timings) only. Its
+		// payload and degradation stay the previous turn's: its Truncated and
+		// TruncatedCount in the own payload told the model whiffs_truncated
+		// and omitted_count 16-26 for a query that never ran and cut a stub at
+		// the bound (w2ctx2 review a3), and its degradation must not fail the
+		// turn as an own whiff failure would (stats.degradedCause).
 		observation = extra
-		observation.Payload.Hits = nil
+		observation.Payload = palace.WhiffPayload{}
 		observation.Degraded, observation.DegradedCause = false, ""
-		extra.Payload.Hits = hits
 	}
 	added := contextOnlyHits(observation.Payload.Hits, extra.Payload.Hits, secondary, &stats)
 	stats.hits = len(added)

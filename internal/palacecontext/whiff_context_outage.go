@@ -33,8 +33,9 @@ import (
 //   - its pipeline always logs through warnAsInfo;
 //   - its degradation never fails the turn (no 'palace automatic context
 //     degraded' WARN): it is reported on the whiff receipt, the prepared
-//     line (previous_turn_degraded_cause) and to the model (whiff_status
-//     degraded, whiff_cause previous_turn_<cause>; whiff_turn.go).
+//     line (previous_turn_degraded_cause) and to the model
+//     (previous_turn_whiff_status degraded, previous_turn_whiff_cause
+//     <cause>, in the room the own envelope leaves; whiff_turn.go).
 
 // ownEmbedOutcome is the own query's first embedding outcome, settled once:
 // by its first embedding call, or with nil when its run ends without one.

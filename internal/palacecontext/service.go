@@ -186,7 +186,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 }
 
 func hasContextData(data contextEnvelope, bootstrapRead bool) bool {
-	return bootstrapRead || len(data.Whiffs) > 0 || len(data.PreviousTurnWhiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
+	return bootstrapRead || len(data.Whiffs) > 0 || len(data.PreviousTurnWhiffs) > 0 || data.PreviousTurnWhiffStatus != "" || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
 		data.WhiffStatus == "degraded" || data.WhiffStatus == "unavailable"
 }
 

@@ -20,7 +20,9 @@ import (
 // 'palace automatic context degraded') per turn on e1029702a, where 438aa4c41
 // logged none. Through the production NewStoreWhiff over a real Store pointed
 // at a closed port, such a turn now logs no WARN, and its previous-turn
-// degradation is on the prepared line and in the model-facing whiff_status.
+// degradation is on the prepared line and in the model-facing
+// previous_turn_whiff_status, never in the own whiff_status/whiff_cause
+// (w2ctx2 review a3: those bytes could cut a stub at the bound).
 func TestPreviousTurnOutageAddsNoWarnAndTellsTheModel(t *testing.T) {
 	ctx := context.Background()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -75,8 +77,10 @@ func TestPreviousTurnOutageAddsNoWarnAndTellsTheModel(t *testing.T) {
 		if err := json.Unmarshal([]byte(out.Text), &envelope); err != nil {
 			t.Fatalf("%q: no context reached the model: %v %q", prompt, err, out.Text)
 		}
-		if envelope.WhiffStatus != "degraded" || !strings.HasPrefix(envelope.WhiffCause, "previous_turn_") {
-			t.Fatalf("%q: model told whiff_status=%q whiff_cause=%q", prompt, envelope.WhiffStatus, envelope.WhiffCause)
+		if envelope.PreviousTurnWhiffStatus != "degraded" || envelope.PreviousTurnWhiffCause == "" ||
+			envelope.WhiffStatus == "degraded" || strings.HasPrefix(envelope.WhiffCause, "previous_turn_") {
+			t.Fatalf("%q: model told whiff_status=%q whiff_cause=%q previous_turn_whiff_status=%q previous_turn_whiff_cause=%q", prompt,
+				envelope.WhiffStatus, envelope.WhiffCause, envelope.PreviousTurnWhiffStatus, envelope.PreviousTurnWhiffCause)
 		}
 	}
 }

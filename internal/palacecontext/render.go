@@ -27,8 +27,13 @@ type contextEnvelope struct {
 	// (previous_turn_envelope.go): their own share and byte budget, below
 	// Whiffs, and the first records dropped for size.
 	PreviousTurnWhiffs modelWhiffHits `json:"previous_turn_whiffs,omitempty"`
-	WhiffsTruncated    bool           `json:"whiffs_truncated,omitempty"`
-	OmittedCount       int            `json:"omitted_count"`
+	// PreviousTurnWhiffStatus and PreviousTurnWhiffCause say the previous
+	// turn's query failed ("degraded"/"unavailable"); like its hits they get
+	// only the room the own envelope leaves (addPreviousTurnStatus).
+	PreviousTurnWhiffStatus string `json:"previous_turn_whiff_status,omitempty"`
+	PreviousTurnWhiffCause  string `json:"previous_turn_whiff_cause,omitempty"`
+	WhiffsTruncated         bool   `json:"whiffs_truncated,omitempty"`
+	OmittedCount            int    `json:"omitted_count"`
 	// cuts names every record boundedJSON left out to fit the bound, in the
 	// order it dropped them (envelope_cuts.go logs them).
 	cuts []string
@@ -87,17 +92,21 @@ func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {
 // session's first turn) is on the whole UTF-8 JSON value; bodies, subjects
 // and provenance are never sliced.
 // Once it fits, every dropped record that still fits goes back (refill).
-// The message's own envelope is packed first without previous_turn_whiffs,
-// which then get only the room it left (addPreviousTurnWhiffs): w2ctx2
-// review D1 saw an uncut previous-turn whiff's count in omitted_count keep
-// an own whiff from fitting back by one byte.
+// The message's own envelope is packed first without previous_turn_whiffs
+// or the previous query's status, which then get only the room it left
+// (addPreviousTurnStatus, addPreviousTurnWhiffs): w2ctx2 review D1 saw an
+// uncut previous-turn whiff's count in omitted_count keep an own whiff from
+// fitting back by one byte.
 func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	data = cloneEnvelope(data)
 	capPreviousTurnWhiffs(&data)
-	previous := data.PreviousTurnWhiffs
-	data.PreviousTurnWhiffs = nil
+	previous, status, cause := data.PreviousTurnWhiffs, data.PreviousTurnWhiffStatus, data.PreviousTurnWhiffCause
+	data.PreviousTurnWhiffs, data.PreviousTurnWhiffStatus, data.PreviousTurnWhiffCause = nil, "", ""
 	text, data, err := boundedOwnJSON(data)
 	if err != nil {
+		return "", data, err
+	}
+	if text, data, err = addPreviousTurnStatus(text, data, status, cause); err != nil {
 		return "", data, err
 	}
 	return addPreviousTurnWhiffs(text, data, previous)
