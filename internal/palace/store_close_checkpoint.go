@@ -4,7 +4,8 @@ package palace
 // journal (rollback safety for the wave 2 build, 61309bc1d). That build
 // replays save and delete frames and refuses a journal holding any other
 // action, so Close folds every journal that holds a state frame
-// (journal_state_frames.go) into its snapshot. A database a crash left with
+// (journal_state_frames.go; graph frames, journal_graph_frames.go, count as
+// state frames) into its snapshot. A database a crash left with
 // state frames, not opened since, is loaded and folded too: starting this
 // build once and closing it cleanly is the whole recovery before a rollback.
 // After Close starts, a state commit checkpoints instead of appending a frame

@@ -24,13 +24,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestWalframesReviewKill(t *testing.T) {
 	if os.Getenv("WFREVIEW_CHILD_DIR") != "" {
 		t.Skip("child process")
 	}
-	modes := []string{"append:embed", "append:auto_embed", "append:index_run",
+	modes := []string{"append:embed", "append:auto_embed", "append:index_run", "append:graph",
 		"checkpoint:encoded", "checkpoint:renamed", "checkpoint:journal_swapped"}
 	for _, mode := range modes {
 		t.Run(strings.ReplaceAll(mode, ":", "_"), func(t *testing.T) {
@@ -181,7 +183,7 @@ func TestWalframesReviewKillChild(t *testing.T) {
 		}
 	}
 	a := engineTestSave(t, store, "a", "alpha", "alpha body")
-	engineTestSave(t, store, "b", "beta", "beta body")
+	b := engineTestSave(t, store, "b", "beta", "beta body")
 	c := engineTestSave(t, store, "c", "gamma", "gamma body")
 	stateTestEmbed(t, store, "embed-a", a)
 	ack("embed")
@@ -194,6 +196,17 @@ func TestWalframesReviewKillChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	ack("index_run")
+	strength := 0.5 // graph frames (gormlin_bugs:582): a bidirectional link, a link, an unlink
+	for _, m := range []seam.PalaceGraphMutation{
+		{CommandID: "link-ab", Database: "main", Action: "link", SourceID: a, TargetID: b, RelationType: "relates_to", Strength: &strength, Bidirectional: true},
+		{CommandID: "link-ac", Database: "main", Action: "link", SourceID: a, TargetID: c, RelationType: "depends_on", Strength: &strength},
+		{CommandID: "unlink-ab", Database: "main", Action: "unlink", SourceID: a, TargetID: b, RelationType: "relates_to", Bidirectional: true},
+	} {
+		if _, err := store.MutateGraph(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ack("graph")
 	stage := strings.TrimPrefix(mode, "checkpoint:")
 	store.mu.Lock()
 	store.ckpt.floor = 1 // the limit becomes a quarter of the snapshot: the next append schedules a checkpoint

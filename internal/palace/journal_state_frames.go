@@ -6,13 +6,14 @@ package palace
 // rewrite the whole snapshot (gob encode + fsync of every memory and vector)
 // under the Store lock. Each now appends one journal frame carrying only what
 // it changed, and replay applies that frame exactly as the commit published it.
-// Three kinds share one payload; the kind names what happened:
+// Four kinds share one payload; the kind names what happened:
 //
 //	embed       a stored vector (the whole memory record), its embedding
 //	            receipt, the automatic job it settles and the index run it
 //	            teaches its profile (learnFirstProfileInCommit)
 //	auto_embed  automatic-embedding job states
 //	index_run   index-run state: the run's fields, changed targets and issues
+//	graph       a graph link or unlink's edge change (journal_graph_frames.go)
 //
 // The save/edit/delete frames are unchanged. The wave 2 build (61309bc1d)
 // refuses a journal that holds one of these actions: its parseJournal stops at
@@ -34,18 +35,21 @@ const (
 	frameKindIndexRun  = "index_run"
 )
 
-// isStateFrame reports whether action is one of the state frame kinds.
+// isStateFrame reports whether action is one of the state frame kinds: the
+// frames the wave 2 build cannot replay, which Close folds away.
 func isStateFrame(action string) bool {
-	return action == frameKindEmbed || action == frameKindAutoEmbed || action == frameKindIndexRun
+	return action == frameKindEmbed || action == frameKindAutoEmbed || action == frameKindIndexRun || action == frameKindGraph
 }
 
 // stateDelta is what a state frame changes. Memories are whole records;
-// AutoEmbeds and Receipts are set; Runs are per-run deltas.
+// AutoEmbeds and Receipts are set; Runs are per-run deltas; Edges is a graph
+// frame's edge change (nil on the other kinds).
 type stateDelta struct {
 	Memories   map[int64]Memory
 	AutoEmbeds map[int64]autoEmbedJob
 	Receipts   map[string]semanticEmbeddingReceipt
 	Runs       []indexRunDelta
+	Edges      *graphEdgeDelta
 }
 
 // indexRunDelta is one run's change: Removed drops it, Whole carries a new run
@@ -223,6 +227,9 @@ func applyStateDelta(snap *snapshotData, d *stateDelta) error {
 		if err := applyIndexRunDelta(snap, rd); err != nil {
 			return err
 		}
+	}
+	if d.Edges != nil {
+		return applyGraphEdgeDelta(snap, d.Edges)
 	}
 	return nil
 }

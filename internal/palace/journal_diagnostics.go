@@ -17,6 +17,9 @@ func (s *Store) journalDiagnostic(operation, database string, frame journalFrame
 	if frame.Delta != nil {
 		args = append(args, "persisted", "wal_frame")
 		args = append(args, stateDeltaSummary(frame.Delta)...)
+		if frame.Delta.Edges != nil {
+			args = append(args, "graph_revision", frame.GraphRevision)
+		}
 	}
 	if outcome == "failed" {
 		s.log.Error("palace journal", append(args, "effect", "the write is not durable; the engine is reloaded from disk")...)
@@ -36,8 +39,12 @@ func stateDeltaSummary(d *stateDelta) []any {
 		runs = append(runs, rd.RunID)
 		targets += len(rd.Targets) + len(rd.TargetsRemoved)
 	}
-	return []any{"vector_memory_ids", memories, "auto_embed_jobs", len(d.AutoEmbeds), "embed_receipts", len(d.Receipts),
+	out := []any{"vector_memory_ids", memories, "auto_embed_jobs", len(d.AutoEmbeds), "embed_receipts", len(d.Receipts),
 		"index_runs", runs, "index_targets_changed", targets}
+	if d.Edges != nil {
+		out = append(out, "edges_added", len(d.Edges.Added), "edge_keys_removed", len(d.Edges.Removed))
+	}
+	return out
 }
 
 // checkpointReceipt is one committed checkpoint: the trigger that asked for

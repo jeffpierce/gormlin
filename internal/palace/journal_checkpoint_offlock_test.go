@@ -87,8 +87,9 @@ var carriedFrames = regexp.MustCompile(`trigger=wal_size .*carried_frames=(\d+)`
 
 // TestOffLockCheckpointKeepsWritesMadeDuringItsEncode holds a size-triggered
 // checkpoint after its encode while saves and embeds land: it carries them.
-// It holds a second one while an on-lock checkpoint (a graph link) lands: it
-// is abandoned. Then checkpoints run free under four concurrent writers.
+// It holds a second one while an on-lock checkpoint (a copy_forward; graph
+// links are frames since gormlin_bugs:582) lands: it is abandoned. Then
+// checkpoints run free under four concurrent writers.
 // Every write is in the published engine and the files reopen to exactly it.
 func TestOffLockCheckpointKeepsWritesMadeDuringItsEncode(t *testing.T) {
 	store, dir, logs := stateTestStore(t)
@@ -135,11 +136,12 @@ func TestOffLockCheckpointKeepsWritesMadeDuringItsEncode(t *testing.T) {
 
 	holdNext.Store(true)
 	saveUntilHeld("second")
-	strength := 1.0
-	if _, err := store.MutateGraph(context.Background(), seam.PalaceGraphMutation{CommandID: "link", Database: "main", Action: "link",
-		SourceID: ids[0], TargetID: ids[1], RelationType: "relates_to", Strength: &strength}); err != nil {
+	copied, err := store.MutateMemory(context.Background(), seam.PalaceMemoryMutation{CommandID: "copy", Database: "main", Action: "copy_forward",
+		Memory: seam.PalaceMemory{ID: ids[0]}})
+	if err != nil {
 		t.Fatal(err)
 	}
+	ids = append(ids, copied.Memory.ID)
 	release <- struct{}{}
 	store.ckpt.wg.Wait()
 	if !strings.Contains(logs.String(), `msg="palace checkpoint abandoned"`) || !strings.Contains(logs.String(), "cause=journal_rewritten") {
