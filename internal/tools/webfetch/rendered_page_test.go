@@ -2,9 +2,12 @@ package webfetch
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
 )
 
 type renderedSequence struct {
@@ -21,6 +24,9 @@ func (s *blockedRead) Read(ctx context.Context) (Page, error) {
 	return Page{}, ctx.Err()
 }
 func (*blockedRead) Close(context.Context) error { return nil }
+func (*blockedRead) Extract(context.Context, string) (dom.Extraction, error) {
+	return dom.Extraction{}, errors.New("not extracted")
+}
 
 func (s *renderedSequence) Events() <-chan Event { return nil }
 func (s *renderedSequence) Read(context.Context) (Page, error) {
@@ -29,6 +35,9 @@ func (s *renderedSequence) Read(context.Context) (Page, error) {
 	return page, nil
 }
 func (*renderedSequence) Close(context.Context) error { return nil }
+func (*renderedSequence) Extract(context.Context, string) (dom.Extraction, error) {
+	return dom.Extraction{}, errors.New("not extracted")
+}
 
 func TestRenderedPageWaitsForHydratedText(t *testing.T) {
 	s := &renderedSequence{pages: []Page{
@@ -77,6 +86,9 @@ func (s *completeThenStalled) Read(ctx context.Context) (Page, error) {
 	return Page{}, ctx.Err()
 }
 func (*completeThenStalled) Close(context.Context) error { return nil }
+func (*completeThenStalled) Extract(context.Context, string) (dom.Extraction, error) {
+	return dom.Extraction{}, errors.New("not extracted")
+}
 
 // Review of dagdiag3 (child result 81ab3928), finding 1: a page that was
 // complete and empty came back as ERR-WEB-FETCH-RENDER-TIMEOUT whenever the

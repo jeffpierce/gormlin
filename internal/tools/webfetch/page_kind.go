@@ -57,7 +57,7 @@ func pdfFailure(p Page) *failure {
 	if inferred {
 		how = "content type not reported, URL path ends in .pdf and no text rendered"
 	}
-	return &failure{codePDFNotRead, fmt.Sprintf("this URL is a PDF (%s, %s); text was not extracted. web_fetch reads rendered page text only and cannot read PDFs", how, size)}
+	return &failure{code: codePDFNotRead, message: fmt.Sprintf("this URL is a PDF (%s, %s); text was not extracted. web_fetch reads rendered page text only and cannot read PDFs", how, size)}
 }
 
 // emptyNote describes a page that rendered 0 characters so the agent can tell

@@ -2,7 +2,8 @@ package main
 
 // webfetch_host.go -- adapts cef.Host's windowless fetch browser to the
 // web_fetch tool's Opener port. The tool owns every bound; this file only
-// translates browser events and runs the shared DOM text reader.
+// translates browser events, runs the shared DOM text reader as the render
+// probe and the one whole-page extraction (dom.NativeExtract).
 
 import (
 	"context"
@@ -87,6 +88,12 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 		Truncated: page.Truncated, TruncationReasons: page.TruncationReasons, DocumentReadyState: page.DocumentReadyState}
 	s.readDocumentMeta(ctx, &out)
 	return out, nil
+}
+
+// Extract walks the rendered page once and pulls its whole text over the read
+// bridge in chunks; dom.NativeExtract logs its outcome and typed refusals.
+func (s *cefFetchSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
+	return dom.NativeExtract(ctx, s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
 }
 
 func (s *cefFetchSession) Close(ctx context.Context) error {
