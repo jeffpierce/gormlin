@@ -64,7 +64,12 @@ func (m *mapper) expr(t types.Type, where string) (string, error) {
 			switch obj.Pkg().Path() + "." + obj.Name() {
 			case "time.Time":
 				return "string", nil
-			case "encoding/json.RawMessage":
+			case "encoding/json.RawMessage", "encoding/json/jsontext.Value":
+				// Raw JSON. Go 1.27 made json.RawMessage an alias of
+				// jsontext.Value (go doc on go1.27.4: "type RawMessage =
+				// jsontext.Value"), and Unalias above resolves it, so on
+				// 1.27+ the RawMessage case alone never matches and the
+				// MarshalJSON check below refused every RawMessage field.
 				return "unknown", nil
 			case seamPkg + ".ConfigRevision":
 				return "string | number | null", nil
