@@ -195,3 +195,22 @@ test('older history prepended while reading keeps the message, and so does the n
       `anchor kept through prepend and switch (left ${JSON.stringify(left)}, prepend ${JSON.stringify(afterPrepend)}, back ${JSON.stringify(back)})`);
   } finally { s.close(); }
 });
+
+test('empty follow-mode visit preserves the reading position through switches', async () => {
+  const s = shell();
+  try {
+    await s.userScrollTo(scroller().scrollTop - 4000);
+    const left = s.position();
+    assert.ok(left.fromBottom > 1000);
+    s.switchTo('b');
+    const savedMessages = s.chats.a.messages;
+    s.update((_, chats) => { chats.a.messages = []; });
+    s.switchTo('a');
+    assert.equal(scroller().querySelectorAll('[data-transcript-row-id]').length, 0);
+    s.switchTo('b');
+    s.update((_, chats) => { chats.a.messages = savedMessages; });
+    s.switchTo('a');
+    const back = s.position();
+    assert.deepEqual({ anchor: back.anchor, offset: back.offset }, { anchor: left.anchor, offset: left.offset });
+  } finally { s.close(); }
+});
