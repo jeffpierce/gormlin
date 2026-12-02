@@ -91,10 +91,10 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"scope":{"type":"object","additionalProperties":false,"properties":` +
 	`{"personal":{"type":"string"},"shared":{"type":"string"},"about":{"type":"string"},` +
 	`"project":{"type":"string"},"sessions":{"type":"string"},"handoff":{"type":"string"}}},` +
-	`"session_limit":{"type":"integer","minimum":0,"maximum":25},` +
-	`"project_limit":{"type":"integer","minimum":0,"maximum":25},` +
-	`"recent_limit":{"type":"integer","minimum":0,"maximum":25},` +
-	`"context_limit":{"type":"integer","minimum":0,"maximum":25}}}`
+	`"session_limit":{"type":"integer","minimum":0,"description":"Values above 25 are clamped to 25; the reply's limit_adjustments reports it."},` +
+	`"project_limit":{"type":"integer","minimum":0,"description":"Values above 25 are clamped to 25; the reply's limit_adjustments reports it."},` +
+	`"recent_limit":{"type":"integer","minimum":0,"description":"Values above 25 are clamped to 25; the reply's limit_adjustments reports it."},` +
+	`"context_limit":{"type":"integer","minimum":0,"description":"Values above 25 are clamped to 25; the reply's limit_adjustments reports it."}}}`
 
 type Error struct {
 	Code    seam.Code

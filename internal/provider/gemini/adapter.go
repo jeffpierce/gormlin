@@ -71,9 +71,8 @@ func (*Adapter) SupportsImageInput() bool { return true }
 // (request_media.go inlineTypes, 50 MB inline limit).
 func (*Adapter) SupportsPDFInput() bool { return true }
 
-// DeliversAssistantImagesFor: model-role media are replayed as the shared
-// text note (request_parts.go), so the host never reads them for this route,
-// except this binding's own signed generated images, decided per block by
+// DeliversAssistantImagesFor: model-role media other than generated images are
+// never read for this route. Earlier generated images are decided per block by
 // DeliversAssistantImage (request_model_images.go).
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
 

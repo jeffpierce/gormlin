@@ -51,6 +51,13 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 			return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "No matching semantic relationship was found.", "graph_edge_missing")
 		}
 	}
+	var presence graphLinkPresence
+	if in.Action == "link" {
+		presence = findGraphLinkPresence(engine, in)
+		if presence.complete(in) {
+			return s.graphAlreadyPresentReceipt(in, engine.GraphRevision, presence, writer), nil
+		}
+	}
 	nextRevision, err := nextGraphRevision(engine)
 	if err != nil {
 		return seam.PalaceGraphReceipt{}, err
@@ -60,17 +67,18 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	if in.Action == "link" {
 		now := time.Now().UTC()
 		edge := &Edge{SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Class: EdgeClassSemantic, Strength: *in.Strength, Bidirectional: in.Bidirectional, CreatedAt: now, CreatedBy: "palace.graph.mutate", AuthoredBy: stampPtr(writer)}
-		candidate.OutEdges[in.SourceID] = append(candidate.OutEdges[in.SourceID], edge)
-		candidate.InEdges[in.TargetID] = append(candidate.InEdges[in.TargetID], edge)
-		if in.Bidirectional && in.SourceID != in.TargetID {
+		// Only the directions not already stored are written (never a second identical row).
+		if !presence.forward {
+			candidate.OutEdges[in.SourceID] = append(candidate.OutEdges[in.SourceID], edge)
+			candidate.InEdges[in.TargetID] = append(candidate.InEdges[in.TargetID], edge)
+			added++
+		}
+		if in.Bidirectional && in.SourceID != in.TargetID && !presence.reverse {
 			reverse := *edge
 			reverse.SourceID, reverse.TargetID = in.TargetID, in.SourceID
 			candidate.OutEdges[reverse.SourceID] = append(candidate.OutEdges[reverse.SourceID], &reverse)
 			candidate.InEdges[reverse.TargetID] = append(candidate.InEdges[reverse.TargetID], &reverse)
-		}
-		added = 1
-		if in.Bidirectional && in.SourceID != in.TargetID {
-			added = 2
+			added++
 		}
 	} else {
 		removed = plannedRemoved

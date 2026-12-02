@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -33,6 +34,7 @@ type Service struct {
 
 	eng            *engine
 	warnedManifest sync.Map
+	motwFails      atomic.Int32 // consecutive Zone.Identifier write failures
 }
 
 var _ seam.ArtifactService = (*Service)(nil)

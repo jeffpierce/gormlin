@@ -46,6 +46,10 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 	started := time.Now()
 	operationID := string(seam.NewOpaqueID())
 	fallbackNote := ""
+	// The fallback receipt is written only once the caller's gate has authorized
+	// and invoked the prepared function, so "bootstrap continues" is never logged
+	// for a request the gate then denies.
+	var fallbackReceipt func()
 	if b == nil || b.source == nil {
 		return seam.PalaceBootstrapScope{}, nil, projectionUnavailable("The Palace bootstrap service is unavailable.", CauseProjectionUnavailable)
 	}
@@ -69,10 +73,13 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 		}
 		route, revision = b.fillSetupAbout(ctx, route, registry, revision)
 		fallbackNote = "unknown profile " + req.Profile + "; used personal and about"
-		b.log.Info("palace bootstrap unknown profile; using personal and setup about roles",
-			"module", "palace", "operation_id", operationID, "decision_point", "bootstrap_profile_fallback",
-			"requested_profile", req.Profile, "cause_type", "bootstrap_unknown_profile",
-			"personal_database", route.Personal, "about_database", route.About, "effect", "bootstrap continues", "receipt", true)
+		requestedProfile, personalDB, aboutDB := req.Profile, route.Personal, route.About
+		fallbackReceipt = func() {
+			b.log.Info("palace bootstrap unknown profile; using personal and setup about roles",
+				"module", "palace", "operation_id", operationID, "decision_point", "bootstrap_profile_fallback",
+				"requested_profile", requestedProfile, "cause_type", "bootstrap_unknown_profile",
+				"personal_database", personalDB, "about_database", aboutDB, "effect", "bootstrap continues", "receipt", true)
+		}
 		req.Profile = ""
 	}
 	if route.Personal == "" && personalFallback != "" {
@@ -92,6 +99,9 @@ func (b *BootstrapService) PrepareBootstrap(ctx context.Context, req seam.Palace
 		if err := memoryContext(callCtx); err != nil {
 			b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "cancelled", err.Error())
 			return seam.PalaceBootstrapResponse{}, err
+		}
+		if fallbackReceipt != nil {
+			fallbackReceipt()
 		}
 		response, err := b.bootstrapResolved(callCtx, req, route, revision, started, operationID)
 		if err == nil {

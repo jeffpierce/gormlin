@@ -60,13 +60,31 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		return err
 	}
 	if verdict, err := s.checkRegistration(ctx, run, task, attempt, st, "before_status"); err != nil || verdict != registrationExact {
+		if err == nil && verdict == registrationGone && wt.State == "cleanup_pending" {
+			return s.finishStuckLeftover(ctx, run, task, attempt, st) // git dropped it mid-delete on an earlier pass
+		}
 		return err
 	}
 	// Only now is the folder known to be the recorded linked checkout, so only
 	// now is it read. Anything git counts as uncommitted keeps it, untouched.
-	if held, err := s.keepWorkHeld(ctx, run, task, attempt); err != nil || held {
-		return err
+	// A removal that stopped part way (killed, git's timeout) leaves only
+	// deleted tracked files; that is not work, and only --force finishes it.
+	halfDeleted := false
+	if wt.State == "cleanup_pending" {
+		halfDeleted, _ = gitworktree.OnlyDeletions(ctx, s.log, wt.Path)
 	}
+	var bytes int64
+	if halfDeleted {
+		bytes, _, _ = gitworktree.MeasureCheckout(ctx, wt.Path)
+	} else {
+		held, measured, err := s.workHeld(ctx, run, task, attempt, st)
+		if err != nil || held {
+			return err
+		}
+		bytes = measured
+	}
+	// Shutdown must not stop git in the middle of deleting a checkout.
+	removeCtx := context.WithoutCancel(ctx)
 	remove := s.removeWorktree
 	if remove == nil {
 		remove = gitworktree.Remove
@@ -77,15 +95,19 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		if err != nil || verdict != registrationExact {
 			return err
 		}
-		if try > 1 {
+		if try > 1 && !halfDeleted {
 			// Work written while an earlier attempt was failing still keeps the folder.
-			if held, err := s.keepWorkHeld(ctx, run, task, attempt); err != nil || held {
+			if held, _, err := s.workHeld(ctx, run, task, attempt, st); err != nil || held {
 				return err
 			}
 		}
 		// git itself refuses a checkout with untracked or modified files; ignored
-		// files it would delete are what keepWorkHeld has just ruled out.
-		removeErr = remove(ctx, s.log, run.WorktreeBase.Repo, wt.Path)
+		// files it would delete are what workHeld has just ruled out or allowed.
+		if halfDeleted {
+			removeErr = gitworktree.RemoveHalfDeleted(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
+		} else {
+			removeErr = remove(removeCtx, s.log, run.WorktreeBase.Repo, wt.Path)
+		}
 		if removeErr == nil {
 			break
 		}
@@ -95,35 +117,25 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		}
 		if verdict == registrationGone {
 			if st.residuals[wt.Path] {
-				return s.warnRemoval(run, task, attempt, st, try, "unregistered after failed removal; left for operator", removeErr)
+				delete(st.residuals, wt.Path)
+				return s.recordStuck(ctx, run, task, attempt, st, removeErr)
 			}
-			return nil
+			return s.markRemoved(ctx, run, task, attempt, st, bytes)
 		}
 		if verdict != registrationExact {
 			return nil
+		}
+		if only, _ := gitworktree.OnlyDeletions(ctx, s.log, wt.Path); only {
+			halfDeleted = true // git stopped part way through a checkout proven clean above
 		}
 		if try < 3 && !waitRemovalRetry(ctx, try) {
 			return ctx.Err()
 		}
 	}
 	if removeErr != nil {
-		return s.warnRemoval(run, task, attempt, st, 3, "git removal failed after three attempts; registration retained", removeErr)
+		return s.recordStuck(ctx, run, task, attempt, st, removeErr)
 	}
-	if err := s.mutate(run.RunID, func(r *runDoc) error {
-		t, a := r.attempt(attempt.ID)
-		if t == nil || t.ID != task.ID || a == nil || !terminalAttempt(a.State) || a.Worktree == nil || a.Worktree.Path != wt.Path {
-			return errNoChange
-		}
-		a.Worktree.State, a.Worktree.Cleanup, a.Worktree.Error = "removed", nil, ""
-		r.appendLog("worktree_removed", string(t.ID), string(a.ID), "terminal_attempt", "")
-		r.touch()
-		return nil
-	}); err != nil && !errors.Is(err, errNoChange) {
-		return err
-	}
-	s.log.InfoContext(ctx, "DAG terminal worktree removed", "module", "dag", "receipt", true,
-		"run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path)
-	return nil
+	return s.markRemoved(ctx, run, task, attempt, st, bytes)
 }
 
 func noteUnregisteredResidual(path string, residuals map[string]bool) error {
@@ -145,15 +157,6 @@ func waitRemovalRetry(ctx context.Context, try int) bool {
 	case <-timer.C:
 		return true
 	}
-}
-
-func (s *Store) warnRemoval(run *runDoc, task *taskDoc, attempt *attemptDoc, st *sweepState, tries int, reason string, cause error) error {
-	if st.warned[attempt.Worktree.Path] {
-		return nil
-	}
-	st.warned[attempt.Worktree.Path] = true
-	s.log.Warn("DAG startup worktree removal left a path for operator", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", attempt.Worktree.Path, "recorded_branch", attempt.Worktree.Branch, "tries", tries, "cause", reason, "last_error", cause.Error())
-	return nil
 }
 
 // keepWorkHeld retains the checkout, and reports held, when it contains anything

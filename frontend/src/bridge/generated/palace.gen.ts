@@ -99,6 +99,15 @@ export interface PalaceBootstrapStub {
   readonly written_by?: WrittenBy;
 }
 
+export interface PalaceCitationEdgeOutcome {
+  readonly added: number;
+  readonly removed: number;
+  readonly dangling: number;
+  readonly out_of_scope: number;
+  readonly outcome: string;
+  readonly cause?: string;
+}
+
 export interface PalaceCitationsDrift {
   readonly database: string;
   readonly missing: readonly PalaceCitationsPosting[];
@@ -277,6 +286,7 @@ export interface PalaceGraphReceipt {
   readonly bidirectional: boolean;
   readonly added: number;
   readonly removed: number;
+  readonly already_present: boolean;
   readonly graph_revision: number;
   readonly saved_at: string;
   readonly written_by?: WrittenBy;
@@ -437,6 +447,7 @@ export interface PalaceMemoryReceipt {
   readonly embedding_state: PalaceEmbeddingState;
   readonly embedding_cause?: string;
   readonly written_by?: WrittenBy;
+  readonly citation_edges?: PalaceCitationEdgeOutcome;
 }
 
 export interface PalaceMemorySummary {

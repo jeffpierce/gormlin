@@ -73,7 +73,14 @@ func (p *citationProjection) citationBuildAfterAdmission(ctx context.Context, sc
 		return cached, nil
 	}
 	cached.release()
-	views, err := p.source.AcquireViews(ctx, scope)
+	var views ViewSet
+	if wide, ok := p.source.(interface {
+		AcquireViewsUpTo(context.Context, []string, int) (ViewSet, error)
+	}); ok {
+		views, err = wide.AcquireViewsUpTo(ctx, scope, CitationMaxScopeDatabases)
+	} else {
+		views, err = p.source.AcquireViews(ctx, scope)
+	}
 	if err != nil {
 		return citationRequestView{}, err
 	}

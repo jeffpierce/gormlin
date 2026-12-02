@@ -46,6 +46,13 @@ type JobProcessExit struct {
 	GroupEmpty          bool      `json:"group_empty"`
 	OutputDrainComplete bool      `json:"output_drain_complete"`
 	ObservedAt          time.Time `json:"observed_at"`
+	// Escaped* name descendants that left the job ("pid:image"): started by a
+	// member but never in the job object, so its accounting cannot see them
+	// (Windows; gormlin_bugs:537). GroupEmpty is set only once they ended too.
+	// Killed ended after this job's termination; Survived did not.
+	EscapedSeen     []string `json:"escaped_seen,omitempty"`
+	EscapedKilled   []string `json:"escaped_killed,omitempty"`
+	EscapedSurvived []string `json:"escaped_survived,omitempty"`
 }
 
 const JobPipeDrainTimeout = 2 * time.Second

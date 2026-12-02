@@ -2,79 +2,62 @@ package openai
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// assistantImage replays one assistant-turn image: the hosted-tool item when
-// OpenAI can take it back, otherwise the shared text note in the visible
-// assistant text so the model still knows what it made.
-func (b *requestBuilder) assistantImage(role string, block seam.ContentBlock, current *wireMessage, flush func()) {
-	if item, ok := b.imageGenerationItem(block); ok {
-		flush()
-		b.messages = append(b.messages, wireMessage{Role: role, ResponsesItems: []json.RawMessage{item}})
+// assistantImage replays one assistant-turn image. Neither endpoint takes an
+// image in assistant content, so an earlier generated image (whatever model,
+// account or route made it) goes as a user-side input_image when the current
+// model's recorded capabilities take images (provider.GeneratedImageGate);
+// otherwise the shared text note goes in the visible assistant text.
+func (b *requestBuilder) assistantImage(block seam.ContentBlock, current *wireMessage) {
+	if message, ok := b.generatedImageMessage(block); ok {
+		b.pendingImages = append(b.pendingImages, message)
 		return
 	}
-	b.replay.imageNotes++
 	current.Content += provider.GeneratedMediaNote(block)
 }
 
 // logImageReplay records, once per dispatch on the wire, how earlier
 // model-produced images were carried. Counts only.
 func (a *Adapter) logImageReplay(ctx context.Context, req seam.DispatchRequest, r reasoningReplay) {
-	if r.images == 0 && r.imageNotes == 0 {
-		return
-	}
-	a.log.InfoContext(ctx, "openai history carried earlier generated images", "operation_id", req.Command.OperationID,
-		"trace_id", req.Command.TraceID, "account_id", req.Binding.AccountID, "vendor_model_id", req.Binding.VendorModelID,
-		"decision_point", "generated_image_replay", "replayed_as_image_generation_call", r.images, "sent_as_text_note", r.imageNotes)
+	r.generated.Log(ctx, a.log, "openai", req)
 }
 
-// replayableGeneratedImage is the one rule for which earlier generated image
-// goes back to OpenAI as an image_generation_call item: a stored image (never
-// a named failure) from the hosted tool, with OpenAI's ig_ item id, made by
-// this exact account, route type and chat model. The model gate matches
-// reasoning replay (reasoning_replay.go admit): the call's id is replayed
-// beside the reasoning item that produced it, and after a model switch that
-// reasoning is dropped, so the image goes as the text note rather than as an
-// item OpenAI may refuse for its missing reasoning item.
-func replayableGeneratedImage(binding seam.BindingCoordinate, block seam.ContentBlock) bool {
-	g := block.Generated
-	return block.Type == seam.ContentBlockImage && g != nil && g.Failure == nil && block.URI != "" &&
-		g.Tool == seam.GeneratedToolOpenAIImageGeneration && strings.HasPrefix(block.ProviderItemID, "ig_") &&
-		g.AccountID != "" && g.AccountID == binding.AccountID && g.RouteTypeID == binding.RouteTypeID &&
-		g.Model == binding.VendorModelID
-}
-
-// imageGenerationItem replays one image in the form the Responses API takes
-// back without server-side storage (store=false): an image_generation_call
-// input item whose id, status and base64 result are required. It applies only
-// while the tool is offered on this request (so the host hydrated the bytes)
-// and only to a replayableGeneratedImage. Anything else is the text note.
-func (b *requestBuilder) imageGenerationItem(block seam.ContentBlock) (json.RawMessage, bool) {
-	g := block.Generated
-	if !b.responses || !b.imageReplay || !replayableGeneratedImage(b.binding, block) {
-		return nil, false
+// generatedImageMessage is the stateless replay of one generated image. It is
+// never an image_generation_call item: with store=false OpenAI resolves that
+// item by its ig_ id on the server and answers HTTP 404 "Item with id 'ig_.'
+// not found. Items are not persisted when `store` is set to false." even when
+// the item carries its base64 result (observed 2026-12-01,
+// req_d8d12b39afc54001819b33a888540856). The pixels go in a user-role message
+// that says the assistant made them; flushGeneratedImages places it.
+func (b *requestBuilder) generatedImageMessage(block seam.ContentBlock) (wireMessage, bool) {
+	send, reason := provider.GeneratedImageGate(b.route, block)
+	if !send {
+		b.replay.generated.Noted(block, reason)
+		return wireMessage{}, false
 	}
-	url, err := imageDataURL(block)
-	if err != nil {
-		return nil, false
+	data, mediaType, reason, ok := provider.GeneratedImageBytes(block, maxOpenAIImageBytes)
+	if !ok {
+		b.replay.generated.Noted(block, reason)
+		return wireMessage{}, false
 	}
-	_, payload, ok := strings.Cut(url, ";base64,")
-	if !ok || payload == "" {
-		return nil, false
-	}
-	item := map[string]any{"type": "image_generation_call", "id": block.ProviderItemID, "status": "completed", "result": payload}
-	if g.RevisedPrompt != "" {
-		item["revised_prompt"] = g.RevisedPrompt
-	}
-	raw, err := json.Marshal(item)
-	if err != nil {
-		return nil, false
-	}
+	note := provider.GeneratedImageAttachedNote(block, reason == provider.ReplayTooLargeDownscaled)
 	b.replay.images++
-	return raw, true
+	b.replay.generated.Sent(block, reason)
+	return wireMessage{Role: "user", Content: note,
+		Parts: []wirePart{{Type: "text", Text: note}, {Type: "image", ImageURL: "data:" + mediaType + ";base64," + data, generated: true}}}, true
+}
+
+// flushGeneratedImages places the held image messages once every function
+// call so far has its output, so no user message splits a call from its result.
+func (b *requestBuilder) flushGeneratedImages() error {
+	if len(b.pendingImages) == 0 || len(b.answered) < len(b.calls) {
+		return nil
+	}
+	b.messages = append(b.messages, b.pendingImages...)
+	b.pendingImages = nil
+	return nil
 }

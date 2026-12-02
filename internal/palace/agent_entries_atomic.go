@@ -89,6 +89,16 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 	if err := s.guardAgentDefUnique(writer, AgentsDatabase, engine.Memories, engine.Memories[saved.ID], saved); err != nil {
 		return seam.PalaceMemory{}, nil, err
 	}
+	written := []int64{saved.ID}
+	for _, key := range []string{"soul", "role", "agent_instructions"} {
+		if id, ok := refs[key]; ok {
+			written = append(written, id)
+		}
+	}
+	cite, err := s.stageCitationSnapshotLocked(AgentsDatabase, engine, candidate, written, now, writer)
+	if err != nil {
+		return seam.PalaceMemory{}, nil, err
+	}
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceMemory{}, nil, err
 	}
@@ -103,6 +113,7 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 		return seam.PalaceMemory{}, nil, fmt.Errorf("palace: agent bundle persistence could not be confirmed on disk: %w", err)
 	}
 	s.writerDecision("agent_entries_saved_atomically", AgentsDatabase, "", writer)
+	s.settleCitationSnapshotLocked("agent_entries", cite, writer, now)
 	return s.memoryToWire(saved), refs, nil
 }
 

@@ -116,6 +116,14 @@ func recordExit(unit *diag.Unit, r seam.JobRecord) {
 	}
 	unit.Set("group_empty", r.Exit.GroupEmpty)
 	unit.Set("exit_drain_complete", r.Exit.OutputDrainComplete)
+	// Descendants that left the job object (gormlin_bugs:537): group_empty
+	// alone cannot speak for them.
+	unit.Set("escaped_seen", len(r.Exit.EscapedSeen))
+	if len(r.Exit.EscapedSeen) > 0 {
+		unit.Set("escaped", r.Exit.EscapedSeen)
+		unit.Set("escaped_killed", r.Exit.EscapedKilled)
+		unit.Set("escaped_survived", r.Exit.EscapedSurvived)
+	}
 }
 
 func recordWrite(unit *diag.Unit, report jobfiles.WriteReport) {

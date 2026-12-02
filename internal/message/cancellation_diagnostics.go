@@ -41,7 +41,10 @@ func dispatchCause(dispatchErr error, ctx context.Context) *seam.UnderlyingCause
 	}
 	switch {
 	case errors.Is(contextErr, context.Canceled):
-		if cause, ok := context.Cause(ctx).(CancellationCause); ok {
+		// The request (cancel_request.go) wraps the cause it recorded, which
+		// names who cancelled unless the operator did.
+		var cause CancellationCause
+		if errors.As(context.Cause(ctx), &cause) {
 			return &seam.UnderlyingCause{Source: "internal/message", Type: "operation_cancelled", Message: string(cause)}
 		}
 		return &seam.UnderlyingCause{Source: "internal/message", Type: "execution_cancelled"}

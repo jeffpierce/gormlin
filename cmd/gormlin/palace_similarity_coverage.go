@@ -175,6 +175,11 @@ func attachSimilarityCoverage(reply seam.PalaceSimilarityNeighborsReply, coverag
 func omitSimilarityCoverageCounts(reply seam.PalaceSimilarityNeighborsReply) seam.PalaceSimilarityNeighborsReply {
 	reply.CohortMemories, reply.CohortArchived = nil, nil
 	reply.OtherCohorts, reply.UnrecordedProvenance = nil, nil
+	// The stamp describes the counts just dropped and may name another
+	// generation than this reply's; the mismatch is already logged by the caller.
+	reply.CoverageStamp = nil
+	// The stamp describes the counts just dropped and may name another
+	// generation than this reply's; the mismatch is already logged by the caller.
 	reply.CoverageUnavailable = &seam.PalaceSimilarityCoverageUnavailable{
 		Note: "coverage counts unavailable", Cause: "coverage_stamp_mismatch",
 	}

@@ -196,7 +196,7 @@ func TestRemovalRetryThatSucceedsDoesNotWarn(t *testing.T) {
 	}
 }
 
-func TestPersistentRemovalFailureWarnsOnceAfterThreeTries(t *testing.T) {
+func TestPersistentRemovalFailureIsErrorOnceAfterThreeTries(t *testing.T) {
 	f := newCleanupFixture(t, "persistent-run", "failed", "active")
 	tries := 0
 	f.store.removeWorktree = func(ctx context.Context, log *slog.Logger, repo, path string) error {
@@ -209,7 +209,8 @@ func TestPersistentRemovalFailureWarnsOnceAfterThreeTries(t *testing.T) {
 	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if tries != 3 || !f.hasPath() || strings.Count(f.logText.String(), "level=WARN") != 1 {
+	// Prime ruling 2026-12-01 (jeff:215): a checkout that fails to delete is ERROR once, not WARN.
+	if tries != 3 || !f.hasPath() || strings.Count(f.logText.String(), "level=ERROR") != 1 || strings.Contains(f.logText.String(), "level=WARN") {
 		t.Fatalf("tries=%d path_exists=%v logs=%s", tries, f.hasPath(), f.logText.String())
 	}
 }

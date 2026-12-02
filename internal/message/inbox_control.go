@@ -35,7 +35,7 @@ func (a *Authority) controlInboxSteer(ctx context.Context, store seam.InboxContr
 	}
 	a.rememberInboxOwner(submitted.Owner)
 	if req.Mode == "forceful" && submitted.Interrupt && !interruptedFirst {
-		if _, err = a.Cancel(ctx, req.Target.OperationID); err != nil {
+		if _, err = a.Cancel(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "inbox.forceful_steer"), req.Target.OperationID); err != nil {
 			return submitted.Command, err
 		}
 	}
@@ -63,7 +63,7 @@ func (a *Authority) interruptFirst(ctx context.Context, store seam.InboxControlS
 		return false
 	}
 	started := time.Now()
-	outcome, err := a.Cancel(ctx, req.Target.OperationID)
+	outcome, err := a.Cancel(seam.WithCancelActor(ctx, liveControlActor(req.Actor), "inbox.forceful_steer"), req.Target.OperationID)
 	if err != nil {
 		log.Warn("forceful steer: interrupt failed; the steer is queued without it", "receipt", true, "control_command_id", req.CommandID, "cause", err.Error())
 		return false

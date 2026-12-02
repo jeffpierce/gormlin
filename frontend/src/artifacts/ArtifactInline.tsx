@@ -37,7 +37,7 @@ export function ArtifactInline({ receipt, client, onOpen, surface = 'chat' }: {
     {(error || actionError) && <p className="gormlinArtifact__error" role="alert">{error || actionError}</p>}
     <footer className="gormlinArtifact__actions">
       <button type="button" onClick={onOpen}>Open</button>
-      {download !== null && <a href={download} download={receipt.filename || undefined}>Download</a>}
+      {download !== null && <a className="gormlinArtifact__button" href={download} download={receipt.filename || undefined}>Download</a>}
       <button type="button" onClick={() => {
         artifactOpened(receipt, 'chat', 'open_external');
         void client.openExternal(receipt).catch((cause: unknown) => {

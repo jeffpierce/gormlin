@@ -83,6 +83,9 @@ func (s *Store) qualifyPlainRetry(ctx context.Context, run *runDoc, cmd seam.DAG
 		return held("retry_not_parent", notYoursText)
 	}
 	t := run.task(cmd.TaskID)
+	if !autoRetryFrom(ctx) && attemptBoundReached(t) { // the host's own retries are bounded by their wait budget, not by this limit
+		return s.refuseAtAttemptBound(run.RunID, t, cmd.Action)
+	}
 	a := run.currentAttempt(t)
 	if a == nil {
 		return nil

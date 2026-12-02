@@ -122,6 +122,7 @@ func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filen
 	}
 	previous := row.Versions[len(row.Versions)-1]
 	previous = normalizeLegacy(previous)
+	familyGiven := family != ""
 	if title == "" {
 		title = previous.Title
 	}
@@ -134,9 +135,7 @@ func (s *Store) UpdateBytes(ctx context.Context, id, title, family, media, filen
 	if filename == "" {
 		filename = compatibleFilename(previous.Filename, family, media)
 	}
-	if language == "" {
-		language = previous.Language
-	}
+	language = updateLanguage(language, familyGiven, previous.Language)
 	if err := validate(title, family, int64(len(data))); err != nil {
 		return Document{}, err
 	}
@@ -163,6 +162,7 @@ func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filena
 		return Document{}, fmt.Errorf("artifact has no stored versions")
 	}
 	previous := normalizeLegacy(row.Versions[len(row.Versions)-1])
+	familyGiven := family != ""
 	if title == "" {
 		title = previous.Title
 	}
@@ -175,9 +175,7 @@ func (s *Store) UpdateFile(ctx context.Context, id, title, family, media, filena
 	if filename == "" {
 		filename = compatibleFilename(previous.Filename, family, media)
 	}
-	if language == "" {
-		language = previous.Language
-	}
+	language = updateLanguage(language, familyGiven, previous.Language)
 	if err := validate(title, family, info.Size()); err != nil {
 		return Document{}, err
 	}

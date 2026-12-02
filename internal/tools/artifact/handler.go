@@ -87,7 +87,7 @@ func Handler(store *Store) tools.RichHandler {
 				// No new name and no new family: the stored name decides what the
 				// bytes are, exactly as it did at create, so config.toml stays code.
 				if prev, getErr := store.Get(ctx, req.ID, 0); getErr == nil {
-					name = prev.Version.Filename
+					name = inheritedName(prev.Version.Filename, data)
 				}
 			}
 			d, overridden := detected{}, false

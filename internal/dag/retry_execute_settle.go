@@ -16,6 +16,8 @@ func queuedRetryProjection(t *taskDoc) (string, string) {
 		return "held", t.Reason
 	case t.RetryFailure != "":
 		return t.State, t.RetryFailure
+	case mergeAdmissionWaiting(t):
+		return "pending", t.Reason
 	default:
 		return t.State, t.Reason
 	}

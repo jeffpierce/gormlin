@@ -40,7 +40,10 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	}
 	// "empty": the task-end offer already removed this checkout and recorded its
 	// branch disposition.
-	if wt.State == "removed" || wt.State == "retained_dirty" || wt.State == "empty" {
+	// A run past the age policy has its retained checkouts judged again: ignored
+	// files no longer keep one, uncommitted work still does (worktree_sweep.go).
+	aged := st.aged[run.RunID]
+	if wt.State == "removed" || wt.State == "empty" || (wt.State == "retained_dirty" && !aged) {
 		return nil, nil, nil, false, nil
 	}
 	if s.worktreeCleanupReview == nil {
@@ -50,9 +53,13 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	if gateErr != nil {
 		return nil, nil, nil, false, gateErr
 	}
-	if !released {
+	if !released && !aged {
 		return keep("DAG startup kept worktree for unreleased review proposal", "review_proposal_unreleased")
 	}
+	// Past the age policy an open review does not keep the checkout (Prime ruling
+	// 2026-12-01: Prime lands by git merge, so open reviews never settle). The
+	// branch stays; Review refuses landing it by name (review/checkout_removed.go).
+	st.tally.openReview[attempt.ID] = !released
 	cause, err := s.nestedRunHold(ctx, run, wt, st)
 	if err != nil {
 		return nil, nil, nil, false, err
@@ -146,7 +153,7 @@ func (s *Store) nestedRunHold(ctx context.Context, run *runDoc, wt *worktreeDoc,
 				if err != nil {
 					return "", err
 				}
-				if !released {
+				if !released && !st.aged[run.RunID] {
 					return "nested_run_proposal_unreleased", nil
 				}
 			}

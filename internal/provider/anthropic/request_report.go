@@ -3,6 +3,7 @@ package anthropic
 import (
 	"strconv"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,6 +15,8 @@ type BuildReport struct {
 	Temperature TemperatureDecision
 	Thinking    ThinkingDecision
 	Effort      EffortDecision
+	// GeneratedImages: how earlier generated images in history were carried.
+	GeneratedImages provider.GeneratedImageReplay
 }
 
 // Adjustments is the receipt form of every accepted setting this request does

@@ -25,11 +25,15 @@ func (p *process) observe() {
 	// one end line instead of a line per change.
 	var membershipChanges int
 	var peakActive uint32
+	var members memberCensus
+	defer members.close()
+	var escapes escapeWatch
 	defer func() {
 		if recover() != nil {
 			observedErr = errors.Join(observedErr, failure("observer_panic", errors.New("process observation was interrupted")))
 		}
 		result.ObservedAt = time.Now().UTC()
+		escapeFields := p.escapes.fill(&result)
 		p.result, p.resultErr = result, observedErr
 		close(p.done)
 		// A failing diagnostic cannot suppress the immutable observation.
@@ -37,6 +41,7 @@ func (p *process) observe() {
 		fields := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken,
 			"root_exited", result.RootExited, "group_empty", result.GroupEmpty, "output_drain_complete", result.OutputDrainComplete,
 			"membership_changes", membershipChanges, "peak_active_processes", peakActive}
+		fields = append(fields, escapeFields...)
 		if result.RootExitCode != nil {
 			fields = append(fields, "root_exit_code", *result.RootExitCode)
 		}
@@ -54,12 +59,18 @@ func (p *process) observe() {
 	var watch foreignWatch
 	for tick := 0; ; tick++ {
 		exited, code, counts, err := p.snapshot()
+		if err == nil && counts.ActiveProcesses != lastActive {
+			p.noteMembers(&members)
+		}
 		if exited && !result.RootExited {
 			result.RootExited, result.RootExitCode = true, &code
 			p.recordRootExit(code)
 			p.log.Info("job root exit observed", "module", "jobs", "pid", p.id.PID, "root_exit_code", code,
 				"active_processes", counts.ActiveProcesses, "group_terminal", err == nil && counts.ActiveProcesses == 0,
 				"descendants_running", err == nil && counts.ActiveProcesses > 0)
+			if code != 0 {
+				p.logNonzeroExit(&members, code, counts)
+			}
 		}
 		if err != nil {
 			observedErr = err
@@ -70,14 +81,22 @@ func (p *process) observe() {
 			peakActive = max(peakActive, counts.ActiveProcesses)
 			lastActive = counts.ActiveProcesses
 		}
+		// Descendants that left the job are looked for every tick for 2 s, then
+		// on the census cadence (escapeScanDue); the group has not ended while
+		// one of them runs.
+		censusTick := tick%censusTicks(tick) == 0
 		if counts.ActiveProcesses == 0 && result.RootExited {
-			result.GroupEmpty = true
-			break
+			if p.escapesEnded(&escapes) {
+				result.GroupEmpty = true
+				break
+			}
+		} else if escapeScanDue(tick) {
+			p.watchEscapes(&escapes)
 		}
 		// After the root exits, other jobs' processes counted in this job (a
 		// shared packaged-app environment) are told apart from its own: every
 		// 250 ms for the first 10 s of the observation, then every 2 s.
-		if result.RootExited && tick%censusTicks(tick) == 0 && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
+		if result.RootExited && counts.ActiveProcesses > 0 && censusTick && p.escapesEnded(&escapes) && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
 			result.GroupEmpty = true
 			break
 		}
@@ -140,7 +159,11 @@ func (p *process) drain() (bool, error) {
 			p.log.Debug("job output pipe settled", "module", "jobs", "pid", p.id.PID,
 				"source", result.source, "bytes", result.bytes, "complete", result.err == nil)
 		case <-timer.C:
-			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_timeout", errors.New("pipe drain deadline elapsed")))
+			cause := errors.New("pipe drain deadline elapsed")
+			if holders := p.drainHolders(); holders != "" {
+				cause = fmt.Errorf("pipe drain deadline elapsed; escaped descendants still running with the inherited output pipes: %s", holders)
+			}
+			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_timeout", cause))
 		case <-p.force:
 			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_closed", errors.New("cleanup interrupted output drain")))
 		}

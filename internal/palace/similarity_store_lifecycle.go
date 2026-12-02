@@ -2,7 +2,9 @@ package palace
 
 import "errors"
 
-// Close retires registered similarity data without holding the Store mutex.
+// Close retires registered similarity data without holding the Store mutex,
+// and stops the citation retry loop (its pending rows are in the catalog file
+// and resume on the next Open).
 func (s *Store) Close() error {
 	if s == nil {
 		return nil
@@ -13,6 +15,9 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.similarityClosed = true
+	if s.citeStop != nil {
+		close(s.citeStop)
+	}
 	projections := s.similarityProjections
 	s.similarityProjections = nil
 	s.similarityMu.Unlock()

@@ -18,6 +18,7 @@ import (
 // Every method is safe on a nil receiver.
 type dispatchObs struct {
 	log        *slog.Logger
+	adapterLog *slog.Logger // without the dispatch keys, for lines that write their own
 	debug      bool
 	started    time.Time
 	httpStatus int
@@ -33,7 +34,7 @@ func (a *Adapter) newObs(ctx context.Context, req seam.DispatchRequest) *dispatc
 		"account_id", a.binding.AccountID, "route_instance_id", a.binding.RouteInstanceID,
 		"route_generation", a.binding.RouteGeneration, "vendor_model_id", a.binding.VendorModelID,
 		"model_observation_id", observationID, "config_revision", req.Command.ConfigRevision, "purpose", req.Purpose)
-	return &dispatchObs{log: log, debug: log.Enabled(ctx, slog.LevelDebug), started: time.Now()}
+	return &dispatchObs{log: log, adapterLog: a.log, debug: log.Enabled(ctx, slog.LevelDebug), started: time.Now()}
 }
 
 func (o *dispatchObs) elapsedMS() int64 { return time.Since(o.started).Milliseconds() }
@@ -87,6 +88,7 @@ func (o *dispatchObs) planned(ctx context.Context, req seam.DispatchRequest, pla
 		attrs = append(attrs, "thinking_budget", *plan.thinking.budget)
 	}
 	o.log.InfoContext(ctx, "gemini request dispatch", attrs...)
+	plan.generated.Log(ctx, o.adapterLog, "gemini", req) // the line names operation, trace and account itself
 	if p := plan.projection; p != (projectionStats{}) {
 		o.log.InfoContext(ctx, "gemini history projection", "receipt", true, "decision_point", "continuation_scope",
 			"foreign_signatures_dropped", p.foreignSignatures, "foreign_reasoning_dropped", p.foreignReasoning,

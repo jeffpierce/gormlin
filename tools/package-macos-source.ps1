@@ -17,7 +17,8 @@ function Invoke-CheckedGit([string[]] $Arguments, [string] $Purpose) {
     if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed while $Purpose (exit $LASTEXITCODE): $($output -join ' ')" }
     return $output
 }
-$branch = (Invoke-CheckedGit @('branch', '--show-current') 'reading the source branch' | Select-Object -First 1).Trim()
+# git prints nothing on a detached HEAD, so the first line may be $null; the 'detached' fallback below handles it.
+$branch = ((Invoke-CheckedGit @('branch', '--show-current') 'reading the source branch' | Select-Object -First 1) -as [string]).Trim()
 $commit = (Invoke-CheckedGit @('rev-parse', 'HEAD') 'reading the source commit' | Select-Object -First 1).Trim()
 if ($commit -notmatch '^[0-9a-fA-F]{40,64}$') { throw 'Could not read the source commit from this checkout.' }
 $status = @(Invoke-CheckedGit @('status', '--porcelain', '--untracked-files=all') 'reading the dirty source state')
@@ -120,7 +121,10 @@ $archive = [System.IO.Compression.ZipFile]::Open($temporaryOutput, [System.IO.Co
 try {
     foreach ($sourceFile in $sourceFiles) {
         try {
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $sourceFile.FullName, "Gormlin-Mac-Source/$($sourceFile.RelativePath)", [System.IO.Compression.CompressionLevel]::Optimal)
+            $zipEntry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $sourceFile.FullName, "Gormlin-Mac-Source/$($sourceFile.RelativePath)", [System.IO.Compression.CompressionLevel]::Optimal)
+            # Windows has no exec bit; record unix mode so ./tools/*.sh runs after extraction on the Mac.
+            $unixMode = if ($sourceFile.RelativePath -like '*.sh') { 0x81ED } else { 0x81A4 } # 0100755 / 0100644
+            $zipEntry.ExternalAttributes = $unixMode -shl 16
         }
         catch {
             throw "Could not read source file '$($sourceFile.RelativePath)' into the archive; it may have changed or disappeared: $($_.Exception.Message)"
@@ -128,6 +132,7 @@ try {
     }
     $manifest = @(
         'schema=Gormlin-Mac-Source-Manifest-v1',
+        "source_branch=$branch",
         "source_commit=$commit",
         "source_dirty=$($sourceDirty.ToString().ToLowerInvariant())",
         "source_version=$sourceVersion",
@@ -135,6 +140,7 @@ try {
         ($instructions -join "`n")
     ) -join "`n"
     $manifestEntry = $archive.CreateEntry('Gormlin-Mac-Source/MAC-SOURCE-MANIFEST.txt', [System.IO.Compression.CompressionLevel]::Optimal)
+    $manifestEntry.ExternalAttributes = 0x81A4 -shl 16
     $writer = [System.IO.StreamWriter]::new($manifestEntry.Open(), [System.Text.UTF8Encoding]::new($false))
     try { $writer.Write($manifest) } finally { $writer.Dispose() }
 }
@@ -144,6 +150,18 @@ catch {
     throw
 }
 $archive.Dispose()
+# .NET on Windows stamps entries as made-by FAT (0), and unzip/Archive Utility ignore the mode bits unless made-by is Unix (3). Patch each central-directory header.
+$zipBytes = [System.IO.File]::ReadAllBytes($temporaryOutput)
+for ($p = $zipBytes.Length - 22; $p -ge 0; $p--) { if ($zipBytes[$p] -eq 0x50 -and $zipBytes[$p+1] -eq 0x4b -and $zipBytes[$p+2] -eq 5 -and $zipBytes[$p+3] -eq 6) { break } }
+if ($p -lt 0) { Remove-Item -LiteralPath $temporaryOutput -Force; throw 'Zip end-of-central-directory record not found; cannot set unix modes.' }
+$entryCount = [BitConverter]::ToUInt16($zipBytes, $p + 10)
+$cursor = [int][BitConverter]::ToUInt32($zipBytes, $p + 16)
+for ($n = 0; $n -lt $entryCount; $n++) {
+    if ([BitConverter]::ToUInt32($zipBytes, $cursor) -ne 0x02014b50) { Remove-Item -LiteralPath $temporaryOutput -Force; throw "Unexpected central directory record at entry $n." }
+    $zipBytes[$cursor + 5] = 3
+    $cursor += 46 + [BitConverter]::ToUInt16($zipBytes, $cursor + 28) + [BitConverter]::ToUInt16($zipBytes, $cursor + 30) + [BitConverter]::ToUInt16($zipBytes, $cursor + 32)
+}
+[System.IO.File]::WriteAllBytes($temporaryOutput, $zipBytes)
 Move-Item -LiteralPath $temporaryOutput -Destination $resolvedOutput
 
 Write-Output "Created $resolvedOutput"

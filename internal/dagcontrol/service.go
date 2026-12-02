@@ -79,7 +79,14 @@ type holdState struct {
 	warned             bool
 	parked             bool // its conversation no longer exists: it waits for one to come back, not for a timer
 	parkReceipt        bool // parked INFO already emitted during this uninterrupted hold episode
+	wedged             bool // the ERROR for a hold past wedgedAfter was written
 }
+
+// wedgedAfter is how long a run may go without advancing before it is broken
+// (ERROR), not about to break (the WARN above): its stopped or finished
+// attempts are not settled and their slots stay taken. Run 1947018d sat
+// "running" for 30+ minutes after stop_run with one WARN (gormlin_bugs:547).
+const wedgedAfter = 5 * time.Minute
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
 	if ctx == nil || cfg.Store == nil || cfg.Conversations == nil || cfg.Messages == nil {
@@ -181,6 +188,11 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 					"operator_action", operatorAction)...)
 			}
 			warned = true
+			if !prior.wedged && now.Sub(first) >= wedgedAfter {
+				s.cfg.Logger.Error("DAG run wedged: not advanced past its bound", append(attrs,
+					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds(), "bound_ms", wedgedAfter.Milliseconds(),
+					"broken", "its attempts are not settled and their admission slots stay taken until this cause clears")...)
+			}
 		} else {
 			s.cfg.Logger.Debug("DAG reconciliation held", append(attrs, "consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
 		}
@@ -190,7 +202,8 @@ func (s *Service) hold(run seam.OpaqueID, state, stage string, err error, elapse
 		s.makeHoldRoom(run)
 	}
 	s.holds[run] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
-		nonContentionTries: nonContentionTries, parked: parked, parkReceipt: parkReceipt}
+		nonContentionTries: nonContentionTries, parked: parked, parkReceipt: parkReceipt,
+		wedged: prior.wedged || (warned && !parked && now.Sub(first) >= wedgedAfter)}
 	if parked && !prior.parkReceipt {
 		s.cfg.Logger.Info("DAG run parked: parent conversation no longer exists", "receipt", true, "run_id", run,
 			"cause", causeKey(err), "effect", "run waits for its parent conversation to return")

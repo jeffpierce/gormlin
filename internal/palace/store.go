@@ -41,6 +41,11 @@ type Store struct {
 	similarityMu          sync.Mutex
 	similarityClosed      bool
 	similarityProjections map[*SimilarityProjection]struct{}
+	// cite holds citation edge follow-ups still pending and their retry loop
+	// (citation_edges_retry.go); guarded by mu.
+	cite citationRetryState
+	// citeStop is closed by Close and stops the citation retry loop.
+	citeStop chan struct{}
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -60,7 +65,7 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 		return nil, errors.New("palace: invalid default database name")
 	}
 	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, engines: map[string]*snapshotData{},
-		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log}
+		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), log: log, citeStop: make(chan struct{})}
 	if err := s.loadCatalog(filepath.Join(s.dir, "_gormlin-meta.gob")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("palace: decode catalog: %w", err)
 	}
@@ -69,11 +74,14 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 			return nil, fmt.Errorf("palace: decode legacy catalog: %w", err)
 		}
 	}
+	s.cite.startClean(time.Now().UTC())
 	if _, ok := s.catalog[s.defaultDB]; !ok {
 		if err := s.createLocked(s.defaultDB, "Gormlin memory"); err != nil {
 			return nil, err
 		}
 	}
+	s.sweepCitationsSinceLocked("open") // writes since the clean point re-land what a crash lost
+	s.kickCitationRetryLocked()         // a pending follow-up or an unfinished sweep resumes here
 	return s, nil
 }
 
@@ -108,6 +116,8 @@ func (s *Store) loadCatalog(path string) error {
 		return err
 	}
 	s.crosslinks = state
+	s.cite.adopt(snap.CitationPending)
+	s.cite.adoptClean(snap.CitationCleanAt)
 	crosslinkImportDiagnostic(s.log, report, started)
 	return nil
 }
@@ -130,7 +140,8 @@ func (s *Store) saveCatalogLocked() error {
 		PalaceProfilesInitialized: s.palaceProfilesReady, PalaceProfileRevision: s.palaceProfileRevision,
 		PalaceProfiles: seam.ClonePalaceProfiles(s.palaceProfiles),
 		CrossEdges:     crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
-		CrossReceipts: crosslink.legacyReceipts, CrosslinkReplayV2: crosslink.replay})
+		CrossReceipts: crosslink.legacyReceipts, CrosslinkReplayV2: crosslink.replay, CitationPending: s.cite.rows(),
+		CitationCleanAt: s.cite.cleanPoint()})
 	if err == nil {
 		err = f.Sync()
 	}
@@ -272,28 +283,4 @@ func (s *Store) Recent(_ context.Context, database string, limit int) ([]seam.Pa
 		out = out[:limit]
 	}
 	return out, nil
-}
-func detached(memory Memory) Memory {
-	memory.Project = append([]string(nil), memory.Project...)
-	memory.Keywords = append([]string(nil), memory.Keywords...)
-	memory.Tags = append([]string(nil), memory.Tags...)
-	memory.Vector = append([]float32(nil), memory.Vector...)
-	memory.AllowedInstances = append([]string(nil), memory.AllowedInstances...)
-	if memory.CreatedBy != nil {
-		writer := *memory.CreatedBy
-		memory.CreatedBy = &writer
-	}
-	if memory.UpdatedBy != nil {
-		writer := *memory.UpdatedBy
-		memory.UpdatedBy = &writer
-	}
-	if memory.ExpiresAt != nil {
-		value := *memory.ExpiresAt
-		memory.ExpiresAt = &value
-	}
-	return memory
-}
-
-func (s *Store) memoryToWire(memory Memory) seam.PalaceMemory {
-	return seam.PalaceMemory{WrittenBy: s.writtenBy(memoryWriter(memory)), ID: memory.ID, CreatedAt: memory.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: memory.UpdatedAt.UTC().Format(time.RFC3339Nano), MemoryType: memory.MemoryType, Subject: memory.Subject, Content: memory.Content, Keywords: append([]string(nil), memory.Keywords...), Tags: append([]string(nil), memory.Tags...), Foundational: memory.Foundational, Archived: memory.IsArchived}
 }

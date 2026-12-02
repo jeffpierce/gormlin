@@ -203,6 +203,9 @@ func (s *Store) queuedRetrySource(run *runDoc, taskID seam.OpaqueID) (*taskDoc, 
 	if t.QueuedRetry != nil {
 		return nil, nil, held("retry_already_queued", "This task already has a queued Retry. Cancel it before sending a new Retry.")
 	}
+	if attemptBoundReached(t) {
+		return nil, nil, s.refuseAtAttemptBound(run.RunID, t, seam.DAGActionRetry)
+	}
 	a, err := s.qualifiedQueuedRetrySource(run, t, true)
 	return t, a, err
 }

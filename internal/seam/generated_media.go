@@ -22,15 +22,18 @@ import "context"
 //     store, is the same block with Generated.Failure and no URI: a named row
 //     in the transcript, never a silently missing image.
 //
-// Adapters replay such blocks only in a form their provider accepts, and only
-// for the exact producer: OpenAI Responses sends an image_generation_call
-// input item for an image the same account and chat model made while the tool
-// is offered; Gemini sends inlineData carrying the original thoughtSignature
-// for an image the same binding signed. Every other block is a short text
-// note (provider.GeneratedMediaNote). An adapter names the blocks it sends
-// back with the optional DeliversAssistantImage(DispatchRequest, ContentBlock)
-// capability, so the host reads and budgets exactly those objects; a block
-// that becomes a note is never read and never refuses the turn.
+// Adapters replay such blocks as image input to any model whose recorded
+// capabilities take images, whatever model, account or route made them
+// (provider.GeneratedImageGate; Jeff, 2026-12-01): each adapter's user-side
+// image form after the assistant turn, never between a tool call and its
+// result. Gemini also sends its own binding's signed image back as model-role
+// inlineData with the original thoughtSignature. A failed generation, a model
+// that takes no images or whose support is unknown, or bytes that cannot be
+// read get a short text note (provider.GeneratedMediaNote). An adapter names
+// the blocks it sends back with the optional
+// DeliversAssistantImage(DispatchRequest, ContentBlock) capability, so the
+// host reads and budgets exactly those objects; a history image whose object
+// cannot be read becomes the note and never refuses the turn.
 //
 // Provider-internal media is not model output: a Gemini 3 "thought image"
 // (an interim image drawn while reasoning) is counted and skipped.

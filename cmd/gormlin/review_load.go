@@ -6,6 +6,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/review"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // startReviewLoad reads the retained review runs in the background: the sidecar
@@ -21,7 +22,10 @@ import (
 // call delays review instead of disabling it. review.Host.Load logs
 // "review load complete" (runs, bytes, sidecars_listed, elapsed_ms) or the real
 // cause at WARN, and may be called again after a failure.
-func startReviewLoad(log *slog.Logger, host *review.Host, ctx context.Context, workers *dag.Store) {
+//
+// After the load it starts the DAG worktree passes (worktree_sweep.go): one now,
+// then on the storage settings' schedule.
+func startReviewLoad(log *slog.Logger, host *review.Host, ctx context.Context, workers *dag.Store, settings seam.StorageSettingsReader) {
 	if host == nil {
 		return
 	}
@@ -31,9 +35,7 @@ func startReviewLoad(log *slog.Logger, host *review.Host, ctx context.Context, w
 			return
 		}
 		if workers != nil {
-			if err := workers.SweepTerminalWorktrees(ctx); err != nil {
-				log.Info("DAG startup worktree sweep deferred", "module", "dag", "cause", err.Error())
-			}
+			runWorktreeSweeps(ctx, log, workers, settings)
 		}
 	}()
 }

@@ -24,7 +24,7 @@
 // TWO RULES DECIDE EVERYTHING IN THIS PACKAGE, the same two the sibling Palace
 // families follow.
 //
-//  1. Nothing semantic lives here. The 1..16 scope bound, the catalogued-name
+//  1. Nothing semantic lives here. The scope bound, the catalogued-name
 //     rule, the positive memory ID, the 50 default and 100 maximum limit
 //     (Palace's own page bound, which this contract does not get to exceed —
 //     gap 12), the `<database>:<id>` MemoryRef vocabulary, the resolved /
@@ -72,7 +72,7 @@ const FamilyName = "palace_citations"
 const resultBound = 256 << 10
 
 // maxArguments bounds the request itself, before any decode. The largest shape
-// is a scope of 16 database names plus five scalars.
+// is a scope of up to 256 database names plus five scalars.
 const maxArguments = 64 << 10
 
 // schema is advisory shape for the caller. Every number in it restates a bound
@@ -82,11 +82,13 @@ const maxArguments = 64 << 10
 // allows 0 because the projection documents 0 as "use the default" (50), not as
 // an empty page.
 const schema = `{"type":"object","additionalProperties":false,"required":["action","databases"],"properties":` +
-	`{"action":{"type":"string","enum":["forward","backlinks","stats","drift"]},` +
-	`"databases":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":256}},` +
+	`{"action":{"type":"string","enum":["forward","backlinks","stats","drift","repair"]},` +
+	`"databases":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"string","minLength":1,"maxLength":256}},` +
 	`"database":{"type":"string","minLength":1,"maxLength":256},` +
 	`"memory_id":{"type":"integer","minimum":1},` +
 	`"include_archived":{"type":"boolean"},` +
+	`"dry_run":{"type":"boolean"},` +
+	`"confirm":{"type":"boolean"},` +
 	`"limit":{"type":"integer","minimum":0,"maximum":100}}}`
 
 type Error struct {
@@ -111,9 +113,11 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Read the citations memories write in their subject or content as <database>:<id> (for example notes:42). Only names of existing databases count; URLs do not. " +
-			"Every action needs databases: the databases to read, up to 16. " +
+			"Every action needs databases: the databases to read; every catalogued database may be named in one call. " +
 			"forward takes database (one of databases) and memory_id and lists what that memory cites, subject first. backlinks takes database and memory_id and lists the memories that cite it; include_archived adds archived citers. " +
 			"stats counts sources, targets, postings, cross_db, dangling, out_of_scope, self_refs_skipped, archived_sources and quarantined (not measured yet). drift shows, per database, how written citations differ from stored edges; it never writes. " +
+			"Memory saves, edits and deletes keep citation edges (relation references, class citation; a crosslink across databases) in step on their own. " +
+			"repair backfills those edges for every memory in databases: dry_run (default true) only counts created, removed and dangling per database; to write, pass dry_run false and confirm true. A second apply creates 0. " +
 			"limit 1-100 (0 = default 50); visible_total is the full count when a page is short. " +
 			"Each posting has resolution: resolved, dangling (the cited id does not exist) or out_of_scope (its database was not in databases, so it was not checked). Replies contain no memory text.",
 		InputSchema: []byte(schema),
@@ -136,6 +140,9 @@ func Handler(service seam.PalaceCitationsService) tools.RichHandler {
 		action, err := decodeAction(call.Arguments)
 		if err != nil {
 			return tools.ToolResult{}, err
+		}
+		if action == actionRepair {
+			return handleRepair(ctx, call.Arguments, service)
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return tools.ToolResult{}, &Error{Code: seam.CodeCancelled,

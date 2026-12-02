@@ -107,10 +107,10 @@ func decodeAction(raw []byte) (string, error) {
 		return "", invalid("Palace citations arguments are invalid JSON")
 	}
 	switch probe.Action {
-	case actionForward, actionBacklinks, actionStats, actionDrift:
+	case actionForward, actionBacklinks, actionStats, actionDrift, actionRepair:
 		return probe.Action, nil
 	default:
-		return "", invalid("action must be forward, backlinks, stats or drift")
+		return "", invalid("action must be forward, backlinks, stats, drift or repair")
 	}
 }
 

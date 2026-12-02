@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,11 +29,13 @@ func (a *Adapter) DeliversToolResultImagesFor(req seam.DispatchRequest) bool {
 // decided per block by DeliversAssistantImage.
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
 
-// DeliversAssistantImage: an image this exact chat model generated with the
-// hosted tool on this account goes back as the Responses image_generation_call
-// item, and only while the tool is offered (request_generated_images.go). The
-// host reads and budgets exactly those blocks; every other generated image
-// (Gemini, Codex, another account or model) stays a reference for the note.
+// DeliversAssistantImage: an earlier generated image, whatever model, account
+// or route made it, goes back as a user-side input_image (never the unstored
+// image_generation_call item) when this model's recorded capabilities take
+// images (provider.GeneratedImageGate, request_generated_images.go). The host
+// reads and budgets exactly those blocks; every other one stays a reference
+// for the note.
 func (*Adapter) DeliversAssistantImage(req seam.DispatchRequest, block seam.ContentBlock) bool {
-	return imageGenerationOffer(req).offered && replayableGeneratedImage(req.Binding, block)
+	send, _ := provider.GeneratedImageGate(req.RouteModel, block)
+	return send
 }

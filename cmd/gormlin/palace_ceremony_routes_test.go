@@ -34,10 +34,10 @@ func TestSimilarityToolRouteKeepsNeighborsWhenCoverageStampMoves(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Content), &rendered); err != nil {
 		t.Fatalf("decode similarity result: %v; %s", err, result.Content)
 	}
-	if rendered.Neighbors.Generation.Sequence != 12 || rendered.Neighbors.CoverageStamp == nil ||
-		rendered.Neighbors.CoverageStamp.Generation.Sequence != 11 || len(rendered.Neighbors.Records) != 1 ||
+	if rendered.Neighbors.Generation.Sequence != 12 || rendered.Neighbors.CoverageStamp != nil ||
+		len(rendered.Neighbors.Records) != 1 ||
 		rendered.Neighbors.Records[0].TargetID != 8 {
-		t.Fatalf("route hid its neighbors or observed stamps: %+v", rendered.Neighbors)
+		t.Fatalf("route hid its neighbors or kept a coverage_stamp from another generation: %+v", rendered.Neighbors)
 	}
 	if rendered.Neighbors.CoverageUnavailable == nil || rendered.Neighbors.CoverageUnavailable.Note != "coverage counts unavailable" ||
 		rendered.Neighbors.CoverageUnavailable.Cause != "coverage_stamp_mismatch" || rendered.Neighbors.CohortMemories != nil ||
@@ -57,7 +57,7 @@ func TestSimilarityToolRouteKeepsNeighborsWhenCoverageStampMoves(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `msg="palace similarity coverage reread"`) ||
 		!strings.Contains(logs.String(), "cause=coverage_stamp_mismatch") || !strings.Contains(logs.String(), "receipt=true") ||
-		!strings.Contains(logs.String(), "coverage counts not returned") || !strings.Contains(logs.String(), "level=WARN") {
+		!strings.Contains(logs.String(), "coverage counts not returned") || !strings.Contains(logs.String(), "coverage_generation=11") || !strings.Contains(logs.String(), "level=WARN") {
 		t.Fatalf("coverage mismatch WARN receipt missing: %s", logs.String())
 	}
 }

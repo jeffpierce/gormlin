@@ -107,7 +107,7 @@ func cancelGoalChild(ctx context.Context, goal, op seam.OpaqueID, messages goalr
 	if messages == nil {
 		return fmt.Errorf("goal child cancellation authority is unavailable")
 	}
-	outcome, cancelErr := messages.Cancel(ctx, op)
+	outcome, cancelErr := messages.Cancel(seam.WithCancelActor(ctx, "goal:"+string(goal), "goal.stop"), op)
 	obs := seam.GoalCancellationObservation{GoalID: goal, OperationID: op, State: string(outcome), ObservedAt: time.Now().UTC()}
 	if cancelErr != nil {
 		obs.State = "dispatch_pending"
