@@ -21,6 +21,7 @@ package palace
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
@@ -64,6 +65,19 @@ func similarityWirePolicy(p SimilarityPolicy) seam.PalaceSimilarityPolicy {
 	return seam.PalaceSimilarityPolicy{Threshold: p.Threshold, TopK: p.TopK, Margin: p.Margin, RequireReciprocal: p.RequireReciprocal}
 }
 
+// similarityClampLogger returns the logger the limit-clamp receipt uses: the
+// projection's, else the store's, else the process default, so a clamp that the
+// reply reports in limit_adjustment is never silent in the log.
+func (s *SimilarityService) similarityClampLogger() *slog.Logger {
+	if s.projection != nil && s.projection.log != nil {
+		return s.projection.log
+	}
+	if s.store != nil && s.store.log != nil {
+		return s.store.log
+	}
+	return slog.Default()
+}
+
 // neighbors answers SimilarityNeighbors (similarity_service_unit.go), which
 // owns the read's unit event.
 func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in seam.PalaceSimilarityNeighborsRequest) (seam.PalaceSimilarityNeighborsReply, error) {
@@ -73,8 +87,9 @@ func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in s
 	} else if in.Limit > 100 {
 		in.Limit = 100
 	}
-	if in.Limit != requestedLimit && s.projection != nil && s.projection.log != nil {
-		s.projection.log.Info("palace similarity limit clamped", "module", "palace_similarity",
+	if in.Limit != requestedLimit {
+		clampLog := s.similarityClampLogger()
+		clampLog.Info("palace similarity limit clamped", "module", "palace_similarity",
 			"database", in.Database, "memory_id", in.MemoryID, "decision_point", "similarity_limit",
 			"requested_limit", requestedLimit, "applied_limit", in.Limit,
 			"cause", "projection_limit_invalid", "effect", "neighbors query continues", "receipt", true)

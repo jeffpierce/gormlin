@@ -77,7 +77,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`{"action":{"type":"string","enum":["neighbors","stats"]},` +
 	`"database":{"type":"string","maxLength":256},` +
 	`"memory_id":{"type":"integer","minimum":1},` +
-	`"limit":{"type":"integer","minimum":0,"maximum":100},` +
+	`"limit":{"type":"integer","minimum":0,"description":"Values above 100 are clamped to 100; the reply's limit_adjustment reports it."},` +
 	`"include_archived":{"type":"boolean"},"min_score":{"type":"number"},` +
 	`"reciprocal_only":{"type":"boolean"},` +
 	`"freshness":{"type":"string","enum":["current","stamped"]}}}`
