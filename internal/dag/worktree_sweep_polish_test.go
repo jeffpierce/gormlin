@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -169,6 +171,35 @@ func TestPolishSweepRemovalBudgetStopsBeforeTheNextCheckout(t *testing.T) {
 	}
 	if exists(first) || !exists(second) || !st.removalLimitHit() || st.removalAttempts != maxSweepRemovals {
 		t.Fatalf("removal budget not enforced: first=%v second=%v count=%d", exists(first), exists(second), st.removalAttempts)
+	}
+}
+
+func TestPolishSweepRemovalRetriesDoNotStarveNewerCheckout(t *testing.T) {
+	f := newAgeFixture(t)
+	t.Cleanup(func() {
+		if err := f.store.homes.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	old := ageRun{run: "completed", task: "completed", attempt: "completed", ended: 72 * time.Hour}
+	locked := map[string]bool{}
+	for i := 0; i < 22; i++ {
+		path, _, _ := f.add(fmt.Sprintf("old-stuck-%02d", i), old)
+		locked[path] = true
+	}
+	newer, _, _ := f.add("newer-removable", ageRun{run: "completed", task: "completed", attempt: "completed", ended: 48 * time.Hour})
+	calls := 0
+	f.store.removeWorktree = func(ctx context.Context, log *slog.Logger, repo, path string) error {
+		if locked[path] {
+			calls++
+			return errors.New("simulated locked checkout")
+		}
+		return gitworktree.Remove(ctx, log, repo, path)
+	}
+	f.sweep()
+	if exists(newer) || calls != 66 || !strings.Contains(f.receipt(), "removal_attempts=23 ") ||
+		!strings.Contains(f.receipt(), "candidate_limit_hit=false") {
+		t.Fatalf("newer checkout starved or retries miscounted: exists=%v locked calls=%d %s", exists(newer), calls, f.receipt())
 	}
 }
 

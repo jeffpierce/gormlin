@@ -17,7 +17,7 @@ import (
 // maxListedPaths bounds the kept_dirty list in the receipt; the count is always exact.
 const maxListedPaths = 50
 
-// maxSweepRemovals bounds actual removal attempts, not inspected runs.
+// maxSweepRemovals bounds checkout removal attempts, not inspected runs or inner retries.
 const maxSweepRemovals = 64
 
 // sweepTally is what one worktree pass did, for its one receipt.

@@ -104,10 +104,8 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		// Git itself refuses a checkout with untracked or modified files. Only
 		// retire the untracked out/ leaves, after the registration and dirty
 		// checks and still under the command/run-removal fence.
-		if !st.beginRemoval() {
-			if removeErr != nil {
-				return s.recordStuck(ctx, run, task, attempt, st, removeErr)
-			}
+		// Reserve one attempt for this checkout, not for each inner retry.
+		if try == 1 && !st.beginRemoval() {
 			return nil
 		}
 		if halfDeleted {
@@ -141,7 +139,7 @@ func (s *Store) cleanupAttemptWorktree(ctx context.Context, run *runDoc, task *t
 		if only, _ := gitworktree.OnlyDeletions(ctx, s.log, wt.Path); only {
 			halfDeleted = true // git stopped part way through a checkout proven clean above
 		}
-		if try < 3 && !st.removalLimitHit() && !waitRemovalRetry(ctx, try) {
+		if try < 3 && !waitRemovalRetry(ctx, try) {
 			return ctx.Err()
 		}
 	}
