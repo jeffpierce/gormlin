@@ -162,8 +162,8 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 		t.Fatalf("viewport screenshot through the same DevTools observer: %v", err)
 	}
 	t.Log("viewport screenshot through the same DevTools observer succeeded")
-	axRef := holdBrowserRef(t, w, "AX read and screenshot", axTab)
-	controlRef := holdBrowserRef(t, w, "control (no AX read)", open(server.URL+"/?control"))
+	axRef := trackBrowserRef(t, w, "AX read and screenshot", axTab)
+	controlRef := trackBrowserRef(t, w, "control (no AX read)", open(server.URL+"/?control"))
 
 	big := os.Getenv("GORMLIN_AX_WITNESS_BIG_URL")
 	if big == "" {
@@ -184,4 +184,5 @@ func TestBrowserAXTreeWitness(t *testing.T) {
 	}
 	// The huge page stays open, so neither close is the final-tab Home.
 	closeAndProbeBrowserRefs(t, w, axRef, controlRef)
+	logAXBrowserRefs(t, w)
 }

@@ -199,6 +199,7 @@ func (h *Host) run(ready chan<- error) {
 	// pump statistics are taken when a wake finds them due, not on a timer of
 	// their own.
 	statsAt := time.Now().Add(pumpStatsEvery)
+	watchAt := time.Now().Add(browserWatchEvery)
 	native := newNativePump(h.log, h.threadID)
 	defer native.stopAndJoin()
 	// Start the input-route tracer with the loop that feeds it, so its
@@ -231,6 +232,10 @@ func (h *Host) run(ready chan<- error) {
 			statsAt = now.Add(pumpStatsEvery)
 			h.logCadence()
 			native.logCadence()
+		}
+		if now := time.Now(); !now.Before(watchAt) {
+			watchAt = now.Add(browserWatchEvery)
+			tickBrowserWatch()
 		}
 		if fired {
 			// Drain the native Windows queue before CEF work, as the official

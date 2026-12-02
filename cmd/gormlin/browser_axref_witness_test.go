@@ -9,20 +9,22 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 )
 
-// gormlin_bugs:588 witness: a DevTools observer callback owns the browser
-// reference CEF passes it and must release it. AX callbacks count each
-// release and whether it freed CEF's per-call wrapper (its last reference);
-// equal counts show every reference was the callback's own, so before the
-// fix nothing ever freed them (internal/browser/cef/browser_ref_witness.go).
+// gormlin_bugs:588/591 witness: a CEF callback owns every reference CEF hands
+// it and must release it. After a tab closes, the closed-browser watch
+// (internal/browser/cef/shim_browser_watch.c) holds the slot's own reference
+// and asks has_one_ref until nothing else holds the browser; a reference some
+// callback kept leaves it "still referenced" until the watch's 10 s deadline.
+// AX callbacks also count each release and whether it freed CEF's per-call
+// wrapper (its last reference): equal counts show every reference was the
+// callback's own (internal/browser/cef/browser_ref_witness.go).
 
 type browserRefHold struct {
 	label  string
 	tabID  string
 	handle cef.Handle
-	index  int
 }
 
-func holdBrowserRef(t *testing.T, w privateBrowserWitness, label, tabID string) browserRefHold {
+func trackBrowserRef(t *testing.T, w privateBrowserWitness, label, tabID string) browserRefHold {
 	t.Helper()
 	b := w.browser
 	var handle cef.Handle
@@ -33,24 +35,14 @@ func holdBrowserRef(t *testing.T, w privateBrowserWitness, label, tabID string) 
 		}
 	}
 	b.mu.Unlock()
-	index, err := w.host.HoldBrowserRefForWitness(handle)
-	if err != nil {
-		t.Fatal(err)
+	if state, err := w.host.BrowserRefForWitness(handle); err != nil || state != cef.BrowserRefOpen {
+		t.Fatalf("track the %s tab (handle %d): state=%s err=%v", label, handle, state, err)
 	}
-	// Runs before the host shuts down (cleanups run last-registered first).
-	t.Cleanup(func() {
-		if err := w.host.ReleaseBrowserRefForWitness(index); err != nil {
-			t.Error(err)
-		}
-	})
-	return browserRefHold{label: label, tabID: tabID, handle: handle, index: index}
+	return browserRefHold{label: label, tabID: tabID, handle: handle}
 }
 
-// closeAndProbeBrowserRefs closes the held tabs, then reports whether anything
-// besides the witness still holds each closed browser (has_one_ref). It only
-// logs: other shim callbacks (display, load, request and keyboard handlers)
-// do not release their browser references either, so every closed page
-// browser stays referenced, with or without an AX read.
+// closeAndProbeBrowserRefs closes the tracked tabs, then waits for the watch
+// to settle each closed browser: freed, or still referenced at its deadline.
 func closeAndProbeBrowserRefs(t *testing.T, w privateBrowserWitness, holds ...browserRefHold) {
 	t.Helper()
 	for _, hold := range holds {
@@ -58,19 +50,28 @@ func closeAndProbeBrowserRefs(t *testing.T, w privateBrowserWitness, holds ...br
 			t.Fatalf("close the %s tab: %v", hold.label, err)
 		}
 	}
+	probeClosedBrowserRefs(t, w, holds...)
+}
+
+// probeClosedBrowserRefs waits for the watch's verdict on already-closed tabs.
+func probeClosedBrowserRefs(t *testing.T, w privateBrowserWitness, holds ...browserRefHold) {
+	t.Helper()
 	started := time.Now()
 	states := make([]cef.BrowserRefState, len(holds))
-	for deadline := started.Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+	settled := make([]time.Duration, len(holds))
+	for deadline := started.Add(12 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		pending := 0
 		for i, hold := range holds {
-			if states[i] == cef.BrowserRefSole {
+			if settled[i] != 0 {
 				continue
 			}
-			state, err := w.host.BrowserRefForWitness(hold.index, hold.handle)
+			state, err := w.host.BrowserRefForWitness(hold.handle)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if states[i] = state; state != cef.BrowserRefSole {
+			if states[i] = state; state == cef.BrowserRefFreed || state == cef.BrowserRefKept {
+				settled[i] = time.Since(started)
+			} else {
 				pending++
 			}
 		}
@@ -80,8 +81,17 @@ func closeAndProbeBrowserRefs(t *testing.T, w privateBrowserWitness, holds ...br
 	}
 	for i, hold := range holds {
 		t.Logf("browser ref after close: %s tab (handle %d): %s within %d ms", hold.label, hold.handle,
-			states[i], time.Since(started).Milliseconds())
+			states[i], settled[i].Milliseconds())
+		if states[i] != cef.BrowserRefFreed {
+			t.Errorf("closed %s tab's browser was not freed: %s", hold.label, states[i])
+		}
 	}
+}
+
+// logAXBrowserRefs checks every AX observer browser reference was the
+// callback's own.
+func logAXBrowserRefs(t *testing.T, w privateBrowserWitness) {
+	t.Helper()
 	released, last, err := w.host.AXBrowserRefsForWitness()
 	t.Logf("AX observer callbacks released %d browser references; %d of those releases freed CEF's wrapper", released, last)
 	if err != nil || released == 0 || last != released {
