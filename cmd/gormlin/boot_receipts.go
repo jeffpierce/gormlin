@@ -36,6 +36,7 @@ func logSinkReceipts(log *slog.Logger, flags cliFlags, profile bootProfile, data
 	reportProfileAdoption(log, profile)
 	reportStaleInstanceSocket(log, instance)
 	reportLaunchConsole(log)
+	reportAppIdentity(log)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
 	armCPUProfile(log, logsDir, flags.cpuProfileSet, flags.cpuProfileAfterSeconds, flags.cpuProfileSeconds)
 	armHeapProfiles(log, logsDir, flags.heapProfileSeconds)

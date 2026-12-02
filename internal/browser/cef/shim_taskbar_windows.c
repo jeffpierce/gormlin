@@ -11,6 +11,7 @@
 void shim_focus_getmessage_install(void);
 void shim_focus_getmessage_uninstall(void);
 int shim_resize_message(HWND hwnd, UINT message, WPARAM wparam);
+extern void goCefShellWindowNative(uintptr_t hwnd); /* window_identity_windows.go */
 
 /* Observe Explorer's real readiness message on the CEF-owned top-level.
  * The subclass is installed on the same UI thread that creates the window
@@ -56,6 +57,9 @@ int shim_taskbar_watch(void) {
   if (taskbar_message == 0 || hwnd == NULL) return 0;
   if (!SetWindowSubclass(hwnd, taskbar_subclass, 1, 0)) return 0;
   taskbar_window = hwnd;
+  /* Before the first show: the window's own AppUserModelID and relaunch
+   * properties, so the taskbar files it under Gormlin. */
+  goCefShellWindowNative((uintptr_t)hwnd);
   shim_window_border_apply(hwnd, 1);
   shim_focus_getmessage_install();
   return 1;

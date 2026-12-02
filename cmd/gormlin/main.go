@@ -93,6 +93,7 @@ func main() {
 	// config, homes, or shell touch anything. gateErr is non-fatal
 	// (missing engine degrades; boot logs the receipt after diag-sinks).
 	gate, gateErr := RunCEFGateOrExit()
+	applyProcessAppIdentity() // main process only, before any window (app_identity_windows.go)
 	os.Exit(runOnPlatform(os.Args[1:], stdout, stderr, gate, gateErr))
 }
 
