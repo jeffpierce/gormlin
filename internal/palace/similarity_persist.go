@@ -29,9 +29,23 @@ func (p *SimilarityProjection) savedPath(database string) string {
 }
 
 // saveBuilt writes built's saved copy (atomic replace) and records the
-// generation it holds. A failure is a WARN: the next start builds instead.
+// generation it holds, only while built is still the published state: a
+// Discard (which removes the copy under the same saveMu) is never undone by a
+// build that finished around it. A failure is a WARN: the next start builds.
 func (p *SimilarityProjection) saveBuilt(database string, built *similarityBuilt) {
+	p.saveBuiltAt(database, built, true)
+}
+
+func (p *SimilarityProjection) saveBuiltAt(database string, built *similarityBuilt, requirePublished bool) {
 	if p == nil || p.store == nil || built == nil || built.corpus == nil {
+		return
+	}
+	p.saveMu.Lock()
+	defer p.saveMu.Unlock()
+	p.mu.Lock()
+	published := p.built[database] == built
+	p.mu.Unlock()
+	if requirePublished && !published {
 		return
 	}
 	started := time.Now()
@@ -81,6 +95,8 @@ func (p *SimilarityProjection) removeSaved(database string) {
 	if p == nil || p.store == nil {
 		return
 	}
+	p.saveMu.Lock()
+	defer p.saveMu.Unlock()
 	path := p.savedPath(database)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		p.diagnostic("warn", "projection_save", database, Generation{Database: database}, time.Now(), "remove_failed", err.Error(),

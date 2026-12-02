@@ -111,6 +111,8 @@ type SimilarityProjection struct {
 	jobs        map[string]*similarityJob
 	jobsRunning sync.WaitGroup
 	retired     map[string]string
+	// saveMu orders saving a state's copy against removing it (Discard).
+	saveMu sync.Mutex
 }
 
 var _ Projection = (*SimilarityProjection)(nil)

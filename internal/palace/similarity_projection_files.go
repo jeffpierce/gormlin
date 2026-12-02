@@ -128,7 +128,7 @@ func (p *SimilarityProjection) Close() error {
 	p.stopWrites()
 	p.jobsRunning.Wait()
 	for name, b := range dirty {
-		p.saveBuilt(name, b)
+		p.saveBuiltAt(name, b, false)
 	}
 	if p.store != nil {
 		p.store.unregisterSimilarityProjection(p)
