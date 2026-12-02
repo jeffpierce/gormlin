@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -184,12 +183,15 @@ func parseWhiffs(text string) ([]injectedWhiff, int, bool) {
 }
 
 func loadCases(path string) ([]evalCase, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readCases(path)
 	if err != nil {
 		return nil, err
 	}
 	var cases []evalCase
-	return cases, json.Unmarshal(raw, &cases)
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		return nil, fmt.Errorf("labeled cases %s: %w", path, err)
+	}
+	return cases, nil
 }
 
 // memoryExists reports whether db:id is present and not archived in the copy.

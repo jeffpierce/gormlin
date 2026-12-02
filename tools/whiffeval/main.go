@@ -25,7 +25,7 @@ func main() {
 	snapshot := flag.String("snapshot", "", "read-only Palace snapshot directory (copied before use)")
 	ollama := flag.String("ollama", "http://localhost:11434", "Ollama URL for query embeddings")
 	model := flag.String("model", "qwen3-embedding:0.6b", "embedding model the snapshot's vectors use")
-	casesPath := flag.String("cases", "tools/whiffeval/cases.json", "labeled cases")
+	casesPath := flag.String("cases", defaultCasesPath(), "labeled cases (local only, never in the repository)")
 	logPath := flag.String("log", "", "write DEBUG JSON logs here")
 	only := flag.String("only", "", "run only this case id")
 	extra := flag.String("extra", "", "comma-separated databases appended to the prime profile's database list in the copy")
