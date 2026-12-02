@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -163,7 +164,7 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	receiptKey := receiptKeyFor(receipt.Writer, in.CommandID)
+	receiptKey := embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model)
 	c.receipts()[receiptKey] = receipt
 	touch.receipts = []string{receiptKey}
 	learnFirstProfileInCommit(ctx, c, in, profile)
@@ -176,6 +177,20 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	}
 	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "persisted", commit.persisted, "wal_sequence", commit.sequence, "outcome", "applied")
 	return semanticReceiptWire(receipt), false, nil
+}
+
+// embeddingReceiptKey keys an embedding receipt by writer, command_id and the
+// canonical embedding model (canonicalEmbeddingModel, so "m" and "m:latest" share
+// a key): an embed of one command_id under another model adds a receipt and
+// never replaces the first model's, which the cohort pin may be standing on
+// (receipt_retention.go); the same command re-run under the same model still
+// replaces its own. The model is length prefixed ahead of receiptKeyFor's key
+// (the only (writer, command_id) encoder), so no two triples encode alike.
+// Nothing parses a key: receipts written before this (bare command ids, "w1:"
+// keys) stay valid and are only read through the map's values.
+func embeddingReceiptKey(writer *seam.WriterStamp, commandID, model string) string {
+	model = canonicalEmbeddingModel(model)
+	return "e1:" + strconv.Itoa(len(model)) + ":" + model + ":" + receiptKeyFor(writer, commandID)
 }
 
 var _ seam.PalaceSemanticService = (*Store)(nil)
