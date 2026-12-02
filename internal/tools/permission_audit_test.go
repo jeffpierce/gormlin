@@ -24,7 +24,22 @@ func TestPermissionAuditLogsRawOutsideWorkspacePath(t *testing.T) {
 	)}
 	settlePermission(context.Background(), nil, ExecutionContext{}, ToolCall{ID: "call"}, req,
 		toolperm.Verdict{Outcome: toolperm.Allow, Source: "default"})
-	if !strings.Contains(output.String(), outsidePath) {
-		t.Fatalf("permission log omitted raw outside-workspace scope %q: %s", outsidePath, output.String())
+	// The scope is logged as the canonical path. On a machine whose TEMP is an
+	// 8.3 short name (GitHub's Windows runners: C:\Users\RUNNER~1\...) that is
+	// the long form (C:\Users\runneradmin\...), the same folder spelled
+	// differently. Either spelling proves the path was logged unredacted.
+	wants := []string{outsidePath}
+	if resolved, err := filepath.EvalSymlinks(outside); err == nil {
+		wants = append(wants, filepath.Join(resolved, "private.txt"))
+	}
+	logged := strings.ToLower(output.String())
+	found := false
+	for _, want := range wants {
+		if strings.Contains(logged, strings.ToLower(want)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("permission log omitted raw outside-workspace scope %q: %s", wants, output.String())
 	}
 }
