@@ -30,6 +30,10 @@ type summaryFormat struct {
 
 var (
 	briefSummaryFormat  = summaryFormat{version: contextbrief.Version, instruction: contextSummaryInstruction, sha256: contextbrief.Digest(contextSummaryInstruction)}
+	// compactSummaryFormat is the shorter brief instruction the compact
+	// fallback sends; it asks for the same headings under its own version.
+	compactSummaryFormat = summaryFormat{version: contextbrief.CompactVersion, instruction: contextbrief.CompactSummaryInstruction,
+		sha256: contextbrief.Digest(contextbrief.CompactSummaryInstruction)}
 	legacySummaryFormat = summaryFormat{version: legacySummaryInstructionVersion, instruction: legacyContextSummaryInstruction,
 		sha256: contextbrief.Digest(legacyContextSummaryInstruction), keepSkillsIndex: true}
 )
@@ -41,5 +45,35 @@ func summaryFormatFor(view string) summaryFormat {
 	return briefSummaryFormat
 }
 
-// brief reports whether this format asks for the brief headings.
-func (f summaryFormat) brief() bool { return f.version == contextbrief.Version }
+// summaryFormatForInstruction resolves the format of the instruction text a
+// request ACTUALLY carried (ContextPreparationInstructions), not the one its
+// source view would have chosen: a brief written under the compact fallback
+// is brief-v1-compact even though its view maps to brief-v1. ok is false for
+// text that is none of the known summary prompts; callers must then say the
+// version is unknown rather than name brief-v1.
+func summaryFormatForInstruction(instruction string) (summaryFormat, bool) {
+	for _, f := range []summaryFormat{briefSummaryFormat, compactSummaryFormat, legacySummaryFormat} {
+		if instruction == f.instruction {
+			return f, true
+		}
+	}
+	return summaryFormat{}, false
+}
+
+// SummaryInstructionReceipt names the summary instruction a request carried
+// and its SHA-256, for receipts: version is contextbrief.Version for the full
+// brief prompt, contextbrief.CompactVersion for the compact fallback prompt,
+// and the frozen continuity-v0 name for the legacy prompt. ok is false (and
+// both strings empty) when instruction is not one of those prompts. The
+// view-to-format mapping (summaryFormatFor) chooses a prompt before a request
+// is sent; this reports the prompt after it was sent.
+func SummaryInstructionReceipt(instruction string) (version, sha256 string, ok bool) {
+	f, ok := summaryFormatForInstruction(instruction)
+	return f.version, f.sha256, ok
+}
+
+// brief reports whether this format asks for the brief headings (the full and
+// the compact brief instructions both do; only the legacy prompt does not).
+func (f summaryFormat) brief() bool {
+	return f.version == contextbrief.Version || f.version == contextbrief.CompactVersion
+}
