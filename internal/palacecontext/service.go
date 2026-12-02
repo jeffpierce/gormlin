@@ -6,16 +6,18 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/palacescope"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/toolface"
 )
 
 const (
-	minPromptBytes      = 16
+	// minPromptBytes only skips the empty and the near-empty: a one-word
+	// question ('birthday?') is a real query (whiffs round 2), and the whiff's
+	// own eligibility gate already declines greetings and acknowledgements.
+	minPromptBytes      = 3
 	maxContextJSONBytes = 16 << 10
 	defaultHabituation  = 20 * time.Minute
 )
@@ -24,24 +26,14 @@ const (
 // while allowing any exact-anchor results to remain usable.
 var ErrWhiffDegraded = errors.New("automatic Palace whiff degraded")
 
-// ScopedWhiff reuses the composition root's recall service and Store-backed
-// pipeline while limiting this operation to its already-resolved database.
-type ScopedWhiff interface {
-	Whiff(context.Context, string, string) (palace.WhiffPayload, error)
-}
-
-type ScopedWhiffFunc func(context.Context, string, string) (palace.WhiffPayload, error)
-
-func (f ScopedWhiffFunc) Whiff(ctx context.Context, database, prompt string) (palace.WhiffPayload, error) {
-	return f(ctx, database, prompt)
-}
-
 type Service struct {
 	bootstrap   seam.PalaceBootstrapService
 	whiff       ScopedWhiff
-	habituation *toolface.SessionHabituation
-	log         *slog.Logger
-	degraded    degradedOutage // one WARN per outage of degraded turns
+	habituation *topicHabituation
+	// lastPrevious is the meter estimate's previous-turn stand-in.
+	lastPrevious *previousTurnStandIns
+	log          *slog.Logger
+	degraded     degradedOutage // one WARN per outage of degraded turns
 }
 
 var _ seam.PalaceTurnContextService = (*Service)(nil)
@@ -50,7 +42,7 @@ func New(bootstrap seam.PalaceBootstrapService, whiff ScopedWhiff, log *slog.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: toolface.NewSessionHabituation(), log: log}
+	return &Service{bootstrap: bootstrap, whiff: whiff, habituation: &topicHabituation{}, lastPrevious: &previousTurnStandIns{}, log: log}
 }
 
 // PreparePalaceTurnContext performs independent best-effort reads. A failure
@@ -133,87 +125,74 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
-	if len(req.Prompt) >= minPromptBytes {
-		switch {
-		case req.Database == "":
-			// No personal scope was resolved, so no whiff was attempted. An
-			// invalid workspace route is already recorded as a bootstrap failure.
-			data.WhiffStatus = "skipped_no_scope"
-		case s.whiff == nil:
-			failed.whiff = true
-			data.WhiffStatus = "unavailable"
-			data.WhiffCause = "service_unavailable"
-		case ctx.Err() != nil:
-			failed.whiff = true
-			data.WhiffStatus = "unavailable"
-			data.WhiffCause = readCause(ctx, ctx.Err())
-		default:
-			started := time.Now()
-			payload, err := s.whiff.Whiff(ctx, req.Database, req.Prompt)
-			data.WhiffMS = time.Since(started).Milliseconds()
-			if err != nil {
-				failed.whiff = true
-				data.WhiffStatus = "unavailable"
-				if errors.Is(err, ErrWhiffDegraded) {
-					data.WhiffStatus = "degraded"
-				}
-				data.WhiffCause = readCause(ctx, err)
-			} else {
-				data.WhiffStatus = "available"
-			}
-			data.WhiffsTruncated = payload.Truncated
-			data.OmittedCount += max(0, payload.TruncatedCount)
-			data.Whiffs = cloneHits(payload.Hits)
-		}
-	} else if s.whiff != nil {
-		data.WhiffStatus = "skipped_short_prompt"
-	}
+	data.limit = seam.PalaceTurnContextLimit(req.Bootstrap)
+	var writtenByDropped int
+	data.deduped, writtenByDropped = prepareBootstrap(&data)
+	turn := s.runTurnWhiff(ctx, req, route, &data, &failed)
 
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceTurnContext{}, err
 	}
+	var envelope envelopeReport
+	var shown contextEnvelope
+	sent := false
 	if hasContextData(data, out.BootstrapRead) {
-		_, rendered, err := boundedJSON(data)
+		text, rendered, err := boundedJSON(data)
 		if err != nil {
 			failed.render = true
 		} else {
-			if len(rendered.Whiffs) > 0 {
-				session := "chat:" + string(req.ConversationID)
-				rendered.Whiffs = s.habituation.Filter(session, rendered.Whiffs, defaultHabituation, time.Now())
+			envelope = reportEnvelope(text, rendered)
+			if !hasContextData(rendered, out.BootstrapRead) {
+				envelope = reportEnvelope("", rendered)
 			}
-			out.WhiffCount = len(rendered.Whiffs)
-			text, final, finalErr := boundedJSON(rendered)
-			if finalErr != nil {
-				failed.render = true
-			} else if hasContextData(final, out.BootstrapRead) {
+			envelope.logCuts(ctx, s.log, req)
+			out.PreviousTurnWhiffCount = len(rendered.PreviousTurnWhiffs)
+			out.WhiffCount = len(rendered.Whiffs) + out.PreviousTurnWhiffCount
+			shown, sent = rendered, hasContextData(rendered, out.BootstrapRead)
+			if sent {
 				out.Text = text
-				out.WhiffCount = len(final.Whiffs)
-				out.OmittedCount = final.OmittedCount
+				out.OmittedCount = rendered.OmittedCount
 			}
 		}
 	}
+	// Session habituation already ruled before the pack (Skip above), so a
+	// held-back memory gave its slot away; only what renders is recorded, and
+	// never by the meter's estimate (recordShown).
+	s.recordShown(req, turn, shown, sent)
 	if !failed.any() {
-		s.log.Info("palace automatic context prepared", "module", "palace", "config_revision", req.ConfigRevision,
+		// The context meter's estimate sends nothing: its receipt is DEBUG.
+		level := slog.LevelInfo
+		if req.Estimate {
+			level = slog.LevelDebug
+		}
+		s.log.Log(ctx, level, "palace automatic context prepared", append([]any{"module", "palace", "config_revision", req.ConfigRevision, "estimate", req.Estimate,
 			"conversation_id", req.ConversationID, "bootstrap_read", out.BootstrapRead,
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
-			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause)
-		s.degraded.recover(s.log, "module", "palace", "config_revision", req.ConfigRevision, "conversation_id", req.ConversationID)
+			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
+			"stub_written_by_dropped", writtenByDropped}, append(turn.attrs(out), envelope.attrs()...)...)...)
+		if !req.Estimate { // a meter estimate sends nothing: it never ends an outage
+			s.degraded.recover(s.log, "module", "palace", "config_revision", req.ConfigRevision, "conversation_id", req.ConversationID)
+		}
 		return out, nil
 	}
 	whiffOwned := failed.whiff && !failed.bootstrap && !failed.personal && !failed.render && data.WhiffStatus == "degraded"
-	s.degraded.fail(s.log, degradedCause(failed, data), whiffOwned, "module", "palace", "cause_type", "read_unavailable_or_render_failed",
+	s.degradedTurn(req.Estimate, degradedCause(failed, data), whiffOwned, "module", "palace", "cause_type", "read_unavailable_or_render_failed",
 		"config_revision", req.ConfigRevision, "conversation_id", req.ConversationID,
 		"bootstrap_failed", failed.bootstrap, "whiff_failed", failed.whiff, "personal_failed", failed.personal, "render_failed", failed.render,
 		"bootstrap_read", out.BootstrapRead, "whiff_count", out.WhiffCount,
 		"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
 		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
-		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus)
+		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus,
+		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","),
+		"stubs_deduped", strings.Join(data.deduped, ","), "estimate", req.Estimate,
+		"whiff_skip", turn.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount, "previous_turn_degraded_cause", turn.previousDegraded,
+		"previous_turn_whiffs_cut", strings.Join(envelope.previousCuts, ","))
 	return out, failed
 }
 
 func hasContextData(data contextEnvelope, bootstrapRead bool) bool {
-	return bootstrapRead || len(data.Whiffs) > 0 || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
+	return bootstrapRead || len(data.Whiffs) > 0 || len(data.PreviousTurnWhiffs) > 0 || data.PreviousTurnWhiffStatus != "" || data.WhiffsTruncated || data.OmittedCount > 0 || data.PersonalStatus == "unavailable" || data.BootstrapStatus == "unavailable" ||
 		data.WhiffStatus == "degraded" || data.WhiffStatus == "unavailable"
 }
 

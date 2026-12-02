@@ -48,14 +48,40 @@ type PalaceTurnContextRequest struct {
 	// PersonalDatabaseFailure is an operation-local, closed first-use cause.
 	// Read-only estimates leave it empty and never create the database.
 	PersonalDatabaseFailure string
+	// Estimate marks the context meter's next-request estimate: nothing is
+	// sent, so what the context would carry or cut is logged at DEBUG only.
+	Estimate bool
+	// Previous is the topic of the turn before this one, an extra whiff query
+	// (PalacePreviousTurn). Zero on a conversation's first turn, and on an
+	// Estimate, which runs no retrieval.
+	Previous PalacePreviousTurn
+}
+
+// The automatic context's whole JSON value is bounded at 16 KiB on every turn
+// but a session's first (Bootstrap) turn, which carries ~23 KB of session
+// orientation before any whiff and so gets 26 KiB (jeff:218, 2026-12-01).
+const (
+	PalaceTurnContextMaxBytes          = 16 << 10
+	PalaceTurnContextBootstrapMaxBytes = 26 << 10
+)
+
+// PalaceTurnContextLimit is the bound for one turn's automatic context.
+func PalaceTurnContextLimit(bootstrap bool) int {
+	if bootstrap {
+		return PalaceTurnContextBootstrapMaxBytes
+	}
+	return PalaceTurnContextMaxBytes
 }
 
 type PalaceTurnContext struct {
 	// Text is bounded source data with observed provenance.
-	Text             string
-	BootstrapRead    bool
-	WhiffCount       int
-	OmittedCount     int
-	MissingRoleCount int
-	RoutingStatus    string
+	Text          string
+	BootstrapRead bool
+	WhiffCount    int
+	// PreviousTurnWhiffCount is how many of WhiffCount are previous-turn
+	// whiffs (on an Estimate: the last real turn's, reused for size).
+	PreviousTurnWhiffCount int
+	OmittedCount           int
+	MissingRoleCount       int
+	RoutingStatus          string
 }

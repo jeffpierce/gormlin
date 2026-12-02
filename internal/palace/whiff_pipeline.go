@@ -73,6 +73,7 @@ package palace
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -81,11 +82,12 @@ import (
 // of the multi-database pool.
 //
 // This is a WORK bound, not a relevance floor — the floor is
-// WhiffAdmissionThreshold() and no number in this file stands in for it. Twice
-// the hit quota is the smallest bound that still leaves the margin gate a
-// runner-up to weigh the leader against in the worst case where one segment
-// could fill the whole payload by itself.
-const whiffSegmentRecallLimit = WhiffMaxHits * 2
+// WhiffAdmissionThreshold() and no number in this file stands in for it. Four
+// times the hit quota: a segment's page is now shared by every routed
+// database (personal, about, project, shared, extras, sessions, handoff), and
+// at twice the quota the merged page cut relevant memories of the smaller
+// databases before ranking ever saw them (tools/whiffeval, 2026-12-01).
+const whiffSegmentRecallLimit = WhiffMaxHits * 4
 
 // whiffSegmentationStageName labels the receipt this file emits when prose
 // segmentation degraded. The segmenter has no WhiffStage face of its own — it
@@ -107,7 +109,13 @@ type WhiffPipelineConfig struct {
 	Source    ProjectionSource
 	Embedder  Embedder
 	Databases []string
-	Log       *slog.Logger
+	// Secondary databases (sessions, handoff) are searched with the others but
+	// may fill at most WhiffSecondaryMaxHits of the payload.
+	Secondary []string
+	// Extra names the Databases a profile ADDED beyond its routed roles; each
+	// brings its own share of the hit cap (whiff_hit_budget.go).
+	Extra []string
+	Log   *slog.Logger
 }
 
 // WhiffPipeline composes the whiff stages into one involuntary-recall pass over
@@ -123,8 +131,16 @@ type WhiffPipelineConfig struct {
 // (whiff_pipeline_budget.go).
 type WhiffPipeline struct {
 	// databases are the explicitly named databases this pipeline may whiff
-	// from, in caller order. A pipeline over none produces silence.
+	// from, in caller order, secondary ones last. A pipeline over none produces
+	// silence. secondary is the low-budget subset.
 	databases []string
+	secondary []string
+	extra     []string
+
+	// Skip, when set, reports a memory the caller already showed on this
+	// topic (session habituation). It is asked before the pack, so a skipped
+	// memory gives its slot to the next ranked one instead of leaving a hole.
+	Skip func(database string, memoryID int64) bool
 
 	// recall is the one retrieval path. A nil service produces silence with a
 	// degraded retrieval receipt rather than a nil panic.
@@ -176,7 +192,20 @@ func NewWhiffPipeline(cfg WhiffPipelineConfig) *WhiffPipeline {
 		log = slog.Default()
 	}
 	databases := append([]string(nil), cfg.Databases...)
-	return &WhiffPipeline{databases: databases, recall: cfg.Recall, source: cfg.Source,
+	var secondary []string
+	for _, name := range cfg.Secondary {
+		if name != "" && !slices.Contains(databases, name) {
+			databases = append(databases, name)
+			secondary = append(secondary, name)
+		}
+	}
+	var extra []string
+	for _, name := range cfg.Extra {
+		if slices.Contains(cfg.Databases, name) && !slices.Contains(extra, name) {
+			extra = append(extra, name)
+		}
+	}
+	return &WhiffPipeline{databases: databases, secondary: secondary, extra: extra, recall: cfg.Recall, source: cfg.Source,
 		embedder: cfg.Embedder, log: log}
 }
 

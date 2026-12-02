@@ -5,7 +5,9 @@ package palacecontext
 // palace_turn_context.go), add one WARN for the query path, however many
 // turns and recalls run: the recall query-embedding episode's. The whiff unit
 // events and the context lines are INFO naming that owner. Fails on a07a5b834
-// (one whiff unit WARN per turn).
+// (one whiff unit WARN per turn). Through the production NewStoreWhiff the
+// previous-turn (supplement) query of each turn, and of short follow-ups whose
+// own query never runs, feeds that same episode: still one WARN per outage.
 
 import (
 	"bytes"
@@ -65,19 +67,16 @@ func TestWhiffTurnsDuringEmbedderOutageAddOneWarn(t *testing.T) {
 	}
 	authority := palace.NewAuthorityProjection(store, log)
 	recall := palace.NewRecallService(store, palace.NewStoreRecallEmbedder(store), authority, authority, log)
-	whiff := ScopedWhiffFunc(func(ctx context.Context, database, prompt string) (palace.WhiffPayload, error) {
-		pipeline := palace.NewWhiffPipeline(palace.WhiffPipelineConfig{Recall: recall, Source: store,
-			Embedder: palace.NewStoreWhiffEmbedder(store), Databases: []string{database}, Log: log})
-		observation := pipeline.Run(ctx, prompt, "")
-		if observation.Degraded {
-			return observation.Payload, WhiffDegraded(observation.DegradedCause)
-		}
-		return observation.Payload, nil
-	})
-	service := New(nil, whiff, log)
+	service := New(nil, NewStoreWhiff(store, recall, log), log)
 	for i := 0; i < 6; i++ {
-		_, _ = service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Database: "main", ConversationID: "c1",
+		_, _ = service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Database: "main", ConversationID: "c1", Previous: restartTurn,
 			Prompt: "check render_batch_queue before the review. How does the rendering pipeline batch its draw calls these days?"})
+	}
+	for _, prompt := range []string{"k", "1", "Go ahead.", "yes"} { // previous-turn query only
+		_, _ = service.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{Database: "main", ConversationID: "c1", Previous: restartTurn, Prompt: prompt})
+	}
+	if len(logs.lines(`"failure_level":"supplement"`)) == 0 {
+		t.Fatal("no previous-turn embedding request failed; the test proves nothing about the supplement query")
 	}
 	warns := logs.lines(`"level":"WARN"`)
 	degraded := logs.lines(`"msg":"palace automatic context degraded"`)

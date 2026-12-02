@@ -58,6 +58,24 @@ func TestParsePlainProseHasNoAnchors(t *testing.T) {
 	}
 }
 
+// An acronym's plural is prose, not a code symbol; an acronym boundary
+// followed by a word still is (whiffs round 2, the 12:45 LLMs case).
+func TestParseAcronymPluralIsNotASymbol(t *testing.T) {
+	if got := Parse("LLMs rarely open PRs or DAGs"); len(got) != 0 {
+		t.Fatalf("acronym plurals produced anchors: %+v", got)
+	}
+	if got := Parse("HTTPServer OAuth"); len(got) != 2 {
+		t.Fatalf("acronym-then-word symbols = %+v, want HTTPServer and OAuth", got)
+	}
+	// One lowercase letter that is not a plural 's' is still a symbol
+	// (w2rank_review2 R4: c25eb8ffe lost these three).
+	for _, symbol := range []string{"IPv4", "IPv6", "WSLg"} {
+		if got := Parse("check " + symbol + " here"); len(got) != 1 || got[0].Kind != AnchorKindSymbol || got[0].Normalized != symbol {
+			t.Fatalf("%s anchors = %+v, want one symbol anchor", symbol, got)
+		}
+	}
+}
+
 func TestParseReturnsByteSpans(t *testing.T) {
 	input := "prefix recallLocked suffix"
 	got := Parse(input)

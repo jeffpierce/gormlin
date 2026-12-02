@@ -60,6 +60,9 @@ type whiffAdmissionSource struct {
 	contained bool
 	// all protects every term: the prompt's sensitivity is uncertain.
 	all bool
+	// queryTerms is how many distinct meaningful words the segment's query
+	// has (whiff_lexical_admission.go's one-word-query rule).
+	queryTerms int
 }
 
 // recordWhiffMatchedTerms adds one admission decision to the run's
