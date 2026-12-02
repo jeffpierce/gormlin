@@ -150,3 +150,49 @@ func TestTornGraphFrameIsCutAtReopen(t *testing.T) {
 		t.Fatal("after the retry the files reopen to a different engine")
 	}
 }
+
+// TestGraphFrameLandedButReportedFailed: the whole frame reaches disk, then
+// the append reports a fault (the outcome is uncertain). The link answers
+// failed with its real error, the engine is dropped, the files reopen with the
+// link in them, and the caller's retry is already_present, never a second row.
+func TestGraphFrameLandedButReportedFailed(t *testing.T) {
+	store, dir, logs := stateTestStore(t)
+	a := engineTestSave(t, store, "a", "alpha", "alpha body")
+	b := engineTestSave(t, store, "b", "beta", "beta body")
+	store.mu.Lock()
+	store.ckpt.appendFault = func(_, action string, appended []byte) []byte {
+		if action == frameKindGraph {
+			return appended // all of it is written, then the fault is reported
+		}
+		return nil
+	}
+	store.mu.Unlock()
+	strength := 0.5
+	link := seam.PalaceGraphMutation{CommandID: "landed", Database: "main", Action: "link", SourceID: a, TargetID: b, RelationType: "relates_to", Strength: &strength}
+	if _, err := store.MutateGraph(context.Background(), link); err == nil {
+		t.Fatal("a link whose append reported a fault succeeded")
+	}
+	store.mu.Lock()
+	store.ckpt.appendFault = nil
+	store.mu.Unlock()
+	if !strings.Contains(logs.String(), "palace journal outcome uncertain") || !strings.Contains(logs.String(), "injected journal append fault") {
+		t.Fatalf("no uncertain-outcome WARN with its cause:\n%s", tail(logs.String(), 3000))
+	}
+	got, _ := reopenImage(t, crashCopy(t, dir))
+	if edgeRowCount(got) != 1 || got.GraphRevision != 1 {
+		t.Fatalf("the landed frame did not reopen: rows=%d revision=%d", edgeRowCount(got), got.GraphRevision)
+	}
+	link.CommandID = "landed-retry"
+	if r := graphTestLink(t, store, link); !r.AlreadyPresent || r.Added != 0 {
+		t.Fatalf("the retry after an uncertain append wrote again: %+v", r)
+	}
+	published, _ := publishedNow(store, "main")
+	if edgeRowCount(published) != 1 || !reflect.DeepEqual(engineImage(t, published), got) {
+		t.Fatalf("after the retry the engine is not the reopened one: rows=%d", edgeRowCount(published))
+	}
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, `msg="palace graph mutation"`) || strings.Contains(line, "outcome uncertain") || strings.Contains(line, "cause=journal_uncertain") {
+			t.Logf("log: %s", line)
+		}
+	}
+}
