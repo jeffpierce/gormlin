@@ -68,7 +68,13 @@ func TestAutomaticEmbeddingGiveUpIsOneErrorAcrossDatabases(t *testing.T) {
 			for _, db := range simcOutageDatabases {
 				owner.fireAutoRetry(db)
 			}
-			simcWaitLines(t, logs, 2, simcRetryMsg, `"outcome":"gave_up"`)
+			// Wait for each database's own gave_up INFO before Close. A bare
+			// count of 2 gave_up lines was also met by the aggregate ERROR plus
+			// the first INFO, and Close then cancelled the second worker before
+			// it logged (seen on Windows CI run 46803729620; -cpu=1 reproduces).
+			for _, db := range simcOutageDatabases {
+				simcWaitLines(t, logs, 1, simcRetryMsg, `"outcome":"gave_up"`, `"level":"INFO"`, `"database":"`+db+`"`)
+			}
 			_ = owner.Close()
 			const errorLevel = `"level":"ERROR"`
 			errors := simcCountLines(logs, simcRetryMsg, errorLevel) + simcCountLines(defaults, simcRetryMsg, errorLevel)
