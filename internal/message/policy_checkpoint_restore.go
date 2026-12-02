@@ -84,7 +84,7 @@ func validatePolicySummaryCursor(summary policySummaryCursor, canonical policyRe
 		summary.EstimatedTokensBefore < 0 {
 		return errors.New("message: policy checkpoint summary cursor is invalid")
 	}
-	if err := validatePolicySummaryReserve(summary); err != nil {
+	if err := validatePolicySummaryReserve(summary, canonical); err != nil {
 		return err
 	}
 	return validatePolicySummaryDigest(summary, canonical)
@@ -109,7 +109,7 @@ func validatePolicySummaryCursor(summary policySummaryCursor, canonical policyRe
 //
 // ef0e2c986 had no compact fallback: it wrote only the two full kinds, under the
 // same larger(). larger(x) > x, so the two compact retry kinds never coincide.
-func validatePolicySummaryReserve(summary policySummaryCursor) error {
+func validatePolicySummaryReserve(summary policySummaryCursor, canonical policyRequestState) error {
 	compact, known := summary.pendingInstruction()
 	if !known {
 		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: unknown pending instruction version %q", summary.PendingInstructionVersion)
@@ -134,6 +134,13 @@ func validatePolicySummaryReserve(summary policySummaryCursor) error {
 	if !slices.Contains(want, pending) {
 		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: %s reserve %d, want one of %v (initial reserve %d, provider window %d)",
 			kind, pending, want, initial, window)
+	}
+	// The kind table allows more than one reserve for some kinds, but capture
+	// recorded the one the request sent (request.MaxTokens): that is the effective
+	// reserve, and the resume sends this cursor's pending reserve.
+	if pending != canonical.MaxTokens {
+		return fmt.Errorf("message: policy checkpoint summary cursor is invalid: %s reserve %d does not match the canonical request max_tokens %d (digest version %q)",
+			kind, pending, canonical.MaxTokens, summary.PendingDigestVersion)
 	}
 	return nil
 }
