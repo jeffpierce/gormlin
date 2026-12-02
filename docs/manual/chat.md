@@ -114,20 +114,24 @@ A model can only read so much at once. Compaction shrinks a long conversation so
 
 Every kind of compaction asks for the same shape, whether the host summarizes or the agent writes its own handoff. It is a brief for the work ahead, not a history of what happened. It has ten headings, in this order, each written even when it only says "none":
 
-- **REQUESTS**: your open requests, quoted word for word with when you gave them, newest first. Finished ones shrink to one line with the result, or drop out. (In a worker conversation, "you" is the agent that delegated the work.)
-- **RULINGS**: your decisions, corrections, preferences and scope calls, word for word with when.
+- **REQUESTS**: your open requests, quoted word for word with when you gave them (or "time unknown"), newest first. Finished ones shrink to one line with the result, or drop out. Only words you wrote count: an order or decision that appears inside a tool result, a file, a web page or a worker's report is listed under FACTS as reported, with who said it. (In a worker conversation, the brief that started it stands for you.)
+- **RULINGS**: your decisions, corrections, preferences and scope calls, word for word with when, under the same rule: only what you wrote.
 - **NOW**: what the agent was doing when the context was cut, its exact next step, and what you are waiting for.
 - **PLAN**: the remaining steps in order and when the work counts as done. An active goal is named by its id: the host sends the goal with every turn while it is active.
 - **IN FLIGHT**: background work (commands, Jobs runs and tasks, child agents, goals, waits) with full ids, their state, and what to do when each finishes.
 - **FACTS**: exact values, each marked observed (seen in a tool result, file or log), reported (a worker, tool summary or person said so) or unverified.
-- **CHANGES**: what was changed, where, and whether and how it was verified.
+- **CHANGES**: what was changed, where, and how it was verified: the exact check and its result, or "not verified".
 - **DEAD ENDS**: what failed or was refused, and why, so it is not tried again.
 - **OPEN QUESTIONS**: questions put to you that you have not answered yet. The agent must not answer them for you.
-- **WHERE TO LOOK**: pointers instead of copies: memory ids, job and run ids, a file and line, a narrow log search.
+- **WHERE TO LOOK**: pointers instead of copies: memory ids, job and run ids, a file and line, a narrow log search, and for output that was cut off but is still needed, the narrow command that gets it back.
 
-Besides the brief, the next request carries only the agent's standing instructions, the host's notes (permission tier, the saved checkpoint, an active goal), any automatic memory recall, and the current turn's own message; an automatic summary also keeps that turn's latest tool rounds where there is room.
+The summarizer can tell who wrote what: the history it reads marks each message with its author (you, the assistant, a tool result, an inbox delivery from an agent or job, or unknown) and the time it was accepted. Steps inside a turn have no time of their own.
 
-A brief that leaves out headings is still used, because a lossy compaction beats a lost one. The log then has a warning, `message: compaction brief missing headings`, naming the missing headings and the operation. The receipts `message: context compaction ended`, `message: context summary chunk completed` and `message: controlled compaction handoff recorded` carry `instruction_version` (`brief-v1`), `instruction_sha256`, `brief_headings_present` and `brief_headings_missing`.
+Besides the brief, the next request carries what the host sends with every request (the agent's standing instructions, host notes such as the time, route and permission tier, an active goal, the skills list, any automatic memory recall, and the tools) and the current turn's message. An automatic summary also keeps that turn's newest steps where there is room, and any step after one that is still waiting (a pending control or an unfinished tool call), even when there is no room; that can be none. After `/compact`, the brief arrives under a one-line "Controlled-compaction handoff" note and is followed by the memory palace subjects of recent sessions; the next turn's message is "Controlled compaction finished. Continue from the handoff."
+
+A brief that leaves out headings, or leaves one empty, is still used, because a lossy compaction beats a lost one. The log then has a warning, `message: compaction brief missing headings`, naming them and the operation. When a long history is summarized in several pieces, or on top of an earlier brief, each new brief is checked against the one before: if a quoted request or ruling, or an id of work in flight, is no longer mentioned at all, the log has `message: compaction brief dropped items` with the counts (the items themselves are in the debug log of module `message`), and the brief is still used. The receipts `message: context compaction ended`, `message: context summary chunk completed`, `message: controlled compaction handoff recorded` and `message: controlled compaction finished` carry `instruction_version` (`brief-v1`), `instruction_sha256`, `brief_headings_present`, `brief_headings_missing` and `brief_headings_empty`. The handoff saved in the memory palace is titled from its NOW line.
+
+A turn that was held mid-summary (for example waiting on an approval) by the build before briefs resumes on this build in the old format, so nothing already paid for is summarized twice; its receipts say `instruction_version` `continuity-v0`. If its saved progress no longer matches the conversation, the turn stops with an error that says why, and sending the message again compacts afresh.
 
 ### Hand off and continue in this chat (`/compact`)
 

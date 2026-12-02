@@ -15,7 +15,8 @@
 //                           sends one without headings, so the host's missing-headings WARN shows.
 //   WITNESS_SUMMARIZE <tag> -> calls introspect compact_summarize once per tag; the host's summary
 //                           request is answered with a canned brief carrying WITNESS_SUMMARY_MARKER
-//                           (WITNESS_SUMMARIZE_BAD <tag>: a summary without headings).
+//                           (WITNESS_SUMMARIZE_BAD <tag>: a summary without headings; WITNESS_SUMMARIZE_DROP <tag>:
+//                           a brief without the previous one's ruling and in-flight id).
 //   a host summary request (user text starts PREVIOUS HISTORICAL SUMMARY) -> that canned brief,
 //                           whatever WITNESS_ words its source quotes.
 //   anything else        -> a one-line reply
@@ -58,15 +59,18 @@ export function startMockModel({ port = 0, logPath }) {
 
 let callSeq = 0; // tool call ids stay unique across the whole conversation
 const summarizeIssued = new Set(); // WITNESS_SUMMARIZE tags already asked for, so the turn after its summary replies
-let nextSummaryBad = false; // the next host summary request gets the heading-less summary
+let nextSummary = ''; // '' brief, BAD heading-less, DROP a brief without the previous ruling and in-flight id
 
 // Canned documents in the host's brief shape (internal/contextbrief.Headings). They carry markers but no
 // WITNESS_ trigger words: they come back as context in later requests, where a trigger would fire again.
-const brief = (marker) => ['REQUESTS: "continue the witness work" (this turn) - open', 'RULINGS: none',
+const brief = (marker, drop = false) => ['REQUESTS:', '- "continue the witness work" (time unknown) - open',
+  drop ? 'RULINGS: none' : 'RULINGS:\n- "keep every witness brief in the host shape" (time unknown)',
   `NOW: continuing the witness work; next action: reply in one line. ${marker}`, 'PLAN: reply once; done when the reply is sent.',
-  'IN FLIGHT: none', 'FACTS: observed: the mock model wrote this brief.', 'CHANGES: none', 'DEAD ENDS: none',
+  drop ? 'IN FLIGHT: none' : 'IN FLIGHT:\n- witness job wit-job-0001: running at the cut; reply once when it ends',
+  'FACTS: observed: the mock model wrote this brief.', 'CHANGES: none; not verified', 'DEAD ENDS: none',
   'OPEN QUESTIONS: none', 'WHERE TO LOOK: mock-model.jsonl in the witness out folder'].join('\n');
 const SUMMARY_BRIEF = brief('WITNESS_SUMMARY_MARKER');
+const SUMMARY_DROP = brief('WITNESS_SUMMARY_MARKER', true); // drops the ruling and the in-flight id: the carry WARN
 const SUMMARY_BAD = 'Witness summary written without the brief headings. WITNESS_SUMMARY_MARKER';
 const HANDOFF_BRIEF = brief('WITNESS_HANDOFF_MARKER: continue the witness work from here.');
 const HANDOFF_BAD = 'WITNESS_HANDOFF_MARKER: continue the witness work from here.';
@@ -107,6 +111,7 @@ function chat(body, res, log) {
   log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     summary_request: summaryRequest, system_asks_for_brief: system.includes('Write a continuation BRIEF'),
     source_row_times: summaryRequest ? [...text(lastUser).matchAll(/"at":"([^"]+)"/g)].map((m) => m[1]) : undefined,
+    source_authors: summaryRequest ? [...new Set([...text(lastUser).matchAll(/"(?:input_)?author":"([^"]+)"/g)].map((m) => m[1]))] : undefined,
     has_summary_marker: everything.includes('WITNESS_SUMMARY_MARKER'), carried_brief: carried < 0 ? '' : everything.slice(carried, carried + 700),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
     has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')),
@@ -114,9 +119,9 @@ function chat(body, res, log) {
     // role:content part types of every message since the latest prompt (string content reads 'string')
     shapes: thisTurn.map((m) => m.role + ':' + (Array.isArray(m.content) ? m.content.map((p) => p.type).join('+') : typeof m.content)) });
   if (summaryRequest) { // before every WITNESS_ branch: the source quotes earlier prompts
-    const reply = nextSummaryBad ? SUMMARY_BAD : SUMMARY_BRIEF;
-    log({ kind: 'summary-reply', headings: !nextSummaryBad, bytes: reply.length });
-    nextSummaryBad = false;
+    const reply = { BAD: SUMMARY_BAD, DROP: SUMMARY_DROP }[nextSummary] || SUMMARY_BRIEF;
+    log({ kind: 'summary-reply', variant: nextSummary || 'brief', bytes: reply.length });
+    nextSummary = '';
     const message = { role: 'assistant', content: reply };
     if (!body.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ id: 'wit-1', object: 'chat.completion', created: 1, model: 'witness-model', choices: [{ index: 0, message, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })); }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -177,12 +182,12 @@ function chat(body, res, log) {
       handoff: /WITNESS_COMPACT_BAD/.test(prompt) ? HANDOFF_BAD : HANDOFF_BRIEF,
       scope: { personal: db, shared: db, about: db, project: db, sessions: db, handoff: 'witness_handoff' } });
   }
-  const summarize = /WITNESS_SUMMARIZE(_BAD)? (\S+)/.exec(prompt);
+  const summarize = /WITNESS_SUMMARIZE(?:_(BAD|DROP))? (\S+)/.exec(prompt);
   if (summarize && !summarizeIssued.has(summarize[0]) && !thisTurn.some((m) => m.tool_calls?.some((c) => c.function?.name === 'introspect' && /compact_summarize/.test(c.function?.arguments || '')))) {
     const call = (name, args) => { send({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_wit_${name}_${++callSeq}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); send({}, 'tool_calls'); return done('tool_calls', usage); };
     if (!tools.some((t) => t.function?.name === 'introspect')) return call('tool_search', { query: 'select:introspect' });
     summarizeIssued.add(summarize[0]);
-    nextSummaryBad = Boolean(summarize[1]);
+    nextSummary = summarize[1] || '';
     return call('introspect', { action: 'compact_summarize' });
   }
   if (last.role === 'tool') { send({ role: 'assistant', content: 'tool-result-seen' }); send({}, 'stop'); return done('stop', usage); }

@@ -23,8 +23,10 @@ Scenario `compact-in-place` sends `/compact`-style work through the mock (`WITNE
 checks that the same chat continues and the next request carries the handoff, not the old history.
 Scenario `compact-brief` runs compact_controlled and compact_summarize through the mock, once with a
 brief in the host's shape (internal/contextbrief) and once without headings (`WITNESS_COMPACT_BAD`,
-`WITNESS_SUMMARIZE_BAD <tag>`), and prints the brief receipts, the missing-headings WARN and what the
-next request carries. The mock answers every host summary request with its canned brief.
+`WITNESS_SUMMARIZE_BAD <tag>`), once with a brief that drops the previous brief's ruling and in-flight id
+(`WITNESS_SUMMARIZE_DROP <tag>`), and prints the brief receipts, the missing-headings and dropped-items WARNs,
+the authors and times the summary source names, and what the next request carries. The mock answers every
+host summary request with its canned brief.
 
 ## What runs
 

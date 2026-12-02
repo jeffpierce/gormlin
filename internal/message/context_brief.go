@@ -72,7 +72,7 @@ func (a *Authority) noteBriefCarry(job *dispatchJob, format summaryFormat, chunk
 		return
 	}
 	carry := contextbrief.CheckCarry(previous, next)
-	log := a.logWith(job.op.operationID, job.op.traceID)
+	log := a.log.With("module", "message", "operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID)
 	if len(carry.Dropped) == 0 {
 		log.Debug("message: compaction brief carried every item", "chunk", chunk, "items_checked", carry.Checked)
 		return
