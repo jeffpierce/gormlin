@@ -1,7 +1,11 @@
 package message
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -164,4 +168,133 @@ func TestResumedLegacySummaryChunkIsUnchanged(t *testing.T) {
 func projectedRetry(projected seam.DispatchRequest) seam.DispatchRequest {
 	projected.ContextSummaryRetry = true
 	return projected
+}
+
+// resumeFixture resumes the join run's parked request at an index with an unused grant.
+type resumeFixture struct {
+	a        *Authority
+	job      *dispatchJob
+	state    policyCheckpointState
+	run      *joinRun
+	cursor   policySummaryCursor
+	requests []seam.DispatchRequest
+	logs     bytes.Buffer
+}
+
+func newResumeFixture(t *testing.T, run *joinRun, index int, firstBrief string) *resumeFixture {
+	t.Helper()
+	f := &resumeFixture{run: run, cursor: roundTrip(t, run.parks[index])}
+	prepared, err := contextplan.Project(run.requests[index], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer := capturePolicyRequest(run.outer)
+	cursor := f.cursor
+	f.state = policyCheckpointState{Pending: capturePolicyRequest(prepared), Canonical: capturePolicyRequest(run.requests[index]),
+		Summary: &cursor, Outer: &outer, UsageAttemptIDs: append([]seam.OpaqueID(nil), run.job.usageAttemptIDs...)}
+	adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+		f.requests = append(f.requests, req)
+		_ = sink.Emit(seam.StreamEvent{EventType: seam.StreamContentDelta, Delta: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: firstBrief}}}})
+		return seam.DispatchOutcome{StopReason: seam.StopReasonEndTurn}, nil
+	}}
+	f.a = samplingAuthority(&samplingUsage{})
+	f.a.log = slog.New(slog.NewTextHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f.a.store = &keyframeContextStore{}
+	f.job = samplingTurnJob(adapter)
+	f.job.cmd = run.outer.Command
+	f.job.usageAttemptIDs = append([]seam.OpaqueID(nil), run.job.usageAttemptIDs...)
+	f.job.policyStream = newSequencedSink(&fakeSink{}, seam.ConfigRevisionInt(1), f.job.op, f.job.cmd, "stream")
+	f.job.policyResume = &seam.PolicyParkResume{ParkID: "park"}
+	return f
+}
+
+func (f *resumeFixture) resume() error {
+	f.state.Summary = &f.cursor
+	_, err := f.a.resumePolicySummary(context.Background(), f.job, f.job.provider.adapter, f.run.outer, f.state)
+	return err
+}
+
+// restoreLoopWaits mirrors runPolicyRestore's branch (policy_restore_dispatch.go:71-77):
+// only an error that is not a settle case, with the grant unused, reaches waitPolicyDependency.
+func restoreLoopWaits(job *dispatchJob, err error) bool {
+	if job.policyResume == nil || errors.Is(err, context.Canceled) || job.policySuspended {
+		return false
+	}
+	return !(isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) || isUnmatchedSummarySource(err))
+}
+
+type failingParentStore struct{ keyframeContextStore }
+
+func (*failingParentStore) LoadContextCheckpoint(context.Context, seam.ContextCheckpointTarget) (*seam.ContextCheckpoint, error) {
+	return nil, errors.New("store is down")
+}
+
+// Retained progress that cannot be rebuilt settles typed and never takes the
+// restore loop's dependency wait, whatever part of it is wrong.
+func TestResumeSettlesPermanentMismatchTypedNeverWaits(t *testing.T) {
+	normal := runJoin(t, 8192, func(n int, _ seam.DispatchRequest) bool { return n == 2 }, steadyBrief)
+	compact := runJoin(t, 4096, func(n int, req seam.DispatchRequest) bool {
+		return n > 1 && req.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction
+	}, steadyBrief)
+	zeros := strings.Repeat("0", 64)
+	for _, tc := range []struct {
+		name, want string
+		run        *joinRun
+		mutate     func(f *resumeFixture)
+	}{
+		{"retained request digest differs", "pending request digest differs", normal, func(f *resumeFixture) { f.cursor.PendingRequestDigest = zeros }},
+		{"retained compact request digest differs", "pending request digest differs", compact, func(f *resumeFixture) { f.cursor.PendingRequestDigest = zeros }},
+		{"continuation incomplete", "continuation is incomplete", normal, func(f *resumeFixture) { f.state.Outer = nil }},
+		{"different accepted head", "different accepted head", normal, func(f *resumeFixture) { f.job.cmd.ConversationHeadID = "other-head" }},
+		{"checkpoint store cannot reload", "cannot reload the parent", normal, func(f *resumeFixture) { f.a.store = nil }},
+		{"parent checkpoint changed", "parent context checkpoint changed", normal, func(f *resumeFixture) { f.cursor.ParentCheckpointID = "gone" }},
+		{"completed attempts differ from the operation", "do not match the stored operation", normal, func(f *resumeFixture) { f.job.usageAttemptIDs = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newResumeFixture(t, tc.run, 2, "unused")
+			tc.mutate(f)
+			err := f.resume()
+			var typed seam.TypedError
+			if !errors.As(err, &typed) || !isUnmatchedSummarySource(err) || typed.Code != seam.CodeContextSummaryFailed {
+				t.Fatalf("err = %v", err)
+			}
+			if !strings.Contains(typed.UnderlyingCause.Message, tc.want) {
+				t.Fatalf("cause %q lacks %q", typed.UnderlyingCause.Message, tc.want)
+			}
+			if restoreLoopWaits(f.job, err) || len(f.requests) != 0 {
+				t.Fatalf("a permanent mismatch must settle, not wait or dispatch (waits %v, requests %d)", restoreLoopWaits(f.job, err), len(f.requests))
+			}
+		})
+	}
+	// The one deliberate dependency: a failed checkpoint read may be retried by the loop.
+	f := newResumeFixture(t, normal, 2, "unused")
+	f.a.store = &failingParentStore{}
+	if err := f.resume(); err == nil || isUnmatchedSummarySource(err) || !restoreLoopWaits(f.job, err) {
+		t.Fatalf("a failed checkpoint read should remain a dependency wait: %v", err)
+	}
+}
+
+// The retained first request goes out exactly as parked, and a later chunk
+// that cannot fit once that request was admitted settles typed with its real
+// cause. The grant is nil because admission clears it (policy_admission.go:106-112);
+// this harness has no park authority, so it starts after admission.
+func TestResumeSendsParkedRequestThenSettlesLaterNoFitTyped(t *testing.T) {
+	normal := runJoin(t, 8192, func(n int, _ seam.DispatchRequest) bool { return n == 2 }, steadyBrief)
+	f := newResumeFixture(t, normal, 2, "REQUESTS: "+strings.Repeat("a long rolling summary line. ", 3000))
+	f.job.policyResume = nil
+	err := f.resume()
+	if len(f.requests) != 1 || !matchesSummaryPendingDigest(f.cursor, f.requests[0]) {
+		t.Fatalf("first dispatch is not the parked request: %d requests, err %v", len(f.requests), err)
+	}
+	var typed seam.TypedError
+	if !errors.As(err, &typed) || typed.Code != seam.CodeContextSummaryFailed || typed.UnderlyingCause.Reason != "window_too_small" ||
+		!strings.Contains(typed.UnderlyingCause.Message, errContextSummaryFraming.Error()) {
+		t.Fatalf("later no-fit did not settle as a typed framing failure with its cause: %v", err)
+	}
+	if restoreLoopWaits(f.job, err) {
+		t.Fatal("a post-admission no-fit must settle, not wait")
+	}
+	if lines := joinLogLines(f.logs.String(), "message: resumed summary chunk could not be fitted"); len(lines) != 1 || !strings.Contains(lines[0], "level=ERROR") || !strings.Contains(lines[0], "decision=fail_resume") {
+		t.Fatalf("fail_resume receipt: %v", lines)
+	}
 }
