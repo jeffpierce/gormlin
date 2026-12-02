@@ -40,6 +40,26 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # .gitignore only stops untracked files; a forced add (git add -f) keeps an
+      # ignored path tracked for good. That is how 330 files of the .fucked trash
+      # folder reached main (2026-10-30..11-06). Any tracked path that .gitignore
+      # ignores fails here, except the few listed below that are tracked on purpose.
+      - name: No ignored path is tracked (git ls-files -ci)
+        shell: pwsh
+        run: |
+          $allowed = @(
+            'contracts/catalog/lan-mobile.v1.md',
+            'internal/assets/dist/PLACEHOLDER.txt'
+          )
+          $tracked = @(git ls-files -ci --exclude-standard)
+          if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: $LASTEXITCODE" }
+          $bad = @($tracked | Where-Object { $allowed -notcontains $_ -and $_ -notlike 'design/lan-mobile/*' })
+          if ($bad.Count -gt 0) {
+            $bad | Select-Object -First 50 | ForEach-Object { Write-Host "tracked but ignored: $_" }
+            throw "$($bad.Count) tracked path(s) are ignored by .gitignore; untrack them with git rm --cached"
+          }
+          Write-Host "tracked-but-ignored paths outside the allowlist: 0 (allowlisted: $($tracked.Count))"
+
       # Before Build: build.ps1's frontend prebuild regenerates these views, so a
       # check after it would compare the regenerated files with themselves and
       # pass even when the committed ones are stale or missing.

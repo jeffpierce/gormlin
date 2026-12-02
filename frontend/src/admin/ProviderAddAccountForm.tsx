@@ -13,8 +13,8 @@ import type { AddAccountController } from './useAddAccount';
 /*
  * Add account, as the project lead's question 1: one dropdown of routes, one state row for
  * what the machine actually has, and the one control that route's next step
- * needs. The provider segmented control and the "Found on this machine" source
- * list it replaces are in .fucked/2026-09-22/stepC/.
+ * needs. It replaces the provider segmented control and the "Found on this
+ * machine" source list.
  *
  * The dropdown, the row and the state words are the SHARED ones - PROVIDER_ROUTES
  * for the list, the routeScreen decision behind `account.screen`, and
