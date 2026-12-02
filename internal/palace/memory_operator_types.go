@@ -3,9 +3,6 @@ package palace
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -144,50 +141,27 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 
 // readExistingEngineLocked never creates a missing catalogued snapshot.
 func (s *Store) readExistingEngineLocked(database string) (*snapshotData, error) {
-	if s == nil || s.catalog == nil {
-		return nil, errCatalogUnavailable
-	}
-	if _, ok := s.catalog[database]; !ok {
-		return nil, errDatabaseNotCatalogued
-	}
-	path := filepath.Join(s.dir, database+".gob")
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		delete(s.engines, database)
-		if err == nil {
-			err = os.ErrInvalid
-		}
-		return nil, err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(f)
-	if err != nil {
-		delete(s.engines, database)
-		return nil, err
-	}
-	snap, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		delete(s.engines, database)
-		return nil, err
-	}
-	if snap.Name != "" && snap.Name != database {
-		delete(s.engines, database)
-		return nil, errors.New("Palace snapshot identity does not match its catalog name")
-	}
-	snap, err = replayJournalFromStoreLocked(s, database, snap, raw)
-	if err != nil {
-		delete(s.engines, database)
-		return nil, err
-	}
-	ensureSnapshotMaps(snap)
-	s.engines[database] = snap
-	return snap, nil
+	engine, _, err := s.readEngineLocked(database)
+	return engine, err
 }
 
+// readEngineLocked returns database's published engine (never creating a
+// missing catalogued snapshot) and its source: engineSourcePublished when the
+// Store's record of the files still matched and nothing was read, or
+// engineSourceReloaded when it was read from disk now (engine_published.go).
+func (s *Store) readEngineLocked(database string) (*snapshotData, string, error) {
+	if s == nil || s.catalog == nil {
+		return nil, "", errCatalogUnavailable
+	}
+	if _, ok := s.catalog[database]; !ok {
+		return nil, "", errDatabaseNotCatalogued
+	}
+	p, source, err := s.publishedLocked(database)
+	if err != nil {
+		return nil, "", err
+	}
+	return p.snap, source, nil
+}
 func memoryContext(ctx context.Context) error {
 	if ctx == nil {
 		return nil

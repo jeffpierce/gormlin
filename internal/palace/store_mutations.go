@@ -138,6 +138,28 @@ func deleteMemoryEdges(engine *snapshotData, id int64) {
 	}
 }
 
+// filterEdges returns edges without nil rows and the rows that reach id. It
+// never writes into edges, which may be a published engine's (copy-on-write):
+// an unchanged slice is returned as it is, a changed one is a new slice.
+func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
+	var out []*Edge
+	for i, edge := range edges {
+		if edge == nil || (target && edge.SourceID == id) || (!target && edge.TargetID == id) {
+			if out == nil {
+				out = append(make([]*Edge, 0, len(edges)-1), edges[:i]...)
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, edge)
+		}
+	}
+	if out == nil {
+		return edges
+	}
+	return out
+}
+
 func (s *Store) SetDefault(_ context.Context, database string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

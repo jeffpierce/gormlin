@@ -36,8 +36,8 @@ func (s *Store) QueryMemories(ctx context.Context, in seam.PalaceMemoryQuery) (s
 		return seam.PalaceMemoryPage{}, memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The memory query limit is too large.", "query_limit_bound")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("memory_query", in.Database)
+	defer hold.unlock()
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
 		return seam.PalaceMemoryPage{}, s.memoryDatabaseError("", in.Database, "query", 0, err)
@@ -99,8 +99,8 @@ func (s *Store) ReadMemory(ctx context.Context, database string, id int64) (seam
 	if database == "" || !validName(database) || len([]byte(database)) > maxInstructionDatabase || !utf8.ValidString(database) || id < 1 {
 		return seam.PalaceMemory{}, memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The memory read is invalid.", "invalid_read")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("memory_get", database)
+	defer hold.unlock()
 	engine, err := s.readExistingEngineLocked(database)
 	if err != nil {
 		return seam.PalaceMemory{}, s.memoryDatabaseError("", database, "get", id, err)

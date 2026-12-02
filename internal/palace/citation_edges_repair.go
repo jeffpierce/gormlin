@@ -151,7 +151,7 @@ func (s *Store) repairCitationDatabaseLocked(name string, load func(string) (*sn
 	candidate.GraphRevision = revision
 	prior := s.engines[name]
 	s.engines[name] = candidate
-	if err := s.saveSnapshotLocked(name); err != nil {
+	if err := s.checkpointLocked(name, "citation_repair"); err != nil {
 		s.engines[name] = prior
 		return row, crossChanged, err
 	}

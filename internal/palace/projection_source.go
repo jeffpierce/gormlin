@@ -8,11 +8,14 @@ package palace
 // AcquireViews (all-or-nothing) are implemented here.
 //
 // Three properties are load-bearing and each one is visible in the code below.
-// A view never shares structure with the Store: the acquisition reads the
-// published bytes and decodes its own copy, so a rollback that swaps the
-// Store's cached pointer back cannot change what a view already answers for.
-// A view is acquired with the Store mutex held and read with no lock held, so
-// an expensive rebuild never blocks a mutation and no lock nests either way.
+// A view holds the Store's published engine of that instant, shared and never
+// copied (engine_published.go): a published engine is never written, and a
+// mutation publishes a new one, so nothing can change what a view already
+// answers for. Acquiring is O(databases): no read, no decode, no hash, unless
+// the files changed outside the Store or the engine was dropped, which reloads
+// once and says so. A view is acquired with the Store mutex held and read with
+// no lock held, so an expensive rebuild never blocks a mutation and no lock
+// nests either way.
 // Nothing here creates, backfills or repairs a database: an absent, unreadable
 // or catalog-mismatched database is projection_unavailable, never an empty
 // view, because no projection may conclude "no citations" from a failed load.
@@ -22,10 +25,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -69,21 +70,22 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 	if err := s.projectionPreflight(ctx, database); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	hold := s.lockFor("projection_acquire", database)
 	view, err := s.acquireViewLocked(database)
 	news := ""
 	if err == nil {
 		news = s.acquireNewsLocked(database, view.generation)
 	}
-	s.mu.Unlock()
+	held := hold.unlock()
 	if err != nil {
 		s.projectionReadFailed("projection_acquire", database, started, err, supplementProjectionAttrs(ctx)...)
 		return nil, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
+	view.held = held
 	s.projectionReadable("projection_acquire", database)
 	level, logged := acquireLevel(news, started)
 	s.projectionDiagnostic(level, "projection_acquire", database, view.generation, started, "acquired", "",
-		"memories", len(view.ids), "edges", view.edgeCount, "malformed_rows", view.malformed, "logged_because", logged)
+		"memories", len(view.snap.Memories), "engine_source", view.source, "lock_hold_ms", held.Milliseconds(), "logged_because", logged)
 	return view, nil
 }
 
@@ -119,114 +121,89 @@ func (s *Store) acquireViewsNaming(ctx context.Context, databases []string, maxD
 	if err != nil {
 		return nil, "", err
 	}
-	s.mu.Lock()
+	hold := s.lockFor("projection_acquire_set", strings.Join(names, ","))
 	views := make(map[string]*storeView, len(names))
+	reloaded := 0
 	for _, database := range names {
 		view, acquireErr := s.acquireViewLocked(database)
 		if acquireErr != nil {
 			for _, acquired := range views {
 				acquired.Release()
 			}
-			s.mu.Unlock()
+			hold.unlock()
 			s.projectionReadFailed("projection_acquire_set", database, started, acquireErr, append([]any{"databases", len(names)}, supplementProjectionAttrs(ctx)...)...)
 			return nil, database, projectionUnavailable("A named Palace database in the set is unavailable.", CauseProjectionUnavailable)
 		}
+		if view.source == engineSourceReloaded {
+			reloaded++
+		}
 		views[database] = view
 	}
-	s.mu.Unlock()
-	set := &storeViewSet{names: names, views: views}
+	held := hold.unlock()
+	set := &storeViewSet{names: names, views: views, held: held}
 	s.projectionReadable("projection_acquire_set", names...)
-	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_acquire_set", "", Generation{}, started, "acquired", "", "databases", len(names))
+	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_acquire_set", "", Generation{}, started, "acquired", "",
+		"databases", len(names), "reloaded_databases", reloaded, "lock_hold_ms", held.Milliseconds())
 	return set, "", nil
 }
 
 // CurrentGeneration answers the freshness question a projection asks at most
-// once per served read. Repeat sightings of the same durable bytes are answered
-// from the file identity and the digest alone with no gob decode, as the seam
-// allows; the first sighting of new bytes decodes once, because GraphRevision
-// is a field inside the snapshot and this call will not report a revision it
-// has not read. It never creates or backfills a database.
+// once per served read. It reads the published engine's recorded token: no
+// file is read, decoded or hashed unless the files changed outside the Store
+// (then the engine reloads once, engine_published.go). It never creates or
+// backfills a database.
 func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generation, error) {
 	started := time.Now()
 	if err := s.projectionPreflight(ctx, database); err != nil {
 		return Generation{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	raw, wal, err := s.readPublishedArtifactsLocked(database)
-	if err != nil {
-		s.projectionReadFailed("projection_generation", database, started, err, supplementProjectionAttrs(ctx)...)
-		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
+	hold := s.lockFor("projection_generation", database)
+	p, source, err := s.viewEngineLocked(database)
+	var generation Generation
+	unchanged := false
+	if err == nil {
+		previous, seen := s.generations[database]
+		generation = s.generationLocked(database, p.token, p.snap.GraphRevision)
+		unchanged = seen && previous.Digest == p.token
 	}
-	digest := journalGenerationDigest(raw, wal)
-	if previous, ok := s.generations[database]; ok && previous.Digest == digest {
-		s.projectionReadable("projection_generation", database)
-		s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_generation", database, previous, started, "unchanged", "", "decoded", false)
-		return previous, nil
-	}
-	snap, _, err := replayJournalArtifacts(raw, wal, database)
+	held := hold.unlock()
 	if err != nil {
 		s.projectionReadFailed("projection_generation", database, started, err, supplementProjectionAttrs(ctx)...)
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	s.projectionReadable("projection_generation", database)
-	generation := s.generationLocked(database, digest, snap.GraphRevision)
-	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_generation", database, generation, started, "published", "", "decoded", true)
+	outcome := "published"
+	if unchanged {
+		outcome = "unchanged"
+	}
+	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_generation", database, generation, started, outcome, "",
+		"engine_source", source, "lock_hold_ms", held.Milliseconds())
 	return generation, nil
 }
 
-// acquireViewLocked decodes the published bytes into a private copy and stamps
-// it. The Store's own cache is deliberately left alone: the view owns its copy,
-// so neither a later mutation nor a rolled-back save can reach it.
+// acquireViewLocked stamps a view of the published engine. The view shares it;
+// nothing is copied, because a published engine is never written.
 func (s *Store) acquireViewLocked(database string) (*storeView, error) {
-	raw, wal, err := s.readPublishedArtifactsLocked(database)
+	p, source, err := s.viewEngineLocked(database)
 	if err != nil {
 		return nil, err
 	}
-	snap, _, err := replayJournalArtifacts(raw, wal, database)
-	if err != nil {
-		return nil, err
-	}
-	return newStoreView(database, s.generationLocked(database, journalGenerationDigest(raw, wal), snap.GraphRevision), snap, s.log), nil
+	generation := s.generationLocked(database, p.token, p.snap.GraphRevision)
+	return newPublishedView(database, generation, p, source, s.log), nil
 }
 
-func (s *Store) readPublishedArtifactsLocked(database string) ([]byte, []byte, error) {
-	snapshot, err := s.readPublishedBytesLocked(database)
-	if err != nil {
-		return nil, nil, err
-	}
-	wal, err := readOptionalRegularBytes(journalPath(s.dir, database))
-	if err != nil {
-		return nil, nil, err
-	}
-	return snapshot, wal, nil
-}
-
-// readPublishedBytesLocked reads the exact durable bytes the Generation digest
-// is taken from. A catalogued database whose file is missing or is not a
-// regular file is an error here and projection_unavailable to the caller; it is
-// never created, and never answered as an empty snapshot.
-func (s *Store) readPublishedBytesLocked(database string) ([]byte, error) {
+// viewEngineLocked is the published engine a view or a Generation reads. A
+// catalogued database whose file is missing or is not a regular file is an
+// error here and projection_unavailable to the caller; it is never created,
+// and never answered as an empty snapshot.
+func (s *Store) viewEngineLocked(database string) (*publishedEngine, string, error) {
 	if s.catalog == nil {
-		return nil, errors.New("Palace catalog is unavailable")
+		return nil, "", errors.New("Palace catalog is unavailable")
 	}
 	if _, ok := s.catalog[database]; !ok {
-		return nil, errNotCatalogued
+		return nil, "", errNotCatalogued
 	}
-	path := filepath.Join(s.dir, database+".gob")
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("Palace snapshot is not a regular file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(f)
+	return s.publishedLocked(database)
 }
 
 // generationLocked keeps Sequence monotonic per database for this Store's

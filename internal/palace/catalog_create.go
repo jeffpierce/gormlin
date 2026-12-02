@@ -163,7 +163,7 @@ func (s *Store) prepareDatabaseSnapshotLocked(name, path string) (bool, error) {
 	snap := &snapshotData{Name: name, NextID: 1}
 	ensureSnapshotMaps(snap)
 	s.engines[name] = snap
-	if err := s.saveSnapshotLocked(name); err != nil {
+	if err := s.checkpointLocked(name, "catalog"); err != nil {
 		delete(s.engines, name)
 		return false, err
 	}

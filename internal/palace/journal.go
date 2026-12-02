@@ -7,8 +7,8 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
+	"os"
 )
 
 // Version 2 adds a checksummed frame-length header. Version 1 was never shipped
@@ -37,6 +37,9 @@ type journalFrame struct {
 	// CitationEdges replaces the memory's stored citation out-edges in the same
 	// frame as the memory write (citation_edges_plan.go); nil leaves them.
 	CitationEdges *citationEdgeFrame
+	// Delta is a state frame's change (journal_state_frames.go): Action is
+	// embed, auto_embed or index_run. nil on save and delete frames.
+	Delta *stateDelta
 }
 
 type journalArtifactMeta struct {
@@ -159,7 +162,11 @@ func parseJournal(raw []byte) (journalHeader, []journalFrame, uint64, int, error
 		if frame.Sequence != next || frame.Database != h.Database {
 			return h, nil, 0, 0, errors.New("palace: journal sequence or database mismatch")
 		}
-		if (frame.Action != "save" && frame.Action != "delete") || frame.Memory.ID <= 0 {
+		if isStateFrame(frame.Action) {
+			if frame.Delta == nil {
+				return h, nil, 0, 0, errors.New("palace: journal state frame has no delta")
+			}
+		} else if (frame.Action != "save" && frame.Action != "delete") || frame.Memory.ID <= 0 {
 			return h, nil, 0, 0, errors.New("palace: journal frame action or memory identity is invalid")
 		}
 		frames = append(frames, frame)
@@ -171,22 +178,25 @@ func parseJournal(raw []byte) (journalHeader, []journalFrame, uint64, int, error
 	return h, frames, next - 1, pos, nil
 }
 
-func journalGenerationDigest(snapshotRaw, walRaw []byte) string {
-	if len(walRaw) == 0 {
-		return projectionDigest(snapshotRaw)
+// readJournalHeader reads and checks only a journal's header.
+func readJournalHeader(path string) (journalHeader, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return journalHeader{}, err
 	}
-	h := sha256.New()
-	_, _ = io.WriteString(h, "gormlin-palace-journal-generation-v1\x00")
-	writeDigestPart(h, snapshotRaw)
-	writeDigestPart(h, walRaw)
-	return hexDigest(h)
+	defer f.Close()
+	prefix := make([]byte, len(journalMagic)+4)
+	if _, err := io.ReadFull(f, prefix); err != nil {
+		return journalHeader{}, err
+	}
+	n := int(binary.BigEndian.Uint32(prefix[len(journalMagic):]))
+	if n < 1 || n > 1<<20 {
+		return journalHeader{}, errors.New("palace: journal header length is invalid")
+	}
+	raw := append(prefix, make([]byte, n+sha256.Size)...)
+	if _, err := io.ReadFull(f, raw[len(prefix):]); err != nil {
+		return journalHeader{}, err
+	}
+	h, _, err := decodeJournalHeader(raw)
+	return h, err
 }
-
-func writeDigestPart(h hash.Hash, value []byte) {
-	var n [8]byte
-	binary.BigEndian.PutUint64(n[:], uint64(len(value)))
-	_, _ = h.Write(n[:])
-	_, _ = h.Write(value)
-}
-
-func hexDigest(h hash.Hash) string { return fmt.Sprintf("%x", h.Sum(nil)) }

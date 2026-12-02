@@ -189,7 +189,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	}
 	handle.preparing = nil
 	s.store.engines[in.Database] = candidate
-	if err := s.store.saveSnapshotLocked(in.Database); err != nil {
+	if _, err := s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID}); err != nil {
 		delete(s.store.engines, in.Database)
 		s.mu.Unlock()
 		s.store.mu.Unlock()

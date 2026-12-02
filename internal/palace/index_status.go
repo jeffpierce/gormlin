@@ -132,7 +132,7 @@ func (s *IndexService) reconcileMissingOwnerLocked(database string, engine *snap
 	current.Revision++
 	candidate.IndexRuns[run.RunID] = current
 	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 		delete(s.store.engines, database)
 		s.markUnresolvedDatabase(database)
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "run_id", run.RunID, "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")

@@ -51,7 +51,7 @@ func (s *Store) ensureJournalLineageLocked(database string, engine *snapshotData
 // stays writable. The caller still returns its own error, so the one write that
 // hit the ambiguity is reported with its cause; nothing is latched.
 func (s *Store) markJournalUncertain(database string) {
-	delete(s.engines, database)
+	s.forgetEngineLocked(database, "journal_uncertain")
 	s.databaseWritten(database)
 	if s.log != nil {
 		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access",
@@ -79,7 +79,7 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 			return nil, journalHeader{}, errors.New("palace: journal missing behind loaded snapshot; reopen required")
 		}
 		if engine.AppliedWALSequence == 0 && s.engines[database] == engine {
-			if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
+			if _, err := s.writeSnapshotBytesLocked(database, engine); err != nil {
 				return nil, journalHeader{}, err
 			}
 			snapshotRaw, readErr = os.ReadFile(filepath.Join(s.dir, database+".gob"))
@@ -113,6 +113,17 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 }
 
 func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *snapshotData, frame journalFrame) error {
+	if p := s.appendablePublishedLocked(database, engine); p != nil {
+		return s.appendPublishedJournalLocked(database, p, candidate, frame)
+	}
+	if engine.PersistenceLineageID == "" {
+		// A legacy journal-less database gets its lineage on its first
+		// append. The lineage goes on a copy: the published engine is never
+		// written, and the copy stands in for it until the append publishes.
+		lineaged := *engine
+		engine = &lineaged
+		s.engines[database] = engine
+	}
 	raw, header, err := s.ensureJournalReadyLocked(database, engine)
 	if err != nil {
 		return err
@@ -172,8 +183,13 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 	candidate.PersistenceLineageID = engine.PersistenceLineageID
 	candidate.AppliedWALSequence = frame.Sequence
 	s.engines[database] = candidate
+	s.recordFromDiskLocked(database, candidate, "journal_slow_path")
+	if p := s.published[database]; p != nil && p.snap == candidate {
+		p.stateFrames = countStateFrames(append(frames, frame))
+	}
 	s.journalDiagnostic("append", database, frame, len(newRaw)-len(raw), "committed", "")
 	s.databaseWritten(database)
+	s.maybeCheckpointLocked(database)
 	return nil
 }
 
@@ -229,61 +245,3 @@ func syncStoreDir(dir string) error {
 }
 
 func digestBytes(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
-
-func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) error {
-	tmp := filepath.Join(s.dir, database+".gob.tmp")
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	writeErr := gobEncodeSync(f, engine)
-	closeErr := f.Close()
-	if writeErr == nil {
-		writeErr = closeErr
-	}
-	if writeErr != nil {
-		_ = os.Remove(tmp)
-		return writeErr
-	}
-	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
-		return err
-	}
-	if err := syncStoreDir(s.dir); err != nil {
-		return &checkpointOutcomeError{cause: err, outcome: "snapshot replaced but directory sync failed"}
-	}
-	return nil
-}
-
-func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapshotPath string) error {
-	snapshotRaw, err := os.ReadFile(snapshotPath)
-	if err != nil {
-		return err
-	}
-	h := journalHeader{Version: journalVersion, Database: database, LineageID: engine.PersistenceLineageID,
-		BaseSnapshotDigest: projectionDigest(snapshotRaw), BaseSequence: engine.AppliedWALSequence}
-	raw, err := encodeJournalHeader(h)
-	if err != nil {
-		return err
-	}
-	return atomicWriteSync(journalPath(s.dir, database), raw)
-}
-
-func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (err error) {
-	defer func() {
-		if err != nil {
-			s.markJournalUncertain(database)
-		}
-	}()
-	if err := s.prepareCheckpointSequenceLocked(database, engine); err != nil {
-		return err
-	}
-	if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
-		return err
-	}
-	if err := s.resetJournalLocked(database, engine, filepath.Join(s.dir, database+".gob")); err != nil {
-		return &checkpointOutcomeError{cause: err, outcome: "snapshot committed but journal reset uncertain"}
-	}
-	s.journalCheckpointDiagnostic(database, journalFrame{Sequence: engine.AppliedWALSequence})
-	s.databaseWritten(database)
-	return nil
-}

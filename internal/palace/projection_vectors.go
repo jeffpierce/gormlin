@@ -24,7 +24,7 @@ func (v *storeView) VectorCohorts(ctx context.Context) ([]VectorCohortStat, erro
 		return nil, v.releasedError()
 	}
 	stats := map[VectorCohort]*VectorCohortStat{}
-	for _, id := range v.ids {
+	for _, id := range v.walk().ids {
 		if err := memoryContext(ctx); err != nil {
 			return nil, err
 		}
@@ -65,7 +65,7 @@ func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func
 	if !cohortComplete(cohort) {
 		return projectionRefused("The Palace vector cohort is incomplete.", "projection_cohort_invalid")
 	}
-	for _, id := range v.ids {
+	for _, id := range v.walk().ids {
 		if err := memoryContext(ctx); err != nil {
 			return err
 		}

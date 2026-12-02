@@ -24,8 +24,8 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph mutation is invalid.", err.Error())
 	}
 	writer := s.writerStamp(ctx, "MutateGraph")
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("graph_"+string(in.Action), in.Database)
+	defer hold.unlock()
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
@@ -92,7 +92,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, err
 	}
 	s.engines[in.Database] = candidate
-	if err := s.saveSnapshotLocked(in.Database); err != nil {
+	if err := s.checkpointLocked(in.Database, "graph"); err != nil {
 		delete(s.engines, in.Database)
 		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The graph change could not be persisted.", "snapshot_save_failed")

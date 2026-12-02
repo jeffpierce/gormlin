@@ -11,18 +11,18 @@ import "context"
 // to one agent, so a caller that sees it change reads the agent it cares about
 // and decides for itself whether anything it uses moved.
 //
-// The read is the cheap half of CurrentGeneration: the published bytes are read
-// and hashed under the Store lock, with no decode and nothing cached, so a caller
-// may ask on a short interval.
+// The read is the published engine's recorded Generation token
+// (engine_published.go): no file is read or hashed unless the agents files
+// changed outside the Store, so a caller may ask on a short interval.
 func (s *Store) AgentsRevision(ctx context.Context) (string, error) {
 	if err := s.projectionPreflight(ctx, AgentsDatabase); err != nil {
 		return "", err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	raw, wal, err := s.readPublishedArtifactsLocked(AgentsDatabase)
+	hold := s.lockFor("agents_revision", AgentsDatabase)
+	defer hold.unlock()
+	p, _, err := s.viewEngineLocked(AgentsDatabase)
 	if err != nil {
 		return "", agentEntryError("agents_revision_unavailable", "The Palace agents database can't be read, so whether a standing agent changed is unknown: "+err.Error())
 	}
-	return journalGenerationDigest(raw, wal), nil
+	return p.token, nil
 }

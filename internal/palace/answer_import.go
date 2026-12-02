@@ -66,7 +66,8 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 			return seam.PalaceAnswerReceipt{}, s.answerFailure("replay_verification_failed", database, in.SourceKey, err)
 		}
 		receipt.VerifiedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		s.engines[database] = disk
+		// disk is a private read used only to verify; the published engine stays
+		// the Store's own (engine_published.go), so nothing is re-cached here.
 		return receipt, nil
 	}
 	if err := contextErr(ctx); err != nil {
@@ -131,10 +132,8 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		return seam.PalaceAnswerReceipt{}, s.answerFailure("readback_verification_failed", database, in.SourceKey, err)
 	}
 	verified.VerifiedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	stored := disk.BrowserImports[in.SourceKey]
-	stored.VerifiedAt = verified.VerifiedAt
-	disk.BrowserImports[in.SourceKey] = stored
-	s.engines[database] = disk
+	// The readback verified the committed candidate, which is the published
+	// engine now; VerifiedAt is the receipt's, never a durable field.
 	return verified, nil
 }
 
@@ -206,7 +205,7 @@ func receiptForImport(item browserAnswerImport, database string, verified time.T
 }
 
 func (s *Store) writeAnswerSnapshot(database string, candidate *snapshotData) error {
-	return s.commitSnapshotCandidateLocked(database, candidate)
+	return s.commitSnapshotCandidateLocked(database, candidate, "answer_import")
 }
 
 func gobEncodeSync(w io.Writer, value *snapshotData) error {
@@ -233,7 +232,8 @@ func (s *Store) readAnswerSnapshot(database string) (*snapshotData, error) {
 	if err != nil {
 		return nil, err
 	}
-	return replayJournalFromStoreLocked(s, database, snap, raw)
+	replayed, _, _, _, err := replayJournalFromStoreLocked(s, database, snap, digestBytes(raw))
+	return replayed, err
 }
 
 func verifyAnswerSnapshot(snap *snapshotData, database string, receipt seam.PalaceAnswerReceipt) (seam.PalaceAnswerReceipt, error) {
