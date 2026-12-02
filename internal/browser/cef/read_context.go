@@ -30,9 +30,9 @@ type ReadResult struct {
 type ReadError struct {
 	Code      string
 	RequestID string
-	// ObservedBytes and LimitBytes are set when a size cap refused the read.
-	ObservedBytes int
-	LimitBytes    int
+	// ObservedBytes/LimitBytes: the size cap that refused the read. Cause: why the shim refused it (ax_refusal.go).
+	ObservedBytes, LimitBytes int
+	Cause                     string
 }
 
 // ReadSize reports the refused result size and the cap it exceeded (0, 0 when

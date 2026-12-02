@@ -108,22 +108,20 @@ func (h *Host) observedRendererRead(ctx context.Context, handle Handle, screensh
 	defer cancel()
 	h.log.Info("cef.ax.reserved", "module", moduleBrowser, "receipt", true,
 		"request_id", id, "handle", handle, "read_kind", kind)
+	// The dispatch runs the shim on the CEF UI thread; a shim refusal is
+	// decided and logged after it returns (ax_refusal.go).
+	var outcome, returned C.int
 	err := h.DoContext(callCtx, func() error {
-		var outcome C.int
 		if screenshot {
-			outcome = C.shim_renderer_capture(C.int(handle), C.int(id))
+			outcome = C.shim_renderer_capture(C.int(handle), C.int(id), &returned)
 		} else {
-			outcome = C.shim_ax_read(C.int(handle), C.int(id))
+			outcome = C.shim_ax_read(C.int(handle), C.int(id), &returned)
 		}
-		switch int(outcome) {
-		case 0:
-			return nil
-		case 2:
-			return &ReadError{Code: "invalid_request"}
-		default:
-			return &ReadError{Code: "unavailable"}
-		}
+		return nil
 	})
+	if err == nil && outcome != 0 {
+		return nil, id, h.observedReadRefused(id, handle, kind, int(outcome), int(returned))
+	}
 	if err != nil {
 		var readErr *ReadError
 		if errors.As(err, &readErr) {
@@ -170,6 +168,10 @@ func goCefAXResult(handle C.int, messageID C.int, success C.int,
 	pending := state.pending[id]
 	if pending == nil || pending.handle != Handle(handle) {
 		state.mu.Unlock()
+		// A late reply, or one for an id this host never reserved (another
+		// observer's method on the same DevTools session).
+		h.log.Debug("cef.ax.reply.dropped", "module", moduleBrowser, "request_id", id, "handle", int(handle),
+			"success", success != 0, "raw_bytes", int(resultLen), "reason", "no_matching_pending_request")
 		return
 	}
 	reply := axReply{}

@@ -78,27 +78,36 @@ void shim_ax_retire(int handle) {
   if (registration != NULL) registration->base.release(&registration->base);
 }
 
-static int observed_read(int handle, int message_id, int capture) {
-  if (message_id <= 0 || handle <= 0) return 2;
+/* Refusal outcomes; ax_refusal.go (observedRefusals) names each one. */
+enum {
+  OBSERVED_TAB_GONE = 1, OBSERVED_INVALID = 2, OBSERVED_NOT_READABLE = 3,
+  OBSERVED_NO_HOST = 4, OBSERVED_OBSERVER_REFUSED = 5, OBSERVED_FORMAT = 6,
+  OBSERVED_SUBMIT_REFUSED = 7
+};
+
+static int observed_read(int handle, int message_id, int capture, int* call_returned) {
+  *call_returned = 0;
+  if (message_id <= 0 || handle <= 0) return OBSERVED_INVALID;
   shim_slot_t* slot = shim_slot_get(handle);
-  if (!slot || slot->retiring) return 1;
+  if (!slot || slot->retiring) return OBSERVED_TAB_GONE;
   cef_browser_t* browser = shim_table_get(handle);
-  if (browser == NULL || !shim_kind_is_host_readable(slot->context_kind)) return 1;
+  if (browser == NULL) return OBSERVED_TAB_GONE;
+  if (!shim_kind_is_host_readable(slot->context_kind)) return OBSERVED_NOT_READABLE;
   int browser_id = slot->browser_id;
   cef_browser_host_t* host = browser->get_host(browser);
-  if (host == NULL) return 1;
+  if (host == NULL) return OBSERVED_NO_HOST;
   slot = shim_slot_get(handle);
   if (!slot || slot->retiring || slot->browser_id != browser_id ||
       slot->browser != browser) {
     host->base.release(&host->base);
-    return 1;
+    return OBSERVED_TAB_GONE;
   }
   if (slot->ax_registration == NULL) {
     ax_observer_t* observer = (ax_observer_t*)shim_nav_rc_new(
         sizeof(cef_dev_tools_message_observer_t), sizeof(ax_observer_t));
     if (observer == NULL) {
       host->base.release(&host->base);
-      return 1;
+      return OBSERVED_OBSERVER_REFUSED;
     }
     observer->handle = handle;
     observer->browser_id = browser_id;
@@ -121,37 +130,40 @@ static int observed_read(int handle, int message_id, int capture) {
         slot->browser_id != browser_id) {
       if (registration) registration->base.release(&registration->base);
       host->base.release(&host->base);
-      return 1;
+      return registration == NULL ? OBSERVED_OBSERVER_REFUSED : OBSERVED_TAB_GONE;
     }
     slot->ax_registration = registration;
   }
-  if (capture) {
-    /* A fixed, private compositor read. No focus, visibility, emulation,
-     * navigation, arbitrary protocol method or remote debugging endpoint. */
-    char request[256];
-    int length = snprintf(request, sizeof(request),
-        "{\"id\":%d,\"method\":\"Page.captureScreenshot\",\"params\":{"
-        "\"format\":\"png\",\"fromSurface\":true,\"captureBeyondViewport\":false}}",
-        message_id);
-    int submitted = length > 0 && length < (int)sizeof(request) &&
-        host->send_dev_tools_message(host, request, (size_t)length);
+  /* Fixed private reads: a compositor screenshot or the computed AX tree. No
+   * focus, visibility, emulation, navigation, arbitrary protocol method or
+   * remote debugging endpoint. Both go out as raw messages carrying our own
+   * id. execute_dev_tools_method treats its id as a suggestion: once this
+   * page's UA-CH branding (shim_branding_cdp.c, ids 0x50000001..) has run,
+   * it reassigns a lower id to the next one and returns that
+   * (cef_browser_capi.h:611-619), and the reply would never match. */
+  char request[256];
+  int length = capture
+      ? snprintf(request, sizeof(request),
+            "{\"id\":%d,\"method\":\"Page.captureScreenshot\",\"params\":{"
+            "\"format\":\"png\",\"fromSurface\":true,\"captureBeyondViewport\":false}}",
+            message_id)
+      : snprintf(request, sizeof(request),
+            "{\"id\":%d,\"method\":\"Accessibility.getFullAXTree\"}", message_id);
+  if (length <= 0 || length >= (int)sizeof(request)) {
     host->base.release(&host->base);
-    return submitted ? 0 : 1;
+    *call_returned = length;
+    return OBSERVED_FORMAT;
   }
-  static const unsigned short name[] = {
-      'A','c','c','e','s','s','i','b','i','l','i','t','y','.',
-      'g','e','t','F','u','l','l','A','X','T','r','e','e'};
-  cef_string_t method;
-  shim_set_str(&method, name, sizeof(name) / sizeof(name[0]));
-  int submitted = host->execute_dev_tools_method(host, message_id, &method, NULL);
+  int submitted = host->send_dev_tools_message(host, request, (size_t)length);
   host->base.release(&host->base);
-  return submitted == message_id ? 0 : 1;
+  *call_returned = submitted;
+  return submitted ? 0 : OBSERVED_SUBMIT_REFUSED;
 }
 
-int shim_ax_read(int handle, int message_id) {
-  return observed_read(handle, message_id, 0);
+int shim_ax_read(int handle, int message_id, int* call_returned) {
+  return observed_read(handle, message_id, 0, call_returned);
 }
 
-int shim_renderer_capture(int handle, int message_id) {
-  return observed_read(handle, message_id, 1);
+int shim_renderer_capture(int handle, int message_id, int* call_returned) {
+  return observed_read(handle, message_id, 1, call_returned);
 }

@@ -91,6 +91,9 @@ func snapshotReadError(ctx context.Context, action, kind, stage string, err erro
 			"stage", stage, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
 		return newError(CodeUnknown, action, "page read cancelled", err)
 	}
+	if action == accessibilityKind && stage == "extract" {
+		return axReadRefusal(ctx, kind, code, err) // a fresh tree read: typed, never a cursor hint
+	}
 	slog.ErrorContext(ctx, "browser read failed", "module", FamilyModule, "action", action, "kind", kind,
 		"stage", stage, "read_error_code", code, "cause", dom.AccessibilityShapeCause(err),
 		"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
