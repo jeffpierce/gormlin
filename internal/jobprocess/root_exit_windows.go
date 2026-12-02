@@ -60,12 +60,17 @@ func (p *process) RootExitNotice() (seam.JobRootExitNotice, bool) {
 		p.log.Debug("job descendant listing unavailable", "module", "jobs", "pid", p.id.PID, "cause", err.Error())
 		return seam.JobRootExitNotice{}, false
 	}
-	if list.Assigned == 0 {
+	// Descendants that left the job are still this command's running tree.
+	escaped := p.escapes.runningEscapes()
+	if list.Assigned == 0 && len(escaped) == 0 {
 		return seam.JobRootExitNotice{}, false
 	}
-	notice := seam.JobRootExitNotice{RootExitCode: fact.code, RootExitedAt: fact.at, DescendantCount: int(list.Assigned)}
+	notice := seam.JobRootExitNotice{RootExitCode: fact.code, RootExitedAt: fact.at, DescendantCount: int(list.Assigned) + len(escaped)}
 	for _, id := range list.IDs[:min(list.Listed, maxListedDescendants)] {
 		notice.Descendants = append(notice.Descendants, seam.JobDescendant{PID: uint32(id), Image: imageName(uint32(id))})
+	}
+	for _, n := range escaped {
+		notice.Descendants = append(notice.Descendants, seam.JobDescendant{PID: n.pid, Image: n.image + " (left the job)"})
 	}
 	return notice, true
 }
