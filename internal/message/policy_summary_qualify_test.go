@@ -1,6 +1,7 @@
 package message
 
 import (
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -17,6 +18,20 @@ type v2Park struct {
 	projected seam.DispatchRequest
 	job       *dispatchJob
 	plan      contextplan.Plan
+	pending   seam.DispatchRequest
+}
+
+// pendingV2 is the cursor as a pending-v2 capture would retain it: the digest
+// binds the instruction text. (Capture still writes legacy cursors.)
+func (p v2Park) pendingV2(t *testing.T) policySummaryCursor {
+	t.Helper()
+	digest, err := PendingRequestDigest(PendingDigestV2, p.pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := p.cursor
+	cursor.PendingDigestVersion, cursor.PendingRequestDigest = PendingDigestV2, hex.EncodeToString(digest[:])
+	return cursor
 }
 
 // parkV2 parks the second attributed chunk the way a summary run would:
@@ -64,7 +79,7 @@ func parkV2(t *testing.T, compact bool) v2Park {
 		t.Fatal(err)
 	}
 	state := policyCheckpointState{Pending: capturePolicyRequest(prepared), Canonical: capturePolicyRequest(pending)}
-	return v2Park{cursor: *job.policySummary, state: state, outer: outer, projected: projected, job: job, plan: plan}
+	return v2Park{cursor: *job.policySummary, state: state, outer: outer, projected: projected, job: job, plan: plan, pending: pending}
 }
 
 func (p v2Park) requalify(cursor policySummaryCursor) (contextplan.Plan, seam.DispatchRequest, error) {
@@ -100,14 +115,46 @@ func TestV2CompactParkedChunkRequalifies(t *testing.T) {
 	if pending.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction || !pending.ContextSummaryRetry {
 		t.Fatal("the rebuilt chunk lost the compact instruction")
 	}
-	// The request digest does not cover the instruction text, so the retained
-	// field alone decides which instruction the requalified request carries.
+	// A legacy-version cursor's digest does not cover the instruction text, so
+	// the retained field alone decides which instruction the requalified request
+	// carries: an equal-span marker removal still swaps compact for full.
 	unmarked := p.cursor
 	unmarked.PendingInstructionVersion = ""
 	if _, full, err := p.requalify(unmarked); err != nil || full.ContextPreparationInstructions != contextSummaryInstruction {
 		t.Fatalf("an unmarked retry must rebuild with the full instruction: %v", err)
 	}
 }
+
+// A pending-v2 cursor binds the instruction: the same marker removal is refused.
+func TestV2CompactParkedChunkNewVersionRefusesMarkerSwap(t *testing.T) {
+	p := parkV2(t, true)
+	cursor := p.pendingV2(t)
+	if _, pending, err := p.requalify(cursor); err != nil || pending.ContextPreparationInstructions != contextbrief.CompactSummaryInstruction {
+		t.Fatalf("intact pending-v2 compact park did not requalify: %v", err)
+	}
+	cursor.PendingInstructionVersion = ""
+	_, _, err := p.requalify(cursor)
+	var typed seam.TypedError
+	if !isUnmatchedSummarySource(err) || !errors.As(err, &typed) || !strings.Contains(typed.UnderlyingCause.Message, `pending request digest differs (digest version "pending-v2")`) {
+		t.Fatalf("stripped marker on a pending-v2 cursor was not refused as unmatched: %v", err)
+	}
+}
+
+func TestV2FullParkedChunkNewVersionRequalifies(t *testing.T) {
+	p := parkV2(t, false)
+	if _, pending, err := p.requalify(p.pendingV2(t)); err != nil || pending.ContextPreparationInstructions != contextSummaryInstruction {
+		t.Fatalf("intact pending-v2 full park did not requalify: %v", err)
+	}
+	// An unknown digest version is refused by name, never read as legacy.
+	cursor := p.pendingV2(t)
+	cursor.PendingDigestVersion = "pending-v9"
+	_, _, err := p.requalify(cursor)
+	var typed seam.TypedError
+	if !isUnmatchedSummarySource(err) || !errors.As(err, &typed) || !strings.Contains(typed.UnderlyingCause.Message, "unknown pending digest version") {
+		t.Fatalf("unknown digest version: %v", err)
+	}
+}
+
 func TestTamperedV2CursorSettlesTypedUnmatched(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
