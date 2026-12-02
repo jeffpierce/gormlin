@@ -16,12 +16,16 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 	if err != nil {
 		return out, err
 	}
-	x, _, kind, _, err := s.reviewTarget(run, cmd)
+	x, _, kind, rv, err := s.reviewTarget(run, cmd)
 	if err != nil {
 		return out, err
 	}
 	if attemptBoundReached(x) { // admission would refuse ordinal 9; say so now instead of answering review_retried
 		return out, s.refuseAtAttemptBound(cmd.RunID, x, cmd.Action)
+	}
+	// Another reviewed result would require another attempt from its reviewer.
+	if attemptBoundReached(rv) {
+		return out, s.refuseAtAttemptBound(cmd.RunID, rv, cmd.Action)
 	}
 	if kind == holdKindNoVerdict {
 		return s.queueReviewerRerun(ctx, cmd, by, out)
@@ -73,6 +77,9 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		}
 		if attemptBoundReached(x) {
 			return s.refuseAtAttemptBound(cmd.RunID, x, cmd.Action)
+		}
+		if attemptBoundReached(rv) {
+			return s.refuseAtAttemptBound(cmd.RunID, rv, cmd.Action)
 		}
 		current := x.Binding.RouteModel
 		switch {

@@ -56,6 +56,34 @@ func TestReviewerAttemptBoundHoldOffersWorkingRulings(t *testing.T) {
 			if len(saved.task("task").Attempts) != 2 || len(saved.task("reviewer").Attempts) != maxAttempts {
 				t.Fatalf("attempts changed: work=%d reviewer=%d", len(saved.task("task").Attempts), len(saved.task("reviewer").Attempts))
 			}
+			for _, fromAgent := range []bool{false, true} {
+				staleRetry := seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(),
+					RunID: f.run, TaskID: "task", ExpectedAttemptID: "new-work", Action: seam.DAGActionRetryAt, RetryChoice: "pinned", FromAgent: fromAgent}
+				control := f.s.ControlDAG
+				if fromAgent {
+					staleRetry.Actor = &seam.LiveControlActor{OperationID: "op-parent", ToolCallID: "call", StandingAgentID: f.parent.StandingAgentID}
+					// The fixture supplies accepted caller identity at the ruling layer,
+					// not a live operation for the public replay entry point.
+					control = f.s.reviewHoldControl
+				}
+				retry, err := control(f.ctx, staleRetry)
+				if typedCause(err) != causeAttemptBound || retry.Disposition != "" {
+					t.Fatalf("stale retry must be refused without reporting success: fromAgent=%t disposition=%q err=%v", fromAgent, retry.Disposition, err)
+				}
+			}
+			if !strings.Contains(f.logs.String(), "task_id=reviewer action=retry_at attempts=8 max_attempts=8 cause=attempt_bound") {
+				t.Fatal("retry refusal did not identify the reviewer as the task at the bound")
+			}
+
+			afterRetry, _, err := f.s.exactRun(f.run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterRetry.Revision != saved.Revision || !reflect.DeepEqual(afterRetry.task("task"), saved.task("task")) ||
+				!reflect.DeepEqual(afterRetry.task("reviewer"), saved.task("reviewer")) {
+				t.Fatal("refused retry changed the run or either task")
+			}
+
 			out, err := f.s.ControlDAG(f.ctx, seam.DAGTaskCommand{Endpoint: f.endpoint, CommandID: seam.NewOpaqueID(), RunID: f.run, TaskID: "task", Action: action})
 			if err != nil {
 				t.Fatalf("%s: %+v %v", action, out, err)
