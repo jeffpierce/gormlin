@@ -37,10 +37,6 @@ import (
 	"weak"
 )
 
-// pinWalks counts engine walks (cache misses). The package's tests read it to
-// prove a repeated call with nothing changed walks nothing.
-var pinWalks atomic.Int64
-
 // pinEntry is one database's contribution for one model, valid exactly while
 // both maps are the ones it was computed from.
 type pinEntry struct {
@@ -54,6 +50,10 @@ type pinEntry struct {
 type pinCache struct {
 	mu sync.Mutex
 	by map[string]*pinEntry
+	// walks counts this Store's engine walks (cache misses). The package's tests
+	// read it to prove a repeated call with nothing changed walks nothing; it is
+	// per Store so another Store's background similarity rebuild cannot move it.
+	walks atomic.Int64
 }
 
 var (
@@ -149,7 +149,7 @@ func (c *pinCache) lookup(store *Store, source pinSource, model string) *pinEntr
 	}
 	started := time.Now()
 	entry = walkPinEntry(source, model)
-	pinWalks.Add(1)
+	c.walks.Add(1)
 	if store.log != nil && store.log.Enabled(context.Background(), slog.LevelDebug) {
 		store.log.Debug("palace pinned cohort walk", "module", "palace", "database", source.database, "cause", cause,
 			"index_runs", len(source.runs), "embedding_receipts", len(source.receipts),

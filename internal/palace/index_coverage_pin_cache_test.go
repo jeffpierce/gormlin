@@ -61,28 +61,39 @@ func samePin(t *testing.T, store *Store, step string) (VectorCohort, string) {
 	return first, firstSource
 }
 
-// noWalk fails unless call walks no engine.
-func noWalk(t *testing.T, step string, call func()) {
+// noWalk fails unless call walks no engine of store.
+func noWalk(t *testing.T, store *Store, step string, call func()) {
 	t.Helper()
-	before := pinWalks.Load()
-	call()
-	if walked := pinWalks.Load() - before; walked != 0 {
+	if walked := walks(store, call); walked != 0 {
 		t.Fatalf("%s walked %d engines; nothing it reads had changed", step, walked)
 	}
 }
 
-// noWalkRepeat primes the cache for the configured model, then fails unless a repeat walks nothing
-// (samePin leaves other models' answers in the single-model entry).
+// noWalkRepeat primes the configured model (samePin left another model's entry), then fails unless a repeat walks nothing.
 func noWalkRepeat(t *testing.T, store *Store, step string) {
 	t.Helper()
 	PinnedCohortFromStore(store, dimsModel)
-	noWalk(t, step, func() { PinnedCohortFromStore(store, dimsModel) })
+	noWalk(t, store, step, func() { PinnedCohortFromStore(store, dimsModel) })
 }
 
-func walks(call func()) int64 {
-	before := pinWalks.Load()
+// walks is how many of store's own engines call walked (not another test's Store).
+func walks(store *Store, call func()) int64 {
+	before := pinCacheOf(store).walks.Load()
 	call()
-	return pinWalks.Load() - before
+	return pinCacheOf(store).walks.Load() - before
+}
+
+// pinOwnerIdle waits out owner's workers, whose embed could land between two calls.
+func pinOwnerIdle(t *testing.T, owner *IndexService) {
+	for start := time.Now(); time.Since(start) < 10*time.Second; time.Sleep(5 * time.Millisecond) {
+		owner.mu.Lock()
+		idle := len(owner.autoActive) == 0 && len(owner.active) == 0
+		owner.mu.Unlock()
+		if idle {
+			return
+		}
+	}
+	t.Fatal("index service did not go idle")
 }
 
 func TestPinnedCohortCacheEqualsTheWalkAcrossEveryChange(t *testing.T) {
@@ -95,7 +106,7 @@ func TestPinnedCohortCacheEqualsTheWalkAcrossEveryChange(t *testing.T) {
 
 	// An embed adds a receipt: the receipts map is a new map and is walked again.
 	ids := f.seed(t, 0, 0)
-	if n := walks(func() { samePin(t, store, "after seed") }); n == 0 {
+	if n := walks(store, func() { samePin(t, store, "after seed") }); n == 0 {
 		t.Fatal("a seed edit replaced the engine's maps and the cache did not walk it")
 	}
 	if _, err := store.EmbedMemory(ctx, seam.PalaceEmbedRequest{CommandID: "pin-embed-1", Database: "main", MemoryID: ids[0]}); err != nil {
@@ -122,6 +133,7 @@ func TestPinnedCohortCacheEqualsTheWalkAcrossEveryChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIndexRunSettled(t, owner, started.RunID)
+	pinOwnerIdle(t, owner)
 	cohort, source = samePin(t, store, "after an index run")
 	if source != PinnedCohortSourceIndexRun || cohort.Dimensions != 3 {
 		t.Fatalf("after an index run resolved %+v from %q, want the run's 3 dimensions", cohort, source)
@@ -144,6 +156,7 @@ func TestPinnedCohortCacheEqualsTheWalkAcrossEveryChange(t *testing.T) {
 	if _, err := store.EmbedMemory(ctx, seam.PalaceEmbedRequest{CommandID: "pin-embed-3", Database: "second", MemoryID: saved.Memory.ID}); err != nil {
 		t.Fatal(err)
 	}
+	pinOwnerIdle(t, owner) // the save queued an automatic embed
 	samePin(t, store, "with a second database")
 	noWalkRepeat(t, store, "repeat with two databases")
 
@@ -186,7 +199,7 @@ func TestPinnedCohortCacheModelChangeWalksAgain(t *testing.T) {
 	if cohort, _ := PinnedCohortFromStore(f.store, dimsModel); cohort.Dimensions != 3 {
 		t.Fatalf("configured model resolved %+v", cohort)
 	}
-	if n := walks(func() {
+	if n := walks(f.store, func() {
 		if cohort, source := PinnedCohortFromStore(f.store, "another-model"); source != PinnedCohortSourceConfigModel || cohort.Dimensions != 0 {
 			t.Errorf("another model resolved %+v from %q, want the model alone", cohort, source)
 		}
@@ -276,7 +289,7 @@ func TestPinnedCohortCacheRepeatedCallCost(t *testing.T) {
 	uncached := time.Since(started)
 	PinnedCohortFromStore(store, "m") // the one walk
 	var cached time.Duration
-	noWalk(t, "20000 repeats", func() {
+	noWalk(t, store, "20000 repeats", func() {
 		started = time.Now()
 		for i := 0; i < cachedCalls; i++ {
 			PinnedCohortFromStore(store, "m")
