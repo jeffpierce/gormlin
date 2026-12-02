@@ -33,6 +33,9 @@ type recallCorpus struct {
 	coverage                     seam.PalaceRecallCoverage
 }
 
+// recallCorpusKey is everything a corpus build reads. filter is the whole pool
+// filter: an operation's cache must never answer an unfiltered query with a
+// pool another query narrowed (engine_review follow-up 3).
 type recallCorpusKey struct {
 	database string
 	sequence uint64
@@ -42,6 +45,7 @@ type recallCorpusKey struct {
 	intent   AuthorityIntent
 	cohort   VectorCohort
 	revision uint64
+	filter   RecallPoolFilter
 }
 
 type recallCorpusCache struct {
@@ -63,7 +67,8 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 	profile seam.PalaceEmbeddingProfile, log *slog.Logger) (*recallCorpus, bool, error) {
 	gen := view.Generation()
 	key := recallCorpusKey{database: view.Database(), sequence: gen.Sequence, digest: gen.Digest, graph: gen.GraphRevision,
-		archive: normalized.Filter.Archive, intent: normalized.Intent, cohort: recallCohort(profile), revision: profile.ConfigRevision}
+		archive: normalized.Filter.Archive, intent: normalized.Intent, cohort: recallCohort(profile), revision: profile.ConfigRevision,
+		filter: normalized.Filter}
 	cache, _ := ctx.Value(recallCorpusCacheKey{}).(*recallCorpusCache)
 	unit := diag.UnitFrom(ctx)
 	if cache != nil {
@@ -78,8 +83,8 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 	// A corpus an earlier recall or whiff built for this exact Generation and
 	// selection answers for it: explicit recall shares the retained corpora
 	// too (gormlin_bugs:580), so a recall pays the build once per Generation.
-	// The key names the archive filter only, so a pool narrowed by any other
-	// filter field is built for its own call and never retained.
+	// A pool narrowed by any filter field but the archive is built for its own
+	// call and never retained.
 	shared := normalized.Filter == RecallPoolFilter{Archive: normalized.Filter.Archive}
 	if held := s.corpora.get(key); shared && held != nil {
 		if cache != nil {
@@ -105,7 +110,7 @@ func (s *RecallService) recallCorpusFor(ctx context.Context, view View, normaliz
 	if !shared {
 		return corpus, false, nil
 	}
-	replaced, size, retained := s.corpora.put(key, corpus, time.Since(started))
+	replaced, size, retained := s.corpora.put(key, corpus, time.Since(started), log)
 	// approx_bytes is the whole heap this corpus keeps alive, derived from
 	// the real sizes of its pool and maps (recall_corpus_footprint.go);
 	// text_bytes and vector_bytes are the pool's share of it.
