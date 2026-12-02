@@ -25,6 +25,7 @@ type containment struct {
 	refusal            windows.Errno // the creation-time job list refusal that chose the path
 	refusedJobCloseErr error         // closing the job the refused attempt used
 	alias              bool          // an App Execution Alias, never given the job list
+	desktopPolicy      uint32        // the root's desktop-app policy (rootDesktopPolicy)
 }
 
 // reason states the path's rule; the log message states whether it succeeded.
@@ -47,7 +48,7 @@ func (c containment) logFields(executable string) []any {
 	if c.refusedJobCloseErr != nil {
 		fields = append(fields, "refused_job_close_error", c.refusedJobCloseErr.Error())
 	}
-	return fields
+	return append(fields, desktopPolicyFields(c.desktopPolicy)...)
 }
 
 // createInNewJob answers a refused creation-time job list. The refused

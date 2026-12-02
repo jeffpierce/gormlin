@@ -45,11 +45,13 @@ func logFullTierLaunch(ctx context.Context, agent, executable, cwd string) {
 		"executable", filepath.Base(executable), "workdir", cwd)
 }
 
-// commandOutput is a command's output as the agent receives it. Under full
+// commandOutput is a command's output as the agent receives it, with UTF-16LE
+// text from Windows tools decoded (output_utf16.go). Under full
 // access it is the output itself: nobody asked for it to be masked, and the
 // operator sees the same text in a terminal. The lower tiers keep the
 // credential-shaped-value masking and its receipt.
 func commandOutput(ctx context.Context, stdout, stderr string) (string, string) {
+	stdout, stderr = decodeWindowsText(ctx, "stdout", stdout), decodeWindowsText(ctx, "stderr", stderr)
 	if tools.ExecutionContextFrom(ctx).PermissionTier.Tier == seam.PermissionTierFull {
 		return stdout, stderr
 	}
