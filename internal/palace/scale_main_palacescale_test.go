@@ -62,6 +62,17 @@ func TestPalaceScale(t *testing.T) {
 				writeScaleResult(resultPath, res)
 			}
 		}
+		if scaleWantsAny(cfg, scaleWarmOps) {
+			res.Ops = append(res.Ops, runScaleWarmGroup(cfg, emb, seed, logFile, res, stamp)...)
+			writeScaleResult(resultPath, res)
+		}
+		if cfg.wants("close_multi") || cfg.wants("close_multi_unopened") {
+			res.Ops = append(res.Ops, runScaleCloseMulti(cfg, emb, seed, logFile)...)
+			writeScaleResult(resultPath, res)
+		}
+		if cfg.wants("open_after_session") || cfg.wants("close_after_write") || cfg.wants("recover_after_session") {
+			res.Ops = append(res.Ops, runScaleAfterSession(cfg, emb, seed, logFile)...)
+		}
 		if cfg.wants("index_run") {
 			res.Ops = append(res.Ops, runScaleIndex(cfg, emb, seed, logFile))
 		}
@@ -80,36 +91,55 @@ func scalef(format string, args ...any) {
 	fmt.Printf("%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
 }
 
-// runScaleSessionOp times one operation on its own fresh copy, rep by rep,
-// until cfg.reps or the op budget (at least two reps unless one rep exceeds
-// ten minutes). At profileN, save and recall_single run under the CPU profiler.
+// runScaleSessionOp times one operation on its own fresh copy.
 func runScaleSessionOp(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, op scaleOp, logFile *os.File, res *scaleResult, stamp string) scaleOpResult {
-	out := scaleOpResult{Op: op.name, What: op.what, N: seed.N}
 	sess, err := openScaleSession(cfg, emb, seed, fmt.Sprintf("%s-N%d", op.name, seed.N), logFile)
 	if err != nil {
-		out.Error = err.Error()
 		scalef("  %s N=%d: session failed: %v", op.name, seed.N, err)
-		return out
+		return scaleOpResult{Op: op.name, What: op.what, N: seed.N, Error: err.Error()}
 	}
 	defer sess.close()
-	run := &scaleRun{cfg: cfg, n: seed.N, sess: sess}
+	return measureScaleOp(cfg, sess, seed.N, op, res, stamp)
+}
+
+// measureScaleOp times op on sess rep by rep, until cfg.reps (or the op's
+// own cap) or the op budget (at least two reps unless one rep exceeds ten
+// minutes). A prepare step, if the op has one, runs before each rep, outside
+// the sample. At profileN every profiled op runs under the CPU profiler.
+func measureScaleOp(cfg scaleConfig, sess *scaleSession, n int, op scaleOp, res *scaleResult, stamp string) scaleOpResult {
+	out := scaleOpResult{Op: op.name, What: op.what, N: n}
+	run := &scaleRun{cfg: cfg, n: n, sess: sess}
+	reps := cfg.reps
+	if limit := scaleOpMaxReps[op.name]; limit > 0 {
+		reps = min(reps, limit)
+	}
 	var profile *os.File
-	if seed.N == cfg.profileN && (op.name == "save" || op.name == "recall_single") {
-		path := filepath.Join(cfg.outDir, fmt.Sprintf("cpu-%s-N%d-%s.pprof", op.name, seed.N, stamp))
+	var err error
+	if n == cfg.profileN && cfg.profiles(op.name) {
+		path := filepath.Join(cfg.outDir, fmt.Sprintf("cpu-%s-N%d-%s.pprof", op.name, n, stamp))
 		if profile, err = os.Create(path); err == nil && pprof.StartCPUProfile(profile) == nil {
-			res.Profiles = append(res.Profiles, scaleProfileFile{Op: op.name, N: seed.N, File: path})
+			res.Profiles = append(res.Profiles, scaleProfileFile{Op: op.name, N: n, File: path})
 		} else if profile != nil {
 			profile.Close()
 			profile = nil
 		}
 	}
 	started := time.Now()
-	for rep := 0; rep < cfg.reps; rep++ {
+	for rep := 0; rep < reps; rep++ {
 		sess.waitIdle(cfg.waitTimeout)
-		sample := scaleMeasure(sess.store, func() (float64, map[string]float64, error) { return op.run(run, rep) })
+		var sample scaleSample
+		if prepare := scaleOpPrepare[op.name]; prepare != nil {
+			if err := prepare(run, rep); err != nil {
+				sample.Error = "prepare: " + err.Error()
+			}
+			sess.waitIdle(cfg.waitTimeout)
+		}
+		if sample.Error == "" {
+			sample = scaleMeasure(sess.store, func() (float64, map[string]float64, error) { return op.run(run, rep) })
+		}
 		out.Samples = append(out.Samples, sample)
-		scalef("  %s N=%d rep %d: %.1f ms lock_max=%.1f ms read=%.1f MB write=%.1f MB alloc=%.1f MB %s", op.name, seed.N, rep,
-			sample.MS, sample.LockMaxMS, mb(int64(sample.ReadBytes)), mb(int64(sample.WriteBytes)), mb(int64(sample.AllocBytes)), sample.Error)
+		scalef("  %s N=%d rep %d: %.1f ms lock_max=%.1f ms read=%.1f MB write=%.1f MB alloc=%.1f MB %s %v", op.name, n, rep,
+			sample.MS, sample.LockMaxMS, mb(int64(sample.ReadBytes)), mb(int64(sample.WriteBytes)), mb(int64(sample.AllocBytes)), sample.Error, sample.Extra)
 		elapsed := time.Since(started)
 		if (rep >= 1 && elapsed > cfg.budget) || (rep == 0 && elapsed > 10*time.Minute) {
 			out.Note = fmt.Sprintf("stopped after %d reps: %.0f s spent, op budget %.0f s", rep+1, elapsed.Seconds(), cfg.budget.Seconds())

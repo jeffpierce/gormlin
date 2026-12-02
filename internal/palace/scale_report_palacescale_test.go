@@ -141,13 +141,13 @@ func scaleTables(res *scaleResult) string {
 	slices.Sort(ns)
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nPalace scale, commit %s (fake embedder %.0f ms/request, priority %s)\n", res.Commit, res.EmbedLatencyMS, res.Priority)
-	fmt.Fprintf(&b, "\nwall time p50 / p95 ms (reps)\n%-16s", "op")
+	fmt.Fprintf(&b, "\nwall time p50 / p95 ms (reps)\n%-22s", "op")
 	for _, n := range ns {
 		fmt.Fprintf(&b, " | %24s", fmt.Sprintf("N=%d", n))
 	}
 	b.WriteString(" | slope\n")
 	for _, op := range ops {
-		fmt.Fprintf(&b, "%-16s", op)
+		fmt.Fprintf(&b, "%-22s", op)
 		for _, n := range ns {
 			o, ok := byKey[fmt.Sprintf("%s/%d", op, n)]
 			cell := "-"
@@ -161,13 +161,33 @@ func scaleTables(res *scaleResult) string {
 		}
 		fmt.Fprintf(&b, " | %s\n", scaleSlope(byKey, op, ns))
 	}
-	fmt.Fprintf(&b, "\nper-sample p50: lock max wait ms / read MB / write MB / alloc MB / GCs\n%-16s", "op")
+	fmt.Fprintf(&b, "\nfirst rep ms / max lock wait ms over all reps\n%-22s", "op")
+	for _, n := range ns {
+		fmt.Fprintf(&b, " | %20s", fmt.Sprintf("N=%d", n))
+	}
+	b.WriteString("\n")
+	for _, op := range ops {
+		fmt.Fprintf(&b, "%-22s", op)
+		for _, n := range ns {
+			cell := "-"
+			if o, ok := byKey[fmt.Sprintf("%s/%d", op, n)]; ok && o.Summary.Reps > 0 {
+				lock := 0.0
+				for _, sample := range o.Samples {
+					lock = max(lock, sample.LockMaxMS)
+				}
+				cell = fmt.Sprintf("%.1f / %.1f", o.Summary.FirstMS, lock)
+			}
+			fmt.Fprintf(&b, " | %20s", cell)
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "\nper-sample p50: lock max wait ms / read MB / write MB / alloc MB / GCs\n%-22s", "op")
 	for _, n := range ns {
 		fmt.Fprintf(&b, " | %36s", fmt.Sprintf("N=%d", n))
 	}
 	b.WriteString("\n")
 	for _, op := range ops {
-		fmt.Fprintf(&b, "%-16s", op)
+		fmt.Fprintf(&b, "%-22s", op)
 		for _, n := range ns {
 			cell := "-"
 			if o, ok := byKey[fmt.Sprintf("%s/%d", op, n)]; ok && o.Summary.Reps > 0 {

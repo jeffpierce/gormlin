@@ -5,7 +5,9 @@ package palace_test
 // scale_session: one measured Palace, opened on a fresh copy of a seed and
 // composed the way cmd/gormlin composes it (Store, IndexService with
 // automatic embedding, AuthorityProjection, RecallService, BootstrapService,
-// palacecontext over NewStoreWhiff), plus the per-sample measurement: wall
+// palacecontext over NewStoreWhiff, and the surfaces of
+// scale_surfaces_palacescale_test.go: crosslink, graph context, maintenance,
+// similarity with its write hook, citations), plus the per-sample measurement: wall
 // time, the Store-lock probe, process I/O bytes and Go heap allocation.
 
 import (
@@ -29,6 +31,7 @@ type scaleSession struct {
 	recall    *palace.RecallService
 	boot      *palace.BootstrapService
 	turn      *palacecontext.Service
+	surf      *scaleSurfaces
 	watch     *scaleWatch
 	workspace string
 }
@@ -38,6 +41,14 @@ func scaleLogger(out io.Writer, watch *scaleWatch) *slog.Logger {
 }
 
 func openScaleSession(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, name string, logOut io.Writer) (*scaleSession, error) {
+	return openScaleSessionWith(cfg, emb, seed, name, logOut, false)
+}
+
+// openScaleSessionWith with deferBoot builds the index service the way the
+// windowed app does before its first window is published
+// (NewIndexServiceDeferred, window_normal_start.go): automatic embedding is
+// attached but the boot recovery scan, which loads every database, has not run.
+func openScaleSessionWith(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, name string, logOut io.Writer, deferBoot bool) (*scaleSession, error) {
 	ctx := context.Background()
 	dir, err := copyScaleSeed(seed.Dir, cfg.workRoot, name, true)
 	if err != nil {
@@ -50,16 +61,21 @@ func openScaleSession(cfg scaleConfig, emb *scaleEmbedder, seed scaleSeed, name 
 		return nil, err
 	}
 	store.ConfigureEmbedding(emb.config())
-	index := palace.NewIndexService(ctx, store)
+	newIndex := palace.NewIndexService
+	if deferBoot {
+		newIndex = palace.NewIndexServiceDeferred
+	}
+	index := newIndex(ctx, store)
 	authority := palace.NewAuthorityProjection(store, log)
 	recall := palace.NewRecallService(store, palace.NewStoreRecallEmbedder(store), authority, authority, log)
 	boot := palace.NewBootstrapService(store, store, log)
 	turn := palacecontext.New(boot, palacecontext.NewStoreWhiff(store, recall, log), log)
+	surf := composeScaleSurfaces(store, authority, log)
 	workspace := filepath.Join(dir, "workspace") // no .palace.toon: the agent profile routes the turn
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		return nil, errors.Join(err, index.Close(), store.Close())
 	}
-	s := &scaleSession{dir: dir, store: store, index: index, recall: recall, boot: boot, turn: turn, watch: watch, workspace: workspace}
+	s := &scaleSession{dir: dir, store: store, index: index, recall: recall, boot: boot, turn: turn, surf: surf, watch: watch, workspace: workspace}
 	s.waitIdle(cfg.waitTimeout)
 	return s, nil
 }

@@ -81,6 +81,10 @@ type scaleEvent struct {
 	msg     string
 	outcome string
 	id      int64
+	// similarity projection receipts only: operation, duration_ms, affected_sources
+	op       string
+	ms       float64
+	affected int64
 }
 
 // scaleWatch keeps the watched records in order; marks are indexes into it.
@@ -90,8 +94,9 @@ type scaleWatch struct {
 }
 
 const (
-	scaleMsgEmbed = "palace semantic embed"      // embedAttempt's commit receipt (outcome applied)
-	scaleMsgAuto  = "palace automatic embedding" // runAuto's settle receipt (outcome indexed)
+	scaleMsgEmbed = "palace semantic embed"        // embedAttempt's commit receipt (outcome applied)
+	scaleMsgAuto  = "palace automatic embedding"   // runAuto's settle receipt (outcome indexed)
+	scaleMsgSim   = "palace similarity projection" // rebuildAttempt's full or incremental receipt (outcome ok)
 )
 
 func (w *scaleWatch) mark() int {
@@ -144,7 +149,7 @@ func (h scaleHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h scaleHandler) Handle(ctx context.Context, r slog.Record) error {
-	if r.Message == scaleMsgEmbed || r.Message == scaleMsgAuto {
+	if r.Message == scaleMsgEmbed || r.Message == scaleMsgAuto || r.Message == scaleMsgSim {
 		ev := scaleEvent{at: time.Now(), msg: r.Message}
 		r.Attrs(func(a slog.Attr) bool {
 			switch {
@@ -152,6 +157,12 @@ func (h scaleHandler) Handle(ctx context.Context, r slog.Record) error {
 				ev.id = a.Value.Int64()
 			case a.Key == "outcome":
 				ev.outcome = a.Value.String()
+			case a.Key == "operation":
+				ev.op = a.Value.String()
+			case a.Key == "duration_ms" && a.Value.Kind() == slog.KindInt64:
+				ev.ms = float64(a.Value.Int64())
+			case a.Key == "affected_sources" && a.Value.Kind() == slog.KindInt64:
+				ev.affected = a.Value.Int64()
 			}
 			return true
 		})
