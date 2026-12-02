@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -177,6 +178,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 		AgentDefinition: job.agentDefinition, RequestSettings: settings, ReasoningEffort: settings.Effort,
 		MaxTokens: settings.MaxTokens, Temperature: settings.Temperature, WorkspaceRoot: op.workspaceRoot,
 		PermissionTier: op.permissionTier}
+	req.DelegatingParentStandingAgentID = delegatingParentOf(cmd.Origin, log)
 	job.setHarnessKeyframe(&req, a.harnessKeyframe(dispatchCtx, time.Now(), history, cmd.ConversationID, binding,
 		job.routeModel, op.permissionTier, settings.Effort, settings.MaxTokens, op.generalSettings.ContextCompaction, settings.ContextWindowTokens,
 		requestContextBudget(job, req)))
@@ -257,4 +259,25 @@ func (a *Authority) finishProviderDispatch(dispatchCtx context.Context, job *dis
 		actualPtr = nil
 	}
 	a.recordNonCompleted(job, actualPtr, handle, outcome, typedErr, timing, lastSeq, streamID, log)
+}
+
+// delegatingParentOf names the standing agent that delegated this conversation's
+// work, for a work-invocation child (a DAG task or spawned child) only. The id
+// is the host-validated admission's Source (== Producer) standing agent; it is
+// identity, never authority. Operator chats, wakes and any origin without a
+// validated child record yield "".
+func delegatingParentOf(origin *seam.AcceptedOrigin, log *slog.Logger) seam.OpaqueID {
+	if origin == nil || origin.Work == nil || origin.Work.OriginKind != "child" {
+		return ""
+	}
+	parent := origin.Work.Producer.StandingAgentID
+	if parent == "" {
+		log.Warn("message: child work has no delegating parent standing agent", "decision_point", "delegating_parent",
+			"work_origin_id", origin.Work.WorkOriginID, "producer_kind", origin.Work.Producer.Kind,
+			"effect", "the request carries no delegating parent id")
+		return ""
+	}
+	log.Debug("message: delegating parent attributed", "decision_point", "delegating_parent",
+		"work_origin_id", origin.Work.WorkOriginID, "producer_kind", origin.Work.Producer.Kind, "parent_standing_agent_id", parent)
+	return parent
 }
