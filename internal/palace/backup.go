@@ -15,12 +15,17 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const backupDirName = "backups"
+
+// checkpointTmpSuffix ends the off-lock checkpoint's temp file (journal_checkpoint_offlock.go).
+// One left by a crash is snapshot-sized garbage, never Palace data, so a backup skips it.
+const checkpointTmpSuffix = ".gob.checkpoint.tmp"
 
 // similarityTemporaryDirName is reserved for rebuildable process-owned data,
 // not Palace records. Only this exact root-relative directory is excluded.
@@ -35,8 +40,8 @@ func (s *Store) Backup(ctx context.Context) (seam.PalaceBackupResult, error) {
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceBackupResult{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	hold := s.lockFor("backup", "") // timed, so the store lock watch sees a backup hold (gormlin_bugs:580)
+	defer hold.unlock()
 	stamp := started.UTC().Format("20060102T150405.000Z")
 	final := filepath.Join(s.dir, backupDirName, stamp)
 	partial := final + ".partial"
@@ -99,6 +104,17 @@ func (s *Store) copyDataRootLocked(ctx context.Context, target string) (int, int
 		dst := filepath.Join(target, rel)
 		if entry.IsDir() {
 			return os.MkdirAll(dst, 0o755)
+		}
+		if strings.HasSuffix(entry.Name(), checkpointTmpSuffix) {
+			size := int64(-1)
+			if info, infoErr := entry.Info(); infoErr == nil {
+				size = info.Size()
+			} else {
+				s.log.Debug("palace backup could not stat a skipped checkpoint temp file", "module", "palace.backup", "file", rel, "error", infoErr)
+			}
+			s.log.Debug("palace backup skipped a checkpoint temp file", "module", "palace.backup", "file", rel, "bytes", size,
+				"effect", "a half-written checkpoint is not part of the backup")
+			return nil
 		}
 		if !entry.Type().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", path)
