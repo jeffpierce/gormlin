@@ -81,7 +81,12 @@ func TestEscapeTerminationReportsSurvivorAndWin32Cause(t *testing.T) {
 	p.escapes.nodes[pid] = n
 	p.escapes.escapes = append(p.escapes.escapes, n)
 	p.escapes.mu.Unlock()
-	t.Cleanup(func() { _ = windows.SetEvent(event) }) // let Close reclaim the tracker
+	var remaining windows.Handle
+	current := windows.CurrentProcess()
+	if err := windows.DuplicateHandle(current, event, current, &remaining, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.SetEvent(remaining); _ = windows.CloseHandle(remaining) })
 	if err := p.Terminate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +100,18 @@ func TestEscapeTerminationReportsSurvivorAndWin32Cause(t *testing.T) {
 	exit, err := p.Wait(ctx)
 	if err != nil || !exit.RootExited || exit.GroupEmpty || !contains(exit.EscapedSurvived, n.name()) {
 		t.Fatalf("want bounded exit evidence with group still unconfirmed and the survivor named: %+v err=%v\n%s", exit, err, logs.String())
+	}
+	// Closing the host's observer handles must leave the survivor alone.
+	if !p.EscapedCancellationObserved() {
+		t.Fatal("qualified bounded observation unavailable")
+	}
+	if err := p.ReleaseEscapedCancellationHandles(); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := windows.WaitForSingleObject(remaining, 0); err != nil || r != uint32(windows.WAIT_TIMEOUT) {
+		t.Fatalf("observer release affected survivor: wait=%d err=%v", r, err)
+	}
+	if strings.Count(logs.String(), "level=ERROR") != 1 {
+		t.Fatalf("expected one ERROR for the survivor:\n%s", logs.String())
 	}
 }

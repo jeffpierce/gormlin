@@ -15,9 +15,18 @@ import (
 func (a *Authority) recoverOwned(ctx context.Context, e *execution, retryUnknown bool) error {
 	defer func() {
 		if e.holdRelease.Load() && (retryUnknown || !e.cleanupUnobservable.Load()) {
-			a.persistCleanup(e)
+			a.persistCleanupSnapshot(e, !e.escapedCancel)
 		}
 	}()
+	if e.escapedCancel {
+		if err := a.commitEscapedCancellation(ctx, e); err != nil {
+			return err
+		}
+		a.mu.Lock()
+		delete(a.live, e.job.JobTarget)
+		a.mu.Unlock()
+		return nil
+	}
 	a.acceptExternalUnknown(e) // a container whose completion is unconfirmed no longer holds the job open
 	if e.cleanupEvidencePending {
 		a.persistCleanupSnapshot(e, false)
@@ -180,7 +189,18 @@ func (a *Authority) retryOwnedCleanup(e *execution) {
 			return
 		}
 		ctx, cancel := durableContext()
-		_, err := a.recover(ctx, false)
+		var err error
+		if e.escapedCancel {
+			// A durable write may have committed despite returning an error.
+			// Recover the exact owner even if Active now omits the record.
+			a.recoverMu.Lock()
+			if a.lookup(e.job.JobTarget) == e {
+				err = a.recoverOwned(ctx, e, false)
+			}
+			a.recoverMu.Unlock()
+		} else {
+			_, err = a.recover(ctx, false)
+		}
 		cancel()
 		if err != nil {
 			a.recordError(e, "retry_owned_cleanup", err)
@@ -194,8 +214,6 @@ func (a *Authority) retryOwnedCleanup(e *execution) {
 		}
 	}
 }
-
-func (a *Authority) persistCleanup(e *execution) { a.persistCleanupSnapshot(e, true) }
 
 func (a *Authority) persistCleanupSnapshot(e *execution, observe bool) {
 	recorder, ok := a.Store.(seam.JobCleanupRecorder)

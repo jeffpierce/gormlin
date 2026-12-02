@@ -84,6 +84,10 @@ type execution struct {
 	resources           seam.JobProcessSpec
 	releaseOnce         sync.Once
 	pendingSettlement   *seam.JobSettlement
+
+	escapedCancel          bool // qualified native observation; launch resources remain untouched
+	escapedHandlesReleased bool
+	escapedWitnessSaved    bool
 }
 
 func New(options Options) (*Authority, error) {
