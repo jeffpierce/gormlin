@@ -53,7 +53,7 @@ func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort,
 // Rebuild derives a complete summary against one held View. Small results are
 // retained; larger neighborhoods are recomputed from the matching held view.
 func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
-	return p.rebuildHeld(ctx, view, false)
+	return p.rebuildExplicit(ctx, view)
 }
 
 func (p *SimilarityProjection) checkGeneration(ctx context.Context, database string, held Generation) error {

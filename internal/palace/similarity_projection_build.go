@@ -7,8 +7,9 @@ package palace
 // from the raw ones, changed vectors are scored row by row
 // (similarity_maintain.go, similarity_delta.go). Anything that needs a full
 // build answers similarityBuildNeeded, and the caller starts it off its own
-// path (similarity_async.go). Without reuse (Projection.Rebuild) it builds in
-// full on the caller's path, by the parallel kernel.
+// path (similarity_async.go). Without reuse it builds in full, by the parallel
+// kernel: only the background job's file-backed build calls it so;
+// Projection.Rebuild goes through rebuildExplicit (start-or-join) below.
 
 import (
 	"context"
@@ -120,7 +121,7 @@ func (p *SimilarityProjection) rebuildAttempt(ctx context.Context, view View, re
 	return nil
 }
 
-// rebuildFull is Projection.Rebuild: a full build on the caller's path.
+// rebuildFull is the full build of rebuildHeld without reuse.
 func (p *SimilarityProjection) rebuildFull(ctx context.Context, gate *similarityRebuildGate, view View, policy SimilarityPolicy, revision uint64,
 	cohort VectorCohort, coverageOwner *IndexCoverage, started time.Time, stage *string) error {
 	database, generation := view.Database(), view.Generation()
