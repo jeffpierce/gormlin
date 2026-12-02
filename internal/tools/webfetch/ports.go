@@ -1,10 +1,15 @@
 // Package webfetch is the agent web_fetch tool: it loads one http(s) page in
 // a windowless browser that is not the daily-driver browser, waits for load
-// plus a bounded settle, and returns the rendered text inside an untrusted
-// frame. The browser engine is reached through the Opener port.
+// plus a bounded settle, extracts the whole rendered text once into a
+// host-side snapshot and returns it page by page, by cursor, inside an
+// untrusted frame. The browser engine is reached through the Opener port.
 package webfetch
 
-import "context"
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
+)
 
 // EventKind is what a fetch browser reports while it loads.
 type EventKind int
@@ -23,7 +28,9 @@ type Event struct {
 	Aux  int
 }
 
-// Page is the rendered page as read by the shared DOM text reader.
+// Page is the rendered page as read by the shared DOM text reader. It is the
+// readiness probe (and PDF / empty-page evidence); the text the caller gets
+// comes from Session.Extract.
 type Page struct {
 	URL               string
 	Title             string
@@ -38,9 +45,13 @@ type Page struct {
 }
 
 // Session is one open fetch browser. Close is always called exactly once.
+// Extract is the one whole-page walk (dom.NativeExtract, kind text), scoped to
+// the first match of selector when it is not empty; it runs once per fetch,
+// after Read has seen the page rendered.
 type Session interface {
 	Events() <-chan Event
 	Read(ctx context.Context) (Page, error)
+	Extract(ctx context.Context, selector string) (dom.Extraction, error)
 	Close(ctx context.Context) error
 }
 

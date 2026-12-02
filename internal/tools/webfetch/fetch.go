@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/neterr"
 )
 
@@ -13,10 +14,13 @@ import (
 // after the first) each restart the settle wait.
 const maxLoads = 5
 
-// failure is a refusal that names its cause; code is the stable ERR- code.
+// failure is a refusal that names its cause; code is the stable ERR- code,
+// or the shared read-snapshot code (cursor_stale, size_limit, ...) with its
+// detail.
 type failure struct {
 	code    string
 	message string
+	detail  refusalDetail
 }
 
 func (f *failure) Error() string { return f.code + ": " + f.message }
@@ -31,12 +35,15 @@ type outcome struct {
 	settleMS      int64
 	readMS        int64
 	renderWaitMS  int64
+	extract       dom.Extraction // the whole text; empty for a PDF
+	extractMS     int64
 }
 
 // run loads the page in an already-open session: it waits for load
 // completion, then a settle during which later events still count, then
-// reads the rendered text. ctx carries the total deadline.
-func run(ctx context.Context, s Session) (outcome, *failure) {
+// probes until the page has rendered, then extracts the whole text once.
+// ctx carries the total deadline.
+func run(ctx context.Context, s Session, selector string) (outcome, *failure) {
 	var out outcome
 	events := s.Events()
 	began := time.Now()
@@ -83,6 +90,19 @@ func run(ctx context.Context, s Session) (outcome, *failure) {
 		return out, f
 	}
 	out.page = page
+	if pdfFailure(page) != nil {
+		return out, nil // refused by the caller; the viewer has no text to extract
+	}
+	extractBegan := time.Now()
+	extracted, err := s.Extract(ctx, selector)
+	out.extract = extracted
+	out.extractMS = time.Since(extractBegan).Milliseconds()
+	if err != nil {
+		if ctx.Err() != nil {
+			return out, timeoutFailure(ctx, "extracting the page text")
+		}
+		return out, extractFailure(err, selector)
+	}
 	return out, nil
 }
 
@@ -92,20 +112,20 @@ func (o *outcome) apply(ev Event) *failure {
 		o.loads++
 		o.httpStatus = ev.Aux
 	case EventLoadError:
-		return &failure{"ERR-WEB-FETCH-LOAD", "the page failed to load: " + neterr.Text(ev.Aux)}
+		return &failure{code: "ERR-WEB-FETCH-LOAD", message: "the page failed to load: " + neterr.Text(ev.Aux)}
 	case EventDownload:
-		return &failure{"ERR-WEB-FETCH-DOWNLOAD", "the URL is a download; downloads are refused"}
+		return &failure{code: "ERR-WEB-FETCH-DOWNLOAD", message: "the URL is a download; downloads are refused"}
 	case EventPopup:
 		o.popupsRefused++
 	case EventRenderGone:
-		return &failure{"ERR-WEB-FETCH-RENDERER", fmt.Sprintf("the page renderer process died (termination status %d)", ev.Aux)}
+		return &failure{code: "ERR-WEB-FETCH-RENDERER", message: fmt.Sprintf("the page renderer process died (termination status %d)", ev.Aux)}
 	}
 	return nil
 }
 
 func timeoutFailure(ctx context.Context, stage string) *failure {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &failure{"ERR-WEB-FETCH-TIMEOUT", "the caller's deadline ended the call while " + stage}
+		return &failure{code: "ERR-WEB-FETCH-TIMEOUT", message: "the caller's deadline ended the call while " + stage}
 	}
-	return &failure{"ERR-WEB-FETCH-CANCELLED", "the call was cancelled while " + stage}
+	return &failure{code: "ERR-WEB-FETCH-CANCELLED", message: "the call was cancelled while " + stage}
 }

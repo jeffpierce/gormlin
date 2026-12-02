@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -14,6 +16,10 @@ type fakeSession struct {
 	events chan Event
 	page   Page
 	closed bool
+}
+
+func (f *fakeSession) Extract(_ context.Context, selector string) (dom.Extraction, error) {
+	return dom.Extraction{URL: f.page.URL, Title: f.page.Title, Text: f.page.Text, Selector: selector}, nil
 }
 
 func (f *fakeSession) Events() <-chan Event               { return f.events }
@@ -33,11 +39,11 @@ func TestFetchFramesPageAndCloses(t *testing.T) {
 	s := &fakeSession{events: make(chan Event, 4), page: Page{URL: "https://example.com/final", Title: "T", Text: "hello", DocumentReadyState: "complete", Truncated: true, TruncationReasons: []string{"text_char_limit"}}}
 	s.events <- Event{Kind: EventPopup}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
-	res, err := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a?secret=1"))
+	res, err := handler(fakeOpener{s}, newGate(), nil, readsnap.New(readsnap.Options{}))(context.Background(), call("https://example.com/a?secret=1"))
 	if err != nil || res.IsError {
 		t.Fatalf("err=%v result=%+v", err, res)
 	}
-	for _, want := range []string{"http_status=200", "truncated=true", "popups_refused=1", "BEGIN UNTRUSTED CONTENT", "URL: https://example.com/final", "hello"} {
+	for _, want := range []string{"http_status=200", "total_chars=5", "last_page: true", "popups_refused=1", "BEGIN UNTRUSTED CONTENT", "URL: https://example.com/final", "hello"} {
 		if !strings.Contains(res.Content, want) {
 			t.Errorf("result missing %q:\n%s", want, res.Content)
 		}
@@ -52,12 +58,12 @@ func TestFetchRefusalsNameTheirCause(t *testing.T) {
 	for code, ev := range cases {
 		s := &fakeSession{events: make(chan Event, 1)}
 		s.events <- ev
-		res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("http://example.com"))
+		res, _ := handler(fakeOpener{s}, newGate(), nil, readsnap.New(readsnap.Options{}))(context.Background(), call("http://example.com"))
 		if !res.IsError || !strings.Contains(res.Content, code) || !s.closed {
 			t.Errorf("%s: closed=%v result=%+v", code, s.closed, res)
 		}
 	}
-	res, _ := handler(fakeOpener{}, newGate(), nil)(context.Background(), call("file:///etc/passwd"))
+	res, _ := handler(fakeOpener{}, newGate(), nil, readsnap.New(readsnap.Options{}))(context.Background(), call("file:///etc/passwd"))
 	if !res.IsError || !strings.Contains(res.Content, "bad scheme") {
 		t.Errorf("scheme refusal: %+v", res)
 	}
@@ -92,7 +98,7 @@ func TestGateRefusesPastQueueDepthAndSpacesStarts(t *testing.T) {
 func TestFetchPDFIsTypedNotSilentlyEmpty(t *testing.T) {
 	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/a.pdf", ContentType: "application/pdf", DocumentReadyState: "complete", BodyBytes: 4096}}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
-	res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a.pdf"))
+	res, _ := handler(fakeOpener{s}, newGate(), nil, readsnap.New(readsnap.Options{}))(context.Background(), call("https://example.com/a.pdf"))
 	for _, want := range []string{codePDFNotRead, "is a PDF", "4096 bytes", "text was not extracted"} {
 		if !res.IsError || !strings.Contains(res.Content, want) {
 			t.Errorf("pdf result missing %q: %+v", want, res)
@@ -103,8 +109,8 @@ func TestFetchPDFIsTypedNotSilentlyEmpty(t *testing.T) {
 func TestFetchEmptyNonPDFPageSaysSo(t *testing.T) {
 	s := &fakeSession{events: make(chan Event, 2), page: Page{URL: "https://example.com/", ContentType: "text/html; charset=utf-8", DocumentReadyState: "complete"}}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
-	res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/"))
-	for _, want := range []string{"text_chars=0", "document_ready_state=complete", "title_present=false", "content_type=text/html"} {
+	res, _ := handler(fakeOpener{s}, newGate(), nil, readsnap.New(readsnap.Options{}))(context.Background(), call("https://example.com/"))
+	for _, want := range []string{"total_chars=0", "document_ready_state=complete", "title_present=false", "content_type=text/html"} {
 		if res.IsError || !strings.Contains(res.Content, want) {
 			t.Errorf("empty-page result missing %q: %+v", want, res)
 		}

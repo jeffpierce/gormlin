@@ -53,7 +53,7 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
 			return Page{}, renderTimeout(bound)
 		}
-		return Page{}, &failure{"ERR-WEB-FETCH-READ", "the loaded page could not be read: " + err.Error()}
+		return Page{}, &failure{code: "ERR-WEB-FETCH-READ", message: "the loaded page could not be read: " + err.Error()}
 	}
 	page, failed := read()
 	if failed != nil {
@@ -91,8 +91,7 @@ func readRenderedPage(ctx context.Context, s Session, bound, interval time.Durat
 }
 
 func renderTimeout(bound time.Duration) *failure {
-	return &failure{"ERR-WEB-FETCH-RENDER-TIMEOUT",
-		fmt.Sprintf("the page did not reach document_ready_state=complete and render text within %s; retry the fetch", bound)}
+	return &failure{code: "ERR-WEB-FETCH-RENDER-TIMEOUT", message: fmt.Sprintf("the page did not reach document_ready_state=complete and render text within %s; retry the fetch", bound)}
 }
 
 func renderComplete(page Page) bool {
