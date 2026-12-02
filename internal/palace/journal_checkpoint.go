@@ -52,15 +52,29 @@ func encodeSnapshotFile(path string, engine *snapshotData) (engineDigests, error
 	return digests, nil
 }
 
-// writeSnapshotBytesLocked replaces <db>.gob with engine's encoding and
-// returns the digests of exactly the bytes written.
+// renameSnapshot is a test seam for the on-lock temp -> <db>.gob rename; it must stay os.Rename in production.
+var renameSnapshot = os.Rename
+
+// writeSnapshotBytesLocked is writeSnapshotTempLocked for the first journal of
+// a legacy database, which has no checkpoint trigger of its own.
 func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) (engineDigests, error) {
-	tmp := filepath.Join(s.dir, database+".gob.tmp")
+	return s.writeSnapshotTempLocked(database, engine, "journal_first")
+}
+
+// writeSnapshotTempLocked replaces <db>.gob with engine's encoding and returns
+// the digests of exactly the bytes written. The encoding goes to a temp of this
+// attempt's own (checkpointTempPath), so a temp another process holds open
+// after a failed attempt cannot block the next one. A temp that cannot be
+// removed is one WARN (checkpointTempLeft) on top of the caller's failure ERROR.
+func (s *Store) writeSnapshotTempLocked(database string, engine *snapshotData, trigger string) (engineDigests, error) {
+	tmp := checkpointTempPath(s.dir, database, engine.AppliedWALSequence)
 	digests, err := encodeSnapshotFile(tmp, engine)
 	if err != nil {
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp)) // encodeSnapshotFile removed it once; a temp still held is named here
 		return engineDigests{}, err
 	}
-	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
+	if err := renameSnapshot(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
+		s.checkpointTempLeft(database, trigger, tmp, removeCheckpointTemp(tmp))
 		return engineDigests{}, err
 	}
 	if err := syncStoreDir(s.dir); err != nil {
@@ -98,7 +112,7 @@ func (s *Store) checkpointJournalLocked(database string, engine *snapshotData, t
 	if err := s.prepareCheckpointSequenceLocked(database, engine); err != nil {
 		return err
 	}
-	digests, err := s.writeSnapshotBytesLocked(database, engine)
+	digests, err := s.writeSnapshotTempLocked(database, engine, trigger)
 	if outcome := (*checkpointOutcomeError)(nil); errors.As(err, &outcome) {
 		left = "the new snapshot (directory sync unconfirmed) and the old journal, whose frames up to it are skipped on replay"
 	}
