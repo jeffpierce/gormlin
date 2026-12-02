@@ -12,7 +12,7 @@ import (
 type IndexService struct {
 	store               *Store
 	ctx                 context.Context
-	cancel              context.CancelFunc
+	cancel              context.CancelCauseFunc
 	mu                  sync.Mutex
 	active              map[string]*indexWorkerHandle
 	autoActive          map[string]bool
@@ -42,7 +42,8 @@ func (s *IndexService) changed(database string) {
 type indexWorkerHandle struct {
 	runID     string
 	attempt   int
-	cancel    context.CancelFunc
+	cancel    context.CancelCauseFunc
+	stop      *seam.CancelRequest
 	preparing *indexPreparation
 }
 
@@ -69,7 +70,7 @@ func newIndexService(ctx context.Context, store *Store) *IndexService {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	owned, cancel := context.WithCancel(ctx)
+	owned, cancel := context.WithCancelCause(ctx)
 	return &IndexService{store: store, ctx: owned, cancel: cancel, active: map[string]*indexWorkerHandle{}, autoActive: map[string]bool{}, runtimeErrors: map[string]string{}, unresolvedDatabases: map[string]struct{}{}}
 }
 func (s *IndexService) Close() error {
@@ -79,12 +80,8 @@ func (s *IndexService) Close() error {
 	s.mu.Lock()
 	if !s.closed {
 		s.closed = true
-		s.cancel()
-		for _, handle := range s.active {
-			if handle != nil && handle.cancel != nil {
-				handle.cancel()
-			}
-		}
+		s.cancel(indexError(seam.CodeCancelled, seam.PhaseCancellation, seam.RetryNever,
+			"The Palace index service is shutting down.", seam.HostShutdownCauseType))
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
@@ -116,9 +113,9 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	// The run's identity is its own opaque id, never the caller's command_id:
 	// two callers may send one command_id, and derived embed commands key off the RunID.
 	runID := string(seam.NewOpaqueID())
-	probeCtx, cancelProbe := context.WithCancel(ctx)
-	stopLifetime := context.AfterFunc(s.ctx, cancelProbe)
-	defer func() { stopLifetime(); cancelProbe() }()
+	probeCtx, cancelProbe := context.WithCancelCause(ctx)
+	stopLifetime := context.AfterFunc(s.ctx, func() { cancelProbe(context.Cause(s.ctx)) })
+	defer func() { stopLifetime(); cancelProbe(nil) }()
 	if !s.reservePreparation(in, runID, key, cancelProbe) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetrySafeAfterBackoff, "Another index run is active for this database.", "index_run_active")
 	}
@@ -237,7 +234,10 @@ func (s *IndexService) launch(ctx context.Context, database, runID string, attem
 	if handle, exists := s.active[database]; exists && (handle == nil || handle.runID != runID || handle.cancel != nil) {
 		return false
 	}
-	runCtx, cancel := context.WithCancel(diag.ContextWithUnit(s.ctx, diag.UnitFrom(ctx)))
+	runCtx, cancel := context.WithCancelCause(diag.ContextWithUnit(s.ctx, diag.UnitFrom(ctx)))
+	if reserved := s.active[database]; reserved != nil && reserved.stop != nil {
+		cancel(*reserved.stop)
+	}
 	handle := &indexWorkerHandle{runID: runID, attempt: attempt, cancel: cancel}
 	s.active[database] = handle
 	s.wg.Add(1)

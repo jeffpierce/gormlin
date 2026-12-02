@@ -13,7 +13,7 @@ import (
 func (s *IndexService) runWorker(ctx context.Context, database, runID string, handle *indexWorkerHandle) {
 	defer s.wg.Done()
 	defer s.releaseHandle(database, handle)
-	defer handle.cancel()
+	defer handle.cancel(nil)
 	ctx, unit := s.startIndexRunUnit(ctx, database, runID, handle.attempt)
 	defer unit.End(nil)
 	committed := false         // a record of this attempt reached the snapshot
@@ -254,6 +254,13 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 		return err
 	}
 	s.changed(database)
+	if settled.State == indexStateInterrupted {
+		// A cancelled host parent can settle this worker before Close runs.
+		// The saved interrupted state identifies shutdown in either order.
+		unit.SetCause(seam.Cause{Code: seam.CodeCancelled, Source: "internal/palace",
+			Type: seam.HostShutdownCauseType, Phase: seam.PhaseCancellation,
+			Detail: "Gormlin shut down while this index run was running."})
+	}
 	indexRunSettled(unit, settled)
 	return nil
 }

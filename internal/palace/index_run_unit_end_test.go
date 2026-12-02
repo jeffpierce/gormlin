@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 func openUnitStore(t *testing.T) (*Store, *unitLogBuffer) {
 	t.Helper()
 	logs := new(unitLogBuffer)
-	store, err := Open(context.Background(), t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, nil)))
+	store, err := Open(context.Background(), t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,9 +53,7 @@ func wantRunEnd(t *testing.T, ev map[string]any, outcome seam.UnitOutcome, effec
 	}
 }
 
-// startBlockedRun starts a one-record run whose record embed blocks until
-// the worker's context ends, and returns once the worker is inside it.
-func startBlockedRun(t *testing.T, store *Store) (*IndexService, string) {
+func blockedIndexFixture(t *testing.T, store *Store) <-chan struct{} {
 	t.Helper()
 	entered := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +75,15 @@ func startBlockedRun(t *testing.T, store *Store) (*IndexService, string) {
 	if _, err := store.MutateMemory(writerCtx(primeAgent), saveMutation("save-blocked")); err != nil {
 		t.Fatal(err)
 	}
-	owner := NewIndexService(context.Background(), store)
+	return entered
+}
+
+// startBlockedRun starts a one-record run whose record embed blocks until
+// the worker's context ends, and returns once the worker is inside it.
+func startBlockedRun(t *testing.T, hostCtx context.Context, store *Store) (*IndexService, string) {
+	t.Helper()
+	entered := blockedIndexFixture(t, store)
+	owner := newIndexService(hostCtx, store)
 	t.Cleanup(func() { _ = owner.Close() })
 	started, err := owner.StartIndex(writerCtx(primeAgent), seam.PalaceIndexStart{CommandID: "idx-blocked", Database: "main", Mode: "all"})
 	if err != nil || started.Total != 1 {
@@ -91,30 +98,112 @@ func startBlockedRun(t *testing.T, store *Store) (*IndexService, string) {
 }
 
 func TestIndexRunStoppedEndsCancelled(t *testing.T) {
+	for _, tc := range []struct {
+		name, actor, via string
+		ctx              context.Context
+	}{
+		{"operator", seam.CancelActorOperator, "palace.index.control", seam.WithCancelActor(writerCtx(primeAgent), seam.CancelActorOperator, "palace.index.control")},
+		{"agent", primeAgent.Principal, "agent_tool_call", writerCtx(primeAgent)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, logs := openUnitStore(t)
+			owner, runID := startBlockedRun(t, context.Background(), store)
+			if _, err := owner.ControlIndex(tc.ctx, seam.PalaceIndexControl{CommandID: "stop-blocked", Database: "main", RunID: runID, Action: "stop"}); err != nil {
+				t.Fatal(err)
+			}
+			if settled := waitIndexRunSettled(t, owner, runID); settled.State != seam.PalaceIndexState(indexStateStopped) {
+				t.Fatalf("run settled as %s, want stopped", settled.State)
+			}
+			_ = owner.Close()
+			wantIndexRunCancellation(t, onlyRunEvent(t, logs, runID), indexStateStopped, tc.actor, tc.via)
+		})
+	}
+}
+
+type indexChangeCallback func(seam.StateTopic, string)
+
+func (f indexChangeCallback) Changed(topic seam.StateTopic, scope string, _ int64) {
+	f(topic, scope)
+}
+
+func TestIndexRunStoppedBeforeLaunchKeepsFirstRequester(t *testing.T) {
 	store, logs := openUnitStore(t)
-	owner, runID := startBlockedRun(t, store)
-	if _, err := owner.ControlIndex(writerCtx(primeAgent), seam.PalaceIndexControl{CommandID: "stop-blocked", Database: "main", RunID: runID, Action: "stop"}); err != nil {
-		t.Fatal(err)
+	blockedIndexFixture(t, store)
+	owner := newIndexService(context.Background(), store)
+	defer owner.Close()
+	var changes atomic.Int32
+	owner.SetStateChangeSink(indexChangeCallback(func(topic seam.StateTopic, database string) {
+		if topic != seam.StateTopicPalaceIndex || changes.Add(1) != 2 {
+			return
+		}
+		// The first push announced preparation. This push is synchronous
+		// after queued is saved and before StartIndex launches its worker.
+		agent := writerCtx(primeAgent)
+		run, err := owner.ControlIndex(agent, seam.PalaceIndexControl{
+			CommandID: "first-stop", Database: database, Action: "stop",
+		})
+		if err != nil || run.State != indexStateStopping {
+			t.Errorf("first Stop = %+v, %v; want stopping", run, err)
+			return
+		}
+		operator := seam.WithCancelActor(agent, seam.CancelActorOperator, "palace.index.control")
+		if _, err := owner.ControlIndex(operator, seam.PalaceIndexControl{
+			CommandID: "repeat-stop", Database: database, RunID: run.RunID, Action: "stop",
+		}); err != nil {
+			t.Errorf("repeat Stop: %v", err)
+		}
+	}))
+	started, err := owner.StartIndex(writerCtx(primeAgent), seam.PalaceIndexStart{
+		CommandID: "queued-before-stop", Database: "main", Mode: "all",
+	})
+	if err != nil || started.Total != 1 {
+		t.Fatalf("start = %+v, %v", started, err)
 	}
-	if settled := waitIndexRunSettled(t, owner, runID); settled.State != seam.PalaceIndexState(indexStateStopped) {
-		t.Fatalf("run settled as %s, want stopped", settled.State)
-	}
+	waitIndexRunSettled(t, owner, started.RunID)
 	_ = owner.Close()
-	ev := onlyRunEvent(t, logs, runID)
-	wantRunEnd(t, ev, seam.UnitOutcomeCancelled, seam.EffectCommitted, "INFO")
-	if unitGroup(ev, "fields")["run_state"] != indexStateStopped || ev["cause"] != nil {
-		t.Fatalf("stopped run event = %v, want run_state stopped and no cause", ev)
+	ev := onlyRunEvent(t, logs, started.RunID)
+	wantIndexRunCancellation(t, ev, indexStateStopped, primeAgent.Principal, "agent_tool_call")
+	if unitGroup(ev, "counts")["records_attempted"] != nil || unitGroup(ev, "fields")["run_pending"] != float64(1) {
+		t.Fatalf("queued Stop attempted a record: %v", ev)
 	}
 }
 
 func TestIndexRunInterruptedByShutdownEndsCancelled(t *testing.T) {
-	store, logs := openUnitStore(t)
-	owner, runID := startBlockedRun(t, store)
-	_ = owner.Close() // shutdown cancels the worker mid-embed and waits for it
-	ev := onlyRunEvent(t, logs, runID)
+	for _, parentFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parent_first=%t", parentFirst), func(t *testing.T) {
+			store, logs := openUnitStore(t)
+			hostCtx, stopHost := context.WithCancel(context.Background())
+			defer stopHost()
+			owner, runID := startBlockedRun(t, hostCtx, store)
+			if parentFirst {
+				stopHost()
+				// Prove the worker has already settled before Close can
+				// supply the typed service cancellation.
+				if run := waitIndexRunSettled(t, owner, runID); run.State != indexStateInterrupted {
+					t.Fatalf("run settled as %s, want interrupted", run.State)
+				}
+			}
+			_ = owner.Close()
+			ev := onlyRunEvent(t, logs, runID)
+			wantRunEnd(t, ev, seam.UnitOutcomeCancelled, seam.EffectCommitted, "DEBUG")
+			fields, cause := unitGroup(ev, "fields"), unitGroup(ev, "cause")
+			if fields["run_state"] != indexStateInterrupted || fields["cancel_requested"] != nil ||
+				fields["cancel_requested_by"] != nil || fields["cancel_via"] != nil ||
+				cause["type"] != seam.HostShutdownCauseType || cause["code"] != string(seam.CodeCancelled) {
+				t.Fatalf("run event = %v, want interrupted by host shutdown with no cancel request", ev)
+			}
+		})
+	}
+}
+
+func wantIndexRunCancellation(t *testing.T, ev map[string]any, state, actor, via string) {
+	t.Helper()
 	wantRunEnd(t, ev, seam.UnitOutcomeCancelled, seam.EffectCommitted, "INFO")
-	if unitGroup(ev, "fields")["run_state"] != indexStateInterrupted || ev["cause"] != nil {
-		t.Fatalf("interrupted run event = %v, want run_state interrupted and no cause", ev)
+	fields := unitGroup(ev, "fields")
+	if fields["run_state"] != state || fields["cancel_requested"] != true ||
+		fields["cancel_requested_by"] != actor || fields["cancel_via"] != via ||
+		unitGroup(ev, "cause")["type"] != "cancel_requested" || fields["context_cause"] != nil {
+		t.Fatalf("run event = %v, want %s requested by %s via %s", ev, state, actor, via)
 	}
 }
 
@@ -122,7 +211,7 @@ func TestIndexRunInterruptedByShutdownEndsCancelled(t *testing.T) {
 // launch would, so a test can hand it a run in any saved state.
 func runWorkerNow(owner *IndexService, runID string, attempt int) {
 	owner.wg.Add(1)
-	owner.runWorker(context.Background(), "main", runID, &indexWorkerHandle{runID: runID, attempt: attempt, cancel: func() {}})
+	owner.runWorker(context.Background(), "main", runID, &indexWorkerHandle{runID: runID, attempt: attempt, cancel: func(error) {}})
 }
 
 func TestIndexRunWorkerForSettledRunEndsSuperseded(t *testing.T) {

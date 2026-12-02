@@ -78,7 +78,7 @@ func (r *Router) routePalaceIndex(env Envelope, deps Deps, log *slog.Logger) {
 			var control seam.PalaceIndexControl
 			err = decodePalaceIndex(env.Payload, &control)
 			if err == nil {
-				body, err = deps.PalaceIndex.ControlIndex(ctx, control)
+				body, err = deps.PalaceIndex.ControlIndex(seam.WithCancelActor(ctx, seam.CancelActorOperator, "palace.index.control"), control)
 			}
 		default:
 			err = errors.New("unknown Palace index schema")
