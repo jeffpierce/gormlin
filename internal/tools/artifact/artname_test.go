@@ -88,3 +88,16 @@ func TestExplicitFilenamePreservesLanguageHint(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitFilenamePreservesCodeFamilyHint(t *testing.T) {
+	s, ctx := testStore(t), testContext("")
+	const name = "script.txt"
+	created := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "create", "filename": name, "family": "code", "content": "print('hello')\n"}))
+	if created.Filename != name || created.Family != "code" || created.Language != "" {
+		t.Errorf("create got %s/%s/%q, want %s/code with no language", created.Filename, created.Family, created.Language, name)
+	}
+	updated := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "update", "id": created.ID, "filename": name, "family": "code", "content": "print('again')\n"}))
+	if updated.Filename != name || updated.Family != "code" || updated.Language != "" {
+		t.Errorf("update got %s/%s/%q, want %s/code with no language", updated.Filename, updated.Family, updated.Language, name)
+	}
+}

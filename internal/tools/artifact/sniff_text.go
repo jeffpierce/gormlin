@@ -17,7 +17,7 @@ func sniffText(data []byte, name string, ext detected, known bool, familyHint, k
 			ext.extension = strings.ToLower(suffix)
 			return ext
 		}
-		if languageHint != "" {
+		if familyHint == "code" || languageHint != "" {
 			return detected{"code", "text/plain", strings.ToLower(suffix), languageHint}
 		}
 		return detected{"text", "text/plain", strings.ToLower(suffix), ""}
