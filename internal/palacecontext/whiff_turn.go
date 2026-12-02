@@ -19,7 +19,8 @@ type turnWhiff struct {
 	session       string
 	topic         map[string]struct{}
 	previousTopic map[string]struct{}
-	// skip names why no whiff ran, for the prepared line ("" when one ran).
+	// skip names why no whiff ran, for the prepared line ("" when the own
+	// query ran; own_query_skipped:<reason> when only the previous turn's did).
 	skip string
 	// standIn: an estimate carries the last real turn's previous-turn whiffs.
 	standIn bool
@@ -76,7 +77,9 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 		if !contextQuery || req.Database == "" || s.whiff == nil || ctx.Err() != nil {
 			return turn
 		}
-		turn.skip = ""
+		// Only the previous turn's query runs: the prepared line still names
+		// why the own one did not (w2ctx2 review a5 nit: it read "").
+		turn.skip = "own_query_skipped:" + turn.skip
 	case req.Database == "":
 		// No personal scope was resolved, so no whiff was attempted. An
 		// invalid workspace route is already recorded as a bootstrap failure.
@@ -158,7 +161,8 @@ func (t *turnWhiff) notePreviousDegraded(ctx context.Context, payload WhiffResul
 // topic of the query that found it, and keeps the rendered previous-turn
 // whiffs as the meter estimate's size stand-in. An estimate records nothing.
 // attrs are the prepared line's keys for what the whiff ran: whiff_skip says
-// why none ran ("" when one did), previous_turn_whiff_count how many of
+// why none ran ("" when the own query did, own_query_skipped:<reason> when
+// only the previous turn's did), previous_turn_whiff_count how many of
 // whiff_count came from the previous turn, previous_turn_standin that an
 // estimate counted the last real turn's instead of retrieving,
 // previous_turn_degraded_cause why the previous-turn query degraded.

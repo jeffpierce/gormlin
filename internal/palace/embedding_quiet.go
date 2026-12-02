@@ -20,6 +20,22 @@ func WithSupplementEmbedding(ctx context.Context) context.Context {
 }
 
 func supplementEmbedding(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
 	quiet, _ := ctx.Value(quietEmbeddingFailureKey{}).(bool)
 	return quiet
+}
+
+// supplementProjectionLevel is the level of a projection-source failure the
+// Store logs for a caller: a supplement's (the previous-turn whiff query's
+// ctx) WARN becomes INFO with failure_level=supplement, so one unreadable
+// database adds no WARN per follow-up turn (w2ctx2 review a5: 'k' went from 0
+// to 1 'palace projection source' WARN per turn against 438aa4c41). Database,
+// operation and cause stay on the line; every other caller keeps its level.
+func supplementProjectionLevel(ctx context.Context, level string) (string, []any) {
+	if level == "warn" && supplementEmbedding(ctx) {
+		return "info", []any{"failure_level", "supplement"}
+	}
+	return level, nil
 }

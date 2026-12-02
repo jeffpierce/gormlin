@@ -83,7 +83,8 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 	}
 	s.mu.Unlock()
 	if err != nil {
-		s.projectionDiagnostic(unavailableLevel(err), "projection_acquire", database, Generation{}, started, "unavailable", err.Error())
+		level, quiet := supplementProjectionLevel(ctx, unavailableLevel(err))
+		s.projectionDiagnostic(level, "projection_acquire", database, Generation{}, started, "unavailable", err.Error(), quiet...)
 		return nil, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	level, logged := acquireLevel(news, started)
@@ -119,7 +120,8 @@ func (s *Store) AcquireViews(ctx context.Context, databases []string) (ViewSet, 
 				acquired.Release()
 			}
 			s.mu.Unlock()
-			s.projectionDiagnostic(unavailableLevel(acquireErr), "projection_acquire_set", database, Generation{}, started, "unavailable", acquireErr.Error(), "databases", len(names))
+			level, quiet := supplementProjectionLevel(ctx, unavailableLevel(acquireErr))
+			s.projectionDiagnostic(level, "projection_acquire_set", database, Generation{}, started, "unavailable", acquireErr.Error(), append([]any{"databases", len(names)}, quiet...)...)
 			return nil, projectionUnavailable("A named Palace database in the set is unavailable.", CauseProjectionUnavailable)
 		}
 		views[database] = view
@@ -145,7 +147,8 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 	defer s.mu.Unlock()
 	raw, wal, err := s.readPublishedArtifactsLocked(database)
 	if err != nil {
-		s.projectionDiagnostic(unavailableLevel(err), "projection_generation", database, Generation{}, started, "unavailable", err.Error())
+		level, quiet := supplementProjectionLevel(ctx, unavailableLevel(err))
+		s.projectionDiagnostic(level, "projection_generation", database, Generation{}, started, "unavailable", err.Error(), quiet...)
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	digest := journalGenerationDigest(raw, wal)
@@ -155,7 +158,8 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 	}
 	snap, _, err := replayJournalArtifacts(raw, wal, database)
 	if err != nil {
-		s.projectionDiagnostic("warn", "projection_generation", database, Generation{}, started, "unavailable", err.Error())
+		level, quiet := supplementProjectionLevel(ctx, "warn")
+		s.projectionDiagnostic(level, "projection_generation", database, Generation{}, started, "unavailable", err.Error(), quiet...)
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	generation := s.generationLocked(database, digest, snap.GraphRevision)
