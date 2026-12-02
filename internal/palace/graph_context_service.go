@@ -47,7 +47,7 @@ type GraphContextResult struct {
 // triple alongside the result. It keys freshness on Digest — the stage reads
 // memory subject, content and the foundational flag — and never bumps access
 // tracking.
-func (svc *GraphContextService) Context(ctx context.Context, database string, seedIDs []int64, depth int, mode string) (GraphContextResult, error) {
+func (svc *GraphContextService) Context(ctx context.Context, database string, seedIDs []int64, depth int, mode string, activeOnly bool) (GraphContextResult, error) {
 	started := time.Now()
 	view, err := svc.source.AcquireView(ctx, database)
 	if err != nil {
@@ -56,7 +56,8 @@ func (svc *GraphContextService) Context(ctx context.Context, database string, se
 	}
 	defer view.Release()
 
-	built, err := BuildGraphContext(ctx, view, seedIDs, depth, mode)
+	derived := similarityDerivedFor(ctx, svc.source, view)
+	built, err := BuildGraphContextScoped(ctx, view, seedIDs, depth, mode, derived, activeOnly)
 	if err != nil {
 		svc.diagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", depth, mode)
 		return GraphContextResult{}, err
@@ -65,7 +66,9 @@ func (svc *GraphContextService) Context(ctx context.Context, database string, se
 	generation := view.Generation()
 	svc.diagnostic(database, generation, started, "success", "graph_context_built", depth, mode,
 		"node_count", len(built.Nodes), "total_edges", built.TotalEdges,
-		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes)
+		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes,
+		"edge_class_counts", built.ClassCounts, "derived_edges", built.DerivedEdges, "similarity_state", built.SimilarityState,
+		"similarity_pending_seeds", built.PendingSeeds, "active_only", activeOnly, "skipped_archived", built.SkippedArchived)
 
 	return GraphContextResult{
 		Context:           built,

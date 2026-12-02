@@ -18,7 +18,12 @@ func similarityCoverageMatches(sim seam.PalaceSimilarityNeighborsReply, cov seam
 		sim.Cohort.Dimensions == cov.Cohort.Dimensions
 }
 
-func coverageCompleted(state string) bool { return state == "ready" || state == "stale" }
+// "pending" is a ready projection answering for one memory whose vector has not
+// landed yet (internal/palace/similarity_pending.go): its snapshot, cohort and
+// counts are the projection's, so the coverage join still holds.
+func coverageCompleted(state string) bool {
+	return state == "ready" || state == "stale" || state == "pending"
+}
 
 func similarityCoverageUnavailable(reason string) error {
 	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseRouting, Retryability: seam.RetryExplicitPolicyOnly,

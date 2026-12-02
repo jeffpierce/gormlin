@@ -14,6 +14,9 @@ type PalaceGraphQuery struct {
 	Direction PalaceGraphDirection `json:"direction"`
 	Offset    int                  `json:"offset"`
 	Limit     int                  `json:"limit"`
+	// Intent is "current" (the default) or "historical": under current a row
+	// whose other end is archived is not listed (Jeff 2026-12-01 14:00 PT).
+	Intent string `json:"intent,omitempty"`
 }
 
 type PalaceGraphMemory struct {
@@ -38,6 +41,8 @@ type PalaceGraphEdge struct {
 	// AuthoredBy is who authored this relationship row. It is distinct from
 	// the legacy classification creator tag, which is never exposed as a writer.
 	AuthoredBy *WrittenBy `json:"authored_by,omitempty"`
+	// Derived is true for a projection-derived edge that is not stored.
+	Derived bool `json:"derived,omitempty"`
 }
 
 type PalaceGraphPage struct {
@@ -50,4 +55,15 @@ type PalaceGraphPage struct {
 	Offset        int                  `json:"offset"`
 	Limit         int                  `json:"limit"`
 	ObservedAt    string               `json:"observed_at"`
+	// DerivedEdges are the similarity projection's neighbors of this memory in
+	// the requested direction (relation "similar", class "similarity",
+	// strength = cosine), clearly apart from the stored, paged Edges. They are
+	// not stored and not paged. DerivedState is "ready" or why they are absent.
+	DerivedEdges []PalaceGraphEdge `json:"derived_edges"`
+	DerivedState string            `json:"derived_state"`
+	// Intent is the intent the page was read under; under current, rows whose
+	// other end is archived are left out of Edges and Total and counted in
+	// SkippedArchived.
+	Intent          string `json:"intent"`
+	SkippedArchived int    `json:"skipped_archived,omitempty"`
 }

@@ -41,6 +41,7 @@ type Service struct {
 	whiff       ScopedWhiff
 	habituation *toolface.SessionHabituation
 	log         *slog.Logger
+	degraded    degradedOutage // one WARN per outage of degraded turns
 }
 
 var _ seam.PalaceTurnContextService = (*Service)(nil)
@@ -197,9 +198,11 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
 			"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause)
+		s.degraded.recover(s.log, "module", "palace", "config_revision", req.ConfigRevision, "conversation_id", req.ConversationID)
 		return out, nil
 	}
-	s.log.Warn("palace automatic context degraded", "module", "palace", "cause_type", "read_unavailable_or_render_failed",
+	whiffOwned := failed.whiff && !failed.bootstrap && !failed.personal && !failed.render && data.WhiffStatus == "degraded"
+	s.degraded.fail(s.log, degradedCause(failed, data), whiffOwned, "module", "palace", "cause_type", "read_unavailable_or_render_failed",
 		"config_revision", req.ConfigRevision, "conversation_id", req.ConversationID,
 		"bootstrap_failed", failed.bootstrap, "whiff_failed", failed.whiff, "personal_failed", failed.personal, "render_failed", failed.render,
 		"bootstrap_read", out.BootstrapRead, "whiff_count", out.WhiffCount,

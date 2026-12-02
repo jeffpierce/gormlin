@@ -71,9 +71,13 @@ func (s *IndexService) registerAuto() {
 		s.store.mu.Lock()
 		engine, err := s.store.readExistingEngineLocked(database)
 		queued := err == nil && hasQueuedAutoEmbeds(engine)
+		retry := err == nil && hasRetryableAutoEmbeds(engine)
 		s.store.mu.Unlock()
 		if queued {
 			pending = append(pending, database)
+		}
+		if retry {
+			s.scheduleAutoRetry(database, "failed_before_open", false) // INFO re-arm, nothing failed here yet
 		}
 	}
 	for _, database := range pending {
@@ -82,6 +86,7 @@ func (s *IndexService) registerAuto() {
 }
 
 func (s *IndexService) detachAuto() {
+	s.stopAutoRetries()
 	if s.store == nil {
 		return
 	}
@@ -166,6 +171,11 @@ func (s *IndexService) runAuto(database string) {
 		}
 		s.store.semanticDiagnostic("info", "palace automatic embedding", "action", "auto_embed", "command_id", job.CommandID,
 			"database", database, "memory_id", id, "updated_at", job.UpdatedAt, "outcome", state, "cause", cause)
+		if autoEmbedRetryable(autoEmbedJob{State: state, Cause: cause}) {
+			s.scheduleAutoRetry(database, cause, true)
+		} else if state == "indexed" {
+			s.resetAutoRetry(database)
+		}
 	}
 }
 

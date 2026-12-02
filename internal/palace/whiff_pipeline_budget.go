@@ -52,6 +52,7 @@ type whiffReport struct {
 	generations   []string // database:sequence/digest-prefix of each View the run held
 	causes        map[string]*whiffCause
 	order         []string
+	owned         map[string]bool // lost causes whose WARN another owner logs (whiff_outage_owner.go)
 	slowStage     string
 	slowStageHeld time.Duration
 }

@@ -109,15 +109,35 @@ func TestAPolicyEditDiscardsTheBuiltSimilarityState(t *testing.T) {
 	}
 }
 
-// A REVISION bump with the same four knob values also discards. It has to: the reply
-// carries ConfigRevision, so serving the old state would name a revision the state was
-// not built at even though the numbers happen to match.
-func TestAConfigRevisionBumpAloneDiscards(t *testing.T) {
+// A REVISION bump with the same four knob values is STALENESS, not a discard
+// (Option C, Jeff 2026-12-01: a full rebuild only on a threshold/top-K/model/
+// cohort change). A stamped read says "stale" and still names the revision the
+// state was built at, so it never claims the new one; a current read restamps the
+// state at the new revision with no full rebuild (built_at is unchanged).
+func TestAConfigRevisionBumpAloneIsStaleThenRestamped(t *testing.T) {
 	f := newFreshnessFixture(t)
 	f.build(t)
+	ctx := context.Background()
+	before, err := f.service.SimilarityStats(ctx, seam.PalaceSimilarityStatsRequest{Database: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.revision = 9
-	if state := f.stampedState(t); state != string(ProjectionEmpty) {
-		t.Fatalf("after a revision bump a stamped read = %q, want empty", state)
+	stamped, err := f.service.SimilarityStats(ctx, seam.PalaceSimilarityStatsRequest{Database: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stamped.State != string(ProjectionStale) || stamped.ConfigRevision != 4 {
+		t.Fatalf("after a revision bump a stamped read = %q at revision %d, want stale at 4", stamped.State, stamped.ConfigRevision)
+	}
+	current, err := f.service.SimilarityStats(ctx, seam.PalaceSimilarityStatsRequest{Database: "main",
+		Freshness: seam.PalaceSimilarityFreshnessCurrent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.State != string(ProjectionReady) || current.ConfigRevision != 9 || current.BuiltAt != before.BuiltAt {
+		t.Fatalf("current read after a revision bump = %q rev %d built_at %q, want ready rev 9 built_at %q (no full rebuild)",
+			current.State, current.ConfigRevision, current.BuiltAt, before.BuiltAt)
 	}
 }
 

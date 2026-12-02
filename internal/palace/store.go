@@ -41,6 +41,7 @@ type Store struct {
 	similarityMu          sync.Mutex
 	similarityClosed      bool
 	similarityProjections map[*SimilarityProjection]struct{}
+	similarityPrimary     *SimilarityProjection // most recently registered; graph/recall traversal reads it
 	// cite holds citation edge follow-ups still pending and their retry loop
 	// (citation_edges_retry.go); guarded by mu.
 	cite citationRetryState

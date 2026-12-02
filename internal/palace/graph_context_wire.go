@@ -72,7 +72,11 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 			"The Palace graph context mode must be summary or full.", "graph_context_mode_invalid")
 	}
 
-	result, err := svc.Context(ctx, in.Database, in.SeedIDs, depth, mode)
+	_, activeOnly, err := graphReadIntent(in.Intent)
+	if err != nil {
+		return seam.PalaceGraphContextReply{}, err
+	}
+	result, err := svc.Context(ctx, in.Database, in.SeedIDs, depth, mode, activeOnly)
 	if err != nil {
 		return seam.PalaceGraphContextReply{}, err
 	}
@@ -89,7 +93,9 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		// lower-bound label is added, and only where the stage documents one.
 		TotalEdges: built.TotalEdges, Truncated: built.Truncated,
 		OmittedNodes: built.OmittedNodes, OmittedNodesLowerBound: depth != 1,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState,
+		SimilarityPendingSeeds: built.PendingSeeds, SkippedArchived: built.SkippedArchived}
 	return reply, nil
 }
 
@@ -124,7 +130,7 @@ func graphContextEdgesWire(edges []GraphEdge) []seam.PalaceGraphContextEdge {
 	out := make([]seam.PalaceGraphContextEdge, 0, len(edges))
 	for _, edge := range edges {
 		out = append(out, seam.PalaceGraphContextEdge{Source: edge.Source, Target: edge.Target,
-			RelationType: edge.Type, Strength: edge.Strength})
+			RelationType: edge.Type, Strength: edge.Strength, Class: edge.Class.String(), Derived: edge.Derived})
 	}
 	return out
 }
@@ -171,7 +177,9 @@ func (svc *GraphContextService) ExpandGraph(ctx context.Context, in seam.PalaceG
 		CapHits:      graphExpandCapHitsWire(result.Walk.CapHits),
 		Decisions:    graphExpandDecisionsWire(result.Decisions),
 		VisitedNodes: result.Walk.VisitedNodes, LiftRefused: result.LiftRefused,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		EdgeClassCounts: result.ClassCounts, SimilarityState: result.SimilarityState,
+		SkippedArchived: result.SkippedArchived}, nil
 }
 
 // graphExpandPathsWire renders each walked path with its receipt verdict. A path

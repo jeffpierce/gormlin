@@ -41,10 +41,12 @@ import (
 )
 
 // The ruled defaults, copied from the four catalog rows, which took them from
-// the earlier implementation's live DefaultAutoLinkThreshold and autoLinkTopK. A ported state
-// therefore contains what that index contained.
+// the earlier implementation's live DefaultAutoLinkThreshold and autoLinkTopK,
+// except the threshold: 0.65 since 2026-12-01 (Jeff, Option C), because the
+// projection compares documents with documents and the measured doc-vs-doc
+// cross-topic maximum is 0.604; 0.60 was a query-vs-document workaround.
 const (
-	defaultPalaceSimilarityThreshold         = 0.60
+	defaultPalaceSimilarityThreshold         = 0.65
 	defaultPalaceSimilarityTopK              = 10
 	defaultPalaceSimilarityMargin            = 0.0
 	defaultPalaceSimilarityRequireReciprocal = false

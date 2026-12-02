@@ -30,4 +30,5 @@ func (s *Store) databaseWritten(database string) {
 	if database == AgentsDatabase {
 		s.agentsWritten.WakeAll()
 	}
+	s.notifySimilarityWritten(database)
 }

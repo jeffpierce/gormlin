@@ -19,9 +19,20 @@ const (
 )
 
 // QueryGraph is a read-only projection of the native edge indexes.  The
-// snapshot remains behind the Palace lock for the whole projection, so no
-// endpoint or relationship can be assembled from different generations.
+// snapshot remains behind the Palace lock for the whole stored page, so no
+// endpoint or relationship can be assembled from different generations. The
+// derived similar edges are added after the lock is released
+// (graph_query_derived.go), apart from the paged stored Edges.
 func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.PalaceGraphPage, error) {
+	page, err := s.queryGraphStored(ctx, in)
+	if err != nil {
+		return page, err
+	}
+	s.addDerivedGraphEdges(ctx, &page, in.MemoryID)
+	return page, nil
+}
+
+func (s *Store) queryGraphStored(ctx context.Context, in seam.PalaceGraphQuery) (seam.PalaceGraphPage, error) {
 	started := time.Now()
 	if s == nil {
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace graph service is unavailable.", "store_unavailable")
@@ -38,6 +49,10 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	}
 	if direction != "outgoing" && direction != "incoming" && direction != "both" {
 		return seam.PalaceGraphPage{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph direction is invalid.", "invalid_direction")
+	}
+	intent, activeOnly, err := graphReadIntent(in.Intent)
+	if err != nil {
+		return seam.PalaceGraphPage{}, err
 	}
 	limit := in.Limit
 	if limit == 0 {
@@ -75,6 +90,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 		s.graphDiagnostic(in, string(direction), 0, "malformed", err.Error(), time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryAfterUserAction, "The named Palace snapshot contains an invalid relationship.", "snapshot_malformed")
 	}
+	edges, skippedArchived := graphQueryActiveEdges(engine, in.MemoryID, edges, activeOnly)
 	sort.SliceStable(edges, func(i, j int) bool { return graphEdgeLess(edges[i], edges[j]) })
 	total := len(edges)
 	start := in.Offset
@@ -97,7 +113,7 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	s.graphDiagnostic(in, string(direction), total, "success", "", time.Since(started))
 	return seam.PalaceGraphPage{Database: in.Database, Memory: s.graphMemoryWire(*root), GraphRevision: engine.GraphRevision, Direction: direction,
-		Edges: out, Total: total, Offset: in.Offset, Limit: limit, ObservedAt: now}, nil
+		Edges: out, Total: total, Offset: in.Offset, Limit: limit, ObservedAt: now, Intent: intent, SkippedArchived: skippedArchived}, nil
 }
 
 func collectGraphEdges(ctx context.Context, engine *snapshotData, root int64, direction string) ([]*Edge, error) {

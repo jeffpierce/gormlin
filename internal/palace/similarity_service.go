@@ -188,10 +188,7 @@ func (s *SimilarityService) neighbors(ctx context.Context, unit *diag.Unit, in s
 		page = all[:limit]
 	}
 
-	wire := make([]seam.PalaceSimilarityRecord, 0, len(page))
-	for _, record := range page {
-		wire = append(wire, seam.PalaceSimilarityRecord{TargetID: record.Target, Score: record.Score, Rank: record.Rank, Reciprocal: record.Reciprocal, Margin: record.Margin})
-	}
+	wire := similarityWireRecords(page)
 	reply := seam.PalaceSimilarityNeighborsReply{
 		Database:        in.Database,
 		LimitAdjustment: limitAdjustment,

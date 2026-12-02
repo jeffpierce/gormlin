@@ -220,14 +220,22 @@ func (s *RecallService) applyExpansion(ctx context.Context, local *recallLocal, 
 		log.Warn("recall_graph", "cause", "unrecognized_authority_intent", "effect", "graph expansion skipped")
 		return
 	}
+	// Stored rows of every walkable class plus the similarity projection's
+	// derived "similar" edges, current at this View (Option C).
+	derived := similarityDerivedFor(ctx, s.source, local.view)
+	claims := append(append([]ClassedSemanticEdge(nil), local.graphClaims...), derived.claims(local.database)...)
+	claims, skippedArchived := recallScopedClaims(local.view, local.database, claims, normalized.Filter.Archive == seam.PalaceRecallArchiveActive)
+	counts := graphClaimClassCounts(claims)
 	expanded, bundle := ApplyGraphStage(ctx, local.view, local.database, local.pool, local.accepted,
-		local.intent, local.authorityClaims, local.graphClaims, normalized.Opts, cohort, vector, s.log)
+		local.intent, local.authorityClaims, claims, normalized.Opts, cohort, vector, s.log)
 	local.expanded, local.graphBundle = expanded, bundle
 	packed, tokens := 0, 0
 	if bundle != nil {
 		packed, tokens = len(bundle.Items), bundle.UsedTokens
+		bundle.EdgeClassCounts, bundle.SimilarityState, bundle.SkippedArchived = counts, derived.state, skippedArchived
 	}
-	log.Debug("recall_graph", "seeds", len(local.accepted), "admitted", len(expanded), "packed", packed, "tokens", tokens)
+	log.Debug("recall_graph", "seeds", len(local.accepted), "admitted", len(expanded), "packed", packed, "tokens", tokens,
+		"edge_class_counts", counts, "similarity_state", derived.state, "skipped_archived", skippedArchived)
 }
 
 func recallTopRank(fused []FusedCandidate) int {

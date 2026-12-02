@@ -47,8 +47,26 @@ type SimilarityPolicy struct {
 // autoLinkTopK (dbmanager_similarity.go's similarityProjectionPolicy), so a
 // ported state contains what the earlier index contained until the
 // configuration authority owner wires a live palace.similarity.* reader.
+//
+// The threshold moved from 0.60 to 0.65 on 2026-12-01 (Jeff, Option C): the
+// projection compares stored documents with each other, and measured
+// doc-vs-doc on qwen3-embedding:0.6b the cross-topic maximum is 0.604, so 0.60
+// admitted unrelated pairs. 0.60 was the earlier query-vs-document workaround.
 func DefaultSimilarityPolicy() SimilarityPolicy {
-	return SimilarityPolicy{Threshold: 0.60, TopK: 10, Margin: 0, RequireReciprocal: false}
+	return SimilarityPolicy{Threshold: 0.65, TopK: 10, Margin: 0, RequireReciprocal: false}
+}
+
+// SimilarityDuplicateBand is the score at and above which a neighbor is
+// reported as a near-duplicate rather than merely similar (doc-vs-doc: a
+// one-sentence edit measured 0.963, a paraphrase 0.865).
+const SimilarityDuplicateBand = 0.95
+
+// similarityBand names a score's band for the wire.
+func similarityBand(score float64) string {
+	if score >= SimilarityDuplicateBand {
+		return "duplicate"
+	}
+	return "similar"
 }
 
 // SimilarityQueryOptions bounds a neighborhood read.

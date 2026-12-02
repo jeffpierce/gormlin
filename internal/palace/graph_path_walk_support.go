@@ -37,7 +37,10 @@ func walkSortedUniqueSeeds(seeds []NodeRef) ([]NodeRef, error) {
 func walkBuildAdjacency(edges []ClassedSemanticEdge) map[NodeRef][]walkCandidate {
 	adjacency := make(map[NodeRef][]walkCandidate)
 	for _, edge := range edges {
-		if edge.Class != EdgeClassSemantic || edge.Retracted {
+		// Every stored class and the derived similar edges are offered to the
+		// policy (Jeff 2026-12-01, "no edges means no graph"); only a retracted
+		// row is dropped here.
+		if edge.Retracted {
 			continue
 		}
 		row := walkCloneEdge(edge)
@@ -59,15 +62,22 @@ func walkBuildAdjacency(edges []ClassedSemanticEdge) map[NodeRef][]walkCandidate
 func walkWalkableCandidates(candidates []walkCandidate, policy GraphWalkPolicy) []walkCandidate {
 	walkable := make([]walkCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		if policy.Walkable(candidate.edge.RelationType, candidate.direction) {
+		if graphEdgeWalkable(policy, candidate.edge, candidate.direction) {
 			walkable = append(walkable, candidate)
 		}
 	}
 	return walkable
 }
 
+// walkCandidateSortKey orders a node's candidates stored-before-derived, so a
+// fanout cap spends its slots on semantic and citation rows before similar
+// ones, then by neighbor, direction, relation and the claim itself.
 func walkCandidateSortKey(candidate walkCandidate) string {
-	return candidate.next.String() + "\x00" + string(candidate.direction) + "\x00" +
+	priority := "0"
+	if candidate.edge.Class == EdgeClassSimilarity && candidate.edge.Provenance.Source == ProvenanceSourceDerived {
+		priority = "1"
+	}
+	return priority + "\x00" + candidate.next.String() + "\x00" + string(candidate.direction) + "\x00" +
 		candidate.edge.RelationType + "\x00" + authorityEdgeSortKey(candidate.edge)
 }
 

@@ -17,8 +17,9 @@ import (
 // drift here changes what every fresh install's similarity projection admits.
 func TestDefaultPalaceSimilarityIsTheCatalogsDefaults(t *testing.T) {
 	policy := DefaultPalaceSimilarity()
-	if policy.Threshold != 0.60 {
-		t.Errorf("threshold = %v, want FLD-PALACE-SIMILARITY-THRESHOLD's 0.6", policy.Threshold)
+	// 0.65 since Jeff's Option C ruling, 2026-12-01: doc-vs-doc cross-topic max 0.604.
+	if policy.Threshold != 0.65 {
+		t.Errorf("threshold = %v, want 0.65 (doc-vs-doc, Option C 2026-12-01)", policy.Threshold)
 	}
 	if policy.TopK != 10 {
 		t.Errorf("top_k = %d, want FLD-PALACE-SIMILARITY-TOP-K's 10", policy.TopK)

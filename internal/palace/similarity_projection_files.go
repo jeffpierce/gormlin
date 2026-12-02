@@ -114,6 +114,7 @@ func (p *SimilarityProjection) Close() error {
 		}
 	}
 	p.mu.Unlock()
+	p.stopWrites()
 	if p.store != nil {
 		p.store.unregisterSimilarityProjection(p)
 	}

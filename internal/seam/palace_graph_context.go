@@ -63,6 +63,11 @@ type PalaceGraphContextQuery struct {
 	SeedIDs  []int64 `json:"seed_ids"`
 	Depth    int     `json:"depth"`
 	Mode     string  `json:"mode"`
+	// Intent is "current" (the default) or "historical". Under current an
+	// archived memory is never a node, never takes the cap and is never walked
+	// through; under historical it is returned with IsArchived set (Jeff
+	// 2026-12-01 14:00 PT, "Hide on current").
+	Intent string `json:"intent,omitempty"`
 }
 
 // PalaceGraphContextNode is one node in the expanded neighborhood. Node is the
@@ -75,14 +80,17 @@ type PalaceGraphContextNode struct {
 	IsArchived bool   `json:"is_archived"`
 }
 
-// PalaceGraphContextEdge is one semantic-class row the walk counted. It appears
-// only in "full" mode, and one stored row is emitted once per distinct source,
-// target and relation type even though it is reachable from both endpoints.
+// PalaceGraphContextEdge is one edge the walk counted: a stored row of any
+// class, or a derived similarity neighbor (Derived true, relation "similar",
+// class "similarity", strength = cosine). It appears only in "full" mode, once
+// per distinct source, target, relation type and class.
 type PalaceGraphContextEdge struct {
 	Source       int64   `json:"source"`
 	Target       int64   `json:"target"`
 	RelationType string  `json:"relation_type"`
 	Strength     float64 `json:"strength"`
+	Class        string  `json:"class"`
+	Derived      bool    `json:"derived"`
 }
 
 // PalaceGraphContextReply is gormlin.palace.graph.context.v1's reply.
@@ -104,6 +112,17 @@ type PalaceGraphContextReply struct {
 	OmittedNodes           int    `json:"omitted_nodes"`
 	OmittedNodesLowerBound bool   `json:"omitted_nodes_lower_bound"`
 	ObservedAt             string `json:"observed_at"`
+	// EdgeClassCounts counts the traversed edges per class name; derived
+	// similar edges count under "derived_similarity". SimilarityState is
+	// "ready" when derived edges were traversed, else the cause they were not,
+	// or "vector_pending" when a live seed has no usable vector yet
+	// (SimilarityPendingSeeds names them).
+	EdgeClassCounts        map[string]int `json:"edge_class_counts"`
+	SimilarityState        string         `json:"similarity_state"`
+	SimilarityPendingSeeds []int64        `json:"similarity_pending_seeds,omitempty"`
+	// SkippedArchived counts edges left out because their far end is archived
+	// and the walk was scoped to active memories (recall archive=active).
+	SkippedArchived int `json:"skipped_archived,omitempty"`
 }
 
 // PalaceGraphExpandQuery is gormlin.palace.graph.expand.v1's request. Intent is
@@ -195,4 +214,12 @@ type PalaceGraphExpandReply struct {
 	// endpoint). They are reported, never silently skipped.
 	LiftRefused int    `json:"lift_refused"`
 	ObservedAt  string `json:"observed_at"`
+	// EdgeClassCounts counts the edges offered to the walk per class name
+	// (stored rows by class, derived similar edges as "derived_similarity");
+	// SimilarityState is "ready" or the cause derived edges were absent.
+	EdgeClassCounts map[string]int `json:"edge_class_counts"`
+	SimilarityState string         `json:"similarity_state"`
+	// SkippedArchived counts stored rows left out of the walk because an end is
+	// archived and the intent is current.
+	SkippedArchived int `json:"skipped_archived,omitempty"`
 }

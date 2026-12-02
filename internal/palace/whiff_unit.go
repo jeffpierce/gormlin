@@ -15,7 +15,9 @@ package palace
 // otherwise. A run that lost context (its embedder down, a recall refused, a
 // View or the claims unavailable) is the one thing an operator acts on: the
 // event is then marked operator-actionable, which writes it at WARN, and its
-// cause names the first cause that lost context. Every other end is INFO.
+// cause names the first cause that lost context. Every other end is INFO. A
+// run that lost context only to an embedder outage is INFO too: that outage's
+// one WARN is the recall query-embedding episode's (whiff_outage_owner.go).
 
 import (
 	"fmt"
@@ -105,5 +107,10 @@ func recordWhiffLostContext(unit *diag.Unit, report *whiffReport) {
 	unit.Set("lost_context", strings.Join(parts, ","))
 	unit.Set("lost_context_effect", whiffLostContextEffect)
 	unit.SetCause(seam.Cause{Source: "internal/palace", Type: report.order[0], Detail: whiffLostContextEffect})
+	if report.lostOnlyToOwnedOutage() {
+		// The embedder outage's one WARN is the recall episode's, not one per turn.
+		unit.Set("outage_warn_owner", whiffOutageOwner)
+		return
+	}
 	unit.MarkOperatorActionable()
 }

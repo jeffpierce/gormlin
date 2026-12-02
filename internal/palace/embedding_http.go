@@ -79,9 +79,14 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		level := slog.LevelInfo
 		cause := ""
 		providerError := ""
+		// A failed request is an INFO receipt with its full cause, never hidden.
+		// The outage's one WARN (gormlin:284 (3): one per outage, not per retry;
+		// gormlin_bugs:545) belongs to the caller's counter, which knows the
+		// streak: the automatic embedding retry (auto_embed_retry.go), recall's
+		// query embedding (recall.go embedQuery), and the automatic context
+		// (palacecontext degradedOutage). Explicit calls return the error.
 		if err != nil {
 			outcome = "failed"
-			level = slog.LevelWarn
 		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) {

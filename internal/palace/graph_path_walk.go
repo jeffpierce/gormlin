@@ -54,9 +54,10 @@ type walkFrontierNode struct {
 // visitedNodeCap includes unique seed nodes and newly reached nodes. A zero
 // cap is valid and takes no candidates; negative caps are errors.
 //
-// Retracted rows and every class other than EdgeClassSemantic are excluded
-// before policy evaluation. The policy is the only relation admission rule;
-// this function does no scoring or relevance judgment.
+// Retracted rows are excluded before policy evaluation. Every stored class
+// and the derived similar edges reach the policy; a derived class (citation,
+// similarity) is admitted by its class (graphEdgeWalkable), every other row by
+// the relation policy. This function does no scoring or relevance judgment.
 func WalkSemanticPaths(
 	seeds []NodeRef,
 	edges []ClassedSemanticEdge,

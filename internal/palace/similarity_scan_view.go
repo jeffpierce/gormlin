@@ -9,7 +9,11 @@ import (
 // cohort. The view remains held by the caller for the duration of the scan.
 // Reciprocal evidence is computed against the same view and policy.
 func similarityScanSource(ctx context.Context, view View, cohort VectorCohort, policy SimilarityPolicy, sourceID int64) ([]SimilarityRecord, map[int64]bool, error) {
-	records, archived, err := similarityScanShaped(ctx, view, cohort, policy, sourceID)
+	excluded, err := similarityAuthorityExcluded(ctx, view)
+	if err != nil {
+		return nil, nil, err
+	}
+	records, archived, err := similarityScanShaped(ctx, view, cohort, policy, sourceID, excluded)
 	if err != nil || len(records) == 0 {
 		return records, archived, err
 	}
@@ -17,7 +21,7 @@ func similarityScanSource(ctx context.Context, view View, cohort VectorCohort, p
 		if err := memoryContext(ctx); err != nil {
 			return nil, nil, err
 		}
-		reverse, _, err := similarityScanShaped(ctx, view, cohort, policy, records[i].Target)
+		reverse, _, err := similarityScanShaped(ctx, view, cohort, policy, records[i].Target, excluded)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -47,7 +51,9 @@ type similarityScanCandidate struct {
 
 // similarityScanShaped mirrors ScanVectors followed by margin admission and
 // reranking. Only TopK candidates are kept; ties favor the lower memory ID.
-func similarityScanShaped(ctx context.Context, view View, cohort VectorCohort, policy SimilarityPolicy, sourceID int64) ([]SimilarityRecord, map[int64]bool, error) {
+// Archived and authority-excluded memories (excluded) are skipped BEFORE
+// ranking, as sources and as candidates, so they never take a top-K slot.
+func similarityScanShaped(ctx context.Context, view View, cohort VectorCohort, policy SimilarityPolicy, sourceID int64, excluded map[int64]bool) ([]SimilarityRecord, map[int64]bool, error) {
 	if err := memoryContext(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -60,7 +66,7 @@ func similarityScanShaped(ctx context.Context, view View, cohort VectorCohort, p
 		}
 		return true
 	})
-	if err != nil || source == nil || policy.TopK <= 0 {
+	if err != nil || source == nil || policy.TopK <= 0 || sourceArchived || excluded[sourceID] {
 		return nil, nil, err
 	}
 	sourceNorm, err := similarityScanNorm(ctx, source)
@@ -70,7 +76,7 @@ func similarityScanShaped(ctx context.Context, view View, cohort VectorCohort, p
 	var candidates []similarityScanCandidate
 	var scanErr error
 	err = view.EachVector(ctx, cohort, func(id int64, vector []float32, archived bool) bool {
-		if id == sourceID || len(vector) != len(source) {
+		if id == sourceID || len(vector) != len(source) || archived || excluded[id] {
 			return true
 		}
 		var score float64
