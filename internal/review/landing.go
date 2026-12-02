@@ -30,6 +30,9 @@ func LandWithCoAuthors(ctx context.Context, proposal Proposal, coAuthors []strin
 	if err = proposal.singleRepository(); err != nil {
 		return receipt, err
 	}
+	if err = proposal.checkoutRemoved(ctx); err != nil {
+		return receipt, err
+	}
 	return landWithCheckAttributed(ctx, proposal, proposal.checkWorktreeCurrent, coAuthors, record)
 }
 

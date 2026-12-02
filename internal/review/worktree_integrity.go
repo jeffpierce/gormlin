@@ -46,6 +46,9 @@ func (p Proposal) checkWorktreeCurrent(ctx context.Context) error {
 	if p.Worktree == nil {
 		return p.Snapshot.CheckCurrent(ctx)
 	}
+	if err := p.checkoutRemoved(ctx); err != nil {
+		return err
+	}
 	w, snapshot := p.Worktree, p.Snapshot
 	if snapshot.BaseCommit != w.BaseCommit {
 		return errors.New("review: worktree proposal omits its run-base history; publish the complete worktree again")
