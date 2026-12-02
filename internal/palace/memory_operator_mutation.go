@@ -164,7 +164,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if in.Action == "copy_forward" {
 		old := s.engines[in.Database]
 		s.engines[in.Database] = candidate
-		persistErr = s.saveSnapshotLocked(in.Database)
+		persistErr = s.checkpointLocked(in.Database, "copy_forward")
 		if persistErr != nil {
 			s.engines[in.Database] = old
 		}

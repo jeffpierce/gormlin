@@ -49,7 +49,16 @@ func (s *Store) appendPublishedJournalLocked(database string, p *publishedEngine
 	if err != nil {
 		return err
 	}
-	writeErr := writeAll(f, appended)
+	written, injected := appended, error(nil)
+	if s.ckpt.appendFault != nil {
+		if cut := s.ckpt.appendFault(database, frame.Action, appended); cut != nil {
+			written, injected = cut, errors.New("palace: injected journal append fault")
+		}
+	}
+	writeErr := writeAll(f, written)
+	if writeErr == nil {
+		writeErr = injected
+	}
 	if writeErr == nil {
 		writeErr = f.Sync()
 	}
@@ -77,9 +86,15 @@ func (s *Store) appendPublishedJournalLocked(database string, p *publishedEngine
 				"operation", "engine_record", "database", database, "sequence", frame.Sequence, "error", err)
 		}
 	} else {
-		s.publishLocked(database, newPublishedEngine(candidate, files, digests))
+		next := newPublishedEngine(candidate, files, digests)
+		next.chain, next.stateFrames = p.chain, p.stateFrames
+		if isStateFrame(frame.Action) {
+			next.stateFrames++
+		}
+		s.publishLocked(database, next)
 	}
 	s.journalDiagnostic("append", database, frame, len(appended), "committed", "")
 	s.databaseWritten(database)
+	s.maybeCheckpointLocked(database)
 	return nil
 }

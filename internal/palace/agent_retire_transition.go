@@ -73,7 +73,7 @@ func (s *Store) transitionStandingAgent(ctx context.Context, id seam.OpaqueID, a
 	if err := contextErr(ctx); err != nil {
 		return seam.StandingAgentRetirement{}, err
 	}
-	if err := s.commitSnapshotCandidateLocked(AgentsDatabase, candidate); err != nil {
+	if err := s.commitSnapshotCandidateLocked(AgentsDatabase, candidate, "agents"); err != nil {
 		return seam.StandingAgentRetirement{}, seam.TypedError{Code: seam.CodeCommitConflict, Phase: seam.PhaseCommit,
 			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 			Presentation: seam.PresentationOperatorAttention, Message: "Could not confirm the roster change. Reload the roster before retrying: " + err.Error(),

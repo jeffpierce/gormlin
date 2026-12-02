@@ -205,7 +205,7 @@ func receiptForImport(item browserAnswerImport, database string, verified time.T
 }
 
 func (s *Store) writeAnswerSnapshot(database string, candidate *snapshotData) error {
-	return s.commitSnapshotCandidateLocked(database, candidate)
+	return s.commitSnapshotCandidateLocked(database, candidate, "answer_import")
 }
 
 func gobEncodeSync(w io.Writer, value *snapshotData) error {
@@ -232,7 +232,7 @@ func (s *Store) readAnswerSnapshot(database string) (*snapshotData, error) {
 	if err != nil {
 		return nil, err
 	}
-	replayed, _, _, err := replayJournalFromStoreLocked(s, database, snap, digestBytes(raw))
+	replayed, _, _, _, err := replayJournalFromStoreLocked(s, database, snap, digestBytes(raw))
 	return replayed, err
 }
 

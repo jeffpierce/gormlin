@@ -95,10 +95,21 @@ type publishedEngine struct {
 	digests engineDigests
 	token   string
 	order   *engineOrder
+	// chain is shared by every record published by plain appends to one
+	// journal file, so an off-lock checkpoint can tell that nothing but appends
+	// happened while it encoded; stateFrames counts the state frames that
+	// journal holds (journal_checkpoint_offlock.go).
+	chain       *journalChain
+	stateFrames int
 }
 
+// journalChain is an identity only; it has a field so that two chains never
+// share an address.
+type journalChain struct{ _ byte }
+
 func newPublishedEngine(snap *snapshotData, files engineFiles, digests engineDigests) *publishedEngine {
-	return &publishedEngine{snap: snap, files: files.pin(), digests: digests, token: digests.token(), order: &engineOrder{}}
+	return &publishedEngine{snap: snap, files: files.pin(), digests: digests, token: digests.token(), order: &engineOrder{},
+		chain: &journalChain{}}
 }
 
 // engineOrder is a published engine's ascending memory order and edge count,
@@ -188,7 +199,7 @@ func (s *Store) loadPublishedLocked(database string, files engineFiles, cause, c
 		return nil, errors.New("Palace snapshot identity does not match its catalog name")
 	}
 	digests := engineDigests{snapshotBytes: int64(len(raw)), snapshotSum: sha256.Sum256(raw)}
-	snap, journal, wrote, err := replayJournalFromStoreLocked(s, database, snap, digests.snapshotDigest())
+	snap, journal, wrote, stateFrames, err := replayJournalFromStoreLocked(s, database, snap, digests.snapshotDigest())
 	if err != nil {
 		return nil, err
 	}
@@ -202,11 +213,12 @@ func (s *Store) loadPublishedLocked(database string, files engineFiles, cause, c
 		return nil, err
 	}
 	p := newPublishedEngine(snap, files, digests)
+	p.stateFrames = stateFrames
 	s.publishLocked(database, p)
 	if s.log != nil {
 		msg, args := "palace engine loaded from disk", []any{"module", "palace", "operation", "engine_load", "database", database,
 			"cause", cause, "memories", len(snap.Memories), "snapshot_bytes", len(raw), "journal_bytes", len(journal),
-			"journal_repaired", wrote, "duration_ms", time.Since(started).Milliseconds()}
+			"journal_repaired", wrote, "journal_state_frames", stateFrames, "duration_ms", time.Since(started).Milliseconds()}
 		if changed != "" {
 			msg, args = "palace database files changed outside the store; engine reloaded", append(args, "changed_file", filepath.Base(changedPath(s.dir, database, changed)))
 		}

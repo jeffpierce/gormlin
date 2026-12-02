@@ -241,7 +241,7 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 			candidate.IndexRuns[runID] = run
 			settled = run
 			s.store.engines[database] = candidate
-			if err = s.store.saveSnapshotLocked(database); err != nil {
+			if _, err = s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 				cause = "snapshot_save_failed"
 				delete(s.store.engines, database)
 			}
@@ -300,7 +300,7 @@ func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)
 	run.Revision++
 	candidate.IndexRuns[runID] = run
 	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 		delete(s.store.engines, database)
 		return original, err
 	}

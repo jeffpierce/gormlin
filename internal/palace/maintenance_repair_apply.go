@@ -88,7 +88,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	}
 
 	m.store.engines[in.Database] = candidate
-	if err := m.store.saveSnapshotLocked(in.Database); err != nil {
+	if err := m.store.checkpointLocked(in.Database, "maintenance_repair"); err != nil {
 		delete(m.store.engines, in.Database)
 		owner := m.store.autoIndex
 		m.store.mu.Unlock()

@@ -9,10 +9,12 @@ package palace
 import (
 	"crypto/sha256"
 	"encoding/gob"
+	"errors"
 	"hash"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // countingHash is a SHA-256 that also counts the bytes it was given.
@@ -26,11 +28,10 @@ func (c *countingHash) Write(p []byte) (int, error) {
 	return c.Hash.Write(p)
 }
 
-// writeSnapshotBytesLocked replaces <db>.gob with engine's encoding and
-// returns the digests of exactly the bytes written.
-func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) (engineDigests, error) {
-	tmp := filepath.Join(s.dir, database+".gob.tmp")
-	f, err := os.Create(tmp)
+// encodeSnapshotFile writes engine's encoding to path, flushed to disk, and
+// returns the digests of exactly the bytes written. A failed write removes it.
+func encodeSnapshotFile(path string, engine *snapshotData) (engineDigests, error) {
+	f, err := os.Create(path)
 	if err != nil {
 		return engineDigests{}, err
 	}
@@ -44,14 +45,25 @@ func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) 
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(path)
 		return engineDigests{}, writeErr
+	}
+	digests := engineDigests{snapshotBytes: sum.n}
+	copy(digests.snapshotSum[:], sum.Sum(nil))
+	return digests, nil
+}
+
+// writeSnapshotBytesLocked replaces <db>.gob with engine's encoding and
+// returns the digests of exactly the bytes written.
+func (s *Store) writeSnapshotBytesLocked(database string, engine *snapshotData) (engineDigests, error) {
+	tmp := filepath.Join(s.dir, database+".gob.tmp")
+	digests, err := encodeSnapshotFile(tmp, engine)
+	if err != nil {
+		return engineDigests{}, err
 	}
 	if err := os.Rename(tmp, filepath.Join(s.dir, database+".gob")); err != nil {
 		return engineDigests{}, err
 	}
-	digests := engineDigests{snapshotBytes: sum.n}
-	copy(digests.snapshotSum[:], sum.Sum(nil))
 	if err := syncStoreDir(s.dir); err != nil {
 		return digests, &checkpointOutcomeError{cause: err, outcome: "snapshot replaced but directory sync failed"}
 	}
@@ -70,12 +82,17 @@ func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapsh
 	return raw, atomicWriteSync(journalPath(s.dir, database), raw)
 }
 
-// checkpointJournalLocked persists engine whole and publishes it. Any error
-// drops the engine (markJournalUncertain), so the next access reloads what is
-// actually on disk; nothing unpersisted is ever published.
-func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (err error) {
+// checkpointJournalLocked persists engine whole, under the Store lock, and
+// publishes it; trigger names why (checkpoint INFO). Any error drops the
+// engine (markJournalUncertain), so the next access reloads what is actually
+// on disk; nothing unpersisted is ever published.
+func (s *Store) checkpointJournalLocked(database string, engine *snapshotData, trigger string) (err error) {
+	started := time.Now()
+	walBefore := fileBytes(journalPath(s.dir, database))
+	left := "the old snapshot and the whole journal, still valid"
 	defer func() {
 		if err != nil {
+			s.checkpointFailed(database, trigger, false, err, left)
 			s.markJournalUncertain(database)
 		}
 	}()
@@ -83,15 +100,22 @@ func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) (
 		return err
 	}
 	digests, err := s.writeSnapshotBytesLocked(database, engine)
+	if outcome := (*checkpointOutcomeError)(nil); errors.As(err, &outcome) {
+		left = "the new snapshot (directory sync unconfirmed) and the old journal, whose frames up to it are skipped on replay"
+	}
 	if err != nil {
 		return err
 	}
+	encoded := time.Since(started)
+	left = "the new snapshot and the old journal, whose frames up to it are skipped by sequence on replay"
 	header, err := s.resetJournalLocked(database, engine, digests.snapshotDigest())
 	if err != nil {
 		return &checkpointOutcomeError{cause: err, outcome: "snapshot committed but journal reset uncertain"}
 	}
 	s.recordWrittenLocked(database, engine, digests, header)
-	s.journalCheckpointDiagnostic(database, journalFrame{Sequence: engine.AppliedWALSequence})
+	s.checkpointCommitted(checkpointReceipt{database: database, trigger: trigger, sequence: engine.AppliedWALSequence,
+		walBytes: walBefore, walBytesAfter: int64(len(header)), snapshotBytes: digests.snapshotBytes,
+		encode: encoded, lockHold: time.Since(started)})
 	s.databaseWritten(database)
 	return nil
 }

@@ -98,7 +98,7 @@ func (s *IndexService) persistRunIf(database, runID string, mutate func(*indexRu
 	run.Revision++
 	candidate.IndexRuns[runID] = run
 	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 		delete(s.store.engines, database)
 		return original, err
 	}

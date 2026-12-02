@@ -103,7 +103,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		return seam.PalaceIndexRun{}, err
 	}
 	s.store.engines[in.Database] = candidate
-	if err := s.store.saveSnapshotLocked(in.Database); err != nil {
+	if _, err := s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID}); err != nil {
 		delete(s.store.engines, in.Database)
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The index control could not be persisted.", "snapshot_save_failed")

@@ -85,7 +85,7 @@ func (s *IndexService) stopPreparation(ctx context.Context, in seam.PalaceIndexC
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
 	s.store.engines[in.Database] = candidate
-	err = s.store.saveSnapshotLocked(in.Database)
+	_, err = s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID})
 	if err != nil {
 		delete(s.store.engines, in.Database)
 	}
@@ -123,7 +123,7 @@ func (s *IndexService) settlePreparationOnRelease(database, runID string) {
 			run.State, run.Revision, run.UpdatedAt = indexStateStopped, run.Revision+1, indexNow()
 			candidate.IndexRuns[runID] = run
 			s.store.engines[database] = candidate
-			if err = s.store.saveSnapshotLocked(database); err != nil {
+			if _, err = s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 				delete(s.store.engines, database)
 			}
 		}

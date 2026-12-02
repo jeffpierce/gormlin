@@ -60,6 +60,17 @@ func replayJournalOnto(snap *snapshotData, snapshotDigest string, walRaw []byte,
 }
 
 func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
+	if isStateFrame(frame.Action) {
+		if err := applyStateDelta(snap, frame.Delta); err != nil {
+			return err
+		}
+		if frame.NextID > 0 {
+			snap.NextID = frame.NextID
+		}
+		snap.GraphRevision = frame.GraphRevision
+		snap.AppliedWALSequence = frame.Sequence
+		return nil
+	}
 	if frame.Action != "save" && frame.Action != "delete" {
 		return fmt.Errorf("palace: unknown journal action %q", frame.Action)
 	}
@@ -96,47 +107,49 @@ func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
 
 // replayJournalFromStoreLocked replays database's journal onto snap, decoded
 // from the snapshot whose SHA-256 is snapshotDigest. It returns the journal's
-// bytes as they are on disk afterwards (nil when there is no journal file) and
-// whether it wrote the journal (a created header, a cut torn tail or a reset).
-func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData, snapshotDigest string) (*snapshotData, []byte, bool, error) {
+// bytes as they are on disk afterwards (nil when there is no journal file),
+// whether it wrote the journal (a created header, a cut torn tail or a reset)
+// and how many state frames the journal holds.
+func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData, snapshotDigest string) (*snapshotData, []byte, bool, int, error) {
 	path := journalPath(s.dir, database)
 	walRaw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if snap.PersistenceLineageID == "" {
-			return snap, nil, false, nil
+			return snap, nil, false, 0, nil
 		}
 		if snap.AppliedWALSequence != 0 {
-			return nil, nil, false, errors.New("palace: journal is missing behind a committed snapshot sequence")
+			return nil, nil, false, 0, errors.New("palace: journal is missing behind a committed snapshot sequence")
 		}
 		h := journalHeader{Version: journalVersion, Database: database, LineageID: snap.PersistenceLineageID,
 			BaseSnapshotDigest: snapshotDigest, BaseSequence: snap.AppliedWALSequence}
 		header, encodeErr := encodeJournalHeader(h)
 		if encodeErr != nil {
-			return nil, nil, false, encodeErr
+			return nil, nil, false, 0, encodeErr
 		}
 		if err := atomicWriteSync(path, header); err != nil {
-			return nil, nil, false, err
+			return nil, nil, false, 0, err
 		}
-		return snap, header, true, nil
+		return snap, header, true, 0, nil
 	}
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, 0, err
 	}
 	if snap.PersistenceLineageID == "" {
-		return nil, nil, false, errors.New("palace: legacy snapshot has an unexpected journal")
+		return nil, nil, false, 0, errors.New("palace: legacy snapshot has an unexpected journal")
 	}
 	replayed, _, err := replayJournalOnto(snap, snapshotDigest, walRaw, database)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, 0, err
 	}
-	_, _, highest, validEnd, err := parseJournal(walRaw)
+	_, frames, highest, validEnd, err := parseJournal(walRaw)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, 0, err
 	}
+	stateFrames := countStateFrames(frames)
 	wrote := false
 	if validEnd < len(walRaw) {
 		if err := truncateJournalSync(path, validEnd); err != nil {
-			return nil, nil, false, err
+			return nil, nil, false, 0, err
 		}
 		walRaw, wrote = walRaw[:validEnd], true
 	}
@@ -145,11 +158,22 @@ func replayJournalFromStoreLocked(s *Store, database string, snap *snapshotData,
 	if highest < replayed.AppliedWALSequence {
 		header, err := s.resetJournalLocked(database, replayed, snapshotDigest)
 		if err != nil {
-			return nil, nil, false, err
+			return nil, nil, false, 0, err
 		}
-		walRaw, wrote = header, true
+		walRaw, wrote, stateFrames = header, true, 0
 	}
-	return replayed, walRaw, wrote, nil
+	return replayed, walRaw, wrote, stateFrames, nil
+}
+
+// countStateFrames counts the state frames (journal_state_frames.go) in frames.
+func countStateFrames(frames []journalFrame) int {
+	n := 0
+	for _, frame := range frames {
+		if isStateFrame(frame.Action) {
+			n++
+		}
+	}
+	return n
 }
 
 func truncateJournalSync(path string, validEnd int) error {

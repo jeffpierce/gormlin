@@ -59,7 +59,7 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 		return false, err
 	}
 	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 		delete(s.store.engines, database)
 		return false, err
 	}

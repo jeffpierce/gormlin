@@ -152,23 +152,28 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	updated.EmbedModelVersion = embeddingInputScheme
 	updated.EmbedModelDigest = profile.ModelDigest
 	candidate.Memories[in.MemoryID] = &updated
+	touch := stateTouch{command: in.CommandID, memories: []int64{in.MemoryID}}
 	if job, ok := candidate.AutoEmbeds[in.MemoryID]; ok && job.UpdatedAt == sourceUpdatedAt {
 		job.State, job.Cause = "indexed", ""
 		candidate.AutoEmbeds[in.MemoryID] = job
+		touch.autoEmbeds = []int64{in.MemoryID}
 	}
 	savedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	candidate.EmbeddingReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
+	receiptKey := receiptKeyFor(receipt.Writer, in.CommandID)
+	candidate.EmbeddingReceipts[receiptKey] = receipt
+	touch.receipts = []string{receiptKey}
 	learnFirstProfileInCommit(ctx, candidate, in, profile)
 	s.engines[in.Database] = candidate
-	if err := s.saveSnapshotLocked(in.Database); err != nil {
+	commit, err := s.saveStateLocked(in.Database, frameKindEmbed, engine, touch)
+	if err != nil {
 		delete(s.engines, in.Database)
 		s.semanticDiagnostic("error", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "failed", "cause", "snapshot_save_failed")
 		return seam.PalaceEmbedReceipt{}, false, semanticError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetrySafeAfterBackoff, "The embedding could not be persisted.", "snapshot_save_failed")
 	}
-	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "outcome", "applied")
+	s.semanticDiagnostic("info", "palace semantic embed", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID, "source_updated_at", receipt.SourceUpdatedAt, "replaced_updated_at", currentUpdatedAt, "replaced_vector", replacedVector, "config_revision", profile.ConfigRevision, "model", profile.Model, "model_digest", profile.ModelDigest, "dimensions", profile.Dimensions, "input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes, "saved_at", receipt.SavedAt, "engine_source", source, "lock_hold_ms", hold.heldMS(), "persisted", commit.persisted, "wal_sequence", commit.sequence, "outcome", "applied")
 	return semanticReceiptWire(receipt), false, nil
 }
 

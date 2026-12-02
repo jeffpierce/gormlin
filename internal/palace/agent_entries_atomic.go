@@ -103,7 +103,7 @@ func (s *Store) SaveAgentEntries(ctx context.Context, definition seam.PalaceMemo
 		return seam.PalaceMemory{}, nil, err
 	}
 	s.engines[AgentsDatabase] = candidate
-	if err := s.saveSnapshotLocked(AgentsDatabase); err != nil {
+	if err := s.checkpointLocked(AgentsDatabase, "agents"); err != nil {
 		// The snapshot may already have committed before journal reset failed.
 		// Reload before retry, never resurrect the old cache or allocate again
 		// from it. The definition and its children share the same atomic outcome.

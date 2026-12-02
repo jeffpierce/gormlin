@@ -9,9 +9,9 @@ import (
 
 // commitSnapshotCandidateLocked commits a whole-state mutation, including its
 // pending work. Errors invalidate rather than republish a possibly older cache.
-func (s *Store) commitSnapshotCandidateLocked(database string, candidate *snapshotData) error {
+func (s *Store) commitSnapshotCandidateLocked(database string, candidate *snapshotData, trigger string) error {
 	s.engines[database] = candidate
-	if err := s.saveSnapshotLocked(database); err != nil {
+	if err := s.checkpointLocked(database, trigger); err != nil {
 		delete(s.engines, database)
 		return err
 	}

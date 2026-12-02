@@ -86,7 +86,7 @@ func (s *IndexService) reconcileOwnerLossDatabase(database string) {
 		return
 	}
 	s.store.engines[database] = candidate
-	if saveErr := s.store.saveSnapshotLocked(database); saveErr != nil {
+	if _, saveErr := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); saveErr != nil {
 		delete(s.store.engines, database)
 		s.markUnresolvedDatabase(database)
 		s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index", "database", database, "outcome", "owner_loss_reconcile_failed", "cause", "snapshot_save_failed")
@@ -155,7 +155,7 @@ func (s *IndexService) reportAutoResumeFailure(run indexRun, cause string) {
 			current.UpdatedAt, current.Revision = indexNow(), current.Revision+1
 			candidate.IndexRuns[run.RunID] = current
 			s.store.engines[run.Database] = candidate
-			err = s.store.saveSnapshotLocked(run.Database)
+			_, err = s.store.saveStateLocked(run.Database, frameKindIndexRun, engine, stateTouch{})
 			if err != nil {
 				delete(s.store.engines, run.Database)
 			}

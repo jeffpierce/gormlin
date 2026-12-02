@@ -53,7 +53,8 @@ type Store struct {
 	// names why a dropped engine reloads (engine_published.go).
 	published   map[string]*publishedEngine
 	reloadCause map[string]string
-	lockWatch   storeLockWatch // long store-lock holds (store_lock_watch.go)
+	lockWatch   storeLockWatch  // long store-lock holds (store_lock_watch.go)
+	ckpt        checkpointState // size-triggered and Close checkpoints (journal_checkpoint_offlock.go)
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {
@@ -194,7 +195,7 @@ func (s *Store) createLocked(name, description string) error {
 			return err
 		}
 		s.engines[name] = &snapshotData{Name: name, Memories: map[int64]*Memory{}, NextID: 1, OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{}, BrowserImports: map[string]browserAnswerImport{}, InstructionSnapshots: map[string]instructionSnapshot{}, EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, GraphReceipts: map[string]graphMutationReceipt{}}
-		if err := s.saveSnapshotLocked(name); err != nil {
+		if err := s.checkpointLocked(name, "create"); err != nil {
 			return err
 		}
 	}
@@ -228,7 +229,13 @@ func (s *Store) loadEngineLocked(name string) (*snapshotData, error) {
 	return p.snap, nil
 }
 
-func (s *Store) saveSnapshotLocked(name string) error {
+// saveSnapshotLocked checkpoints name whole. Tests call it; product callers
+// name their trigger through checkpointLocked.
+func (s *Store) saveSnapshotLocked(name string) error { return s.checkpointLocked(name, "unnamed") }
+
+// checkpointLocked persists name's engine whole under the Store lock; trigger
+// names why in the checkpoint INFO (journal_diagnostics.go).
+func (s *Store) checkpointLocked(name, trigger string) error {
 	engine := s.engines[name]
 	if engine == nil {
 		return errors.New("palace: database is not loaded")
@@ -236,7 +243,7 @@ func (s *Store) saveSnapshotLocked(name string) error {
 	if err := s.ensureJournalLineageLocked(name, engine); err != nil {
 		return err
 	}
-	return s.checkpointJournalLocked(name, engine)
+	return s.checkpointJournalLocked(name, engine, trigger)
 }
 
 func (s *Store) Databases(_ context.Context) ([]seam.PalaceDatabase, string, error) {

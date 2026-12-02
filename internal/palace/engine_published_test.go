@@ -116,7 +116,9 @@ func TestPublishedEngineIsNeverWrittenByAnyMutation(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"save new", func() error { return mutate("save", 0, seam.PalaceMemory{MemoryType: "note", Subject: "delta", Content: "delta body"}) }},
+		{"save new", func() error {
+			return mutate("save", 0, seam.PalaceMemory{MemoryType: "note", Subject: "delta", Content: "delta body"})
+		}},
 		{"save over an embedded memory", func() error {
 			return mutate("save", a, seam.PalaceMemory{MemoryType: "note", Subject: "alpha", Content: "alpha body, rewritten"})
 		}},
@@ -267,12 +269,13 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 
 	// A checkpoint whose temporary file cannot be created fails before any
 	// byte lands; the engine is dropped and the next access reloads the old
-	// state from disk, with its cause.
+	// state from disk, with its cause. (copy_forward still checkpoints; an embed is a frame.)
 	if err := os.Mkdir(filepath.Join(dir, "main.gob.tmp"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EmbedMemory(ctx, seam.PalaceEmbedRequest{CommandID: "blocked", Database: "main", MemoryID: first}); err == nil {
-		t.Fatal("an embed whose checkpoint could not be written succeeded")
+	if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "blocked", Database: "main", Action: "copy_forward",
+		Memory: seam.PalaceMemory{ID: first}}); err == nil {
+		t.Fatal("a copy_forward whose checkpoint could not be written succeeded")
 	}
 	if !reflect.DeepEqual(engineImage(t, published), want) {
 		t.Fatal("a failed checkpoint wrote through the published engine")
@@ -284,13 +287,14 @@ func TestFailedPersistLeavesThePublishedEngine(t *testing.T) {
 	if err != nil || read.Content != "first body" {
 		t.Fatalf("read after the failed checkpoint = %+v, %v", read, err)
 	}
-	if !strings.Contains(logs.String(), "palace engine loaded from disk") || !strings.Contains(logs.String(), "cause=journal_uncertain") {
+	if !strings.Contains(logs.String(), "palace engine loaded from disk") || !strings.Contains(logs.String(), "cause=journal_uncertain") ||
+		!strings.Contains(logs.String(), "palace checkpoint failed") || !strings.Contains(logs.String(), "trigger=copy_forward") {
 		t.Fatalf("the reload after the failed checkpoint did not say why:\n%s", logs.String())
 	}
 	store.mu.Lock()
 	reloaded := store.engines["main"]
 	store.mu.Unlock()
-	if reloaded == published || len(reloaded.Memories[first].Vector) != 0 {
+	if reloaded == published || len(reloaded.Memories) != 1 {
 		t.Fatal("the reload did not read the durable state")
 	}
 }

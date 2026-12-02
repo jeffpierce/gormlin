@@ -184,8 +184,12 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 	candidate.AppliedWALSequence = frame.Sequence
 	s.engines[database] = candidate
 	s.recordFromDiskLocked(database, candidate, "journal_slow_path")
+	if p := s.published[database]; p != nil && p.snap == candidate {
+		p.stateFrames = countStateFrames(append(frames, frame))
+	}
 	s.journalDiagnostic("append", database, frame, len(newRaw)-len(raw), "committed", "")
 	s.databaseWritten(database)
+	s.maybeCheckpointLocked(database)
 	return nil
 }
 

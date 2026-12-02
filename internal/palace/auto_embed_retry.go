@@ -261,7 +261,7 @@ func (s *IndexService) requeueFailedAuto(database string) (int, error) {
 		return 0, err
 	}
 	var candidate *snapshotData
-	requeued := 0
+	requeued := make([]int64, 0)
 	for id, job := range engine.AutoEmbeds {
 		if !autoEmbedRetryable(job) {
 			continue
@@ -271,15 +271,15 @@ func (s *IndexService) requeueFailedAuto(database string) (int, error) {
 		}
 		job.State, job.Cause = "queued", ""
 		candidate.AutoEmbeds[id] = job
-		requeued++
+		requeued = append(requeued, id)
 	}
 	if candidate == nil {
 		return 0, nil
 	}
 	s.store.engines[database] = candidate
-	if err := s.store.saveSnapshotLocked(database); err != nil {
+	if _, err := s.store.saveStateLocked(database, frameKindAutoEmbed, engine, stateTouch{autoEmbeds: requeued}); err != nil {
 		delete(s.store.engines, database)
 		return 0, err
 	}
-	return requeued, nil
+	return len(requeued), nil
 }
