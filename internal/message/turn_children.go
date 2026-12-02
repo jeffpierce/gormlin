@@ -26,6 +26,11 @@ const (
 
 func (c CancellationCause) Error() string { return string(c) }
 
+// Is makes a cause read as context.Canceled where a caller returns
+// context.Cause(ctx) itself (net/http does): a stop is a cancellation, never
+// classified as a failure.
+func (c CancellationCause) Is(target error) bool { return target == context.Canceled }
+
 // ChildStopDisposition distinguishes a confirmed pre-start stop from a
 // request whose in-flight effect may still be settling.
 type ChildStopDisposition string

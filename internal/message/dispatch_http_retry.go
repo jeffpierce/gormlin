@@ -80,7 +80,7 @@ func (a *Authority) httpAttempt(ctx context.Context, st *httpRetryState, attempt
 	// The adapter attempts under this pass share record: an attempt the loop
 	// would retry is held open until the decision below settles it.
 	record := &provider.AttemptRecord{}
-	end := providerAttemptEnd{unit: unit, record: record}
+	end := providerAttemptEnd{unit: unit, record: record, ctx: ctx}
 	defer unit.End(&end.err)
 	defer record.Settle(false, "owner_ended") // no held attempt outlives its owner
 	if st.previousAttemptUnit != "" {

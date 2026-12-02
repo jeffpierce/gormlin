@@ -55,6 +55,10 @@ type Unit struct {
 	conflict string // a supplied trace id that lost to the inherited one
 	started  time.Time
 	ended    atomic.Bool
+	// ctx is the context the unit started under: at End its cancellation
+	// cause says whether a cancelled unit was cancelled on request
+	// (unit_cancel.go).
+	ctx context.Context
 
 	mu      sync.Mutex
 	outcome seam.UnitOutcome
@@ -72,6 +76,9 @@ type Unit struct {
 	causeRef string
 	// written: this unit's own written failure, for FailureRef.
 	written CauseRef
+	// cancelReq: the request NoteCancelRequest recorded, for an owner whose
+	// own context is not the one the request cancelled.
+	cancelReq *seam.CancelRequest
 }
 
 // UnitSpec names a unit when it starts.
@@ -102,7 +109,7 @@ func StartUnit(ctx context.Context, log *slog.Logger, spec UnitSpec) (context.Co
 		log = slog.Default()
 	}
 	u := &Unit{log: log, kind: spec.Kind, module: spec.Module, opID: spec.OperationID,
-		unitID: mintHexID(8), started: time.Now()}
+		unitID: mintHexID(8), started: time.Now(), ctx: ctx}
 	supplied := string(spec.TraceID)
 	if parent := UnitFrom(ctx); parent != nil {
 		u.traceID, u.parentID = parent.traceID, parent.unitID

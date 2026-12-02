@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -54,6 +55,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	if cause == "" {
 		cause = CancellationCauseOperatorStop
 	}
+	request, cause := cancelRequest(ctx, cause)
 	cancelOpID := seam.NewOpaqueID()
 	cancelTraceID := seam.NewOpaqueID()
 	log := a.logWith(targetOperationID, cancelTraceID).With("cancel_operation_id", string(cancelOpID))
@@ -82,6 +84,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	var cancelFunc context.CancelFunc
 	var cancelCauseFunc context.CancelCauseFunc
 	dispatchStarted := false
+	var turn *diag.Unit
 	var outcome seam.CancelOutcome
 	func() {
 		a.mu.Lock()
@@ -99,7 +102,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 			if target.cancellationCause == "" {
 				target.cancellationCause = cause
 			}
-			outcome = seam.CancelledBeforeStart
+			outcome, turn = seam.CancelledBeforeStart, target.turn
 		case inFlight && target.dispatchStarted:
 			target.cancelRequested = true
 			cancelFunc, cancelCauseFunc = target.cancelFunc, target.cancelCauseFunc
@@ -108,7 +111,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 			if target.cancellationCause == "" {
 				target.cancellationCause = cause
 			}
-			outcome = seam.CancelEffectUnobserved
+			outcome, turn = seam.CancelEffectUnobserved, target.turn
 		default:
 			// Unknown or already evicted from the host's current operation
 			// registry. Never claim a Stop was sent or completed.
@@ -131,8 +134,10 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	// context.CancelFunc is documented safe to call from any goroutine any
 	// number of times, which is what makes calling it after releasing mu
 	// safe without a second lock on opState.
+	// The turn's own event names who cancelled it too (diag unit_cancel.go).
+	turn.NoteCancelRequest(request)
 	if cancelCauseFunc != nil {
-		cancelCauseFunc(cause)
+		cancelCauseFunc(request)
 	} else if cancelFunc != nil {
 		cancelFunc()
 	}
@@ -151,6 +156,7 @@ func (a *Authority) cancelWithGuard(ctx context.Context, targetOperationID seam.
 	// admitted after the stop began; every earlier one is left running.
 	log.Info("message: cancel", "receipt", true, "decision_point", "cancellation", "decision", "cancel_requested",
 		"target_operation_id", targetOperationID, "outcome", outcome, "cause", cause,
+		"cancel_requested_by", request.Actor, "cancel_via", request.Via,
 		"children_owned", children.Owned, "children_left_running", children.LeftRunning,
 		"children_stopped", children.Stopped, "children_cancel_requested", children.CancelRequested,
 		"children_already_terminal", children.AlreadyTerminal,
