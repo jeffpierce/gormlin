@@ -225,7 +225,7 @@ func (s *Service) recordRun(unit *diag.Unit, run seam.DAGRunSummary, stage strin
 		// eviction can mistake that stale entry for a settled run.
 		delete(s.settled, run.RunID)
 	}
-	if err != nil && !s.hold(run.RunID, string(run.State), stage, err, time.Since(started)) {
+	if err != nil && !s.holdRun(run, stage, err, time.Since(started)) {
 		unit.Count("runs_interrupted", 1)
 		unit.Count("runs_interrupted."+stage, 1)
 		return runResult{interrupted: true}

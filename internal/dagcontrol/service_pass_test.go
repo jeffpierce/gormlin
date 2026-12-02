@@ -166,11 +166,14 @@ func TestHoldStreakSurvivesCauseFlappingAndRelease(t *testing.T) {
 		t.Fatalf("release incorrectly closed the ongoing outage: %s", out.String())
 	}
 	s.hold("flapping-run", "running", "source_reconcile", errors.New("third cause"), time.Second)
+	if !strings.Contains(out.String(), `level=INFO msg="DAG reconciliation still held"`) || !strings.Contains(out.String(), `cause.detail="third cause"`) {
+		t.Fatalf("the later failure should reach the log at INFO with its cause: %s", out.String())
+	}
 	if strings.Count(out.String(), "level=WARN") != 1 {
 		t.Fatalf("same outage warned again after release: %s", out.String())
 	}
 	s.recoverHold("flapping-run")
-	if strings.Count(out.String(), "level=INFO") != 1 || !strings.Contains(out.String(), "DAG reconciliation recovered") || !strings.Contains(out.String(), "ended_as=recovered") {
+	if strings.Count(out.String(), "DAG reconciliation recovered") != 1 || !strings.Contains(out.String(), "ended_as=recovered") {
 		t.Fatalf("warned outage must have one closing receipt: %s", out.String())
 	}
 }

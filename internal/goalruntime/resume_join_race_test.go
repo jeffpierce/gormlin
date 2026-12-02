@@ -121,7 +121,7 @@ func TestResumeJoinsTurnBoundaryThatDecidedFirst(t *testing.T) {
 	if strings.Contains(out, "level=ERROR") {
 		t.Fatalf("a Resume that joined the turn's continuation logged ERROR:\n%s", out)
 	}
-	line := `level=INFO msg="goal resume joined a running continuation"`
+	line := `level=INFO msg="goal resume left the next step to a later continuation decision"`
 	if !strings.Contains(out, line) || !strings.Contains(out, "decision_id="+string(turn.DecisionID)) || !strings.Contains(out, "continuation_command_id="+string(turn.ContinuationCommand)) {
 		t.Fatalf("log omitted %s naming decision %s:\n%s", line, turn.DecisionID, out)
 	}

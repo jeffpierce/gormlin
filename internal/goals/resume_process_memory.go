@@ -78,3 +78,28 @@ func (s *Store) DecisionAfterResume(ctx context.Context, receipt seam.GoalReceip
 	}
 	return nil, cause, nil
 }
+
+// GoalStopInFlight is the process-local Stop fence, which is raised before the
+// Stop can write its durable receipt.
+func (s *Store) GoalStopInFlight(goalID seam.OpaqueID) bool { return s.goalStopping(goalID) }
+
+// ResumeLifecycleChange returns the newest lifecycle command after this exact
+// Resume. Unrelated progress and edits are not evidence that admission lost
+// a lifecycle race.
+func (s *Store) ResumeLifecycleChange(receipt seam.GoalReceipt) (*seam.GoalReceipt, error) {
+	g, err := s.load(receipt.GoalID)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(g.body.Receipts) - 1; i >= 0; i-- {
+		later := g.body.Receipts[i]
+		if later.Revision <= receipt.Revision {
+			break
+		}
+		switch later.Action {
+		case seam.GoalPause, seam.GoalResume, seam.GoalStop, seam.GoalComplete:
+			return &later, nil
+		}
+	}
+	return nil, nil
+}

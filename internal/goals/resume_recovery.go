@@ -29,7 +29,7 @@ func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.Opaq
 }
 
 func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
-	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal || g.body.State != seam.GoalActive {
+	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal {
 		return nil, fmt.Errorf("goals: resume recovery no longer owns the exact active goal revision")
 	}
 	found := false
@@ -41,6 +41,9 @@ func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt)
 	}
 	if !found {
 		return nil, fmt.Errorf("goals: exact saved resume receipt is unavailable")
+	}
+	if g.body.State != seam.GoalActive {
+		return nil, fmt.Errorf("%w: %s", ErrContinuationInactive, g.body.State)
 	}
 	if len(g.body.Decisions) == 0 {
 		return nil, nil

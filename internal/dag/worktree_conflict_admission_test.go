@@ -27,7 +27,13 @@ func TestAdmissionRefusesWithCauseWhenRefMovedBackAndNothingWasWritten(t *testin
 	if !replaceableMergeInputs(moved) {
 		t.Fatalf("probe cause is not replaceable: %v", moved)
 	}
-	err = f.store.supersedeForAdmission(f.ctx, run, task, moved)
+	logs.Reset()
+	for i := 0; i < 2; i++ {
+		err = f.store.supersedeForAdmission(f.ctx, run, task, moved)
+		if mergeResolutionCause(err) != causeMergeInputsRecurred {
+			t.Fatalf("refusal %d cause = %q (%v)", i+1, mergeResolutionCause(err), err)
+		}
+	}
 	if errors.Is(err, errMergeSuperseded) {
 		t.Fatalf("admission reported a replacement for a hold it left unchanged: %v", err)
 	}
@@ -41,7 +47,17 @@ func TestAdmissionRefusesWithCauseWhenRefMovedBackAndNothingWasWritten(t *testin
 	if c := after.task(f.dep.ID).MergeConflict; c == nil || c.ID != f.key.HoldID {
 		t.Fatalf("the hold was changed although inputs were current: %+v", c)
 	}
-	if !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "cause=merge_conflict_inputs_recurred") {
-		t.Fatalf("no ERROR receipt with the cause:\n%s", logs.String())
+	warnings := 0
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if !strings.Contains(line, "DAG admission found the merge inputs current again") {
+			continue
+		}
+		if !strings.Contains(line, "level=WARN") || !strings.Contains(line, "cause=merge_conflict_inputs_recurred") {
+			t.Errorf("each admission refusal must WARN with its cause: %s", line)
+		}
+		warnings++
+	}
+	if warnings != 2 {
+		t.Fatalf("expected one receipt per refusal (2), got %d:\n%s", warnings, logs.String())
 	}
 }
