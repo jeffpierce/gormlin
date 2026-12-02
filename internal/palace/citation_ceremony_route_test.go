@@ -16,8 +16,9 @@ import (
 
 type writeAfterFirstCitationViews struct {
 	*Store
-	once sync.Once
-	err  error
+	once  sync.Once
+	err   error
+	reads int
 }
 
 type writeAfterEveryCitationViews struct {
@@ -25,8 +26,10 @@ type writeAfterEveryCitationViews struct {
 	reads int
 }
 
-func (s *writeAfterEveryCitationViews) AcquireViews(ctx context.Context, databases []string) (ViewSet, error) {
-	views, err := s.Store.AcquireViews(ctx, databases)
+// Store provides bounded acquisition. Override that method, not AcquireViews,
+// so the tool's real projection path sees the write after capturing its view.
+func (s *writeAfterEveryCitationViews) AcquireViewsUpTo(ctx context.Context, databases []string, maxDatabases int) (ViewSet, error) {
+	views, err := s.Store.AcquireViewsUpTo(ctx, databases, maxDatabases)
 	if err != nil {
 		return nil, err
 	}
@@ -42,11 +45,12 @@ func (s *writeAfterEveryCitationViews) AcquireViews(ctx context.Context, databas
 	return views, nil
 }
 
-func (s *writeAfterFirstCitationViews) AcquireViews(ctx context.Context, databases []string) (ViewSet, error) {
-	views, err := s.Store.AcquireViews(ctx, databases)
+func (s *writeAfterFirstCitationViews) AcquireViewsUpTo(ctx context.Context, databases []string, maxDatabases int) (ViewSet, error) {
+	views, err := s.Store.AcquireViewsUpTo(ctx, databases, maxDatabases)
 	if err != nil {
 		return nil, err
 	}
+	s.reads++
 	s.once.Do(func() {
 		_, s.err = s.Store.MutateMemory(ctx, seam.PalaceMemoryMutation{
 			CommandID: "b9-citation-moved", Database: "main", Action: "save",
@@ -91,6 +95,9 @@ func TestCitationsToolRouteRereadsAfterInputsMove(t *testing.T) {
 	}
 	if rendered.Citations.Stats == nil || rendered.Citations.Stats.Sources != 1 || rendered.Citations.Stats.Postings != 1 {
 		t.Fatalf("route did not return stats from the refreshed view: %+v", rendered.Citations)
+	}
+	if source.reads != 2 {
+		t.Fatalf("route acquired %d views, want one initial read and one reread", source.reads)
 	}
 	if !strings.Contains(logs.String(), "cause=citation_inputs_changed") ||
 		!strings.Contains(logs.String(), "effect=read_again_with_current_views") ||
