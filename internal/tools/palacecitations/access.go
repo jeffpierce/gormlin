@@ -25,7 +25,7 @@ func describe(q seam.PalaceCitationsQuery) (seam.PalaceAccessRequest, error) {
 			names = append(names, q.Database)
 		}
 		return read(q.Action, unique(names)), nil
-	case actionStats, actionDrift:
+	case actionStats, actionDrift, actionDangling:
 		return read(q.Action, unique(q.Databases)), nil
 	}
 	return seam.PalaceAccessRequest{}, invalid("unknown Palace citations action")

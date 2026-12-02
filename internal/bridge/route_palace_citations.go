@@ -74,11 +74,16 @@ func (r *Router) routePalaceCitations(env Envelope, deps Deps, log *slog.Logger)
 			return
 		}
 		encoded, err := json.Marshal(reply)
-		if err != nil || len(encoded) > palaceCitationsMaxReplyBytes {
-			r.replyError(env, seam.CodeRouteUnavailable, "Palace citation result exceeds the allowed size or could not be encoded; narrow the query and retry.", log)
+		if err != nil {
+			r.replyError(env, seam.CodeProtocolUnqualified, "Palace citation result could not be encoded.", log)
 			return
 		}
-		log.Info("bridge: Palace citations completed", "module", string(seam.ModulePalaceCitations),
+		if len(encoded) > palaceCitationsMaxReplyBytes {
+			r.replyErrorCauseDetail(env, seam.CodeCitationSizeLimit, "Palace citation result exceeds the allowed size; use a smaller page or scope.", seam.RefusalRequestTooLarge, "citation_result_size_limit", log)
+			return
+		}
+		// The service owns the INFO summary; the bridge adds wire detail.
+		log.Debug("bridge: Palace citations completed", "module", string(seam.ModulePalaceCitations),
 			"correlation_id", env.CorrelationID, "action", query.Action, "scope", reply.Scope,
 			"freshness", reply.Freshness, "returned_bytes", len(encoded))
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)

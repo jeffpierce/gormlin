@@ -35,7 +35,14 @@ func (r *Router) replyTypedError(env Envelope, err error, fallback seam.Code, ms
 	if cause == seam.RefusalUnclassified {
 		cause = refusalForCode(code)
 	}
-	r.replyErrorCauseDetail(env, code, msg, cause, typedCauseDetail(err), log)
+	detail := typedCauseDetail(err)
+	if env.SchemaVersion == SchemaPalaceCitationsQuery {
+		if value, ok := typedErrorValue(err); ok && value.UnderlyingCause.Source == "internal/palace" &&
+			isCitationCursorRefusal(value.Code, value.UnderlyingCause.Type) {
+			detail = value.UnderlyingCause.Type
+		}
+	}
+	r.replyErrorCauseDetail(env, code, msg, cause, detail, log)
 }
 
 // replyErrorCause is the single shaping point for a bridge error reply. cause is
@@ -53,13 +60,20 @@ func (r *Router) replyErrorCause(env Envelope, code seam.Code, msg string, cause
 func (r *Router) replyErrorCauseDetail(env Envelope, code seam.Code, msg string, cause seam.RefusalCause, detail string, log *slog.Logger) {
 	wire := cause.Wire()
 	attrs := refusalReplyAttrs(env, code, msg, cause, detail)
-	if stateRefusals[wire] {
+	if stateRefusals[wire] || (env.SchemaVersion == SchemaPalaceCitationsQuery && isCitationCursorRefusal(code, detail)) {
 		log.Info("bridge: reply refusal", append(attrs, "receipt", true)...)
 	} else {
 		log.Warn("bridge: reply error", attrs...)
 	}
 	kind, payload := ErrorReplyCauseDetail(env.CorrelationID, code, msg, wire, detail, env)
 	r.post(kind, payload, env.CorrelationID)
+}
+
+// The page can recover from either refusal by dropping the cursor. Only
+// these exact producer codes and details have that meaning.
+func isCitationCursorRefusal(code seam.Code, detail string) bool {
+	return (code == seam.CodeProtocolUnqualified && detail == "citation_cursor_invalid") ||
+		(code == seam.CodeGenerationStale && detail == "citation_cursor_stale")
 }
 
 // replyHostShutdownCancellation carries the lane admission decision to the

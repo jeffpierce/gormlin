@@ -75,7 +75,7 @@ func composePalaceCitations(palace *palacestore.Store, log *slog.Logger) palaceC
 		log = slog.Default()
 	}
 	out := palaceCitationsWiring{service: palacestore.NewCitationsService(palace, log)}
-	// The receipt an operator reads to know this host can answer the four citation
+	// The receipt an operator reads to know this host can answer the citation
 	// reads, and what those answers will and will not contain, without reading source.
 	// The three facts reported beside the wiring flag are the ones that decide how an
 	// answer must be read: freshness is stamped (the answer names the Generation it
@@ -85,7 +85,7 @@ func composePalaceCitations(palace *palacestore.Store, log *slog.Logger) palaceC
 	log.Info("palace citations receipt", "module", string(seam.ModulePalaceCitations), "receipt", true,
 		"stage", "citations-wiring", "citations_wired", out.service != nil,
 		"projection", "citations", "tool_family", toolspalacecitations.FamilyName,
-		"actions", "forward,backlinks,stats,drift,repair",
+		"actions", "forward,backlinks,stats,drift,dangling,repair",
 		"memory_ref_form", "<database>:<id>", "page_bound", 100, "page_default", 50,
 		"scope_bound", palacestore.CitationMaxScopeDatabases,
 		"freshness", "stamped", "drift_applied", false, "quarantined", "not-observed")

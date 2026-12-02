@@ -7,7 +7,7 @@ package palacecitations
 // WHY IT EXISTS. The sibling similarity leaf PROMOTES the seam's request struct, so
 // a field added to the seam reaches its decoder with no edit and cannot be lost. This
 // leaf cannot do that: internal/seam/palace_citations.go declares ONE query struct for
-// four actions, so request.go decodes into a per-action struct and HAND-MAPS the
+// multiple actions, so request.go decodes into a per-action struct and HAND-MAPS the
 // result onto the seam query (see that file's header for why the partition is worth
 // the hand-mapping). A hand-mapping is exactly where a later seam field goes missing:
 // it would compile, every test that does not name that field would pass, and the
@@ -32,12 +32,13 @@ import (
 // field's list must REFUSE the field rather than ignore it, which the family test's
 // partition table covers from the other side.
 var carriedBy = map[string][]string{
-	"Action":          {actionForward, actionBacklinks, actionStats, actionDrift},
-	"Databases":       {actionForward, actionBacklinks, actionStats, actionDrift},
+	"Action":          {actionForward, actionBacklinks, actionStats, actionDrift, actionDangling},
+	"Databases":       {actionForward, actionBacklinks, actionStats, actionDrift, actionDangling},
 	"Database":        {actionForward, actionBacklinks},
 	"MemoryID":        {actionForward, actionBacklinks},
 	"IncludeArchived": {actionBacklinks},
-	"Limit":           {actionForward, actionBacklinks},
+	"Limit":           {actionForward, actionBacklinks, actionDrift, actionDangling},
+	"Cursor":          {actionForward, actionBacklinks, actionDrift, actionDangling},
 }
 
 // EVERY SEAM FIELD IS ACCOUNTED FOR. This is the guard: a field added to
@@ -68,11 +69,12 @@ func TestEverySeamQueryFieldIsAccountedForByAnAction(t *testing.T) {
 func TestEachActionCarriesItsOwnFieldsOntoTheSeamQuery(t *testing.T) {
 	for action, arguments := range map[string]string{
 		actionForward: `{"action":"forward","databases":["prime"],"database":"prime",` +
-			`"memory_id":164,"limit":7}`,
+			`"memory_id":164,"limit":7,"cursor":"c1"}`,
 		actionBacklinks: `{"action":"backlinks","databases":["prime"],"database":"prime",` +
-			`"memory_id":164,"include_archived":true,"limit":7}`,
-		actionStats: `{"action":"stats","databases":["prime"]}`,
-		actionDrift: `{"action":"drift","databases":["prime"]}`,
+			`"memory_id":164,"include_archived":true,"limit":7,"cursor":"c1"}`,
+		actionStats:    `{"action":"stats","databases":["prime"]}`,
+		actionDrift:    `{"action":"drift","databases":["prime"],"limit":7,"cursor":"c1"}`,
+		actionDangling: `{"action":"dangling","databases":["prime"],"limit":7,"cursor":"c1"}`,
 	} {
 		query, err := decodeQuery([]byte(arguments), action)
 		if err != nil {

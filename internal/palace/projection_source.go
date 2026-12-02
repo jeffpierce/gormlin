@@ -132,7 +132,7 @@ func (s *Store) AcquireViewsUpTo(ctx context.Context, databases []string, maxDat
 	}
 	s.mu.Unlock()
 	set := &storeViewSet{names: names, views: views}
-	s.projectionDiagnostic("info", "projection_acquire_set", "", Generation{}, started, "acquired", "", "databases", len(names))
+	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_acquire_set", "", Generation{}, started, "acquired", "", "databases", len(names))
 	return set, nil
 }
 
@@ -156,7 +156,7 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 	}
 	digest := journalGenerationDigest(raw, wal)
 	if previous, ok := s.generations[database]; ok && previous.Digest == digest {
-		s.projectionDiagnostic("info", "projection_generation", database, previous, started, "unchanged", "", "decoded", false)
+		s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_generation", database, previous, started, "unchanged", "", "decoded", false)
 		return previous, nil
 	}
 	snap, _, err := replayJournalArtifacts(raw, wal, database)
@@ -165,7 +165,7 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	generation := s.generationLocked(database, digest, snap.GraphRevision)
-	s.projectionDiagnostic("info", "projection_generation", database, generation, started, "published", "", "decoded", true)
+	s.projectionDiagnostic(citationSourceReadLevel(ctx), "projection_generation", database, generation, started, "published", "", "decoded", true)
 	return generation, nil
 }
 

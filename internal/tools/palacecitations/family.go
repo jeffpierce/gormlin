@@ -1,8 +1,8 @@
 // Package palacecitations exposes the Palace citation projection as one tool
-// family: the four read actions `forward` (one source memory's outgoing
+// family: the read actions `forward` (one source memory's outgoing
 // postings), `backlinks` (which memories cite one ref), `stats` (one scope's
 // built counts) and `drift` (the desired-versus-stored reconciliation, never
-// applied).
+// applied), and `dangling` (source citations to missing targets).
 //
 // W-native; no quarry provenance header. Behavioral reference only, nothing
 // transplanted: the quarry's internal/agent/tools/palace/palace_citations.go
@@ -14,12 +14,8 @@
 // produce a phantom source, so that class of defect is structurally absent
 // rather than reimplemented.
 //
-// contracts/catalog/palace-citations.v1.md is the authority. Its "Wire shape"
-// paragraph names this family: "Tool name palace_citations has actions forward,
-// backlinks, stats and drift, using the same shapes. Strict JSON decoding,
-// bounded payloads, unknown and trailing fields rejected." Its Consumer
-// sentences name the same tool, the bridge query and Admin › Memory › Memory
-// Bank.
+// The tool uses the same wire shape as the bridge query and Memory Bank.
+// The per-action decoder rejects unknown or trailing fields and bounds payloads.
 //
 // TWO RULES DECIDE EVERYTHING IN THIS PACKAGE, the same two the sibling Palace
 // families follow.
@@ -82,13 +78,14 @@ const maxArguments = 64 << 10
 // allows 0 because the projection documents 0 as "use the default" (50), not as
 // an empty page.
 const schema = `{"type":"object","additionalProperties":false,"required":["action","databases"],"properties":` +
-	`{"action":{"type":"string","enum":["forward","backlinks","stats","drift","repair"]},` +
+	`{"action":{"type":"string","enum":["forward","backlinks","stats","drift","dangling","repair"]},` +
 	`"databases":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"string","minLength":1,"maxLength":256}},` +
 	`"database":{"type":"string","minLength":1,"maxLength":256},` +
 	`"memory_id":{"type":"integer","minimum":1},` +
 	`"include_archived":{"type":"boolean"},` +
 	`"dry_run":{"type":"boolean"},` +
 	`"confirm":{"type":"boolean"},` +
+	`"cursor":{"type":"string","maxLength":4096,"description":"Opaque next_cursor from the same query"},` +
 	`"limit":{"type":"integer","minimum":0,"maximum":100}}}`
 
 type Error struct {
@@ -115,10 +112,10 @@ func Definition() tools.ToolDefinition {
 		Description: "Read the citations memories write in their subject or content as <database>:<id> (for example notes:42). Only names of existing databases count; URLs do not. " +
 			"Every action needs databases: the databases to read; every catalogued database may be named in one call. " +
 			"forward takes database (one of databases) and memory_id and lists what that memory cites, subject first. backlinks takes database and memory_id and lists the memories that cite it; include_archived adds archived citers. " +
-			"stats counts sources, targets, postings, cross_db, dangling, out_of_scope, self_refs_skipped, archived_sources and quarantined (not measured yet). drift shows, per database, how written citations differ from stored edges; it never writes. " +
+			"stats counts sources, targets, postings, cross_db, dangling, out_of_scope, self_refs_skipped, archived_sources and quarantined (not measured yet). drift shows how written citations differ from stored edges and returns whole-scope missing_total and extra_total per database on every page; it never writes. dangling lists the source and missing target of each confirmed dangling citation; unchecked references are not listed, but each page counts them in out_of_scope. " +
 			"Memory saves, edits and deletes keep citation edges (relation references, class citation; a crosslink across databases) in step on their own. " +
 			"repair backfills those edges for every memory in databases: dry_run (default true) only counts created, removed and dangling per database; to write, pass dry_run false and confirm true. A second apply creates 0. " +
-			"limit 1-100 (0 = default 50); visible_total is the full count when a page is short. " +
+			"forward, backlinks, drift and dangling take limit 1-100 (0 = default 50) and cursor. Follow next_cursor with the same query until it is absent. If the projection changes, restart without a cursor. visible_total is the full count for posting lists. " +
 			"Each posting has resolution: resolved, dangling (the cited id does not exist) or out_of_scope (its database was not in databases, so it was not checked). Replies contain no memory text.",
 		InputSchema: []byte(schema),
 	}
@@ -181,8 +178,16 @@ func boundedJSON(value any) (tools.ToolResult, error) {
 			Message: "Palace citations result could not be encoded", Cause: err}
 	}
 	if len(raw) > resultBound {
-		return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified,
-			Message: "Palace citations result exceeds the tool bound; narrow the page with limit or the scope with databases"}
+		message := "Palace citations result exceeds the tool byte limit; narrow the scope with databases."
+		if query, ok := value.(citationsResult); ok && query.Citations.Action != actionStats {
+			message = "Palace citations result exceeds the tool byte limit; use a smaller limit or fewer databases."
+		}
+		return tools.ToolResult{}, &Error{Code: seam.CodeCitationSizeLimit, Message: message, Cause: seam.TypedError{
+			Code: seam.CodeCitationSizeLimit, Phase: seam.PhaseValidation,
+			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+			Presentation: seam.PresentationUserAction, Message: message,
+			UnderlyingCause: seam.UnderlyingCause{Source: FamilyName, Type: "citation_result_size_limit"},
+		}}
 	}
 	return tools.JSONResult(value)
 }
@@ -196,11 +201,8 @@ func unavailable(message string) error {
 }
 
 // serviceError preserves the projection's OWN typed code and cause. The
-// contract's three codes reach the caller as themselves: ERR-PROTOCOL-UNQUALIFIED
-// for an unqualified request, ERR-ROUTE-UNAVAILABLE with cause
-// projection_unavailable, projection_rebuilding, projection_bound_exceeded or
-// projection_view_released, and ERR-GENERATION-STALE with cause
-// projection_stale. This leaf classifies nothing it did not decide, so a caller
+// projection reports request, availability, size and stale-generation failures
+// with their own codes, rather than asking a caller to parse text. This leaf classifies nothing it did not decide, so a caller
 // can tell a scope that exceeded the entry bound from a database that would not
 // load without parsing a message. A cancelled context is reported as cancelled,
 // not as a route failure.
