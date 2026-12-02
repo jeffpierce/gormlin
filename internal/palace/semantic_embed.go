@@ -201,37 +201,42 @@ const receiptCollisionSuffix = "#model-collision:"
 // string), and a disambiguated key is itself the ordinary key of another
 // command_id that ends in "#model-collision:N". So the write decides by the
 // receipt in the slot, never by the key's spelling: it lands only in a slot that
-// is empty or holds the SAME logical receipt (sameLogicalReceipt: writer, command
-// id, canonical model). Anything else there is kept and the next slot,
-// key+"#model-collision:N" (N from 1), is probed. The slot depends only on the
-// map's contents, so it is deterministic, and a re-run of the same command under
-// the same model finds and replaces its own slot instead of adding another.
-// The caller records the returned key in the state frame's touch list.
+// holds the SAME logical receipt (otherReceiptReason == "": writer, command id,
+// canonical model) or, only when no slot of the chain (key, then
+// key+"#model-collision:N" for N >= 1) holds it, in the chain's first empty slot.
+// The chain is not contiguous: a trimming checkpoint (receipt_retention.go)
+// drops receipts anywhere in it, and the own slot left can sit at an N above
+// len(receipts), so the own slot is found by one pass over the map
+// (ownReceiptSlots), never by a probe that stops at a hole (k_review3). With
+// several own copies (written by c47181f4c) the lowest N is replaced. The slot
+// depends only on the map's contents, so it is deterministic. The caller
+// records the returned key in the state frame's touch list.
 //
-// Termination: the probed keys are pairwise distinct (key, then key+suffix+N for
-// distinct N) and the map is not written during the walk (the caller holds the
-// Store lock), so at most len(receipts) of the len(receipts)+1 slots probed can
-// be taken; the loop always breaks on a free or own slot by n == len(receipts).
+// Cost, under the Store lock on every embed: the pass is O(len(receipts)) with
+// a prefix compare per key, the same order as the maps.Clone this commit's
+// c.receipts() already made of the map (engine_cow.go ownMap). len(receipts) is
+// at most each model's pinned receipt plus receiptDebugTail (64) after a
+// checkpoint trim (receipt_retention.go), plus one per embed since; a
+// wal_size checkpoint trims once the journal passes max(16 MiB, snapshot/4)
+// (checkpointWALLimit, journal_checkpoint_offlock.go), and an abandoned or
+// failed trim leaves the receipts to the next checkpoint.
+//
+// Termination: the pass ranges over a finite map once; firstFreeReceiptSlot
+// returns by n == len(receipts) (see there).
 func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) string {
-	slot, refused := key, ""
-	for n := 0; n <= len(receipts); n++ {
-		if n > 0 {
-			slot = key + receiptCollisionSuffix + strconv.Itoa(n)
-		}
-		existing, taken := receipts[slot]
-		reason := ""
-		if taken {
-			reason = otherReceiptReason(existing, next)
-		}
-		if reason == "" {
-			break
-		}
-		if n == 0 {
-			refused = reason
-		}
+	own := ownReceiptSlots(receipts, key, next)
+	free, freeN := firstFreeReceiptSlot(receipts, key)
+	slot := free
+	if own.slot != "" {
+		slot = own.slot
+	}
+	s.logOwnReceiptSlot(key, own, free, freeN, next)
+	existing, taken := receipts[key]
+	refused := ""
+	if taken {
+		refused = otherReceiptReason(existing, next)
 	}
 	if refused != "" && s != nil && s.log != nil {
-		existing := receipts[key]
 		existingWriter := "legacy"
 		if existing.Writer != nil {
 			existingWriter = receiptPrincipal(*existing.Writer)
