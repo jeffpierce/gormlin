@@ -131,7 +131,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	segmentation := segmenter.Segment(ctx, prompt)
 	report.observeStage(whiffStageSegmentation, time.Since(segmentStarted))
 	observation.PromptSegments = len(segmentation.Segments)
-	report.segmentedAt = time.Since(report.started)
+	report.mark(&report.segmentedAt, &report.reached.segmented)
 	if whiffCancelled(ctx, &observation, report) {
 		return observation
 	}
@@ -185,7 +185,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// cancels.
 	run.weights = whiffSegmentWeights(queries)
 	p.prepare(run, queries, anchorBatch)
-	report.preparedAt = time.Since(report.started)
+	report.mark(&report.preparedAt, &report.reached.prepared)
 	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
 	admitted := make(map[whiffCandidateKey]struct{}, WhiffMaxHits)
 	for _, segment := range queries {
@@ -251,7 +251,8 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// Ranked once across every segment and database, cited neighbours pulled
 	// in, caller-habituated and over-budget secondary hits dropped
 	// (whiff_pipeline_finalize.go).
-	report.finalizeAt = time.Since(report.started)
+	run.settleDatabases()
+	report.mark(&report.finalizeAt, &report.reached.finalized)
 	survivors = p.finalize(run, survivors)
 	limit := run.budget.hits.MaxHits
 	pack := &WhiffPackStage{limit: limit}

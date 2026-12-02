@@ -55,6 +55,10 @@ type PalaceTurnContextRequest struct {
 	// (PalacePreviousTurn). Zero on a conversation's first turn, and on an
 	// Estimate, which runs no retrieval.
 	Previous PalacePreviousTurn
+	// ReserveBytes is room the caller appends after Text inside the same
+	// bound (the rollover-evidence marker): Text is cut the normal way, by
+	// its lowest-priority records, to leave it.
+	ReserveBytes int
 }
 
 // The automatic context's whole JSON value is bounded at 16 KiB on every turn

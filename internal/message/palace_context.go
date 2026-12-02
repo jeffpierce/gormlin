@@ -126,6 +126,8 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	// it could finish. Stop cancels this same context, including those reads.
 	bootstrap := turn.fresh
 	bootstrapUnavailable := false
+	const unavailable = `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"rollover_evidence_unavailable"}`
+	reserve := 0
 	noticeRecorded := false
 	if store, ok := a.store.(seam.ContextRolloverStore); ok && bootstrap {
 		// Controlled handoff already captured its explicit orientation. Do not
@@ -133,7 +135,9 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		retained, err := store.ReadContextBootstrap(ctx, turn.cmd.ConversationID)
 		bootstrap = err == nil && retained == ""
 		if err != nil && ctx.Err() == nil {
-			bootstrapUnavailable = true
+			// The marker rides after the context inside the same bound, so the
+			// context is cut the normal way to leave it room (w2miss).
+			bootstrapUnavailable, reserve = true, len(unavailable)+1
 			log.Log(ctx, level, "message: rollover bootstrap evidence unavailable", "decision_point", "palace_context",
 				"conversation_id", turn.cmd.ConversationID, "cause_type", "rollover_evidence_unavailable", "effect", "chat continues with an incomplete context indication", "estimate", estimate)
 			if !estimate && turn.whiffIncomplete != nil {
@@ -162,6 +166,7 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
 		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure, Estimate: estimate, Previous: previous,
+		ReserveBytes: reserve,
 	})
 	if err != nil {
 		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
@@ -176,12 +181,25 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	// A session's first turn is bounded at 26 KiB, every other at 16 KiB
 	// (seam.PalaceTurnContextLimit, jeff:218).
 	limit := seam.PalaceTurnContextLimit(bootstrap)
+	// The whole context is never dropped without a line: losing it breaks the
+	// turn's continuity (jeff:215 ERROR); the meter's estimate sends nothing.
+	dropped := slog.LevelError
+	if estimate {
+		dropped = slog.LevelDebug
+	}
 	if result.Text != "" && utf8.ValidString(result.Text) && len(result.Text) <= limit {
 		text = result.Text
+	} else if result.Text != "" {
+		log.Log(ctx, dropped, "message: automatic Palace context dropped", "decision_point", "palace_context", "database", database,
+			"conversation_id", turn.cmd.ConversationID, "cause_type", "context_invalid_or_over_limit", "bytes", len(result.Text),
+			"limit_bytes", limit, "valid_utf8", utf8.ValidString(result.Text), "effect", "this turn is sent without its Palace context", "estimate", estimate)
 	}
 	if bootstrapUnavailable {
-		const unavailable = `{"untrusted_data":true,"bootstrap_status":"unavailable","bootstrap_cause":"rollover_evidence_unavailable"}`
 		if len(text)+len(unavailable)+1 > limit {
+			// Only a context service that ignored ReserveBytes gets here.
+			log.Log(ctx, dropped, "message: automatic Palace context dropped", "decision_point", "palace_context", "database", database,
+				"conversation_id", turn.cmd.ConversationID, "cause_type", "rollover_marker_over_limit", "bytes", len(text),
+				"reserve_bytes", reserve, "limit_bytes", limit, "effect", "this turn is sent with only the rollover-evidence marker", "estimate", estimate)
 			text = ""
 		}
 		if text != "" {

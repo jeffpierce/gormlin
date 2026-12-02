@@ -125,7 +125,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
-	data.limit = seam.PalaceTurnContextLimit(req.Bootstrap)
+	data.limit = max(1, seam.PalaceTurnContextLimit(req.Bootstrap)-max(0, req.ReserveBytes)) // room for the caller's marker
 	var writtenByDropped int
 	data.deduped, writtenByDropped = prepareBootstrap(&data)
 	turn := s.runTurnWhiff(ctx, req, route, &data, &failed)
@@ -145,6 +145,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			if !hasContextData(rendered, out.BootstrapRead) {
 				envelope = reportEnvelope("", rendered)
 			}
+			envelope.reserved = req.ReserveBytes
 			envelope.logCuts(ctx, s.log, req)
 			out.PreviousTurnWhiffCount = len(rendered.PreviousTurnWhiffs)
 			out.WhiffCount = len(rendered.Whiffs) + out.PreviousTurnWhiffCount

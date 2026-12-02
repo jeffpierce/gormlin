@@ -22,8 +22,8 @@ type handoffSwap struct {
 
 // PrepareBootstrap keeps the profile-pinned route palacecontext uses for a
 // standing agent; without it the turn falls back to the personal role alone.
-func (h handoffSwap) PrepareBootstrap(ctx context.Context, req seam.PalaceBootstrapRequest, personal, excluded string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
-	scope, read, err := h.inner.PrepareBootstrap(ctx, req, personal, excluded)
+func (h handoffSwap) PrepareBootstrap(ctx context.Context, req seam.PalaceBootstrapRequest, personal string, unknownProfileFallback bool, excluded string) (seam.PalaceBootstrapScope, func(context.Context) (seam.PalaceBootstrapResponse, error), error) {
+	scope, read, err := h.inner.PrepareBootstrap(ctx, req, personal, unknownProfileFallback, excluded)
 	if err != nil || read == nil {
 		return scope, read, err
 	}

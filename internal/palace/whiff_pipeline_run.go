@@ -66,6 +66,7 @@ type whiffRun struct {
 	viewsFailed   bool
 	claims        map[string][]ClassedSemanticEdge
 	claimFailures map[string]bool
+	dbs           whiffDatabases // per-database trouble (whiff_pipeline_databases.go)
 
 	// pinned, vectors and profile are set when recall ranks over set: the
 	// query vectors are embedded once for the run, keyed by query text.
@@ -153,8 +154,8 @@ func (r *whiffRun) evaluate(candidate *WhiffCandidate, margin *WhiffMarginStage,
 	// Degraded first. When the embedder is gone, a high fused score is not
 	// evidence of anything, so nothing but an exact anchor may proceed to a gate
 	// that would weigh one.
-	if r.degraded != nil {
-		if decision := r.degraded.Evaluate(candidate); !r.admit(decision) {
+	if degraded := r.degradedFor(candidate.Database); degraded != nil {
+		if decision := degraded.Evaluate(candidate); !r.admit(decision) {
 			return false
 		}
 	}

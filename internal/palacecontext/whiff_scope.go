@@ -34,6 +34,7 @@ type WhiffRequest struct {
 	ContextSource  string
 	Skip           func(database string, memoryID int64) bool
 	ContextSkip    func(database string, memoryID int64) bool
+	Estimate       bool // the context meter's estimate: never counts toward a database's read-failure streak
 }
 
 // ScopedWhiff reuses the composition root's recall service and Store-backed
@@ -94,6 +95,7 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 	if log == nil {
 		log = slog.Default()
 	}
+	streaks := &whiffDatabaseStreaks{}
 	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (WhiffResult, error) {
 		started := time.Now()
 		primary, secondary, extra, missing := whiffDatabases(ctx, store, req)
@@ -134,6 +136,7 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 			"dropped_secondary_budget", budget.DroppedSecondaryBudget, "dropped_habituated", budget.DroppedHabituated,
 			"pulled_in", budget.PulledIn, "pulled_in_shown", budget.PulledInShown,
 			"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause,
+			"databases_failed", palace.WhiffDatabaseFailureText(observation.DatabaseFailures),
 			"stage_ms", whiffStageCounts(observation.StageMillis),
 			"own_query", req.Prompt != "", "context_used", previous.used, "context_source", req.ContextSource,
 			"context_bytes", previous.bytes, "context_limit_bytes", seam.PalacePreviousTurnMaxBytes,
@@ -144,6 +147,7 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
+		streaks.observe(ctx, log, req.ConversationID, streakUncounted(req), observation.DatabaseFailures, observation.DatabasesRead)
 		if observation.Degraded {
 			return result, WhiffDegraded(observation.DegradedCause)
 		}

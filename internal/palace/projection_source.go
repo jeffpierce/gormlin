@@ -36,16 +36,10 @@ var _ ProjectionSource = (*Store)(nil)
 
 // errNotCatalogued: the catalog lists every database that has been created, so
 // a name absent from it was never created (nothing has been remembered yet).
-// That is an expected empty state and logs at info. A catalogued database whose
-// file is missing or unreadable is a real failure and stays a warning.
+// That is an expected empty state. A catalogued database whose file is missing
+// or unreadable is a real failure; both are logged per database by
+// projection_unreadable.go, and the caller that loses something owns the WARN.
 var errNotCatalogued = errors.New("named Palace database is not catalogued")
-
-func unavailableLevel(err error) string {
-	if errors.Is(err, errNotCatalogued) {
-		return "info"
-	}
-	return "warn"
-}
 
 // DatabaseNames is the catalog's vocabulary, sorted, read under the catalog
 // lock alone. It loads no snapshot, acquires nothing, and creates
@@ -83,10 +77,10 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 	}
 	s.mu.Unlock()
 	if err != nil {
-		level, quiet := supplementProjectionLevel(ctx, unavailableLevel(err))
-		s.projectionDiagnostic(level, "projection_acquire", database, Generation{}, started, "unavailable", err.Error(), quiet...)
+		s.projectionReadFailed("projection_acquire", database, started, err, supplementProjectionAttrs(ctx)...)
 		return nil, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
+	s.projectionReadable("projection_acquire", database)
 	level, logged := acquireLevel(news, started)
 	s.projectionDiagnostic(level, "projection_acquire", database, view.generation, started, "acquired", "",
 		"memories", len(view.ids), "edges", view.edgeCount, "malformed_rows", view.malformed, "logged_because", logged)
@@ -106,16 +100,24 @@ func (s *Store) AcquireViews(ctx context.Context, databases []string) (ViewSet, 
 // AcquireViewsUpTo is AcquireViews with the caller's own set bound; the
 // citation projection names every catalogued database in one set.
 func (s *Store) AcquireViewsUpTo(ctx context.Context, databases []string, maxDatabases int) (ViewSet, error) {
+	set, _, err := s.acquireViewsNaming(ctx, databases, maxDatabases)
+	return set, err
+}
+
+// acquireViewsNaming is AcquireViewsUpTo that also names the member that
+// failed the set, so a caller falling back to one View per database does not
+// read that one again (whiff_pipeline_views.go).
+func (s *Store) acquireViewsNaming(ctx context.Context, databases []string, maxDatabases int) (ViewSet, string, error) {
 	started := time.Now()
 	if s == nil {
-		return nil, projectionUnavailable("The Palace projection source is unavailable.", "store_unavailable")
+		return nil, "", projectionUnavailable("The Palace projection source is unavailable.", "store_unavailable")
 	}
 	if err := memoryContext(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	names, err := projectionViewSetNames(databases, maxDatabases)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	s.mu.Lock()
 	views := make(map[string]*storeView, len(names))
@@ -126,16 +128,16 @@ func (s *Store) AcquireViewsUpTo(ctx context.Context, databases []string, maxDat
 				acquired.Release()
 			}
 			s.mu.Unlock()
-			level, quiet := supplementProjectionLevel(ctx, unavailableLevel(acquireErr))
-			s.projectionDiagnostic(level, "projection_acquire_set", database, Generation{}, started, "unavailable", acquireErr.Error(), append([]any{"databases", len(names)}, quiet...)...)
-			return nil, projectionUnavailable("A named Palace database in the set is unavailable.", CauseProjectionUnavailable)
+			s.projectionReadFailed("projection_acquire_set", database, started, acquireErr, append([]any{"databases", len(names)}, supplementProjectionAttrs(ctx)...)...)
+			return nil, database, projectionUnavailable("A named Palace database in the set is unavailable.", CauseProjectionUnavailable)
 		}
 		views[database] = view
 	}
 	s.mu.Unlock()
 	set := &storeViewSet{names: names, views: views}
+	s.projectionReadable("projection_acquire_set", names...)
 	s.projectionDiagnostic("info", "projection_acquire_set", "", Generation{}, started, "acquired", "", "databases", len(names))
-	return set, nil
+	return set, "", nil
 }
 
 // CurrentGeneration answers the freshness question a projection asks at most
@@ -153,21 +155,21 @@ func (s *Store) CurrentGeneration(ctx context.Context, database string) (Generat
 	defer s.mu.Unlock()
 	raw, wal, err := s.readPublishedArtifactsLocked(database)
 	if err != nil {
-		level, quiet := supplementProjectionLevel(ctx, unavailableLevel(err))
-		s.projectionDiagnostic(level, "projection_generation", database, Generation{}, started, "unavailable", err.Error(), quiet...)
+		s.projectionReadFailed("projection_generation", database, started, err, supplementProjectionAttrs(ctx)...)
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	digest := journalGenerationDigest(raw, wal)
 	if previous, ok := s.generations[database]; ok && previous.Digest == digest {
+		s.projectionReadable("projection_generation", database)
 		s.projectionDiagnostic("info", "projection_generation", database, previous, started, "unchanged", "", "decoded", false)
 		return previous, nil
 	}
 	snap, _, err := replayJournalArtifacts(raw, wal, database)
 	if err != nil {
-		level, quiet := supplementProjectionLevel(ctx, "warn")
-		s.projectionDiagnostic(level, "projection_generation", database, Generation{}, started, "unavailable", err.Error(), quiet...)
+		s.projectionReadFailed("projection_generation", database, started, err, supplementProjectionAttrs(ctx)...)
 		return Generation{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
+	s.projectionReadable("projection_generation", database)
 	generation := s.generationLocked(database, digest, snap.GraphRevision)
 	s.projectionDiagnostic("info", "projection_generation", database, generation, started, "published", "", "decoded", true)
 	return generation, nil

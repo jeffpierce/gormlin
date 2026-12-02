@@ -12,7 +12,9 @@ import (
 
 // w2ctx2 review C2 residual: with the embedder down, the previous-turn whiff
 // query's failed request is written at INFO (failure_level=supplement), through
-// both Embed and EmbedBatch, while an ordinary whiff request still warns.
+// both Embed and EmbedBatch. An ordinary whiff request's failure is an INFO
+// receipt too since wave 2 (the outage's one WARN is the caller's episode,
+// embedding_http.go), without the supplement mark.
 func TestSupplementEmbeddingFailureIsInfo(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := server.URL
@@ -43,7 +45,7 @@ func TestSupplementEmbeddingFailureIsInfo(t *testing.T) {
 	if _, err := NewStoreWhiffEmbedder(store).EmbedBatch(context.Background(), []string{"own query"}); err == nil {
 		t.Fatal("embedding against a closed port succeeded")
 	}
-	if out := logs.String(); !strings.Contains(out, "level=WARN msg=\"palace embedding request\"") || strings.Contains(out, "failure_level") {
-		t.Fatalf("an ordinary failed request did not warn:\n%s", out)
+	if out := logs.String(); !strings.Contains(out, "level=INFO msg=\"palace embedding request\"") || strings.Contains(out, "failure_level") {
+		t.Fatalf("an ordinary failed request was not an unmarked INFO receipt:\n%s", out)
 	}
 }

@@ -25,7 +25,18 @@ import (
 // (Store, authority projection, recall service and NewStoreWhiff all on one
 // logger), a turn beside a previous turn must log exactly the WARNs the same
 // turn logs alone, with the embedder up and down; the previous query's failed
-// acquire is still logged, at INFO with failure_level=supplement.
+// acquire is still logged with failure_level=supplement, at INFO or, as a
+// repeat of the same cause, at DEBUG with its count (w2miss
+// projection_unreadable.go).
+func warnRecords(records []map[string]any) (out []map[string]any) {
+	for _, record := range records {
+		if record["level"] == "WARN" || record["level"] == "ERROR" {
+			out = append(out, record)
+		}
+	}
+	return out
+}
+
 func TestPreviousTurnQueryAddsNoWarnForAnUnreadableDatabase(t *testing.T) {
 	ctx := context.Background()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,9 +106,11 @@ func TestPreviousTurnQueryAddsNoWarnForAnUnreadableDatabase(t *testing.T) {
 		base := WhiffRequest{ConversationID: "unreadable-db", Primary: []string{"seed", "broken"}}
 		_, _ = warns(base) // first acquires are news; steady state from here
 		// So is an embedder outage: its one WARN is the shared recall episode's,
-		// whichever query sees it first (previous_turn_outage_test.go).
+		// whichever query sees it first (previous_turn_outage_test.go). A
+		// previous-turn-only read leaves the per-database streaks alone
+		// (streakUncounted), so the own-query turns below are its 1st and 2nd.
 		news := base
-		news.Prompt, news.ContextQuery, news.ContextBytes, news.ContextSource = "transient embed failure retry", previous, len(previous), "turn"
+		news.ContextQuery, news.ContextBytes, news.ContextSource = previous, len(previous), "turn"
 		_, _ = warns(news)
 		for _, prompt := range []string{"", "transient embed failure retry"} {
 			alone := base
@@ -112,12 +125,12 @@ func TestPreviousTurnQueryAddsNoWarnForAnUnreadableDatabase(t *testing.T) {
 				t.Fatalf("embedder %s: the own query's failed acquire no longer warns; only the supplement's is quiet\n%v", embedder.name, own)
 			}
 			if got != want {
-				t.Fatalf("embedder %s prompt %q: the previous-turn query added WARNs: alone %d, beside %d\n%v", embedder.name, prompt, want, got, records)
+				t.Fatalf("embedder %s prompt %q: the previous-turn query added WARNs: alone %d, beside %d\nalone: %v\nbeside: %v", embedder.name, prompt, want, got, warnRecords(own), warnRecords(records))
 			}
 			quiet := false
 			for _, record := range records {
 				if record["msg"] == "palace projection source" && record["outcome"] == "unavailable" &&
-					record["failure_level"] == "supplement" && record["level"] == "INFO" && record["database"] == "broken" {
+					record["failure_level"] == "supplement" && (record["level"] == "INFO" || record["level"] == "DEBUG") && record["database"] == "broken" {
 					quiet = true
 				}
 			}

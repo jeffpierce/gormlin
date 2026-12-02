@@ -96,7 +96,7 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 	}
 	started := time.Now()
 	whiffReq := whiffRequestFor(route.ResolvedScope, req.Database, route.Request.Profile)
-	whiffReq.ConversationID = req.ConversationID
+	whiffReq.ConversationID, whiffReq.Estimate = req.ConversationID, req.Estimate
 	if ownQuery {
 		whiffReq.Prompt = req.Prompt
 	}
