@@ -15,7 +15,11 @@ export async function createIsolatedVite(options = {}) {
   const close = server.close.bind(server);
   server.close = async () => {
     await close();
-    rmSync(cacheDir, { recursive: true, force: true });
+    try {
+      rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (error) {
+      console.warn(`WARN: Failed to remove Vite cache directory ${cacheDir}:`, error);
+    }
   };
   return server;
 }
