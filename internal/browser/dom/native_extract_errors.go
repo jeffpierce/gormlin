@@ -69,8 +69,9 @@ func (e *ExtractError) Unwrap() error         { return e.cause }
 func (e *ExtractError) ReadErrorCode() string { return e.Code }
 
 // logExtractRefusal applies Jeff's levels: an over-size or over-time page is
-// about to break a read (WARN); no match is an ordinary outcome (INFO);
-// anything else broke (ERROR, with cause and stage).
+// about to break a read (WARN); no match, a cancel or the caller's own
+// deadline is an ordinary outcome (INFO); anything else broke (ERROR, with
+// cause and stage).
 func logExtractRefusal(ctx context.Context, kind string, selector string, err error, started time.Time) {
 	attrs := []any{"module", "browser", "kind", kind, "selector", selectorForLog(selector), "elapsed_ms", time.Since(started).Milliseconds()}
 	extract, ok := err.(*ExtractError)
@@ -85,9 +86,21 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
 			return
 		}
+		if code == "timeout" && ctx.Err() != nil {
+			// The caller's own context ended the wait, not the read's budget:
+			// the page and the browser did not fail (INFO, jeff:215), as the tool
+			// layer's "browser read stopped by its caller" says too.
+			stoppedBy := "caller_deadline_exceeded"
+			if errors.Is(ctx.Err(), context.Canceled) {
+				stoppedBy = "caller_cancelled"
+			}
+			slog.InfoContext(ctx, "browser extraction stopped by its caller", append(attrs, "stopped_by", stoppedBy)...)
+			return
+		}
 		if code == "timeout" {
-			// The renderer did not answer within the native read deadline: an
-			// over-time page (WARN); the tool layer refuses it as time_budget.
+			// The renderer did not answer within the native read deadline while
+			// the caller still had time: an over-time page (WARN); the tool layer
+			// refuses it as time_budget.
 			slog.WarnContext(ctx, "browser extraction refused", attrs...)
 			return
 		}

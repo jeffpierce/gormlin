@@ -49,8 +49,13 @@ func (f *Family) snapshotStore() *readsnap.Store {
 
 // snapshotReadError turns a failed snapshot read into the tool error. readsnap
 // and dom already logged their typed refusals (cursor INFO, size_limit WARN,
-// selector INFO); this adds the operation correlation. Anything untyped is a
-// broken read: ERROR with its code and stage.
+// selector INFO); this adds the operation correlation. An AX tree over the
+// native cap is WARN size_limit. A native timeout is INFO "browser read
+// stopped by its caller" when the caller's own context ended
+// (callerStoppedRead), else a time_budget refusal (timeBudgetRefusal); a
+// cancel is INFO; a fresh tree read gets axReadRefusal; any other untyped
+// failure goes to pageReadFailure (WARN when the tab changed under the read,
+// ERROR when the read broke).
 func snapshotReadError(ctx context.Context, action, kind, stage string, err error) *Error {
 	execution := tools.ExecutionContextFrom(ctx)
 	code := readsnap.CodeOf(err)
