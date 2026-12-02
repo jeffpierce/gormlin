@@ -13,9 +13,11 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 	// Ownership ends only after both cleanup and terminal persistence succeed.
 	e.holdRelease.Store(true)
 	defer func() {
-		a.releaseLaunch(e)
+		if !e.escapedCancel {
+			a.releaseLaunch(e)
+		}
 		if e.holdRelease.Load() {
-			a.persistCleanup(e)
+			a.persistCleanupSnapshot(e, !e.escapedCancel)
 		}
 		e.launchCancel()
 		e.publishReady()
@@ -76,6 +78,9 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		return
 	}
 	exit, waitErr := p.Wait(context.Background())
+	if a.finishEscapedCancellation(e, exit, waitErr) {
+		return
+	}
 	if exit.GroupEmpty && exit.RootExited {
 		e.processComplete.Store(true)
 	}

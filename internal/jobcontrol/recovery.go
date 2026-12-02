@@ -79,6 +79,18 @@ func (a *Authority) recover(ctx context.Context, retryUnknown bool) (RecoveryRes
 			a.logTempHeld(job, "owner_not_confirmed_dead")
 			continue
 		}
+		if job.Exit != nil && !job.Exit.GroupEmpty && len(job.Exit.EscapedSurvived) != 0 {
+			settled, err := a.recoverEscapedCancellation(ctx, job)
+			if err != nil {
+				retainUnresolved(&result, job, err.Error())
+				a.logTempHeld(job, "escaped_descendants_unconfirmed")
+				continue
+			}
+			a.finishActions(settled)
+			a.observeTerminal(settled, false)
+			result.Interrupted++
+			continue
+		}
 		// A container job whose owner is gone settles like any other; what could not be
 		// confirmed is recorded as its cause (Store.Settle) and named in one WARN.
 		unconfirmed := seam.JobExternalOutcomeUnresolved(job)
