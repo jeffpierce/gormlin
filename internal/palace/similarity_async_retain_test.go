@@ -26,7 +26,7 @@ func simcJobDone(t *testing.T, job *similarityJob) {
 // simcWaitErrors waits for n ERROR lines: runJob logs just after it closes done.
 func simcWaitErrors(t *testing.T, f *simcFixture, n int) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); f.logs.count(`"level":"ERROR"`) < n && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(10 * time.Second); f.logs.count(`"level":"ERROR"`) < n && time.Now().Before(deadline); {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
@@ -37,6 +37,23 @@ func simcFailureOf(p *SimilarityProjection) *similarityFailure {
 	return p.failed["main"]
 }
 
+// simcExpireBackoff makes the retained failure's backoff run out now, by storing
+// a copy whose retryAt has passed (a failure is immutable once stored; a later
+// one replaces the pointer). The test then waits on no clock: the backoff is
+// long enough never to lapse by itself, and this is its end.
+func simcExpireBackoff(t *testing.T, p *SimilarityProjection) {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	f := p.failed["main"]
+	if f == nil {
+		t.Fatal("no retained failure to expire")
+	}
+	expired := *f
+	expired.retryAt = time.Now().Add(-time.Second)
+	p.failed["main"] = &expired
+}
+
 func TestSimilarityAsyncFailedBuildIsRetainedBacksOffAndLogsOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newSimcFixture(t, 4)
@@ -44,7 +61,10 @@ func TestSimilarityAsyncFailedBuildIsRetainedBacksOffAndLogsOnce(t *testing.T) {
 		f.add(t, "m"+string(rune('a'+i)), simcPlane(4, 0, 1, 0.99-0.01*float64(i)))
 	}
 	prevMin, prevMax := similarityBackoffMin, similarityBackoffMax
-	similarityBackoffMin, similarityBackoffMax = 300*time.Millisecond, 2*time.Second
+	// Far longer than any test run, so "inside the backoff" never lapses on a
+	// loaded machine; simcExpireBackoff ends it explicitly.
+	backoffMin := time.Hour
+	similarityBackoffMin, similarityBackoffMax = backoffMin, 4*time.Hour
 	injected := errors.New("injected kernel failure")
 	similarityBuildHold = func(context.Context) error { return injected }
 	t.Cleanup(func() {
@@ -62,7 +82,7 @@ func TestSimilarityAsyncFailedBuildIsRetainedBacksOffAndLogsOnce(t *testing.T) {
 	simcJobDone(t, job)
 	status := f.projection.buildStatus("main")
 	if !status.Failed || status.Running || status.Cause != "similarity_unavailable" || !errors.Is(status.Err, injected) ||
-		status.RetryAfter <= 0 || status.RetryAfter > 300*time.Millisecond || status.OperationID != job.operationID {
+		status.RetryAfter <= 0 || status.RetryAfter > backoffMin || status.OperationID != job.operationID {
 		t.Fatalf("status after the failure = %+v, want failed with the injected error and a retry_after", status)
 	}
 
@@ -80,13 +100,13 @@ func TestSimilarityAsyncFailedBuildIsRetainedBacksOffAndLogsOnce(t *testing.T) {
 	}
 
 	// After the backoff it restarts; the next backoff doubles.
-	time.Sleep(350 * time.Millisecond)
+	simcExpireBackoff(t, f.projection)
 	second, _ := f.projection.startOrJoin(ctx, "main", "not_built")
 	if second == nil || second.operationID == job.operationID {
 		t.Fatalf("startOrJoin after the backoff = %v, want a new build", second)
 	}
 	simcJobDone(t, second)
-	if got := simcFailureOf(f.projection); got == nil || got.attempt != 2 || time.Until(got.retryAt) <= 300*time.Millisecond {
+	if got := simcFailureOf(f.projection); got == nil || got.attempt != 2 || got.retryAt.Sub(got.at) != 2*backoffMin {
 		t.Fatalf("second failure = %+v, want attempt 2 and a doubled backoff", got)
 	}
 
@@ -107,7 +127,7 @@ func TestSimilarityAsyncFailedBuildIsRetainedBacksOffAndLogsOnce(t *testing.T) {
 
 	// A build that succeeds clears the retained failure.
 	similarityBuildHold = nil
-	time.Sleep(350 * time.Millisecond)
+	simcExpireBackoff(t, f.projection)
 	ok, _ := f.projection.startOrJoin(ctx, "main", "not_built")
 	if ok == nil {
 		t.Fatal("no build started after the backoff")

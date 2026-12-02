@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,11 +22,21 @@ import (
 // the returned release runs. Cleanup closes the store first, so no build is
 // left reading the hook when it is reset.
 func simcHoldBuilds(t *testing.T, store *Store) func() {
+	release, _ := simcHoldBuildsSignal(t, store)
+	return release
+}
+
+// simcHoldBuildsSignal is simcHoldBuilds that also returns a channel closed
+// when a build first reaches the hold, so a test waits for that event instead
+// of for the scheduler.
+func simcHoldBuildsSignal(t *testing.T, store *Store) (release func(), entered <-chan struct{}) {
 	t.Helper()
 	gate := make(chan struct{})
-	var once sync.Once
-	release := func() { once.Do(func() { close(gate) }) }
+	reached := make(chan struct{})
+	var once, reachedOnce sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
 	similarityBuildHold = func(ctx context.Context) error {
+		reachedOnce.Do(func() { close(reached) })
 		select {
 		case <-gate:
 			return nil
@@ -40,7 +49,7 @@ func simcHoldBuilds(t *testing.T, store *Store) func() {
 		_ = store.Close()
 		similarityBuildHold = nil
 	})
-	return release
+	return release, reached
 }
 
 func simcWaitReady(t *testing.T, p *SimilarityProjection, store *Store) {
@@ -57,6 +66,24 @@ func simcWaitReady(t *testing.T, p *SimilarityProjection, store *Store) {
 	t.Fatal("the similarity state never became ready at the current generation")
 }
 
+// simcNeighborsReady reads until the answer is ready: a read waits only
+// similarityReadWait for a build, so on a loaded machine the first answers can
+// legitimately be the typed building state. The deadline only bounds a hang.
+func simcNeighborsReady(t *testing.T, service *SimilarityService, req seam.PalaceSimilarityNeighborsRequest) seam.PalaceSimilarityNeighborsReply {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		reply, err := service.SimilarityNeighbors(context.Background(), req)
+		if err == nil && reply.State == string(ProjectionReady) {
+			return reply
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("read = %+v (%v), want ready", reply, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // A read during a build answers at once, typed; the caller giving up does not
 // stop the build, which lands by itself.
 func TestSimilarityReadDuringBuildIsPromptAndTyped(t *testing.T) {
@@ -65,23 +92,49 @@ func TestSimilarityReadDuringBuildIsPromptAndTyped(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		ids = append(ids, f.add(t, "m"+string(rune('a'+i)), simcPlane(4, 0, 1, 0.99-0.01*float64(i))))
 	}
-	release := simcHoldBuilds(t, f.store)
+	release, entered := simcHoldBuildsSignal(t, f.store)
 	previous := similarityReadWait
-	similarityReadWait = 50 * time.Millisecond
+	similarityReadWait = 50 * time.Millisecond // only paces the read; the held build decides the answer
 	t.Cleanup(func() { similarityReadWait = previous })
 
+	// Start the build and wait until it is parked at the hold (phase "building"),
+	// so the read below meets a build that is certainly running and unfinished.
+	job, _ := f.projection.startOrJoin(context.Background(), "main", "not_built")
+	if job == nil {
+		t.Fatal("no build started")
+	}
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the build never reached the hold")
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
-	started := time.Now()
-	reply, err := f.service.SimilarityNeighbors(ctx, seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: ids[0],
-		Freshness: seam.PalaceSimilarityFreshnessCurrent})
+	type answer struct {
+		reply seam.PalaceSimilarityNeighborsReply
+		err   error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		reply, err := f.service.SimilarityNeighbors(ctx, seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: ids[0],
+			Freshness: seam.PalaceSimilarityFreshnessCurrent})
+		answered <- answer{reply, err}
+	}()
+	var got answer
+	select {
+	case got = <-answered: // it came back while the build is still held: it did not wait for the build
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read did not return while the build was held")
+	}
+	reply, err := got.reply, got.err
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := reply.Degradation
-	if elapsed := time.Since(started); elapsed > 3*time.Second || reply.State != string(ProjectionRebuilding) || d == nil ||
+	if reply.State != string(ProjectionRebuilding) || d == nil ||
 		d.Mode != seam.PalaceSimilarityDegradationBuilding || d.Cause != "not_built" || d.Phase != "building" ||
-		d.Answer != "none" || !strings.HasPrefix(d.OperationID, "simbuild-") || len(reply.Records) != 0 {
-		t.Fatalf("read during the build after %s = %+v degradation %+v, want rebuilding with a typed building state", elapsed, reply, d)
+		d.Answer != "none" || d.OperationID != job.operationID || len(reply.Records) != 0 {
+		t.Fatalf("read during the build = %+v degradation %+v, want rebuilding with a typed building state of %s", reply, d, job.operationID)
 	}
 	page, err := f.store.QueryGraph(ctx, seam.PalaceGraphQuery{Database: "main", MemoryID: ids[0], Direction: "both", Limit: 10})
 	if err != nil || page.DerivedState != seam.PalaceSimilarityDegradationBuilding || page.SimilarityBuild == nil ||
@@ -90,6 +143,7 @@ func TestSimilarityReadDuringBuildIsPromptAndTyped(t *testing.T) {
 	}
 	cancel() // the caller gives up; the build is the projection's, not the caller's
 	release()
+	simcJobDone(t, job) // the build's own log lines are written before done closes
 	simcWaitReady(t, f.projection, f.store)
 	after := f.neighbors(t, ids[0], 0)
 	if after.State != string(ProjectionReady) || len(after.Records) != 5 || after.Degradation != nil {
@@ -120,12 +174,8 @@ func TestSimilarityRestartAdoptsTheSavedCopy(t *testing.T) {
 		return store, p, logs
 	}
 	read := func(store *Store, p *SimilarityProjection, id int64) seam.PalaceSimilarityNeighborsReply {
-		reply, err := NewSimilarityService(store, p).SimilarityNeighbors(ctx, seam.PalaceSimilarityNeighborsRequest{Database: "main",
+		return simcNeighborsReady(t, NewSimilarityService(store, p), seam.PalaceSimilarityNeighborsRequest{Database: "main",
 			MemoryID: id, Limit: 50, Freshness: seam.PalaceSimilarityFreshnessCurrent})
-		if err != nil || reply.State != string(ProjectionReady) {
-			t.Fatalf("read = %+v (%v), want ready", reply, err)
-		}
-		return reply
 	}
 	store, p, _ := open(true)
 	var ids []int64
@@ -184,7 +234,8 @@ func TestSimilarityWriteWithoutVectorChangeDoesNoSimilarityWork(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		ids = append(ids, f.add(t, "m"+string(rune('a'+i)), simcPlane(4, 0, 1, 0.99-0.01*float64(i))))
 	}
-	f.neighbors(t, ids[0], 0)
+	simcNeighborsReady(t, f.service, seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: ids[0], Limit: 50,
+		Freshness: seam.PalaceSimilarityFreshnessCurrent})
 	before := f.lists(t)
 	similarityTestSaveMemory(t, f.store, "main", "save-novector", "no vector yet")
 	strength := 0.5
@@ -193,6 +244,10 @@ func TestSimilarityWriteWithoutVectorChangeDoesNoSimilarityWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	simcWaitReady(t, f.projection, f.store)
+	// The receipts are logged just after their state is published: wait for them.
+	for deadline := time.Now().Add(10 * time.Second); (f.logs.count(`"mode":"restamp"`) == 0 || f.logs.count(`"operation":"projection_rebuild"`) == 0) && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if f.logs.count(`"mode":"restamp"`) == 0 || f.logs.count(`"mode":"rows"`) != 0 || f.logs.count(`"operation":"projection_rebuild"`) != 1 {
 		t.Fatal("a write with no vector change scored rows or rebuilt")
 	}
