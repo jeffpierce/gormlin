@@ -31,7 +31,7 @@ function where(viewport: HTMLElement) {
 
 /** Saves how the conversation was left. A transcript with no rows keeps the earlier entry. */
 export function saveTranscriptPosition(key: string | undefined, viewport: HTMLElement, following: boolean): void {
-  if (!key) return;
+  if (!key || viewport.querySelector('[data-transcript-row-id]') === null) return;
   const anchor = following ? null : visibleAnchor(viewport);
   if (!following && anchor === null) return;
   const position: TranscriptPosition = anchor === null ? { mode: 'follow' } : { mode: 'anchor', id: anchor.id, offset: Math.round(anchor.offset) };
