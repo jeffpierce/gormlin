@@ -144,18 +144,19 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 		}
 		return skip, true, nil
 	}
-	candidate := cloneSnapshot(engine)
+	c := s.shareLocked("embed_commit", in.Database, engine)
+	candidate := c.next
 	updated := detached(*candidate.Memories[in.MemoryID])
 	replacedVector := len(updated.Vector) > 0
 	updated.Vector = append([]float32(nil), vector...)
 	updated.EmbedModel = profile.Model
 	updated.EmbedModelVersion = embeddingInputScheme
 	updated.EmbedModelDigest = profile.ModelDigest
-	candidate.Memories[in.MemoryID] = &updated
+	c.memories()[in.MemoryID] = &updated
 	touch := stateTouch{command: in.CommandID, memories: []int64{in.MemoryID}}
 	if job, ok := candidate.AutoEmbeds[in.MemoryID]; ok && job.UpdatedAt == sourceUpdatedAt {
 		job.State, job.Cause = "indexed", ""
-		candidate.AutoEmbeds[in.MemoryID] = job
+		c.autoEmbeds()[in.MemoryID] = job
 		touch.autoEmbeds = []int64{in.MemoryID}
 	}
 	savedAt := time.Now().UTC().Format(time.RFC3339Nano)
@@ -163,9 +164,9 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
 	receiptKey := receiptKeyFor(receipt.Writer, in.CommandID)
-	candidate.EmbeddingReceipts[receiptKey] = receipt
+	c.receipts()[receiptKey] = receipt
 	touch.receipts = []string{receiptKey}
-	learnFirstProfileInCommit(ctx, candidate, in, profile)
+	learnFirstProfileInCommit(ctx, c, in, profile)
 	s.engines[in.Database] = candidate
 	commit, err := s.saveStateLocked(in.Database, frameKindEmbed, engine, touch)
 	if err != nil {

@@ -82,7 +82,10 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		removed = plannedRemoved
 		delta.Removed = keys
 	}
-	candidate := cloneSnapshot(engine)
+	// Only the two edge indexes are copied; every other map stays shared.
+	c := s.shareLocked("graph_mutation", in.Database, engine)
+	c.edges()
+	candidate := c.next
 	if err := applyGraphEdgeDelta(candidate, delta); err != nil {
 		s.graphMutationDiagnostic(in, engine.GraphRevision, 0, 0, "rejected", "memory_missing", "error", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryNever, "The source or target memory no longer exists.", "memory_missing")

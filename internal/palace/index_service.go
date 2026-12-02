@@ -170,13 +170,13 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	addRepairDimensionProbe(&run, engine, profile)
 	run.Total = len(run.Targets)
 	run.Pending = run.Total
-	candidate := cloneSnapshot(engine)
-	candidate.IndexRuns[run.RunID] = run
+	c := s.store.shareLocked("index_start", in.Database, engine) // a new run: only the run map is copied
+	c.indexRuns()[run.RunID] = run
 	if run.Total == 0 {
 		run.State = indexStateCompleted
 		run.Pending = 0
 		run.UpdatedAt = indexNow()
-		candidate.IndexRuns[run.RunID] = run
+		c.next.IndexRuns[run.RunID] = run
 	}
 	// Fence Stop against the transition from the live probe to a durable run.
 	// Store ownership is acquired first everywhere these locks are combined.
@@ -188,7 +188,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		return seam.PalaceIndexRun{}, context.Canceled
 	}
 	handle.preparing = nil
-	s.store.engines[in.Database] = candidate
+	s.store.engines[in.Database] = c.next
 	if _, err := s.store.saveStateLocked(in.Database, frameKindIndexRun, engine, stateTouch{command: in.CommandID}); err != nil {
 		delete(s.store.engines, in.Database)
 		s.mu.Unlock()

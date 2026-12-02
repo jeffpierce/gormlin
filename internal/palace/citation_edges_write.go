@@ -30,8 +30,10 @@ type citationStage struct {
 // stageCitationEdgesLocked plans the written memory's citation edges and
 // applies the same-database part to candidate. prior is the database before
 // this write, used to count the rows a delete removed. The frame is nil when
-// no same-database row changes.
-func (s *Store) stageCitationEdgesLocked(database string, prior, candidate *snapshotData, id int64, now time.Time, writer seam.WriterStamp) (citationStage, *citationEdgeFrame, error) {
+// no same-database row changes. ownEdges, when set, runs before any edge row
+// is written: a copy-on-write candidate (engine_cow.go) takes its own edge
+// indexes then, and a write that cites nothing leaves them shared.
+func (s *Store) stageCitationEdgesLocked(database string, prior, candidate *snapshotData, id int64, now time.Time, writer seam.WriterStamp, ownEdges func()) (citationStage, *citationEdgeFrame, error) {
 	source := MemoryRef{Database: database, ID: id}
 	memory := candidate.Memories[id]
 	stage := citationStage{plan: planCitationSource(source, memory, s.citationVocabularyLocked(), candidate, s.citationLoaderLocked(database, candidate))}
@@ -40,6 +42,9 @@ func (s *Store) stageCitationEdgesLocked(database string, prior, candidate *snap
 		// (deleteMemoryEdges); report the citation rows it took with it.
 		stage.localRemoved = len(citationOutEdges(prior, id))
 		return stage, nil, nil
+	}
+	if ownEdges != nil && (len(stage.plan.local) > 0 || hasCitationOutEdge(candidate, id)) {
+		ownEdges()
 	}
 	stage.localAdded, stage.localRemoved = applyLocalCitationEdges(candidate, stage.plan, now, stampPtr(writer))
 	if stage.localAdded+stage.localRemoved == 0 {
@@ -51,6 +56,17 @@ func (s *Store) stageCitationEdgesLocked(database string, prior, candidate *snap
 	}
 	candidate.GraphRevision = revision
 	return stage, &citationEdgeFrame{SourceID: id, Edges: citationOutEdges(candidate, id)}, nil
+}
+
+// hasCitationOutEdge reports whether id has a stored citation row, which
+// applyLocalCitationEdges may drop.
+func hasCitationOutEdge(engine *snapshotData, id int64) bool {
+	for _, edge := range engine.OutEdges[id] {
+		if isCitationEdge(edge) && edge.SourceID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // settleCitationEdgesLocked writes the cross-database part after the memory

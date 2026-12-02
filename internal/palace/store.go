@@ -55,6 +55,7 @@ type Store struct {
 	reloadCause map[string]string
 	lockWatch   storeLockWatch  // long store-lock holds (store_lock_watch.go)
 	ckpt        checkpointState // size-triggered and Close checkpoints (journal_checkpoint_offlock.go)
+	draft       *engineCOW      // the in-flight commit's copy, logged when it publishes (engine_cow.go); guarded by mu
 }
 
 func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store, error) {

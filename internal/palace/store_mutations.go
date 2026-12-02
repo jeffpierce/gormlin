@@ -19,7 +19,8 @@ func (s *Store) Set(ctx context.Context, database string, input seam.PalaceMemor
 	if err != nil {
 		return seam.PalaceMemory{}, err
 	}
-	candidate := cloneSnapshot(engine)
+	c := s.shareLocked("memory_set", database, engine)
+	candidate := c.next
 	now := time.Now().UTC()
 	var memory Memory
 	if input.ID == 0 {
@@ -52,10 +53,10 @@ func (s *Store) Set(ctx context.Context, database string, input seam.PalaceMemor
 	if err := s.guardAgentDefUnique(writer, database, engine.Memories, engine.Memories[memory.ID], memory); err != nil {
 		return seam.PalaceMemory{}, err
 	}
-	candidate.Memories[memory.ID] = &memory
+	c.memories()[memory.ID] = &memory
 	// Citation edges follow this write like a MutateMemory save
 	// (citation_edges_write.go); the INFO receipt is the only record here.
-	cite, citeFrame, err := s.stageCitationEdgesLocked(database, engine, candidate, memory.ID, now, writer)
+	cite, citeFrame, err := s.stageCitationEdgesLocked(database, engine, candidate, memory.ID, now, writer, c.edges)
 	if err != nil {
 		return seam.PalaceMemory{}, err
 	}
@@ -99,7 +100,8 @@ func (s *Store) Delete(ctx context.Context, database string, id int64) error {
 		return fmt.Errorf("palace: memory %d not found", id)
 	}
 	deleted := detached(*engine.Memories[id])
-	candidate := cloneSnapshot(engine)
+	c := s.shareLocked("memory_delete", database, engine)
+	candidate := c.next
 	incident := countIncidentGraphRowsBoth(candidate, id)
 	var next uint64
 	if incident > 0 {
@@ -109,12 +111,13 @@ func (s *Store) Delete(ctx context.Context, database string, id int64) error {
 			return err
 		}
 	}
+	c.edges() // deleteMemoryEdges rewrites every bucket
 	deleteMemoryEdges(candidate, id)
 	if incident > 0 {
 		candidate.GraphRevision = next
 	}
-	delete(candidate.Memories, id)
-	cite, _, err := s.stageCitationEdgesLocked(database, engine, candidate, id, time.Now().UTC(), writer)
+	delete(c.memories(), id)
+	cite, _, err := s.stageCitationEdgesLocked(database, engine, candidate, id, time.Now().UTC(), writer, c.edges)
 	if err != nil {
 		return err
 	}

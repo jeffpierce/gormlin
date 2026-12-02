@@ -31,7 +31,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		return
 	}
 	stop := unit.Stage("persist")
-	started, err := s.persistRun(database, runID, func(current *indexRun) {
+	started, err := s.persistRunFields(database, runID, func(current *indexRun) {
 		if current.State == indexStateQueued {
 			current.State, current.CurrentMemoryID, current.UpdatedAt = indexStateRunning, 0, indexNow()
 		}
@@ -89,7 +89,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 			continue
 		}
 		stop = unit.Stage("persist")
-		_, err = s.persistRun(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() })
+		_, err = s.persistRunFields(database, runID, func(current *indexRun) { current.CurrentMemoryID, current.UpdatedAt = memoryID, indexNow() })
 		stop()
 		if err != nil {
 			s.markRuntimeFailure(database, runID, "The index run halted because progress could not be persisted.")
@@ -183,7 +183,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 		return
 	}
 	stop = unit.Stage("persist")
-	finished, err := s.persistRun(database, runID, func(current *indexRun) {
+	finished, err := s.persistRunFields(database, runID, func(current *indexRun) {
 		if current.State == indexStateStopping {
 			return
 		}
@@ -230,17 +230,17 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 			indexRunSuperseded(unit, committed)
 			return nil
 		} else {
-			candidate := cloneSnapshot(engine)
-			run = candidate.IndexRuns[runID]
+			// Only the run's fields change; its targets stay shared (engine_cow.go).
+			c := s.store.shareLocked("index_settle", database, engine)
 			state := indexStateStopped
 			if run.State != indexStateStopping && interrupt {
 				state = indexStateInterrupted
 			}
 			run.State, run.CurrentMemoryID, run.UpdatedAt, run.Revision = state, 0, indexNow(), run.Revision+1
 			recomputeIndexCounts(&run)
-			candidate.IndexRuns[runID] = run
+			c.indexRuns()[runID] = run
 			settled = run
-			s.store.engines[database] = candidate
+			s.store.engines[database] = c.next
 			if _, err = s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
 				cause = "snapshot_save_failed"
 				delete(s.store.engines, database)
@@ -263,47 +263,4 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 	}
 	indexRunSettled(unit, settled)
 	return nil
-}
-
-func (s *IndexService) persistTarget(database, runID string, id int64, state, code, message string) (indexRun, error) {
-	return s.persistRun(database, runID, func(run *indexRun) {
-		target := run.Targets[id]
-		target.State, target.Code, target.Message = state, code, message
-		run.Targets[id] = target
-		if state == "failed" || state == "stale" {
-			run.Issues[id] = issueFromTarget(target)
-		} else {
-			delete(run.Issues, id)
-		}
-		recomputeIndexCounts(run)
-		run.CurrentMemoryID, run.UpdatedAt = 0, indexNow()
-		if state == "failed" {
-			run.LastError = message
-		}
-	})
-}
-
-func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)) (indexRun, error) {
-	hold := s.store.lockFor("index_persist_run", database)
-	defer hold.unlock()
-	engine, err := s.store.readExistingEngineLocked(database)
-	if err != nil {
-		return indexRun{}, err
-	}
-	original := engine.IndexRuns[runID]
-	candidate := cloneSnapshot(engine)
-	run, ok := candidate.IndexRuns[runID]
-	if !ok {
-		return indexRun{}, errors.New("index run unavailable")
-	}
-	mutate(&run)
-	run.Revision++
-	candidate.IndexRuns[runID] = run
-	s.store.engines[database] = candidate
-	if _, err := s.store.saveStateLocked(database, frameKindIndexRun, engine, stateTouch{}); err != nil {
-		delete(s.store.engines, database)
-		return original, err
-	}
-	s.changed(database)
-	return run, nil
 }

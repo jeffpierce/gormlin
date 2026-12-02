@@ -218,10 +218,10 @@ func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJ
 	if !ok || current.UpdatedAt != observed.UpdatedAt || current.CommandID != observed.CommandID || current.State != "queued" {
 		return stateCommit{persisted: "unchanged", sequence: engine.AppliedWALSequence}, nil
 	}
-	candidate := cloneSnapshot(engine)
+	c := s.store.shareLocked("auto_embed_settle", database, engine)
 	current.State, current.Cause = state, cause
-	candidate.AutoEmbeds[id] = current
-	s.store.engines[database] = candidate
+	c.autoEmbeds()[id] = current
+	s.store.engines[database] = c.next
 	commit, err := s.store.saveStateLocked(database, frameKindAutoEmbed, engine, stateTouch{command: observed.CommandID, autoEmbeds: []int64{id}})
 	if err != nil {
 		delete(s.store.engines, database)
