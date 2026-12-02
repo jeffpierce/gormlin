@@ -140,7 +140,11 @@ func trimLiveControlReply(reply *liveControlReply) {
 		command.Text, command.Waiter = "", nil
 		command.Actor, command.OriginalActor, command.Target = seam.LiveControlActor{}, seam.LiveControlActor{}, seam.LiveControlTarget{}
 		if command.Result != nil {
-			result := command.Result
+			// The result pointer can be shared with the retained command record
+			// (a steer read back from the authority's own map): trim a copy.
+			trimmed := *command.Result
+			result := &trimmed
+			command.Result = result
 			result.SteerDelivery, result.Detach = nil, nil
 			result.Failure, result.PriorFailure = nil, nil
 			result.ReturnedTurnID, result.TerminalStatus, result.Reason = "", "", ""
