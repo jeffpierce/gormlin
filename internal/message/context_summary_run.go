@@ -18,7 +18,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		if err := ctx.Err(); err != nil {
 			return "", attempts, err
 		}
-		request, consumed, estimated, err := nextContextSummaryChunkWithin(base, summary, remaining, budget.inputLimit(outputTokens), outputTokens)
+		request, consumed, estimated, err := nextContextSummaryChunkWithin(base, plan.SourceView, summary, remaining, budget.inputLimit(outputTokens), outputTokens)
 		if err != nil {
 			return "", attempts, err
 		}
@@ -33,7 +33,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 				budget, outputTokens, before, observed, retryAttempts, manual)
 		}
 		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			base, request, summary, remaining, budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
+			base, request, plan.SourceView, summary, remaining, budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
 		a.logContextSummaryChunk(job, index+1, total, consumed, used, len(candidate), chunkStarted, summaryErr)
 		if summaryErr != nil {
@@ -44,6 +44,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 			job.noteSummaryRejected(summaryErr, lastEstimate, attempt)
 			return "", attempts, summaryErr
 		}
+		a.noteBriefCarry(job, summaryFormatFor(plan.SourceView), index+1, carriedBrief(base, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 	}

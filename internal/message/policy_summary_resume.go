@@ -92,7 +92,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			chunkOutputTokens = cursor.pendingOutputTokens()
 			retryAlreadyUsed = true
 		}
-		request, chunkBytes, estimated, fitErr := nextContextSummaryChunkWithin(chunkBase, summary, remaining, summaryBudget.inputLimit(chunkOutputTokens), chunkOutputTokens)
+		request, chunkBytes, estimated, fitErr := nextContextSummaryChunkWithin(chunkBase, plan.SourceView, summary, remaining, summaryBudget.inputLimit(chunkOutputTokens), chunkOutputTokens)
 		if fitErr != nil {
 			return outerRuntime, fitErr
 		}
@@ -107,7 +107,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
 		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			chunkBase, request, summary, remaining, summaryBudget, cursor.OutputTokens,
+			chunkBase, request, plan.SourceView, summary, remaining, summaryBudget, cursor.OutputTokens,
 			chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
 		if summaryErr != nil {
@@ -121,6 +121,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		if len(chunkAttempts) == 0 || strings.TrimSpace(candidate) == "" {
 			return outerRuntime, errContextSummaryUnusable
 		}
+		a.noteBriefCarry(job, summaryFormatFor(plan.SourceView), index+1, carriedBrief(projected, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 		if remaining == "" {
@@ -133,24 +134,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	return prepared, nil
-}
-
-func validatePolicySummaryPlan(cursor policySummaryCursor, plan contextplan.Plan, projected seam.DispatchRequest, job *dispatchJob) error {
-	if plan.SourceDigest != cursor.SourceDigest || plan.CoveredGeneration != cursor.CoveredGeneration ||
-		(cursor.SourceView != "" && cursor.SourceView != plan.SourceView) ||
-		(cursor.PreparedSourceDigest != "" && cursor.PreparedSourceDigest != summaryPreparationDigest(plan.Source)) ||
-		plan.CoveredWorkingSequence != cursor.CoveredWorkingSequence || !policyJSONEqual(plan.SummarizedTurns, cursor.SummarizedTurns) ||
-		cursor.OutputTokens < 256 || cursor.OutputTokens >= cursor.WindowTokens ||
-		cursor.pendingOutputTokens() <= 0 || cursor.pendingOutputTokens() >= cursor.WindowTokens ||
-		cursor.SourceOffset >= len(plan.Source) || !utf8.ValidString(plan.Source) ||
-		(cursor.SourceOffset > 0 && !utf8.RuneStart(plan.Source[cursor.SourceOffset])) {
-		return errors.New("message: retained context summary source or frozen budget no longer matches")
-	}
-	if projected.Command.OperationID != job.cmd.OperationID || projected.History.Conversation.ConversationID != job.cmd.ConversationID ||
-		projected.History.Conversation.Generation != job.cmd.ExpectedConversationGeneration {
-		return errors.New("message: retained context summary projection differs from accepted conversation")
-	}
-	return nil
 }
 
 func validSummaryChunkBounds(source string, offset, size int) bool {
@@ -248,7 +231,7 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Unlock()
 	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
-	brief := checkBrief(summary, summaryInstructionSHA256)
+	brief := checkBrief(summary, summaryFormatFor(plan.SourceView))
 	a.log.Info("message: resumed conversation context compaction completed", append([]any{"module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "estimated_tokens_before", created.EstimatedTokensBefore,

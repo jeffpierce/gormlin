@@ -216,7 +216,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
-	summaryBytes, brief = len(summary), checkBrief(summary, summaryInstructionSHA256)
+	summaryBytes, brief = len(summary), checkBrief(summary, summaryFormatFor(plan.SourceView))
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}

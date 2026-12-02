@@ -71,14 +71,8 @@ func (a *Authority) runPolicyRestore(job *dispatchJob) {
 		if job.policyResume == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || job.policySuspended {
 			break
 		}
-		if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) {
-			cause := retiredSummaryViewReason
-			if isUnqualifiedSummaryBudget(err) {
-				cause = unqualifiedSummaryBudgetReason
-			}
-			a.logWith(job.op.operationID, job.op.traceID).Info("message: held summary cannot resume", "receipt", true,
-				"park_id", parkID, "decision", "fail_held_turn", "cause", cause,
-				"effect", "the held turn fails with the typed error; the transcript is unchanged")
+		if isRetiredSummaryView(err) || isUnqualifiedSummaryBudget(err) || isUnmatchedSummarySource(err) {
+			a.logHeldSummaryCannotResume(job, parkID, err)
 			break
 		}
 		if err = a.waitPolicyDependency(ctx, job, parkID, err, &lastCause); err != nil {

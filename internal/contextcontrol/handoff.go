@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -46,7 +47,9 @@ func (a *Authority) retainPalaceHandoff(ctx context.Context, item seam.ContextRo
 	return commit, nil
 }
 
-// closeoutSubject is the first line of what the agent wrote, so the bootstrap
+// closeoutSubject is the lead of the brief's NOW section when the body is a
+// brief ("Handoff: <what the agent was doing>"), else the first line of what
+// the agent wrote, so the bootstrap
 // stubs a later session reads say what happened rather than an identifier.
 func closeoutSubject(body string, conversation seam.OpaqueID) string {
 	line := strings.TrimSpace(body)
@@ -54,6 +57,9 @@ func closeoutSubject(body string, conversation seam.OpaqueID) string {
 		line = strings.TrimSpace(line[:i])
 	}
 	line = strings.TrimSpace(strings.TrimLeft(line, "#*- "))
+	if now := contextbrief.Lead(body, "NOW"); now != "" && !strings.EqualFold(now, "none") {
+		line = "Handoff: " + now
+	}
 	if len(line) > 240 {
 		cut := 240
 		for cut > 0 && !utf8.RuneStart(line[cut]) {

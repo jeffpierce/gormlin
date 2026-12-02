@@ -49,7 +49,7 @@ func largerContextSummaryOutputReserve(window, current int64) (int64, error) {
 type retainContextSummaryRetry func(request seam.DispatchRequest, consumed int, attempts []seam.OpaqueID) error
 
 func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	base, firstRequest seam.DispatchRequest, previous, remaining string, budget contextSummaryBudget, initialOutputTokens int64,
+	base, firstRequest seam.DispatchRequest, view, previous, remaining string, budget contextSummaryBudget, initialOutputTokens int64,
 	firstConsumed int, firstEstimate int64, retryAlreadyUsed bool, priorAttempts []seam.OpaqueID,
 	retain retainContextSummaryRetry, chunk int) (string, int, int64, []seam.OpaqueID, error) {
 	a.logContextSummaryRequest(job, firstRequest, budget, chunk, firstConsumed, firstEstimate, "dispatch_summary",
@@ -72,7 +72,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			"operation_id", job.op.operationID, "decision", "accept_summary_chunk", "cause", "complete_response",
 			"chunk", chunk, "attempt_id", id, "source_bytes", firstConsumed, "chunk_bytes", firstConsumed,
 			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens},
-			checkBrief(candidate, summaryInstructionSHA256).attrs()...)...)
+			checkBrief(candidate, summaryFormatFor(view)).attrs()...)...)
 		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], nil
 	}
 	if retryAlreadyUsed {
@@ -88,7 +88,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		"retry_output_reserve_tokens", retryTokens)
 	retryBase := base
 	retryBase.ContextSummaryRetry = true
-	retryRequest, retryConsumed, retryEstimate, fitErr := nextContextSummaryChunkWithin(retryBase, previous, remaining, budget.inputLimit(retryTokens), retryTokens)
+	retryRequest, retryConsumed, retryEstimate, fitErr := nextContextSummaryChunkWithin(retryBase, view, previous, remaining, budget.inputLimit(retryTokens), retryTokens)
 	if fitErr != nil {
 		a.logContextSummaryFailure(job, chunk, "retry_window_too_small", "retry_output_reserve_tokens", retryTokens)
 		return "", firstConsumed, retryEstimate, attempts[len(priorAttempts):], errContextSummaryRetryNoSpace
@@ -120,7 +120,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response",
 		"chunk", chunk, "attempt_id", retryID, "source_bytes", retryConsumed, "chunk_bytes", retryConsumed,
 		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens},
-		checkBrief(retrySummary, summaryInstructionSHA256).attrs()...)...)
+		checkBrief(retrySummary, summaryFormatFor(view)).attrs()...)...)
 	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
 }
 

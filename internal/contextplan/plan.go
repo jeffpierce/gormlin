@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
 	"github.com/jeffpierce/gormlin/internal/contextsummary"
@@ -179,7 +178,7 @@ func EstimateBytes(n int) int64 { return (int64(n) + 2) / 3 }
 // entries and closed current-operation tool cohorts until the requested tail
 // budget is met (or no safe unit remains).
 func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailTokens int64, views ...string) (Plan, error) {
-	view := SourceViewHistorical
+	view := SourceViewAttributed
 	if len(views) > 1 {
 		return Plan{}, errors.New("multiple summary source views requested")
 	}
@@ -209,12 +208,13 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 	}
 	var source []any
 	var summarized []seam.ContextSummarizedTurn
+	rows := rowsFor(view)
 	if len(projected.History.Entries) > 0 && Estimate(projected) > keepTailTokens {
 		// Checkpoint persistence accepts the source at the transcript's latest
 		// head. Keep that boundary simple: summarize every remaining committed
 		// row in one source, then retain only the active operation tail.
 		for _, e := range projected.History.Entries {
-			source = append(source, sourceEntry(e))
+			source = append(source, rows.entry(e))
 			summarized = append(summarized, summarizedEntry(e))
 		}
 		coveredGen = req.History.Conversation.Generation
@@ -228,7 +228,7 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 				break
 			}
 			turns := seq.Turns[unit.start:unit.end]
-			source = append(source, sourceTurns(turns))
+			source = append(source, rows.turns(turns))
 			summarized = append(summarized, summarizedWorkingTurns(req.Command.OperationID, turns))
 			coveredSeq = max(coveredSeq, seq.Turns[unit.end-1].Sequence)
 			seq.Turns = append(seq.Turns[:unit.start], seq.Turns[unit.end:]...)
@@ -247,51 +247,4 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 	return Plan{Request: projected, Source: canonical, SourceView: view, CoveredGeneration: coveredGen,
 		CoveredWorkingSequence: coveredSeq, SourceDigest: hex.EncodeToString(hash[:]), SummarizedTurns: summarized,
 		EstimatedTokensBefore: before, EstimatedTokensAfter: Estimate(projected)}, nil
-}
-
-func marshalSource(prior string, rows []any, summarized []seam.ContextSummarizedTurn) string {
-	obj := map[string]any{"prior_summary": prior, "removed_source_data": rows, "summarized_turns": summarized}
-	raw, _ := json.Marshal(obj)
-	return string(raw)
-}
-func sourceEntry(e seam.TranscriptEntry) any {
-	out := map[string]any{"kind": "committed_entry", "generation": e.ConversationGeneration, "operation_id": e.OperationID}
-	// When the input was accepted (else committed), so the brief can say when
-	// a request or ruling was given instead of guessing.
-	if at := e.CreatedAt; e.AcceptedAt != nil && !e.AcceptedAt.IsZero() {
-		out["at"] = e.AcceptedAt.UTC().Format(time.RFC3339)
-	} else if !at.IsZero() {
-		out["at"] = at.UTC().Format(time.RFC3339)
-	}
-	if e.WorkingTurns != nil {
-		out["turn_data"] = sourceTurns(e.WorkingTurns.Turns)
-	} else {
-		out["user_data"] = textData(e.Input)
-		out["assistant_data"] = textData(derefContent(e.Response))
-	}
-	return out
-}
-func derefContent(c *seam.Content) seam.Content {
-	if c == nil {
-		return seam.Content{}
-	}
-	return *c
-}
-func sourceTurns(ts []seam.WorkingTurn) any {
-	rows := make([]any, 0, len(ts))
-	for _, t := range ts {
-		rows = append(rows, map[string]any{"sequence": t.Sequence, "role": t.Role, "quoted_data": textData(t.Content)})
-	}
-	return rows
-}
-func textData(c seam.Content) []map[string]string {
-	out := make([]map[string]string, 0, len(c.Blocks))
-	for _, b := range c.Blocks {
-		if b.Type == seam.ContentBlockText || b.Type == seam.ContentBlockReasoning {
-			out = append(out, map[string]string{"type": string(b.Type), "text": b.Text})
-		} else if raw, err := json.Marshal(b); err == nil {
-			out = append(out, map[string]string{"type": "quoted_structured_data", "text": string(raw)})
-		}
-	}
-	return out
 }
