@@ -14,7 +14,7 @@ import (
 )
 
 // snapshotKind binds fetch_page cursors: a read_page cursor (another store,
-// another kind) is refused as cursor_invalid here.
+// another kind) is refused as ERR-WEB-FETCH-CURSOR-INVALID here.
 const snapshotKind = "fetch_page.text"
 
 // sharedSnapshots is the fetch tool's own store (fetch snapshots have no tab).
@@ -64,7 +64,7 @@ func servePage(ctx context.Context, store *readsnap.Store, req request, began ti
 		if strings.HasPrefix(req.Cursor, "wf") && version != "wf1" {
 			reason = readsnap.InvalidVersion
 		}
-		slog.InfoContext(ctx, "web_fetch cursor refused", "module", module, "code", readsnap.CodeCursorInvalid,
+		slog.InfoContext(ctx, "web_fetch cursor refused", "module", module, "code", codeCursorInvalid,
 			"reason", reason, "cursor_bytes", len(req.Cursor), "fetch_slot", "not_taken", "pages_opened", 0)
 		return refuse(ctx, "", "", cursorInvalid(reason), began)
 	}

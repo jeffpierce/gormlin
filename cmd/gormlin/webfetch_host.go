@@ -91,9 +91,10 @@ func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
 }
 
 // Extract walks the rendered page once and pulls its whole text over the read
-// bridge in chunks; dom.NativeExtract logs its outcome and typed refusals.
+// bridge in chunks; dom.NativeExtract logs its outcome and typed refusals, so
+// the per-chunk bridge receipts are quiet (DEBUG) unless a step fails.
 func (s *cefFetchSession) Extract(ctx context.Context, selector string) (dom.Extraction, error) {
-	return dom.NativeExtract(ctx, s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
+	return dom.NativeExtract(quietNativeReads(ctx), s.session.Eval, dom.ExtractRequest{Kind: dom.ExtractKindText, Selector: selector}, nil)
 }
 
 func (s *cefFetchSession) Close(ctx context.Context) error {

@@ -59,7 +59,11 @@ func (s *Store) parse(cursor, owner, kind string) (cursorPayload, *Error) {
 	if parts[0] != cursorPrefix+cursorVersion {
 		return p, invalid(InvalidVersion)
 	}
-	enc := base64.RawURLEncoding
+	// Strict: a non-canonical encoding (nonzero padding bits in the last
+	// character) is malformed, so an edited cursor never decodes to the bytes
+	// it was minted with. Lenient decoding let 'w'->'x' at the end of the
+	// signature pass (readpage review a2).
+	enc := base64.RawURLEncoding.Strict()
 	body, err := enc.DecodeString(parts[1])
 	if err != nil {
 		return p, invalid(InvalidMalformed)

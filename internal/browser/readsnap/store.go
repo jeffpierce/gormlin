@@ -97,10 +97,14 @@ type Store struct {
 	tombs  tombRing
 	streak pressureStreak
 	epochs epochBook
+
+	timed      bool        // real clock: the idle sweep timer runs (sweep.go)
+	sweepTimer *time.Timer // armed while the store holds a snapshot
 }
 
 // New makes a Store. Its cursor key and instance id are random per process.
 func New(opt Options) *Store {
+	timed := opt.Now == nil
 	if opt.Logger == nil {
 		opt.Logger = slog.Default()
 	}
@@ -128,7 +132,7 @@ func New(opt Options) *Store {
 	return &Store{
 		opt: opt, log: opt.Logger, now: opt.Now, key: key, instance: hex.EncodeToString(inst),
 		byID: map[string]*entry{}, owners: map[string]int{}, lru: list.New(),
-		tombs: newTombRing(opt.Tombstones),
+		tombs: newTombRing(opt.Tombstones), timed: timed,
 	}
 }
 
@@ -203,6 +207,7 @@ func (s *Store) put(req PutRequest, e *entry) (Page, error) {
 	s.byID[e.id] = e
 	s.owners[e.owner]++
 	s.total += e.cost
+	s.armSweepLocked(now)
 	total, count := s.total, len(s.byID)
 	s.mu.Unlock()
 

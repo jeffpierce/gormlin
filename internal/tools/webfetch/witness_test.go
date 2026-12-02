@@ -54,7 +54,7 @@ func TestFetchPageWitness(t *testing.T) {
 		r := fetchCall(a, t, h, map[string]any{"url": server.URL + "/scoped", "selector": sel})
 		if sel == "#nope" {
 			t.Logf("WITNESS iv | selector %q | error=%v err=%v", sel, r.isErr, r.err)
-			if !r.isErr || r.err["code"] != readsnap.CodeSelectorNoMatch {
+			if !r.isErr || r.err["code"] != codeSelectorNoMatch {
 				t.Errorf("no-match not typed: %v", r.raw)
 			}
 			continue
@@ -68,7 +68,7 @@ func TestFetchPageWitness(t *testing.T) {
 	for _, l := range tap.since(mark, "browser extraction refused", "web_fetch finished") {
 		t.Logf("WITNESS v | log %s", l)
 	}
-	if !r.isErr || r.err["code"] != readsnap.CodeSizeLimit {
+	if !r.isErr || r.err["code"] != codeSizeLimit {
 		t.Errorf("size_limit not typed: %s", r.raw)
 	}
 	staleAndInvalid(t, a, h, o, g, clock, server.URL)
@@ -87,7 +87,7 @@ func readAll(t *testing.T, ctx context.Context, h tools.RichHandler, o *cdpOpene
 	if first.isErr {
 		t.Fatalf("%s: %s", label, first.raw)
 	}
-	for _, l := range tap.since(mark0, "web_fetch started", "web_fetch finished", "browser read snapshot taken", "browser extraction completed") {
+	for _, l := range tap.since(mark0, "web_fetch started", "web_fetch finished") {
 		t.Logf("WITNESS i | %s | fresh-fetch log %s", label, l)
 	}
 	o.lastMu.Lock()
@@ -178,7 +178,7 @@ func staleAndInvalid(t *testing.T, ctx context.Context, h tools.RichHandler, o *
 	clock.add(11 * time.Minute)
 	r := fetchCall(ctx, t, h, map[string]any{"cursor": cur})
 	t.Logf("WITNESS vi | after idle TTL (clock +11m) | code=%v reason=%v snapshot_id=%v", r.err["code"], r.err["reason"], r.err["snapshot_id"])
-	if r.err["code"] != readsnap.CodeCursorStale || r.err["reason"] != string(readsnap.ReasonExpired) {
+	if r.err["code"] != codeCursorStale || r.err["reason"] != string(readsnap.ReasonExpired) {
 		t.Errorf("TTL: %s", r.raw)
 	}
 	// Eviction: a store held to 600 KB total, so the third ~250 KB snapshot evicts the first.
@@ -190,7 +190,7 @@ func staleAndInvalid(t *testing.T, ctx context.Context, h tools.RichHandler, o *
 	r = fetchCall(ctx, t, small, map[string]any{"cursor": firsts[0]})
 	t.Logf("WITNESS vi | eviction (store total 600 KB, 3 snapshots) | first cursor: code=%v reason=%v; newest still served=%v",
 		r.err["code"], r.err["reason"], !fetchCall(ctx, t, small, map[string]any{"cursor": firsts[2]}).isErr)
-	if r.err["code"] != readsnap.CodeCursorStale || r.err["reason"] != string(readsnap.ReasonEvicted) {
+	if r.err["code"] != codeCursorStale || r.err["reason"] != string(readsnap.ReasonEvicted) {
 		t.Errorf("eviction: %s", r.raw)
 	}
 }

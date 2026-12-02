@@ -67,6 +67,7 @@ type readPending struct {
 	handle   Handle
 	expected *ReadContext
 	done     chan readReply
+	quiet    bool // part of a larger read: receipts at DEBUG (read_quiet.go)
 }
 
 type readState struct {
@@ -142,10 +143,10 @@ func (h *Host) readContextEval(ctx context.Context, handle Handle,
 		return ReadResult{}, &ReadError{Code: "busy"}
 	}
 	op := fmt.Sprintf("read-%d", readGlobalSequence.Add(1))
-	p := &readPending{handle: handle, expected: expected, done: make(chan readReply, 1)}
+	p := &readPending{handle: handle, expected: expected, done: make(chan readReply, 1), quiet: QuietReadReceipts(ctx)}
 	state.pending[op] = p
 	state.mu.Unlock()
-	h.log.Info("cef.read.reserved", "module", moduleBrowser, "receipt", true,
+	h.log.Log(ctx, readReceiptLevel(p.quiet, false), "cef.read.reserved", "module", moduleBrowser, "receipt", true,
 		"request_id", op, "handle", handle, "expected_context", expected != nil)
 
 	requestUnits := utf16Units(op)
@@ -186,7 +187,7 @@ func (h *Host) readContextEval(ctx context.Context, handle Handle,
 			return &ReadError{Code: "unavailable"}
 		}
 	})
-	h.log.Info("cef.read.dispatched", "module", moduleBrowser, "receipt", true,
+	h.log.Log(ctx, readReceiptLevel(p.quiet, err != nil), "cef.read.dispatched", "module", moduleBrowser, "receipt", true,
 		"request_id", op, "accepted", err == nil)
 	if err != nil {
 		finishRead(state, op)
@@ -274,7 +275,7 @@ func goCefReadResult(handle C.int, browserID C.int, operationID *C.ushort,
 		return
 	}
 	reply := readReply{result: ReadResult{RequestID: op, Context: actual}}
-	h.log.Info("cef.read.reply", "module", moduleBrowser, "receipt", true,
+	h.log.Log(context.Background(), readReceiptLevel(p.quiet, ok != 0), "cef.read.reply", "module", moduleBrowser, "receipt", true,
 		"request_id", op, "browser_id", actual.BrowserID, "frame_id", actual.FrameID,
 		"renderer_id", actual.RendererID, "context_id", actual.ContextID,
 		"error_status", int(ok), "utf16_units", int(valueLen))

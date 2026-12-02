@@ -68,10 +68,10 @@ func TestCursorPagesComeFromTheSnapshotOnly(t *testing.T) {
 		args         map[string]any
 		code, reason string
 	}{
-		{a, map[string]any{"cursor": first.next[:len(first.next)-2] + "AA"}, readsnap.CodeCursorInvalid, readsnap.InvalidSignature},
-		{asAgent("b"), map[string]any{"cursor": first.next}, readsnap.CodeCursorInvalid, readsnap.InvalidWrongOwner},
-		{a, map[string]any{"cursor": "rs1.x.y"}, readsnap.CodeCursorInvalid, readsnap.InvalidMalformed},
-		{a, map[string]any{"cursor": "wf2.x.y"}, readsnap.CodeCursorInvalid, readsnap.InvalidVersion},
+		{a, map[string]any{"cursor": first.next[:len(first.next)-2] + "AA"}, codeCursorInvalid, readsnap.InvalidSignature},
+		{asAgent("b"), map[string]any{"cursor": first.next}, codeCursorInvalid, readsnap.InvalidWrongOwner},
+		{a, map[string]any{"cursor": "rs1.x.y"}, codeCursorInvalid, readsnap.InvalidMalformed},
+		{a, map[string]any{"cursor": "wf2.x.y"}, codeCursorInvalid, readsnap.InvalidVersion},
 		{a, map[string]any{"cursor": first.next, "url": "https://example.com/"}, codeArgs, ""},
 		{a, map[string]any{"cursor": first.next, "selector": "main"}, codeArgs, ""},
 		{a, map[string]any{}, codeArgs, ""},
@@ -86,7 +86,7 @@ func TestCursorPagesComeFromTheSnapshotOnly(t *testing.T) {
 	}
 	clock.add(readsnap.DefaultIdleTTL + time.Second)
 	r := pageCall(a, t, h, map[string]any{"cursor": first.next})
-	if r.err["code"] != readsnap.CodeCursorStale || r.err["reason"] != string(readsnap.ReasonExpired) {
+	if r.err["code"] != codeCursorStale || r.err["reason"] != string(readsnap.ReasonExpired) {
 		t.Fatalf("expired: %s", r.raw)
 	}
 	if after, _, _ := g.counters(); after != starts || o.opens != 1 {
@@ -123,7 +123,8 @@ func TestDefinitionDescribesPaging(t *testing.T) {
 		t.Errorf("url must not be schema-required (cursor calls omit it); limit bounded: %s", def.InputSchema)
 	}
 	for _, want := range []string{"whole rendered text", "next_cursor", "prev_cursor", "total_chars", "loads nothing",
-		"from_end", "selector_no_match", "8 MiB", "size_limit", "10 minutes", "64 MiB", "cursor_stale", "cursor_invalid", "fetch again without a cursor"} {
+		"from_end", "ERR-WEB-FETCH-SELECTOR-NO-MATCH", "ERR-WEB-FETCH-SELECTOR-INVALID", "8 MiB", "ERR-WEB-FETCH-SIZE-LIMIT",
+		"ERR-WEB-FETCH-TIME-BUDGET", "10 minutes", "64 MiB", "ERR-WEB-FETCH-CURSOR-STALE", "expired, evicted, or unknown", "ERR-WEB-FETCH-CURSOR-INVALID", "fetch again without a cursor"} {
 		if !strings.Contains(def.Description, want) {
 			t.Errorf("description lacks %q", want)
 		}

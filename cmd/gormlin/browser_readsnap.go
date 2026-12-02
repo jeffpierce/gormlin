@@ -90,16 +90,15 @@ func (s *headlessSurface) invalidateReadSnapshots(kind cef.EventKind) {
 }
 
 // quietNativeReads marks an extraction's evaluations (the walk and every chunk
-// pull) so their per-evaluation receipts log at DEBUG; the read's one INFO is
-// readsnap's. Failures keep their level.
-type quietNativeReadKey struct{}
-
+// pull) so their per-evaluation receipts log at DEBUG, here and in the cef
+// bridge (cef.read.reserved / dispatched / reply); the read's one INFO is the
+// tool's. Failures keep their level.
 func quietNativeReads(ctx context.Context) context.Context {
-	return context.WithValue(ctx, quietNativeReadKey{}, true)
+	return cef.WithQuietReadReceipts(ctx)
 }
 
 func nativeReadLogLevel(ctx context.Context, err error) slog.Level {
-	if quiet, _ := ctx.Value(quietNativeReadKey{}).(bool); quiet && err == nil {
+	if cef.QuietReadReceipts(ctx) && err == nil {
 		return slog.LevelDebug
 	}
 	return slog.LevelInfo
