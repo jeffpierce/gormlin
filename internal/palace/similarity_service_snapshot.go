@@ -45,22 +45,6 @@ func (p *SimilarityProjection) invalidateSelected(database string, id uint64) {
 	p.closeSimilarityFile(file)
 }
 
-// failedRead is the typed degraded answer of a read while database's last
-// build failed and its retry is not due (similarity_async_retain.go). The wire
-// has one mode; phase "failed" and the typed cause tell it from a running build.
-// A read logs this at DEBUG only: the ERROR belongs to the failed build.
-func (p *SimilarityProjection) failedRead(f *similarityFailure, reader, answer string) *seam.PalaceSimilarityDegradation {
-	p.diagnostic("debug", "failed_read", f.database, f.generation, f.at, "degraded", f.cause, "operation_id", f.operationID, "reader", reader,
-		"attempt", f.attempt, "retry_after_ms", time.Until(f.retryAt).Milliseconds(), "answer", answer, "error", f.err)
-	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: f.cause, Phase: similarityPhaseFailed,
-		OperationID: f.operationID, ElapsedMS: time.Since(f.at).Milliseconds(), Answer: answer}
-}
-
-func similarityIsStale(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.UnderlyingCause.Type == CauseProjectionStale
-}
-
 // selectForRead resolves live inputs without holding the projection mutex.
 // It never runs a full build on the caller's path: with no usable state it
 // starts (or joins) the background build, waits at most similarityReadWait,
@@ -69,7 +53,7 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 	if s.store == nil || s.projection == nil {
 		return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity service has no store.", CauseProjectionUnavailable)
 	}
-	cause := "not_built"
+	cause, began, rounds, seen := "not_built", time.Now(), 0, []string(nil) // rounds: catch-ups this read ran; a write burst must not stall it (bugs:561)
 	for attempt := 0; ; attempt++ {
 		if err := memoryContext(ctx); err != nil {
 			return similaritySelection{}, false, nil, err
@@ -92,14 +76,23 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		// state and builds in the background.
 		changed := ok && (selected.stamp.policy != policy || selected.stamp.builtUnder.Cohort != cohort)
 		if changed && freshness != seam.PalaceSimilarityFreshnessCurrent {
-			// RULING 4 (contracts/catalog/palace-similarity.v1.md): a stamped read
-			// never serves, nor repairs, a state built under a policy that is no
-			// longer configured: it answers empty. The state is kept, so the next
-			// current read or write hook re-derives it without scoring a pair.
+			// RULING 4 (contracts/catalog/palace-similarity.v1.md): policy VALUES and
+			// the cohort decide what a stamped read serves; a config revision bump
+			// alone does not. Under values other than the state's it answers empty,
+			// never serving numbers as true of a policy they were not computed under,
+			// and repairs nothing: the state is kept, so the next current read or write
+			// hook re-derives it without scoring a pair. If the values revert (A -> B
+			// -> A) the kept state serves again, answered stale (older config revision).
 			s.projection.diagnostic("debug", "projection_read", database, selected.stamp.generation, time.Now(), "stamped_empty", "policy_changed",
 				"reader", reader, "config_revision", revision, "built_revision", selected.stamp.builtUnder.ConfigRevision)
 			ok = false
+		} else if changed && rounds >= similarityStaleRounds {
+			ok, cause = false, "stale_rounds" // the burst keeps superseding the re-derive; the old state is under other values: build off this path
 		} else if changed {
+			rounds++
+			if failed := s.projection.retainedFailure(ctx, database); failed != nil { // inside its backoff: no walk
+				return similaritySelection{}, false, s.projection.failedRead(failed, reader, "none"), nil
+			}
 			err := s.projection.catchUpNow(ctx, database)
 			need, needed := similarityNeedsBuild(err)
 			switch {
@@ -153,6 +146,13 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		if freshness != seam.PalaceSimilarityFreshnessCurrent || !stale {
 			return selected, ok, nil, nil
 		}
+		if failed := s.projection.retainedFailure(ctx, database); failed != nil { // inside its backoff: no walk, no receipt
+			return selected, true, s.projection.failedRead(failed, reader, "previous_state"), nil
+		}
+		if seen = append(seen, projectionDigestPrefix(current.Digest)); rounds >= similarityStaleRounds {
+			return selected, true, s.projection.staleBoundRead(database, reader, selected.stamp.generation, rounds, seen, began), nil
+		}
+		rounds++
 		err = s.projection.catchUpNow(ctx, database)
 		if need, needed := similarityNeedsBuild(err); needed {
 			job, failed := s.projection.startOrJoin(ctx, database, need)
