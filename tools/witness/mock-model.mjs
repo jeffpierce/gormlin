@@ -106,6 +106,7 @@ function chat(body, res, log) {
   const carried = everything.indexOf(SUMMARY_PREFIX);
   log({ kind: 'chat', stream: !!body.stream, messages: msgs.length, last_role: last.role, tool_count: tools.length, has_exec: !!execTool, mode: mode?.[0] || '', prompt: prompt.slice(0, 160),
     summary_request: summaryRequest, system_asks_for_brief: system.includes('Write a continuation BRIEF'),
+    source_row_times: summaryRequest ? [...text(lastUser).matchAll(/"at":"([^"]+)"/g)].map((m) => m[1]) : undefined,
     has_summary_marker: everything.includes('WITNESS_SUMMARY_MARKER'), carried_brief: carried < 0 ? '' : everything.slice(carried, carried + 700),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
     has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')),

@@ -39,7 +39,7 @@ async function step(ctx, name, prompt, receipt, turns) {
   console.log(`receipt: ${show(hit)}`);
   for (const c of chunks) console.log(`chunk:   ${show(c)}`);
   console.log(`warn:    ${show(warn)}`);
-  if (summaryReq) console.log(`summary request: system_asks_for_brief=${summaryReq.system_asks_for_brief} prompt=${JSON.stringify(summaryReq.prompt.slice(0, 80))}`);
+  if (summaryReq) console.log(`summary request: system_asks_for_brief=${summaryReq.system_asks_for_brief} source_row_times=${JSON.stringify(summaryReq.source_row_times)}`);
   console.log(`next request carries: ${next ? JSON.stringify(next.carried_brief) : 'NO request carrying a brief'}`);
   return { receipt: hit, warn, turns_ended: ended, next };
 }
