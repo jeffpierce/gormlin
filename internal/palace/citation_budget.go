@@ -74,8 +74,8 @@ func (l *citationLease) release() {
 func (v citationRequestView) release() { v.lease.release() }
 
 func citationBoundExceeded() error {
-	return projectionError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryExplicitPolicyOnly,
-		"The Palace citation projection would exceed its retention bound.", CauseProjectionBoundExceeded)
+	return projectionError(seam.CodeCitationSizeLimit, seam.PhaseValidation, seam.RetryAfterUserAction,
+		"The Palace citation query exceeded its computation size limit. Narrow the database scope or split an oversized source.", CauseProjectionBoundExceeded)
 }
 
 func (l *citationLease) reserveScaled(ctx context.Context, count, entriesEach, bytesEach int) error {
@@ -83,26 +83,4 @@ func (l *citationLease) reserveScaled(ctx context.Context, count, entriesEach, b
 		return citationBoundExceeded()
 	}
 	return l.reserve(ctx, count*entriesEach, count*bytesEach)
-}
-
-// reserveRemaining grants the snapshot owner a strict upper bound before it
-// copies data. The unused portion is returned immediately after the copy.
-func (l *citationLease) reserveRemaining(ctx context.Context) (int, int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, 0, err
-	}
-	l.p.mu.Lock()
-	defer l.p.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return 0, 0, err
-	}
-	entries, bytes := ProjectionMaxEntries-l.p.budgetEntries, ProjectionMaxRetainedBytes-l.p.budgetBytes
-	if entries < 0 || bytes < 0 {
-		return 0, 0, citationBoundExceeded()
-	}
-	l.entries += entries
-	l.bytes += bytes
-	l.p.budgetEntries += entries
-	l.p.budgetBytes += bytes
-	return entries, bytes, nil
 }

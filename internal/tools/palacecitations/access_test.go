@@ -39,6 +39,7 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		{"backlinks names the queried database even outside scope, case-variant key", `{"action":"backlinks","DATABASES":["user"],"database":"prime","memory_id":1}`, req("backlinks", "user", "prime")},
 		{"stats", `{"action":"stats","databases":["prime","user"]}`, req("stats", "prime", "user")},
 		{"drift", `{"action":"drift","databases":["prime"]}`, req("drift", "prime")},
+		{"dangling", `{"action":"dangling","databases":["prime"],"limit":7,"cursor":"c1"}`, req("dangling", "prime")},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

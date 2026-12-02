@@ -37,6 +37,8 @@ func TestFieldsBelongingToAnotherActionAreRefused(t *testing.T) {
 		`{"action":"stats","databases":["prime"],"memory_id":164}`,
 		`{"action":"stats","databases":["prime"],"limit":10}`,
 		`{"action":"stats","databases":["prime"],"include_archived":true}`,
+		`{"action":"stats","databases":["prime"],"cursor":"c1"}`,
+		`{"action":"dangling","databases":["prime"],"memory_id":164}`,
 		`{"action":"drift","databases":["prime"],"database":"prime"}`,
 		`{"action":"forward","databases":["prime"],"database":"prime","memory_id":164,"include_archived":true}`,
 	} {
@@ -73,7 +75,7 @@ func TestUnknownActionAndTrailingJSONAreRefused(t *testing.T) {
 // arrive as themselves, so a caller can tell an exceeded entry bound from a snapshot
 // that would not load without reading a message.
 func TestProjectionRefusalKeepsItsTypedCode(t *testing.T) {
-	for _, want := range []seam.Code{seam.CodeRouteUnavailable, seam.CodeProtocolUnqualified, seam.CodeGenerationStale} {
+	for _, want := range []seam.Code{seam.CodeRouteUnavailable, seam.CodeProtocolUnqualified, seam.CodeGenerationStale, seam.CodeCitationSizeLimit} {
 		service := &recordingCitations{failWith: seam.TypedError{Code: want,
 			Message:         "The Palace citation projection is unavailable.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "palace.citations", Type: "projection_bound_exceeded"},
@@ -94,6 +96,7 @@ func TestNilServiceRefusesEveryActionWithNoBody(t *testing.T) {
 		`{"action":"backlinks","databases":["prime"],"database":"prime","memory_id":1}`,
 		`{"action":"stats","databases":["prime"]}`,
 		`{"action":"drift","databases":["prime"]}`,
+		`{"action":"dangling","databases":["prime"]}`,
 	} {
 		result, err := callCitations(t, nil, arguments)
 		if code := refusal(t, err).Code; code != seam.CodeRouteUnavailable {

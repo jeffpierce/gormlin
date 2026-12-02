@@ -137,12 +137,16 @@ export function MemoryCitations({ client, memory, busy }: Props) {
         {drift.snapshot && <>
           <p>{stale(drift) ? 'Earlier result — refresh for the current selection. ' : ''}Scope: {scopeText(drift.snapshot.reply.scope)}. This report does not apply changes.</p>
           <p>Observed: {provenance(drift.snapshot.reply)}{drift.snapshot.reply.crosslink_revision !== undefined ? `; crosslink revision ${drift.snapshot.reply.crosslink_revision} observed separately` : ''}.</p>
-          <ul>{(drift.snapshot.reply.drift ?? []).map((item, index) => <li key={`${item.database}:${index}`}>
-            <strong>{item.database || 'Cross-database'}</strong>
-            {item.stored_unavailable ? <span>Stored cross-database links are unavailable; drift cannot be assessed.</span> :
-              <span>{item.missing.length} missing and {item.extra.length} extra citation {item.missing.length + item.extra.length === 1 ? 'posting' : 'postings'}.</span>}
-            <span>Quarantine: {item.quarantined === 'not-observed' ? 'not observed' : item.quarantined}.</span>
-          </li>)}</ul>
+          <ul>{(drift.snapshot.reply.drift ?? []).map((item, index) => {
+            const missing = item.missing_total ?? item.missing.length;
+            const extra = item.extra_total ?? item.extra.length;
+            return <li key={`${item.database}:${index}`}>
+              <strong>{item.database || 'Cross-database (included in database totals)'}</strong>
+              {item.stored_unavailable ? <span>Stored cross-database links are unavailable; drift cannot be assessed.</span> :
+                <span>{missing} missing and {extra} extra citation {missing + extra === 1 ? 'posting' : 'postings'}.</span>}
+              <span>Quarantine: {item.quarantined === 'not-observed' ? 'not observed' : item.quarantined}.</span>
+            </li>;
+          })}</ul>
         </>}
       </section>
     </div>}
