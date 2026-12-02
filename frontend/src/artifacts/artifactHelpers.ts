@@ -29,14 +29,20 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
     fields: { ...identity(receipt), surface, form } });
 }
 
-/** What an artifact frame's contrast pass said (artifactFrameScript): it lifted colors, or its check threw. */
-export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; phase: 'load' | 'late' }
+/**
+ * What an artifact frame's contrast pass said (artifactFrameScript): it lifted colors, cleared stale lifts or left
+ * elements for its next pass, or its check threw.
+ */
+export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late' }
   | { kind: 'failed'; phase: 'load' | 'late'; message: string };
 
 /**
  * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them:
  * info, with the colors this pass added, the total so far, the elements checked, and the phase (late = text the page
- * wrote after it loaded). A check that threw is an error with its message (reported once per frame).
+ * wrote after it loaded) and the elements still pending (a pass checks at most 3000). A pass that lifted nothing but
+ * left elements pending, or finished what an earlier pass left, is info (artifact.contrast_pending; pending=0 means done).
+ * Lifts a pass cleared because the page restyled the element are debug. A check that threw is an error with its
+ * message (reported once per frame).
  */
 export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
   if (report.kind === 'failed') {
@@ -44,8 +50,11 @@ export function artifactFrameContrast(receipt: ArtifactReceipt, surface: Artifac
       fields: { ...identity(receipt), surface, phase: report.phase, message: report.message } });
     return;
   }
-  reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface',
-    fields: { ...identity(receipt), surface, added: report.added, changed: report.changed, checked: report.checked, phase: report.phase, late: report.phase === 'late' } });
+  const fields = { ...identity(receipt), surface, added: report.added, changed: report.changed, cleared: report.cleared, checked: report.checked,
+    pending: report.pending, drained: report.drained, phase: report.phase, late: report.phase === 'late' };
+  if (report.added > 0) reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface', fields });
+  else if (report.cleared > 0 && report.pending === 0 && !report.drained) reportActiveUIEvent({ level: 'debug', event: 'artifact.contrast_lift_cleared', surface: UI_SURFACE[surface], cause: 'page_restyled_lifted_element', fields });
+  else reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_pending', surface: UI_SURFACE[surface], cause: report.pending > 0 ? 'pass_budget_3000_elements' : 'pending_checked', fields });
 }
 
 /** The operator, or an auto-open for a text artifact, put an artifact in front of the operator (info receipt). */

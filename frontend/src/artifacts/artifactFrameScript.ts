@@ -7,11 +7,15 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * below 4.5:1 against it keeps its hue, its chroma is clamped to the gamut, and its OKLCH lightness is flipped and then
  * raised until it reaches 4.5:1. Theme ("auto") text already passes and is left alone, a block that paints its own
  * opaque background keeps its own pairing, a translucent tint is read over the surface under it, and drawings (SVG) and
- * pictures stay as drawn. It reports how many colors it changed (gormlin-artifact-contrast) so the shell can log it.
+ * pictures stay as drawn. A lift is a rule in the frame's own stylesheet keyed on the element's data-gormlin-lift, so the
+ * page's inline style rewrites cannot erase it; each check reads the page's own colors with the lifts switched off, so a
+ * lifted element the page later restyles (its own background pairing, a color that passes) loses its lift. A pass checks
+ * at most 3000 elements and queues the rest for the next one. It reports what it changed, cleared and left pending
+ * (gormlin-artifact-contrast) so the shell can log it.
  * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
  * MutationObserver gathers what changed and, at most once per 250 ms, checks only those elements and what is under them
- * (phase "late"). The observer drops the records its own lifts cause, so a lift never triggers another pass, and an element
- * the page keeps restyling is lifted again silently (it is reported once). A check that throws is reported once
+ * (phase "late"). Lifts change only data-gormlin-lift, which the observer does not watch, so a lift never triggers another
+ * pass, and an element is reported once however often it is lifted again. A check that throws is reported once
  * (gormlin-artifact-contrast-error) with its message.
  * It runs inside the sandboxed page, serialized with toString, so it may use nothing from outside its own body.
  */
@@ -71,47 +75,86 @@ function frameMain(background: string): void {
   };
   const hasText = (el: Element): boolean => { for (let k = el.firstChild; k; k = k.nextSibling) if (k.nodeType === 3 && /\S/.test(k.nodeValue ?? '')) return true; return false; };
   const sides = ['top', 'right', 'bottom', 'left'];
-  let changed = 0; let failed = false;
-  const lifted = new WeakSet<Element>();
-  // Checks roots and the elements under them (all of the body by default), at most 3000 elements per pass.
-  const run = (phase: string, roots?: Element[]): void => {
-    try { check(phase, roots); } catch (cause) {
-      if (failed) return; failed = true;
-      parent.postMessage({ type: 'gormlin-artifact-contrast-error', phase, message: String(cause instanceof Error ? `${cause.name}: ${cause.message}` : cause).slice(0, 200) }, '*');
+  const memo = new Map<string, string>();
+  const lifted1 = (c: number[], bg: number[]): string => { const key = `${c.join()}/${bg.join()}`; let v = memo.get(key); if (v === undefined) { v = lift(c, bg); memo.set(key, v); } return v; };
+  // The lift an element needs, read from the page's own colors: its declarations, or null when it needs none.
+  const decide = (el: Element): string | null => {
+    if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return null;
+    const s = getComputedStyle(el); if (s.display === 'none') return null;
+    const bg = surface(el); if (!bg) return null;
+    let decl = '';
+    if (s.visibility !== 'hidden' && hasText(el)) {
+      const c = rgba(s.color);
+      if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) decl += `color:${lifted1(over(c, bg), bg)}!important;`;
+    }
+    for (const side of sides) {
+      if (!(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0) || /none|hidden/.test(s.getPropertyValue(`border-${side}-style`))) continue;
+      const c = rgba(s.getPropertyValue(`border-${side}-color`));
+      if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) decl += `border-${side}-color:${lifted1(over(c, bg), bg)}!important;`;
+    }
+    return decl || null;
+  };
+  // Lifts are rules in one stylesheet of ours, keyed on data-gormlin-lift (an id in the selector and !important), so a
+  // page that rewrites an element's inline style cannot erase one, and switching the sheet off shows the page's colors.
+  const sheet = document.createElement('style'); sheet.setAttribute('data-gormlin-lift-sheet', '');
+  const rules: string[] = []; const ids = new Map<string, string>();
+  const attach = (): void => {
+    if (sheet.isConnected) return;
+    (document.head ?? root).appendChild(sheet); rules.forEach((rule, i) => sheet.sheet?.insertRule(rule, i));
+  };
+  const ruleFor = (decl: string): string => {
+    let id = ids.get(decl); if (id !== undefined) return id;
+    id = String(ids.size + 1); ids.set(decl, id);
+    const rule = `[data-gormlin-lift="${id}"]:not(#gormlin-lift-none){${decl}}`; rules.push(rule); sheet.sheet?.insertRule(rule, sheet.sheet.cssRules.length);
+    return id;
+  };
+  // Elements waiting to be checked. A pass takes at most 3000 of them; the rest wait for the next pass (16 ms later), so
+  // a page with 60,000 elements is checked whole without one long task, and each pass reports what is still pending.
+  const queue = new Set<Element>();
+  const enqueue = (roots?: Element[]): void => {
+    const body = document.body; if (!body) return;
+    for (const top of roots ?? [body]) {
+      if (!body.contains(top)) continue;
+      queue.add(top); const all = top.getElementsByTagName('*');
+      for (let i = 0; i < all.length; i += 1) queue.add(all[i]);
     }
   };
-  const check = (phase: string, roots?: Element[]): void => {
-    const body = document.body; if (!body || !ours || ours[3] === 0) return;
-    seen = new Map();
+  let changed = 0; let failed = false; let phase = 'load'; let carried = false; let next = 0;
+  const lifted = new WeakSet<Element>();
+  const pass = (): void => {
+    const body = document.body; if (!body || !ours || ours[3] === 0) { queue.clear(); return; }
+    attach();
     const list: Element[] = [];
-    for (const top of roots ?? [body]) {
-      if (list.length >= 3000 || !body.contains(top)) continue;
-      list.push(top); const all = top.getElementsByTagName('*');
-      for (let i = 0; i < all.length && list.length < 3000; i += 1) list.push(all[i]);
+    for (const el of queue) { queue.delete(el); if (el.isConnected) list.push(el); if (list.length >= 3000) break; }
+    seen = new Map();
+    // Read every element's own colors with all lifts switched off (an element lifted before is judged afresh: a class
+    // that gives it its own pairing, or a color that now passes, drops the lift), then write. Nothing paints in between.
+    const want: (string | null)[] = [];
+    if (sheet.sheet) sheet.sheet.disabled = true;
+    try { for (const el of list) want.push(decide(el)); } finally { if (sheet.sheet) sheet.sheet.disabled = false; }
+    const before = changed; let cleared = 0;
+    list.forEach((el, i) => {
+      const decl = want[i]; const id = decl === null ? null : ruleFor(decl);
+      if (el.getAttribute('data-gormlin-lift') === id) return;
+      if (id === null) { el.removeAttribute('data-gormlin-lift'); cleared += 1; return; }
+      el.setAttribute('data-gormlin-lift', id); if (!lifted.has(el)) { lifted.add(el); changed += 1; }
+    });
+    const left = queue.size; const added = changed - before;
+    if (added || cleared || left || carried) parent.postMessage({ type: 'gormlin-artifact-contrast', changed, added, cleared, checked: list.length, pending: left, drained: carried && !left, phase }, '*');
+    carried = left > 0;
+    if (left && !next) next = window.setTimeout(() => { next = 0; run(); }, 16);
+  };
+  const run = (): void => {
+    try { pass(); } catch (cause) {
+      queue.clear(); if (failed) return; failed = true;
+      parent.postMessage({ type: 'gormlin-artifact-contrast-error', phase, message: String(cause instanceof Error ? `${cause.name}: ${cause.message}` : cause).slice(0, 200) }, '*');
     }
-    const before = changed;
-    const lift1 = (el: Element, prop: string, value: string): void => { (el as HTMLElement).style.setProperty(prop, value, 'important'); if (!lifted.has(el)) { lifted.add(el); changed += 1; } };
-    for (const el of list) {
-      if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
-      const s = getComputedStyle(el); if (s.display === 'none') continue;
-      const bg = surface(el); if (!bg) continue;
-      if (s.visibility !== 'hidden' && hasText(el)) {
-        const c = rgba(s.color);
-        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) lift1(el, 'color', lift(over(c, bg), bg));
-      }
-      for (const side of sides) {
-        if (!(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0) || /none|hidden/.test(s.getPropertyValue(`border-${side}-style`))) continue;
-        const c = rgba(s.getPropertyValue(`border-${side}-color`));
-        if (c && c[3] > 0 && ratio(over(c, bg), bg) < 4.5) lift1(el, `border-${side}-color`, lift(over(c, bg), bg));
-      }
-    }
-    if (changed !== before) parent.postMessage({ type: 'gormlin-artifact-contrast', changed, added: changed - before, checked: list.length, phase }, '*');
+    watch.takeRecords();
   };
   // What the page changed since the last pass: added elements (or the parent of added text), restyled elements.
   const pending = new Set<Element>(); let all = false; let timer = 0;
   const late = (): void => {
-    timer = 0; const roots = all ? undefined : Array.from(pending); pending.clear(); all = false;
-    run('late', roots); watch.takeRecords();
+    timer = 0; phase = 'late'; enqueue(all ? undefined : Array.from(pending)); pending.clear(); all = false; run();
   };
   const watch = new MutationObserver((records) => {
     for (const r of records) {
@@ -124,14 +167,15 @@ function frameMain(background: string): void {
     if (pending.size > 200) all = true;
     if (!timer && (pending.size || all)) timer = window.setTimeout(late, 250);
   });
+  const load = (): void => { phase = 'load'; enqueue(); run(); };
   const begin = (): void => {
-    run('load');
+    load();
     watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'open'] });
   };
   const size = (): void => { parent.postMessage({ type: 'gormlin-artifact-size', height: Math.ceil(root.getBoundingClientRect().height) }, '*'); };
   document.addEventListener('DOMContentLoaded', begin);
   addEventListener('load', () => {
-    run('load'); watch.takeRecords(); size(); setTimeout(() => { run('load'); watch.takeRecords(); }, 700);
+    load(); size(); setTimeout(load, 700);
     if (window.ResizeObserver) new ResizeObserver(size).observe(root);
   });
 }
