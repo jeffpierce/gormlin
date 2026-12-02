@@ -5,14 +5,13 @@ package exec
 import (
 	"context"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/testwsl"
 )
 
 // runtime=wsl and a direct wsl.exe command both run as the job root through
@@ -21,16 +20,14 @@ import (
 // process is not part of a job." while Gormlin carried the Store pwsh's
 // package identity and no PowerShell Desktop AppX container existed).
 func TestWSLRuntimeAndDirectRootReturnOutput(t *testing.T) {
-	if _, err := os.Stat(filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe")); err != nil {
-		t.Skip("wsl.exe not installed")
-	}
+	wsl := testwsl.RequireDefaultDistribution(t)
 	w := newWinWorld(t)
 	for _, tc := range []struct {
 		name, want string
 		params     Params
 	}{
 		{"runtime=wsl", "wsl-runtime-ok", Params{Command: "echo wsl-runtime-ok", Runtime: "wsl", Workdir: w.ws}},
-		{"direct wsl.exe", "wsl-direct-ok", Params{Command: filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe"), Args: []string{"-e", "echo", "wsl-direct-ok"}, Workdir: w.ws}},
+		{"direct wsl.exe", "wsl-direct-ok", Params{Command: wsl, Args: []string{"-e", "echo", "wsl-direct-ok"}, Workdir: w.ws}},
 	} {
 		out, code := w.launchParams(t, tc.params)
 		if code != 0 || strings.TrimSpace(out) != tc.want {
@@ -63,6 +60,7 @@ func (w winWorld) launchParams(t *testing.T, params Params) (string, int64) {
 	if err != nil || exit.RootExitCode == nil {
 		t.Fatalf("wait: exit=%+v err=%v", exit, err)
 	}
-	t.Logf("[%s] %s -> exit %d: %q", params.Runtime, params.Command, *exit.RootExitCode, out.String())
-	return out.String(), *exit.RootExitCode
+	stdout, _ := commandOutput(ctx, out.String(), "")
+	t.Logf("[%s] %s -> exit %d: %q", params.Runtime, params.Command, *exit.RootExitCode, stdout)
+	return stdout, *exit.RootExitCode
 }
