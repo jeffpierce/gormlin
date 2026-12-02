@@ -11,7 +11,7 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * page's inline style rewrites cannot erase it; each check reads the page's own colors with the lifts switched off, so a
  * lifted element the page later restyles (its own background pairing, a color that passes) loses its lift. A pass checks
  * at most 3000 elements and queues the rest for the next one. It reports what it changed, cleared and left pending
- * (gormlin-artifact-contrast) so the shell can log it, and whether the page paints its own light body
+ * (gormlin-artifact-contrast) so the shell can log it, and whether the page paints its own light body or html
  * (gormlin-artifact-page) so the shell can show it as a page.
  * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
  * MutationObserver gathers what changed and, at most once per 250 ms, checks only those elements and what is under them
@@ -61,14 +61,18 @@ function frameMain(background: string): void {
   };
   const ours = rgba(background);
   // The surface an element is read on: the app's (a translucent tint composed over it), or null when the element or a
-  // block above it paints its own opaque background or a picture. Remembered per element for one pass.
+  // block above it paints its own opaque background or a picture. An element that paints the app's own color is on the
+  // app's surface whatever is above it (the theme's body inside a page that paints only html light). Remembered per
+  // element for one pass.
   let seen = new Map<Element, number[] | null>();
   const surface = (el: Element): number[] | null => {
     const known = seen.get(el); if (known !== undefined) return known;
     const s = getComputedStyle(el); const q = rgba(s.backgroundColor);
     const under = el.parentElement ? surface(el.parentElement) : ours;
     let found: number[] | null;
-    if (!under || s.backgroundImage !== 'none') found = null;
+    if (s.backgroundImage !== 'none') found = null;
+    else if (q && q[3] >= 1 && ours && same(q, ours)) found = ours;
+    else if (!under) found = null;
     else if (!q || q[3] === 0) found = under;
     else if (q[3] >= 1) found = same(q, under) ? under : null;
     else found = over(q, under);
@@ -144,8 +148,10 @@ function frameMain(background: string): void {
     if (added || cleared || left || carried) parent.postMessage({ type: 'gormlin-artifact-contrast', changed, added, cleared, checked: list.length, pending: left, drained: carried && !left, phase }, '*');
     carried = left > 0;
     if (left && !next) next = window.setTimeout(() => { next = 0; run(); }, 16);
-    // A page that paints its own light body is shown by the shell as a page on the dark card (its colors kept).
-    const c = rgba(getComputedStyle(body).backgroundColor); const now = !!c && c[3] >= 1 && lum(c) >= 0.4;
+    // A page that paints its own light body, or a light html around it, is shown by the shell as a page on the dark card
+    // (its colors kept).
+    const paints = (el: Element): boolean => { const c = rgba(getComputedStyle(el).backgroundColor); return !!c && c[3] >= 1 && lum(c) >= 0.4; };
+    const now = paints(body) || paints(root);
     if (now !== light) { light = now; parent.postMessage({ type: 'gormlin-artifact-page', light }, '*'); }
   };
   const run = (): void => {
