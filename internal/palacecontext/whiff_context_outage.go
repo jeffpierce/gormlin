@@ -79,7 +79,7 @@ type afterOwnEmbedder struct {
 func (e afterOwnEmbedder) wait(ctx context.Context) error {
 	select {
 	case <-e.outcome.done:
-		return e.outcome.err
+		return palace.RelayedEmbeddingFailure(e.outcome.err)
 	case <-ctx.Done():
 		return ctx.Err()
 	}

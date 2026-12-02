@@ -1,6 +1,9 @@
 package palace
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // quietEmbeddingFailureKey marks a context whose embedding failures are a
 // supplement's, not the turn's: generateEmbeddings logs such a failure at
@@ -42,14 +45,32 @@ func supplementProjectionAttrs(ctx context.Context) []any {
 	return nil
 }
 
+// relayedEmbeddingFailure is the own query's failure handed to the
+// previous-turn query without a request of its own (palacecontext
+// afterOwnEmbedder): the own query saw the outage, so no discovered_by mark.
+type relayedEmbeddingFailure struct{ error }
+
+func (r relayedEmbeddingFailure) Unwrap() error { return r.error }
+
+// RelayedEmbeddingFailure marks err as another query's embedding outcome.
+func RelayedEmbeddingFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return relayedEmbeddingFailure{err}
+}
+
 // outageDiscoveryAttrs names the query that opened an embedder outage on the
 // outage's one WARN (the shared recall episode). A short follow-up skips its
 // own query, so its previous-turn query can be the first to see the outage;
 // that is still the outage's one page (jeff:215, confirmed by Jeff 14:27 PT:
 // embedder down = WARN, one per outage; jeff:167: never re-level to hide
-// something real), and this says who saw it. No mark = the turn's own query.
-func outageDiscoveryAttrs(ctx context.Context) []any {
-	if supplementEmbedding(ctx) {
+// something real), and this says who saw it. No mark = the turn's own query,
+// including an own-query failure relayed to the previous-turn query, which
+// can reach the episode first (review d25b00e1: 14 of 1500 at -cpu 2/8).
+func outageDiscoveryAttrs(ctx context.Context, err error) []any {
+	var relayed relayedEmbeddingFailure
+	if supplementEmbedding(ctx) && !errors.As(err, &relayed) {
 		return []any{"discovered_by", "previous_turn_query"}
 	}
 	return nil
