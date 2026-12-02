@@ -95,7 +95,7 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		OmittedNodes: built.OmittedNodes, OmittedNodesLowerBound: depth != 1,
 		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
 		EdgeClassCounts: built.ClassCounts, SimilarityState: built.SimilarityState,
-		SimilarityPendingSeeds: built.PendingSeeds, SkippedArchived: built.SkippedArchived}
+		SimilarityPendingSeeds: built.PendingSeeds, SimilarityBuild: built.SimilarityBuild, SkippedArchived: built.SkippedArchived}
 	return reply, nil
 }
 
@@ -179,7 +179,7 @@ func (svc *GraphContextService) ExpandGraph(ctx context.Context, in seam.PalaceG
 		VisitedNodes: result.Walk.VisitedNodes, LiftRefused: result.LiftRefused,
 		ObservedAt:      time.Now().UTC().Format(time.RFC3339Nano),
 		EdgeClassCounts: result.ClassCounts, SimilarityState: result.SimilarityState,
-		SkippedArchived: result.SkippedArchived}, nil
+		SimilarityBuild: result.SimilarityBuild, SkippedArchived: result.SkippedArchived}, nil
 }
 
 // graphExpandPathsWire renders each walked path with its receipt verdict. A path

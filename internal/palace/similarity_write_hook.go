@@ -133,10 +133,12 @@ func (p *SimilarityProjection) writeLoop(ctx context.Context, wake <-chan struct
 }
 
 // catchUpWritten brings one in-memory state to the database's current View.
+// While a background build of that database runs it does nothing: the build
+// publishes at its own generation and then asks for this catch-up itself.
 func (p *SimilarityProjection) catchUpWritten(ctx context.Context, database string) {
 	p.mu.Lock()
 	b := p.built[database]
-	maintained := b != nil && b.fingerprints != nil && !p.closed
+	maintained := b != nil && b.corpus != nil && !p.closed && p.jobs[database] == nil
 	p.mu.Unlock()
 	if !maintained {
 		return
@@ -153,6 +155,12 @@ func (p *SimilarityProjection) catchUpWritten(ctx context.Context, database stri
 	}
 	err = p.rebuildHeld(ctx, view, true)
 	view.Release()
+	if cause, ok := similarityNeedsBuild(err); ok {
+		// A bulk change or a widened policy: build off this path; reads keep
+		// answering from the earlier state, marked rebuilding.
+		p.startJob(database, cause)
+		return
+	}
 	if ctx.Err() == nil && similarityIsStale(err) {
 		// Another write landed meanwhile; queue the next diff (DEBUG, not WARN).
 		p.noteWritten(database)

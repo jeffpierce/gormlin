@@ -15,20 +15,27 @@ package palace
 
 import (
 	"context"
-	"hash/fnv"
-	"math"
 	"sort"
 )
 
 type similarityCorpus struct {
-	ids     []int64
-	index   map[int64]int
-	vectors [][]float32 // borrowed from the held View; never retained past it
+	ids   []int64
+	index map[int64]int
+	// vectors are the View's own immutable arrays. A maintained state keeps
+	// them (similarity_state.go); nothing ever writes to them.
+	vectors [][]float32
 	norms   []float64
 	// excludedIDs are the authority-excluded memories of this View.
 	excludedIDs map[int64]bool
 	// skipped counts, for the receipt
 	archived, excluded, unusable int
+	// Maintained states only (similarityCorpusMaintained): the cohort, the
+	// graph revision excludedIDs were read at, and every memory's identity at
+	// the built generation (nil when the View is not the Store's). members is
+	// updated in place, under the rebuild gate, only after a publish.
+	cohort        VectorCohort
+	graphRevision uint64
+	members       map[int64]*Memory
 }
 
 // similarityAuthorityExcluded is the authority exclusion rule
@@ -165,24 +172,6 @@ func (c *similarityCorpus) shape(ctx context.Context, i int, policy SimilarityPo
 		records[k].Rank = k + 1
 	}
 	return records, nil
-}
-
-// fingerprints identifies each eligible memory's exact vector bytes, so an
-// incremental update finds what changed by diff rather than by trusting that
-// every write path announced itself.
-func (c *similarityCorpus) fingerprints() map[int64]uint64 {
-	out := make(map[int64]uint64, len(c.ids))
-	var raw [4]byte
-	for i, id := range c.ids {
-		h := fnv.New64a()
-		for _, value := range c.vectors[i] {
-			bits := math.Float32bits(value)
-			raw[0], raw[1], raw[2], raw[3] = byte(bits), byte(bits>>8), byte(bits>>16), byte(bits>>24)
-			_, _ = h.Write(raw[:])
-		}
-		out[id] = h.Sum64()
-	}
-	return out
 }
 
 // similarityMarkReciprocal recomputes every Reciprocal flag from scratch over

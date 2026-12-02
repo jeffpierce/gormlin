@@ -1,19 +1,18 @@
 package palace
 
-// similarity_projection_build.go — Gormlin-native; rebuildHeld, split out of
-// similarity_projection_rebuild.go when the per-write incremental path landed
-// (Jeff 2026-12-01 12:45 PT, Option C). One entry point serves both a full
-// rebuild and a catch-up: with reuse, a published in-memory state built under
-// the same policy values and cohort is brought to the held View by
-// similarityIncremental; anything else is a full rebuild whose receipt names
-// its cause. A configuration revision that moved without changing the policy
-// values is a catch-up and a restamp, never an O(n^2) rebuild.
+// similarity_projection_build.go — Gormlin-native; rebuildHeld. With reuse (the
+// write hook, a current read, graph and recall traversal) it brings a
+// maintained state to the held View in time proportional to what changed:
+// nothing moved is a restamp, a narrower policy re-derives the published lists
+// from the raw ones, changed vectors are scored row by row
+// (similarity_maintain.go, similarity_delta.go). Anything that needs a full
+// build answers similarityBuildNeeded, and the caller starts it off its own
+// path (similarity_async.go). Without reuse (Projection.Rebuild) it builds in
+// full on the caller's path, by the parallel kernel.
 
 import (
 	"context"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (p *SimilarityProjection) rebuildHeld(ctx context.Context, view View, reuse bool) error {
@@ -49,6 +48,7 @@ func (p *SimilarityProjection) rebuildAttempt(ctx context.Context, view View, re
 	}
 	gate.cancel = cancel
 	coverageOwner := p.coverage
+	b := p.built[database]
 	p.mu.Unlock()
 	if err := p.checkGeneration(ctx, database, generation); err != nil {
 		return err
@@ -61,113 +61,122 @@ func (p *SimilarityProjection) rebuildAttempt(ctx context.Context, view View, re
 	if err != nil {
 		return err
 	}
-	var prior *similarityBuilt
-	if reuse {
-		p.mu.Lock()
-		b := p.built[database]
-		live := !gate.discarded && b != nil && b.policy == policy && b.builtUnder.Cohort == cohort
-		current := live && b.generation.Digest == generation.Digest && b.builtUnder.ConfigRevision == revision
-		if live && b.fingerprints != nil {
-			prior = b
-		}
-		p.mu.Unlock()
-		if current {
-			return nil
-		}
+	if !reuse {
+		return p.rebuildFull(ctx, gate, view, policy, revision, cohort, coverageOwner, started, stage)
 	}
-	fallback := ""
-	if prior != nil {
-		next, receipt, err := similarityIncremental(ctx, view, cohort, policy, prior)
+	switch {
+	case b == nil || gate.discarded:
+		return &similarityBuildNeeded{cause: "not_built"}
+	case b.corpus == nil:
+		return &similarityBuildNeeded{cause: "file_backed_state"}
+	case b.builtUnder.Cohort != cohort:
+		return &similarityBuildNeeded{cause: "cohort_changed"}
+	case b.policy != policy && !similarityNarrows(b.policy, policy):
+		return &similarityBuildNeeded{cause: "policy_widened"}
+	case b.policy == policy && b.generation.Digest == generation.Digest && b.builtUnder.ConfigRevision == revision:
+		return nil
+	}
+	prior, mode := b, "rows"
+	if b.policy != policy {
+		prior = similarityBuiltFromRaw(b.corpus, similarityNarrowRaw(b.raw, policy), policy)
+		prior.generation, prior.builtAt, prior.rebuildMillis = b.generation, b.builtAt, b.rebuildMillis
+		mode = "policy_rederived"
+	}
+	diff, err := similarityDiffAt(ctx, view, cohort, prior.corpus)
+	if err != nil {
+		return err
+	}
+	var next *similarityBuilt
+	var receipt similarityDeltaReceipt
+	if len(diff.changed) == 0 {
+		copied := *prior
+		next = &copied
+		if mode == "rows" {
+			mode = "restamp"
+		}
+	} else {
+		next, receipt, err = similarityApplyDelta(ctx, prior, len(prior.corpus.ids), diff.next, diff.changed, policy)
 		if err != nil {
 			return err
 		}
-		if receipt.fallback == "" {
-			next.builtAt, next.rebuildMillis = prior.builtAt, prior.rebuildMillis
-			if err := p.publishSimilarity(ctx, gate, view, next, nil, policy, revision, cohort, coverageOwner, started); err != nil {
-				*stage = "unpublished"
-				return err
-			}
-			// The per-write receipt (contract item 1): which memories changed,
-			// how many list entries moved, and how many lists were rescanned.
-			p.diagnostic("info", "projection_incremental", database, generation, started, "ok", "",
-				"config_revision", revision, "memories", similarityFirstIDs(receipt.memories, 16),
-				"changed", receipt.changed, "pending_vector", receipt.pendingVector,
-				"neighbors_added", receipt.added, "neighbors_removed", receipt.removed,
-				"affected_sources", receipt.affected, "elapsed_ms", similarityElapsedMS(started),
-				"sources", next.stats.Sources, "records", next.stats.Records)
-			return nil
+		if receipt.fallback != "" {
+			p.diagnostic("info", "projection_incremental", database, generation, started, "full_build_needed", receipt.fallback,
+				"changed", receipt.changed, "memories", receipt.memories, "row_limit", similarityIncrementalMaxRows(len(diff.next.ids)))
+			return &similarityBuildNeeded{cause: receipt.fallback}
 		}
-		fallback = receipt.fallback
 	}
-	cause := similarityRebuildCause(reuse, prior, fallback)
+	next.builtAt, next.rebuildMillis, next.savedDigest = prior.builtAt, prior.rebuildMillis, ""
+	if err := p.publishMaintained(ctx, gate, view, next, policy, revision, cohort, false); err != nil {
+		*stage = "unpublished"
+		return err
+	}
+	diff.apply()
+	// The per-write receipt (contract item 1): what changed and what it cost.
+	p.diagnostic("info", "projection_incremental", database, generation, started, "ok", "",
+		"mode", mode, "config_revision", revision, "diff", diff.method, "memories_walked", diff.walked,
+		"changed", receipt.changed, "memories", receipt.memories, "rows_scored", receipt.rowsScored,
+		"rows_rescanned", receipt.rowsRescanned, "lists_changed", receipt.listsChanged, "flag_rows", receipt.flagRows,
+		"neighbors_added", receipt.added, "neighbors_removed", receipt.removed, "affected_sources", receipt.listsChanged,
+		"elapsed_ms", similarityElapsedMS(started), "sources", next.stats.Sources, "records", next.stats.Records)
+	return nil
+}
 
-	var built *similarityBuilt
-	var file *similarityFileState
-	cohortSize := 0
-	corpus, err := newSimilarityCorpus(ctx, view, cohort, false)
+// rebuildFull is Projection.Rebuild: a full build on the caller's path.
+func (p *SimilarityProjection) rebuildFull(ctx context.Context, gate *similarityRebuildGate, view View, policy SimilarityPolicy, revision uint64,
+	cohort VectorCohort, coverageOwner *IndexCoverage, started time.Time, stage *string) error {
+	database, generation := view.Database(), view.Generation()
+	corpus, err := similarityCorpusMaintained(ctx, view, cohort)
 	if err != nil {
 		return err
 	}
-	cohortSize = len(corpus.ids) + corpus.archived + corpus.excluded + corpus.unusable
+	cohortSize := len(corpus.ids) + corpus.archived + corpus.excluded + corpus.unusable
+	var built *similarityBuilt
+	var file *similarityFileState
+	workers := similarityBuildWorkers(len(corpus.ids))
 	if similarityInMemoryFits(len(corpus.ids), policy) {
-		built, err = similarityBuildInMemory(ctx, corpus, policy)
+		lists, err := similarityAllPairs(ctx, corpus, policy, workers, nil)
+		if err != nil {
+			return err
+		}
+		built = similarityBuiltFromRaw(corpus, similarityRawByID(corpus, lists), policy)
 	} else {
+		corpus = nil
 		var stats SimilarityStats
 		var entries int
 		file, stats, entries, cohortSize, err = p.buildSimilarityFile(ctx, view, cohort, policy)
-		if file != nil {
-			built = &similarityBuilt{policy: policy, state: ProjectionReady, entries: entries,
-				approxBytes: file.retainedBytes, stats: stats, file: file}
+		if err != nil {
+			return err
 		}
-	}
-	corpus = nil
-	if err != nil {
-		return err
+		built = &similarityBuilt{policy: policy, state: ProjectionReady, entries: entries, approxBytes: file.retainedBytes, stats: stats, file: file}
 	}
 	built.builtAt, built.rebuildMillis = time.Now().UTC(), time.Since(started).Milliseconds()
-	if err := p.publishSimilarity(ctx, gate, view, built, file, policy, revision, cohort, coverageOwner, started); err != nil {
+	if file != nil {
+		err = p.publishSimilarity(ctx, gate, view, built, file, policy, revision, cohort, coverageOwner, started)
+	} else {
+		err = p.publishMaintained(ctx, gate, view, built, policy, revision, cohort, false)
+	}
+	if err != nil {
 		*stage = "unpublished"
 		return err
 	}
 	p.diagnostic("info", "projection_rebuild", database, generation, started, "ok", "",
-		"mode", "full", "rebuild_cause", cause,
-		"config_revision", revision, "cohort_model", cohort.Model, "cohort_dimensions", cohort.Dimensions,
-		"cohort_size", cohortSize, "sources", built.stats.Sources, "records", built.stats.Records,
-		"entries", built.entries, "approx_bytes", built.approxBytes, "in_memory", file == nil,
+		"mode", "full", "rebuild_cause", "rebuild_requested", "config_revision", revision, "cohort_model", cohort.Model,
+		"cohort_dimensions", cohort.Dimensions, "cohort_size", cohortSize, "workers", workers, "sources", built.stats.Sources,
+		"records", built.stats.Records, "entries", built.entries, "approx_bytes", built.approxBytes, "in_memory", file == nil,
 		"rebuild_ms", built.rebuildMillis)
+	if file == nil {
+		p.saveBuilt(database, built)
+	}
 	return nil
 }
 
-// publishSimilarity captures coverage against the held View, re-reads every
-// input, and swaps the state in only if nothing moved underneath. file is the
-// temporary backing of built, if any; it is closed when publication fails.
-func (p *SimilarityProjection) publishSimilarity(ctx context.Context, gate *similarityRebuildGate, view View, built *similarityBuilt,
-	file *similarityFileState, policy SimilarityPolicy, revision uint64, cohort VectorCohort, coverageOwner *IndexCoverage, started time.Time) error {
+// publishMaintained swaps in an in-memory state built from view. allowStale
+// (a background build) publishes at view's generation even when writes landed
+// meanwhile, marked stale for the write hook to catch up, rather than throw
+// the build away; it never replaces a newer maintained state.
+func (p *SimilarityProjection) publishMaintained(ctx context.Context, gate *similarityRebuildGate, view View, built *similarityBuilt,
+	policy SimilarityPolicy, revision uint64, cohort VectorCohort, allowStale bool) error {
 	database, generation := view.Database(), view.Generation()
-	published := false
-	defer func() {
-		if !published {
-			p.closeSimilarityFile(file)
-		}
-	}()
-	var coverage *seam.PalaceScopedIndexCoverageReply
-	if coverageOwner != nil {
-		releaseMemory, reserveErr := tryReserveSimilarityMemory(ctx, similarityWorkingReserve)
-		if reserveErr != nil {
-			return reserveErr
-		}
-		var err error
-		if file != nil {
-			err = similarityWriteCapturedCoverage(ctx, coverageOwner, view, cohort, revision, file.session.dir)
-			file.hasCoverage = err == nil
-		} else {
-			coverage, err = similarityCaptureCoverage(ctx, coverageOwner, view, cohort, revision)
-		}
-		releaseMemory()
-		if err != nil {
-			return err
-		}
-	}
 	if err := memoryContext(ctx); err != nil {
 		return err
 	}
@@ -179,14 +188,21 @@ func (p *SimilarityProjection) publishSimilarity(ctx context.Context, gate *simi
 	if err != nil {
 		return err
 	}
-	if currentPolicy != policy || currentRevision != revision || currentCohort != cohort {
+	if currentPolicy != policy || currentCohort != cohort || (!allowStale && currentRevision != revision) {
 		return similarityRebuildStale()
 	}
+	state := ProjectionReady
 	if err := p.checkGeneration(ctx, database, generation); err != nil {
-		return err
+		if !allowStale || !similarityIsStale(err) {
+			return err
+		}
+		state = ProjectionStale
+	}
+	if currentRevision != revision {
+		state = ProjectionStale
 	}
 	built.generation, built.builtUnder = generation, BuiltUnder{Cohort: cohort, ConfigRevision: revision}
-	built.policy, built.state, built.coverage = policy, ProjectionReady, coverage
+	built.policy, built.state, built.coverage = policy, state, nil
 	if built.builtAt.IsZero() {
 		built.builtAt = time.Now().UTC()
 	}
@@ -198,6 +214,11 @@ func (p *SimilarityProjection) publishSimilarity(ctx context.Context, gate *simi
 		}
 		return similarityRebuildStale()
 	}
+	if old := p.built[database]; allowStale && old != nil && old.corpus != nil && old.policy == policy &&
+		old.builtUnder.Cohort == cohort && old.generation.Sequence > generation.Sequence {
+		p.mu.Unlock()
+		return similarityRebuildStale()
+	}
 	p.nextIdentity++
 	built.identity = p.nextIdentity
 	retired := p.retireSimilarityLocked(p.built[database])
@@ -206,7 +227,6 @@ func (p *SimilarityProjection) publishSimilarity(ctx context.Context, gate *simi
 	}
 	p.built[database] = built
 	p.mu.Unlock()
-	published = true
 	p.closeSimilarityFile(retired)
 	return nil
 }

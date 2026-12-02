@@ -66,33 +66,66 @@ func similarityIsStale(err error) bool {
 }
 
 // selectForRead resolves live inputs without holding the projection mutex.
-// A changed authority invalidates only the exact state that was inspected.
-func (s *SimilarityService) selectForRead(ctx context.Context, database string, freshness seam.PalaceSimilarityFreshness) (similaritySelection, bool, error) {
+// It never runs a full build on the caller's path: with no usable state it
+// starts (or joins) the background build, waits at most similarityReadWait,
+// and otherwise returns the typed degraded state (similarity_async.go).
+func (s *SimilarityService) selectForRead(ctx context.Context, database string, freshness seam.PalaceSimilarityFreshness, reader string) (similaritySelection, bool, *seam.PalaceSimilarityDegradation, error) {
 	if s.store == nil || s.projection == nil {
-		return similaritySelection{}, false, projectionUnavailable("The Palace similarity service has no store.", CauseProjectionUnavailable)
+		return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity service has no store.", CauseProjectionUnavailable)
 	}
-	for {
+	cause := "not_built"
+	for attempt := 0; ; attempt++ {
 		if err := memoryContext(ctx); err != nil {
-			return similaritySelection{}, false, err
+			return similaritySelection{}, false, nil, err
 		}
 		policy, revision, err := s.projection.resolvePolicy(ctx)
 		if err != nil {
-			return similaritySelection{}, false, err
+			return similaritySelection{}, false, nil, err
 		}
 		cohort, err := s.projection.resolveCohort(ctx)
 		if err != nil {
-			return similaritySelection{}, false, err
+			return similaritySelection{}, false, nil, err
 		}
 		current, err := s.store.CurrentGeneration(ctx, database)
 		if err != nil {
-			return similaritySelection{}, false, err
+			return similaritySelection{}, false, nil, err
 		}
 		selected, ok := s.projection.selectBuilt(database)
-		// Only a change of the policy VALUES or the cohort discards the state
-		// (a full rebuild). A configuration revision that moved for any other
-		// field is staleness: the next current read restamps it incrementally.
+		// A change of the policy VALUES or the cohort: a narrower policy is
+		// re-derived from the raw lists in place; anything else retires the
+		// state and builds in the background.
 		if ok && (selected.stamp.policy != policy || selected.stamp.builtUnder.Cohort != cohort) {
+			err := s.projection.catchUpNow(ctx, database)
+			need, needed := similarityNeedsBuild(err)
+			switch {
+			case err == nil || similarityIsStale(err):
+				continue
+			case !needed:
+				return similaritySelection{}, false, nil, err
+			}
 			s.projection.invalidateSelected(database, selected.identity)
+			s.projection.noteRetired(database, need)
+			ok, cause = false, need
+		}
+		if !ok {
+			// Stamped answers from what is built (empty: nothing) and starts
+			// nothing; it names a build that is already running.
+			if freshness != seam.PalaceSimilarityFreshnessCurrent {
+				if job := s.projection.jobFor(database); job != nil {
+					return similaritySelection{}, false, s.projection.degradedRead(job, reader, "none"), nil
+				}
+				return similaritySelection{}, false, nil, nil
+			}
+			job := s.projection.startJob(database, cause)
+			if job == nil {
+				return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity projection is closed.", CauseProjectionUnavailable)
+			}
+			if !job.wait(ctx, similarityReadWait) {
+				return similaritySelection{}, false, s.projection.degradedRead(job, reader, "none"), memoryContext(ctx)
+			}
+			if job.err != nil && (attempt >= 2 || !(errors.Is(job.err, context.Canceled) || similarityIsStale(job.err))) {
+				return similaritySelection{}, false, nil, similarityBuildFailed(job)
+			}
 			continue
 		}
 		stale := !ok || selected.stamp.generation.Database != current.Database || selected.stamp.generation.Digest != current.Digest ||
@@ -104,22 +137,37 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 			s.projection.markSelectedReady(database, selected.identity)
 			selected.stamp.state = ProjectionReady
 		}
+		if job := s.projection.jobFor(database); job != nil && stale {
+			// A full build (bulk change) is running: the earlier state answers.
+			selected.stamp.state = ProjectionRebuilding
+			return selected, true, s.projection.degradedRead(job, reader, "previous_state"), nil
+		}
 		if freshness != seam.PalaceSimilarityFreshnessCurrent || !stale {
-			return selected, ok, nil
+			return selected, ok, nil, nil
 		}
-		view, err := s.store.AcquireView(ctx, database)
-		if err != nil {
-			return similaritySelection{}, false, err
-		}
-		err = s.projection.rebuildHeld(ctx, view, true)
-		view.Release()
-		if similarityIsStale(err) {
+		err = s.projection.catchUpNow(ctx, database)
+		if need, needed := similarityNeedsBuild(err); needed {
+			if job := s.projection.startJob(database, need); job != nil && !job.wait(ctx, similarityReadWait) {
+				selected.stamp.state = ProjectionRebuilding
+				return selected, true, s.projection.degradedRead(job, reader, "previous_state"), nil
+			}
 			continue
 		}
-		if err != nil {
-			return similaritySelection{}, false, err
+		if err != nil && !similarityIsStale(err) {
+			return similaritySelection{}, false, nil, err
 		}
 	}
+}
+
+// catchUpNow brings database's state to its current View on the caller's path:
+// a restamp, a re-derivation or a few rows, never a full build.
+func (p *SimilarityProjection) catchUpNow(ctx context.Context, database string) error {
+	view, err := p.store.AcquireView(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer view.Release()
+	return p.rebuildHeld(ctx, view, true)
 }
 
 func (p *SimilarityProjection) readSelected(ctx context.Context, database string, selected similaritySelection, source int64, opts SimilarityQueryOptions) ([]SimilarityRecord, SimilarityStats, *seam.PalaceScopedIndexCoverageReply, func(), bool, error) {

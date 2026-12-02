@@ -138,6 +138,33 @@ type PalaceSimilarityNeighborsReply struct {
 	Cause          string `json:"cause,omitempty"`
 	EmbeddingState string `json:"embedding_state,omitempty"`
 	EmbeddingCause string `json:"embedding_cause,omitempty"`
+	// Degradation is present when the projection is being built or loaded off
+	// the caller's path: State is then "rebuilding" and Records are empty, or
+	// the previous state's when Degradation.Answer is "previous_state".
+	Degradation *PalaceSimilarityDegradation `json:"degradation,omitempty"`
+}
+
+// PalaceSimilarityDegradationBuilding is the one degradation mode: the
+// similarity projection is being built (or loaded from its saved copy) in the
+// background, and this answer did not wait for it.
+const PalaceSimilarityDegradationBuilding = "similarity_building"
+
+// PalaceSimilarityDegradation is the typed degraded state of a similarity
+// answer (neighbors, stats, and the derived similar edges of graph query,
+// context and expand), in the pattern of PalaceRecallDegradation: the mode,
+// why the build runs, its phase and progress, and the operation id its log
+// lines carry. Answer is "none" (no derived neighbors in this reply) or
+// "previous_state" (the earlier state, named by the reply's generation).
+type PalaceSimilarityDegradation struct {
+	Mode        string  `json:"mode"`
+	Cause       string  `json:"cause"`
+	Phase       string  `json:"phase"`
+	OperationID string  `json:"operation_id"`
+	RowsDone    int64   `json:"rows_done"`
+	RowsTotal   int64   `json:"rows_total"`
+	Percent     float64 `json:"percent"`
+	ElapsedMS   int64   `json:"elapsed_ms"`
+	Answer      string  `json:"answer"`
 }
 
 // PalaceSimilarityCoverageUnavailable explains an omitted set of coverage
@@ -172,4 +199,6 @@ type PalaceSimilarityStatsReply struct {
 	Entries        int                        `json:"entries"`
 	ApproxBytes    int64                      `json:"approx_bytes"`
 	RebuildMillis  int64                      `json:"rebuild_millis"`
+	// Degradation: see PalaceSimilarityNeighborsReply.Degradation.
+	Degradation *PalaceSimilarityDegradation `json:"degradation,omitempty"`
 }

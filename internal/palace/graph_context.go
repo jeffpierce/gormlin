@@ -19,6 +19,8 @@ package palace
 import (
 	"context"
 	"slices"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const maxGraphNodes = 30
@@ -60,6 +62,9 @@ type GraphContext struct {
 	// (PendingSeeds names them).
 	SimilarityState string
 	PendingSeeds    []int64
+	// SimilarityBuild is the typed degraded state while the similarity
+	// projection is built off the caller's path (similarity_async.go).
+	SimilarityBuild *seam.PalaceSimilarityDegradation
 	// SkippedArchived counts edges left out because their far end is archived
 	// and the caller walked active memories only (recall archive=active).
 	SkippedArchived int
@@ -156,6 +161,7 @@ func BuildGraphContextScoped(ctx context.Context, view View, seedIDs []int64, de
 	gctx.ClassCounts, gctx.DerivedEdges = graphEdgeClassCounts(edges)
 	if derived != nil {
 		gctx.SimilarityState, gctx.PendingSeeds = derived.seedState(ctx, view, seeds)
+		gctx.SimilarityBuild = derived.build
 	}
 	if err := memoryContext(ctx); err != nil {
 		return nil, err
