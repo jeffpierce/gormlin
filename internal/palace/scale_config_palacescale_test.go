@@ -15,7 +15,8 @@ package palace_test
 //	GORMLIN_PALACE_SCALE_LATENCY=20ms      fake embedder latency per request
 //	GORMLIN_PALACE_SCALE_PROFILE_N=30000   N whose operations are CPU-profiled (0 = none; default largest N)
 //	GORMLIN_PALACE_SCALE_PROFILE_OPS=a,b   only these operations are profiled at PROFILE_N (default every
-//	                                       session operation, one profile and pprof -top -cum each)
+//	                                       session operation, one profile and pprof -top -cum each;
+//	                                       the lifecycle groups are boot, close_multi, after_session)
 //	GORMLIN_PALACE_SCALE_ROOT=dir          default C:\Users\jeffr\projects\.gormlin-build-tmp\palacescale
 //	GORMLIN_PALACE_SCALE_COMMIT=sha        result folder name (default git rev-parse HEAD)
 //	GORMLIN_PALACE_SCALE_SEED_ROOT=dir     reuse seeds from here (default the result folder)

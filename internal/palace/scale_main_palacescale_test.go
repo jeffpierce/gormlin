@@ -54,7 +54,7 @@ func TestPalaceScale(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cfg.wants("open") || cfg.wants("open_written") || cfg.wants("recover_at_boot") {
-			res.Ops = append(res.Ops, runScaleBoot(cfg, emb, seed, logFile)...)
+			res.Ops = append(res.Ops, scaleProfiled(cfg, res, stamp, "boot", n, func() []scaleOpResult { return runScaleBoot(cfg, emb, seed, logFile) })...)
 		}
 		for _, op := range scaleSessionOps {
 			if cfg.wants(op.name) {
@@ -67,11 +67,11 @@ func TestPalaceScale(t *testing.T) {
 			writeScaleResult(resultPath, res)
 		}
 		if cfg.wants("close_multi") || cfg.wants("close_multi_unopened") {
-			res.Ops = append(res.Ops, runScaleCloseMulti(cfg, emb, seed, logFile)...)
+			res.Ops = append(res.Ops, scaleProfiled(cfg, res, stamp, "close_multi", n, func() []scaleOpResult { return runScaleCloseMulti(cfg, emb, seed, logFile) })...)
 			writeScaleResult(resultPath, res)
 		}
 		if cfg.wants("open_after_session") || cfg.wants("close_after_write") || cfg.wants("recover_after_session") {
-			res.Ops = append(res.Ops, runScaleAfterSession(cfg, emb, seed, logFile)...)
+			res.Ops = append(res.Ops, scaleProfiled(cfg, res, stamp, "after_session", n, func() []scaleOpResult { return runScaleAfterSession(cfg, emb, seed, logFile) })...)
 		}
 		if cfg.wants("index_run") {
 			res.Ops = append(res.Ops, runScaleIndex(cfg, emb, seed, logFile))
@@ -85,6 +85,30 @@ func TestPalaceScale(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(cfg.outDir, "table-"+stamp+".txt"), []byte(table), 0o600)
 	writeScaleResult(resultPath, res)
 	scalef("palacescale: wrote %s", resultPath)
+}
+
+// scaleProfiled runs a lifecycle group (boot, close_multi, after_session)
+// under the CPU profiler at profileN. The profile covers the whole group,
+// its untimed setup (seed copies, session opens, the writes before Close)
+// included; PROFILE_OPS names a group by that name.
+func scaleProfiled(cfg scaleConfig, res *scaleResult, stamp, group string, n int, run func() []scaleOpResult) []scaleOpResult {
+	if n != cfg.profileN || !cfg.profiles(group) {
+		return run()
+	}
+	path := filepath.Join(cfg.outDir, fmt.Sprintf("cpu-%s-N%d-%s.pprof", group, n, stamp))
+	profile, err := os.Create(path)
+	if err != nil || pprof.StartCPUProfile(profile) != nil {
+		if profile != nil {
+			profile.Close()
+		}
+		return run()
+	}
+	out := run()
+	pprof.StopCPUProfile()
+	profile.Close()
+	res.Profiles = append(res.Profiles, scaleProfileFile{Op: group, N: n, File: path})
+	scaleProfileTop(&res.Profiles[len(res.Profiles)-1])
+	return out
 }
 
 func scalef(format string, args ...any) {
