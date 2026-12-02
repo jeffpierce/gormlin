@@ -27,6 +27,8 @@ type scaleRun struct {
 	cfg  scaleConfig
 	n    int
 	sess *scaleSession
+	// ids and cited are what an op's prepare step made, one per rep.
+	ids, cited []int64
 }
 
 var scaleSessionOps = []scaleOp{
@@ -38,8 +40,6 @@ var scaleSessionOps = []scaleOp{
 	{"recall_many", "RecallService.RecallMany over scale_personal+pokedex", scaleRecallMany},
 	{"whiff_turn", "palacecontext PreparePalaceTurnContext: prompt + previous turn, agent profile routing", scaleWhiffTurn},
 	{"bootstrap", "BootstrapService.Bootstrap profile scale (project role = pokedex)", scaleBootstrap},
-	{"graph_link", "Store.MutateGraph link of two seeded memories (palace_graph link)", scaleGraphLink},
-	{"graph_unlink", "Store.MutateGraph unlink of one seeded edge (palace_graph unlink)", scaleGraphUnlink},
 }
 
 // scaleTarget is a seeded memory id for rep, spread over the database.

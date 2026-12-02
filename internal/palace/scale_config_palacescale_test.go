@@ -13,7 +13,10 @@ package palace_test
 //	GORMLIN_PALACE_SCALE_INDEX_BUDGET=10m  stop the index run after this and extrapolate
 //	GORMLIN_PALACE_SCALE_OPS=a,b           only these operations (default all)
 //	GORMLIN_PALACE_SCALE_LATENCY=20ms      fake embedder latency per request
-//	GORMLIN_PALACE_SCALE_PROFILE_N=30000   N whose save and recall_single are CPU-profiled (0 = none; default largest N)
+//	GORMLIN_PALACE_SCALE_PROFILE_N=30000   N whose operations are CPU-profiled (0 = none; default largest N)
+//	GORMLIN_PALACE_SCALE_PROFILE_OPS=a,b   only these operations are profiled at PROFILE_N (default every
+//	                                       session operation, one profile and pprof -top -cum each;
+//	                                       the lifecycle groups are boot, close_multi, after_session)
 //	GORMLIN_PALACE_SCALE_ROOT=dir          default C:\Users\jeffr\projects\.gormlin-build-tmp\palacescale
 //	GORMLIN_PALACE_SCALE_COMMIT=sha        result folder name (default git rev-parse HEAD)
 //	GORMLIN_PALACE_SCALE_SEED_ROOT=dir     reuse seeds from here (default the result folder)
@@ -41,10 +44,12 @@ type scaleConfig struct {
 	commit                           string
 	dirty, reseed                    bool
 	seed                             uint64
-	ops                              map[string]bool
+	ops, profileOps                  map[string]bool
 }
 
 func (c scaleConfig) wants(op string) bool { return len(c.ops) == 0 || c.ops[op] }
+
+func (c scaleConfig) profiles(op string) bool { return len(c.profileOps) == 0 || c.profileOps[op] }
 
 func scaleConfigFromEnv() (scaleConfig, error) {
 	cfg := scaleConfig{reps: 7, indexK: 200, budget: 3 * time.Minute, indexBudget: 10 * time.Minute, latency: 20 * time.Millisecond,
@@ -80,12 +85,7 @@ func scaleConfigFromEnv() (scaleConfig, error) {
 			return cfg, fmt.Errorf("GORMLIN_PALACE_SCALE_SEED: %w", err)
 		}
 	}
-	if raw := os.Getenv("GORMLIN_PALACE_SCALE_OPS"); raw != "" {
-		cfg.ops = map[string]bool{}
-		for _, op := range strings.Split(raw, ",") {
-			cfg.ops[strings.TrimSpace(op)] = true
-		}
-	}
+	cfg.ops, cfg.profileOps = scaleNameSet("GORMLIN_PALACE_SCALE_OPS"), scaleNameSet("GORMLIN_PALACE_SCALE_PROFILE_OPS")
 	defaultRoot := filepath.Join(os.TempDir(), "palacescale")
 	if runtime.GOOS == "windows" {
 		defaultRoot = `C:\Users\jeffr\projects\.gormlin-build-tmp\palacescale`
@@ -106,6 +106,19 @@ func scaleConfigFromEnv() (scaleConfig, error) {
 	cfg.seedRoot = envOr("GORMLIN_PALACE_SCALE_SEED_ROOT", cfg.outDir)
 	cfg.workRoot = filepath.Join(cfg.outDir, "work")
 	return cfg, nil
+}
+
+// scaleNameSet is a comma-separated environment list as a set (nil = unset).
+func scaleNameSet(name string) map[string]bool {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, op := range strings.Split(raw, ",") {
+		set[strings.TrimSpace(op)] = true
+	}
+	return set
 }
 
 func envOr(name, fallback string) string {
