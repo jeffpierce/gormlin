@@ -85,6 +85,56 @@ func (p *process) observeCleanup(ctx context.Context) (seam.JobProcessExit, erro
 	return copyCleanup(exit), err
 }
 
+// EscapedCancellationObserved qualifies only the immutable observation: the
+// owned members ended, an escapee missed the cancellation wait deadline,
+// and local output callbacks returned. It does not claim the whole group ended.
+func (p *process) EscapedCancellationObserved() bool {
+	select {
+	case <-p.done:
+		return p.escapedCancelBound
+	default:
+		return false
+	}
+}
+
+// ReleaseEscapedCancellationHandles drops the observer's exact handles, not
+// the survivor or any launch resources. The job authority first durably saves
+// the escapee witness before choosing an interrupted-and-retained outcome.
+func (p *process) ReleaseEscapedCancellationHandles() error {
+	if !p.EscapedCancellationObserved() {
+		return failure("escape_release_unqualified", errors.New("bounded escape cancellation not observed"))
+	}
+	p.closeMu.Lock()
+	defer p.closeMu.Unlock()
+	if err := p.pipes.closeReaders(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	err := p.pipes.closeChildEnds()
+	for _, owned := range []struct {
+		stage  string
+		handle *windows.Handle
+	}{
+		{"thread_handle_close", &p.thread}, {"root_handle_close", &p.root}, {"job_handle_close", &p.job},
+	} {
+		if *owned.handle == 0 {
+			continue
+		}
+		if closeErr := closeNative(owned.stage, *owned.handle); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		} else {
+			*owned.handle = 0
+		}
+	}
+	closed := p.job == 0
+	p.mu.Unlock()
+	if closed {
+		unregisterJob(p)
+		p.escapes.close()
+	}
+	return err
+}
+
 // Close is bounded and retryable. Failure retains the exact owner; callers
 // retain their operation/temp resources instead of treating a request as proof.
 func (p *process) Close() (result error) {

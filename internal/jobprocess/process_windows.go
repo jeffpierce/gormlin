@@ -34,6 +34,7 @@ type process struct {
 	pipeDone            chan pipeResult
 	result              seam.JobProcessExit
 	resultErr           error
+	escapedCancelBound  bool                         // published by done; owned members ended and output callbacks joined
 	rootExit            atomic.Pointer[rootExitFact] // set once when the observer first sees the root exit
 	seq                 uint64                       // creation order among live jobs; 0 when unregistered
 	escapes             *escapeTracker               // descendants that left the job (escape_windows.go)

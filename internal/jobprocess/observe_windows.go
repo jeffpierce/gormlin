@@ -21,6 +21,7 @@ type accounting struct {
 func (p *process) observe() {
 	result := seam.JobProcessExit{}
 	var observedErr error
+	var escapedCancelBound bool
 	// Group membership is polled every 25 ms; its changes are counted for the
 	// one end line instead of a line per change.
 	var membershipChanges int
@@ -34,7 +35,7 @@ func (p *process) observe() {
 		}
 		result.ObservedAt = time.Now().UTC()
 		escapeFields := p.escapes.fill(&result)
-		p.result, p.resultErr = result, observedErr
+		p.result, p.resultErr, p.escapedCancelBound = result, observedErr, escapedCancelBound
 		close(p.done)
 		// A failing diagnostic cannot suppress the immutable observation.
 		defer func() { _ = recover() }()
@@ -45,12 +46,20 @@ func (p *process) observe() {
 		if result.RootExitCode != nil {
 			fields = append(fields, "root_exit_code", *result.RootExitCode)
 		}
-		if observedErr != nil {
+		_, survivorDrain := observedErr.(escapedPipeDrainTimeout)
+		if observedErr != nil && !survivorDrain {
 			fields = append(fields, errorFields(observedErr)...)
 			fields = append(fields, "effect", "job outcome recorded without full process evidence")
 			p.log.Error("job observation ended with incomplete evidence", fields...)
-		} else {
+		} else if result.GroupEmpty {
 			p.log.Info("job process group observed terminal", fields...)
+		} else {
+			// The termination owner already logged the survivor ERROR. This
+			// receipt reports bounded observation, not a clean group exit.
+			if survivorDrain {
+				fields = append(fields, "effect", observedErr.Error())
+			}
+			p.log.Info("job observation ended with escaped descendants unconfirmed", fields...)
 		}
 	}()
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -90,15 +99,22 @@ func (p *process) observe() {
 				result.GroupEmpty = true
 				break
 			}
+			if p.escapes.terminationSurvivors() {
+				escapedCancelBound = true
+				break
+			}
 		} else if escapeScanDue(tick) {
 			p.watchEscapes(&escapes)
 		}
 		// After the root exits, other jobs' processes counted in this job (a
 		// shared packaged-app environment) are told apart from its own: every
 		// 250 ms for the first 10 s of the observation, then every 2 s.
-		if result.RootExited && counts.ActiveProcesses > 0 && censusTick && p.escapesEnded(&escapes) && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
-			result.GroupEmpty = true
-			break
+		if result.RootExited && counts.ActiveProcesses > 0 && censusTick {
+			ended := p.escapesEnded(&escapes)
+			if (ended || p.escapes.terminationSurvivors()) && p.ownGroupEnded(&watch, counts.ActiveProcesses) {
+				result.GroupEmpty, escapedCancelBound = ended, !ended
+				break
+			}
 		}
 		select {
 		case <-ticker.C:
@@ -107,7 +123,7 @@ func (p *process) observe() {
 			return
 		}
 	}
-	result.OutputDrainComplete, observedErr = p.drain()
+	result.OutputDrainComplete, observedErr = p.drain(escapedCancelBound)
 }
 
 func (p *process) snapshot() (bool, int64, accounting, error) {
@@ -144,11 +160,16 @@ func (p *process) groupSnapshot(counts *accounting) error {
 	return nil
 }
 
-func (p *process) drain() (bool, error) {
+// Holding a pipe open is a second effect of the same survivor, not a second
+// broken process. Keep the drain error in Wait and its observation receipt.
+type escapedPipeDrainTimeout struct{ error }
+
+func (p *process) drain(escapedCancelBound bool) (bool, error) {
 	// Neither a deadline nor closing the file itself proves callbacks quiescent.
 	// A prompt sink must return before publication of terminal output facts.
 	defer func() { <-p.readersDone }()
-	// This deadline starts only after BOTH the root and whole contained group exit.
+	// This deadline starts after the root and owned members exit. If an
+	// escapee survived cancel, it can still hold a pipe outside the group.
 	timer := time.NewTimer(seam.JobPipeDrainTimeout)
 	defer timer.Stop()
 	var joined error
@@ -160,10 +181,15 @@ func (p *process) drain() (bool, error) {
 				"source", result.source, "bytes", result.bytes, "complete", result.err == nil)
 		case <-timer.C:
 			cause := errors.New("pipe drain deadline elapsed")
-			if holders := p.drainHolders(); holders != "" {
+			holders := p.drainHolders()
+			if holders != "" {
 				cause = fmt.Errorf("pipe drain deadline elapsed; escaped descendants still running with the inherited output pipes: %s", holders)
 			}
-			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_timeout", cause))
+			closeErr := p.pipes.closeReaders()
+			if escapedCancelBound && holders != "" && joined == nil && closeErr == nil {
+				return false, escapedPipeDrainTimeout{cause}
+			}
+			return false, errors.Join(joined, closeErr, failure("output_drain_timeout", cause))
 		case <-p.force:
 			return false, errors.Join(joined, p.pipes.closeReaders(), failure("output_drain_closed", errors.New("cleanup interrupted output drain")))
 		}
