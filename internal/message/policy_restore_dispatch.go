@@ -138,7 +138,8 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	req := seam.DispatchRequest{Command: job.cmd, History: canonical.History, WorkingTurns: job.working,
 		StreamID: state.Stream.StreamID, Binding: job.binding, RouteModel: job.routeModel,
 		AgentDefinition: job.agentDefinition, RequestSettings: settings, MaxTokens: settings.MaxTokens,
-		Temperature: settings.Temperature, ReasoningEffort: settings.Effort, WorkspaceRoot: job.op.workspaceRoot,
+		DelegatingParentStandingAgentID: delegatingParentOf(job.cmd.Origin, a.logWith(job.op.operationID, job.op.traceID)),
+		Temperature:                     settings.Temperature, ReasoningEffort: settings.Effort, WorkspaceRoot: job.op.workspaceRoot,
 		PermissionTier:   job.op.permissionTier,
 		GoalInstructions: acceptedGoalInstructions(job.op.goalExecution), SkillsIndex: skillsIndex(job.skills), RelatedGoalContext: cloneRelatedGoalContexts(job.op.relatedGoalContext),
 		HostGoalControlEvents: job.op.goalControlEvents, HostGoalControlHistory: goalHistory}
