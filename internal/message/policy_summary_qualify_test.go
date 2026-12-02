@@ -179,7 +179,7 @@ func TestTamperedV2CursorSettlesTypedUnmatched(t *testing.T) {
 		{"compact span", true, func(c *policySummaryCursor) { c.PendingSourceBytes -= 2 }, "pending request"},
 		{"compact digest", true, func(c *policySummaryCursor) { c.PendingRequestDigest = strings.Repeat("0", 64) }, "pending request digest differs"},
 		{"unknown instruction", true, func(c *policySummaryCursor) { c.PendingInstructionVersion = "garbage-v9" }, "unknown pending instruction version"},
-		{"compact without retry", true, func(c *policySummaryCursor) { c.RetryPending = false }, "not a retry"},
+		{"compact retry flag cleared", true, func(c *policySummaryCursor) { c.RetryPending = false }, "canonical pending request differs"},
 	} {
 		p := parkV2(t, tc.compact)
 		cursor := p.cursor

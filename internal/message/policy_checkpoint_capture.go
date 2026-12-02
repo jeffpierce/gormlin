@@ -68,7 +68,7 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 		RollingSummary: summary, CompletedAttemptIDs: append([]seam.OpaqueID(nil), attempts...),
 		PendingRequestDigest: hex.EncodeToString(digest[:]),
 		PendingDigestVersion: PendingDigestV2, Manual: manual}
-	if request.ContextSummaryRetry && request.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
+	if request.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
 		cursor.PendingInstructionVersion = contextbrief.CompactVersion
 	}
 	if parent != nil {

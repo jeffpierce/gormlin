@@ -69,17 +69,25 @@ type compactSummaryResult struct {
 
 // compactSummaryFallback returns, like summarizeContextChunkWithRetry, the
 // instruction of the request whose response was accepted ("" on failure).
+// It is the after-output-cap path: the compact request follows a request that was
+// sent and capped, so it is that chunk's retry.
 func (a *Authority) compactSummaryFallback(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	base seam.DispatchRequest, view, previous, source string, offset int, budget contextSummaryBudget, initialTokens int64,
 	consumed int, estimate int64, attempts []seam.OpaqueID, prior int, retain retainContextSummaryRetry, chunk int, original error,
 ) (string, int, int64, []seam.OpaqueID, string, error) {
-	result := a.compactSummaryFallbackResult(ctx, job, adapter, base, view, previous, source, offset, budget, initialTokens, consumed, estimate, attempts, prior, retain, chunk, original)
+	result := a.compactSummaryFallbackResult(ctx, job, adapter, base, view, previous, source, offset, budget, initialTokens, consumed, estimate, attempts, prior, retain, chunk, true, original)
 	return result.text, result.consumed, result.estimate, result.attempts, result.instruction, result.err
 }
 
+// compactSummaryFallbackResult sends the compact request for the chunk at offset.
+// afterCap says whether a request for this chunk was already sent and capped: the
+// compact request is then its retry. When the full prompt could not even be framed
+// (afterCap false) nothing was sent for the chunk, so the compact request is its
+// first attempt and is retained as one: no RetryPending, so no completed attempt
+// is required to resume it.
 func (a *Authority) compactSummaryFallbackResult(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	base seam.DispatchRequest, view, previous, source string, offset int, budget contextSummaryBudget, initialTokens int64,
-	consumed int, estimate int64, attempts []seam.OpaqueID, prior int, retain retainContextSummaryRetry, chunk int, original error,
+	consumed int, estimate int64, attempts []seam.OpaqueID, prior int, retain retainContextSummaryRetry, chunk int, afterCap bool, original error,
 ) compactSummaryResult {
 	if contextplan.LegacySourceView(view) {
 		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original}
@@ -87,8 +95,8 @@ func (a *Authority) compactSummaryFallbackResult(ctx context.Context, job *dispa
 	reserve := max(int64(1), initialTokens/2)
 	a.log.Info("compaction brief compact fallback", "module", "message", "cause", contextSummaryFailureReason(original),
 		"window", budget.ProviderWindow, "reserve", reserve, "instruction_version", contextbrief.CompactVersion, "operation_id", job.op.operationID,
-		"chunk", chunk, "source_offset", offset)
-	base.ContextSummaryRetry = true
+		"chunk", chunk, "source_offset", offset, "after_output_cap", afterCap)
+	base.ContextSummaryRetry = afterCap
 	limit := budget.inputLimit(reserve)
 	req, best, fitted, fitErr := a.retryChunk(job, chunk, base, view, previous, source, offset, limit, reserve, contextbrief.CompactSummaryInstruction)
 	if fitErr != nil {

@@ -28,8 +28,6 @@ func requalifySummaryView(view string, cursor policySummaryCursor, state policyC
 	switch {
 	case !known:
 		return plan, seam.DispatchRequest{}, fmt.Sprintf("unknown pending instruction version %q", cursor.PendingInstructionVersion), nil
-	case compact && !cursor.RetryPending:
-		return plan, seam.DispatchRequest{}, "compact pending instruction on a chunk that is not a retry", nil
 	case compact && contextplan.LegacySourceView(view):
 		return plan, seam.DispatchRequest{}, "compact pending instruction on a legacy source view, which never retries compact", nil
 	}

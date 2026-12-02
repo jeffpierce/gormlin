@@ -154,7 +154,7 @@ func (a *Authority) summarizeUnframedChunk(ctx context.Context, job *dispatchJob
 		"operation_id", job.op.operationID, "decision", "compact_fallback", "cause", "framing", "chunk", chunk,
 		"source_offset", offset, "window", budget.ProviderWindow, "previous_summary_bytes", len(previous), "framing_error", fullErr.Error())
 	r := a.compactSummaryFallbackResult(ctx, job, adapter, base, plan.SourceView, previous, plan.Source, offset, budget, outputTokens,
-		0, 0, attempts, len(attempts), retain, chunk, fullErr)
+		0, 0, attempts, len(attempts), retain, chunk, false, fullErr)
 	if r.err == nil {
 		return r.text, r.consumed, r.estimate, r.attempts, r.instruction, nil
 	}

@@ -40,7 +40,7 @@ func TestRetainedCursorKeepsCompactRetryInstruction(t *testing.T) {
 	// A retry that used the full instruction, and a plain chunk, stay "full".
 	for _, req := range []seam.DispatchRequest{
 		{ContextSummaryRetry: true, ContextPreparationInstructions: "full instruction"},
-		{ContextPreparationInstructions: contextbrief.CompactSummaryInstruction},
+		{ContextPreparationInstructions: "full instruction"},
 	} {
 		if c := retainedCursorFor(t, req); c.PendingInstructionVersion != "" {
 			t.Fatalf("version %q retained for %+v", c.PendingInstructionVersion, req)
