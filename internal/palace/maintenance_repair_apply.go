@@ -23,10 +23,10 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	receipt := plan.receipt(in)
 	now := time.Now().UTC()
 
-	m.store.mu.Lock()
+	hold := m.store.lockFor("maintenance_repair", in.Database)
 	engine, err := m.store.readExistingEngineLocked(in.Database)
 	if err != nil {
-		m.store.mu.Unlock()
+		hold.unlock()
 		m.log.Warn("palace maintenance repair: database unreadable", "module", "palace", "effect", "no repair was applied", "op", "maintenance_repair",
 			"db", in.Database, "error", err)
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionUnavailable(
@@ -83,7 +83,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	receipt.Targets = targets
 	cite, err := m.store.stageCitationSnapshotLocked(in.Database, engine, candidate, repaired, now, writer)
 	if err != nil {
-		m.store.mu.Unlock()
+		hold.unlock()
 		return seam.PalaceMaintenanceRepairReceipt{}, err
 	}
 
@@ -91,7 +91,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	if err := m.store.checkpointLocked(in.Database, "maintenance_repair"); err != nil {
 		delete(m.store.engines, in.Database)
 		owner := m.store.autoIndex
-		m.store.mu.Unlock()
+		hold.unlock()
 		if owner != nil {
 			owner.wakeAuto(in.Database)
 		}
@@ -104,7 +104,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	}
 	m.store.settleCitationSnapshotLocked("repair_subjects", cite, writer, now)
 	owner := m.store.autoIndex
-	m.store.mu.Unlock()
+	hold.unlock()
 	if receipt.Repaired > 0 && owner != nil {
 		owner.wakeAuto(in.Database)
 	}
