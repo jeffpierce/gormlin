@@ -107,6 +107,29 @@ func TestSimilarityWarmReadsInsideBackoffDoNotWalkOrLog(t *testing.T) {
 	}
 }
 
+// The graph read's derived similar edges (derivedAt) take the same guard: before
+// the join each of 8 graph reads inside the backoff walked once (+8 INFO).
+func TestSimilarityGraphDerivedReadsInsideBackoffDoNotWalk(t *testing.T) {
+	f, first := simsWarmFailed(t)
+	simsRead(t, f, first, seam.PalaceSimilarityFreshnessCurrent)
+	simcWaitErrors(t, f, 1)
+	failed := simcFailureOf(f.projection)
+	info, all := simsWalks(f)
+	view, err := f.store.AcquireView(context.Background(), "main")
+	if err != nil || failed == nil {
+		t.Fatalf("view %v, failure %v", err, failed)
+	}
+	defer view.Release()
+	for i := 0; i < 8; i++ {
+		if d := f.projection.derivedAt(context.Background(), view); d.state != failed.cause || d.build == nil || d.build.Phase != similarityPhaseFailed {
+			t.Fatalf("graph read %d = state %q, %+v; want the retained failure %s", i, d.state, d.build, failed.operationID)
+		}
+	}
+	if infoAfter, allAfter := simsWalks(f); infoAfter != info || allAfter != all {
+		t.Fatalf("full_build_needed lines grew by %d INFO / %d total across 8 graph reads inside the backoff", infoAfter-info, allAfter-all)
+	}
+}
+
 func TestSimilarityWriteAfterFailureEndsTheBackoffForTheNextRead(t *testing.T) {
 	f, first := simsWarmFailed(t)
 	simsRead(t, f, first, seam.PalaceSimilarityFreshnessCurrent)

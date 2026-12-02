@@ -48,12 +48,13 @@ func (p *SimilarityProjection) invalidateSelected(database string, id uint64) {
 // selectForRead resolves live inputs without holding the projection mutex.
 // It never runs a full build on the caller's path: with no usable state it
 // starts (or joins) the background build, waits at most similarityReadWait,
-// and otherwise returns the typed degraded state (similarity_async.go).
-func (s *SimilarityService) selectForRead(ctx context.Context, database string, freshness seam.PalaceSimilarityFreshness, reader string) (similaritySelection, bool, *seam.PalaceSimilarityDegradation, error) {
+// and otherwise returns the typed degraded state (similarity_async.go). rounds is
+// the read's budget, shared with the caller's loop: a burst must not stall it (bugs:561).
+func (s *SimilarityService) selectForRead(ctx context.Context, database string, freshness seam.PalaceSimilarityFreshness, reader string, rounds *similarityReadRounds) (similaritySelection, bool, *seam.PalaceSimilarityDegradation, error) {
 	if s.store == nil || s.projection == nil {
 		return similaritySelection{}, false, nil, projectionUnavailable("The Palace similarity service has no store.", CauseProjectionUnavailable)
 	}
-	cause, began, rounds, seen := "not_built", time.Now(), 0, []string(nil) // rounds: catch-ups this read ran; a write burst must not stall it (bugs:561)
+	cause := "not_built"
 	for attempt := 0; ; attempt++ {
 		if err := memoryContext(ctx); err != nil {
 			return similaritySelection{}, false, nil, err
@@ -86,10 +87,10 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 			s.projection.diagnostic("debug", "projection_read", database, selected.stamp.generation, time.Now(), "stamped_empty", "policy_changed",
 				"reader", reader, "config_revision", revision, "built_revision", selected.stamp.builtUnder.ConfigRevision)
 			ok = false
-		} else if changed && rounds >= similarityStaleRounds {
+		} else if changed && rounds.spent() {
 			ok, cause = false, "stale_rounds" // the burst keeps superseding the re-derive; the old state is under other values: build off this path
 		} else if changed {
-			rounds++
+			rounds.n++
 			if failed := s.projection.retainedFailure(ctx, database); failed != nil { // inside its backoff: no walk
 				return similaritySelection{}, false, s.projection.failedRead(failed, reader, "none"), nil
 			}
@@ -149,10 +150,11 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		if failed := s.projection.retainedFailure(ctx, database); failed != nil { // inside its backoff: no walk, no receipt
 			return selected, true, s.projection.failedRead(failed, reader, "previous_state"), nil
 		}
-		if seen = append(seen, projectionDigestPrefix(current.Digest)); rounds >= similarityStaleRounds {
-			return selected, true, s.projection.staleBoundRead(database, reader, selected.stamp.generation, rounds, seen, began), nil
+		if rounds.seen = append(rounds.seen, projectionDigestPrefix(current.Digest)); rounds.spent() {
+			return selected, true, s.projection.staleBoundRead(database, reader, selected.stamp.generation, rounds, "previous_state",
+				"writes kept landing during the catch-up; the last published state answers, stale"), nil
 		}
-		rounds++
+		rounds.n++
 		err = s.projection.catchUpNow(ctx, database)
 		if need, needed := similarityNeedsBuild(err); needed {
 			job, failed := s.projection.startOrJoin(ctx, database, need)
@@ -277,8 +279,11 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 	stale := current.Database != selected.stamp.generation.Database || current.Digest != selected.stamp.generation.Digest ||
 		revision != selected.stamp.builtUnder.ConfigRevision
 	selectedNow, ok := s.projection.selectBuilt(database)
-	if !ok || selectedNow.identity != selected.identity {
+	if !ok {
 		return similaritySelection{}, false, nil
+	} else if selectedNow.identity != selected.identity { // replaced: what was read is older; the caller may answer it stale at its bound
+		selected.stamp.state = ProjectionStale
+		return selected, false, nil
 	}
 	// This answer's own state, from its own comparison as in selectForRead; the
 	// published state is not written, so it may still say stale.
@@ -288,7 +293,7 @@ func (s *SimilarityService) confirmSelection(ctx context.Context, database strin
 		selectedNow.stamp.state = ProjectionReady
 	}
 	if stale && freshness == seam.PalaceSimilarityFreshnessCurrent {
-		return similaritySelection{}, false, nil
+		return selectedNow, false, nil // not current, but the caller may answer it stale at its bound (bugs:561)
 	}
 	return selectedNow, true, memoryContext(ctx)
 }

@@ -100,6 +100,9 @@ func (p *SimilarityProjection) derivedAt(ctx context.Context, view View) *simila
 			}
 			return &similarityDerived{state: similarityDerivedBuilding, build: p.degradedRead(job, "graph", "none")}
 		}
+		if failed := p.retainedFailure(ctx, database); failed != nil { // inside its backoff: no catch-up walk, as the neighbors read
+			return &similarityDerived{state: failed.cause, build: p.failedRead(failed, "graph", "none")}
+		}
 		err = p.rebuildHeld(ctx, view, true)
 		if cause, ok := similarityNeedsBuild(err); ok {
 			job, failed := p.startOrJoin(ctx, database, cause)

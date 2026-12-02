@@ -27,11 +27,14 @@ const similarityPhaseFailed = "failed"
 
 // similarityUnbuiltState is the reply state of a read with no state to answer
 // from. A retained failure is unavailable, not rebuilding: nothing runs until
-// its retry. A running build is rebuilding for a current read; else empty.
+// its retry. A read stopped at its stale bound with nothing to answer is stale
+// (nothing runs either). A running build is rebuilding for a current read; else empty.
 func similarityUnbuiltState(d *seam.PalaceSimilarityDegradation, freshness seam.PalaceSimilarityFreshness) string {
 	switch {
 	case d != nil && d.Phase == similarityPhaseFailed:
 		return string(ProjectionUnavailable)
+	case d != nil && d.Phase == similarityPhaseStale:
+		return string(ProjectionStale)
 	case d != nil && freshness == seam.PalaceSimilarityFreshnessCurrent:
 		return string(ProjectionRebuilding)
 	}

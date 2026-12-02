@@ -144,7 +144,11 @@ type PalaceSimilarityNeighborsReply struct {
 	// Degradation.Phase is "failed" the last build failed and its retry is not
 	// due: nothing is building, so State is "unavailable" (or the previous
 	// state's own), Cause is the failure's typed cause and OperationID the
-	// failed build's.
+	// failed build's. When Degradation.Phase is "stale" a current read stopped
+	// at its bound while writes kept landing (gormlin_bugs:561): nothing is
+	// building, Cause is "stale_generation", OperationID is empty, and State is
+	// "stale" with the last published state's records (Answer "previous_state")
+	// or none (Answer "none").
 	Degradation *PalaceSimilarityDegradation `json:"degradation,omitempty"`
 }
 
@@ -159,6 +163,11 @@ const PalaceSimilarityDegradationBuilding = "similarity_building"
 // why the build runs, its phase and progress, and the operation id its log
 // lines carry. Answer is "none" (no derived neighbors in this reply) or
 // "previous_state" (the earlier state, named by the reply's generation).
+// Phase is a running build's ("starting", "loading", "building",
+// "building_file_backed", "publishing"), "failed" (the last build failed and
+// its retry is not due) or "stale" (a current read's bound; see
+// PalaceSimilarityNeighborsReply.Degradation). A consumer that does not know a
+// phase shows it as given.
 type PalaceSimilarityDegradation struct {
 	Mode        string  `json:"mode"`
 	Cause       string  `json:"cause"`

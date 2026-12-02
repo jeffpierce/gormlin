@@ -20,14 +20,18 @@ func (s *SimilarityService) stats(ctx context.Context, unit *diag.Unit, in seam.
 	var stats SimilarityStats
 	var stamp similarityReadStamp
 	var degraded *seam.PalaceSimilarityDegradation
+	unbuilt := func(degradation *seam.PalaceSimilarityDegradation) (seam.PalaceSimilarityStatsReply, error) {
+		return seam.PalaceSimilarityStatsReply{Database: in.Database, State: similarityUnbuiltState(degradation, freshness), Degradation: degradation}, nil
+	}
+	rounds := newSimilarityReadRounds() // every continue spends from the read's one budget (bugs:561)
 	for {
 		unit.Count("read_attempts", 1)
-		selected, ok, degradation, err := s.selectForRead(ctx, in.Database, freshness, "stats")
+		selected, ok, degradation, err := s.selectForRead(ctx, in.Database, freshness, "stats", rounds)
 		if err != nil {
 			return seam.PalaceSimilarityStatsReply{}, err
 		}
 		if !ok {
-			return seam.PalaceSimilarityStatsReply{Database: in.Database, State: similarityUnbuiltState(degradation, freshness), Degradation: degradation}, nil
+			return unbuilt(degradation)
 		}
 		degraded = degradation
 		var finish func()
@@ -37,19 +41,32 @@ func (s *SimilarityService) stats(ctx context.Context, unit *diag.Unit, in seam.
 			return seam.PalaceSimilarityStatsReply{}, err
 		}
 		if !ok {
+			if rounds.supersede() {
+				return unbuilt(s.projection.unansweredRead(in.Database, "stats", "the selected state was replaced on every attempt", selected.stamp.generation, nil, rounds))
+			}
 			continue
 		}
 		if degraded != nil {
 			stamp = selected.stamp
 			break
 		}
-		selected, ok, err = s.confirmSelection(ctx, in.Database, selected, freshness)
+		confirmed, ok, err := s.confirmSelection(ctx, in.Database, selected, freshness)
 		if err != nil {
 			return seam.PalaceSimilarityStatsReply{}, err
 		}
+		if !ok && confirmed.identity != 0 && rounds.spent() { // a write landed on every round: the stats read answer, stale
+			stamp = confirmed.stamp
+			degraded = s.projection.staleBoundRead(in.Database, "stats", confirmed.stamp.generation, rounds, "previous_state",
+				"writes kept landing between selection and confirmation; the state read answers, stale")
+			break
+		}
 		if !ok {
+			if rounds.supersede() {
+				return unbuilt(s.projection.unansweredRead(in.Database, "stats", "the selected state was replaced on every attempt", selected.stamp.generation, nil, rounds))
+			}
 			continue
 		}
+		selected = confirmed
 		stamp = selected.stamp
 		break
 	}

@@ -5,7 +5,6 @@ package palace
 // INFO progress line of a long build, and the typed refusal of a failed one.
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
@@ -45,14 +44,14 @@ func (p *SimilarityProjection) logJobProgress(job *similarityJob) func() {
 }
 
 // buildFailure is the typed refusal a read returns when the build it waited
-// for failed (not cancelled): the cause is the build's own typed cause, the same
-// one the retained failure and the next read report; only an error carrying no
-// typed cause keeps projection_unavailable.
+// for failed: the cause the retained failure and the next read's degradation
+// report (similarityErrorCause: the typed cause, else similarity_unavailable).
+// A build cancelled under the read is not the read's own cancellation (diag
+// takes context_cancelled for that), so it keeps projection_unavailable.
 func similarityBuildFailed(job *similarityJob) error {
-	cause := CauseProjectionUnavailable
-	var typed seam.TypedError
-	if errors.As(job.err, &typed) && typed.UnderlyingCause.Type != "" {
-		cause = similarityErrorCause(job.err)
+	cause := similarityErrorCause(job.err)
+	if cause == "context_cancelled" {
+		cause = CauseProjectionUnavailable
 	}
 	return projectionUnavailable(fmt.Sprintf("The Palace similarity build %s failed: %v", job.operationID, job.err), cause)
 }

@@ -2,7 +2,7 @@ package palace
 
 // similarity_async_log_cause_test.go - the first read that waited on a build
 // that failed reports the build's own typed cause, the one the next read's
-// degradation block carries; an untyped error stays projection_unavailable.
+// degradation block carries, typed or not (an untyped error is similarity_unavailable on both).
 
 import (
 	"context"
@@ -40,6 +40,6 @@ func TestSimilarityBuildFailedKeepsTypedCauseOfFirstWaiter(t *testing.T) {
 	simcFirstWaiterCause(t, projectionUnavailable("injected bound", CauseProjectionBoundExceeded), CauseProjectionBoundExceeded, CauseProjectionBoundExceeded)
 }
 
-func TestSimilarityBuildFailedUntypedErrorIsProjectionUnavailable(t *testing.T) {
-	simcFirstWaiterCause(t, errors.New("injected kernel failure"), CauseProjectionUnavailable, "similarity_unavailable") // untyped: the next read reports its own generic cause, as before
+func TestSimilarityBuildFailedUntypedErrorAgreesWithNextRead(t *testing.T) {
+	simcFirstWaiterCause(t, errors.New("injected kernel failure"), "similarity_unavailable", "similarity_unavailable") // s_join2: the two used to differ (projection_unavailable vs similarity_unavailable)
 }

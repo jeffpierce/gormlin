@@ -31,6 +31,27 @@ func similarityIsStale(err error) bool {
 // published state, stale, with the marker below, instead of riding the burst.
 const similarityStaleRounds = 3
 
+// similarityReadRounds is one read's budget, shared by selectForRead and the
+// caller's own retry loop (neighbors, stats), so a re-select after a superseded
+// selection spends from the same budget instead of starting a fresh one.
+type similarityReadRounds struct {
+	began time.Time
+	n     int      // catch-ups run and selections superseded so far
+	seen  []string // digest prefixes of the current generations met
+}
+
+func newSimilarityReadRounds() *similarityReadRounds { return &similarityReadRounds{began: time.Now()} }
+
+func (r *similarityReadRounds) spent() bool { return r.n >= similarityStaleRounds }
+
+// supersede counts a selection the caller could not use; true once twice the
+// bound has gone by, when even a selection replaced between select and read on
+// every attempt stops the read.
+func (r *similarityReadRounds) supersede() bool {
+	r.n++
+	return r.n >= 2*similarityStaleRounds
+}
+
 const (
 	similarityPhaseStale = "stale"
 	similarityCauseStale = "stale_generation"
@@ -41,10 +62,25 @@ const (
 // does), phase "stale" and cause "stale_generation" tell it from a running
 // build; nothing runs and OperationID is empty. One DEBUG line names the
 // attempts and the generations seen (built, then each round's current).
-func (p *SimilarityProjection) staleBoundRead(database, reader string, built Generation, rounds int, seen []string, began time.Time) *seam.PalaceSimilarityDegradation {
-	p.diagnostic("debug", "stale_bound", database, built, began, "degraded", similarityCauseStale, "reader", reader, "attempts", rounds,
-		"built_generation", projectionDigestPrefix(built.Digest), "generations_seen", strings.Join(seen, ","), "answer", "previous_state",
-		"effect", "writes kept landing during the catch-up; the last published state answers, stale")
+// answer is "previous_state", or "none" when no state could answer (effect says why).
+func (p *SimilarityProjection) staleBoundRead(database, reader string, built Generation, r *similarityReadRounds, answer, effect string) *seam.PalaceSimilarityDegradation {
+	p.diagnostic("debug", "stale_bound", database, built, r.began, "degraded", similarityCauseStale, "reader", reader, "attempts", r.n,
+		"built_generation", projectionDigestPrefix(built.Digest), "generations_seen", strings.Join(r.seen, ","), "answer", answer, "effect", effect)
 	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: similarityCauseStale, Phase: similarityPhaseStale,
-		ElapsedMS: time.Since(began).Milliseconds(), Answer: "previous_state"}
+		ElapsedMS: time.Since(r.began).Milliseconds(), Answer: answer}
+}
+
+// unansweredRead is the degradation of a read that ends with no records: its
+// selection cannot answer (an on-demand state whose generation's View is gone,
+// or a selection replaced on every attempt) and its budget is spent or a
+// degradation already stands. d (nil: the stale bound's own) answers "none".
+func (p *SimilarityProjection) unansweredRead(database, reader, effect string, built Generation, d *seam.PalaceSimilarityDegradation, r *similarityReadRounds) *seam.PalaceSimilarityDegradation {
+	if d == nil {
+		return p.staleBoundRead(database, reader, built, r, "none", effect)
+	}
+	out := *d
+	out.Answer = "none"
+	p.diagnostic("debug", "read_unanswered", database, built, r.began, "degraded", out.Cause, "reader", reader, "phase", out.Phase,
+		"operation_id", out.OperationID, "attempts", r.n, "answer", "none", "effect", effect)
+	return &out
 }
