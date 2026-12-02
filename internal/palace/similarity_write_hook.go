@@ -31,12 +31,15 @@ type similarityWrites struct {
 	wake    chan struct{}
 	retry   map[string]*time.Timer
 	stopped bool
-	// failures counts consecutive failed catch-ups per database with the same
-	// cause. gormlin:284: one WARN per outage, at the third consecutive failure;
-	// every other attempt is INFO, and the first success after an outage logs
-	// one INFO recovered line. warned marks an outage that already warned.
+	// failures counts consecutive failed catch-ups per database: failures with
+	// no success in between, whatever the cause text (jeff:167, 17:29 PT).
+	// gormlin:284: one WARN per outage, at the third consecutive failure; every
+	// other attempt is INFO, and the first success after an outage logs one
+	// INFO recovered line. causes lists the streak's distinct causes; warned
+	// marks an outage that already warned.
 	failures  map[string]int
 	lastCause map[string]string
+	causes    map[string][]string
 	warned    map[string]bool
 	started   bool
 	ctx       context.Context

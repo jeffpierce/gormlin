@@ -105,6 +105,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 	// cancellation ends a run early, and the run's one INFO line is written
 	// whichever way Run returns.
 	report := &whiffReport{started: time.Now(), outcome: "completed", views: "none"}
+	p.claimOutageOwner(report)
 	defer p.logWhiffDone(unit, &observation, report)
 	if whiffCancelled(ctx, &observation, report) {
 		return observation
@@ -143,6 +144,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 			Applied: WhiffAdmissionThreshold(),
 		})
 		report.fail("segmentation_degraded", "", -1)
+		p.segmentationOutage(ctx, report)
 	}
 	if len(segmentation.Segments) == 0 {
 		report.outcome = "no_query"

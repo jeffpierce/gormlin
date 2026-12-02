@@ -11,18 +11,25 @@ package palace
 //     the publish) or the caller went away: DEBUG. The caller re-runs against
 //     the newer View and the state converges; nobody has to act.
 //   - any other failure: the once-per-outage counter. Each failed attempt is an
-//     INFO receipt; the third consecutive failure with the same cause is the
-//     outage's one WARN; the first success afterwards is one INFO recovered
-//     line. A retry of the write hook is armed so the update lands by itself.
+//     INFO receipt; the third consecutive failure is the outage's one WARN,
+//     naming the latest cause and the distinct causes seen; the first success
+//     afterwards is one INFO recovered line. A streak is failures with no
+//     success in between, whatever the cause text (jeff:167, 17:29 PT): only
+//     catchUpRecovered resets it. A retry of the write hook is armed so the
+//     update lands by itself.
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
-// similarityWarnAfter is the consecutive same-cause failures that make a WARN.
+// similarityWarnAfter is the consecutive failures that make a WARN.
 const similarityWarnAfter = 3
+
+// similarityCausesKept bounds the distinct causes one streak remembers.
+const similarityCausesKept = 8
 
 func (p *SimilarityProjection) attemptSettled(database string, generation Generation, started time.Time, reuse bool, stage string, err error) {
 	operation := "projection_rebuild"
@@ -44,6 +51,7 @@ func (w *similarityWrites) initLocked() {
 	if w.pending == nil {
 		w.pending, w.retry, w.wake = map[string]bool{}, map[string]*time.Timer{}, make(chan struct{}, 1)
 		w.failures, w.lastCause, w.warned = map[string]int{}, map[string]string{}, map[string]bool{}
+		w.causes = map[string][]string{}
 	}
 }
 
@@ -52,12 +60,13 @@ func (p *SimilarityProjection) catchUpFailed(database, operation, stage string, 
 	p.writeMu.Lock()
 	w := &p.writes
 	w.initLocked()
-	if w.lastCause[database] == err.Error() {
-		w.failures[database]++
-	} else {
-		w.failures[database], w.lastCause[database] = 1, err.Error()
+	cause := err.Error()
+	w.failures[database]++
+	w.lastCause[database] = cause
+	if !slices.Contains(w.causes[database], cause) && len(w.causes[database]) < similarityCausesKept {
+		w.causes[database] = append(w.causes[database], cause)
 	}
-	attempts := w.failures[database]
+	attempts, causes := w.failures[database], slices.Clone(w.causes[database])
 	level := "info"
 	if attempts >= similarityWarnAfter && !w.warned[database] {
 		level, w.warned[database] = "warn", true
@@ -75,20 +84,21 @@ func (p *SimilarityProjection) catchUpFailed(database, operation, stage string, 
 	}
 	p.writeMu.Unlock()
 	p.diagnostic(level, operation, database, Generation{Database: database}, started, "pending", err.Error(),
-		"stage", stage, "consecutive_failures", attempts,
+		"stage", stage, "consecutive_failures", attempts, "distinct_causes", causes,
 		"effect", "neighbor update pending; retried, and landed by the next write or current read", "retry_in_ms", similarityWriteRetry.Milliseconds())
 }
 
 // catchUpRecovered ends an outage: one INFO recovered line, only if it failed.
 func (p *SimilarityProjection) catchUpRecovered(database, operation string, started time.Time) {
 	p.writeMu.Lock()
-	failed, cause := p.writes.failures[database], p.writes.lastCause[database]
+	failed, cause, causes := p.writes.failures[database], p.writes.lastCause[database], p.writes.causes[database]
 	delete(p.writes.failures, database)
 	delete(p.writes.lastCause, database)
+	delete(p.writes.causes, database)
 	delete(p.writes.warned, database)
 	p.writeMu.Unlock()
 	if failed > 0 {
 		p.diagnostic("info", operation, database, Generation{Database: database}, started, "recovered", "",
-			"failed_attempts", failed, "last_cause", cause, "effect", "pending neighbor update landed")
+			"failed_attempts", failed, "last_cause", cause, "distinct_causes", causes, "effect", "pending neighbor update landed")
 	}
 }
