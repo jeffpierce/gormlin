@@ -56,6 +56,7 @@ func attackCards(ctx context.Context, handle tools.RichHandler) ([]Card, error) 
 		{"html-attack-rewrite", "Rewrite page", rewriteHTML},
 		{"html-white-body", "White body page", whiteHTML},
 	}
+	calls = append(calls, reviewPages...)
 	var out []Card
 	for _, c := range calls {
 		raw, _ := json.Marshal(map[string]any{"action": "create", "title": c.title, "content": c.content, "family": "html"})
