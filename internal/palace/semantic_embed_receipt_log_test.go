@@ -11,12 +11,13 @@ package palace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -137,15 +138,31 @@ func TestFailedEmbedSaveLogsNoReceiptSlotLines(t *testing.T) {
 	}
 }
 
-// TestReceiptSlotOtherKeysBuiltOnlyWithDebug: c's chain holds c at #2..#5 and
-// m at the key. With DEBUG off the choice counts the three other copies but
-// builds no key list (own.other stays nil, so there is nothing to sort); with
-// DEBUG on it collects them, and the printed other_keys is sorted. Either way
-// the slot chosen is the same lowest own copy.
-func TestReceiptSlotOtherKeysBuiltOnlyWithDebug(t *testing.T) {
-	probe := func(level slog.Level) (receiptSlotChoice, string) {
+// TestReceiptSlotOtherKeysBuiltOnlyWithPalaceDebug: c's chain holds c at
+// #2..#5 and m at the key. The logger is boot's, internal/diag's Handler, whose
+// Enabled is true at every level (it filters by module in Handle). With
+// browser DEBUG on and palace DEBUG off the choice counts the three other
+// copies but builds no key list (own.other stays nil, so there is nothing to
+// sort) and no line prints; with palace DEBUG on it collects them, and the
+// printed other_keys is sorted. A handler without ModuleEnabled is asked
+// Enabled. Either way the slot chosen is the same lowest own copy.
+func TestReceiptSlotOtherKeysBuiltOnlyWithPalaceDebug(t *testing.T) {
+	diagLog := func(modules ...string) func(*syncBuffer) *slog.Logger {
+		return func(logs *syncBuffer) *slog.Logger {
+			handler := diag.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			handler.SetModules(modules)
+			return slog.New(handler)
+		}
+	}
+	textLog := func(level slog.Level) func(*syncBuffer) *slog.Logger {
+		return func(logs *syncBuffer) *slog.Logger {
+			return slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: level}))
+		}
+	}
+	var slot string
+	probe := func(newLog func(*syncBuffer) *slog.Logger) (receiptSlotChoice, string, []string) {
 		logs := &syncBuffer{}
-		store := &Store{log: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: level}))}
+		store := &Store{log: newLog(logs)}
 		writer := (&Store{}).writerStamp(context.Background(), "EmbedMemory") // a logger-less Store: the stamp's own WARN stays out of logs
 		c := semanticEmbeddingReceipt{CommandID: "c", Database: "main", Writer: &writer}
 		c.Profile.Model = "n"
@@ -158,19 +175,35 @@ func TestReceiptSlotOtherKeysBuiltOnlyWithDebug(t *testing.T) {
 			t.Fatalf("choosing a slot logged before any save: %s", logs.String())
 		}
 		store.logReceiptSlotChoice(choice)
-		return choice, logs.String()
+		return choice, logs.String(), []string{at("3"), at("4"), at("5")}
 	}
-	off, offLog := probe(slog.LevelInfo)
-	if off.own.others != 3 || off.own.other != nil || offLog != "" {
-		t.Fatalf("DEBUG off: others=%d other=%v log=%q, want 3 counted, no key list, no line", off.own.others, off.own.other, offLog)
-	}
-	for i := 0; i < 20; i++ { // map order is random; a sort must not be what makes the list ordered by luck
-		on, onLog := probe(slog.LevelDebug)
-		if on.own.others != 3 || len(on.own.other) != 3 || on.slot != off.slot {
-			t.Fatalf("DEBUG on: others=%d other=%v slot=%q, want 3 collected and slot %q as with DEBUG off", on.own.others, on.own.other, on.slot, off.slot)
-		}
-		if !sort.StringsAreSorted(on.own.other) || !strings.Contains(onLog, "other_copies=3") {
-			t.Fatalf("DEBUG on: other_keys not sorted / not logged: %v\n%s", on.own.other, onLog)
+	for _, tc := range []struct {
+		name    string
+		newLog  func(*syncBuffer) *slog.Logger
+		collect bool
+	}{
+		{"diag handler, browser DEBUG on, palace DEBUG off", diagLog("browser"), false},
+		{"diag handler, palace DEBUG on", diagLog("browser", "palace"), true},
+		{"text handler at INFO", textLog(slog.LevelInfo), false},
+		{"text handler at DEBUG", textLog(slog.LevelDebug), true},
+	} {
+		for i := 0; i < 20; i++ { // map order is random; a sort must not be what makes the list ordered by luck
+			got, out, sorted := probe(tc.newLog)
+			if slot == "" {
+				slot = got.slot
+			}
+			if got.own.others != 3 || got.slot != slot {
+				t.Fatalf("%s: others=%d slot=%q, want 3 counted and slot %q", tc.name, got.own.others, got.slot, slot)
+			}
+			if !tc.collect {
+				if got.own.other != nil || out != "" {
+					t.Fatalf("%s: other=%v log=%q, want no key list and no line", tc.name, got.own.other, out)
+				}
+				continue
+			}
+			if !reflect.DeepEqual(got.own.other, sorted) || !strings.Contains(out, "other_copies=3") || !strings.Contains(out, fmt.Sprint(sorted)) {
+				t.Fatalf("%s: other_keys %v, want sorted %v and logged:\n%s", tc.name, got.own.other, sorted, out)
+			}
 		}
 	}
 	var none *Store

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"log/slog"
 	"strconv"
 	"time"
 
@@ -227,12 +226,13 @@ const receiptCollisionSuffix = "#model-collision:"
 // wal_size checkpoint trims once the journal passes max(16 MiB, snapshot/4)
 // (checkpointWALLimit, journal_checkpoint_offlock.go), and an abandoned or
 // failed trim leaves the receipts to the next checkpoint. The keys of other own
-// copies are collected, and later sorted, only when the logger has DEBUG on.
+// copies are collected, and later sorted, only when palace DEBUG is on
+// (palaceDebugEnabled: boot's diag handler answers Enabled true for every module).
 //
 // Termination: the pass ranges over a finite map once; firstFreeReceiptSlot
 // returns by n == len(receipts) (see there).
 func (s *Store) chooseReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) receiptSlotChoice {
-	debug := s != nil && s.log != nil && s.log.Enabled(context.Background(), slog.LevelDebug)
+	debug := s != nil && palaceDebugEnabled(context.Background(), s.log)
 	own := ownReceiptSlots(receipts, key, next, debug)
 	free, freeN := firstFreeReceiptSlot(receipts, key)
 	slot := free
@@ -244,15 +244,6 @@ func (s *Store) chooseReceiptSlot(receipts map[string]semanticEmbeddingReceipt, 
 		choice.refused, choice.holder = otherReceiptReason(existing, next), existing
 	}
 	return choice
-}
-
-// embeddingReceiptSlot chooses and logs at once, for a caller that persists
-// nothing after it (a test of the choice). An embed persisting the receipt
-// uses chooseReceiptSlot and logs after the save.
-func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt) string {
-	choice := s.chooseReceiptSlot(receipts, key, next)
-	s.logReceiptSlotChoice(choice)
-	return choice.slot
 }
 
 // otherReceiptReason says why existing is not the same logical receipt as next

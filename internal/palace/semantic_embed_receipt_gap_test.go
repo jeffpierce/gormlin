@@ -165,9 +165,11 @@ func TestEmbedReceiptSlotPicksLowestOwnCopy(t *testing.T) {
 	key := embeddingReceiptKey(&writer, "c", "n")
 	at := func(n string) string { return key + receiptCollisionSuffix + n }
 	receipts := map[string]semanticEmbeddingReceipt{key: m, at("5"): c, at("2"): c, at("02"): c, at("2") + receiptCollisionSuffix + "1": c}
-	if got := store.embeddingReceiptSlot(receipts, key, c); got != at("2") {
-		t.Fatalf("slot = %q, want the lowest own copy %q", got, at("2"))
+	choice := store.chooseReceiptSlot(receipts, key, c)
+	if choice.slot != at("2") {
+		t.Fatalf("slot = %q, want the lowest own copy %q", choice.slot, at("2"))
 	}
+	store.logReceiptSlotChoice(choice) // what embedAttempt does once the frame is saved
 	for _, want := range []string{"cause=receipt_duplicated_in_key_chain", "stored_key=" + at("2"), "other_copies=1", "free_key=" + at("1"), "cause=own_slot_past_free_slot"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Fatalf("the debug lines lack %q:\n%s", want, logs.String())

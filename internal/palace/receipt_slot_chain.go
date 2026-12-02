@@ -2,7 +2,7 @@ package palace
 
 // receipt_slot_chain.go - Gormlin-native; nothing ported. The slots one
 // embedding receipt may occupy: its key, then key+receiptCollisionSuffix+N for
-// N >= 1 (embeddingReceiptSlot, semantic_embed.go). A trimming checkpoint
+// N >= 1 (chooseReceiptSlot, semantic_embed.go). A trimming checkpoint
 // (receipt_retention.go) drops receipts anywhere in a chain, so a chain has
 // holes and a surviving slot's N can exceed the map's size (k_review3).
 
@@ -23,11 +23,11 @@ type receiptChainOwn struct {
 // ownReceiptSlots finds every slot of key's chain that holds the same logical
 // receipt as next (otherReceiptReason == ""), in one pass over receipts. A key
 // is in the chain only if it is key itself or key+suffix+N spelled exactly as
-// strconv.Itoa(N) with N >= 1, which is how embeddingReceiptSlot writes it; a
+// strconv.Itoa(N) with N >= 1, which is how firstFreeReceiptSlot spells it; a
 // longer key with that prefix belongs to another chain. The lowest N wins, so
 // the choice depends only on the map's contents. The other copies are counted
 // always, and their keys collected only when collect is set: the keys feed one
-// DEBUG field, so a logger that drops DEBUG never pays for them.
+// DEBUG field, so with palace DEBUG off (palaceDebugEnabled) nothing pays for them.
 func ownReceiptSlots(receipts map[string]semanticEmbeddingReceipt, key string, next semanticEmbeddingReceipt, collect bool) receiptChainOwn {
 	prefix := key + receiptCollisionSuffix
 	own := receiptChainOwn{n: -1}
@@ -112,7 +112,7 @@ func (s *Store) logReceiptSlotChoice(c receiptSlotChoice) {
 			"effect", "own receipt replaced in place; the free slot stays empty")
 	}
 	if c.own.slot != "" && c.own.others > 0 {
-		sort.Strings(c.own.other) // collected only when DEBUG was on at the choice
+		sort.Strings(c.own.other) // collected only when palace DEBUG was on at the choice; else nil
 		s.log.Debug("palace embedding receipt held in several slots of its key chain; the lowest is replaced",
 			"module", "palace", "action", "embed", "command_id", next.CommandID, "database", next.Database, "memory_id", next.MemoryID,
 			"receipt_key", c.key, "stored_key", c.own.slot, "other_copies", c.own.others, "other_keys", c.own.other,

@@ -1,10 +1,8 @@
 package palace
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"log/slog"
 )
 
 const maintenanceLegacySampleLimit = 8
@@ -21,13 +19,6 @@ type maintenanceLegacySample struct {
 	TargetID       int64  `json:"target_id"`
 	RelationSHA256 string `json:"relation_sha256"`
 	Reason         string `json:"reason"`
-}
-
-func maintenanceAuditDebugEnabled(ctx context.Context, log *slog.Logger) bool {
-	if handler, ok := log.Handler().(interface{ ModuleEnabled(string, slog.Level) bool }); ok {
-		return handler.ModuleEnabled("palace", slog.LevelDebug)
-	}
-	return log.Enabled(ctx, slog.LevelDebug)
 }
 
 func (d *maintenanceLegacyEdges) observe(database string, edge Edge) {

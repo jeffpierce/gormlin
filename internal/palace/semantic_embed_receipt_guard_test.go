@@ -7,7 +7,7 @@ package palace
 // written before it was keyed by a bare command_id, which is any string - so an
 // old receipt for model m can sit at exactly the key a new embed under model n
 // computes, and a disambiguated key is the ordinary key of another command id.
-// embeddingReceiptSlot makes the write itself the guarantee: it replaces only
+// chooseReceiptSlot makes the write itself the guarantee: it replaces only
 // the same logical receipt (writer, command id, canonical model), stores the new
 // one under key+receiptCollisionSuffix+N otherwise, and the frame carries that key.
 
