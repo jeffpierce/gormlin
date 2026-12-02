@@ -28,6 +28,7 @@ type pageWindow struct {
 	// read. required says the log must exist. A capture still running can be
 	// read in the middle of an append; its unfinished last line is passed over.
 	finished, required bool
+	decodeWindowsText  bool
 }
 
 // projection is the part of one job's log a page needs.
@@ -175,6 +176,9 @@ func (s *Store) projectedSegments(ctx context.Context, target seam.JobTarget, w 
 	sort.Slice(out.segments, func(i, j int) bool { return out.segments[i].start < out.segments[j].start })
 	out.segments = append(out.segments, page...)
 	redactSegments(out.segments, cut)
+	if w.decodeWindowsText {
+		projectWindowsText(out.segments, cut)
+	}
 	return out, nil
 }
 

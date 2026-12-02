@@ -21,8 +21,8 @@ const (
 	JobOutputQueueBytes         = 256 << 10
 	JobOutputPerJobBytes        = 1 << 30
 	JobOutputChunkOverheadBytes = 64
-	JobOutputQueryBytes   = 64 << 10
-	JobOutputQueryParts   = 128
+	JobOutputQueryBytes         = 64 << 10
+	JobOutputQueryParts         = 128
 )
 
 // JobOutputCoverage describes the common stdout/stderr observed-byte address
@@ -47,6 +47,9 @@ type JobOutputQuery struct {
 	JobTarget
 	Cursor   int64 `json:"cursor"` // Inclusive observed-byte offset, initially 0.
 	MaxBytes int   `json:"max_bytes"`
+	// DecodeWindowsText requests the model-facing projection, not a change
+	// to retained output. The job authority qualifies the exact producer.
+	DecodeWindowsText bool `json:"-"`
 }
 
 // Data preserves raw bytes across arbitrary UTF-8 and stdout/stderr boundaries.
@@ -60,6 +63,9 @@ type JobOutputPart struct {
 	Data      []byte          `json:"data_base64,omitempty"`
 	Gap       bool            `json:"gap"`
 	GapReason string          `json:"gap_reason,omitempty"`
+	// WindowsTextProjected means Data is display bytes but Start/End index
+	// source bytes. This never travels on the raw job output bridge.
+	WindowsTextProjected bool `json:"-"`
 }
 
 type JobOutputPage struct {
