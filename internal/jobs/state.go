@@ -150,6 +150,11 @@ func cloneExit(exit *seam.JobProcessExit) *seam.JobProcessExit {
 		return nil
 	}
 	copy := *exit
+	// Empty optional lists are omitted on disk and read back as nil. Give
+	// the in-memory outbox snapshot the same form before revalidation.
+	copy.EscapedSeen = append([]string(nil), exit.EscapedSeen...)
+	copy.EscapedKilled = append([]string(nil), exit.EscapedKilled...)
+	copy.EscapedSurvived = append([]string(nil), exit.EscapedSurvived...)
 	if exit.RootExitCode != nil {
 		code := *exit.RootExitCode
 		copy.RootExitCode = &code
