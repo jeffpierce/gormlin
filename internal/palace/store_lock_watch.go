@@ -2,11 +2,14 @@ package palace
 
 // store_lock_watch.go — how long the Store lock is held, measured where the
 // big holders take it (gormlin_bugs:580; levels per jeff:215). One hold over
-// 2 s is DEBUG. Consecutive holds over 2 s are a streak: its 3rd hold, or the
-// first hold after it has lasted 30 s, is one WARN naming the operation and the
-// database (this is about to break: every Palace caller queues behind it), and
-// the next hold under 2 s ends the streak with one INFO. A streak that never
-// reached its WARN ends silently.
+// 2 s is DEBUG. Holds over 2 s with less than 30 s between them are a streak:
+// short holds in between do not end it, because real work always has some (a
+// whiff, a read) between its slow steps. The streak's 3rd slow hold, or its
+// first slow hold once it has lasted 30 s, is one WARN naming the operation
+// and the database (this is about to break: every Palace caller queues behind
+// it). The first hold of any length that comes 30 s after the streak's last
+// slow hold ends it with one INFO. A streak that never reached its WARN ends
+// silently.
 
 import (
 	"log/slog"
@@ -18,12 +21,13 @@ const (
 	storeLockSlowHold    = 2 * time.Second
 	storeLockStreakHolds = 3
 	storeLockStreakAge   = 30 * time.Second
+	storeLockStreakQuiet = 30 * time.Second
 )
 
 type storeLockWatch struct {
 	mu                   sync.Mutex
 	holds                int
-	started              time.Time
+	started, lastSlow    time.Time
 	longest              time.Duration
 	longestOp, longestDB string
 	warned               bool
@@ -55,16 +59,27 @@ func (h storeLockHold) unlock() time.Duration {
 }
 
 func (w *storeLockWatch) observe(log *slog.Logger, op, database string, held time.Duration) {
-	now := time.Now()
+	w.observeAt(log, op, database, held, time.Now())
+}
+
+// observeAt is observe with the clock passed in, so a test can replay a
+// workload's holds over minutes without waiting for them.
+func (w *storeLockWatch) observeAt(log *slog.Logger, op, database string, held time.Duration, now time.Time) {
 	w.mu.Lock()
+	var ended []any
+	if w.holds > 0 && now.Sub(w.lastSlow) >= storeLockStreakQuiet {
+		if w.warned {
+			ended = []any{"module", "palace", "operation", "store_lock", "ended_by", op, "database", database,
+				"hold_ms", held.Milliseconds(), "streak_holds", w.holds, "streak_ms", w.lastSlow.Sub(w.started).Milliseconds(),
+				"quiet_ms", now.Sub(w.lastSlow).Milliseconds(), "longest_hold_ms", w.longest.Milliseconds(),
+				"longest_operation", w.longestOp, "longest_database", w.longestDB}
+		}
+		w.holds, w.started, w.lastSlow, w.longest, w.longestOp, w.longestDB, w.warned = 0, time.Time{}, time.Time{}, 0, "", "", false
+	}
 	if held <= storeLockSlowHold {
-		holds, age, longest, longestOp, longestDB, warned := w.holds, now.Sub(w.started), w.longest, w.longestOp, w.longestDB, w.warned
-		w.holds, w.started, w.longest, w.longestOp, w.longestDB, w.warned = 0, time.Time{}, 0, "", "", false
 		w.mu.Unlock()
-		if holds > 0 && warned && log != nil {
-			log.Info("palace store lock streak ended", "module", "palace", "operation", "store_lock", "ended_by", op,
-				"database", database, "hold_ms", held.Milliseconds(), "streak_holds", holds, "streak_ms", age.Milliseconds(),
-				"longest_hold_ms", longest.Milliseconds(), "longest_operation", longestOp, "longest_database", longestDB)
+		if ended != nil && log != nil {
+			log.Info("palace store lock streak ended", ended...)
 		}
 		return
 	}
@@ -72,6 +87,7 @@ func (w *storeLockWatch) observe(log *slog.Logger, op, database string, held tim
 		w.started = now.Add(-held)
 	}
 	w.holds++
+	w.lastSlow = now
 	if held > w.longest {
 		w.longest, w.longestOp, w.longestDB = held, op, database
 	}
@@ -83,6 +99,9 @@ func (w *storeLockWatch) observe(log *slog.Logger, op, database string, held tim
 	w.mu.Unlock()
 	if log == nil {
 		return
+	}
+	if ended != nil {
+		log.Info("palace store lock streak ended", ended...)
 	}
 	args := []any{"module", "palace", "operation", "store_lock", "held_by", op, "database", database,
 		"hold_ms", held.Milliseconds(), "streak_holds", holds, "streak_ms", age.Milliseconds(),

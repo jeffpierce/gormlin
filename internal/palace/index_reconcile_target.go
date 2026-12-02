@@ -15,8 +15,8 @@ func (s *IndexService) reconcileIndexTarget(ctx context.Context, database, runID
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("index_reconcile_target", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return false, err

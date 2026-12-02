@@ -80,8 +80,8 @@ func (s *IndexService) persistRunIn(database, runID string, mutate func(*indexRu
 // persistRunIf is persistRunIn for a mutation that may find nothing to change:
 // when mutate reports false, nothing is saved and the run is returned as read.
 func (s *IndexService) persistRunIf(database, runID string, mutate func(*indexRun, map[int64]*Memory) bool) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("index_persist_run", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return indexRun{}, err

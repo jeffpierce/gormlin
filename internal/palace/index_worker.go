@@ -212,7 +212,7 @@ func (s *IndexService) runWorker(ctx context.Context, database, runID string, ha
 // It returns the settlement's own failure, if any, so a caller that ends the
 // unit on an earlier failure can keep both.
 func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, committed bool, database, runID string, attempt int) error {
-	s.store.mu.Lock()
+	hold := s.store.lockFor("index_settle", database)
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -226,7 +226,7 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 			cause = "run_unavailable"
 			err = errors.New("index run unavailable")
 		} else if run.Attempt != attempt || !stateIsLive(run.State) {
-			s.store.mu.Unlock()
+			hold.unlock()
 			indexRunSuperseded(unit, committed)
 			return nil
 		} else {
@@ -247,7 +247,7 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 			}
 		}
 	}
-	s.store.mu.Unlock()
+	hold.unlock()
 	if err != nil {
 		s.markRuntimeFailure(database, runID, "The index run could not persist its stopped state.")
 		indexRunFailed(unit, "settlement_persist_failed", seam.PhaseCommit, cause, err)
@@ -284,8 +284,8 @@ func (s *IndexService) persistTarget(database, runID string, id int64, state, co
 }
 
 func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)) (indexRun, error) {
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
+	hold := s.store.lockFor("index_persist_run", database)
+	defer hold.unlock()
 	engine, err := s.store.readExistingEngineLocked(database)
 	if err != nil {
 		return indexRun{}, err
