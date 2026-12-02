@@ -31,10 +31,10 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
 
 /**
  * What an artifact frame's contrast pass said (artifactFrameScript): it lifted colors, cleared stale lifts or left
- * elements for its next pass, or its check threw.
+ * elements for its next pass, or its check threw; or the page started or stopped painting its own light body.
  */
 export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late' }
-  | { kind: 'failed'; phase: 'load' | 'late'; message: string };
+  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean };
 
 /**
  * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them:
@@ -42,9 +42,14 @@ export type FrameContrast = { kind: 'lifted'; changed: number; added: number; ch
  * wrote after it loaded) and the elements still pending (a pass checks at most 3000). A pass that lifted nothing but
  * left elements pending, or finished what an earlier pass left, is info (artifact.contrast_pending; pending=0 means done).
  * Lifts a pass cleared because the page restyled the element are debug. A check that threw is an error with its
- * message (reported once per frame).
+ * message (reported once per frame). A page that paints its own light body is info (artifact.frame_page).
  */
 export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
+  if (report.kind === 'page') {
+    reportActiveUIEvent({ level: 'info', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: report.light ? 'page_paints_light_body' : 'page_light_body_gone',
+      fields: { ...identity(receipt), surface, light: report.light } });
+    return;
+  }
   if (report.kind === 'failed') {
     reportActiveUIEvent({ level: 'error', event: 'artifact.contrast_check_failed', surface: UI_SURFACE[surface], cause: 'frame_contrast_check_threw',
       fields: { ...identity(receipt), surface, phase: report.phase, message: report.message } });

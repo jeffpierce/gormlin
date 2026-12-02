@@ -17,6 +17,8 @@
 /* A sandboxed page: no white slab. The page paints the app's surface itself (artifactFrameTheme); this is what shows before it loads. */
 .gormlinArtifact__frame{display:block;width:100%;height:min(70vh,720px);max-height:min(70vh,720px);margin:0 auto;border:0;background:var(--color-surface-base);color-scheme:dark}
 .gormlinArtifact__content--compact .gormlinArtifact__frame{height:330px;max-height:330px}
+/* A page that paints its own light body reads as a sheet of paper on the dark card: inset, edged and shadowed, its colors kept. */
+.gormlinArtifact__frame--page{width:calc(100% - 24px);margin:12px auto;border:1px solid var(--color-border-default);border-radius:2px;box-shadow:0 2px 12px #000a}
 .gormlinArtifact__frame--drawing{height:auto}.gormlinArtifact__content--compact .gormlinArtifact__frame--drawing{height:auto}
 .gormlinArtifact__plain,.gormlinArtifact__code{max-width:100%;overflow:auto;padding:12px;background:var(--color-surface-overlay);font-family:var(--font-mono,monospace);font-size:var(--font-size-12-5);white-space:pre}
 .gormlinArtifact__code{margin:0}.gormlinArtifact__text{overflow:auto;padding:8px}.gormlinArtifact audio,.gormlinArtifact video{max-width:100%;color-scheme:dark}

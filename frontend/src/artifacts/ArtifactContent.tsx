@@ -14,11 +14,12 @@ import { artifactFrameTheme, svgNaturalSize } from './artifactFrameTheme';
 type Fail = (cause: unknown) => string;
 /** The page lifted colors to 4.5:1 on the app's surface, or its check threw (artifactFrameScript). */
 type Lifted = (report: FrameContrast) => void;
-/** The frame's contrast message, if it is one: only its known shape, numbers and phase are taken from the page. */
+/** The frame's contrast or page message, if it is one: only its known shape, numbers and phase are taken from the page. */
 function frameContrast(data: unknown): FrameContrast | null {
-  const d = data as { type?: unknown; phase?: unknown; changed?: unknown; added?: unknown; cleared?: unknown; checked?: unknown; pending?: unknown; drained?: unknown; message?: unknown } | null;
+  const d = data as { type?: unknown; phase?: unknown; changed?: unknown; added?: unknown; cleared?: unknown; checked?: unknown; pending?: unknown; drained?: unknown; message?: unknown; light?: unknown } | null;
   const phase = d?.phase === 'late' ? 'late' : 'load';
   const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  if (d?.type === 'gormlin-artifact-page') return { kind: 'page', light: d.light === true };
   if (d?.type === 'gormlin-artifact-contrast-error') return { kind: 'failed', phase, message: String(d.message ?? '').slice(0, 200) };
   if (d?.type !== 'gormlin-artifact-contrast' || typeof d.changed !== 'number' || typeof d.checked !== 'number') return null;
   return { kind: 'lifted', phase, changed: d.changed, checked: d.checked, added: typeof d.added === 'number' ? d.added : d.changed, cleared: count(d.cleared), pending: count(d.pending), drained: d.drained === true };
@@ -40,13 +41,16 @@ export function Frame({ html, title, kind = 'html', fail, lifted }: { html: stri
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptNote, setScriptNote] = useState('');
   const [height, setHeight] = useState<number | null>(null);
+  // The page paints its own light body: it is shown as a page (border, margin, shadow) on the dark card, colors kept.
+  const [paper, setPaper] = useState(false);
   const { name, note: blockedNote } = useArtifactFrame(fail);
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (event.source !== frame.current?.contentWindow) return;
       // The page's own height: the frame fits it, up to its CSS max-height (then the page scrolls inside).
       if (event.data?.type === 'gormlin-artifact-size' && typeof event.data.height === 'number' && event.data.height > 0) { setHeight(Math.ceil(Math.max(48, event.data.height))); return; }
-      const contrast = frameContrast(event.data); if (contrast) { lifted?.(contrast); return; }
+      const contrast = frameContrast(event.data); if (contrast?.kind === 'page') setPaper(contrast.light);
+      if (contrast) { lifted?.(contrast); return; }
       if (event.data?.type !== 'gormlin-artifact-error') return;
       fail('page_script_exception'); setScriptNote('The artifact page reported a script error. You can still download the file.');
     };
@@ -56,7 +60,7 @@ export function Frame({ html, title, kind = 'html', fail, lifted }: { html: stri
   const doc = useMemo(() => artifactPreviewDocument(html, kind, artifactFrameTheme()), [html, kind]);
   const style = kind === 'svg' ? drawingFrameStyle(html) : height === null ? undefined : { height };
   const note = blockedNote || scriptNote;
-  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className={`gormlinArtifact__frame${kind === 'svg' ? ' gormlinArtifact__frame--drawing' : ''}`} style={style} title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} /></>;
+  return <>{note && <p role="alert">{note}</p>}<iframe ref={frame} className={`gormlinArtifact__frame${kind === 'svg' ? ' gormlinArtifact__frame--drawing' : ''}${paper ? ' gormlinArtifact__frame--page' : ''}`} style={style} title={title} name={name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} /></>;
 }
 /** A drawing's frame takes the drawing's shape: its natural size, scaled down to the width and the max height it has. */
 function drawingFrameStyle(markup: string): CSSProperties | undefined {
