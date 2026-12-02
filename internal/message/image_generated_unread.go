@@ -30,11 +30,20 @@ type unreadImage struct {
 	osError string // the OS error text without its path, when there is one
 }
 
-// lost reports a failure that no retry fixes: the object is gone or its bytes
-// no longer match their digest. Everything else (io, a locked file, a missing
-// reader) may pass and is temporary.
+// lost distinguishes missing or corrupt bytes from other permanent failures:
+// only a missing or corrupt object should suggest restoring from backup.
 func (u unreadImage) lost() bool {
 	return u.code == objects.CodeMissing || u.code == objects.CodeCorrupt
+}
+
+// permanent is a broken reference, unavailable wiring, or invalid object: a read retry cannot fix it.
+func (u unreadImage) permanent() bool {
+	switch u.code {
+	case reasonImageReferenceInvalid, reasonImageStoreUnavailable, objects.CodeInvalid, objects.CodeTooLarge:
+		return true
+	default:
+		return u.lost()
+	}
 }
 
 // hydrateGenerated reads one earlier generated image for the adapter. A
@@ -76,7 +85,7 @@ func classifyUnread(uri string, err error) unreadImage {
 
 // logGeneratedUnread writes the per-request INFO, then what the process-wide
 // record says is new (image_generated_unread_record.go): ERROR the first time
-// an object is found lost, WARN once per temporary outage that repeats, INFO
+// an object is found permanently unreadable, WARN once per sustained temporary outage, INFO
 // when that outage ends, and one INFO if the record saturates.
 func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, u generatedUnread) {
 	// The image logger already names the operation, conversation, route type and model.
@@ -88,16 +97,21 @@ func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, re
 				"effect", "the model gets the text note for that image; the turn continues")...)
 	}
 	events := a.generatedUnreadRecord.record(req.Command.OperationID, u)
-	for _, lost := range events.lost {
-		log.ErrorContext(ctx, "message: earlier generated image's stored object is lost",
-			append(keys, "object_uri", lost.uri, "code", lost.code, "cause", lost.cause, "os_error", lost.osError,
-				"effect", "every turn that carries this image sends the text note in its place; the bytes are not in the object store",
-				"action", "restore the object from a backup of the object store, or ignore if it was deleted on purpose; logged once per object per process")...)
+	for _, failed := range events.lost {
+		fields := append(keys, "object_uri", failed.uri, "code", failed.code, "cause", failed.cause, "os_error", failed.osError,
+			"effect", "turns that carry this image send the text note in its place")
+		if failed.lost() {
+			log.ErrorContext(ctx, "message: earlier generated image's stored object is lost",
+				append(fields, "action", "restore the object from a backup of the object store, or ignore if it was deleted on purpose; logged once per object per process")...)
+		} else {
+			log.ErrorContext(ctx, "message: earlier generated image is permanently unreadable", fields...)
+		}
 	}
-	for _, outage := range events.sustained {
+	for _, warning := range events.sustained {
+		outage := warning.image
 		log.WarnContext(ctx, "message: earlier generated image keeps failing to read",
 			append(keys, "object_uri", outage.uri, "code", outage.code, "cause", outage.cause, "os_error", outage.osError,
-				"operations", unreadRepeatWarnAt,
+				"operations", warning.operations,
 				"effect", "turns that carry this image send the text note until the object store can read it again",
 				"action", "check the object store's disk, permissions, or what holds the file open; logged once per outage, with an INFO when it reads again")...)
 	}
@@ -109,6 +123,6 @@ func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, re
 	if events.saturated {
 		log.InfoContext(ctx, "message: generated image unread tracking saturated",
 			append(keys, "tracked_objects", unreadRecordLimit,
-				"effect", "objects not yet tracked are no longer reported by ERROR or WARN for the life of this process; the per-request INFO still counts them")...)
+				"effect", "objects not yet tracked have only their per-request INFO while the tracking limit remains full")...)
 	}
 }
