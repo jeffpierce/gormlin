@@ -11,7 +11,7 @@ package palace
 // generation before, or reused, or rebuilt by a fallback) with a full build
 // over the same View, and both services' pages for two queries over the same
 // ViewSet. Every third seed lowers the delta floor so the delta_too_large and
-// overlay_limit fallbacks run too.
+// overlay_limit fallbacks run too. GORMLIN_PALACE_DERIVE_SEEDS=n runs n seeds.
 
 import (
 	"context"
@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,6 +45,9 @@ func deriveText(r *rand.Rand, n int) string {
 
 func TestRecallCorpusDerivedAnswersLikeARebuildOverRandomWrites(t *testing.T) {
 	seeds, steps := 18, 28
+	if n, err := strconv.Atoi(os.Getenv("GORMLIN_PALACE_DERIVE_SEEDS")); err == nil && n > 0 {
+		seeds = n // more seeds on demand; the default keeps go test quick
+	}
 	totals := map[string]int{}
 	for seed := 1; seed <= seeds; seed++ {
 		t.Run(fmt.Sprintf("seed%02d", seed), func(t *testing.T) {
@@ -262,6 +267,11 @@ func (w *deriveWorld) check(stage string) {
 			}
 			if diff := corpusDiff(held, built); diff != "" {
 				t.Fatalf("%s: mode %+v: the retained corpus differs from a rebuild: %s\n%s", stage, mode, diff, tail(w.logs.String(), 2000))
+			}
+			// The byte budget's measure of the pool, carried across derivations,
+			// is the pool's own measure.
+			if !held.sized || held.poolSize != recallPoolSize(held.pool) || held.size.owned < held.poolSize.owned {
+				t.Fatalf("%s: mode %+v: retained corpus size %+v (pool %+v), pool measures %+v", stage, mode, held.size, held.poolSize, recallPoolSize(held.pool))
 			}
 		}
 	}

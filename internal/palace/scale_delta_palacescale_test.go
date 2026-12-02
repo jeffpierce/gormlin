@@ -9,8 +9,9 @@ package palace_test
 // RecallSingle over pokedex, or a whiff turn routed to it. Rep 0 first warms
 // the service with one untimed call, so every timed call finds the corpus the
 // generation before the save left behind: what an agent that saves a memory
-// every turn meets on its next turn. Registered from here so scale_ops keeps
-// its list.
+// every turn meets on its next turn. extra.second_call_ms repeats the call at
+// the same generation (the query cost over the corpus the first one left).
+// Registered from here so scale_ops keeps its list.
 
 import (
 	"errors"
@@ -61,6 +62,14 @@ func scaleFirstAfterSave(r *scaleRun, rep int, kind string, call scaleOpFunc) (f
 	if ms <= 0 {
 		return 0, extra, errors.New("the timed call took no measurable time")
 	}
+	if err != nil {
+		return ms, extra, err
+	}
+	// The same call again at the same generation: its corpus is the one the
+	// timed call left, so this is the query cost over it.
+	again := time.Now()
+	_, _, err = call(r, rep)
+	extra["second_call_ms"] = msSince(again)
 	return ms, extra, err
 }
 
