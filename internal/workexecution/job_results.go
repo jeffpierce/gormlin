@@ -14,13 +14,20 @@ const jobResultsPerPass = 4
 // queuedResults reads the job results already queued in process; a finished job queues its own result when
 // its file is written, so delivering it reads no other job file. An outbox without that read falls back to
 // the scanning one.
-func (e *Executor) queuedResults(ctx context.Context) ([]seam.JobResultOutboxRecord, error) {
+func (e *Executor) queuedResults(ctx context.Context) ([]seam.JobResultOutboxRecord, bool, error) {
+	if queued, ok := e.jobResults.(interface {
+		QueuedJobResultsForDelivery(context.Context, int) ([]seam.JobResultOutboxRecord, bool, error)
+	}); ok {
+		return queued.QueuedJobResultsForDelivery(ctx, jobResultsPerPass)
+	}
 	if queued, ok := e.jobResults.(interface {
 		QueuedJobResults(context.Context, int) ([]seam.JobResultOutboxRecord, error)
 	}); ok {
-		return queued.QueuedJobResults(ctx, jobResultsPerPass)
+		rows, err := queued.QueuedJobResults(ctx, jobResultsPerPass)
+		return rows, false, err
 	}
-	return e.jobResults.PendingJobResults(ctx, jobResultsPerPass)
+	rows, err := e.jobResults.PendingJobResults(ctx, jobResultsPerPass)
+	return rows, false, err
 }
 
 // deliverJobResults publishes queued job results into their parents' conversation inboxes. The retained
@@ -30,7 +37,7 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 	if e.jobResults == nil {
 		return false
 	}
-	rows, err := e.queuedResults(ctx)
+	rows, retryRows, err := e.queuedResults(ctx)
 	if err != nil {
 		err = at("list_job_results", err)
 		e.notes.Fail(e.log, slog.LevelWarn, "job_results", boundedError(err), "job result reconciliation held", "effect", "job results not delivered this pass; retried at backoff", "cause", boundedError(err))
@@ -38,6 +45,7 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		return true
 	}
 	e.notes.Recover(e.log, "job_results", "job result reconciliation recovered")
+	held = retryRows
 	for _, row := range rows {
 		if row.State == seam.JobResultHeld && jobs.JobResultHoldIsFinal(row.ReasonCode) {
 			continue // lifecycle checks may settle it later; never repeat an uncertain wake

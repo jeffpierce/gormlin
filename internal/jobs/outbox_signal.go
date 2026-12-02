@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -76,46 +78,64 @@ func (s *Store) resultQueued() {
 // outbox, oldest first. A newly finished job's result is put there when its file is written, so delivering it
 // needs no read of the other job files.
 func (s *Store) QueuedJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, error) {
+	rows, _, readErr, err := s.queuedJobResults(ctx, limit)
+	return rows, errors.Join(err, readErr)
+}
+
+// QueuedJobResultsForDelivery returns a partial page even while a retained
+// result is unreadable. retry requests another recovery pass for that row.
+func (s *Store) QueuedJobResultsForDelivery(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, bool, error) {
+	rows, retry, _, err := s.queuedJobResults(ctx, limit)
+	return rows, retry, err
+}
+
+func (s *Store) queuedJobResults(ctx context.Context, limit int) ([]seam.JobResultOutboxRecord, bool, error, error) {
 	if limit == 0 {
 		limit = 50
 	}
 	if limit < 1 || limit > 100 {
-		return nil, jobErr(seam.CodeJobInvalid, "job result limit is outside the bounded range")
+		return nil, false, nil, jobErr(seam.CodeJobInvalid, "job result limit is outside the bounded range")
 	}
 	if s.queued.overflow.Load() {
 		if _, _, full, err := s.refillOutboxBounded(ctx, 0); err != nil {
-			return nil, err
+			return nil, false, nil, err
 		} else if !full {
 			s.queued.overflow.Store(false)
 		}
 	}
-	return s.queuedRows(limit)
+	rows, retry, readErr := s.queuedRows(limit)
+	return rows, retry, readErr, nil
 }
 
 // queuedRows is queuedRowsLocked under mu, with one DEBUG line (written after mu is released) naming the
 // outbox sequences the rows were ordered by.
-func (s *Store) queuedRows(limit int) ([]seam.JobResultOutboxRecord, error) {
+func (s *Store) queuedRows(limit int) ([]seam.JobResultOutboxRecord, bool, error) {
 	s.mu.Lock()
-	rows, err := s.queuedRowsLocked(limit)
+	rows, retry, freed, readErr, notices := s.queuedRowsLocked(limit)
 	var first, last uint64
 	if len(rows) > 0 {
 		first, last = s.outboxOrder.seq[rows[0].ResultID], s.outboxOrder.seq[rows[len(rows)-1].ResultID]
 	}
 	queued := len(s.outbox)
 	s.mu.Unlock()
+	flushMutationNotices(notices)
+	if freed && s.queued.overflow.Load() {
+		s.resultQueued() // removing the stale projection freed a slot for another job
+	}
 	if len(rows) > 0 {
 		s.log.Debug("job result outbox read in queue order", "module", "jobs", "rows", len(rows), "queued", queued,
 			"first_sequence", first, "last_sequence", last, "first_result_id", rows[0].ResultID)
 	}
-	return rows, err
+	return rows, retry, readErr
 }
 
 // outboxOrder numbers results in the order they entered the in-process outbox, so the deliverer hands a
 // parent its child results in the order they were queued. A row's UpdatedAt is a wall clock (and, for a row
 // rebuilt from its job file, the job's own time): it is for display, never for order.
 type outboxOrder struct {
-	next uint64
-	seq  map[seam.OpaqueID]uint64
+	next  uint64
+	seq   map[seam.OpaqueID]uint64
+	reads map[seam.OpaqueID]outboxReadStreak
 }
 
 // noteOutboxQueuedLocked gives a result that just entered s.outbox the next outbox sequence. The caller holds mu.
@@ -130,17 +150,61 @@ func (s *Store) noteOutboxQueuedLocked(id seam.OpaqueID) {
 
 // queuedRowsLocked revalidates and returns the pending and held outbox rows in outbox sequence order. The
 // caller holds mu.
-func (s *Store) queuedRowsLocked(limit int) ([]seam.JobResultOutboxRecord, error) {
+func (s *Store) queuedRowsLocked(limit int) (pending []seam.JobResultOutboxRecord, retry, freed bool, readErr error, notices []func()) {
+	readAt := now()
+	if s.outboxOrder.reads == nil {
+		s.outboxOrder.reads = make(map[seam.OpaqueID]outboxReadStreak)
+	}
+	for id := range s.outboxOrder.reads {
+		if _, queued := s.outbox[id]; !queued {
+			delete(s.outboxOrder.reads, id)
+		}
+	}
 	for id := range s.outboxOrder.seq {
 		if _, queued := s.outbox[id]; !queued {
 			delete(s.outboxOrder.seq, id) // left the outbox (delivered, held, archived)
 		}
 	}
-	pending := make([]seam.JobResultOutboxRecord, 0)
-	for _, r := range s.outbox {
+	for id, r := range s.outbox {
+		target := r.Result.Source
 		_, current, err := s.retainedOutboxRow(*r)
+		if errors.Is(err, errStaleOutboxRow) {
+			// Only the in-process projection is stale. Don't edit the retained
+			// result, receipt, or delivery state using disproven evidence. The
+			// Jobs view still reads the original; recovery reconciles the
+			// authoritative retained result under the usual transcript checks.
+			delete(s.outbox, id)
+			delete(s.outboxOrder.seq, id)
+			delete(s.outboxOrder.reads, id)
+			if s.outboxByJob[target] == id {
+				delete(s.outboxByJob, target)
+			}
+			freed, retry = true, true
+			notices = append(notices, func() {
+				s.log.Error("stale job result outbox row isolated", "job_id", target.JobID,
+					"job_attempt_id", target.JobAttemptID, "result_id", id, "cause", err.Error(),
+					"effect", "stale queue row removed; retained job evidence unchanged")
+			})
+			continue
+		}
 		if err != nil {
-			return nil, err
+			retry = true
+			if readErr == nil {
+				readErr = err
+			}
+			level, failures := s.noteUnreadableOutboxRowLocked(id, readAt)
+			notices = append(notices, func() {
+				s.log.Log(context.Background(), level, "job result outbox row unreadable", "job_id", target.JobID,
+					"job_attempt_id", target.JobAttemptID, "result_id", id, "cause", err.Error(), "failures", failures,
+					"effect", "this row waits for retry; other job results remain deliverable")
+			})
+			continue
+		}
+		if streak, ok := s.outboxOrder.reads[id]; ok {
+			delete(s.outboxOrder.reads, id)
+			notices = append(notices, func() {
+				s.log.Info("job result outbox row recovered", "job_id", target.JobID, "result_id", id, "failures", streak.failures)
+			})
 		}
 		*r = current
 		if current.State == seam.JobResultPending || current.State == seam.JobResultHeld {
@@ -157,7 +221,30 @@ func (s *Store) queuedRowsLocked(limit int) ([]seam.JobResultOutboxRecord, error
 	if len(pending) > limit {
 		pending = pending[:limit]
 	}
-	return pending, nil
+	return pending, retry, freed, readErr, notices
+}
+
+type outboxReadStreak struct {
+	since    time.Time
+	failures int
+	warned   bool
+}
+
+// A read error is not proof that the retained result was replaced. Track a
+// row's consecutive failures, regardless of error text, without retiring it.
+func (s *Store) noteUnreadableOutboxRowLocked(id seam.OpaqueID, at time.Time) (slog.Level, int) {
+	streak := s.outboxOrder.reads[id]
+	if streak.failures == 0 {
+		streak.since = at
+	}
+	streak.failures++
+	level := slog.LevelInfo
+	if !streak.warned && (streak.failures >= 3 || at.Sub(streak.since) >= 30*time.Second) {
+		streak.warned = true
+		level = slog.LevelWarn
+	}
+	s.outboxOrder.reads[id] = streak
+	return level, streak.failures
 }
 
 // RecoverJobResults examines every retained command job once and queues each result its parent's transcript
