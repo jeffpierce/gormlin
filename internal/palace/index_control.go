@@ -140,10 +140,6 @@ func indexStopRequest(ctx context.Context) seam.CancelRequest {
 	return seam.CancelRequest{Actor: actor.Actor, Via: actor.Via, Reason: "Palace index maintenance was stopped."}
 }
 
-func indexShutdownRequest() seam.CancelRequest {
-	return seam.CancelRequest{Actor: "host", Via: "palace.index.shutdown", Reason: "The Palace index service is shutting down."}
-}
-
 func (s *IndexService) cancelRun(database, runID string, attempt int, request seam.CancelRequest) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

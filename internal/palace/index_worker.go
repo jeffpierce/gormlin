@@ -255,14 +255,11 @@ func (s *IndexService) settleWorker(ctx context.Context, unit *diag.Unit, commit
 	}
 	s.changed(database)
 	if settled.State == indexStateInterrupted {
-		if _, requested := seam.RequestedCancelOf(ctx); !requested && s.ctx.Err() != nil {
-			// The host can end its lifetime before it drains the service
-			// through Close. Preserve that attribution on the owner event.
-			unit.NoteCancelRequest(indexShutdownRequest())
-			if cause := context.Cause(s.ctx); cause != context.Canceled {
-				unit.SetCause(indexRunCause(seam.PhaseCancellation, "context_cancelled", cause))
-			}
-		}
+		// A cancelled host parent can settle this worker before Close runs.
+		// The saved interrupted state identifies shutdown in either order.
+		unit.SetCause(seam.Cause{Code: seam.CodeCancelled, Source: "internal/palace",
+			Type: seam.HostShutdownCauseType, Phase: seam.PhaseCancellation,
+			Detail: "Gormlin shut down while this index run was running."})
 	}
 	indexRunSettled(unit, settled)
 	return nil

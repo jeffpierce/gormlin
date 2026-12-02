@@ -80,7 +80,8 @@ func (s *IndexService) Close() error {
 	s.mu.Lock()
 	if !s.closed {
 		s.closed = true
-		s.cancel(indexShutdownRequest())
+		s.cancel(indexError(seam.CodeCancelled, seam.PhaseCancellation, seam.RetryNever,
+			"The Palace index service is shutting down.", seam.HostShutdownCauseType))
 	}
 	s.mu.Unlock()
 	s.wg.Wait()

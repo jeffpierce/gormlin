@@ -23,7 +23,7 @@ import (
 func openUnitStore(t *testing.T) (*Store, *unitLogBuffer) {
 	t.Helper()
 	logs := new(unitLogBuffer)
-	store, err := Open(context.Background(), t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, nil)))
+	store, err := Open(context.Background(), t.TempDir(), "main", slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,14 @@ func TestIndexRunInterruptedByShutdownEndsCancelled(t *testing.T) {
 				}
 			}
 			_ = owner.Close()
-			wantIndexRunCancellation(t, onlyRunEvent(t, logs, runID), indexStateInterrupted, "host", "palace.index.shutdown")
+			ev := onlyRunEvent(t, logs, runID)
+			wantRunEnd(t, ev, seam.UnitOutcomeCancelled, seam.EffectCommitted, "DEBUG")
+			fields, cause := unitGroup(ev, "fields"), unitGroup(ev, "cause")
+			if fields["run_state"] != indexStateInterrupted || fields["cancel_requested"] != nil ||
+				fields["cancel_requested_by"] != nil || fields["cancel_via"] != nil ||
+				cause["type"] != seam.HostShutdownCauseType || cause["code"] != string(seam.CodeCancelled) {
+				t.Fatalf("run event = %v, want interrupted by host shutdown with no cancel request", ev)
+			}
 		})
 	}
 }
