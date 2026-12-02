@@ -28,7 +28,10 @@ const receiptDebugTail = 64
 // PinnedCohortFromStore, which folds the engines' receipts into one newest-per-model
 // winner. The global winner for a model is the winner of some single engine, so
 // keeping each engine's per-model winner leaves that selection unchanged, while
-// every other receipt is dead weight copied on each embed commit.
+// every other receipt is dead weight copied on each embed commit. A receipt's
+// key is the writer, command_id and canonical model (embeddingReceiptKey), so an
+// embed under another model never replaces this model's pinned receipt; keys
+// written before the model joined the key are opaque to every reader here.
 //
 // SAFETY. The input may be a published engine's map: it is never written. A new
 // map is built only when something is dropped; an input already within the rule

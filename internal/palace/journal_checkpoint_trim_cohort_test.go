@@ -3,15 +3,14 @@
 package palace
 
 // journal_checkpoint_trim_cohort_test.go - a checkpoint's receipt trim never
-// changes what PinnedCohortFromStore selects (review of 834bd191e). A receipt
-// key is the writer and command_id (receiptKeyFor), so an embed under another
-// model that reuses them replaces a receipt whatever its model. Made during an
-// encode, it can replace the receipt the trim kept as a model's pin after the
-// trim dropped that model's older ones; that checkpoint is abandoned and the
-// next one trims. The same model re-embedding the pinned key lets it proceed.
+// changes what PinnedCohortFromStore selects (review of 834bd191e). A receipt is
+// keyed by writer, command_id and canonical model (embeddingReceiptKey), so an
+// embed under another model that reuses a pinned receipt's command_id adds a
+// receipt beside it and the trim commits. The abandon path, for a carried
+// receipt that does replace a pinned key, is covered in
+// journal_checkpoint_trim_abandon_test.go.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,9 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -122,83 +119,61 @@ func checkpointLines(text string) string {
 	return strings.Join(out, "\n")
 }
 
-var pinAbandonLine = regexp.MustCompile(`level=INFO msg="palace checkpoint abandoned" module=palace operation=checkpoint ` +
-	`database=main trigger=wal_size sequence=\d+ cause=carried_receipt_replaced_pinned_receipt receipt_key=\S+ ` +
-	`old_model=test-embed new_model=other-embed carried_frames=1 encode_ms=\d+ lock_hold_ms=\d+ ` +
-	`effect="checkpoint skipped; next checkpoint trims"`)
-
-// TestCheckpointTrimAbandonedWhenACarriedEmbedReplacesAPin is the reviewer's
-// case. While a wal_size checkpoint encodes, an embed under other-embed reuses
-// m-pinned's writer and command_id. Swapping in the trimmed snapshot would
-// leave test-embed with no receipt (config_model_only); the checkpoint is
-// abandoned instead with one INFO, nothing changes in memory or on disk, and
-// the next checkpoint trims with test-embed still pinned, now by m-old.
-func TestCheckpointTrimAbandonedWhenACarriedEmbedReplacesAPin(t *testing.T) {
+// TestCheckpointTrimProceedsWhenACarriedEmbedUnderAnotherModelReusesAPinnedCommand:
+// while a wal_size checkpoint encodes, an embed under other-embed reuses
+// m-pinned's writer and command_id. The key carries the model, so the receipt is
+// added beside test-embed's pinned one: the trim commits (one trimmed INFO, no
+// abandon), test-embed stays pinned by m-pinned, and the files reopen to the same
+// pins. Before the model joined the key this replaced the pin and the checkpoint
+// had to be abandoned.
+func TestCheckpointTrimProceedsWhenACarriedEmbedUnderAnotherModelReusesAPinnedCommand(t *testing.T) {
 	store, dir, logs, _, id := cohortTrimStore(t)
 	full, _ := publishedNow(store, "main")
-	oldKey := receiptKeyOf(t, full, "m-old")
+	oldKey, pinKey := receiptKeyOf(t, full, "m-old"), receiptKeyOf(t, full, "m-pinned")
 	held, release := holdNextCheckpoint(store)
 	stateTestEmbed(t, store, "trigger", id) // the checkpoint captures 67 receipts and drops m-old and n-0
 	<-held
 	setCheckpointFloor(store, 1<<40)
-	stateTestEmbed(t, store, "m-pinned", id) // under other-embed: replaces test-embed's pinned receipt
-	before, beforeRecord := publishedNow(store, "main")
-	pins := cohortPins(store)
-	if cohort, source := PinnedCohortFromStore(store, "test-embed:latest"); source != PinnedCohortSourceEmbedReceipt ||
-		cohort != cohortFromProfile(full.EmbeddingReceipts[oldKey].Profile) || cohort.Dimensions != 3 {
-		t.Fatalf("untrimmed, m-old should pin test-embed: %+v/%s", cohort, source)
+	stateTestEmbed(t, store, "m-pinned", id) // under other-embed: a second receipt for the command, not a replacement
+	before, _ := publishedNow(store, "main")
+	if len(before.EmbeddingReceipts) != len(full.EmbeddingReceipts)+2 {
+		t.Fatalf("the carried embed left %d receipts, want %d: it replaced one", len(before.EmbeddingReceipts), len(full.EmbeddingReceipts)+2)
 	}
-	snapshot, journal := cohortFileBytes(t, filepath.Join(dir, "main.gob")), cohortFileBytes(t, journalPath(dir, "main"))
+	pins := cohortPins(store)
+	if cohort, source := PinnedCohortFromStore(store, "test-embed:latest"); source != PinnedCohortSourceEmbedReceipt || cohort.Dimensions != 3 {
+		t.Fatalf("the carried embed moved test-embed's pin: %+v/%s", cohort, source)
+	}
 	close(release)
 	store.ckpt.wg.Wait()
 
-	if got := cohortPins(store); got != pins {
-		t.Fatalf("the checkpoint changed the pinned cohort:\nbefore %s\nafter  %s\n%s", pins, got, checkpointLines(logs.String()))
-	}
-	if after, afterRecord := publishedNow(store, "main"); after != before || afterRecord != beforeRecord {
-		t.Fatal("the abandoned checkpoint replaced the published engine")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "main.gob.checkpoint.tmp")); !os.IsNotExist(err) {
-		t.Fatalf("the abandoned checkpoint left its temp file (%v)", err)
-	}
-	if !bytes.Equal(cohortFileBytes(t, filepath.Join(dir, "main.gob")), snapshot) || !bytes.Equal(cohortFileBytes(t, journalPath(dir, "main")), journal) {
-		t.Fatal("the abandoned checkpoint changed the snapshot or the journal")
-	}
 	text := logs.String()
-	if !pinAbandonLine.MatchString(text) || strings.Count(text, "palace checkpoint abandoned") != 1 || strings.Contains(text, "trimmed embedding receipts") {
-		t.Fatalf("want one abandon INFO naming the replaced pin and no trim:\n%s", checkpointLines(text))
-	}
-	if got, image := reopenedPins(t, dir); got != pins || !reflect.DeepEqual(image, engineImage(t, before)) {
-		t.Fatalf("the files reopen differently: pins %s (want %s), engine %q differs", got, pins, firstEngineDifference(image, engineImage(t, before)))
-	}
-
-	// The next checkpoint trims from the receipts the engine holds now.
-	setCheckpointFloor(store, 1)
-	engineTestSave(t, store, "next", "next", "an append past the limit starts the next checkpoint")
-	store.ckpt.wg.Wait()
-	setCheckpointFloor(store, 1<<40)
-	text = logs.String()
-	if strings.Count(text, "palace checkpoint trimmed embedding receipts") != 1 || strings.Count(text, "palace checkpoint abandoned") != 1 {
-		t.Fatalf("the next checkpoint did not trim:\n%s", checkpointLines(text))
+	if !trimmedLine.MatchString(text) || strings.Contains(text, "palace checkpoint abandoned") {
+		t.Fatalf("want the trim to commit with no abandon:\n%s", checkpointLines(text))
 	}
 	disk := diskSnapshot(t, dir)
-	if kept, ok := disk.EmbeddingReceipts[oldKey]; !ok || canonicalEmbeddingModel(kept.Profile.Model) != "test-embed" || len(disk.EmbeddingReceipts) >= len(before.EmbeddingReceipts) {
-		t.Fatalf("the trimmed snapshot should keep m-old as test-embed's pin (present=%v, %d of %d receipts)", ok, len(disk.EmbeddingReceipts), len(before.EmbeddingReceipts))
+	if _, ok := disk.EmbeddingReceipts[oldKey]; ok {
+		t.Fatal("the trimmed snapshot still holds m-old")
+	}
+	if kept, ok := disk.EmbeddingReceipts[pinKey]; !ok || canonicalEmbeddingModel(kept.Profile.Model) != "test-embed" {
+		t.Fatalf("the trimmed snapshot lost m-pinned, test-embed's pinned receipt (present=%v)", ok)
+	}
+	after, _ := publishedNow(store, "main")
+	commands := 0
+	for _, receipt := range after.EmbeddingReceipts {
+		if receipt.CommandID == "m-pinned" {
+			commands++
+		}
+	}
+	if after == before || commands != 2 {
+		t.Fatalf("the swap did not publish the trimmed engine with both m-pinned receipts (same engine=%v, m-pinned receipts=%d)", after == before, commands)
 	}
 	if got := cohortPins(store); got != pins {
-		t.Fatalf("the next checkpoint changed the pinned cohort:\nbefore %s\nafter  %s", pins, got)
+		t.Fatalf("the trim changed the pinned cohort:\nuntrimmed %s\ntrimmed   %s", pins, got)
 	}
-	trimmed, _ := publishedNow(store, "main")
-	if got, image := reopenedPins(t, dir); got != pins || !reflect.DeepEqual(image, engineImage(t, trimmed)) {
-		t.Fatalf("after the next checkpoint the files reopen differently: pins %s (want %s)", got, pins)
+	if got, image := reopenedPins(t, dir); got != pins || !reflect.DeepEqual(image, engineImage(t, after)) {
+		t.Fatalf("the files reopen differently: pins %s (want %s)", got, pins)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := reopenedPins(t, dir); got != pins {
-		t.Fatalf("pinned cohort changed across Close and reopen:\nbefore %s\nafter  %s", pins, got)
-	}
-	t.Logf("pins: %s\n%s", pins, checkpointLines(logs.String()))
+	t.Logf("pins: %s\n%s", pins, checkpointLines(text))
 }
 
 // TestCheckpointTrimProceedsWhenTheCarriedEmbedKeepsTheModel: m-pinned
