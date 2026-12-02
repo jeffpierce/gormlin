@@ -89,8 +89,7 @@ func (p *SimilarityProjection) rebuildAttempt(ctx context.Context, view View, re
 	var next *similarityBuilt
 	var receipt similarityDeltaReceipt
 	if len(diff.changed) == 0 {
-		copied := *prior
-		next = &copied
+		next = p.restampOf(prior)
 		if mode == "rows" {
 			mode = "restamp"
 		}
@@ -229,4 +228,53 @@ func (p *SimilarityProjection) publishMaintained(ctx context.Context, gate *simi
 	p.mu.Unlock()
 	p.closeSimilarityFile(retired)
 	return nil
+}
+
+// restampOf is the new state value a restamp publishes: prior's immutable
+// content (lists, raw, corpus, stats) under a fresh header. Every field a
+// reader or a save writes in place on a published state (state, coverage,
+// savedDigest, identity, file) is written under p.mu, so prior is copied under
+// p.mu and those fields are left zero for publishMaintained to set. The
+// published state itself is never written.
+func (p *SimilarityProjection) restampOf(prior *similarityBuilt) *similarityBuilt {
+	p.mu.Lock()
+	next := *prior
+	p.mu.Unlock()
+	next.state, next.coverage, next.savedDigest, next.identity, next.file = ProjectionReady, nil, "", 0, nil
+	return &next
+}
+
+// rebuildExplicit is Projection.Rebuild: it never builds beside the background
+// job. It starts the build of the view's database or joins the one running
+// (startOrJoin, similarity_async_retain.go) and waits for it, so one database
+// has one build at a time. A retained failure still inside its backoff is
+// answered as its typed refusal, with nothing started. The build reads the
+// database's current generation, which is the view's unless a write landed.
+func (p *SimilarityProjection) rebuildExplicit(ctx context.Context, view View) error {
+	if p == nil || view == nil {
+		return projectionUnavailable("The Palace similarity projection is unavailable.", CauseProjectionUnavailable)
+	}
+	if p.store == nil {
+		return projectionUnavailable("The Palace similarity projection has no Store for temporary backing.", CauseProjectionUnavailable)
+	}
+	database, generation, started := view.Database(), view.Generation(), time.Now()
+	job, failure := p.startOrJoin(ctx, database, "rebuild_requested")
+	if job == nil {
+		cause, err := "closed", projectionUnavailable("The Palace similarity projection is closed.", CauseProjectionUnavailable)
+		if failure != nil {
+			cause, err = "backoff", failure.refusal()
+		}
+		p.diagnostic("debug", "projection_rebuild", database, generation, started, "refused", cause,
+			"effect", "an explicit rebuild started nothing; one build per database runs through start-or-join")
+		return err
+	}
+	select {
+	case <-job.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	p.diagnostic("debug", "projection_rebuild", database, generation, started, "joined", "",
+		"operation_id", job.operationID, "rebuild_cause", job.cause, "job_failed", job.err != nil,
+		"effect", "an explicit rebuild shares the background build instead of running its own")
+	return job.err
 }
