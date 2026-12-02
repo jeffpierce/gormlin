@@ -24,10 +24,13 @@ package palace
 // publishAfter builds exactly that, copying nothing but the kept receipts.
 //
 // What PinnedCohortFromStore selects does not always commute with the trim. A
-// receipt key is the writer and command_id (receiptKeyFor), so a carried embed
-// reusing them under another model replaces the receipt the trim kept as a
-// model's pin: untrimmed, that model falls back to an older receipt; trimmed,
-// it may have none. pinClash finds that case at the swap, which is then
+// new receipt's key is the writer, command_id and canonical model
+// (embeddingReceiptKey), so a carried embed under another model never replaces a
+// model's pin. A carried receipt that does hold a pinned key still can: one a
+// build before the model joined the key wrote (receiptKeyFor, or a bare
+// command_id), or the same model's receipt with an older SavedAt (the clock
+// stepped back). Untrimmed, the pin's model falls back to an older receipt;
+// trimmed, it may have none. pinClash finds that case at the swap, which is then
 // abandoned, and the next checkpoint trims from the receipts as they are then.
 
 import (
