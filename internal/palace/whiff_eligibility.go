@@ -44,8 +44,8 @@ func (s PromptEligibilityStage) Evaluate(_ *WhiffCandidate) WhiffDecision {
 		Stage:   s.Name(),
 		Applied: WhiffAdmissionThreshold(),
 	}
-	if !promptEligibleForWhiff(s.prompt) {
-		decision.Reason = WhiffReasonPromptIneligible
+	if reason := promptIneligibleReason(s.prompt); reason != "" {
+		decision.Reason = reason
 		return decision
 	}
 
@@ -54,38 +54,40 @@ func (s PromptEligibilityStage) Evaluate(_ *WhiffCandidate) WhiffDecision {
 	return decision
 }
 
-func promptEligibleForWhiff(prompt string) bool {
+func promptEligibleForWhiff(prompt string) bool { return promptIneligibleReason(prompt) == "" }
+
+// promptIneligibleReason is why a prompt gets no whiff, or "" when it may. A
+// bare acknowledgement ('nice', 'very nice') has its own reason, so the receipt
+// says the gate saw an acknowledgement rather than an unusable prompt.
+func promptIneligibleReason(prompt string) WhiffReason {
 	if !utf8.ValidString(prompt) || hasNonWhitespaceControl(prompt) {
-		return false
+		return WhiffReasonPromptIneligible
 	}
 
 	normalized := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	if normalized == "" {
-		return false
+		return WhiffReasonPromptIneligible
 	}
 
 	trimmed := strings.Trim(strings.ReplaceAll(normalized, ",", ""), " \t\r\n.!?;:")
-	if isGreetingPrompt(trimmed) {
-		return false
+	if isGreetingPrompt(trimmed) || isControlPrompt(trimmed) {
+		return WhiffReasonPromptIneligible
 	}
-	if isControlPrompt(trimmed) || isAcknowledgementPrompt(trimmed) {
-		return false
+	if isAcknowledgementPrompt(trimmed) {
+		return WhiffReasonPromptAcknowledgement
 	}
-	if isToolResultTurn(trimmed) || isCommandShaped(trimmed) {
-		return false
-	}
-	if isUnknownStructuredInput(trimmed) {
-		return false
+	if isToolResultTurn(trimmed) || isCommandShaped(trimmed) || isUnknownStructuredInput(trimmed) {
+		return WhiffReasonPromptIneligible
 	}
 
 	// A prompt made only of punctuation or symbols has no reliable retrieval
 	// signal. Treat it as unknown rather than spending a retrieval call on it.
 	for _, r := range trimmed {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return true
+			return ""
 		}
 	}
-	return false
+	return WhiffReasonPromptIneligible
 }
 
 func isGreetingPrompt(s string) bool {

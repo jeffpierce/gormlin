@@ -84,11 +84,13 @@ func TestBootstrapTurnKeepsHandoffAndStubsOverWhiffs(t *testing.T) {
 	if envelope.Bootstrap == nil || envelope.Bootstrap.Handoff == nil || envelope.Bootstrap.Handoff.ID != boot.Handoff.ID {
 		t.Fatalf("the handoff lost to whiffs: %d whiffs sent, bootstrap=%+v", len(envelope.Whiffs), envelope.Bootstrap)
 	}
-	stubs := len(envelope.Bootstrap.Recent) + len(envelope.Bootstrap.Project) + len(envelope.Bootstrap.Sessions) +
-		len(envelope.Bootstrap.About) + len(envelope.Bootstrap.Shared)
-	all := len(boot.Recent) + len(boot.Project) + len(boot.Sessions) + len(boot.About) + len(boot.Shared)
-	if len(envelope.Whiffs) > 0 && stubs < all {
-		t.Fatalf("%d whiffs were kept while %d of %d bootstrap stubs were cut", len(envelope.Whiffs), all-stubs, all)
+	// A stub may stay out while a whiff is sent only if the stub could not
+	// fit even with every whiff gone: the whiff took room the stub never had.
+	missing := missingStubs(boot, envelope)
+	for _, cut := range missing {
+		if len(envelope.Whiffs) > 0 && fitsWithoutWhiffs(t, envelope, cut) {
+			t.Fatalf("stub %s:%d lost to %d whiffs", cut.arm, cut.stub.ID, len(envelope.Whiffs))
+		}
 	}
 	prepared := logLine(lines, "palace automatic context prepared")
 	if prepared == nil || prepared["handoff_sent"] != true || prepared["level"] != "INFO" {
@@ -96,7 +98,11 @@ func TestBootstrapTurnKeepsHandoffAndStubsOverWhiffs(t *testing.T) {
 	}
 	cuts, _ := prepared["envelope_cut"].(string)
 	named := strings.Split(cuts, ",")
-	if len(named) != len(hits)-len(envelope.Whiffs)+all-stubs || prepared["envelope_cut_cause"] != cutCause {
+	if cuts == "" {
+		named = nil
+	}
+	t.Logf("context_bytes=%v whiffs_sent=%d envelope_cut=%s stubs_deduped=%v", prepared["context_bytes"], len(envelope.Whiffs), cuts, prepared["stubs_deduped"])
+	if len(named) != len(hits)-len(envelope.Whiffs)+len(missing) || (len(named) > 0 && prepared["envelope_cut_cause"] != cutCause) {
 		t.Fatalf("prepared line does not name every cut: %v", prepared)
 	}
 	seenStub := false

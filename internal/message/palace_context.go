@@ -140,7 +140,7 @@ func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, t
 	result, err := a.palaceTurnContext.PreparePalaceTurnContext(seam.WithPalacePromptSensitivity(ctx, sensitivity), seam.PalaceTurnContextRequest{
 		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
 		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
-		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure,
+		Bootstrap: bootstrap, Prompt: prompt, PersonalDatabaseFailure: turn.personalFailure, Estimate: estimate,
 	})
 	if err != nil {
 		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,

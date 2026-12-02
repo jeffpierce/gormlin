@@ -5,15 +5,18 @@ package palace
 //
 // c25eb8ffe estimated a corpus as its memories' subject+content+64 bytes: 3.6 MB
 // for six warmed databases whose corpora measured ~56 MB of heap
-// (w2rank_review2 R5). The text is not even the corpus's own (pool values share
-// their strings with the View's snapshot); what it owns is maps: four fields'
-// term -> document -> count maps, a small inner map per distinct term, the
-// document-frequency and length maps, the pool map, and the anchor index. Each
+// (w2rank_review2 R5). The corpus owns everything it retains: the pool's
+// Memory values with their text, keywords and vectors (the only owner once the
+// recall's View is released; recall_corpus_memory_bytes.go), and the maps it
+// builds: four fields' term -> document -> count maps, a small inner map per
+// distinct term, the document-frequency and length maps, the pool map, and the
+// anchor index. Each
 // map's cost is computed from Go's swiss-table layout (a 48-byte header, groups
 // of 8 slots with an 8-byte control word, 7/8 load, tables of at most 1024
 // slots, elements over 128 bytes stored out of line) and every allocation is
 // rounded to the allocator's size class. recall_corpus_footprint_test.go checks
-// the result against a measured heap delta.
+// the result against the heap freed when a corpus built the way production
+// builds it is dropped.
 
 import "unsafe"
 
@@ -27,10 +30,10 @@ const (
 	goSliceHeader      = int64(unsafe.Sizeof([]int64(nil)))
 )
 
-// recallCorpusSize splits a corpus's heap into what it owns and the memory
-// text it shares with the snapshot it was built from.
+// recallCorpusSize is a corpus's whole heap (owned) and, within it, the pool's
+// memory text and vectors.
 type recallCorpusSize struct {
-	owned, sharedText int64
+	owned, text, vectors int64
 }
 
 func recallCorpusBytes(corpus *recallCorpus) int64 { return measureRecallCorpus(corpus).owned }
@@ -43,7 +46,9 @@ func measureRecallCorpus(corpus *recallCorpus) recallCorpusSize {
 	memorySize := int64(unsafe.Sizeof(Memory{}))
 	size.owned += goMapBytes(len(corpus.pool), 8, memorySize)
 	for _, memory := range corpus.pool {
-		size.sharedText += int64(len(memory.Subject) + len(memory.Content))
+		text, vectors, other := memoryHeapBytes(memory)
+		size.text, size.vectors = size.text+text, size.vectors+vectors
+		size.owned += text + vectors + other
 	}
 	edgeSize := int64(unsafe.Sizeof(ClassedSemanticEdge{}))
 	size.owned += goAllocBytes(int64(cap(corpus.authorityClaims))*edgeSize) + goAllocBytes(int64(cap(corpus.graphClaims))*edgeSize)

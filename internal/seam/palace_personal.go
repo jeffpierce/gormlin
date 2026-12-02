@@ -48,6 +48,9 @@ type PalaceTurnContextRequest struct {
 	// PersonalDatabaseFailure is an operation-local, closed first-use cause.
 	// Read-only estimates leave it empty and never create the database.
 	PersonalDatabaseFailure string
+	// Estimate marks the context meter's next-request estimate: nothing is
+	// sent, so what the context would carry or cut is logged at DEBUG only.
+	Estimate bool
 }
 
 type PalaceTurnContext struct {

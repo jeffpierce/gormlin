@@ -122,6 +122,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
+	data.deduped = dedupeBootstrapStubs(data.Bootstrap)
 	session, topic := "chat:"+string(req.ConversationID), promptTopic(req.Prompt)
 	if len(req.Prompt) >= minPromptBytes {
 		switch {
@@ -177,7 +178,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			if !hasContextData(rendered, out.BootstrapRead) {
 				envelope = reportEnvelope("", rendered)
 			}
-			envelope.logCuts(s.log, req)
+			envelope.logCuts(ctx, s.log, req)
 			// Session habituation already ruled before the pack (Skip above), so
 			// a held-back memory gave its slot away; only what renders is recorded.
 			out.WhiffCount = len(rendered.Whiffs)
@@ -189,7 +190,12 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		}
 	}
 	if !failed.any() {
-		s.log.Info("palace automatic context prepared", append([]any{"module", "palace", "config_revision", req.ConfigRevision,
+		// The context meter's estimate sends nothing: its receipt is DEBUG.
+		level := slog.LevelInfo
+		if req.Estimate {
+			level = slog.LevelDebug
+		}
+		s.log.Log(ctx, level, "palace automatic context prepared", append([]any{"module", "palace", "config_revision", req.ConfigRevision, "estimate", req.Estimate,
 			"conversation_id", req.ConversationID, "bootstrap_read", out.BootstrapRead,
 			"whiff_count", out.WhiffCount, "omitted_count", out.OmittedCount,
 			"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
@@ -203,7 +209,8 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		"bootstrap_elapsed_ms", data.BootstrapMS, "whiff_elapsed_ms", data.WhiffMS,
 		"bootstrap_cause_type", data.BootstrapCause, "whiff_cause_type", data.WhiffCause,
 		"personal_cause_type", data.PersonalCause, "routing_status", out.RoutingStatus,
-		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","))
+		"context_bytes", envelope.bytes, "handoff_sent", envelope.handoffSent, "envelope_cut", strings.Join(envelope.cuts, ","),
+		"stubs_deduped", strings.Join(data.deduped, ","), "estimate", req.Estimate)
 	return out, failed
 }
 

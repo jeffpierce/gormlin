@@ -120,6 +120,10 @@ const (
 	WhiffReasonHabituated         WhiffReason = "unchanged_repeat_suppressed"
 	WhiffReasonDegradedFailClosed WhiffReason = "degraded_embedder_fail_closed"
 	WhiffReasonOverQuota          WhiffReason = "beyond_max_hits"
+
+	// A prompt of bare acknowledgements ('nice', 'great job, thanks') says
+	// nothing to look up (whiff_eligibility_ack.go).
+	WhiffReasonPromptAcknowledgement WhiffReason = "prompt_acknowledgement"
 )
 
 // WhiffAdmissionThreshold reports the score floor a candidate must clear.

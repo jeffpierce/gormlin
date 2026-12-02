@@ -1,6 +1,7 @@
 package palacecontext
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 
@@ -24,10 +25,11 @@ type envelopeReport struct {
 	handoffSent bool
 	handoffID   int64
 	cuts        []string
+	deduped     []string
 }
 
 func reportEnvelope(text string, rendered contextEnvelope) envelopeReport {
-	report := envelopeReport{bytes: len(text), cuts: rendered.cuts}
+	report := envelopeReport{bytes: len(text), cuts: rendered.cuts, deduped: rendered.deduped}
 	if text != "" && rendered.Bootstrap != nil && rendered.Bootstrap.Handoff != nil {
 		report.handoffSent, report.handoffID = true, rendered.Bootstrap.Handoff.ID
 	}
@@ -43,6 +45,9 @@ func (r envelopeReport) attrs() []any {
 	if len(r.cuts) > 0 {
 		attrs = append(attrs, "envelope_cut", strings.Join(r.cuts, ","), "envelope_cut_cause", cutCause)
 	}
+	if len(r.deduped) > 0 {
+		attrs = append(attrs, "stubs_deduped", strings.Join(r.deduped, ","))
+	}
 	return attrs
 }
 
@@ -51,12 +56,18 @@ func (r envelopeReport) attrs() []any {
 // bootstrap stub, the previous handoff's stub - happened and is named at INFO
 // on the prepared line (attrs); on the snapshot of 2026-12-01 12:46 the prime
 // bootstrap alone is ~25 KB, so stubs are cut on every session start and a
-// WARN there would page on every start with nothing about to break.
-func (r envelopeReport) logCuts(log *slog.Logger, req seam.PalaceTurnContextRequest) {
+// WARN there would page on every start with nothing about to break. The
+// context meter's estimate sends nothing, so on an estimate the same line is
+// DEBUG (w2fix D4: the ERROR fired on every meter refresh).
+func (r envelopeReport) logCuts(ctx context.Context, log *slog.Logger, req seam.PalaceTurnContextRequest) {
+	level := slog.LevelError
+	if req.Estimate {
+		level = slog.LevelDebug
+	}
 	for _, cut := range r.cuts {
 		if strings.HasPrefix(cut, cutHandoff+":") {
-			log.Error("palace automatic context cut the handoff", "module", "palace", "config_revision", req.ConfigRevision,
-				"conversation_id", req.ConversationID, "cause_type", cutCause, "handoff_cut", cut,
+			log.Log(ctx, level, "palace automatic context cut the handoff", "module", "palace", "config_revision", req.ConfigRevision,
+				"conversation_id", req.ConversationID, "cause_type", cutCause, "handoff_cut", cut, "estimate", req.Estimate,
 				"context_bytes", r.bytes, "envelope_cut", strings.Join(r.cuts, ","))
 		}
 	}

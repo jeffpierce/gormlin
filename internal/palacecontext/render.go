@@ -25,9 +25,12 @@ type contextEnvelope struct {
 	Whiffs          modelWhiffHits                `json:"whiffs,omitempty"`
 	WhiffsTruncated bool                          `json:"whiffs_truncated,omitempty"`
 	OmittedCount    int                           `json:"omitted_count"`
-	// cuts names every record boundedJSON dropped to fit the bound, in the
+	// cuts names every record boundedJSON left out to fit the bound, in the
 	// order it dropped them (envelope_cuts.go logs them).
 	cuts []string
+	// deduped names the bootstrap stubs a later role repeated from an earlier
+	// one and were sent once (bootstrap_dedupe.go).
+	deduped []string
 }
 
 // modelWhiffHits preserves admission order for bounding and habituation. Only
@@ -62,21 +65,25 @@ func cloneHits(hits []palace.WhiffRenderedHit) []palace.WhiffRenderedHit {
 
 // boundedJSON drops complete records only. The contract's 16 KiB bound is on
 // the whole UTF-8 JSON value; bodies, subjects and provenance are never sliced.
+// Once it fits, every dropped record that still fits goes back (refill).
 func boundedJSON(data contextEnvelope) (string, contextEnvelope, error) {
 	data = cloneEnvelope(data)
+	truncatedIn := data.WhiffsTruncated
+	var dropped []envelopeCut
 	for {
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return "", data, err
 		}
 		if len(raw) <= maxContextJSONBytes {
-			return string(raw), data, nil
+			return refill(string(raw), data, dropped, truncatedIn)
 		}
 		cut := dropOne(&data)
-		if cut == "" {
+		if cut.name == "" {
 			return "", data, errors.New("automatic Palace context metadata exceeds 16 KiB")
 		}
-		data.cuts = append(data.cuts, cut)
+		dropped = append(dropped, cut)
+		data.cuts = append(data.cuts, cut.name)
 		data.OmittedCount++
 	}
 }
@@ -110,39 +117,33 @@ func cloneEnvelope(in contextEnvelope) contextEnvelope {
 // lowest-admitted first: a session's orientation (stubs, then the previous
 // handoff, then the handoff itself) never loses to a whiff (w2rank_review2 R1:
 // twelve whiffs pushed the prime handoff and all six stubs out of a bootstrap
-// turn). It returns "" when nothing is left to drop.
-func dropOne(data *contextEnvelope) string {
+// turn). It returns a cut with no name when nothing is left to drop.
+func dropOne(data *contextEnvelope) envelopeCut {
 	if n := len(data.Whiffs); n > 0 {
 		last := data.Whiffs[n-1]
 		data.Whiffs = data.Whiffs[:n-1]
 		data.WhiffsTruncated = true
-		return cutWhiff + ":" + last.Database + ":" + strconv.FormatInt(last.MemoryID, 10)
+		return envelopeCut{name: cutWhiff + ":" + last.Database + ":" + strconv.FormatInt(last.MemoryID, 10), whiff: &last}
 	}
 	boot := data.Bootstrap
 	if boot == nil {
-		return ""
+		return envelopeCut{}
 	}
-	for _, arm := range []struct {
-		name, database string
-		rows           *[]seam.PalaceBootstrapStub
-	}{{"recent", boot.Scope.Personal, &boot.Recent}, {"project", boot.Scope.Project, &boot.Project},
-		{"sessions", boot.Scope.Sessions, &boot.Sessions}, {"about", boot.Scope.About, &boot.About},
-		{"shared", boot.Scope.Shared, &boot.Shared}} {
-		if n := len(*arm.rows); n > 0 {
-			id := (*arm.rows)[n-1].ID
-			*arm.rows = (*arm.rows)[:n-1]
-			return arm.name + ":" + arm.database + ":" + strconv.FormatInt(id, 10)
+	for _, arm := range stubDropOrder {
+		rows, database := stubArm(boot, arm)
+		if n := len(*rows); n > 0 {
+			stub := (*rows)[n-1]
+			*rows = (*rows)[:n-1]
+			return envelopeCut{name: arm + ":" + database + ":" + strconv.FormatInt(stub.ID, 10), arm: arm, stub: &stub}
 		}
 	}
-	if boot.PreviousHandoff != nil {
-		id := boot.PreviousHandoff.ID
+	if previous := boot.PreviousHandoff; previous != nil {
 		boot.PreviousHandoff = nil
-		return cutPreviousHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(id, 10)
+		return envelopeCut{name: cutPreviousHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(previous.ID, 10), previous: previous}
 	}
-	if boot.Handoff != nil {
-		id := boot.Handoff.ID
+	if handoff := boot.Handoff; handoff != nil {
 		boot.Handoff = nil
-		return cutHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(id, 10)
+		return envelopeCut{name: cutHandoff + ":" + boot.Scope.Handoff + ":" + strconv.FormatInt(handoff.ID, 10), handoff: handoff}
 	}
-	return ""
+	return envelopeCut{}
 }

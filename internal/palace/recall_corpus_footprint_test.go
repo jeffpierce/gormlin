@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // buildFootprintCorpus is buildRecallCorpus's pool, statistics and anchor
@@ -26,23 +28,25 @@ func buildFootprintCorpus(memories []Memory) *recallCorpus {
 	return corpus
 }
 
-// measuredCorpusHeap is the live heap a corpus adds over memories that are
-// already allocated: the bytes the footprint must report.
-func measuredCorpusHeap(memories []Memory) (int64, *recallCorpus) {
-	var before, after runtime.MemStats
+// heapAlloc is the live heap after a full collection.
+func heapAlloc() int64 {
+	var stats runtime.MemStats
 	runtime.GC()
-	runtime.ReadMemStats(&before)
-	corpus := buildFootprintCorpus(memories)
-	runtime.GC()
-	runtime.ReadMemStats(&after)
-	runtime.KeepAlive(memories)
-	return int64(after.HeapAlloc) - int64(before.HeapAlloc), corpus
+	runtime.ReadMemStats(&stats)
+	return int64(stats.HeapAlloc)
 }
 
-// c25eb8ffe reported 3.6 MB for corpora that held ~56 MB (w2rank_review2 R5):
-// the footprint counted memory text, not the maps the corpus builds. The
-// derived size must now land near a measured heap delta.
-func TestRecallCorpusFootprintMatchesMeasuredHeap(t *testing.T) {
+// freedByDropping is the heap freed when drop releases the last reference to
+// what was retained: the bytes a footprint must report.
+func freedByDropping(drop func()) int64 {
+	held := heapAlloc()
+	drop()
+	return held - heapAlloc()
+}
+
+// syntheticFootprintMemories are memories that own their text, keywords and
+// vectors, as gob-decoded snapshot memories do.
+func syntheticFootprintMemories() []Memory {
 	rng := rand.New(rand.NewSource(7))
 	vocabulary := make([]string, 6000)
 	for i := range vocabulary {
@@ -54,20 +58,38 @@ func TestRecallCorpusFootprintMatchesMeasuredHeap(t *testing.T) {
 		for j := range words {
 			words[j] = vocabulary[int(rng.ExpFloat64()*900)%len(vocabulary)]
 		}
-		memories[i] = Memory{ID: int64(i + 1), MemoryType: "note", Subject: strings.Join(words[:8], " "),
-			Content: strings.Join(words, " ") + fmt.Sprintf(" see notes:%d and runRecall_%d", i, i%50),
-			Keywords: []string{words[0], words[1]}}
+		vector := make([]float32, 384)
+		for j := range vector {
+			vector[j] = rng.Float32()
+		}
+		memories[i] = Memory{ID: int64(i + 1), MemoryType: strings.Clone("note"), Subject: strings.Join(words[:8], " "),
+			Content:  strings.Join(words, " ") + fmt.Sprintf(" see notes:%d and runRecall_%d", i, i%50),
+			Keywords: []string{strings.Clone(words[0]), strings.Clone(words[1])}, Vector: vector}
 	}
-	measured, corpus := measuredCorpusHeap(memories)
-	derived := measureRecallCorpus(corpus).owned
-	t.Logf("measured %d bytes, derived %d bytes (%.2fx)", measured, derived, float64(derived)/float64(measured))
-	if measured <= 0 || float64(derived) < 0.75*float64(measured) || float64(derived) > 1.33*float64(measured) {
-		t.Fatalf("derived footprint %d bytes is not within 0.75x-1.33x of the measured %d bytes", derived, measured)
+	return memories
+}
+
+// w2fix review D2: production frees 59.0 MB when six retained corpora drop,
+// and 8827a87e5's footprint said 48.5 MB (0.82x) because it left out the pool's
+// text and vectors, which the corpus alone keeps alive once the View is
+// released. Its test kept the memories alive itself, so it never saw that.
+// The corpus is built here from memories nothing else holds, and the derived
+// size must match the heap freed when the corpus drops.
+func TestRecallCorpusFootprintMatchesFreedHeap(t *testing.T) {
+	corpus := buildFootprintCorpus(syntheticFootprintMemories())
+	size := measureRecallCorpus(corpus)
+	freed := freedByDropping(func() { corpus = nil })
+	ratio := float64(size.owned) / float64(max(1, freed))
+	t.Logf("freed %d bytes, derived %d bytes (text %d, vectors %d) = %.3fx", freed, size.owned, size.text, size.vectors, ratio)
+	if freed <= 0 || ratio < 0.9 || ratio > 1.1 {
+		t.Fatalf("derived footprint %d bytes is not within 0.9x-1.1x of the %d bytes freed", size.owned, freed)
 	}
 }
 
-// With GORMLIN_FOOTPRINT_SNAPSHOT set to a Palace snapshot directory, the
-// same comparison runs over a COPY of every database in it.
+// With GORMLIN_FOOTPRINT_SNAPSHOT set to a Palace snapshot directory and
+// GORMLIN_FOOTPRINT_DATABASES to a comma list, a COPY of the snapshot is
+// recalled over the way the whiff does (RecallMany with the retain cache), and
+// Footprint is compared with the heap freed when the retained corpora drop.
 func TestRecallCorpusFootprintOnSnapshot(t *testing.T) {
 	src := os.Getenv("GORMLIN_FOOTPRINT_SNAPSHOT")
 	if src == "" {
@@ -89,29 +111,30 @@ func TestRecallCorpusFootprintOnSnapshot(t *testing.T) {
 			}
 		}
 	}
-	ctx := context.Background()
-	store, err := Open(ctx, dir, "prime", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store, err := Open(context.Background(), dir, "prime", discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var totalMeasured, totalDerived int64
-	for _, database := range strings.Split(os.Getenv("GORMLIN_FOOTPRINT_DATABASES"), ",") {
-		view, err := store.AcquireView(ctx, database)
-		if err != nil {
-			t.Fatalf("%s: %v", database, err)
-		}
-		var memories []Memory
-		_ = view.EachMemory(ctx, func(m Memory) bool {
-			if !m.IsArchived {
-				memories = append(memories, m)
-			}
-			return true
-		})
-		measured, corpus := measuredCorpusHeap(memories)
-		size := measureRecallCorpus(corpus)
-		view.Release()
-		totalMeasured, totalDerived = totalMeasured+measured, totalDerived+size.owned
-		t.Logf("%s: %d memories, measured %d bytes, derived %d bytes, shared text %d bytes", database, len(memories), measured, size.owned, size.sharedText)
+	databases := strings.Split(os.Getenv("GORMLIN_FOOTPRINT_DATABASES"), ",")
+	recall := NewRecallService(store, nil, nil, nil, discard)
+	if _, err := recall.RecallMany(withRecallCorpusCache(context.Background()), seam.PalaceRecallManyRequest{
+		Databases: databases, RecallOptions: seam.RecallOptions{Query: "palace whiff handoff", Limit: 20}}); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("total: measured %d bytes, derived %d bytes (%.2fx)", totalMeasured, totalDerived, float64(totalDerived)/float64(max(1, totalMeasured)))
+	var reported int64
+	for _, database := range databases {
+		footprint := recall.Footprint(database)
+		reported += footprint.ApproxBytes
+		t.Logf("%s: %d memories, footprint %d bytes", database, footprint.Entries, footprint.ApproxBytes)
+	}
+	freed := freedByDropping(func() {
+		recall.corpora.mu.Lock()
+		recall.corpora.slots = nil
+		recall.corpora.mu.Unlock()
+	})
+	t.Logf("total: freed %d bytes, footprint %d bytes (%.3fx)", freed, reported, float64(reported)/float64(max(1, freed)))
+	if freed <= 0 || float64(reported) < 0.9*float64(freed) || float64(reported) > 1.1*float64(freed) {
+		t.Fatalf("footprint %d bytes is not within 0.9x-1.1x of the %d bytes freed", reported, freed)
+	}
 }

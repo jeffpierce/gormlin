@@ -18,3 +18,16 @@ func TestAcknowledgementPromptsAreIneligible(t *testing.T) {
 		}
 	}
 }
+
+// The gate's receipt names an acknowledgement as one (w2fix D5); control words
+// and greetings keep prompt_ineligible.
+func TestAcknowledgementDeclineHasItsOwnReason(t *testing.T) {
+	for prompt, want := range map[string]WhiffReason{"nice": WhiffReasonPromptAcknowledgement,
+		"great job, thanks": WhiffReasonPromptAcknowledgement, "is that good?": WhiffReasonPromptAcknowledgement,
+		"thanks": WhiffReasonPromptIneligible, "hello": WhiffReasonPromptIneligible, "git status": WhiffReasonPromptIneligible,
+		"birthday?": WhiffReasonAdmittedThreshold} {
+		if got := NewPromptEligibilityStage(prompt).Evaluate(nil).Reason; got != want {
+			t.Errorf("prompt %q: reason %q, want %q", prompt, got, want)
+		}
+	}
+}
