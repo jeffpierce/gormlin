@@ -14,13 +14,15 @@ var (
 	summaryCredentialFlagPattern = regexp.MustCompile(`(?i)((?:--?(?:cookie|password|passwd|token|secret|api[-_]?key|authorization|auth|user(?:name)?|data(?:-raw|-binary)?|body|content|json|input)|-d|-u)(?:\s+|=))("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s]+)`)
 	summaryURLCredentialPattern  = regexp.MustCompile(`(?i)(https?://[^/@\s:]+:)[^/@\s]+(@)`)
 	summaryDataURLPattern        = regexp.MustCompile(`(?i)\bdata:(?:[^,\s;]+)?(?:;[^,\s]*)?,[^,\s]+`)
-	summaryCommonTokenPattern    = regexp.MustCompile(`\b(?:ghp_|github_pat_|xox[baprs]-|AKIA)[A-Za-z0-9_-]{12,}\b`)
+	// Preserve the summary-only fallback for abbreviated classic GitHub and
+	// long-term AWS credentials. Full provider token patterns live in RedactText.
+	summaryShortTokenPattern = regexp.MustCompile(`\b(?:` + githubClassicPATPrefix + `|` + awsLongTermKeyPrefix + `)[A-Za-z0-9_-]{12,}\b`)
 )
 
 // RedactOperatorSummary redacts a short operator-facing summary of tool
 // arguments: everything RedactText removes, plus credential flags, cookie
 // headers, URL user-info, data URLs, sensitive JSON fields and common
-// provider token prefixes.
+// abbreviated provider token shapes.
 func RedactOperatorSummary(text string) (safe string, count int) {
 	// Balanced JSON must run before regex rules can remove quotes/delimiters.
 	safe, count = redactJSONText(text, true)
@@ -47,7 +49,7 @@ func RedactOperatorSummary(text string) (safe string, count int) {
 		count++
 		return "data URL (content omitted)"
 	})
-	safe = summaryCommonTokenPattern.ReplaceAllStringFunc(safe, func(string) string {
+	safe = summaryShortTokenPattern.ReplaceAllStringFunc(safe, func(string) string {
 		count++
 		return redactedValue
 	})
