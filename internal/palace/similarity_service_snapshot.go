@@ -3,6 +3,7 @@ package palace
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -94,7 +95,16 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 		// A change of the policy VALUES or the cohort: a narrower policy is
 		// re-derived from the raw lists in place; anything else retires the
 		// state and builds in the background.
-		if ok && (selected.stamp.policy != policy || selected.stamp.builtUnder.Cohort != cohort) {
+		changed := ok && (selected.stamp.policy != policy || selected.stamp.builtUnder.Cohort != cohort)
+		if changed && freshness != seam.PalaceSimilarityFreshnessCurrent {
+			// RULING 4 (contracts/catalog/palace-similarity.v1.md): a stamped read
+			// never serves, nor repairs, a state built under a policy that is no
+			// longer configured: it answers empty. The state is kept, so the next
+			// current read or write hook re-derives it without scoring a pair.
+			s.projection.diagnostic("debug", "projection_read", database, selected.stamp.generation, time.Now(), "stamped_empty", "policy_changed",
+				"reader", reader, "config_revision", revision, "built_revision", selected.stamp.builtUnder.ConfigRevision)
+			ok = false
+		} else if changed {
 			err := s.projection.catchUpNow(ctx, database)
 			need, needed := similarityNeedsBuild(err)
 			switch {
