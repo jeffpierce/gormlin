@@ -13,7 +13,7 @@ import (
 
 const (
 	citationCursorMaxBytes = 4096
-	citationCursorVersion  = 2
+	citationCursorVersion  = 3
 )
 
 type citationPageKey struct {
@@ -80,23 +80,26 @@ func citationCursorStale() error {
 		"The Palace citation projection changed after the cursor was issued. Start again without a cursor.", "citation_cursor_stale")
 }
 
-func citationPageQueryStamp(q seam.PalaceCitationsQuery, scope, vocabulary []string) string {
+func citationPageQueryStamp(q seam.PalaceCitationsQuery, scope []string) string {
 	// Bind the interpretation, not the page size. Reordered input scope is
 	// identical once normalized. The cursor grants no access to any view.
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	_ = enc.Encode(struct {
-		Action, Database  string
-		MemoryID          int64
-		IncludeArchived   bool
-		Scope, Vocabulary []string
-	}{q.Action, q.Database, q.MemoryID, q.IncludeArchived, scope, vocabulary})
+		Action, Database string
+		MemoryID         int64
+		IncludeArchived  bool
+		Scope            []string
+	}{q.Action, q.Database, q.MemoryID, q.IncludeArchived, scope})
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func citationPageDataStamp(generations []Generation, crossRevision *uint64) string {
+func citationPageDataStamp(vocabulary []string, generations []Generation, crossRevision *uint64) string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
+	// Catalog changes can change which references are recognized even when
+	// none of the requested databases' generations have changed.
+	_ = enc.Encode(vocabulary)
 	_ = enc.Encode(generations)
 	_ = enc.Encode(crossRevision)
 	return hex.EncodeToString(h.Sum(nil))

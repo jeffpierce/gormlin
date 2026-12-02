@@ -2,6 +2,7 @@ package palace
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -77,9 +78,18 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 		return seam.PalaceCitationsReply{}, err
 	}
 	defer vocabLease.release()
-	queryStamp := citationPageQueryStamp(q, scope, vocabulary)
+	queryStamp := citationPageQueryStamp(q, scope)
 	if cursor.Version != 0 && cursor.QueryStamp != queryStamp {
 		return seam.PalaceCitationsReply{}, citationCursorInvalid()
+	}
+	if cursor.Version != 0 {
+		// A removed database no longer has an authority view to stamp. An
+		// otherwise matching cursor is stale, not a new unavailable query.
+		for _, database := range scope {
+			if !slices.Contains(vocabulary, database) {
+				return seam.PalaceCitationsReply{}, citationCursorStale()
+			}
+		}
 	}
 	var views ViewSet
 	if wide, ok := p.source.(interface {
@@ -106,7 +116,7 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 			return seam.PalaceCitationsReply{}, err
 		}
 	}
-	dataStamp := citationPageDataStamp(generations, cross.revision)
+	dataStamp := citationPageDataStamp(vocabulary, generations, cross.revision)
 	if cursor.Version != 0 && cursor.DataStamp != dataStamp {
 		return seam.PalaceCitationsReply{}, citationCursorStale()
 	}
