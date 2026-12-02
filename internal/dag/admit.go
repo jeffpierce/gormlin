@@ -60,8 +60,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	wt, err := s.provisionWorktree(ctx, run, task, plan.Ordinal, action)
 	if err != nil {
 		if !retry && task.MergeConflict != nil && task.MergeConflict.Resolution != nil && replaceableMergeInputs(err) {
-			_, err = s.supersedeMergeConflict(ctx, run, task, "", err, nil)
-			return seam.DAGAttemptSnapshot{}, mergeSupersessionResult(err)
+			return seam.DAGAttemptSnapshot{}, s.supersedeForAdmission(ctx, run, task, err)
 		}
 		var conflict *mergeConflictRefusal
 		if errors.As(err, &conflict) {

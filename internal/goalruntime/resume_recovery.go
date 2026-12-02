@@ -30,9 +30,6 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 		return false, nil
 	}
 	d, err := r.store.ResumeRecoveryCandidate(ctx, principal, receipt)
-	if errors.Is(err, goals.ErrResumeRevisionChanged) {
-		return true, ResumeNotStarted{Cause: "The goal changed after Resume; no continuation was started."}
-	}
 	if errors.Is(err, goals.ErrContinuationInactive) {
 		return true, ResumeNotStarted{Cause: "a continuation already took over", Joined: true}
 	}
@@ -82,9 +79,6 @@ func (r *Runtime) ReconcileResumeContinuation(ctx context.Context, store resumeW
 			slog.Default().Info("goal resume continuation bound", "module", "goals", "receipt", true, "goal_id", receipt.GoalID, "command_id", receipt.CommandID,
 				"goal_revision", receipt.Revision, "decision_id", d.DecisionID, "continuation_command_id", d.ContinuationCommand, "operation_id", wake.OperationID,
 				"work_origin_id", wake.WorkOriginID, "conversation_id", wake.Destination.ConversationID, "restored", true)
-		}
-		if errors.Is(err, goals.ErrResumeRevisionChanged) {
-			return true, ResumeNotStarted{Cause: "The goal changed after Resume; no continuation was started."}
 		}
 		return true, err
 	case "claimed", "missing":

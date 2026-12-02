@@ -24,13 +24,27 @@ func (s *Store) verifyResolvedAdmissionInputs(ctx context.Context, run *runDoc, 
 	if !replaceableMergeInputs(err) {
 		return err
 	}
-	_, err = s.supersedeMergeConflict(ctx, run, task, "", err, nil)
-	return mergeSupersessionResult(err)
+	return s.supersedeForAdmission(ctx, run, task, err)
 }
 
-func mergeSupersessionResult(err error) error {
+// supersedeForAdmission folds fresh inputs for a hold whose saved inputs went stale during admission.
+// errMergeSuperseded promises that a replacement (or a cleared hold) was written, which is what makes
+// Advance skip the task and wait for the next pass. When the ref moved back so the fresh inputs equal the
+// hold's own, nothing is written: the pass would skip a task that stays ready with no wake to re-admit it.
+// That case is refused with its own cause so the run holds, retries at backoff and names why.
+func (s *Store) supersedeForAdmission(ctx context.Context, run *runDoc, task *taskDoc, cause error) error {
+	receipt, err := s.supersedeMergeConflict(ctx, run, task, "", cause, nil)
 	if err != nil {
 		return err
+	}
+	if receipt.Outcome == "inputs_current" {
+		// The task's own status says it is waiting, with this hold and cause, not ready.
+		waitErr := s.recordMergeAdmissionWait(ctx, run.RunID, task.ID, receipt.HoldID)
+		s.admissionLogger(ctx).Error("DAG admission found the merge inputs current again", "module", "dag", "receipt", true,
+			"run_id", run.RunID, "task_id", task.ID, "hold_id", receipt.HoldID, "input_cause", mergeResolutionCause(cause),
+			"cause", causeMergeInputsRecurred, "task_shown_as", "pending", "wait_recorded", waitErr == nil,
+			"effect", "no replacement was written; this task was not admitted and the run is held, retried at backoff")
+		return errors.Join(held(causeMergeInputsRecurred, "A predecessor ref moved during admission and moved back; no replacement merge hold was written, so admission is retried."), waitErr)
 	}
 	return errMergeSuperseded
 }
