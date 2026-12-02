@@ -3,6 +3,7 @@ package palace
 // similarity_service_snapshot_failed.go - the typed answers of a read against a retained failed build (moved from similarity_service_snapshot.go to keep it under 300 lines).
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -19,6 +20,17 @@ func (p *SimilarityProjection) failedRead(f *similarityFailure, reader, answer s
 		"attempt", f.attempt, "retry_after_ms", time.Until(f.retryAt).Milliseconds(), "answer", answer, "error", f.err)
 	return &seam.PalaceSimilarityDegradation{Mode: seam.PalaceSimilarityDegradationBuilding, Cause: f.cause, Phase: similarityPhaseFailed,
 		OperationID: f.operationID, ElapsedMS: time.Since(f.at).Milliseconds(), Answer: answer}
+}
+
+// catchUpNow brings database's state to its current View on the caller's path:
+// a restamp, a re-derivation or a few rows, never a full build.
+func (p *SimilarityProjection) catchUpNow(ctx context.Context, database string) error {
+	view, err := p.store.AcquireView(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer view.Release()
+	return p.rebuildHeld(ctx, view, true)
 }
 
 func similarityIsStale(err error) bool {

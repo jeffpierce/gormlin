@@ -88,7 +88,7 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 				"reader", reader, "config_revision", revision, "built_revision", selected.stamp.builtUnder.ConfigRevision)
 			ok = false
 		} else if changed && rounds.spent() {
-			ok, cause = false, "stale_rounds" // the burst keeps superseding the re-derive; the old state is under other values: build off this path
+			ok, cause = false, "stale_rounds" // the burst keeps superseding the re-derive; the old state is under other values: no build runs on this read (below)
 		} else if changed {
 			rounds.n++
 			if failed := s.projection.retainedFailure(ctx, database); failed != nil { // inside its backoff: no walk
@@ -115,6 +115,9 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 				}
 				return similaritySelection{}, false, nil, nil
 			}
+			if rounds.seen = append(rounds.seen, projectionDigestPrefix(current.Digest)); rounds.spent() { // every build waited for above spent a round (bugs:561)
+				return similaritySelection{}, false, s.projection.unansweredRead(database, reader, "the budget is spent and no policy-compatible state can answer; no build is started on this read", selected.stamp.generation, nil, rounds), nil
+			}
 			job, failed := s.projection.startOrJoin(ctx, database, cause)
 			if failed != nil { // a retained failure inside its backoff: answer at once, no retry loop
 				return similaritySelection{}, false, s.projection.failedRead(failed, reader, "none"), nil
@@ -128,6 +131,7 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 			if job.err != nil && (attempt >= 2 || !(errors.Is(job.err, context.Canceled) || similarityIsStale(job.err))) {
 				return similaritySelection{}, false, nil, similarityBuildFailed(job)
 			}
+			rounds.n++ // the read goes around again: that spends from the one budget too
 			continue
 		}
 		stale := !ok || selected.stamp.generation.Database != current.Database || selected.stamp.generation.Digest != current.Digest ||
@@ -173,17 +177,6 @@ func (s *SimilarityService) selectForRead(ctx context.Context, database string, 
 			return similaritySelection{}, false, nil, err
 		}
 	}
-}
-
-// catchUpNow brings database's state to its current View on the caller's path:
-// a restamp, a re-derivation or a few rows, never a full build.
-func (p *SimilarityProjection) catchUpNow(ctx context.Context, database string) error {
-	view, err := p.store.AcquireView(ctx, database)
-	if err != nil {
-		return err
-	}
-	defer view.Release()
-	return p.rebuildHeld(ctx, view, true)
 }
 
 func (p *SimilarityProjection) readSelected(ctx context.Context, database string, selected similaritySelection, source int64, opts SimilarityQueryOptions) ([]SimilarityRecord, SimilarityStats, *seam.PalaceScopedIndexCoverageReply, func(), bool, error) {
