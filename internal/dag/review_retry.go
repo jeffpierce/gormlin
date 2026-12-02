@@ -10,7 +10,7 @@ import (
 
 // retryHeldTask orders one more attempt: a chosen pool member or the pinned
 // model for a rejected task (the reviewer then judges the new result), or the
-// reviewer again when it gave no verdict. The ladder bound does not apply.
+// reviewer again when it gave no verdict. The ladder bound does not apply; the attempt limit (maxAttempts) does.
 func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by ruler, out seam.DAGMutation) (seam.DAGMutation, error) {
 	run, err := s.admissionCopyRun(ctx, cmd.RunID)
 	if err != nil {
@@ -19,6 +19,9 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 	x, _, kind, _, err := s.reviewTarget(run, cmd)
 	if err != nil {
 		return out, err
+	}
+	if attemptBoundReached(x) { // admission would refuse ordinal 9; say so now instead of answering review_retried
+		return out, s.refuseAtAttemptBound(cmd.RunID, x, cmd.Action)
 	}
 	if kind == holdKindNoVerdict {
 		return s.queueReviewerRerun(ctx, cmd, by, out)
@@ -67,6 +70,9 @@ func (s *Store) retryHeldTask(ctx context.Context, cmd seam.DAGTaskCommand, by r
 		x, a, _, rv, err := s.reviewTarget(r, cmd)
 		if err != nil {
 			return err
+		}
+		if attemptBoundReached(x) {
+			return s.refuseAtAttemptBound(cmd.RunID, x, cmd.Action)
 		}
 		current := x.Binding.RouteModel
 		switch {
