@@ -2,6 +2,8 @@ package jobcontrol
 
 import (
 	"context"
+	"path"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -122,9 +124,14 @@ func (a *Authority) Output(ctx context.Context, actor seam.JobControlActor, quer
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
-	if _, err := a.Store.Get(ctx, query.JobTarget); err != nil {
+	job, err := a.Store.Get(ctx, query.JobTarget)
+	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
+	// Inspect the resolved executable, not free-form command text or requested
+	// runtime. Direct wsl.exe uses the same host producer as runtime=wsl.
+	executable := path.Base(strings.ReplaceAll(job.Command.Executable, "\\", "/"))
+	query.DecodeWindowsText = query.DecodeWindowsText && strings.EqualFold(executable, "wsl.exe")
 	return a.OutputStore.Read(ctx, query)
 }
 

@@ -26,7 +26,11 @@ type segmentRow struct {
 	source     seam.JobOutputSource
 	data       []byte
 	masked     []bool
-	gapBefore  bool // unretained output lies between this line and the one before it in the log
+	// A model text projection has variable-width display bytes but keeps
+	// the raw byte length and offset map for coverage and pagination.
+	text      []byte
+	widths    []uint8
+	gapBefore bool // unretained output lies between this line and the one before it in the log
 }
 
 func rowFromCoverage(c seam.JobOutputCoverage) captureRow {
@@ -177,7 +181,7 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 	// output that was not retained.
 	finished := coverage.Closed && !coverage.UnobservedTail
 	window := pageWindow{cursor: query.Cursor, through: through, durable: row.durableThrough,
-		context: redactionContextBytes, finished: finished, required: row.retainedBytes > 0}
+		context: redactionContextBytes, finished: finished, required: row.retainedBytes > 0, decodeWindowsText: query.DecodeWindowsText}
 	// Small output is masked whole, once, and every page is cut from that;
 	// larger output reads the page plus each returned stream's context.
 	read := s.projectedSegments
@@ -238,13 +242,21 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		if remaining := maxBytes - dataBytes; take > remaining {
 			take = remaining
 		}
-		part := append([]byte(nil), segment.data[offset:offset+take]...)
 		for _, masked := range segment.masked[offset : offset+take] {
 			if masked {
 				page.RedactedBytes++
 			}
 		}
-		page.Parts = append(page.Parts, seam.JobOutputPart{Start: start, End: start + int64(take), Source: segment.source, Data: part})
+		item := seam.JobOutputPart{Start: start, End: start + int64(take), Source: segment.source}
+		if segment.widths != nil {
+			from := projectedWidth(segment.widths[:offset])
+			to := from + projectedWidth(segment.widths[offset:offset+take])
+			item.Data = append([]byte(nil), segment.text[from:to]...)
+			item.WindowsTextProjected = true
+		} else {
+			item.Data = append([]byte(nil), segment.data[offset:offset+take]...)
+		}
+		page.Parts = append(page.Parts, item)
 		position, dataBytes = start+int64(take), dataBytes+take
 		if take < available {
 			stoppedBeforeEnd = true

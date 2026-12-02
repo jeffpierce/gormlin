@@ -23,7 +23,9 @@ const exactRedactionLines = 64 << 10
 
 // maxWholeOutputs is how many masked whole outputs are remembered. Masking
 // 8 MiB takes over a second and a read is many pages; each remembered output
-// can hold twice exactRedactionBytes (the bytes and which of them are masked).
+// can hold twice exactRedactionBytes (bytes and mask). The optional Windows
+// text view additionally keeps decoded bytes and a byte-width map. Its cache
+// key is separate, so raw bridge and evidence readers cannot see that view.
 const maxWholeOutputs = 2
 
 // wholeState is the state of a capture and its log that a masked whole output
@@ -48,9 +50,10 @@ func (a wholeState) same(b wholeState) bool {
 
 // wholeOutput is one job's output masked whole and the state it was read at.
 type wholeOutput struct {
-	target seam.JobTarget
-	state  wholeState
-	lines  projection
+	target            seam.JobTarget
+	decodeWindowsText bool
+	state             wholeState
+	lines             projection
 }
 
 func masksWhole(row captureRow) bool {
@@ -82,7 +85,7 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 	if known {
 		s.wholeMu.Lock()
 		for _, kept := range s.whole {
-			if kept.target == target && kept.state.same(state) {
+			if kept.target == target && kept.decodeWindowsText == w.decodeWindowsText && kept.state.same(state) {
 				s.wholeMu.Unlock()
 				return kept.lines.pageOf(w.through), nil
 			}
@@ -91,7 +94,7 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 	}
 	began := time.Now()
 	all, err := s.projectedSegments(ctx, target, pageWindow{through: w.durable, durable: w.durable, context: w.durable + 1,
-		finished: w.finished, required: w.required})
+		finished: w.finished, required: w.required, decodeWindowsText: w.decodeWindowsText})
 	if err != nil {
 		return all, err
 	}
@@ -101,14 +104,14 @@ func (s *Store) wholeProjection(ctx context.Context, target seam.JobTarget, w pa
 		s.wholeMu.Lock()
 		kept := s.whole[:0]
 		for _, other := range s.whole {
-			if other.target != target {
+			if other.target != target || other.decodeWindowsText != w.decodeWindowsText {
 				kept = append(kept, other)
 			}
 		}
 		if len(kept) >= maxWholeOutputs {
 			kept = append(kept[:0], kept[len(kept)-maxWholeOutputs+1:]...) // the oldest go
 		}
-		s.whole = append(kept, wholeOutput{target: target, state: state, lines: all})
+		s.whole = append(kept, wholeOutput{target: target, decodeWindowsText: w.decodeWindowsText, state: state, lines: all})
 		s.wholeMu.Unlock()
 	}
 	return all.pageOf(w.through), nil
