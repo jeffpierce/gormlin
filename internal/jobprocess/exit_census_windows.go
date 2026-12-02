@@ -153,5 +153,5 @@ func exitCodeMessage(code uint32) string {
 	if err != nil || n == 0 {
 		return ""
 	}
-	return strings.TrimSpace(windows.UTF16ToString(buf[:n]))
+	return fillInserts(strings.TrimSpace(windows.UTF16ToString(buf[:n])))
 }
