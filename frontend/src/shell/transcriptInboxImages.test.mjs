@@ -172,8 +172,13 @@ test('a later successful render cancels a pending transient image failure', asyn
     reportImageUnavailable(context, uri, png.length, 'Image exceeded its saved size.');
     await new Promise((resolve) => setTimeout(resolve, 0));
     await act(async () => root.render(React.createElement(VerifiedImageView, { image: { uri, mediaType: 'image/png', size: png.length }, alt: 'test image', presentation: context })));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    assert.equal(document.querySelector('img')?.getAttribute('src')?.startsWith('blob:'), true, 'the later render succeeds');
+    const rendered = () => document.querySelector('img')?.getAttribute('src')?.startsWith('blob:');
+    const deadline = performance.now() + 5_000;
+    // Fetch, digest verification, and React commit can take more than one tick.
+    while (!rendered() && performance.now() < deadline) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    assert.equal(rendered(), true, 'the later render succeeds');
     assert.equal(sent.length, 0, 'success itself sends no UI event');
     flushPendingImageFailures(context.conversationId);
     await new Promise((resolve) => setTimeout(resolve, 0));
