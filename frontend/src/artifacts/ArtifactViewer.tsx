@@ -38,7 +38,7 @@ export function ArtifactViewer({ receipt: selected, client, surface = 'artifacts
   const versions = useMemo(() => Array.from({ length: receipt.version }, (_, index) => receipt.version - index), [receipt.version]);
   async function switchVersion(version: number) {
     try { const next = parseArtifactReceipt(await client.read(receipt.id, version)); if (!next) throw new Error('receipt_invalid'); setReceipt(next); setPreview(null); setPage(1); setOffset(0); setSheet(''); setSource(false); }
-    catch (cause) { setError(artifactFailure(receipt, cause, surface)); }
+    catch (cause) { setError(artifactFailure({ ...receipt, version }, cause, surface)); }
   }
   async function more(options: { sheet?: string; row_offset?: number }) {
     setSheet(options.sheet ?? sheet); setOffset(options.row_offset ?? 0);
