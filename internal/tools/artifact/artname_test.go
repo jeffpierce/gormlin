@@ -68,3 +68,23 @@ func TestExplicitFilenameWinsForTextPath(t *testing.T) {
 		t.Errorf("update got %s (%s), want notes.txt (text)", updated.Filename, updated.Family)
 	}
 }
+
+func TestExplicitFilenamePreservesLanguageHint(t *testing.T) {
+	for _, tc := range []struct{ name, language, content string }{
+		{"script.txt", "python", "print('hello')\n"},
+		{"build.gradle", "groovy", "println 'hello'\n"},
+		{"program.go", "go", "package main\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ctx := testStore(t), testContext("")
+			created := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "create", "filename": tc.name, "language": tc.language, "content": tc.content}))
+			if created.Filename != tc.name || created.Family != "code" || created.Language != tc.language {
+				t.Errorf("create got %s/%s/%q, want %s/code/%q", created.Filename, created.Family, created.Language, tc.name, tc.language)
+			}
+			updated := decodeReceipt(t, call(t, s, ctx, map[string]any{"action": "update", "id": created.ID, "filename": tc.name, "language": tc.language, "content": tc.content}))
+			if updated.Filename != tc.name || updated.Family != "code" || updated.Language != tc.language {
+				t.Errorf("update got %s/%s/%q, want %s/code/%q", updated.Filename, updated.Family, updated.Language, tc.name, tc.language)
+			}
+		})
+	}
+}

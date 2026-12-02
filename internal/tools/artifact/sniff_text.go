@@ -17,6 +17,9 @@ func sniffText(data []byte, name string, ext detected, known bool, familyHint, k
 			ext.extension = strings.ToLower(suffix)
 			return ext
 		}
+		if languageHint != "" {
+			return detected{"code", "text/plain", strings.ToLower(suffix), languageHint}
+		}
 		return detected{"text", "text/plain", strings.ToLower(suffix), ""}
 	}
 	sample := data[:min(len(data), 8192)]
