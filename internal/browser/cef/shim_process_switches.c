@@ -65,4 +65,7 @@ void CEF_CALLBACK shim_app_on_before_command_line_processing(
     command_line->append_switch(command_line, &sw);
   }
   shim_apply_callhome_switches(command_line);
+  /* CEF hands this callback its own reference (app cpptoc), as it does
+   * on_before_child_process_launch's (gormlin_bugs:591). */
+  command_line->base.release(&command_line->base);
 }

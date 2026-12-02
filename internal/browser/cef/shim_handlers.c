@@ -28,6 +28,8 @@
 
 /* shim_render_crash.c (crash handling); shim_client_init is its only caller. */
 void shim_render_crash_install(cef_client_t* client);
+/* shim_loading.c: the load handler's callbacks. */
+void shim_load_install(cef_load_handler_t* load);
 
 /* --- generic atomic ref-counting ---
  * Every CEF struct places cef_base_ref_counted_t as its first member, so a
@@ -60,12 +62,23 @@ static cef_load_handler_t* g_load = NULL;
 static cef_download_handler_t* g_download = NULL;
 static cef_browser_process_handler_t* g_bph = NULL;
 
+/* CEF hands each display-handler callback its own reference to browser and
+ * frame (libcef_dll/cpptoc/display_handler_cpptoc.cc wraps them per call);
+ * each releases them once, on every exit (gormlin_bugs:591). The life-span
+ * callbacks below only borrow theirs: shim_lifecycle_client.c's proxy owns
+ * and releases them (CALLBACK_REFS.md). */
+static void release_display_args(cef_browser_t* browser, cef_frame_t* frame) {
+  if (frame != NULL) frame->base.release(&frame->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+}
+
 static void CEF_CALLBACK on_fullscreen_mode_change(cef_display_handler_t* self,
                                                    cef_browser_t* browser,
                                                    int fullscreen) {
   (void)self;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_FULLSCREEN, NULL, fullscreen);
+  release_display_args(browser, NULL);
 }
 
 void shim_context_menu_install(cef_client_t* client);
@@ -87,27 +100,26 @@ static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
       g_window->set_title(g_window, title);
     shim_emit_event(h, SHIM_EV_TITLE, title, 0);
   }
+  release_display_args(browser, NULL);
 }
 
 static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
                                            cef_browser_t* browser,
                                            cef_frame_t* frame,
                                            const cef_string_t* url) {
+  int h;
   (void)self;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (frame == NULL || !frame->is_main(frame)) goto done;
+  h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h == 0) shim_popup_address(browser, url);
   if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, shim_address_entry_has_post_data(browser));
   if (h != 0) shim_native_address_change(h, browser, frame, url);
+done:
+  release_display_args(browser, frame);
 }
 
-static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
-                                           cef_browser_t* browser,
-                                           cef_log_severity_t level,
-                                           const cef_string_t* message,
-                                           const cef_string_t* source,
-                                           int line) {
-  (void)self; (void)level;
+static int console_message(cef_browser_t* browser, const cef_string_t* message,
+                           const cef_string_t* source, int line) {
   /* A secure page's console stays in the page: never Go, never cef.log. */
   if (shim_secure_browser(browser)) return 1;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
@@ -135,6 +147,18 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
   goCefEvent(h, SHIM_EV_CONSOLE, buf, (int)n, line);
   free(buf);
   return 0;
+}
+
+static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
+                                           cef_browser_t* browser,
+                                           cef_log_severity_t level,
+                                           const cef_string_t* message,
+                                           const cef_string_t* source,
+                                           int line) {
+  (void)self; (void)level;
+  int suppressed = console_message(browser, message, source, line);
+  release_display_args(browser, NULL);
+  return suppressed;
 }
 
 static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
@@ -174,47 +198,6 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
     shim_linux_content_closed();
 #endif
   }
-}
-
-static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
-                                     cef_browser_t* browser, cef_frame_t* frame,
-                                     int httpStatusCode) {
-  (void)self;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
-  shim_page_canvas_load_end(browser, frame);
-  if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);
-  if (h != 0) shim_branding_load(h, frame);
-  if (h != 0) shim_ext_load_end(browser, frame, h);
-}
-
-static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
-                                       cef_browser_t* browser, cef_frame_t* frame,
-                                       cef_transition_type_t transitionType) {
-  (void)self;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  shim_page_canvas_apply(browser, frame);
-  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
-  if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
-  if (h != 0) {
-    shim_native_document_commit(h, browser, frame, transitionType);
-    shim_presentation_event(SHIM_PRESENTATION_NAVIGATION_COMMIT, h);
-  }
-}
-
-static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
-                                       cef_browser_t* browser,
-                                       cef_frame_t* frame,
-                                       cef_errorcode_t errorCode,
-                                       const cef_string_t* errorText,
-                                       const cef_string_t* failedUrl) {
-  (void)self;
-  if (frame == NULL || !frame->is_main(frame)) return;
-  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
-  if (h != 0) shim_ext_load_error(h, (int)errorCode, errorText);
-  if (h != 0) shim_emit_event(h, SHIM_EV_LOADERROR, failedUrl, (int)errorCode);
-  if (h != 0) shim_native_document_error(h, browser, frame, errorCode,
-                                         failedUrl);
 }
 
 /* Returning a ref-counted struct from a CEF callback TRANSFERS one reference to
@@ -261,10 +244,7 @@ void shim_client_init(void) {
   g_lifespan->on_after_created = on_after_created;
   g_lifespan->do_close = shim_on_do_close;
   g_lifespan->on_before_close = on_before_close;
-	g_load->on_load_end = on_load_end;
-	g_load->on_loading_state_change = shim_on_loading_state_change;
-  g_load->on_load_start = on_load_start;
-  g_load->on_load_error = on_load_error;
+  shim_load_install(g_load);
   g_client->get_display_handler = get_display_handler;
   g_client->get_life_span_handler = get_life_span_handler;
   g_client->get_load_handler = get_load_handler;

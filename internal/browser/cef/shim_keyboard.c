@@ -33,13 +33,8 @@ extern void shim_native_input_observe(int handle, int phase);
 
 static cef_keyboard_handler_t* g_keyboard = NULL;
 
-static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
-                                         cef_browser_t* browser,
-                                         const cef_key_event_t* event,
-                                         cef_event_handle_t os_event,
-                                         int* is_keyboard_shortcut) {
-  (void)self;
-  (void)os_event;
+static int pre_key_event(cef_browser_t* browser, const cef_key_event_t* event,
+                         int* is_keyboard_shortcut) {
   if (browser == NULL || event == NULL) return 0;
   int trace_handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (trace_handle != 0) shim_focus_trace_key(trace_handle, 3);
@@ -130,6 +125,21 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
   return 1;
 }
 
+/* CEF hands this callback its own browser reference (keyboard_handler
+ * cpptoc); it is released once, after every exit of pre_key_event
+ * (gormlin_bugs:591). */
+static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
+                                         cef_browser_t* browser,
+                                         const cef_key_event_t* event,
+                                         cef_event_handle_t os_event,
+                                         int* is_keyboard_shortcut) {
+  (void)self;
+  (void)os_event;
+  int handled = pre_key_event(browser, event, is_keyboard_shortcut);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return handled;
+}
+
 /* View page source: Ctrl+U on Windows and Linux, Command+Option+U on macOS.
  * It is taken in on_key_event, after the page left the key unhandled, as
  * Chrome does, so a web editor keeps Ctrl+U for underline. Go's shortcut table
@@ -161,8 +171,12 @@ static int search_chord(const cef_key_event_t* event) {
 static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
     cef_browser_t* browser, const cef_key_event_t* event, cef_event_handle_t os_event) {
   (void)self; (void)os_event;
-  if (!browser || !event) return 0;
+  if (!browser) return 0;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* CEF handed this callback its own browser reference (keyboard_handler
+   * cpptoc); the lookup above was its last use (gormlin_bugs:591). */
+  browser->base.release(&browser->base);
+  if (!event) return 0;
   if (h != 0) shim_focus_trace_key(h, 4);
 #if defined(__linux__)
   if (h != 0) shim_native_input_observe(h, NATIVE_INPUT_BROWSER_KEY_POST);

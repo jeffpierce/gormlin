@@ -153,6 +153,9 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
                                      const cef_string_t* url,
                                      const cef_string_t* method) {
   int secure = shim_secure_browser(browser);
+  /* Each download callback owns the references CEF hands it (download_handler
+   * cpptoc) and releases them once; here the check above was the last use. */
+  if (browser != NULL) browser->base.release(&browser->base);
   (void)self;
   (void)method;
   /* CEF invokes this hook for a user-initiated download action. */
@@ -163,13 +166,9 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
   return 1;
 }
 
-static int CEF_CALLBACK on_before_download(
-    cef_download_handler_t* self, cef_browser_t* browser,
-    cef_download_item_t* item, const cef_string_t* suggested_name,
-    cef_before_download_callback_t* callback) {
+static int before_download(cef_browser_t* browser, cef_download_item_t* item,
+    const cef_string_t* suggested_name, cef_before_download_callback_t* callback) {
   int secure = shim_secure_browser(browser);
-  (void)self;
-
   if (secure != 0) { /* never continued: CEF cancels the target it cannot name */
     secure_refused(secure, 2, item, NULL);
     return 1;
@@ -204,10 +203,27 @@ static int CEF_CALLBACK on_before_download(
   return 1;
 }
 
-static void CEF_CALLBACK on_download_updated(
+static void release_download_args(cef_browser_t* browser,
+    cef_download_item_t* item, cef_base_ref_counted_t* callback) {
+  if (callback != NULL) callback->release(callback);
+  if (item != NULL) item->base.release(&item->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+}
+
+static int CEF_CALLBACK on_before_download(
     cef_download_handler_t* self, cef_browser_t* browser,
-    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+    cef_download_item_t* item, const cef_string_t* suggested_name,
+    cef_before_download_callback_t* callback) {
   (void)self;
+  int handled = before_download(browser, item, suggested_name, callback);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
+  return handled;
+}
+
+/* cancel_remember keeps its own reference to callback (add_ref), so the one
+ * CEF handed this call is released here like the others. */
+static void download_updated(cef_browser_t* browser,
+    cef_download_item_t* item, cef_download_item_callback_t* callback) {
   if (item == NULL || item->is_valid == NULL || !item->is_valid(item)) return;
   int secure = shim_secure_browser(browser);
   if (secure != 0) {
@@ -236,6 +252,14 @@ static void CEF_CALLBACK on_download_updated(
   else
     cancel_forget(id);
   report_download(browser, item, state, cancellable, NULL);
+}
+
+static void CEF_CALLBACK on_download_updated(
+    cef_download_handler_t* self, cef_browser_t* browser,
+    cef_download_item_t* item, cef_download_item_callback_t* callback) {
+  (void)self;
+  download_updated(browser, item, callback);
+  release_download_args(browser, item, callback != NULL ? &callback->base : NULL);
 }
 
 void shim_download_install(cef_download_handler_t* handler) {

@@ -7,12 +7,21 @@
 
 static cef_focus_handler_t* focus_handler;
 
+/* CEF hands each focus callback its own browser reference (focus_handler
+ * cpptoc); the handle lookup is its last use, so it is released right after
+ * (gormlin_bugs:591). */
+static int focus_handle(cef_browser_t* browser) {
+  int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  browser->base.release(&browser->base);
+  return handle;
+}
+
 static int CEF_CALLBACK focus_set(cef_focus_handler_t* self,
     cef_browser_t* browser, cef_focus_source_t source) {
   int handle;
   (void)self;
   if (browser == NULL) return 0;
-  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  handle = focus_handle(browser);
   if (handle > 0) shim_focus_trace_browser(handle, 6, (int)source);
   /* A content page the system focuses (click, window activation, traversal,
    * the host's focus of a shown tab) is the operator moving to it; a
@@ -31,7 +40,7 @@ static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
   int handle;
   (void)self;
   if (browser == NULL) return;
-  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  handle = focus_handle(browser);
   if (handle > 0) shim_focus_trace_browser(handle, 7, 0);
 }
 
