@@ -21,7 +21,7 @@ func processDetails(cmd *procspawn.Cmd) (string, int) {
 	return "process_group", cmd.Process.Pid
 }
 
-func configureProcessTree(cmd *procspawn.Cmd) {
+func configureProcessTree(cmd *procspawn.Cmd, _ string) {
 	cmd.SysProcAttr = procgroup.Attr()
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
 }

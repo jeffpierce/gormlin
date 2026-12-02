@@ -210,7 +210,13 @@ func logRuntime(log *slog.Logger, id ID, path string, source Source, probe strin
 func argvPwsh(command string) []string {
 	return []string{"-NoProfile", "-NonInteractive", "-Command", command}
 }
-func argvCmd(command string) []string  { return []string{"/d", "/c", command} }
+func argvCmd(command string) []string { return []string{"/d", "/s", "/c", command} }
+
+// cmd.exe does not consume CRT-escaped argv. With /s /c it removes exactly
+// the wrapping quotes; the shell script inside them must reach it verbatim.
+func windowsCmdCommandLine(executable, command string) string {
+	return `"` + executable + `" /d /s /c "` + command + `"`
+}
 func argvBash(command string) []string { return []string{"-lc", command} }
 func argvSh(command string) []string   { return []string{"-c", command} }
 
