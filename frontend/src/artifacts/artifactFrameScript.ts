@@ -14,8 +14,8 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * (gormlin-artifact-contrast) so the shell can log it, and whether the page paints its own light body or html
  * (gormlin-artifact-page) so the shell can show it as a page.
  * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
- * MutationObserver gathers what changed and, at most once per 250 ms, checks only those elements and what is under them
- * (phase "late"). The observer watches data-gormlin-lift too, so a page that strips a lift has it put back; the pass's
+ * MutationObserver gathers what changed and checks only those elements and what is under them on the next animation
+ * frame (at most every 100 ms; 250 ms when a stylesheet or more than 200 places changed) (phase "late"). The observer watches data-gormlin-lift too, so a page that strips a lift has it put back; the pass's
  * own writes are taken off the observer's queue (takeRecords) so a lift never triggers another pass, and an element is
  * reported once however often it is lifted again. A check that throws is reported once
  * (gormlin-artifact-contrast-error) with its message.
@@ -172,9 +172,12 @@ function frameMain(background: string): void {
     watch.takeRecords();
   };
   // What the page changed since the last pass: added elements (or the parent of added text), restyled elements.
-  const pending = new Set<Element>(); let all = false; let timer = 0;
+  // Checked on the next animation frame, before the new text is painted, when the last late pass was at least 100 ms ago
+  // (250 ms for a whole-page check); otherwise when that gap is up, so a page that changes every frame is checked at
+  // most 10 times a second.
+  const pending = new Set<Element>(); let all = false; let timer = 0; let frame = 0; let lastLate = -1e9;
   const late = (): void => {
-    timer = 0; phase = 'late'; enqueue(all ? undefined : Array.from(pending)); pending.clear(); all = false; run();
+    timer = 0; frame = 0; lastLate = performance.now(); phase = 'late'; enqueue(all ? undefined : Array.from(pending)); pending.clear(); all = false; run();
   };
   const watch = new MutationObserver((records) => {
     for (const r of records) {
@@ -185,7 +188,9 @@ function frameMain(background: string): void {
       if (at && /^(STYLE|LINK|HEAD|HTML)$/.test(at.nodeName)) all = true;
     }
     if (pending.size > 200) all = true;
-    if (!timer && (pending.size || all)) timer = window.setTimeout(late, 250);
+    if (timer || frame || !(pending.size || all)) return;
+    const wait = (all ? 250 : 100) - (performance.now() - lastLate);
+    if (wait <= 0) frame = requestAnimationFrame(late); else timer = window.setTimeout(late, wait);
   });
   const load = (): void => { phase = 'load'; enqueue(); run(); };
   const begin = (): void => {

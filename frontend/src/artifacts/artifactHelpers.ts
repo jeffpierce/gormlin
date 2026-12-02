@@ -33,14 +33,25 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
  * What an artifact frame's contrast pass said (artifactFrameScript): it lifted colors, cleared stale lifts or left
  * elements for its next pass, or its check threw; or the page started or stopped painting its own light body.
  */
-export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late' }
+export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late'; episode: FrameEpisode }
   | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean } | { kind: 'sheet'; removed: number; gaveUp: boolean };
+
+/**
+ * A frame's lift reports come in episodes: the first report after 10 s without one starts an episode (info), the rest
+ * of it are debug with the running count, so a page that adds dark text forever logs info once (jeff:215).
+ */
+export type FrameEpisode = { start: boolean; reports: number };
+export function frameEpisode(state: { last: number; reports: number }, now: number): FrameEpisode {
+  const start = now - state.last >= 10_000; state.last = now; state.reports = start ? 1 : state.reports + 1;
+  return { start, reports: state.reports };
+}
 
 /**
  * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them:
  * info, with the colors this pass added, the total so far, the elements checked, and the phase (late = text the page
  * wrote after it loaded) and the elements still pending (a pass checks at most 3000). A pass that lifted nothing but
  * left elements pending, or finished what an earlier pass left, is info (artifact.contrast_pending; pending=0 means done).
+ * Both are info only at the start of an episode (frameEpisode) and debug for the rest of it.
  * Lifts a pass cleared because the page restyled the element are debug. A check that threw is an error with its
  * message (reported once per frame). A page that paints its own light body is info (artifact.frame_page).
  * A page that removed the frame's lift stylesheet is info the first time (it was put back) and when the frame stops
@@ -63,10 +74,11 @@ export function artifactFrameContrast(receipt: ArtifactReceipt, surface: Artifac
     return;
   }
   const fields = { ...identity(receipt), surface, added: report.added, changed: report.changed, cleared: report.cleared, checked: report.checked,
-    pending: report.pending, drained: report.drained, phase: report.phase, late: report.phase === 'late' };
-  if (report.added > 0) reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface', fields });
+    pending: report.pending, drained: report.drained, phase: report.phase, late: report.phase === 'late', episode_start: report.episode.start, episode_reports: report.episode.reports };
+  const level = report.episode.start ? 'info' : 'debug';
+  if (report.added > 0) reportActiveUIEvent({ level, event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface', fields });
   else if (report.cleared > 0 && report.pending === 0 && !report.drained) reportActiveUIEvent({ level: 'debug', event: 'artifact.contrast_lift_cleared', surface: UI_SURFACE[surface], cause: 'page_restyled_lifted_element', fields });
-  else reportActiveUIEvent({ level: 'info', event: 'artifact.contrast_pending', surface: UI_SURFACE[surface], cause: report.pending > 0 ? 'pass_budget_3000_elements' : 'pending_checked', fields });
+  else reportActiveUIEvent({ level, event: 'artifact.contrast_pending', surface: UI_SURFACE[surface], cause: report.pending > 0 ? 'pass_budget_3000_elements' : 'pending_checked', fields });
 }
 
 /** The operator, or an auto-open for a text artifact, put an artifact in front of the operator (info receipt). */
