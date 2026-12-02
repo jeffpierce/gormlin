@@ -98,7 +98,9 @@ export function measureShell() {
   });
   const codeBlocks = Array.from(document.querySelectorAll('.gormlinArtifact pre'), (pre) => ({ chars: pre.textContent.trim().length, copy: !!pre.closest('div')?.querySelector('button') }));
   const notes = Array.from(document.querySelectorAll('[role=alert]'), (el) => el.textContent.trim().slice(0, 100));
-  const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height) }; });
+  const frames = Array.from(document.querySelectorAll('iframe'), (frame) => { const r = frame.getBoundingClientRect(); const s = getComputedStyle(frame);
+    return { name: frame.name, sandbox: frame.getAttribute('sandbox'), width: Math.round(r.width), height: Math.round(r.height),
+      page_frame: frame.classList.contains('gormlinArtifact__frame--page'), border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, margin: s.margin, shadow: s.boxShadow !== 'none' }; });
   const ring = typeof window.__shotsDiagnostics === 'function' ? window.__shotsDiagnostics() : [];
   const events = ring.filter((e) => /^artifact\./.test(e.kind) && e.kind !== 'artifact.shown').slice(-8).map((e) => ({ kind: e.kind, level: e.level, ...e.fields }));
   // Round-1 results to keep: one card per artifact, no 1969 date, Download a styled control, 12.5px controls.
@@ -109,6 +111,35 @@ export function measureShell() {
     download: download ? { tag: download.tagName.toLowerCase(), border: getComputedStyle(download).borderTopStyle, min_height: getComputedStyle(download).minHeight } : null };
   return { keep, events, sheets, gutters, markdown_code_blocks: codeBlocks, empty_code_blocks: codeBlocks.filter((b) => b.chars === 0).length, notes, frames,
     surface: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim() };
+}
+
+/**
+ * Runs in an artifact frame (awaited): every [data-shots-probe] element's text contrast against the surface it sits on,
+ * sampled once per animation frame for 120 frames (does a lift ever show, does it flicker), and its last colors.
+ */
+export async function measureProbes(fallback) {
+  const probes = Array.from(document.querySelectorAll('[data-shots-probe]'));
+  if (!probes.length) return null;
+  const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const lin = (x) => { const v = x / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = (p) => 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]);
+  const over = (c, bg) => (c[3] >= 1 ? c : [0, 1, 2].map((i) => Math.round(c[i] * c[3] + bg[i] * (1 - c[3]))).concat(1));
+  const base = rgba(fallback || '#000');
+  const read = (el) => {
+    let bg = null; const layers = [];
+    for (let at = el; at; at = at.parentElement) { const c = rgba(getComputedStyle(at).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] >= 1) { bg = layers.pop(); break; } }
+    bg = bg ?? base; while (layers.length) bg = over(layers.pop(), bg);
+    const s = getComputedStyle(el); const fg = over(rgba(s.color), bg); const x = lum(fg); const y = lum(bg);
+    return { color: s.color, bg: `rgb(${bg.slice(0, 3).join(', ')})`, lift: el.getAttribute('data-gormlin-lift'), inline: el.getAttribute('style'), ratio: Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100 };
+  };
+  const below = probes.map(() => 0); const min = probes.map(() => Infinity);
+  for (let f = 0; f < 120; f += 1) {
+    await new Promise((ok) => requestAnimationFrame(ok));
+    probes.forEach((el, i) => { const r = read(el).ratio; if (r < 4.5) below[i] += 1; min[i] = Math.min(min[i], r); });
+  }
+  return probes.map((el, i) => ({ id: el.id, frames: 120, frames_below_4_5: below[i], min_ratio: min[i], last: read(el) }));
 }
 
 /**

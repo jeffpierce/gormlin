@@ -126,7 +126,7 @@ async function evaluateIn(cdp, tab, source, arg, frameId) {
     for (const session of [...tab.ready].reverse()) {
       try {
         const { executionContextId: contextId } = await cdp.send('Page.createIsolatedWorld', { frameId, worldName: 'artifact-shots' }, session);
-        const out = await cdp.send('Runtime.evaluate', { expression, contextId, returnByValue: true }, session);
+        const out = await cdp.send('Runtime.evaluate', { expression, contextId, returnByValue: true, awaitPromise: true }, session);
         return out.exceptionDetails ? { error: out.exceptionDetails.exception?.description ?? out.exceptionDetails.text } : out.result.value;
       } catch (cause) { last = String(cause.message ?? cause); }
     }

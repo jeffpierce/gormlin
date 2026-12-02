@@ -21,7 +21,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { clickMarked, evaluate, idleCost, launchEdge, openTab, screenshot } from './artifact-shots-cdp.mjs';
-import { measureDocument, measureShell, measureZoom, whiteArea } from './artifact-shots-measure.mjs';
+import { measureDocument, measureProbes, measureShell, measureZoom, whiteArea } from './artifact-shots-measure.mjs';
 
 const arg = (name, fallback) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : fallback; };
 const dataDir = resolve(arg('data', ''));
@@ -84,13 +84,15 @@ try {
     // A page that reveals text on a click (data-shots-click) is clicked, then given time to re-check its colors.
     const clicked = await clickMarked(browser.cdp, tab);
     if (clicked.length) await new Promise((ok) => setTimeout(ok, 900));
-    const cost = clicked.length ? await idleCost(browser.cdp, tab, 2000) : undefined;
+    const cost = clicked.length || name.startsWith('html-attack') ? await idleCost(browser.cdp, tab, 2000) : undefined;
     const zoom = name === 'pdf' ? await evaluate(browser.cdp, tab, measureZoom.toString()) : undefined;
     const shell = await evaluate(browser.cdp, tab, measureShell.toString());
     const frames = [];
     for (const frame of await tab.iframes()) {
       const row = { name: frame.name };
       try { Object.assign(row, await evaluate(browser.cdp, tab, measureDocument.toString(), shell.surface, frame.frameId)); } catch (cause) { row.error = String(cause.message ?? cause); }
+      // Probed elements (attack pages): contrast in each of 120 animation frames.
+      try { const probes = await evaluate(browser.cdp, tab, measureProbes.toString(), shell.surface, frame.frameId); if (probes) row.probes = probes; } catch (cause) { row.probes_error = String(cause.message ?? cause); }
       frames.push(row);
     }
     const png = await screenshot(browser.cdp, tab);
