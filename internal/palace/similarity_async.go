@@ -56,10 +56,11 @@ type similarityJob struct {
 	done                         chan struct{}
 	cancel                       context.CancelFunc
 	progress                     similarityProgress
-	phase                        atomic.Value // string
-	err                          error        // set before done closes
-	generation                   Generation   // what the build read; set by jobWork, read by runJob
-	cohort                       VectorCohort // likewise
+	phase                        atomic.Value      // string
+	err                          error             // set before done closes
+	generation                   Generation        // what the build read; set by jobWork, read by runJob
+	cohort                       VectorCohort      // likewise
+	policy                       *SimilarityPolicy // the policy the build resolved; nil until it is read
 }
 
 func (j *similarityJob) phaseName() string {
@@ -195,6 +196,7 @@ func (p *SimilarityProjection) jobWork(ctx context.Context, job *similarityJob) 
 	if err != nil {
 		return err
 	}
+	job.policy = &policy
 	cohort, err := p.resolveCohort(ctx)
 	if err != nil {
 		return err

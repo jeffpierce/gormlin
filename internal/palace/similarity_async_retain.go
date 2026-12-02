@@ -56,6 +56,7 @@ type similarityFailure struct {
 	attempt               int // consecutive failures at this generation and cohort
 	generation            Generation
 	cohort                VectorCohort
+	policy                *SimilarityPolicy // the policy the build resolved; nil: never read, counts as unchanged
 }
 
 func similarityBackoff(attempt int) time.Duration {
@@ -112,14 +113,41 @@ func (p *SimilarityProjection) buildStatus(database string) similarityBuildStatu
 //	               nothing was started; failure.refusal() is the typed error
 //	(nil, nil)     the projection is closed
 //
-// A retained failure no longer holds when the generation or the cohort it was
-// for has changed.
+// A retained failure no longer holds when the generation, the cohort or the
+// build policy VALUES it was for have changed (see heldFailure).
 func (p *SimilarityProjection) startOrJoin(ctx context.Context, database, cause string) (*similarityJob, *similarityFailure) {
+	seen, running, outdated := p.assessFailure(ctx, database)
+	if f := heldFailure(seen, running, outdated, time.Now()); f != nil {
+		return nil, f
+	}
+	return p.launchJob(database, cause, seen, seen != nil && !running && outdated)
+}
+
+// retainedFailure is the read path's query: the failure startOrJoin would
+// honour for database right now (retained, no build running, inside its
+// backoff, not outdated by generation, cohort or policy), or nil. It starts
+// nothing and logs nothing; pass the result to failedRead.
+func (p *SimilarityProjection) retainedFailure(ctx context.Context, database string) *similarityFailure {
+	seen, running, outdated := p.assessFailure(ctx, database)
+	return heldFailure(seen, running, outdated, time.Now())
+}
+
+// assessFailure reads database's retained failure, whether a build runs, and
+// whether the failure is outdated.
+func (p *SimilarityProjection) assessFailure(ctx context.Context, database string) (f *similarityFailure, running, outdated bool) {
 	p.mu.Lock()
-	seen := p.failed[database]
-	running := p.jobs[database] != nil
+	f = p.failed[database]
+	running = p.jobs[database] != nil
 	p.mu.Unlock()
-	return p.launchJob(database, cause, seen, seen != nil && !running && p.failureOutdated(ctx, database, seen))
+	return f, running, f != nil && !running && p.failureOutdated(ctx, database, f)
+}
+
+// heldFailure is the ONE predicate: f when a start would be refused by it.
+func heldFailure(f *similarityFailure, running, outdated bool, now time.Time) *similarityFailure {
+	if f == nil || running || outdated || !now.Before(f.retryAt) {
+		return nil
+	}
+	return f
 }
 
 // startJob is startOrJoin for callers that only need the job: nil means closed
@@ -129,8 +157,10 @@ func (p *SimilarityProjection) startJob(database, cause string) *similarityJob {
 	return job
 }
 
-// failureOutdated reports whether f was for another generation or cohort than
-// the current ones. What cannot be read counts as unchanged.
+// failureOutdated reports whether f was for another generation, cohort or
+// build policy (compared by value, not by config revision number: a revision
+// bump with the same values keeps the backoff) than the current ones. What
+// cannot be read counts as unchanged.
 func (p *SimilarityProjection) failureOutdated(ctx context.Context, database string, f *similarityFailure) bool {
 	if f.generation.Digest != "" {
 		if current, err := p.store.CurrentGeneration(ctx, database); err == nil && current.Digest != f.generation.Digest {
@@ -139,6 +169,11 @@ func (p *SimilarityProjection) failureOutdated(ctx context.Context, database str
 	}
 	if f.cohort.Model != "" {
 		if cohort, err := p.resolveCohort(ctx); err == nil && cohort != f.cohort {
+			return true
+		}
+	}
+	if f.policy != nil {
+		if current, _, err := p.resolvePolicy(ctx); err == nil && current != *f.policy {
 			return true
 		}
 	}
@@ -155,7 +190,7 @@ func (p *SimilarityProjection) settleFailureLocked(job *similarityJob, err error
 		return nil
 	}
 	f := &similarityFailure{database: job.database, operationID: job.operationID, cause: similarityErrorCause(err),
-		rebuildCause: job.cause, err: err, at: time.Now(), attempt: 1, generation: job.generation, cohort: job.cohort}
+		rebuildCause: job.cause, err: err, at: time.Now(), attempt: 1, generation: job.generation, cohort: job.cohort, policy: job.policy}
 	if prev != nil {
 		f.attempt = prev.attempt + 1
 	}
