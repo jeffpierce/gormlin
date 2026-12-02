@@ -32,3 +32,23 @@ func TestFollowUpPromptReasons(t *testing.T) {
 		}
 	}
 }
+
+// w2ctx2 retry (Prime): assent ('Yes, perfect.', 'okay, yes', 'perfect') is a
+// follow-up that keeps the previous turn's whiffs, though the gate still gives
+// it no own whiff; thanks/ok/'nice' alone stay acknowledgements (w2fix R3).
+func TestAssentIsAFollowUpNotAnAcknowledgement(t *testing.T) {
+	for prompt, wantAck := range map[string]bool{
+		"Yes, perfect.": false, "okay, yes": false, "perfect": false, "Yup.": false,
+		"thanks": true, "thank you": true, "thx": true, "ok": true, "Okay.": true, "nice": true,
+		"great job, thanks sandy!": true, "is that good?": true,
+	} {
+		if got := WhiffPromptAcknowledgement(prompt); got != wantAck {
+			t.Errorf("prompt %q: WhiffPromptAcknowledgement = %v, want %v", prompt, got, wantAck)
+		}
+	}
+	for _, prompt := range []string{"Yes, perfect.", "okay, yes", "perfect"} {
+		if promptEligibleForWhiff(prompt) {
+			t.Errorf("assent %q got an own whiff", prompt)
+		}
+	}
+}

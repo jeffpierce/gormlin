@@ -79,9 +79,14 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		level := slog.LevelInfo
 		cause := ""
 		providerError := ""
+		failureLevel := ""
 		if err != nil {
 			outcome = "failed"
 			level = slog.LevelWarn
+			if supplementEmbedding(callerContext) {
+				// The previous-turn whiff query's failure adds no WARN (embedding_quiet.go).
+				level, failureLevel = slog.LevelInfo, "supplement"
+			}
 		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
@@ -110,6 +115,9 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
 			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
+		if failureLevel != "" {
+			args = append(args, "failure_level", failureLevel)
+		}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,

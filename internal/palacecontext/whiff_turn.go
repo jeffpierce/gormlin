@@ -23,6 +23,8 @@ type turnWhiff struct {
 	skip string
 	// standIn: an estimate carries the last real turn's previous-turn whiffs.
 	standIn bool
+	// previousDegraded is why the previous-turn query degraded ("" if not).
+	previousDegraded string
 }
 
 // runTurnWhiff decides the turn's whiff and fills data with its hits.
@@ -110,6 +112,16 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 	} else {
 		data.WhiffStatus = "available"
 	}
+	if payload.PreviousTurnDegradedCause != "" {
+		// The previous-turn query failed alone (embedder down after a control
+		// word, '1'): the model is told, but the turn is not failed, so no
+		// WARN is added (whiff_context_outage.go). An own failure keeps its
+		// own status and cause.
+		turn.previousDegraded = readCause(ctx, WhiffDegraded(payload.PreviousTurnDegradedCause))
+		if err == nil {
+			data.WhiffStatus, data.WhiffCause = "degraded", "previous_turn_"+turn.previousDegraded
+		}
+	}
 	data.WhiffsTruncated = payload.Truncated
 	data.OmittedCount += max(0, payload.TruncatedCount)
 	data.Whiffs = cloneHits(payload.Hits)
@@ -123,9 +135,11 @@ func (s *Service) runTurnWhiff(ctx context.Context, req seam.PalaceTurnContextRe
 // attrs are the prepared line's keys for what the whiff ran: whiff_skip says
 // why none ran ("" when one did), previous_turn_whiff_count how many of
 // whiff_count came from the previous turn, previous_turn_standin that an
-// estimate counted the last real turn's instead of retrieving.
+// estimate counted the last real turn's instead of retrieving,
+// previous_turn_degraded_cause why the previous-turn query degraded.
 func (t turnWhiff) attrs(out seam.PalaceTurnContext) []any {
-	return []any{"whiff_skip", t.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount, "previous_turn_standin", t.standIn}
+	return []any{"whiff_skip", t.skip, "previous_turn_whiff_count", out.PreviousTurnWhiffCount, "previous_turn_standin", t.standIn,
+		"previous_turn_degraded_cause", t.previousDegraded}
 }
 
 // sent is whether the context reached the model at all.

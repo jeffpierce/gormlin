@@ -51,7 +51,9 @@ func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, r
 		go func() {
 			defer wg.Done()
 			started := time.Now()
-			extra = previous.Run(ctx, req.ContextQuery, "")
+			// Its embedding failures are a supplement's: INFO, never a WARN
+			// of the turn's (palace.WithSupplementEmbedding, w2ctx2 C2).
+			extra = previous.Run(palace.WithSupplementEmbedding(ctx), req.ContextQuery, "")
 			stats.elapsedMS = time.Since(started).Milliseconds()
 		}()
 	}
@@ -69,9 +71,13 @@ func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, r
 		stats.degradedCause = extra.DegradedCause
 	}
 	if req.Prompt == "" {
+		// The previous turn's observation stands in for the missing own one,
+		// but its degradation stays the previous turn's (stats.degradedCause):
+		// it must not fail the turn as an own whiff failure would.
 		hits := extra.Payload.Hits
 		observation = extra
 		observation.Payload.Hits = nil
+		observation.Degraded, observation.DegradedCause = false, ""
 		extra.Payload.Hits = hits
 	}
 	added := contextOnlyHits(observation.Payload.Hits, extra.Payload.Hits, secondary, &stats)

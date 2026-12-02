@@ -48,6 +48,9 @@ type ScopedWhiff interface {
 type WhiffResult struct {
 	palace.WhiffPayload
 	PreviousTurnHits []palace.WhiffRenderedHit
+	// PreviousTurnDegradedCause is why the previous-turn query degraded (""
+	// when it did not or did not run). It never fails the turn's own whiff.
+	PreviousTurnDegradedCause string
 }
 
 type ScopedWhiffFunc func(context.Context, WhiffRequest) (WhiffResult, error)
@@ -102,17 +105,18 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 			p.Skip = skip
 			return p
 		}
-		// Both queries: the previous turn's adds no embedding request or WARN
-		// of its own to an outage (whiff_context_outage.go).
-		ownEmbed, previousEmbed, previousLog := palace.NewStoreWhiffEmbedder(store), palace.NewStoreWhiffEmbedder(store), log
+		// The previous turn's query adds no WARN to a turn, whether or not an
+		// own query ran or embedded, and with both it adds no embedding
+		// request to an outage either (whiff_context_outage.go).
+		ownEmbed, previousEmbed := palace.NewStoreWhiffEmbedder(store), palace.NewStoreSupplementWhiffEmbedder(store)
+		previousLog := slog.New(warnAsInfo{log.Handler()})
 		outcome := newOwnEmbedOutcome()
 		if req.Prompt != "" && req.ContextQuery != "" {
 			ownEmbed, previousEmbed = ownEmbedder{ownEmbed, outcome}, afterOwnEmbedder{previousEmbed, outcome}
-			previousLog = slog.New(warnAsInfo{log.Handler()})
 		}
 		observation, previousHits, previous := runWhiffQueries(ctx, pipeline(req.Skip, ownEmbed, log),
 			pipeline(req.ContextSkip, previousEmbed, previousLog), req, secondary, func() { outcome.settle(nil) })
-		result := WhiffResult{WhiffPayload: observation.Payload, PreviousTurnHits: previousHits}
+		result := WhiffResult{WhiffPayload: observation.Payload, PreviousTurnHits: previousHits, PreviousTurnDegradedCause: previous.degradedCause}
 		budget := observation.Budget
 		// One INFO line per turn: what was searched, what each arm found, what
 		// the budget kept and dropped and why, and where the time went. Ids

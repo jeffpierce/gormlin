@@ -49,9 +49,26 @@ func isAcknowledgementPrompt(s string) bool {
 	return ack
 }
 
+// whiffAssentWords say 'go on' rather than 'done' (Prime, w2ctx2 retry: an
+// acknowledgement is thanks/thank you/thx/ok/okay alone; 'yes', 'perfect',
+// 'yes, perfect' are assent to continue). 'Yes, perfect.' and 'okay, yes'
+// read as acknowledgements on e1029702a and lost the previous turn's whiffs
+// that 'Yes, do it.' got.
+var whiffAssentWords = map[string]struct{}{"yes": {}, "yeah": {}, "yep": {}, "yup": {}, "sure": {}, "perfect": {}}
+
 // WhiffPromptAcknowledgement reports a prompt the whiff gate declines as a
-// bare acknowledgement ('nice', 'thanks', 'ok'), so the turn's caller can skip
-// every whiff query for it, the previous turn's included.
+// bare acknowledgement ('nice', 'thanks', 'ok') that also carries no assent,
+// so the turn's caller can skip every whiff query for it, the previous
+// turn's included. An assenting one ('Yes, perfect.') still gets no own
+// whiff from the gate, but is a follow-up: the previous turn's query runs.
 func WhiffPromptAcknowledgement(prompt string) bool {
-	return promptIneligibleReason(prompt) == WhiffReasonPromptAcknowledgement
+	if promptIneligibleReason(prompt) != WhiffReasonPromptAcknowledgement {
+		return false
+	}
+	for _, word := range strings.Fields(strings.ToLower(strings.ReplaceAll(prompt, ",", " "))) {
+		if _, ok := whiffAssentWords[strings.Trim(word, ".!?;:…'\"")]; ok {
+			return false
+		}
+	}
+	return true
 }

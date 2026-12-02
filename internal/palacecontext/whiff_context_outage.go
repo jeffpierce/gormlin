@@ -23,8 +23,18 @@ import (
 //   - the previous-turn pipeline's own WARN lines are written at INFO: the
 //     own query's lines already carry the turn's warning, and the
 //     previous-turn outcome is on the whiff receipt (context_degraded_cause).
-// A turn whose only query is the previous turn's ('Fix it.' too short, ...)
-// keeps the ordinary embedder and levels: it is then the turn's one query.
+// And whatever the own query did (embedded, was gated as a control word like
+// 'Go ahead.', or never ran for '1'), the previous-turn query never adds a
+// WARN (w2ctx2 review C2 residual: 'Go ahead.' logged 1 WARN per turn and
+// '1' 3, where 438aa4c41 logged 0):
+//   - its Store embedding requests carry palace.WithSupplementEmbedding, so a
+//     failed one is written at INFO with failure_level=supplement (the Store
+//     logs it with its own logger, which warnAsInfo cannot reach);
+//   - its pipeline always logs through warnAsInfo;
+//   - its degradation never fails the turn (no 'palace automatic context
+//     degraded' WARN): it is reported on the whiff receipt, the prepared
+//     line (previous_turn_degraded_cause) and to the model (whiff_status
+//     degraded, whiff_cause previous_turn_<cause>; whiff_turn.go).
 
 // ownEmbedOutcome is the own query's first embedding outcome, settled once:
 // by its first embedding call, or with nil when its run ends without one.
