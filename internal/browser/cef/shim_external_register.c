@@ -29,7 +29,10 @@ int shim_external_factory_kind(cef_scheme_handler_factory_t* factory) {
 }
 
 static cef_scheme_handler_factory_t* external_factory_new(int kind) {
-  external_factory_t* f = (external_factory_t*)shim_rc_new(sizeof(*f));
+  /* base.size must stay the public ABI size (CEF 158 refuses to wrap a struct
+   * whose size differs: FATAL ctocpp_ref_counted.h:124); kind sits after it. */
+  external_factory_t* f = (external_factory_t*)shim_nav_rc_new(
+      sizeof(cef_scheme_handler_factory_t), sizeof(*f));
   if (f == NULL) return NULL;
   f->factory.create = shim_external_create;
   f->kind = kind;
