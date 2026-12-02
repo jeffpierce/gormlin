@@ -186,7 +186,9 @@ func guardCheckoutReparsePoints(ctx context.Context, log *slog.Logger, root, pha
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(p), target)
 		}
-		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		// Resolve the Readlink destination, not the junction entry itself.
+		// Windows EvalSymlinks can return the junction's own path unchanged.
+		if resolved, err := filepath.EvalSymlinks(target); err == nil {
 			target = resolved
 		}
 		if !PathWithin(resolvedRoot, target) {

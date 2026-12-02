@@ -45,6 +45,10 @@ func TestCreateUnlinksExternalJunctionLeftByPostCheckoutHook(t *testing.T) {
 	if _, err := Create(ctx, logger, base, path, "task"); err != nil {
 		t.Fatal(err)
 	}
+	got, err := os.ReadFile(filepath.Join(canary, "keep.txt"))
+	if err != nil || string(got) != marker {
+		t.Fatalf("setup touched the target: %q %v", got, err)
+	}
 	junction := filepath.Join(path, "linked")
 	if _, err := os.Lstat(junction); !os.IsNotExist(err) {
 		t.Fatalf("external junction still present after creation: %v", err)
@@ -64,9 +68,5 @@ func TestCreateUnlinksExternalJunctionLeftByPostCheckoutHook(t *testing.T) {
 	}
 	if !warned {
 		t.Fatalf("setup WARN did not name junction and target: %s", rows.String())
-	}
-	got, err := os.ReadFile(filepath.Join(canary, "keep.txt"))
-	if err != nil || string(got) != marker {
-		t.Fatalf("setup touched the target: %q %v", got, err)
 	}
 }
