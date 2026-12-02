@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Carry reports previous items checked and those not carried into the new brief.
@@ -37,7 +38,7 @@ func CheckCarry(previous, next string) Carry {
 			found := false
 			for _, candidate := range carryItems(newSections[heading]) {
 				body, time := itemText(candidate)
-				if strings.Contains(normalize(body), normalize(text)) &&
+				if containsWords(normalize(body), normalize(text)) &&
 					(completed.MatchString(strings.Replace(candidate, text, "", 1)) || (when != "" && time == when)) {
 					found = true
 					break
@@ -79,7 +80,8 @@ func carryItems(section string) []string {
 		if line == "" {
 			continue
 		}
-		if itemStart.MatchString(line) || len(items) == 0 {
+		// A line inside an unclosed quote continues the item even if it looks like a list marker.
+		if len(items) == 0 || (itemStart.MatchString(line) && !openQuote(items[len(items)-1])) {
 			items = append(items, itemStart.ReplaceAllString(line, ""))
 		} else {
 			items[len(items)-1] += "\n" + line
@@ -87,6 +89,35 @@ func carryItems(section string) []string {
 	}
 	return items
 }
+
+// openQuote reports whether an item has a quote opened but not yet closed.
+func openQuote(item string) bool {
+	return strings.Count(item, "\"")%2 == 1 || strings.Count(item, "\u201c") > strings.Count(item, "\u201d")
+}
+
+// containsWords reports whether sub occurs in s with no letter or digit touching either end,
+// so "go" is not found in "forgo" but is found in "go now" or "to go".
+func containsWords(s, sub string) bool {
+	if sub == "" {
+		return true
+	}
+	for from := 0; from < len(s); {
+		i := strings.Index(s[from:], sub)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(sub)
+		before, _ := utf8.DecodeLastRuneInString(s[:start])
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		if (start == 0 || !isWordRune(before)) && (end == len(s) || !isWordRune(after)) {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // itemText extracts a complete quoted or undelimited item and its time.
 func itemText(item string) (string, string) {
