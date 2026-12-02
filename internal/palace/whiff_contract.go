@@ -247,4 +247,9 @@ type WhiffObservation struct {
 	Candidates map[string]int
 	// StageMillis is how long each stage held the message.
 	StageMillis map[string]int64
+	// DatabaseFailures names each database that lost context while others
+	// read (database -> cause); DatabasesRead the ones read cleanly, an empty
+	// one included (whiff_pipeline_databases.go).
+	DatabaseFailures map[string]string
+	DatabasesRead    []string
 }

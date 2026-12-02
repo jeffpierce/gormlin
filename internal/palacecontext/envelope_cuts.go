@@ -20,9 +20,11 @@ const (
 )
 
 // cutCauseFor is the only reason boundedJSON cuts anything: the JSON was over
-// this turn's bound (context_json_over_16KiB, or _26KiB on a first turn).
+// this turn's bound (context_json_over_16KiB, or _26KiB on a first turn). A
+// bound less the caller's reserve still names the turn's KiB bound (rounded
+// up); the reserve is its own key (context_reserved_bytes).
 func cutCauseFor(limit int) string {
-	return "context_json_over_" + strconv.Itoa(limit>>10) + "KiB"
+	return "context_json_over_" + strconv.Itoa((limit+1023)>>10) + "KiB"
 }
 
 // envelopeReport is what the prepared line says about the rendered context:
@@ -34,6 +36,7 @@ type envelopeReport struct {
 	handoffID   int64
 	cuts        []string
 	deduped     []string
+	reserved    int // bytes the caller appends after the context (rollover marker)
 }
 
 func reportEnvelope(text string, rendered contextEnvelope) envelopeReport {
@@ -49,6 +52,9 @@ func (r envelopeReport) attrs() []any {
 	attrs := []any{"context_bytes", r.bytes, "context_limit_bytes", r.limit, "handoff_sent", r.handoffSent, "envelope_cut_count", len(r.cuts)}
 	if r.handoffSent {
 		attrs = append(attrs, "handoff_id", r.handoffID)
+	}
+	if r.reserved > 0 {
+		attrs = append(attrs, "context_reserved_bytes", r.reserved)
 	}
 	if len(r.cuts) > 0 {
 		attrs = append(attrs, "envelope_cut", strings.Join(r.cuts, ","), "envelope_cut_cause", cutCauseFor(r.limit))

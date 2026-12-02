@@ -80,6 +80,10 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) ([]WhiffCand
 	var candidates []WhiffCandidate
 	complete := false
 	for _, group := range p.recallGroups() {
+		// A database this run already left out is not asked again.
+		if group = run.readable(group); len(group) == 0 {
+			continue
+		}
 		got, ok := p.gatherGroup(run, segment, opts, source, group)
 		if run.ctx.Err() != nil {
 			return nil, false
@@ -116,9 +120,25 @@ func (p *WhiffPipeline) recallGroups() [][]string {
 func (p *WhiffPipeline) gatherGroup(run *whiffRun, segment WhiffSegment, opts seam.RecallOptions,
 	source whiffAdmissionSource, databases []string) ([]WhiffCandidate, bool) {
 	retrievalStarted := time.Now()
-	page, err := p.recallPage(withRecallSegment(run.ctx, segment), run, opts, databases)
+	ctx := withRecallSegment(run.ctx, segment)
+	page, err := p.recallPage(ctx, run, opts, databases)
+	if err != nil && run.ctx.Err() == nil {
+		// One failing database must not take its group with it: each member
+		// is asked alone, the failing ones are left out by name, and the
+		// rest are asked again together (whiff_pipeline_databases.go).
+		if healthy := p.isolate(ctx, run, opts, databases, segment.Index, err); len(healthy) == 0 {
+			err = nil
+			databases = nil
+		} else {
+			databases = healthy
+			page, err = p.recallPage(ctx, run, opts, databases)
+		}
+	}
 	run.report.observeStage(whiffStageRecall, time.Since(retrievalStarted))
 	run.report.recallTime += time.Since(retrievalStarted)
+	if len(databases) == 0 {
+		return nil, false // every member failed and was named
+	}
 	if err != nil {
 		if run.ctx.Err() != nil {
 			// The caller cancelled; the run reports that.
@@ -130,12 +150,15 @@ func (p *WhiffPipeline) gatherGroup(run *whiffRun, segment WhiffSegment, opts se
 		run.failRetrieval(whiffRetrievalCause(err), strings.Join(databases, "+"), segment.Index)
 		return nil, false
 	}
-	if page.Degradation != nil {
+	// An empty or unembedded database degrades only itself; a query with no
+	// vector still degrades the run (whiff_pipeline_databases.go).
+	if page.Degradation != nil && !run.scopeDegradation(page, databases, segment.Index) {
 		run.failRetrieval("recall_degraded", "", segment.Index)
 		if run.degraded == nil {
 			run.degraded = NewWhiffDegradedStage(run.observation)
 		}
 	}
+	run.noteRead(databases)
 
 	candidates := make([]WhiffCandidate, 0, len(page.Results))
 	for _, item := range page.Results {
@@ -159,7 +182,7 @@ func (p *WhiffPipeline) gatherGroup(run *whiffRun, segment WhiffSegment, opts se
 		arm, score, terms := whiffArmEvidence(item)
 		// A lexical-only candidate must match 2+ distinct terms or 2+ fields
 		// (whiff_lexical_admission.go, gormlin_bugs:54); every decision logs.
-		if !p.admitWhiffCandidate(run, source, item, arm, page.Degradation != nil) {
+		if !p.admitWhiffCandidate(run, source, item, arm, run.degradedFor(item.Database) != nil) {
 			continue
 		}
 		run.noteRank(item, memory, segment.Index, arm)

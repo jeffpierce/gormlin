@@ -41,12 +41,16 @@ const (
 // whiffReport is one run's account of itself: what it returned, how long each
 // stage held the message, and each cause that lost context.
 type whiffReport struct {
-	started       time.Time
-	outcome       string
-	retrieved     int // segments whose retrieval completed
-	segmentedAt   time.Duration
-	preparedAt    time.Duration
-	finalizeAt    time.Duration // when ranking, pull-ins, budget and pack began
+	started     time.Time
+	outcome     string
+	retrieved   int // segments whose retrieval completed
+	segmentedAt time.Duration
+	preparedAt  time.Duration
+	finalizeAt  time.Duration // when ranking, pull-ins, budget and pack began
+	// reached marks which of the three offsets above were set. An offset of 0
+	// is a real reading: Windows' monotonic clock steps in ~0.5 ms ticks, so a
+	// fast run can reach a stage in the tick it started (whiff_unit.go).
+	reached       whiffReached
 	recallTime    time.Duration // summed over every segment's recall call
 	changed       int           // candidates left out because their revision moved since recall
 	queryVectors  int           // query vectors the run embedded or reused in its one batch
@@ -56,6 +60,14 @@ type whiffReport struct {
 	order         []string
 	slowStage     string
 	slowStageHeld time.Duration
+}
+
+// whiffReached is which stage offsets a run actually recorded.
+type whiffReached struct{ segmented, prepared, finalized bool }
+
+// mark records one stage offset as reached, at the time since the run began.
+func (r *whiffReport) mark(offset *time.Duration, reached *bool) {
+	*offset, *reached = time.Since(r.started), true
 }
 
 // observeStage keeps the longest hold any one stage took on the message, so the

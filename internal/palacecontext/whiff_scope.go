@@ -74,6 +74,7 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 	if log == nil {
 		log = slog.Default()
 	}
+	streaks := &whiffDatabaseStreaks{}
 	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (palace.WhiffPayload, error) {
 		started := time.Now()
 		primary, secondary, extra, missing := whiffDatabases(ctx, store, req)
@@ -100,10 +101,12 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 			"dropped_secondary_budget", budget.DroppedSecondaryBudget, "dropped_habituated", budget.DroppedHabituated,
 			"pulled_in", budget.PulledIn, "pulled_in_shown", budget.PulledInShown,
 			"degraded", observation.Degraded, "degraded_cause", observation.DegradedCause,
+			"databases_failed", palace.WhiffDatabaseFailureText(observation.DatabaseFailures),
 			"stage_ms", whiffStageCounts(observation.StageMillis), "elapsed_ms", time.Since(started).Milliseconds())
 		if err := ctx.Err(); err != nil {
 			return observation.Payload, err
 		}
+		streaks.observe(ctx, log, req.ConversationID, observation.DatabaseFailures, observation.DatabasesRead)
 		if observation.Degraded {
 			return observation.Payload, WhiffDegraded(observation.DegradedCause)
 		}

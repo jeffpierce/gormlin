@@ -57,7 +57,7 @@ func recordWhiffReport(unit *diag.Unit, observation *WhiffObservation, report *w
 	if observation.DegradedCause != "" {
 		unit.Set("degraded_cause", observation.DegradedCause)
 	}
-	recordWhiffLostContext(unit, report)
+	recordWhiffLostContext(unit, report, observation.Degraded)
 }
 
 // whiffUnitOutcome maps the run's own outcome onto the unit vocabulary. This
@@ -88,16 +88,20 @@ type whiffStageTime struct {
 	d    time.Duration
 }
 
+// A stage is listed when the run reached it, never by whether its offset is
+// nonzero: on Windows a fast run reads 0 for every offset inside one ~0.5 ms
+// clock tick, and the unit then carried no stage_ms at all (flaky
+// TestWhiffRecallsAreChildrenOfTheWhiffUnit, w2miss).
 func whiffStageTimes(report *whiffReport, elapsed time.Duration) []whiffStageTime {
 	var out []whiffStageTime
-	if report.segmentedAt > 0 {
+	if report.reached.segmented {
 		out = append(out, whiffStageTime{"segmentation", report.segmentedAt})
 	}
-	if report.preparedAt > 0 {
+	if report.reached.prepared {
 		out = append(out, whiffStageTime{"prepare", report.preparedAt - report.segmentedAt},
 			whiffStageTime{"retrieve", elapsed - report.preparedAt}, whiffStageTime{"recall", report.recallTime})
 	}
-	if report.finalizeAt > 0 {
+	if report.reached.finalized {
 		out = append(out, whiffStageTime{"finalize", elapsed - report.finalizeAt})
 	}
 	return out
@@ -113,8 +117,11 @@ func whiffStageMillis(report *whiffReport) map[string]int64 {
 }
 
 // recordWhiffLostContext counts each cause that lost context and names them
-// all, with how many segments and which databases each touched.
-func recordWhiffLostContext(unit *diag.Unit, report *whiffReport) {
+// all, with how many segments and which databases each touched. Only a run
+// degraded as a whole is operator-actionable here: one database's trouble
+// while the others read is logged by the caller under the streak rule
+// (palacecontext whiff_database_streak.go), not as a WARN on every turn.
+func recordWhiffLostContext(unit *diag.Unit, report *whiffReport, degraded bool) {
 	if len(report.order) == 0 {
 		return
 	}
@@ -131,5 +138,7 @@ func recordWhiffLostContext(unit *diag.Unit, report *whiffReport) {
 	unit.Set("lost_context", strings.Join(parts, ","))
 	unit.Set("lost_context_effect", whiffLostContextEffect)
 	unit.SetCause(seam.Cause{Source: "internal/palace", Type: report.order[0], Detail: whiffLostContextEffect})
-	unit.MarkOperatorActionable()
+	if degraded {
+		unit.MarkOperatorActionable()
+	}
 }

@@ -1,5 +1,10 @@
 package palace
 
+import (
+	"maps"
+	"slices"
+)
+
 // whiff_pipeline_views.go — Gormlin-native. How a whiff run takes its one
 // ViewSet while the Store may be busy.
 //
@@ -11,8 +16,9 @@ package palace
 // returned.
 
 type whiffAcquired struct {
-	set ViewSet
-	err error
+	set    ViewSet
+	err    error
+	failed map[string]string // databases the per-database fallback could not read
 }
 
 // startAcquire begins acquiring the run's ViewSet, or returns nil when the run
@@ -25,7 +31,17 @@ func (r *whiffRun) startAcquire(databases []string) chan whiffAcquired {
 	source, ctx, names := r.source, r.ctx, append([]string(nil), databases...)
 	go func() {
 		set, err := source.AcquireViews(ctx, names)
-		done <- whiffAcquired{set: set, err: err}
+		var failed map[string]string
+		if err != nil && len(names) > 1 && ctx.Err() == nil {
+			// One unreadable database must not cost the others their Views.
+			if set != nil {
+				set.Release()
+			}
+			if set, failed = acquireEachView(ctx, source, names); set != nil {
+				err = nil
+			}
+		}
+		done <- whiffAcquired{set: set, err: err, failed: failed}
 	}()
 	return done
 }
@@ -41,6 +57,12 @@ func (r *whiffRun) finishAcquire(done chan whiffAcquired) {
 	case got := <-done:
 		if got.err == nil && got.set != nil {
 			r.set = got.set
+			for _, name := range r.set.Databases() {
+				delete(got.failed, name)
+			}
+			for _, name := range slices.Sorted(maps.Keys(got.failed)) {
+				r.leaveOut(got.failed[name], name, -1)
+			}
 			return
 		}
 		if got.set != nil {

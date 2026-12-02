@@ -51,6 +51,10 @@ type PalaceTurnContextRequest struct {
 	// Estimate marks the context meter's next-request estimate: nothing is
 	// sent, so what the context would carry or cut is logged at DEBUG only.
 	Estimate bool
+	// ReserveBytes is room the caller appends after Text inside the same
+	// bound (the rollover-evidence marker): Text is cut the normal way, by
+	// its lowest-priority records, to leave it.
+	ReserveBytes int
 }
 
 // The automatic context's whole JSON value is bounded at 16 KiB on every turn

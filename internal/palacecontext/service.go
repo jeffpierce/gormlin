@@ -122,7 +122,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			}
 		}
 	}
-	data.limit = seam.PalaceTurnContextLimit(req.Bootstrap)
+	data.limit = max(1, seam.PalaceTurnContextLimit(req.Bootstrap)-max(0, req.ReserveBytes)) // room for the caller's marker
 	var writtenByDropped int
 	data.deduped, writtenByDropped = prepareBootstrap(&data)
 	session, topic := "chat:"+string(req.ConversationID), promptTopic(req.Prompt)
@@ -180,6 +180,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 			if !hasContextData(rendered, out.BootstrapRead) {
 				envelope = reportEnvelope("", rendered)
 			}
+			envelope.reserved = req.ReserveBytes
 			envelope.logCuts(ctx, s.log, req)
 			// Session habituation already ruled before the pack (Skip above), so
 			// a held-back memory gave its slot away; only what renders is recorded.
