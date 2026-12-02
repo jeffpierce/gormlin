@@ -18,7 +18,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		if err := ctx.Err(); err != nil {
 			return "", attempts, err
 		}
-		request, consumed, estimated, err := nextContextSummaryChunkWithin(base, plan.SourceView, summary, remaining, budget.inputLimit(outputTokens), outputTokens)
+		request, consumed, estimated, err := nextSummarySourceChunk(base, plan.SourceView, summary, plan.Source, remaining, budget.inputLimit(outputTokens), outputTokens)
 		if err != nil {
 			return "", attempts, err
 		}
@@ -44,11 +44,35 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 			job.noteSummaryRejected(summaryErr, lastEstimate, attempt)
 			return "", attempts, summaryErr
 		}
-		a.noteBriefCarry(job, summaryFormatFor(plan.SourceView), index+1, carriedBrief(base, summary), candidate)
+		a.noteSummaryCarry(job, plan.SourceView, request, index+1, carriedBrief(base, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 	}
 	return summary, attempts, nil
+}
+
+// nextSummarySourceChunk prepares one chunk of remaining, the unconsumed tail
+// of source. An attributed-source-v2 view is cut by the attributed chunker,
+// which repeats author and time where a cut lands inside a block; the legacy
+// views keep the plain byte chunker their saved offsets were measured with.
+func nextSummarySourceChunk(base seam.DispatchRequest, view, previous, source, remaining string, limit, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
+	if contextplan.LegacySourceView(view) {
+		return nextContextSummaryChunkWithin(base, view, previous, remaining, limit, outputTokens)
+	}
+	return nextAttributedSummaryChunk(base, previous, source, len(source)-len(remaining), limit, outputTokens)
+}
+
+// noteSummaryCarry runs the brief carry check under the instruction the chunk's
+// request carried, not the one its view would default to. Text that is none of
+// the known prompts is not checked, and says so: it must not be called brief-v1.
+func (a *Authority) noteSummaryCarry(job *dispatchJob, view string, request seam.DispatchRequest, chunk int, previous, next string) {
+	format, ok := summaryFormatForInstruction(request.ContextPreparationInstructions)
+	if !ok {
+		a.log.Warn("message: compaction brief carry not checked", "module", "message", "operation_id", job.op.operationID,
+			"chunk", chunk, "source_view", view, "cause", "summary instruction is not a known version", "decision", "skip_carry_check")
+		return
+	}
+	a.noteBriefCarry(job, format, chunk, previous, next)
 }
 
 // logContextSummaryChunk is the INFO receipt of one summary request: which
