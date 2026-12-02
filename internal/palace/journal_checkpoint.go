@@ -93,7 +93,7 @@ func (s *Store) checkpointJournalLocked(database string, engine *snapshotData, t
 	defer func() {
 		if err != nil {
 			s.checkpointFailed(database, trigger, false, err, left)
-			s.markJournalUncertain(database)
+			s.markJournalUncertain(database, err)
 		}
 	}()
 	if err := s.prepareCheckpointSequenceLocked(database, engine); err != nil {

@@ -49,13 +49,17 @@ func (s *Store) ensureJournalLineageLocked(database string, engine *snapshotData
 // reloads snapshot and journal from disk through the same replay used at open:
 // a frame that landed is applied, a torn tail is truncated, and the database
 // stays writable. The caller still returns its own error, so the one write that
-// hit the ambiguity is reported with its cause; nothing is latched.
-func (s *Store) markJournalUncertain(database string) {
+// hit the ambiguity is reported with its cause; nothing is latched. cause is
+// that error, carried onto this WARN too (walframes_review FOUND a).
+func (s *Store) markJournalUncertain(database string, cause error) {
 	s.forgetEngineLocked(database, "journal_uncertain")
 	s.databaseWritten(database)
 	if s.log != nil {
-		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access",
-			"module", "palace.journal", "database", database)
+		attrs := []any{"module", "palace.journal", "database", database}
+		if cause != nil {
+			attrs = append(attrs, "cause", cause.Error())
+		}
+		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access", attrs...)
 	}
 }
 
@@ -75,8 +79,9 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 			return nil, journalHeader{}, decodeErr
 		}
 		if diskSnapshot.AppliedWALSequence != engine.AppliedWALSequence {
-			s.markJournalUncertain(database)
-			return nil, journalHeader{}, errors.New("palace: journal missing behind loaded snapshot; reopen required")
+			err := errors.New("palace: journal missing behind loaded snapshot; reopen required")
+			s.markJournalUncertain(database, err)
+			return nil, journalHeader{}, err
 		}
 		if engine.AppliedWALSequence == 0 && s.engines[database] == engine {
 			if _, err := s.writeSnapshotBytesLocked(database, engine); err != nil {
@@ -94,7 +99,7 @@ func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) 
 			return nil, h, err
 		}
 		if err := atomicWriteSync(walPath, raw); err != nil {
-			s.markJournalUncertain(database)
+			s.markJournalUncertain(database, err)
 			return nil, h, err
 		}
 		return raw, h, nil
@@ -151,8 +156,9 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 		raw = raw[:validEnd]
 	}
 	if highest != engine.AppliedWALSequence || (len(frames) == 0 && header.BaseSequence != highest) {
-		s.markJournalUncertain(database)
-		return errors.New("palace: journal sequence differs from loaded state; reopen required")
+		err := errors.New("palace: journal sequence differs from loaded state; reopen required")
+		s.markJournalUncertain(database, err)
+		return err
 	}
 	if highest == ^uint64(0) {
 		return errors.New("palace: journal sequence exhausted")
@@ -177,7 +183,7 @@ func (s *Store) appendMemoryJournalLocked(database string, engine, candidate *sn
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		s.markJournalUncertain(database)
+		s.markJournalUncertain(database, writeErr)
 		return fmt.Errorf("palace: journal append outcome uncertain: %w", writeErr)
 	}
 	candidate.PersistenceLineageID = engine.PersistenceLineageID

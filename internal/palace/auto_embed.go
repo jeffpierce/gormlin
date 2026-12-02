@@ -167,7 +167,9 @@ func (s *IndexService) runAuto(database string) {
 		commit, err := s.settleAuto(database, id, job, state, cause)
 		if err != nil {
 			restart = false
-			s.indexDiagnostic("error", job.CommandID, database, "auto_queue_settle_failed", "snapshot_save_failed")
+			// The real persist error rides on the line (walframes_review FOUND a).
+			s.store.semanticDiagnostic("error", "palace index maintenance", "module", "palace", "receipt", true, "action", "index",
+				"run_id", job.CommandID, "database", database, "outcome", "auto_queue_settle_failed", "cause", "snapshot_save_failed", "error", err.Error())
 			return
 		}
 		s.store.semanticDiagnostic("info", "palace automatic embedding", "action", "auto_embed", "command_id", job.CommandID,

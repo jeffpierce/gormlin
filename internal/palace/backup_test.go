@@ -61,7 +61,7 @@ func TestWriteRecoversAfterAnUncertainJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.mu.Lock()
-	store.markJournalUncertain("main")
+	store.markJournalUncertain("main", nil)
 	store.mu.Unlock()
 	second, err := store.Set(ctx, "main", seam.PalaceMemory{Subject: "two", Content: "b"})
 	if err != nil {

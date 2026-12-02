@@ -67,7 +67,7 @@ func (s *Store) appendPublishedJournalLocked(database string, p *publishedEngine
 		writeErr = closeErr
 	}
 	if writeErr != nil {
-		s.markJournalUncertain(database)
+		s.markJournalUncertain(database, writeErr)
 		return fmt.Errorf("palace: journal append outcome uncertain: %w", writeErr)
 	}
 	candidate.PersistenceLineageID = engine.PersistenceLineageID
