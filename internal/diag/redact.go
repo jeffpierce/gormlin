@@ -14,6 +14,7 @@ var (
 	textCredentialPattern = regexp.MustCompile(`(?i)(\b(?:x-api-key|[A-Z0-9_]*API_KEY|[A-Z0-9_]*(?:PASSWORD|PASSWD)|[\w-]*token[\w-]*|[\w-]*secret[\w-]*)\s*[:=]\s*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`)
 	bearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	knownKeyPattern       = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{30,})\b`)
+	bareCredentialPattern = regexp.MustCompile(`\b(?:eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|AKIA[0-9A-Z]{16}\b|gh[pousr]_[A-Za-z0-9_-]{36,})`)
 )
 
 // RedactText removes known credential-shaped text while preserving the key or
@@ -41,10 +42,12 @@ func RedactText(text string) (safe string, count int) {
 		count++
 		return "Bearer " + redactedValue
 	})
-	safe = knownKeyPattern.ReplaceAllStringFunc(safe, func(string) string {
-		count++
-		return redactedValue
-	})
+	for _, pattern := range []*regexp.Regexp{knownKeyPattern, bareCredentialPattern} {
+		safe = pattern.ReplaceAllStringFunc(safe, func(string) string {
+			count++
+			return redactedValue
+		})
+	}
 	return safe, count
 }
 
@@ -69,7 +72,7 @@ func maskPreservingLength(text string, spans []jsonRedaction) (redacted []byte, 
 			masked[i] = true
 		}
 	}
-	for _, pattern := range []*regexp.Regexp{authorizationPattern, textCredentialPattern, bearerPattern, knownKeyPattern} {
+	for _, pattern := range []*regexp.Regexp{authorizationPattern, textCredentialPattern, bearerPattern, knownKeyPattern, bareCredentialPattern} {
 		for _, span := range pattern.FindAllIndex(redacted, -1) {
 			overlap := false
 			for index := span[0]; index < span[1]; index++ {
