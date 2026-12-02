@@ -41,8 +41,8 @@ type contextWhiff struct {
 // come back separately, in their share, to render below it. With no own
 // query the previous-turn observation stands in for the own one (status,
 // degradation). The queries run at the same time so the second adds no wait
-// of its own to the turn.
-func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, req WhiffRequest, secondary []string) (palace.WhiffObservation, []palace.WhiffRenderedHit, contextWhiff) {
+// of its own to the turn; ownDone is called when the own query has ended.
+func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, req WhiffRequest, secondary []string, ownDone func()) (palace.WhiffObservation, []palace.WhiffRenderedHit, contextWhiff) {
 	stats := contextWhiff{bytes: req.ContextBytes}
 	var extra palace.WhiffObservation
 	var wg sync.WaitGroup
@@ -59,6 +59,7 @@ func runWhiffQueries(ctx context.Context, own, previous *palace.WhiffPipeline, r
 	if req.Prompt != "" {
 		observation = own.Run(ctx, req.Prompt, "")
 	}
+	ownDone()
 	wg.Wait()
 	if req.ContextQuery == "" {
 		return observation, nil, stats

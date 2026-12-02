@@ -94,15 +94,24 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 	return ScopedWhiffFunc(func(ctx context.Context, req WhiffRequest) (WhiffResult, error) {
 		started := time.Now()
 		primary, secondary, extra, missing := whiffDatabases(ctx, store, req)
-		pipeline := func(skip func(string, int64) bool) *palace.WhiffPipeline {
+		pipeline := func(skip func(string, int64) bool, embedder palace.Embedder, log *slog.Logger) *palace.WhiffPipeline {
 			p := palace.NewWhiffPipeline(palace.WhiffPipelineConfig{
-				Recall: recall, Source: store, Embedder: palace.NewStoreWhiffEmbedder(store),
+				Recall: recall, Source: store, Embedder: embedder,
 				Databases: primary, Secondary: secondary, Extra: extra, Log: log,
 			})
 			p.Skip = skip
 			return p
 		}
-		observation, previousHits, previous := runWhiffQueries(ctx, pipeline(req.Skip), pipeline(req.ContextSkip), req, secondary)
+		// Both queries: the previous turn's adds no embedding request or WARN
+		// of its own to an outage (whiff_context_outage.go).
+		ownEmbed, previousEmbed, previousLog := palace.NewStoreWhiffEmbedder(store), palace.NewStoreWhiffEmbedder(store), log
+		outcome := newOwnEmbedOutcome()
+		if req.Prompt != "" && req.ContextQuery != "" {
+			ownEmbed, previousEmbed = ownEmbedder{ownEmbed, outcome}, afterOwnEmbedder{previousEmbed, outcome}
+			previousLog = slog.New(warnAsInfo{log.Handler()})
+		}
+		observation, previousHits, previous := runWhiffQueries(ctx, pipeline(req.Skip, ownEmbed, log),
+			pipeline(req.ContextSkip, previousEmbed, previousLog), req, secondary, func() { outcome.settle(nil) })
 		result := WhiffResult{WhiffPayload: observation.Payload, PreviousTurnHits: previousHits}
 		budget := observation.Budget
 		// One INFO line per turn: what was searched, what each arm found, what
