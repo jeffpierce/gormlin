@@ -158,8 +158,8 @@ func TestCheckpointTrimAbandonedWhenACarriedEmbedReplacesAPin(t *testing.T) {
 	if after, afterRecord := publishedNow(store, "main"); after != before || afterRecord != beforeRecord {
 		t.Fatal("the abandoned checkpoint replaced the published engine")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "main.gob.checkpoint.tmp")); !os.IsNotExist(err) {
-		t.Fatalf("the abandoned checkpoint left its temp file (%v)", err)
+	if left := checkpointTempsLeft(t, dir, "main"); len(left) != 0 {
+		t.Fatalf("the abandoned checkpoint left its temp file: %v", left)
 	}
 	if !bytes.Equal(cohortFileBytes(t, filepath.Join(dir, "main.gob")), snapshot) || !bytes.Equal(cohortFileBytes(t, journalPath(dir, "main")), journal) {
 		t.Fatal("the abandoned checkpoint changed the snapshot or the journal")
