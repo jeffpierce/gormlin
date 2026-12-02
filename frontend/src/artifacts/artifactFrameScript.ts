@@ -68,9 +68,12 @@ function frameMain(background: string): void {
   // theme's dark body would cover its html, so that surface is switched off (and on again if the page changes).
   const ownHtml = (body: HTMLElement): boolean => {
     const t = themeBody?.sheet; if (!t) return false;
+    // The theme sheet styles only body, so html is read as it is; most pages paint no html and cost no second style pass.
+    const h = getComputedStyle(root); const hc = rgba(h.backgroundColor);
+    if (!((!!hc && hc[3] >= 1) || h.backgroundImage !== 'none')) { t.disabled = false; return false; }
     t.disabled = true;
-    const h = getComputedStyle(root); const hc = rgba(h.backgroundColor); const b = getComputedStyle(body); const bc = rgba(b.backgroundColor);
-    const off = ((!!hc && hc[3] >= 1) || h.backgroundImage !== 'none') && (!bc || bc[3] === 0) && b.backgroundImage === 'none';
+    const b = getComputedStyle(body); const bc = rgba(b.backgroundColor);
+    const off = (!bc || bc[3] === 0) && b.backgroundImage === 'none';
     t.disabled = off; return off;
   };
   // The surface an element is read on: the app's (a translucent tint composed over it), or null when the element or a
