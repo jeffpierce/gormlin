@@ -39,11 +39,23 @@ func (s *Store) supersedeForAdmission(ctx context.Context, run *runDoc, task *ta
 	}
 	if receipt.Outcome == "inputs_current" {
 		// The task's own status says it is waiting, with this hold and cause, not ready.
-		waitErr := s.recordMergeAdmissionWait(ctx, run.RunID, task.ID, receipt.HoldID)
-		s.admissionLogger(ctx).Warn("DAG admission found the merge inputs current again", "module", "dag", "receipt", true,
+		elapsed, wedged, waitErr := s.recordMergeAdmissionWait(ctx, run.RunID, task.ID, receipt.HoldID)
+		log := s.admissionLogger(ctx).With("module", "dag", "receipt", true,
 			"run_id", run.RunID, "task_id", task.ID, "hold_id", receipt.HoldID, "input_cause", mergeResolutionCause(cause),
-			"cause", causeMergeInputsRecurred, "task_shown_as", "pending", "wait_recorded", waitErr == nil,
-			"effect", "no replacement was written; this task was not admitted and the run is held, retried at backoff")
+			"cause", causeMergeInputsRecurred)
+		attrs := []any{"wait_recorded", waitErr == nil,
+			"effect", "no replacement was written; this task was not admitted and the run is held, retried at backoff"}
+		if waitErr == nil {
+			attrs = append(attrs, "task_shown_as", "pending")
+		} else {
+			attrs = append(attrs, "wait_cause", mergeResolutionCause(waitErr))
+		}
+		log.Warn("DAG admission found the merge inputs current again", attrs...)
+		if wedged {
+			log.Error("DAG task admission wedged: not advanced past its bound",
+				"outage_ms", elapsed.Milliseconds(), "bound_ms", mergeAdmissionWedgeAfter.Milliseconds(),
+				"broken", "this task still cannot start; admission retries continue")
+		}
 		return errors.Join(held(causeMergeInputsRecurred, "A predecessor ref moved during admission and moved back; no replacement merge hold was written, so admission is retried."), waitErr)
 	}
 	return errMergeSuperseded

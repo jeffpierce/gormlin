@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -81,6 +80,7 @@ type holdState struct {
 	parked             bool // its conversation no longer exists: it waits for one to come back, not for a timer
 	parkReceipt        bool // parked INFO already emitted during this uninterrupted hold episode
 	wedged             bool // the ERROR for a hold past wedgedAfter was written
+	progressProbe      progressProbeStreak
 }
 
 // wedgedAfter is how long a run may go without advancing before it is broken
@@ -182,11 +182,12 @@ func (s *Service) holdRun(run seam.DAGRunSummary, stage string, err error, elaps
 	typedCause := errors.As(err, &typed)
 	parked := typedCause && typed.Code == seam.CodeConversationMissing
 	// A8 reports a WARN at the admission owner for each actual refusal. Keep
-	// the backoff and eventual wedge, but never send this pass's second WARN.
+	// the backoff, but never send this pass's second WARN or report a run-wide
+	// wedge for a task-local failure the admission owner already handles.
 	a8Warned := typedCause && typed.Code == seam.CodeDAGHeld && typed.UnderlyingCause.Source == "internal/dag" &&
 		typed.UnderlyingCause.Type == "merge_conflict_inputs_recurred"
 	warned = warned || a8Warned
-	wedged := prior.wedged
+	wedged, probe := prior.wedged, prior.progressProbe
 	if !parked {
 		attrs := []any{"run_id", id, "hold_reason", reason, "stage", stage, causeAttr(err),
 			"effect", "this run was not advanced at the " + stage + " step; it is retried automatically, other runs continue"}
@@ -204,7 +205,7 @@ func (s *Service) holdRun(run seam.DAGRunSummary, stage string, err error, elaps
 					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds())...)
 			}
 			warned = true
-			if !wedged && !contention && now.Sub(first) >= wedgedAfter && !s.hasProgressSource(run) {
+			if !wedged && !contention && !a8Warned && now.Sub(first) >= wedgedAfter && !s.probeRunProgress(run, &probe) {
 				wedged = true
 				s.cfg.Logger.Error("DAG run wedged: not advanced past its bound", append(attrs,
 					"consecutive_attempts", tries, "outage_ms", now.Sub(first).Milliseconds(), "bound_ms", wedgedAfter.Milliseconds(),
@@ -220,74 +221,12 @@ func (s *Service) holdRun(run seam.DAGRunSummary, stage string, err error, elaps
 	}
 	s.holds[id] = holdState{reason: reason, until: now.Add(delay), delay: delay, first: first, tries: tries, warned: warned,
 		nonContentionTries: nonContentionTries, parked: parked, parkReceipt: parkReceipt,
-		wedged: wedged}
+		wedged: wedged, progressProbe: probe}
 	if parked && !prior.parkReceipt {
 		s.cfg.Logger.Info("DAG run parked: parent conversation no longer exists", "receipt", true, "run_id", id,
 			"cause", causeKey(err), "effect", "run waits for its parent conversation to return")
 	}
 	return true
-}
-
-// hasProgressSource distinguishes a stuck reconciliation pass from a run
-// that still has work or a ruling which can move it forward. A readable run
-// summary is enough for the common running case; the detail is only read past
-// the wedge bound and only where the summary cannot distinguish kinds of wait.
-func (s *Service) hasProgressSource(run seam.DAGRunSummary) bool {
-	if finishedRun(run.State) {
-		return true
-	}
-	if s.cfg.Store == nil || run.Progress == nil {
-		return run.State == seam.DAGStateHeld || (!run.StopRequested && run.Progress != nil && run.Progress.Active > 0)
-	}
-	if len(s.cfg.Store.PublishedRetryKeys(run.RunID)) > 0 {
-		return true
-	}
-	if run.Progress.Active == 0 && run.Progress.Held == 0 && run.Progress.Pending == 0 {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, runPassBudget)
-	defer cancel()
-	detail, err := s.cfg.Store.QueryDAG(ctx, seam.DAGQuery{RunID: run.RunID, Limit: 1})
-	if err != nil {
-		// This probe is not proof of a wedge either way. Report the failed
-		// observation, not an unsupported claim about the run.
-		s.cfg.Logger.Info("DAG reconciliation could not check the held run for progress", "run_id", run.RunID, causeAttr(err))
-		return true
-	}
-	if detail.Run == nil || finishedRun(detail.Run.State) {
-		return true
-	}
-	if !detail.Run.StopRequested && len(detail.Holds) > 0 {
-		return true // a current worker ruling or its delivery can advance it
-	}
-	for _, task := range detail.Run.Tasks {
-		if !detail.Run.StopRequested && (task.ReviewHold != nil || task.Reason == "operator_wait" || task.GatedBy != "" ||
-			strings.HasPrefix(task.Reason, "waiting_to_retry:")) {
-			return true
-		}
-		for _, attempt := range task.Attempts {
-			if attempt.AttemptID != task.CurrentAttemptID || (attempt.State != seam.DAGStatePending && attempt.State != seam.DAGStateRunning) {
-				continue
-			}
-			if attempt.OperationID == "" {
-				// A newly admitted worker can still start. A stale pending
-				// record by itself is not evidence of an upcoming admission.
-				if !detail.Run.StopRequested && attempt.WorkOriginID != "" && !attempt.CreatedAt.IsZero() && time.Since(attempt.CreatedAt) < wedgedAfter {
-					return true
-				}
-				continue
-			}
-			status, err := s.cfg.Conversations.ReadJobResultParentOperationStatus(ctx, attempt.OperationID)
-			if err != nil {
-				s.cfg.Logger.Info("DAG reconciliation could not check worker liveness", "run_id", run.RunID, "operation_id", attempt.OperationID, causeAttr(err))
-				return true
-			}
-			if status.State == seam.JobResultParentActive {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (s *Service) recoverHold(run seam.OpaqueID) {

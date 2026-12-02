@@ -48,8 +48,13 @@ func TestA8RefusalHoldsRunAndRetriesAtBackoff(t *testing.T) {
 	atBound := s.holds[run.RunID]
 	atBound.first = time.Now().Add(-wedgedAfter)
 	s.holds[run.RunID] = atBound
-	if got := refuse(); strings.Count(got, "DAG run wedged: not advanced past its bound") != 1 || strings.Contains(got, "level=WARN") {
-		t.Fatalf("past the bound want exactly one wedge ERROR, not another WARN: %s", got)
+	// The exact task hold owns its five-minute ERROR. The generic run
+	// diagnostic must not page for the same cause even if all siblings end.
+	for _, active := range []int{1, 0} {
+		run.Progress = &seam.DAGTaskCounts{Active: active, Pending: 1}
+		if got := refuse(); strings.Contains(got, "level=ERROR") || strings.Contains(got, "level=WARN") {
+			t.Fatalf("the run duplicated an A8 alert with %d active siblings: %s", active, got)
+		}
 	}
 	if got := refuse(); strings.Contains(got, "level=ERROR") || strings.Contains(got, "level=WARN") {
 		t.Fatalf("the pass repeated an alert after diagnosing the wedge: %s", got)

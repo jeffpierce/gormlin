@@ -30,6 +30,10 @@ type mergeConflictDoc struct {
 	NotificationSettledTag string                      `json:"notification_settled_tag,omitempty"`
 	Prefix                 *gitworktree.ResolvedPrefix `json:"resolved_prefix,omitempty"`
 	Resolution             *MergeResolutionReceipt     `json:"resolution,omitempty"`
+	// The wait is scoped to this exact resolved hold, not to the run or
+	// another task. Preserve its age and alert across service restarts.
+	AdmissionWaitSince  string `json:"admission_wait_since,omitempty"`
+	AdmissionWaitWedged bool   `json:"admission_wait_wedged,omitempty"`
 }
 
 type mergeConflictRefusal struct {
