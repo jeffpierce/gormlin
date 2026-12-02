@@ -58,7 +58,13 @@ func (s *Store) SweepWorktrees(ctx context.Context, maxAge time.Duration, trigge
 // WorktreeSweepHistory belongs to one sequential sweep scheduler. A failed
 // prune remains pending for its next pass, even if that pass removes nothing.
 type WorktreeSweepHistory struct {
-	failedPrunes map[string]int
+	failedPrunes map[string]pruneFailure
+}
+
+type pruneFailure struct {
+	first  time.Time
+	count  int
+	warned bool
 }
 
 func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.Duration, trigger string) error {
@@ -75,8 +81,11 @@ func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.
 	st.ageAt, st.maxAge, st.history = started, maxAge, h
 	deferred, seen, processed := 0, 0, 0
 	type sweepCandidate struct {
-		run   *runDoc
-		ended time.Time
+		run                        *runDoc
+		ended                      time.Time
+		pending                    map[seam.OpaqueID]bool
+		fresh                      bool
+		started, offered, deferred bool
 	}
 	var candidates []sweepCandidate
 	for _, job := range rows {
@@ -100,7 +109,22 @@ func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.
 		if maxAge > 0 && !ended.IsZero() && started.Sub(ended) >= maxAge {
 			s.log.DebugContext(ctx, "DAG worktree sweep: run past the age policy", "module", "dag", "run_id", run.RunID, "run_state", run.State, "ended_at", ended, "ended_at_source", source)
 		}
-		candidates = append(candidates, sweepCandidate{run, ended})
+		candidate := sweepCandidate{run: run, ended: ended}
+		for _, task := range run.Tasks {
+			for _, attempt := range task.Attempts {
+				if wt := attempt.Worktree; wt != nil && wt.State != "removed" && wt.State != "empty" {
+					if wt.State == "cleanup_pending" {
+						if candidate.pending == nil {
+							candidate.pending = make(map[seam.OpaqueID]bool)
+						}
+						candidate.pending[attempt.ID] = true
+					} else {
+						candidate.fresh = true
+					}
+				}
+			}
+		}
+		candidates = append(candidates, candidate)
 	}
 	// Oldest-ended first. A nested checkout still protects its parent via the
 	// ordinary cleanup gate; the parent can be reconsidered on the next pass.
@@ -111,38 +135,59 @@ func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.
 		}
 		return a.run.RunID < b.run.RunID
 	})
-	for _, candidate := range candidates {
-		if st.removalLimitHit() {
-			break
-		}
-		run := candidate.run
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		processed++
-		// A crash may have left a completed attempt's offer at "active". Finish
-		// the snapshot/offer before cleanup can remove the folder it reads.
-		if err := s.offerFinishedWorktrees(ctx, run.RunID); err != nil {
-			deferred++
-			s.log.InfoContext(ctx, "DAG startup worktree offer deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
-			continue
-		}
-		accounted := st.tally.accounted()
-		if err := s.cleanupTerminalRunWith(ctx, run.RunID, st); err != nil {
-			deferred++
-			s.log.InfoContext(ctx, "DAG startup worktree cleanup deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
-		}
-		if after, err := s.copyRun(run.RunID); err == nil {
-			left := liveWorktrees(after)
-			if !st.isAged(after) {
-				st.tally.keptRecent += left
-			} else if other := left - (st.tally.accounted() - accounted); other > 0 {
-				// kept by a gate that logged its own cause: a nested run, a command job, a registration mismatch, a deferred error
-				st.tally.kept["gate_see_log"] += other
+	// A pass always considers never-stuck checkouts before retrying a pending
+	// one, including mixed-state runs. Keep oldest-ended ordering in each group.
+	// Snapshot pending IDs so a new failure cannot be retried again in this pass.
+	for _, pending := range []bool{false, true} {
+		for i := range candidates {
+			if st.removalLimitHit() {
+				break
+			}
+			candidate := &candidates[i]
+			if (!pending && !candidate.fresh) || (pending && len(candidate.pending) == 0) {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			run := candidate.run
+			if !candidate.started {
+				candidate.started = true
+				processed++
+				// Finish any offer left active by a crash before deleting its source.
+				if err := s.offerFinishedWorktrees(ctx, run.RunID); err != nil {
+					deferred++
+					s.log.InfoContext(ctx, "DAG startup worktree offer deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
+					continue
+				}
+				candidate.offered = true
+			}
+			if !candidate.offered {
+				continue
+			}
+			st.selectWorktree = func(id seam.OpaqueID, wt *worktreeDoc) bool {
+				return wt != nil && candidate.pending[id] == pending && (wt.State == "cleanup_pending") == pending
+			}
+			accounted := st.tally.accounted()
+			if err := s.cleanupTerminalRunWith(ctx, run.RunID, st); err != nil {
+				if !candidate.deferred {
+					candidate.deferred = true
+					deferred++
+				}
+				s.log.InfoContext(ctx, "DAG startup worktree cleanup deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
+			}
+			if after, err := s.copyRun(run.RunID); err == nil {
+				left := countLiveWorktrees(after, func(id seam.OpaqueID) bool { return candidate.pending[id] == pending })
+				if !st.isAged(after) {
+					st.tally.keptRecent += left
+				} else if other := left - (st.tally.accounted() - accounted); other > 0 {
+					st.tally.kept["gate_see_log"] += other
+				}
 			}
 		}
 	}
-	s.finishSweep(ctx, st)
+	st.selectWorktree = nil
+	s.finishSweep(ctx, st, time.Now)
 	if len(st.residuals) > 0 {
 		paths := make([]string, 0, len(st.residuals))
 		for path := range st.residuals {
@@ -168,9 +213,9 @@ func (h *WorktreeSweepHistory) Sweep(ctx context.Context, s *Store, maxAge time.
 // finishSweep prunes git's worktree records once per repository that lost a
 // checkout this pass, and removes each run folder left empty (os.Remove never
 // deletes a folder that still holds anything).
-func (s *Store) finishSweep(ctx context.Context, st *sweepState) {
+func (s *Store) finishSweep(ctx context.Context, st *sweepState, clock func() time.Time) {
 	if st.history.failedPrunes == nil {
-		st.history.failedPrunes = make(map[string]int)
+		st.history.failedPrunes = make(map[string]pruneFailure)
 	}
 	repos := make(map[string]bool, len(st.tally.repos)+len(st.history.failedPrunes))
 	for repo := range st.tally.repos {
@@ -184,8 +229,8 @@ func (s *Store) finishSweep(ctx context.Context, st *sweepState) {
 		err := gitworktree.Prune(ctx, s.log, repo)
 		if err == nil {
 			delete(st.history.failedPrunes, repo)
-			if previous != 0 {
-				s.log.InfoContext(ctx, "DAG worktree sweep: git worktree prune recovered", "module", "dag", "repo", repo, "failures", previous)
+			if previous.count != 0 {
+				s.log.InfoContext(ctx, "DAG worktree sweep: git worktree prune recovered", "module", "dag", "repo", repo, "failures", previous.count)
 			}
 			continue
 		}
@@ -193,14 +238,19 @@ func (s *Store) finishSweep(ctx context.Context, st *sweepState) {
 			s.log.InfoContext(ctx, "DAG worktree sweep: git worktree prune interrupted", "module", "dag", "repo", repo, "cause", err.Error())
 			continue
 		}
-		failures := previous + 1
-		st.history.failedPrunes[repo] = failures
-		level := slog.LevelInfo
-		if failures == 3 {
-			level = slog.LevelWarn
+		at := clock()
+		if previous.count == 0 {
+			previous.first = at
 		}
+		previous.count++
+		level := slog.LevelInfo
+		if !previous.warned && (previous.count >= 3 || at.Sub(previous.first) >= 30*time.Second) {
+			level = slog.LevelWarn
+			previous.warned = true
+		}
+		st.history.failedPrunes[repo] = previous
 		s.log.Log(ctx, level, "DAG worktree sweep: git worktree prune failed", "module", "dag", "repo", repo,
-			"cause", err.Error(), "failures", failures, "effect", "stale worktree records stay until the next pass")
+			"cause", err.Error(), "failures", previous.count, "effect", "stale worktree records stay until the next pass")
 	}
 	for dir := range st.tally.runDirs {
 		if err := os.Remove(dir); err == nil {
@@ -226,11 +276,13 @@ func settledRun(run *runDoc) bool {
 }
 
 // liveWorktrees counts the checkouts the run record says still exist.
-func liveWorktrees(run *runDoc) int {
+func liveWorktrees(run *runDoc) int { return countLiveWorktrees(run, nil) }
+
+func countLiveWorktrees(run *runDoc, selected func(seam.OpaqueID) bool) int {
 	n := 0
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
-			if wt := attempt.Worktree; wt != nil && wt.State != "removed" && wt.State != "empty" {
+			if wt := attempt.Worktree; wt != nil && wt.State != "removed" && wt.State != "empty" && (selected == nil || selected(attempt.ID)) {
 				n++
 			}
 		}

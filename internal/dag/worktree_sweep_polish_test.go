@@ -203,6 +203,76 @@ func TestPolishSweepRemovalRetriesDoNotStarveNewerCheckout(t *testing.T) {
 	}
 }
 
+func TestPolishSweepNeverStuckFirstAtRemovalCap(t *testing.T) {
+	f := newAgeFixture(t)
+	t.Cleanup(func() {
+		if err := f.store.homes.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	stuck := map[string]bool{}
+	for i := 0; i < maxSweepRemovals; i++ {
+		id := fmt.Sprintf("stale-pending-%02d", i)
+		path, _, _ := f.add(id, ageRun{run: "completed", task: "completed", attempt: "completed", ended: 72 * time.Hour})
+		stuck[path] = true
+	}
+	old, _, _ := f.add("fresh-old", ageRun{run: "completed", task: "completed", attempt: "completed", ended: 48 * time.Hour})
+	newer, _, _ := f.add("fresh-new", ageRun{run: "completed", task: "completed", attempt: "completed", ended: 36 * time.Hour})
+	// The first mutation loads the registry, so seed every run file first.
+	for i := 0; i < maxSweepRemovals; i++ {
+		id := fmt.Sprintf("stale-pending-%02d", i)
+		if err := f.store.mutate(seam.OpaqueID(id), func(run *runDoc) error {
+			wt := run.Tasks[0].Attempts[0].Worktree
+			wt.State, wt.StuckSince = "cleanup_pending", run.EndedAt
+			run.touch()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var started []string
+	f.store.removeWorktree = func(ctx context.Context, log *slog.Logger, repo, path string) error {
+		started = append(started, path)
+		if stuck[path] {
+			return errors.New("simulated locked checkout")
+		}
+		return gitworktree.Remove(ctx, log, repo, path)
+	}
+	f.sweep()
+	if exists(old) || exists(newer) || len(started) < 3 || started[0] != old || started[1] != newer || !stuck[started[2]] ||
+		!strings.Contains(f.receipt(), "candidate_limit_hit=true") {
+		t.Fatalf("fresh checkouts did not lead: old=%v newer=%v calls=%d %s", exists(old), exists(newer), len(started), f.receipt())
+	}
+}
+
+func TestPolishSweepPruneWarnsAfterThirtySecondsEvenBeforeThirdFailure(t *testing.T) {
+	var rows strings.Builder
+	s := &Store{log: slog.New(slog.NewTextHandler(&rows, nil))}
+	st := newSweepState()
+	repo := t.TempDir()
+	st.tally.repos[repo] = true
+	at := time.Unix(100, 0)
+	clock := func() time.Time { return at }
+	s.finishSweep(context.Background(), st, clock)
+	delete(st.tally.repos, repo)
+	at = at.Add(time.Minute)
+	s.finishSweep(context.Background(), st, clock)
+	s.finishSweep(context.Background(), st, clock)
+	cleanupGit(t, repo, "init", "--quiet", "-b", "main")
+	s.finishSweep(context.Background(), st, clock)
+	s.finishSweep(context.Background(), st, clock)
+	var levels []string
+	for _, line := range strings.Split(rows.String(), "\n") {
+		if strings.Contains(line, "git worktree prune failed") {
+			levels = append(levels, strings.Fields(line)[1])
+		}
+	}
+	if strings.Join(levels, ",") != "level=INFO,level=WARN,level=INFO" ||
+		strings.Count(rows.String(), "git worktree prune recovered") != 1 {
+		t.Fatalf("incorrect elapsed prune streak: %s", rows.String())
+	}
+}
+
 func TestPolishSweepPruneWarnsThirdFailureAndRecoversOnce(t *testing.T) {
 	var rows strings.Builder
 	s := &Store{log: slog.New(slog.NewTextHandler(&rows, nil))}
@@ -210,12 +280,12 @@ func TestPolishSweepPruneWarnsThirdFailureAndRecoversOnce(t *testing.T) {
 	repo := t.TempDir()
 	st.tally.repos[repo] = true
 	for i := 0; i < 4; i++ {
-		s.finishSweep(context.Background(), st)
+		s.finishSweep(context.Background(), st, func() time.Time { return time.Unix(100, 0) })
 		delete(st.tally.repos, repo)
 	}
 	cleanupGit(t, repo, "init", "--quiet", "-b", "main")
-	s.finishSweep(context.Background(), st)
-	s.finishSweep(context.Background(), st)
+	s.finishSweep(context.Background(), st, time.Now)
+	s.finishSweep(context.Background(), st, time.Now)
 	failure, recovered := "git worktree prune failed", "git worktree prune recovered"
 	var levels []string
 	for _, line := range strings.Split(rows.String(), "\n") {

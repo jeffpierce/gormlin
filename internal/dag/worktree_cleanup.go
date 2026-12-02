@@ -63,6 +63,7 @@ type sweepState struct {
 	maxAge          time.Duration
 	removalAttempts int
 	history         *WorktreeSweepHistory
+	selectWorktree  func(seam.OpaqueID, *worktreeDoc) bool
 	tally           *sweepTally
 }
 
@@ -78,6 +79,10 @@ func (st *sweepState) beginRemoval() bool {
 	}
 	st.removalAttempts++
 	return true
+}
+
+func (st *sweepState) includesWorktree(attempt *attemptDoc) bool {
+	return st.selectWorktree == nil || st.selectWorktree(attempt.ID, attempt.Worktree)
 }
 
 func (st *sweepState) isAged(run *runDoc) bool {
@@ -101,6 +106,9 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 		for _, attempt := range task.Attempts {
 			if st.removalLimitHit() {
 				return errors.Join(cleanupErrors...)
+			}
+			if !st.includesWorktree(attempt) {
+				continue
 			}
 			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" && !st.isAged(run) {
 				cause := ""

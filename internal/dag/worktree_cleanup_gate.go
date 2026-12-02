@@ -27,6 +27,9 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	if task == nil || task.ID != taskID || attempt == nil || !terminalAttempt(attempt.State) || attempt.Worktree == nil || attempt.AdmissionPending != nil {
 		return nil, nil, nil, false, nil
 	}
+	if !st.includesWorktree(attempt) {
+		return nil, nil, nil, false, nil
+	}
 	wt := attempt.Worktree
 	keep := func(message, cause string) (*runDoc, *taskDoc, *attemptDoc, bool, error) {
 		s.log.InfoContext(ctx, message, "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", cause)
