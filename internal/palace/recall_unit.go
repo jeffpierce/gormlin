@@ -37,6 +37,7 @@ const (
 func (s *RecallService) startRecallUnit(ctx context.Context, op, call string) (context.Context, *diag.Unit) {
 	segment, hasSegment := recallSegmentFrom(ctx)
 	ctx, unit := diag.StartUnit(ctx, s.log, diag.UnitSpec{Kind: recallUnitKind, Module: seam.ModulePalaceRecall})
+	ctx = withRecallCorpusReceipt(ctx) // corpus_source, corpus_build_ms, changed_memories (recall_corpus_next.go)
 	unit.Set("call", call)
 	unit.Set("recall_op", op)
 	if hasSegment {

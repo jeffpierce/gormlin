@@ -12,7 +12,8 @@ package palace
 // projection has no mutation path (per-call rebuild for filtered
 // pools; published per-Generation artifacts exist only for the unfiltered
 // active corpus). Rebuild's input changes from []*Memory to []Memory, the
-// value type a View's EachMemory yields.
+// value type a View's EachMemory yields. A retained corpus's index is carried
+// across Generations by the overlay in recall_anchor_index_derived.go.
 
 import (
 	"sort"
@@ -24,10 +25,14 @@ import (
 // Forward is the per-memory view. Reverse is keyed only by normalized anchor
 // so it can answer across-kind queries. ByKind keeps the same membership
 // relation partitioned by AnchorKind for callers that need that distinction.
+//
+// A derived index (recall_anchor_index_derived.go) leaves the exported maps
+// nil and answers through the lookups.
 type AnchorIndex struct {
 	Forward map[int64][]Anchor
 	Reverse map[string][]int64
 	ByKind  map[AnchorKind]map[string][]int64
+	derived *anchorIndexDerived
 }
 
 // NewAnchorIndex returns an initialized empty exact-anchor index.
@@ -103,12 +108,18 @@ func (idx *AnchorIndex) LookupKind(kind AnchorKind, normalized string) []int64 {
 		return idx.LookupNormalized(normalized)
 	}
 	normalized = normalizeAnchorLookup(kind, normalized)
+	if idx.derived != nil {
+		return anchorCopyIDs(idx.derived.kind(kind, normalized))
+	}
 	return anchorCopyIDs(idx.ByKind[kind][normalized])
 }
 
 // LookupNormalized returns memories containing the normalized anchor across
 // all kinds. The returned IDs are sorted and detached from index storage.
 func (idx *AnchorIndex) LookupNormalized(normalized string) []int64 {
+	if idx.derived != nil {
+		return anchorCopyIDs(idx.derived.normalized(normalized))
+	}
 	idx.ensure()
 	return anchorCopyIDs(idx.Reverse[normalized])
 }
@@ -119,6 +130,9 @@ func (idx *AnchorIndex) LookupText(query string) []int64 {
 }
 
 func (idx *AnchorIndex) ensure() {
+	if idx.derived != nil {
+		return // answered by its lookups; never filled in
+	}
 	if idx.Forward == nil {
 		idx.Forward = make(map[int64][]Anchor)
 	}

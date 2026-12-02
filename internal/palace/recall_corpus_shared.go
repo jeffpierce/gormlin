@@ -11,8 +11,9 @@ package palace
 // corpus reads nothing but one Generation (recall_corpus.go), and a Generation
 // never changes once published, so a corpus built for it answers for it
 // forever. The service therefore keeps the LATEST corpus per database and
-// selection: a new Generation replaces it, and the slot count and the bytes
-// retained are bounded (recall_corpus_budget.go).
+// selection: a new Generation replaces it, derived from it when the delta
+// allows (recall_corpus_derive.go), and the slot count and the bytes retained
+// are bounded (recall_corpus_budget.go).
 // Explicit recall shares the slots too (gormlin_bugs:580: at 30,000 memories
 // the rebuild was 59% of an explicit recall). A retained corpus is read by
 // concurrent recalls, so nothing in it is written after its build (FieldStats
@@ -85,7 +86,7 @@ func (c *recallCorpusShared) get(key recallCorpusKey) *recallCorpus {
 // recently used slot goes; past the byte budget, the least recently used ones
 // (recall_corpus_budget.go). Every eviction is logged to log.
 func (c *recallCorpusShared) put(key recallCorpusKey, corpus *recallCorpus, build time.Duration, log *slog.Logger) (replaced bool, size recallCorpusSize, retained int64) {
-	size = measureRecallCorpus(corpus)
+	size = corpus.footprint()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.slots == nil {
