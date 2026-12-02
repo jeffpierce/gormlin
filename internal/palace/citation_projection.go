@@ -126,8 +126,7 @@ func (p *citationProjection) buildSet(ctx context.Context, views ViewSet, vocabu
 	if entries > ProjectionMaxEntries || approxBytes > ProjectionMaxRetainedBytes || entries > lease.entries || approxBytes > lease.bytes {
 		p.diagnostic("warn", "projection_rebuild", scope, generations, started, "refused", CauseProjectionBoundExceeded,
 			"entries", entries, "approx_bytes", approxBytes)
-		return citationRequestView{}, projectionError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryExplicitPolicyOnly,
-			"The Palace citation projection would exceed its retention bound.", CauseProjectionBoundExceeded)
+		return citationRequestView{}, citationBoundExceeded()
 	}
 
 	if err := ctx.Err(); err != nil {

@@ -43,6 +43,8 @@ const (
 //   - CodeBridgeUnknownSchema: an inbound page message whose schema_version is
 //     not registered for its kind (internal/bridge envelope.go).
 const (
+	// CodeCitationSizeLimit: a citation read exceeded its working or reply bound.
+	CodeCitationSizeLimit Code = "ERR-CITATION-SIZE-LIMIT"
 	// CodeAdmissionQueueFull: phase validation, safe_after_backoff, transient.
 	CodeAdmissionQueueFull Code = "ERR-ADMISSION-QUEUE-FULL"
 	// CodeDispatchJournalFailed: a journal write failed; phase commit, cause_dependent, operator_attention.

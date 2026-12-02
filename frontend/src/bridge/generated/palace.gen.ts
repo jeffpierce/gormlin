@@ -112,6 +112,8 @@ export interface PalaceCitationsDrift {
   readonly database: string;
   readonly missing: readonly PalaceCitationsPosting[];
   readonly extra: readonly PalaceCitationsPosting[];
+  readonly missing_total: number;
+  readonly extra_total: number;
   readonly quarantined: string;
   readonly applied: boolean;
   readonly stored_unavailable?: boolean;
@@ -137,6 +139,7 @@ export interface PalaceCitationsQuery {
   readonly memory_id?: number;
   readonly include_archived: boolean;
   readonly limit?: number;
+  readonly cursor?: string;
 }
 
 export interface PalaceCitationsRef {
@@ -148,6 +151,8 @@ export interface PalaceCitationsReply {
   readonly action: string;
   readonly forward?: readonly PalaceCitationsPosting[];
   readonly backlinks?: readonly PalaceCitationsPosting[];
+  readonly dangling?: readonly PalaceCitationsPosting[];
+  readonly next_cursor?: string;
   readonly visible_total?: number;
   readonly stats?: PalaceCitationsStats;
   readonly drift?: readonly PalaceCitationsDrift[];
