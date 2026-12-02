@@ -157,7 +157,7 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	cmd := procspawn.CommandContext(execCtx, prepared.Spec.Executable, prepared.Spec.Args...)
 	cmd.Dir = prepared.Spec.Workdir
 	cmd.Env = prepared.Spec.Env
-	configureProcessTree(cmd)
+	configureProcessTree(cmd, prepared.Spec.WindowsCommandLine)
 	closeToken, err := confineCommand(cmd, prepared.Spec.Confinement)
 	if err != nil {
 		return Result{}, err

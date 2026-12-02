@@ -15,7 +15,7 @@ func processDetails(cmd *procspawn.Cmd) (string, int) {
 	return "direct_child", cmd.Process.Pid
 }
 
-func configureProcessTree(cmd *procspawn.Cmd) {}
+func configureProcessTree(cmd *procspawn.Cmd, _ string) {}
 
 func killProcessTree(cmd *procspawn.Cmd) error {
 	if cmd.Process == nil {
