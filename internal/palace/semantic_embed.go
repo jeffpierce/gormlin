@@ -164,7 +164,7 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 	sum := sha256.Sum256([]byte(input))
 	receipt := semanticEmbeddingReceipt{CommandID: in.CommandID, Database: in.Database, MemoryID: in.MemoryID,
 		SourceUpdatedAt: sourceUpdatedAt, InputSHA256: hex.EncodeToString(sum[:]), InputBytes: len([]byte(input)), Profile: profile, SavedAt: savedAt, Writer: stampPtr(writer)}
-	receiptKey := embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model)
+	receiptKey := s.embeddingReceiptSlot(c.receipts(), embeddingReceiptKey(receipt.Writer, in.CommandID, profile.Model), profile.Model, in)
 	c.receipts()[receiptKey] = receipt
 	touch.receipts = []string{receiptKey}
 	learnFirstProfileInCommit(ctx, c, in, profile)
@@ -191,6 +191,41 @@ func (s *Store) embedAttempt(ctx context.Context, in seam.PalaceEmbedRequest, wo
 func embeddingReceiptKey(writer *seam.WriterStamp, commandID, model string) string {
 	model = canonicalEmbeddingModel(model)
 	return "e1:" + strconv.Itoa(len(model)) + ":" + model + ":" + receiptKeyFor(writer, commandID)
+}
+
+// receiptCollisionSuffix joins a receipt key to its disambiguation counter.
+const receiptCollisionSuffix = "#model-collision:"
+
+// embeddingReceiptSlot returns the key a new embedding receipt for model is
+// written under. Normally that is key. Legacy receipts are keyed by a bare
+// command_id, which is any string, so no key prefix can rule out that an
+// existing receipt for ANOTHER model already sits at key; assigning there would
+// destroy the receipt the cohort pin may be standing on. So the write itself
+// checks: an entry at key for the same canonical model is replaced as always; an
+// entry for a different model is kept and the receipt goes to the first
+// key+"#model-collision:N" (N from 1) that is free or already holds this model's
+// receipt. The slot depends only on the map's contents, so it is deterministic,
+// and a re-run under the same model finds its own slot instead of adding another.
+// The caller records the returned key in the state frame's touch list.
+func (s *Store) embeddingReceiptSlot(receipts map[string]semanticEmbeddingReceipt, key, model string, in seam.PalaceEmbedRequest) string {
+	model = canonicalEmbeddingModel(model)
+	slot := key
+	for n := 0; ; n++ {
+		if n > 0 {
+			slot = key + receiptCollisionSuffix + strconv.Itoa(n)
+		}
+		existing, taken := receipts[slot]
+		if !taken || canonicalEmbeddingModel(existing.Profile.Model) == model {
+			break
+		}
+	}
+	if slot != key && s != nil && s.log != nil {
+		s.log.Debug("palace embedding receipt key held by another model; receipt stored under a disambiguated key",
+			"module", "palace", "action", "embed", "command_id", in.CommandID, "database", in.Database, "memory_id", in.MemoryID,
+			"receipt_key", key, "stored_key", slot, "existing_model", canonicalEmbeddingModel(receipts[key].Profile.Model), "new_model", model,
+			"cause", "receipt_key_held_by_other_model", "effect", "existing receipt kept; new receipt stored beside it")
+	}
+	return slot
 }
 
 var _ seam.PalaceSemanticService = (*Store)(nil)
