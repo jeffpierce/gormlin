@@ -147,10 +147,10 @@ func TestResumedLaterChunkNeitherPromptCanFrameSettlesTypedWithBothCauses(t *tes
 	}
 }
 
-// A compact request that caps on a resumed later chunk is the last fallback:
-// one call, then it settles as the framing failure that says the compact
-// request was sent. The loop does not send another.
-func TestResumedLaterChunkCompactRequestThatCapsIsOneCallThenSettles(t *testing.T) {
+// A compact first attempt that caps on a resumed later chunk gets its one
+// larger-reserve retry; that retry caps too, so the chunk settles as the framing
+// failure that says the compact request was sent. Two compact calls, never a third.
+func TestResumedLaterChunkCompactRequestThatCapsGetsOneLargerReserveRetryThenSettles(t *testing.T) {
 	r, i := lastButOnePark(t)
 	var retained []policySummaryCursor
 	f, _, err := resumeParked(t, r, i, resumeAnswers(chunkTwoPrevious, true, &retained))
@@ -161,9 +161,10 @@ func TestResumedLaterChunkCompactRequestThatCapsIsOneCallThenSettles(t *testing.
 		}
 	}
 	var failure *contextSummaryFramingFailure
-	if compacts != 1 || len(f.requests) != 2 || !errors.As(err, &failure) || !failure.CompactRequestSent || !errors.Is(err, errContextSummaryFraming) {
+	if compacts != 2 || len(f.requests) != 3 || !errors.As(err, &failure) || !failure.CompactRequestSent || !errors.Is(err, errContextSummaryFraming) {
 		t.Fatalf("capped compact request on a resumed later chunk: %d compact of %d calls, err %v", compacts, len(f.requests), err)
 	}
+	checkLargerReserveRetry(t, f.requests[1], f.requests[2], retained[1], retained[2])
 	if !heldSummarySettles(err) || restoreLoopWaits(f.job, err) {
 		t.Fatalf("a capped compact request must settle, not wait: %v", err)
 	}

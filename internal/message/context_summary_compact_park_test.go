@@ -224,34 +224,6 @@ func TestAfterCapCompactParkStaysARetryAndResumesAsToday(t *testing.T) {
 	checkResumeSendsParkedOnce(t, f, store, err, r, i)
 }
 
-// A compact request that caps is the last fallback and settles exhausted with
-// that one call. The rule keys on the instruction, not on the retry flag, so it
-// holds for the framing-path compact request too, on the run that sent it
-// (a typed framing failure that says the compact request was sent) and when it
-// is resumed after a park (retry exhausted).
-func TestFramingCompactRequestThatCapsIsOneCallThenExhausted(t *testing.T) {
-	capsCompact := func(_ int, req seam.DispatchRequest) bool { return isCompactRequest(req) }
-	r := runPark(t, chunkOneFramingWindow(t), capsCompact, steadyBrief)
-	var failure *contextSummaryFramingFailure
-	if len(r.requests) != 1 || !errors.As(r.err, &failure) || !failure.CompactRequestSent {
-		t.Fatalf("capped framing-path compact request: %d calls, err %v", len(r.requests), r.err)
-	}
-	checkFramingPark(t, r, 0)
-	var calls int
-	f, _, err := resumeParked(t, r, 0, func(*resumeFixture) *fakeAdapter {
-		return &fakeAdapter{behavior: func(context.Context, seam.DispatchRequest, seam.StreamSink) (seam.DispatchOutcome, error) {
-			calls++
-			return seam.DispatchOutcome{StopReason: seam.StopReasonMaxTokens}, nil
-		}}
-	})
-	if calls != 1 || !errors.Is(err, errContextSummaryRetryExhausted) || len(f.requests) != 0 {
-		t.Fatalf("resumed capped framing-path compact request: %d calls, err %v", calls, err)
-	}
-	if lines := joinLogLines(f.logs.String(), "message: context summary output capped"); len(lines) != 1 || !strings.Contains(lines[0], "decision=fail") {
-		t.Fatalf("exhausted receipt: %v", lines)
-	}
-}
-
 // The retained cursor of a compact request that was never a retry still names
 // the compact instruction (the digest and rebuild need it) without RetryPending.
 func TestRetainedCursorOfAFirstAttemptCompactRequestIsCompactNotARetry(t *testing.T) {

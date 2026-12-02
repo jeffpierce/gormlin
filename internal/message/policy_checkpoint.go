@@ -100,11 +100,14 @@ type policySummaryCursor struct {
 
 	// PendingInstructionVersion names the instruction the retained pending
 	// request used. "" means the full instruction for the source view (every
-	// cursor parked before this field existed, and any non-retry request);
-	// contextbrief.CompactVersion means the compact retry instruction. It is only
-	// set while RetryPending. Whether the pending chunk is attributed-v2 is NOT
-	// stored separately: SourceView already carries it, so resume/qualify key off
-	// plan.SourceView. Read it through pendingInstruction().
+	// cursor parked before this field existed, and any full-instruction request);
+	// contextbrief.CompactVersion means the compact instruction, with or without
+	// RetryPending: a compact request after a sent request capped is a retry, one
+	// sent because the full instruction could not frame the chunk is that chunk's
+	// first attempt, and its one larger-reserve retry is a retry again. Whether
+	// the pending chunk is attributed-v2 is NOT stored separately: SourceView
+	// already carries it, so resume/qualify key off plan.SourceView. Read it
+	// through pendingInstruction().
 	PendingInstructionVersion string `json:"pending_instruction_version,omitempty"`
 
 	// PendingDigestVersion names how PendingRequestDigest was computed. "" is the

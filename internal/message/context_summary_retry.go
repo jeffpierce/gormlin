@@ -84,8 +84,15 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], firstRequest.ContextPreparationInstructions, nil
 	}
 	if firstRequest.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
-		// The compact brief is the last fallback: a resumed compact request that caps is
-		// exhausted, and sending the same compact request again would be a second identical paid call.
+		if !firstRequest.ContextSummaryRetry && !retryAlreadyUsed {
+			// A resumed compact first attempt (the full instruction could not frame the
+			// chunk) gets the one retry a first attempt gets: a larger reserve, never the same bytes.
+			r := a.compactRetryAfterFirstCap(ctx, job, adapter, base, view, previous, source, offset, budget,
+				firstRequest, id, firstConsumed, firstEstimate, attempts, len(priorAttempts), retain, chunk, nil)
+			return r.text, r.consumed, r.estimate, r.attempts, r.instruction, r.err
+		}
+		// The compact brief is the last fallback: a resumed compact request that was already a
+		// retry and caps is exhausted; sending it again would be a second identical paid call.
 		a.logContextSummaryCap(job, chunk, id, 2, firstRequest.MaxTokens, "fail", "output_cap_exhausted",
 			"instruction_version", contextbrief.CompactVersion, "resumed_retry", retryAlreadyUsed)
 		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(errContextSummaryRetryExhausted), "compact_request_capped", true)
