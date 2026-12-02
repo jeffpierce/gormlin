@@ -38,13 +38,28 @@ func executeHostTool(dispatchCtx, adapterCtx context.Context, call seam.ToolCall
 	started := time.Now()
 	toolCall := tools.ToolCall{ID: string(call.ID), IDSource: call.IDSource, Name: call.Name,
 		Arguments: append(json.RawMessage(nil), call.Arguments...), Index: call.Index}
-	unitCtx, unit := diag.StartUnit(dispatchCtx, h.log, diag.UnitSpec{Kind: UnitKindHostToolCall,
+	if adapterCtx == nil {
+		adapterCtx = context.Background()
+	}
+	mergedCtx, stop := hostToolContext(dispatchCtx, adapterCtx)
+	defer stop()
+	callCtx, unit := diag.StartUnit(mergedCtx, h.log, diag.UnitSpec{Kind: UnitKindHostToolCall,
 		Module: seam.ModuleTools, OperationID: tools.ExecutionContextFrom(dispatchCtx).OperationID, TraceID: h.traceID})
 	defer unit.End(nil)
 	stopped := func(typ, message string) (seam.ToolResult, error) {
+		cause := seam.Cause{Code: seam.CodeCancelled, Source: hostToolSource, Type: typ}
+		// AfterFunc may not have forwarded the cancellation yet. We already
+		// refused admission on adapterCtx.Err, so keep that context's cause.
+		if dispatchCtx.Err() == nil && adapterCtx.Err() != nil {
+			if request, ok := seam.RequestedCancelOf(adapterCtx); ok {
+				unit.NoteCancelRequest(request)
+			} else if ended := context.Cause(adapterCtx); ended != nil {
+				cause.Detail = "adapter context: " + ended.Error()
+			}
+		}
 		tools.RecordCall(unit, toolCall, tools.ToolResult{ToolCallID: toolCall.ID, IsError: true,
 			Failure: &tools.Failure{Kind: tools.FailureCancelled, Effect: seam.EffectNone,
-				Cause: seam.Cause{Code: seam.CodeCancelled, Source: hostToolSource, Type: typ}}})
+				Cause: cause}})
 		return hostToolError(call.ID, message, elapsedPointer(started)), nil
 	}
 	defer func() {
@@ -60,11 +75,6 @@ func executeHostTool(dispatchCtx, adapterCtx context.Context, call seam.ToolCall
 		result.StampTiming(started, time.Since(started))
 	}()
 
-	if adapterCtx == nil {
-		adapterCtx = context.Background()
-	}
-	callCtx, stop := hostToolContext(unitCtx, adapterCtx)
-	defer stop()
 	if dispatchCtx.Err() != nil || adapterCtx.Err() != nil {
 		return stopped("cancelled_before_admission", "host tool call cancelled")
 	}
@@ -89,7 +99,7 @@ func executeHostTool(dispatchCtx, adapterCtx context.Context, call seam.ToolCall
 		return stopped("cancelled_at_admission", "host tool call cancelled before admission")
 	}
 	stopRun := unit.Stage("run")
-	registeredResult, runErr := h.registry.Run(tools.WithCallUnit(callCtx, toolCall.ID), toolCall)
+	registeredResult, runErr := h.registry.Run(tools.WithCallUnit(withWaitSubject(callCtx, toolCall), toolCall.ID), toolCall)
 	stopRun()
 	if runErr != nil {
 		tools.RecordCall(unit, toolCall, tools.ToolResult{ToolCallID: toolCall.ID, IsError: true,

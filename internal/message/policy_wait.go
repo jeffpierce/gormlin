@@ -61,20 +61,26 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 					return signal.Resume, nil
 				}
 			case "cancel_requested":
+				const cause CancellationCause = "policy park cancel ruling stopped the turn"
+				request := seam.CancelRequest{Actor: "policy_park", Via: "policy_park.cancel_ruling", Reason: string(cause), Cause: cause}
 				a.mu.Lock()
 				job.op.cancelRequested = true
 				job.op.shutdownCancellation = false
 				if job.op.cancellationCause == "" {
-					job.op.cancellationCause = CancellationCauseOperatorStop
+					job.op.cancellationCause = cause
 				}
+				ownsCancel := job.op.cancellationCause == cause
 				cancel := job.op.cancelFunc
 				cancelCause := job.op.cancelCauseFunc
 				a.mu.Unlock()
 				a.notifyWork(job.op.conversationID) // reads as cancelling
-				if cancelCause != nil {
-					cancelCause(seam.CancelRequest{Actor: "policy_park", Via: "policy_park.cancel_ruling", Reason: string(CancellationCauseOperatorStop), Cause: CancellationCauseOperatorStop})
-				} else if cancel != nil {
-					cancel()
+				if ownsCancel {
+					job.op.turn.NoteCancelRequest(request)
+					if cancelCause != nil {
+						cancelCause(request)
+					} else if cancel != nil {
+						cancel()
+					}
 				}
 				a.leaveTurnChildrenRunning(job.op, "policy_park")
 				return nil, context.Canceled

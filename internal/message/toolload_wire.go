@@ -65,7 +65,7 @@ func (job *dispatchJob) advertisedDefinitions() []seam.ToolDefinition {
 // never as a line of its own.
 func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, _ int) (tools.ToolResult, error) {
 	if p.Loader == nil {
-		return p.Registry.Run(ctx, call)
+		return p.Registry.Run(withWaitSubject(ctx, call), call)
 	}
 	unit := diag.UnitFrom(ctx)
 	if call.Name == toolload.SearchToolName {
@@ -89,7 +89,7 @@ func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, _ int)
 		// turn through tool_reference history, which this operation never saw.
 		unit.Set("tool_search_decision", "run_unloaded_deferred")
 	}
-	return p.Registry.Run(ctx, call)
+	return p.Registry.Run(withWaitSubject(ctx, call), call)
 }
 
 func searchDecision(o toolload.Outcome) string {
