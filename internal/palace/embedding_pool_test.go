@@ -7,16 +7,21 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type poolFixture struct {
@@ -112,10 +117,12 @@ func TestEmbeddingPoolRebuildsOnEndpointChange(t *testing.T) {
 	}
 }
 
-// resetOnReuseEmbedder answers the first request on each connection and
-// resets the connection when a second request arrives on it: an embedder
-// that restarted under a pooled keep-alive connection.
-func resetOnReuseEmbedder(t *testing.T, posts *atomic.Int32) string {
+// countingEmbedder is a raw HTTP/1.1 embedder that reads each request's whole
+// body before counting it, so a resent POST shows up as a second count.
+// onServed runs after each request is counted, with how many this connection
+// served before it; returning false drops the connection with a reset instead
+// of answering.
+func countingEmbedder(t *testing.T, posts *atomic.Int32, onServed func(c net.Conn, served int) bool) string {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -135,9 +142,11 @@ func resetOnReuseEmbedder(t *testing.T, posts *atomic.Int32) string {
 					if err != nil {
 						return
 					}
-					_, _ = reader.Discard(int(req.ContentLength))
+					if _, err := io.ReadFull(reader, make([]byte, req.ContentLength)); err != nil {
+						return
+					}
 					posts.Add(1)
-					if served == 1 {
+					if !onServed(c, served) {
 						_ = c.(*net.TCPConn).SetLinger(0)
 						return
 					}
@@ -150,20 +159,64 @@ func resetOnReuseEmbedder(t *testing.T, posts *atomic.Int32) string {
 	return "http://" + listener.Addr().String()
 }
 
-func TestEmbeddingRetriesOnceOnAFreshConnectionAfterAReusedConnectionReset(t *testing.T) {
+// An embedder that read the whole POST and then reset the reused connection
+// may already have computed it: the request fails with its typed cause and is
+// not sent again (the reviewer's double-send, ed91c4033).
+func TestEmbeddingIsNotResentAfterAReusedConnectionResetsPastTheWrite(t *testing.T) {
 	var posts atomic.Int32
 	var logs bytes.Buffer
-	store := poolStore(t, &logs, resetOnReuseEmbedder(t, &posts))
+	store := poolStore(t, &logs, countingEmbedder(t, &posts, func(_ net.Conn, served int) bool { return served != 1 }))
 	defer store.Close()
 	embedOK(t, store, "first")
-	embedOK(t, store, "second, on the reused connection the embedder resets")
-	if got := posts.Load(); got != 3 {
-		t.Fatalf("embedder saw %d POSTs, want 3 (first, reset, one retry)", got)
+	_, _, err := store.generateEmbeddings(context.Background(), []string{"second, read in full then reset"})
+	var typed seam.TypedError
+	if !errors.As(err, &typed) || typed.UnderlyingCause.Type != "embedding_transport" {
+		t.Fatalf("error = %#v, want typed embedding_transport failure", err)
 	}
-	out := logs.String()
-	for _, want := range []string{"retried_on_fresh_conn=true", "palace embedding retry on fresh connection", "retry_cause=conn_"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("logs lack %q:\n%s", want, out)
+	if got := posts.Load(); got != 2 {
+		t.Fatalf("embedder counted %d full POST bodies, want 2 (the second exactly once)", got)
+	}
+	if !strings.Contains(logs.String(), "conn_reused=true conn_attempts=1") {
+		t.Fatalf("failed receipt does not show one attempt on a reused connection:\n%s", logs.String())
+	}
+	embedOK(t, store, "third, on a fresh connection")
+	if got := posts.Load(); got != 3 {
+		t.Fatalf("embedder counted %d POSTs after recovery, want 3", got)
+	}
+}
+
+// An embedder that closed the idle pooled connection before the next request
+// was written (a restart between requests) costs nothing: net/http drops the
+// dead connection or resends the unwritten request, and the POST is counted
+// once.
+func TestEmbeddingSucceedsAfterTheEmbedderClosedAnIdlePooledConnection(t *testing.T) {
+	var posts atomic.Int32
+	var logs bytes.Buffer
+	closed := make(chan struct{})
+	var first sync.Once
+	url := countingEmbedder(t, &posts, func(c net.Conn, served int) bool {
+		if served == 0 { // only the first connection closes while idle
+			first.Do(func() { go func() { time.Sleep(20 * time.Millisecond); _ = c.Close(); close(closed) }() })
+		}
+		return true
+	})
+	store := poolStore(t, &logs, url)
+	defer store.Close()
+	embedOK(t, store, "first")
+	<-closed
+	time.Sleep(100 * time.Millisecond)
+	embedOK(t, store, "second, after the idle connection closed")
+	if got := posts.Load(); got != 2 {
+		t.Fatalf("embedder counted %d POSTs, want 2", got)
+	}
+	last := ""
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "palace embedding request") {
+			last = line
 		}
 	}
+	if !strings.Contains(last, "conn_reused=false") && !strings.Contains(last, "conn_attempts=2") {
+		t.Fatalf("second receipt neither dialed anew nor shows net/http's resend:\n%s", last)
+	}
+	t.Logf("second receipt: %s", last)
 }

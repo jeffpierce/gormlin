@@ -66,7 +66,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	var cfg EmbeddingConfig
 	var phases embeddingPhaseTimes
 	var ollama embeddingRuntimeMetrics
-	conn := embeddingConnRecord{log: s.log}
+	conn := embeddingConnRecord{}
 	stage := "entry"
 	inputBytes, inputDigest := embeddingInputsFingerprint(inputs)
 	configuredTimeoutMS := int64(0)
@@ -114,7 +114,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
-			"conn_reused", conn.reused, "retried_on_fresh_conn", conn.retried, "retry_cause", conn.retryCause,
+			"conn_reused", conn.reused, "conn_attempts", conn.attempts,
 			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
