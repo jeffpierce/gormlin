@@ -10,19 +10,19 @@ import (
 // workHeld decides whether a registered, clean-so-far checkout must stay, and
 // measures the bytes its removal would free (no link is followed). A run past
 // the age policy keeps a checkout only for work git can see (uncommitted,
-// untracked, or hidden by assume-unchanged/skip-worktree) or a nested
+// untracked other than reproducible out/, or hidden by assume-unchanged/skip-worktree) or a nested
 // repository inside it; ignored files such as node_modules or out/ go with it.
 // A younger run keeps the older rule (keepWorkHeld: ignored files other than
 // known build output keep it too).
 func (s *Store) workHeld(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc, st *sweepState) (bool, int64, error) {
 	path := attempt.Worktree.Path
-	aged := st.aged[run.RunID]
+	aged := st.isAged(run)
 	if !aged {
 		if held, err := s.keepWorkHeld(ctx, run, task, attempt); err != nil || held {
 			return held, 0, err
 		}
 	} else {
-		count, err := gitworktree.UncommittedPathCount(ctx, s.log, path)
+		count, err := gitworktree.WorktreeCleanupPathCount(ctx, s.log, path)
 		if err != nil {
 			return false, 0, err
 		}
@@ -69,7 +69,7 @@ func (s *Store) keepAged(ctx context.Context, run *runDoc, task *taskDoc, attemp
 func (s *Store) markRemoved(ctx context.Context, run *runDoc, task *taskDoc, attempt *attemptDoc, st *sweepState, bytes int64) error {
 	wt := attempt.Worktree
 	reason := "terminal_attempt"
-	if st.aged[run.RunID] {
+	if st.isAged(run) {
 		reason = "age_policy"
 	}
 	if err := s.mutate(run.RunID, func(r *runDoc) error {
@@ -148,6 +148,9 @@ func (s *Store) finishStuckLeftover(ctx context.Context, run *runDoc, task *task
 	bytes, _, err := gitworktree.MeasureCheckout(ctx, path)
 	if err != nil {
 		return s.recordStuck(ctx, run, task, attempt, st, err)
+	}
+	if !st.beginRemoval() {
+		return nil
 	}
 	if err := gitworktree.RemoveLeftover(ctx, s.log, path); err != nil {
 		return s.recordStuck(ctx, run, task, attempt, st, err)

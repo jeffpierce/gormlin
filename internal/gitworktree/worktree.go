@@ -2,6 +2,7 @@ package gitworktree
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -25,8 +26,10 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if !filepath.IsAbs(path) {
 		return Worktree{}, fail("worktree_path", "Worktree path %q is not absolute.", path)
 	}
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Lstat(path); err == nil {
 		return Worktree{}, fail("worktree_exists", "Worktree path %q already exists.", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Worktree{}, fail("worktree_path", "Cannot check new worktree path %q: %v", path, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Worktree{}, fail("worktree_parent", "Cannot create the worktree parent directory: %v", err)
@@ -42,6 +45,9 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 		}
 		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
+	}
+	if err := guardCheckoutReparsePoints(ctx, log, path, "setup"); err != nil {
+		return Worktree{}, fail("worktree_reparse_setup", "Worktree %q was left registered and not handed to the worker: its reparse-point scan failed: %v", path, err)
 	}
 	copyInstructions(ctx, log, base.Repo, path)
 	return Worktree{Path: path, Branch: branch}, nil
@@ -83,18 +89,34 @@ func ChangedPaths(ctx context.Context, log *slog.Logger, path, base string) (pat
 // untracked in the checkout. It reads porcelain output so callers can refuse
 // destructive cleanup without interpreting localized status text.
 func UncommittedPathCount(ctx context.Context, log *slog.Logger, path string) (int, error) {
+	count, _, err := uncommittedPaths(ctx, log, path, false)
+	return count, err
+}
+
+// WorktreeCleanupPathCount is zero if the only changes are positively
+// identified untracked build output. Otherwise count all uncommitted paths
+// for the retained-checkout receipt, including the output that also stays.
+func WorktreeCleanupPathCount(ctx context.Context, log *slog.Logger, path string) (int, error) {
+	count, output, err := uncommittedPaths(ctx, log, path, true)
+	if count != 0 {
+		count += len(output)
+	}
+	return count, err
+}
+
+func uncommittedPaths(ctx context.Context, log *slog.Logger, path string, allowOutput bool) (count int, output []string, err error) {
 	out, err := runRaw(ctx, log, path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
 	if err != nil {
-		return 0, fail("worktree_status", "Cannot read uncommitted paths in worktree %q: %v", path, err)
-	}
-	if out == "" {
-		return 0, nil
+		return 0, nil, fail("worktree_status", "Cannot read uncommitted paths in worktree %q: %v", path, err)
 	}
 	entries := strings.Split(out, "\x00")
-	count := 0
 	for i := 0; i < len(entries); i++ {
 		entry := entries[i]
 		if entry == "" {
+			continue
+		}
+		if allowOutput && strings.HasPrefix(entry, "?? ") && reproducibleUntrackedOutput(entry[3:]) {
+			output = append(output, entry[3:])
 			continue
 		}
 		count++
@@ -102,7 +124,7 @@ func UncommittedPathCount(ctx context.Context, log *slog.Logger, path string) (i
 			i++ // porcelain -z emits the original path as a separate entry
 		}
 	}
-	return count, nil
+	return count, output, nil
 }
 
 // BranchTip is the commit branch names in repo, or "" when there is no such branch.
