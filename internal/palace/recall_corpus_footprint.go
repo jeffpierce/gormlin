@@ -9,8 +9,8 @@ package palace
 // Memory values with their text, keywords and vectors (the only owner once the
 // recall's View is released; recall_corpus_memory_bytes.go), and the maps it
 // builds: four fields' term -> document -> count maps, a small inner map per
-// distinct term, the document-frequency and length maps, the pool map, and the
-// anchor index. Each
+// distinct term, the document-frequency and length maps, the pool map, the
+// anchor index, and the weak mark of its engine (recall_corpus_mark.go). Each
 // map's cost is computed from Go's swiss-table layout (a 48-byte header, groups
 // of 8 slots with an 8-byte control word, 7/8 load, tables of at most 1024
 // slots, elements over 128 bytes stored out of line) and every allocation is
@@ -45,7 +45,7 @@ func measureRecallCorpus(corpus *recallCorpus) recallCorpusSize {
 		return size
 	}
 	size = recallPoolSize(corpus.pool)
-	size.owned += recallClaimsBytes(corpus)
+	size.owned += recallClaimsBytes(corpus) + corpus.source.bytes()
 	if stats := corpus.stats; stats != nil {
 		size.owned += goAllocBytes(int64(unsafe.Sizeof(*stats)))
 		size.owned += goMapBytes(len(stats.DocumentIDs), 8, 0) + goMapBytes(len(stats.Fields), goStringHeader, 8)

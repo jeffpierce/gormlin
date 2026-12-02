@@ -52,11 +52,12 @@ type recallCorpusHeld struct {
 // recallCorpusShared is the service's retained corpora. The zero value is
 // ready to use; budget 0 means recallCorpusBudgetBytes (tests lower it).
 type recallCorpusShared struct {
-	mu     sync.Mutex
-	slots  map[recallCorpusSlot]recallCorpusHeld
-	budget int64
-	streak recallEvictStreak
-	clock  uint64
+	mu      sync.Mutex
+	slots   map[recallCorpusSlot]recallCorpusHeld
+	flights map[recallCorpusKey]*recallCorpusFlight // builds under way (recall_corpus_flight.go)
+	budget  int64
+	streak  recallEvictStreak
+	clock   uint64
 }
 
 func recallCorpusSlotOf(key recallCorpusKey) recallCorpusSlot {
@@ -69,6 +70,10 @@ func recallCorpusSlotOf(key recallCorpusKey) recallCorpusSlot {
 func (c *recallCorpusShared) get(key recallCorpusKey) *recallCorpus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.getLocked(key)
+}
+
+func (c *recallCorpusShared) getLocked(key recallCorpusKey) *recallCorpus {
 	slot := recallCorpusSlotOf(key)
 	held, ok := c.slots[slot]
 	if !ok || held.key != key {

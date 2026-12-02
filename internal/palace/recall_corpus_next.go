@@ -58,8 +58,9 @@ func (s *RecallService) nextRecallCorpus(ctx context.Context, view View, normali
 		return nil, delta, err
 	}
 	if shared {
+		corpus.source = markEngine(viewEngine(view))
 		corpus.poolSize, corpus.size, corpus.sized = recallPoolSize(corpus.pool), measureRecallCorpus(corpus), true
-		corpus.baseBytes = corpus.size.owned - corpus.poolSize.owned - recallClaimsBytes(corpus)
+		corpus.baseBytes = corpus.size.owned - corpus.poolSize.owned - recallClaimsBytes(corpus) - corpus.source.bytes()
 	}
 	delta.corpus, delta.source = corpus, corpusSourceRebuilt
 	args := []any{"cause", delta.cause, "pool", len(corpus.pool), "memories", corpus.scanned, "build_ms", time.Since(started).Milliseconds()}

@@ -15,7 +15,10 @@ package palace
 // reachable from a FieldStats is written once it is published (retained
 // corpora are read by concurrent recalls, gormlin_bugs:570).
 
-import "maps"
+import (
+	"maps"
+	"unsafe"
+)
 
 const fieldStatsFieldCount = len(fieldStatsFields)
 
@@ -132,7 +135,10 @@ func (d *fieldStatsDerived) add(id int64, m *Memory) {
 		terms := fieldStatsMemoryTokens(m, name)
 		doc.length[i] = len(terms)
 		d.total[i] += len(terms)
-		tf := make(map[string]int, len(terms))
+		// Grown by insertion to the distinct terms: a hint of len(terms)
+		// sized it for every token, 12-34 times its estimate (corpusinc
+		// review of 616fe42a8).
+		tf := map[string]int{}
 		for _, term := range terms {
 			tf[term]++
 		}
@@ -205,25 +211,48 @@ func (s *FieldStats) overlaid() int {
 	return len(s.derived.docs)
 }
 
-// overlayBytes estimates the heap a derived FieldStats owns beyond its
-// shared base.
+// overlayBytes is the heap a derived FieldStats owns beyond its shared base:
+// its structs, the document map, each overlaid document's term maps and the
+// term strings they keep (every token is its own allocation,
+// TokenizeFieldStats), and the document-frequency maps with theirs.
 func (s *FieldStats) overlayBytes() int64 {
 	if s == nil || s.derived == nil {
 		return 0
 	}
 	d := s.derived
-	n := goAllocBytes(int64(len(fieldStatsFields))*8) + goMapBytes(len(d.docs), 8, 8)
+	n := goAllocBytes(int64(unsafe.Sizeof(*s))) + goAllocBytes(int64(unsafe.Sizeof(*d))) + goMapBytes(len(d.docs), 8, 8)
 	for _, doc := range d.docs {
 		if doc == nil {
 			continue
 		}
-		n += goAllocBytes(int64(fieldStatsFieldCount) * 16)
+		n += goAllocBytes(int64(unsafe.Sizeof(*doc)))
 		for _, tf := range doc.tf {
-			n += goMapBytes(len(tf), goStringHeader, 8)
+			n += goMapBytes(len(tf), goStringHeader, 8) + termStringBytes(tf)
 		}
 	}
 	for _, df := range d.df {
-		n += goMapBytes(len(df), goStringHeader, 8)
+		n += goMapBytes(len(df), goStringHeader, 8) + termStringBytes(df)
 	}
 	return n
+}
+
+func termStringBytes(terms map[string]int) int64 {
+	var n int64
+	for term := range terms {
+		n += tokenBytes(len(term))
+	}
+	return n
+}
+
+// tokenBytes is what one kept token string holds: TokenizeFieldStats builds
+// it in a strings.Builder (capacity 8, then doubling), and one of up to 16
+// bytes shares a 16-byte tiny-allocator block that the kept token keeps alive
+// even when its neighbour, a dropped duplicate, is garbage (measured:
+// recall_corpus_heap_test.go).
+func tokenBytes(n int) int64 {
+	size := int64(16)
+	for size < int64(n) {
+		size *= 2
+	}
+	return goAllocBytes(size)
 }

@@ -163,6 +163,10 @@ func memoryAnchors(m *Memory) []Anchor {
 				continue
 			}
 			seen[key] = struct{}{}
+			// Parse slices the memory's text: a kept anchor would keep the
+			// whole text of this memory version alive after a derived index
+			// replaced it, outside the corpus's counted bytes.
+			anchor.Normalized = strings.Clone(anchor.Normalized)
 			anchors = append(anchors, anchor)
 		}
 	}

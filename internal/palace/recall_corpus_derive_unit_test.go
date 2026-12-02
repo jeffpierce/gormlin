@@ -90,6 +90,18 @@ func TestRecallUnitNamesItsCorpusSource(t *testing.T) {
 	many := recallUnitFields(t, buf.String())
 	want("many, after a save to each", many, "derived", 2)
 	t.Logf("palace.recall unit after a save to each of two databases: %v", many)
+
+	// Past the delta limit the rebuild names every changed memory, not
+	// where the comparison could have stopped (limit+1).
+	service.deltaFloor = 2
+	for i := range 5 {
+		save("main", fmt.Sprintf("bulbasaur bulk %d", i))
+	}
+	tooLarge := single()
+	want("after 5 saves past a limit of 2", tooLarge, "rebuilt", 5)
+	if tooLarge["corpus_rebuild_cause"] != "delta_too_large" {
+		t.Fatalf("after 5 saves past a limit of 2: %v", tooLarge)
+	}
 }
 
 // recallUnitFields is the one palace.recall unit.end record's fields in out.

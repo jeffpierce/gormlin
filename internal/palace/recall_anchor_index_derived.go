@@ -115,7 +115,9 @@ func anchorWithoutID(ids []int64, id int64) []int64 {
 	return append(append(out, ids[:at]...), ids[at+1:]...)
 }
 
-// overlayBytes estimates the heap a derived index owns beyond its shared base.
+// overlayBytes is the heap a derived index owns beyond its shared base: its
+// maps, the posting lists, and each overlaid document's anchors with their
+// strings (memoryAnchors clones them).
 func (idx *AnchorIndex) overlayBytes() int64 {
 	if idx == nil || idx.derived == nil {
 		return 0
@@ -123,8 +125,13 @@ func (idx *AnchorIndex) overlayBytes() int64 {
 	d := idx.derived
 	anchorSize := int64(unsafe.Sizeof(Anchor{}))
 	n := goMapBytes(len(d.forward), 8, goSliceHeader) + goIDListMapBytes(d.reverse) + goMapBytes(len(d.byKind), goStringHeader, 8)
+	n += goAllocBytes(int64(unsafe.Sizeof(*idx))) + goAllocBytes(int64(unsafe.Sizeof(*d)))
 	for _, anchors := range d.forward {
 		n += goAllocBytes(int64(cap(anchors)) * anchorSize)
+		for _, anchor := range anchors {
+			// One under 16 bytes may hold a whole tiny-allocator block alive.
+			n += goAllocBytes(max(16, int64(len(anchor.Normalized))))
+		}
 	}
 	for _, lists := range d.byKind {
 		n += goIDListMapBytes(lists)

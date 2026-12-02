@@ -10,7 +10,9 @@ package palace
 // ~6.9 s at 30,000 memories. A published engine is immutable and a mutation
 // shares every memory and edge it does not change (engine_published.go), so
 // the delta between two engines is exactly the memories whose *Memory differs
-// and, when any edge row differs, the claims. The derivation:
+// and, when any edge row differs, the claims. A corpus compares against the
+// mark of its engine (recall_corpus_mark.go), never the engine itself. The
+// derivation:
 //   - same engine (a checkpoint republishes it): the corpus as it was, its
 //     coverage restamped with the new Generation (reused);
 //   - memories by pointer, edges by pointer; the claims and the authority
@@ -55,7 +57,7 @@ const (
 type recallCorpusDelta struct {
 	corpus           *recallCorpus
 	source, cause    string
-	changed, indexed int // memories in the delta; of them, re-indexed
+	changed, indexed int // memories in the delta (all of them, past the limit too); of them, re-indexed
 	limit, overlay   int
 	claimsRebuilt    bool
 	diff, claims     time.Duration
@@ -80,19 +82,21 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 		out.cause = "delta_unknown"
 		return out, nil
 	}
-	if snap == prev.source {
-		out.corpus, out.source = prev.restamped(view, snap), corpusSourceReused
+	if prev.source.is(snap) {
+		out.corpus, out.source = prev.restamped(view, prev.source), corpusSourceReused
 		return out, nil
 	}
 	started := time.Now()
-	ids, within := changedMemoryIDs(prev.source.Memories, snap.Memories, out.limit)
-	out.changed, out.diff = len(ids), time.Since(started)
-	if !within {
+	ids, total := prev.source.changedMemoryIDs(snap.Memories, out.limit)
+	out.changed, out.diff = total, time.Since(started)
+	if total > out.limit {
 		out.cause = "delta_too_large"
 		return out, nil
 	}
+	memoryIDs := ids
 	authority, graph, excluded := prev.authorityClaims, prev.graphClaims, prev.excludedSet
-	if !sameEdgeRows(prev.source.OutEdges, snap.OutEdges) {
+	edgesChanged := !prev.source.sameEdgeRows(snap.OutEdges)
+	if edgesChanged {
 		started = time.Now()
 		var skipped int
 		var err error
@@ -108,8 +112,9 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 		ids = mergeIDs(ids, exclusionFlipped(prev.excludedSet, excluded))
 		out.claimsRebuilt, out.claims, out.changed = true, time.Since(started), len(ids)
 	}
+	mark := prev.source.next(snap, memoryIDs, edgesChanged)
 	if len(ids) == 0 && !out.claimsRebuilt {
-		out.corpus, out.source = prev.restamped(view, snap), corpusSourceReused
+		out.corpus, out.source = prev.restamped(view, mark), corpusSourceReused
 		return out, nil
 	}
 	started = time.Now()
@@ -153,7 +158,7 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 	poolSize.owned += goMapBytes(len(pool), 8, memoryValueBytes) - goMapBytes(len(prev.pool), 8, memoryValueBytes)
 	corpus := &recallCorpus{authorityClaims: authority, graphClaims: graph, pool: pool, scanned: view.MemoryCount(),
 		excluded: countExcluded(view, excluded, normalized.Filter), stats: stats, anchors: anchors,
-		source: snap, excludedSet: excluded, poolSize: poolSize, baseBytes: prev.baseBytes}
+		source: mark, excludedSet: excluded, poolSize: poolSize, baseBytes: prev.baseBytes}
 	out.overlay, out.apply = stats.overlaid(), time.Since(started)
 	started = time.Now()
 	var err error
@@ -164,17 +169,18 @@ func (s *RecallService) deriveRecallCorpus(ctx context.Context, prev *recallCorp
 	}
 	out.coverage = time.Since(started)
 	corpus.size = poolSize
-	corpus.size.owned += corpus.baseBytes + recallClaimsBytes(corpus) + stats.overlayBytes() + anchors.overlayBytes()
+	corpus.size.owned += corpus.baseBytes + recallClaimsBytes(corpus) + stats.overlayBytes() + anchors.overlayBytes() + mark.bytes()
 	corpus.sized = true
 	out.corpus, out.source = corpus, corpusSourceDerived
 	return out, nil
 }
 
 // restamped is c for view's Generation when nothing it was built from
-// changed: everything shared, the coverage carrying the new Generation.
-func (c *recallCorpus) restamped(view View, snap *snapshotData) *recallCorpus {
+// changed: everything shared, the coverage carrying the new Generation, and
+// mark the new engine's (the same maps, so the same bytes).
+func (c *recallCorpus) restamped(view View, mark *recallEngineMark) *recallCorpus {
 	next := *c
-	next.source = snap
+	next.source = mark
 	gen := view.Generation()
 	next.coverage.Generation.Sequence, next.coverage.Generation.Digest = gen.Sequence, gen.Digest
 	if c.coverage.Projection != nil {
@@ -198,41 +204,6 @@ func viewEngine(view View) *snapshotData {
 		return nil
 	}
 	return v.snap
-}
-
-// changedMemoryIDs is every memory ID whose stored record differs between two
-// published engines, ascending, or false once more than limit differ.
-func changedMemoryIDs(old, cur map[int64]*Memory, limit int) ([]int64, bool) {
-	var ids []int64
-	for id, memory := range cur {
-		if old[id] != memory {
-			if ids = append(ids, id); len(ids) > limit {
-				return ids, false
-			}
-		}
-	}
-	for id := range old {
-		if _, kept := cur[id]; !kept {
-			if ids = append(ids, id); len(ids) > limit {
-				return ids, false
-			}
-		}
-	}
-	slices.Sort(ids)
-	return ids, true
-}
-
-// sameEdgeRows reports whether two engines hold the very same edge rows.
-func sameEdgeRows(old, cur map[int64][]*Edge) bool {
-	if len(old) != len(cur) {
-		return false
-	}
-	for id, edges := range cur {
-		if previous, ok := old[id]; !ok || !slices.Equal(previous, edges) {
-			return false
-		}
-	}
-	return true
 }
 
 func exclusionFlipped(old, cur map[int64]struct{}) []int64 {
