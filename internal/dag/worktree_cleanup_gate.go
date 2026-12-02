@@ -27,6 +27,9 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	if task == nil || task.ID != taskID || attempt == nil || !terminalAttempt(attempt.State) || attempt.Worktree == nil || attempt.AdmissionPending != nil {
 		return nil, nil, nil, false, nil
 	}
+	if !st.includesWorktree(attempt) {
+		return nil, nil, nil, false, nil
+	}
 	wt := attempt.Worktree
 	keep := func(message, cause string) (*runDoc, *taskDoc, *attemptDoc, bool, error) {
 		s.log.InfoContext(ctx, message, "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_id", attempt.ID, "path", wt.Path, "cause", cause)
@@ -38,11 +41,14 @@ func (s *Store) cleanupGate(ctx context.Context, runID, taskID, attemptID seam.O
 	if !terminalTaskForCleanup(task) {
 		return nil, nil, nil, false, nil
 	}
+	if !settledRun(run) {
+		return keep("DAG startup kept worktree while the run still has unsettled attempts", "run_not_settled")
+	}
 	// "empty": the task-end offer already removed this checkout and recorded its
 	// branch disposition.
 	// A run past the age policy has its retained checkouts judged again: ignored
 	// files no longer keep one, uncommitted work still does (worktree_sweep.go).
-	aged := st.aged[run.RunID]
+	aged := st.isAged(run)
 	if wt.State == "removed" || wt.State == "empty" || (wt.State == "retained_dirty" && !aged) {
 		return nil, nil, nil, false, nil
 	}
@@ -153,7 +159,7 @@ func (s *Store) nestedRunHold(ctx context.Context, run *runDoc, wt *worktreeDoc,
 				if err != nil {
 					return "", err
 				}
-				if !released && !st.aged[run.RunID] {
+				if !released && !st.isAged(run) {
 					return "nested_run_proposal_unreleased", nil
 				}
 			}
