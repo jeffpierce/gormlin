@@ -33,6 +33,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// WhiffDatabaseCauseDegraded is the DatabaseFailures cause of a database that
+// was read but searched anchor-only (an incomplete embedding cohort): its
+// exact-match hits still come through, so it is degraded, not missing.
+const WhiffDatabaseCauseDegraded = "recall_degraded"
+
 // whiffDatabases is one run's per-database account.
 type whiffDatabases struct {
 	failures   map[string]string // database -> first cause this run
@@ -108,7 +113,7 @@ func (r *whiffRun) scopeDegradation(page seam.PalaceRecallPage, databases []stri
 			if r.dbs.degraded[database] == nil {
 				r.dbs.degraded[database] = NewWhiffDegradedStage() // no observation: the run is not degraded
 			}
-			r.failDatabase("recall_degraded", database, segment)
+			r.failDatabase(WhiffDatabaseCauseDegraded, database, segment)
 		}
 		scoped = true
 	}
@@ -185,11 +190,16 @@ func (r *whiffRun) settleDatabases() {
 // acquireEachView is the ViewSet fallback when the set as a whole failed: one
 // View per database, so one unreadable database is the only one missing. The
 // members were current at their own instants rather than one; every database
-// still reads one Generation for the whole run.
-func acquireEachView(ctx context.Context, source ProjectionSource, names []string) (ViewSet, map[string]string) {
+// still reads one Generation for the whole run. known is the member the set
+// already named as the one that failed it; it is not read a second time.
+func acquireEachView(ctx context.Context, source ProjectionSource, names []string, known string) (ViewSet, map[string]string) {
 	set := &whiffViewSets{}
 	failed := map[string]string{}
 	for _, name := range names {
+		if name == known {
+			failed[name] = "view_unavailable"
+			continue
+		}
 		one, err := source.AcquireViews(ctx, []string{name})
 		if err != nil || one == nil {
 			if one != nil {

@@ -13,10 +13,12 @@ package palacecontext
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -41,8 +43,17 @@ type whiffDatabaseStreaks struct {
 }
 
 // observe logs one turn's per-database outcome: failures by database (cause),
-// and the databases read cleanly.
-func (s *whiffDatabaseStreaks) observe(ctx context.Context, log *slog.Logger, conversation seam.OpaqueID, failures map[string]string, read []string) {
+// and the databases read cleanly. A context-meter estimate sends nothing, so
+// its failures log at DEBUG and it neither extends nor closes a streak.
+func (s *whiffDatabaseStreaks) observe(ctx context.Context, log *slog.Logger, conversation seam.OpaqueID, estimate bool, failures map[string]string, read []string) {
+	if estimate {
+		for _, name := range slices.Sorted(maps.Keys(failures)) {
+			msg, effect := whiffDatabaseFailureText(failures[name])
+			log.Debug(msg, "module", "palace", "decision_point", "palace_context_whiff", "conversation_id", conversation,
+				"database", name, "cause_type", failures[name], "estimate", true, "streak", "not counted: estimate", "effect", effect)
+		}
+		return
+	}
 	now := time.Now
 	if s.now != nil {
 		now = s.now
@@ -71,10 +82,11 @@ func (s *whiffDatabaseStreaks) observe(ctx context.Context, log *slog.Logger, co
 		if !streak.warned && (streak.failures >= whiffStreakWarnFailures || held >= whiffStreakWarnAfter) {
 			level, streak.warned = slog.LevelWarn, true
 		}
-		log.Log(ctx, level, "palace whiff database read failed", "module", "palace", "decision_point", "palace_context_whiff",
+		msg, effect := whiffDatabaseFailureText(streak.cause)
+		log.Log(ctx, level, msg, "module", "palace", "decision_point", "palace_context_whiff",
 			"conversation_id", conversation, "database", name, "cause_type", streak.cause, "prior_cause", prior,
 			"streak_failures", streak.failures, "streak_ms", held.Milliseconds(), "streak_warned", streak.warned,
-			"warn_rule", "3rd consecutive failure or 30 s", "effect", "this database's memories are missing from this turn's whiffs; the other databases' hits are unaffected")
+			"warn_rule", "3rd consecutive failure or 30 s", "effect", effect)
 	}
 	for _, name := range read {
 		streak := s.open[name]
@@ -86,4 +98,16 @@ func (s *whiffDatabaseStreaks) observe(ctx context.Context, log *slog.Logger, co
 			"conversation_id", conversation, "database", name, "prior_cause", streak.cause, "streak_failures", streak.failures,
 			"streak_ms", at.Sub(streak.since).Milliseconds(), "receipt", true, "recovered", true)
 	}
+}
+
+// whiffDatabaseFailureText is the line for one database's cause: a database
+// searched anchor-only still gave its exact-match hits, so it is degraded,
+// not missing.
+func whiffDatabaseFailureText(cause string) (msg, effect string) {
+	if cause == palace.WhiffDatabaseCauseDegraded {
+		return "palace whiff database retrieval degraded",
+			"this database was searched anchor-only (exact matches); its meaning-only matches are missing from this turn's whiffs; the other databases' hits are unaffected"
+	}
+	return "palace whiff database read failed",
+		"this database's memories are missing from this turn's whiffs; the other databases' hits are unaffected"
 }

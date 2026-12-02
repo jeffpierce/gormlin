@@ -48,11 +48,7 @@ func (s *Store) projectionDiagnostic(level, operation, database string, generati
 	if s == nil || s.log == nil {
 		return
 	}
-	args := []any{"module", "palace", "operation", operation, "database", database,
-		"generation_sequence", generation.Sequence, "generation_digest", projectionDigestPrefix(generation.Digest),
-		"graph_revision", generation.GraphRevision, "duration_ms", time.Since(started).Milliseconds(),
-		"outcome", outcome, "cause", cause}
-	args = append(args, extra...)
+	args := projectionDiagnosticArgs(operation, database, generation, started, outcome, cause, extra...)
 	switch level {
 	case "warn":
 		s.log.Warn("palace projection source", args...)
@@ -61,6 +57,14 @@ func (s *Store) projectionDiagnostic(level, operation, database string, generati
 	default:
 		s.log.Info("palace projection source", args...)
 	}
+}
+
+func projectionDiagnosticArgs(operation, database string, generation Generation, started time.Time, outcome, cause string, extra ...any) []any {
+	args := []any{"module", "palace", "operation", operation, "database", database,
+		"generation_sequence", generation.Sequence, "generation_digest", projectionDigestPrefix(generation.Digest),
+		"graph_revision", generation.GraphRevision, "duration_ms", time.Since(started).Milliseconds(),
+		"outcome", outcome, "cause", cause}
+	return append(args, extra...)
 }
 
 // slowProjectionAcquire is how long an acquire takes before it is news even when nothing changed.

@@ -25,6 +25,7 @@ type WhiffRequest struct {
 	Secondary      []string
 	Prompt         string
 	Skip           func(database string, memoryID int64) bool
+	Estimate       bool // the context meter's estimate: never counts toward a database's read-failure streak
 }
 
 // ScopedWhiff reuses the composition root's recall service and Store-backed
@@ -106,7 +107,7 @@ func NewStoreWhiff(store *palace.Store, recall seam.PalaceRecallService, log *sl
 		if err := ctx.Err(); err != nil {
 			return observation.Payload, err
 		}
-		streaks.observe(ctx, log, req.ConversationID, observation.DatabaseFailures, observation.DatabasesRead)
+		streaks.observe(ctx, log, req.ConversationID, req.Estimate, observation.DatabaseFailures, observation.DatabasesRead)
 		if observation.Degraded {
 			return observation.Payload, WhiffDegraded(observation.DegradedCause)
 		}

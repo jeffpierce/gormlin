@@ -143,7 +143,7 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 		default:
 			started := time.Now()
 			whiffReq := whiffRequestFor(route.ResolvedScope, req.Database, route.Request.Profile)
-			whiffReq.ConversationID, whiffReq.Prompt = req.ConversationID, req.Prompt
+			whiffReq.ConversationID, whiffReq.Prompt, whiffReq.Estimate = req.ConversationID, req.Prompt, req.Estimate
 			whiffReq.Skip = func(database string, id int64) bool {
 				return s.habituation.recent(session, topic, database, id, defaultHabituation, started)
 			}

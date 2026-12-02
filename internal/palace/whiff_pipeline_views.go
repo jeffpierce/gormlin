@@ -1,6 +1,7 @@
 package palace
 
 import (
+	"context"
 	"maps"
 	"slices"
 )
@@ -30,20 +31,32 @@ func (r *whiffRun) startAcquire(databases []string) chan whiffAcquired {
 	done := make(chan whiffAcquired, 1)
 	source, ctx, names := r.source, r.ctx, append([]string(nil), databases...)
 	go func() {
-		set, err := source.AcquireViews(ctx, names)
+		set, named, err := acquireViewsNaming(ctx, source, names)
 		var failed map[string]string
 		if err != nil && len(names) > 1 && ctx.Err() == nil {
 			// One unreadable database must not cost the others their Views.
 			if set != nil {
 				set.Release()
 			}
-			if set, failed = acquireEachView(ctx, source, names); set != nil {
+			if set, failed = acquireEachView(ctx, source, names, named); set != nil {
 				err = nil
 			}
 		}
 		done <- whiffAcquired{set: set, err: err, failed: failed}
 	}()
 	return done
+}
+
+// acquireViewsNaming acquires the set and, when the source can say, names the
+// member that failed it, so the fallback never reads that member twice. Only
+// the Store itself can say: a wrapper that embeds it overrides AcquireViews,
+// and the promoted method would skip the wrapper.
+func acquireViewsNaming(ctx context.Context, source ProjectionSource, names []string) (ViewSet, string, error) {
+	if store, ok := source.(*Store); ok {
+		return store.acquireViewsNaming(ctx, names)
+	}
+	set, err := source.AcquireViews(ctx, names)
+	return set, "", err
 }
 
 // finishAcquire waits for the set. A refusal while the caller still waits is
