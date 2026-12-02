@@ -92,8 +92,10 @@ func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) 
 		out.Disposition = "review_cancelled"
 		err = writeRuling(func(r *runDoc) error { return s.cancelHeldTask(r, cmd, by) })
 	default:
-		out.Disposition = "review_retried"
 		out, err = s.retryHeldTask(ctx, cmd, by, out)
+		if err == nil && out.Disposition == "" {
+			out.Disposition = "review_retried"
+		}
 	}
 	if errors.Is(err, errNotReviewHold) {
 		out.Disposition, err = "no_review_hold", nil
