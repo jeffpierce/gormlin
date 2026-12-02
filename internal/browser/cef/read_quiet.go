@@ -5,8 +5,9 @@ import (
 	"log/slog"
 )
 
-// A whole-page read (read_page, read_accessibility_tree, fetch_page) is one
-// walk plus a chunk pull per 131,072 UTF-16 units, each a native evaluation
+// A whole-page extraction (read_page text or elements in the visible or a
+// headless browser, and fetch_page) is one walk plus a chunk pull per 131,072
+// UTF-16 units, each a native evaluation
 // with three receipts (cef.read.reserved, cef.read.dispatched, cef.read.reply).
 // At INFO an 8 MiB read logged about 210 lines for one tool call. The caller
 // that owns the whole read marks its context, and those per-evaluation
