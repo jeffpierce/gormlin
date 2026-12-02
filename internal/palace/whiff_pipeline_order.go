@@ -144,7 +144,7 @@ func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) Wh
 			Applied: WhiffAdmissionThreshold(),
 		})
 		report.fail("segmentation_degraded", "", -1)
-		p.segmentationOutage(ctx, report)
+		p.segmentationOutage(ctx, report, segmentation.embeddingErr)
 	}
 	if len(segmentation.Segments) == 0 {
 		report.outcome = "no_query"

@@ -17,6 +17,8 @@ type IndexService struct {
 	active              map[string]*indexWorkerHandle
 	autoActive          map[string]bool
 	autoRetry           map[string]*autoEmbedRetry // guarded by mu; auto_embed_retry.go
+	autoRetryWarned     bool                       // shared embedder outage across all databases; guarded by mu
+	autoRetryErrored    bool                       // shared give-up report for that same outage; guarded by mu
 	runtimeErrors       map[string]string
 	unresolvedDatabases map[string]struct{}
 	closed              bool
