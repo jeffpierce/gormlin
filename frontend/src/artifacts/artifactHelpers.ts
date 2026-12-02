@@ -34,7 +34,7 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
  * elements for its next pass, or its check threw; or the page started or stopped painting its own light body.
  */
 export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late'; episode: FrameEpisode }
-  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean } | { kind: 'sheet'; removed: number; gaveUp: boolean };
+  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean; html: boolean } | { kind: 'sheet'; removed: number; gaveUp: boolean };
 
 /**
  * A frame's lift reports come in episodes: the first report after 10 s without one starts an episode (info), the rest
@@ -59,8 +59,8 @@ export function frameEpisode(state: { last: number; reports: number }, now: numb
  */
 export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
   if (report.kind === 'page') {
-    reportActiveUIEvent({ level: 'info', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: report.light ? 'page_paints_light_body' : 'page_light_body_gone',
-      fields: { ...identity(receipt), surface, light: report.light } });
+    reportActiveUIEvent({ level: 'info', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: !report.light ? 'page_light_body_gone' : report.html ? 'page_paints_own_html_shown_as_authored' : 'page_paints_light_body',
+      fields: { ...identity(receipt), surface, light: report.light, own_html: report.html } });
     return;
   }
   if (report.kind === 'sheet') {

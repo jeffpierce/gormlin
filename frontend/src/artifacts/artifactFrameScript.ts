@@ -12,7 +12,8 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * lifted element the page later restyles (its own background pairing, a color that passes) loses its lift. A pass checks
  * at most 3000 elements and queues the rest for the next one. It reports what it changed, cleared and left pending
  * (gormlin-artifact-contrast) so the shell can log it, and whether the page paints its own light body or html
- * (gormlin-artifact-page) so the shell can show it as a page.
+ * (gormlin-artifact-page, with html=true when the page paints its own html and the theme's body surface is switched
+ * off so it shows as authored) so the shell can show it as a page.
  * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
  * MutationObserver gathers what changed and checks only those elements and what is under them on the next animation
  * frame (at most every 100 ms; 250 ms when a stylesheet or more than 200 places changed) (phase "late"). The observer watches data-gormlin-lift too, so a page that strips a lift has it put back; the pass's
@@ -61,6 +62,17 @@ function frameMain(background: string): void {
     return `rgb(${out[0]}, ${out[1]}, ${out[2]})`;
   };
   const ours = rgba(background);
+  // The theme's body surface (artifactThemeStyle), found before the page's own markup is parsed.
+  const themeBody = document.querySelector('style[data-gormlin-theme-body]') as HTMLStyleElement | null;
+  // A page that paints its own html (an opaque color or a picture) and leaves body clear is shown as authored: the
+  // theme's dark body would cover its html, so that surface is switched off (and on again if the page changes).
+  const ownHtml = (body: HTMLElement): boolean => {
+    const t = themeBody?.sheet; if (!t) return false;
+    t.disabled = true;
+    const h = getComputedStyle(root); const hc = rgba(h.backgroundColor); const b = getComputedStyle(body); const bc = rgba(b.backgroundColor);
+    const off = ((!!hc && hc[3] >= 1) || h.backgroundImage !== 'none') && (!bc || bc[3] === 0) && b.backgroundImage === 'none';
+    t.disabled = off; return off;
+  };
   // The surface an element is read on: the app's (a translucent tint composed over it), or null when the element or a
   // block above it paints its own opaque background or a picture. An element that paints the app's own color is on the
   // app's surface whatever is above it (the theme's body inside a page that paints only html light). Remembered per
@@ -134,11 +146,12 @@ function frameMain(background: string): void {
       for (let i = 0; i < all.length; i += 1) queue.add(all[i]);
     }
   };
-  let changed = 0; let failed = false; let phase = 'load'; let carried = false; let next = 0; let light = false;
+  let changed = 0; let failed = false; let phase = 'load'; let carried = false; let next = 0; let light = false; let html = false;
   const lifted = new WeakSet<Element>();
   const pass = (): void => {
     const body = document.body; if (stopped || !body || !ours || ours[3] === 0) { queue.clear(); return; }
     if (!attach()) return;
+    const own = ownHtml(body);
     const list: Element[] = [];
     for (const el of queue) { queue.delete(el); if (el.isConnected) list.push(el); if (list.length >= 3000) break; }
     seen = new Map();
@@ -162,7 +175,7 @@ function frameMain(background: string): void {
     // (its colors kept).
     const paints = (el: Element): boolean => { const c = rgba(getComputedStyle(el).backgroundColor); return !!c && c[3] >= 1 && lum(c) >= 0.4; };
     const now = paints(body) || paints(root);
-    if (now !== light) { light = now; parent.postMessage({ type: 'gormlin-artifact-page', light }, '*'); }
+    if (now !== light || own !== html) { light = now; html = own; parent.postMessage({ type: 'gormlin-artifact-page', light, html }, '*'); }
   };
   const run = (): void => {
     try { pass(); } catch (cause) {
