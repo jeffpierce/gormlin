@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -67,6 +68,9 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 		SourceOffset: len(plan.Source) - len(remaining), PendingSourceBytes: consumed, ChunkIndex: index,
 		RollingSummary: summary, CompletedAttemptIDs: append([]seam.OpaqueID(nil), attempts...),
 		PendingRequestDigest: hex.EncodeToString(digest[:]), Manual: manual}
+	if request.ContextSummaryRetry && request.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
+		cursor.PendingInstructionVersion = contextbrief.CompactVersion
+	}
 	if parent != nil {
 		cursor.ParentCheckpointID = parent.ID
 	}
