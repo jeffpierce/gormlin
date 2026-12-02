@@ -60,9 +60,37 @@ func summaryResumeMismatch(format string, args ...any) error {
 
 // laterChunkFailure settles a chunk after the first that cannot be fitted once
 // earlier chunks were admitted and billed. It is typed (context_summary_failed)
-// and carries the fitter's own cause, not just its reason token.
+// and carries the fitter's own cause, not just its reason token. A framing failure
+// names two causes (the full prompt's and the compact prompt's), so it gets room
+// for both.
 func laterChunkFailure(fitErr error, completed []seam.OpaqueID) error {
+	limit := 300
+	var framing *contextSummaryFramingFailure
+	if errors.As(fitErr, &framing) {
+		limit = 700
+	}
 	typed := contextPreparationFailure(fitErr, completed)
-	typed.UnderlyingCause.Message = truncateCause(fitErr.Error(), 300)
+	typed.UnderlyingCause.Message = truncateCause(fitErr.Error(), limit)
 	return typed
+}
+
+// failResumedChunk settles a later chunk that no prompt can frame: the ERROR
+// receipt, then the typed failure. fitErr is the full prompt's own fit error, or
+// the *contextSummaryFramingFailure that adds why the compact prompt could not
+// frame it either (nothing was sent for the chunk then); both causes are logged.
+func (a *Authority) failResumedChunk(job *dispatchJob, view string, chunk int, fitErr error, completed []seam.OpaqueID) error {
+	cause, compact := fitErr.Error(), []any{}
+	var framing *contextSummaryFramingFailure
+	if errors.As(fitErr, &framing) {
+		cause = framing.Cause.Error() // the full prompt's own cause; the compact prompt's is compact_cause
+		compactCause := ""
+		if framing.CompactCause != nil {
+			compactCause = framing.CompactCause.Error()
+		}
+		compact = []any{"compact_cause", compactCause}
+	}
+	a.log.Error("message: resumed summary chunk could not be fitted", append([]any{"module", "message", "operation_id", job.op.operationID,
+		"chunk", chunk, "source_view", view, "decision", "fail_resume", "cause", cause}, append(compact, "failure_reason", contextSummaryFailureReason(fitErr),
+		"completed_attempts", len(completed), "effect", "the turn fails with the typed error; earlier summary requests stay billed")...)...)
+	return laterChunkFailure(fitErr, completed)
 }

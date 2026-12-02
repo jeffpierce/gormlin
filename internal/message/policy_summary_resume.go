@@ -98,6 +98,8 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		var request seam.DispatchRequest
 		var chunkBytes int
 		var estimated int64
+		var unframed error // set when the full prompt cannot frame this chunk: the compact prompt is tried, as a fresh run does
+		offset := len(plan.Source) - len(remaining)
 		if index == cursor.ChunkIndex {
 			// The retained request, already rebuilt and matched to its saved
 			// digest by requalification: sent as is, not refitted here.
@@ -105,32 +107,45 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			retryAlreadyUsed = cursor.RetryPending
 			request, chunkBytes, estimated = preparedPending, cursor.PendingSourceBytes, contextplan.Estimate(preparedPending)
 		} else {
-			var fitErr error
-			request, chunkBytes, estimated, fitErr = resumedSummaryChunk(chunkBase, plan, cursor, summary, len(plan.Source)-len(remaining),
+			request, chunkBytes, estimated, unframed = resumedSummaryChunk(chunkBase, plan, cursor, summary, offset,
 				summaryBudget, cursor.OutputTokens, false)
-			if fitErr != nil {
-				typed := laterChunkFailure(fitErr, attempts)
-				a.log.Error("message: resumed summary chunk could not be fitted", "module", "message", "operation_id", job.op.operationID,
-					"chunk", index+1, "source_view", plan.SourceView, "decision", "fail_resume", "cause", fitErr.Error(),
-					"failure_reason", contextSummaryFailureReason(fitErr), "completed_attempts", len(attempts),
-					"effect", "the turn fails with the typed error; earlier summary requests stay billed")
-				return outerRuntime, typed
-			}
-		}
-		if index != cursor.ChunkIndex {
-			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
-				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
-				return outerRuntime, err
+			if unframed != nil && !cannotFrameSummaryChunk(plan.SourceView, unframed) {
+				return outerRuntime, a.failResumedChunk(job, plan.SourceView, index+1, unframed, attempts)
 			}
 		}
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
-		candidate, used, lastEstimate, chunkAttempts, sent, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			chunkBase, request, plan.SourceView, summary, plan.Source, len(plan.Source)-len(remaining), summaryBudget, cursor.OutputTokens,
-			chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
+		var (
+			candidate, sent string
+			used            int
+			lastEstimate    int64
+			chunkAttempts   []seam.OpaqueID
+			summaryErr      error
+		)
+		if unframed != nil {
+			// The same fallback a fresh run takes (context_summary_run.go): the compact prompt
+			// under the saved budget, its cursor retained as the chunk's first attempt.
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeUnframedChunk(ctx, job, adapter,
+				chunkBase, plan, summary, summaryBudget, cursor.OutputTokens, attempts, offset, index+1, retainRetry, unframed)
+		} else {
+			if index != cursor.ChunkIndex {
+				if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
+					summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
+					return outerRuntime, err
+				}
+			}
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeContextChunkWithRetry(ctx, job, adapter,
+				chunkBase, request, plan.SourceView, summary, plan.Source, offset, summaryBudget, cursor.OutputTokens,
+				chunkBytes, estimated, retryAlreadyUsed, attempts, retainRetry, index+1)
+		}
 		attempts = append(attempts, chunkAttempts...)
+		var framing *contextSummaryFramingFailure
+		if unframed != nil && errors.As(summaryErr, &framing) && !framing.CompactRequestSent {
+			// Neither prompt can frame it, and nothing was sent for this chunk.
+			return outerRuntime, a.failResumedChunk(job, plan.SourceView, index+1, summaryErr, attempts)
+		}
 		if summaryErr != nil {
 			var attempt seam.OpaqueID
 			if len(chunkAttempts) > 0 {
