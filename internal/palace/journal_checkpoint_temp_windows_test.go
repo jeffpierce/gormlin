@@ -61,7 +61,7 @@ func TestCheckpointTempHeldOpenAtAbandon(t *testing.T) {
 			_ = windows.CloseHandle(handle)
 		}
 	}()
-	stateTestEmbed(t, store, "m-pinned", id) // other-embed replaces test-embed's pin: the checkpoint is abandoned
+	carryPinClash(t, store) // holds test-embed's pinned key without superseding it: the checkpoint is abandoned
 	before, beforeRecord := publishedNow(store, "main")
 	pins := cohortPins(store)
 	snapshot, journal := cohortFileBytes(t, filepath.Join(dir, "main.gob")), cohortFileBytes(t, journalPath(dir, "main"))

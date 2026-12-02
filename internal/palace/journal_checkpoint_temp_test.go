@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 var checkpointTempName = regexp.MustCompile(`^main\.\d+-[0-9a-f]{16}\.gob\.checkpoint\.tmp$`)
@@ -101,11 +102,11 @@ func TestCheckpointAttemptsUseTheirOwnTemps(t *testing.T) {
 	<-held
 	setCheckpointFloor(store, 1<<40)
 	first := globCheckpointTemps(t, dir)
-	stateTestEmbed(t, store, "m-pinned", id) // other-embed replaces test-embed's pin: abandoned
+	carryPinClash(t, store)
 	close(release)
 	store.ckpt.wg.Wait()
-	if left := globCheckpointTemps(t, dir); len(first) != 1 || len(left) != 0 {
-		t.Fatalf("want one temp while encoding and none after the abandon: %v then %v", first, left)
+	if left := globCheckpointTemps(t, dir); len(first) != 1 || len(left) != 0 || strings.Count(logs.String(), "palace checkpoint abandoned") != 1 {
+		t.Fatalf("want one temp while encoding and none after the abandon: %v then %v\n%s", first, left, checkpointLines(logs.String()))
 	}
 
 	var mu sync.Mutex
@@ -136,6 +137,24 @@ func TestCheckpointAttemptsUseTheirOwnTemps(t *testing.T) {
 	if !strings.Contains(logs.String(), "palace checkpoint trimmed embedding receipts") {
 		t.Fatalf("the next checkpoint did not commit:\n%s", checkpointLines(logs.String()))
 	}
+}
+
+// carryPinClash, while a cohortTrimStore checkpoint is held, commits m-pinned's
+// receipt again under its own key with the clock stepped back a second: a
+// carried receipt that holds test-embed's pin without superseding it, so the
+// checkpoint is abandoned (pinClash). An embed under another model no longer
+// does that: the model is in the receipt key (embeddingReceiptKey).
+func carryPinClash(t *testing.T, store *Store) {
+	t.Helper()
+	engine, _ := publishedNow(store, "main")
+	key := receiptKeyOf(t, engine, "m-pinned")
+	stepped := engine.EmbeddingReceipts[key]
+	at, err := time.Parse(time.RFC3339Nano, stepped.SavedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepped.SavedAt = at.Add(-time.Second).Format(time.RFC3339Nano)
+	commitReceipt(t, store, key, stepped)
 }
 
 func globCheckpointTemps(t *testing.T, dir string) []string {
