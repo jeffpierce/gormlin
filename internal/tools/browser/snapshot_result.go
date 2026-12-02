@@ -75,6 +75,9 @@ func snapshotReadError(ctx context.Context, action, kind, stage string, err erro
 		return newError(CodeSizeLimit, action, fmt.Sprintf("size_limit: Chromium's computed accessibility tree for this page is %sover the %d-byte native read cap; "+
 			"use read_page (format text or elements, optionally with a selector) for this page", measured, limit), err)
 	}
+	if code == "" && readErrorCode(err) == "timeout" && ctx.Err() == nil {
+		return timeBudgetRefusal(ctx, action, kind, stage, err)
+	}
 	if tool, ok := snapshotToolCodes[code]; ok {
 		slog.DebugContext(ctx, "browser read refusal correlated", "module", FamilyModule, "action", action, "kind", kind,
 			"code", code, "stage", stage, "operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)

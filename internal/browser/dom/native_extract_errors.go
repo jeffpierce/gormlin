@@ -85,6 +85,12 @@ func logExtractRefusal(ctx context.Context, kind string, selector string, err er
 			slog.InfoContext(ctx, "browser extraction cancelled", attrs...)
 			return
 		}
+		if code == "timeout" {
+			// The renderer did not answer within the native read deadline: an
+			// over-time page (WARN); the tool layer refuses it as time_budget.
+			slog.WarnContext(ctx, "browser extraction refused", attrs...)
+			return
+		}
 		slog.ErrorContext(ctx, "browser extraction failed", attrs...)
 		return
 	}

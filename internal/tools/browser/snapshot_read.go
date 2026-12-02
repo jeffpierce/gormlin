@@ -58,24 +58,34 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		logPageServed(ctx, action, owner, page, false, started)
 		return f.pageResult(ctx, pagePayload(action, format, "content", page, false))
 	}
-	owner, extraction, err := reader.ExtractPage(ctx, dom.ExtractRequest{Kind: format, Selector: args.selector})
-	if err != nil {
-		return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "extract", err)
-	}
-	request := readsnap.PutRequest{Owner: owner, Kind: kind, Position: args.offset, FromEnd: args.fromEnd, Limit: args.limit,
-		Meta: readsnap.Meta{URL: extraction.URL, Title: extraction.Title, Selector: args.selector, MatchCount: extraction.MatchCount,
-			Walk: readsnap.WalkStats{VisitedNodes: extraction.Stats.VisitedNodes, WalkMs: extraction.Stats.WalkMS}}}
-	var page readsnap.Page
-	if format == "text" {
-		page, err = store.PutText(request, extraction.Text)
-	} else {
-		var items []json.RawMessage
-		if items, err = encodeItems(extraction.Elements); err == nil {
-			page, err = store.PutItems(request, items)
+	var (
+		owner      string
+		extraction dom.Extraction
+		page       readsnap.Page
+		rereads    int
+	)
+	for {
+		// The epoch is captured before the walk: a navigation that commits
+		// after it makes the Put refuse instead of storing the old document.
+		epoch := store.Epoch()
+		owner, extraction, err = reader.ExtractPage(ctx, dom.ExtractRequest{Kind: format, Selector: args.selector})
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "extract", err)
 		}
-	}
-	if err != nil {
-		return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "store", err)
+		page, err = putExtraction(store, readsnap.PutRequest{Owner: owner, Kind: kind, Position: args.offset,
+			FromEnd: args.fromEnd, Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: extraction.URL,
+				Title: extraction.Title, Selector: args.selector, MatchCount: extraction.MatchCount,
+				Walk: readsnap.WalkStats{VisitedNodes: extraction.Stats.VisitedNodes, WalkMs: extraction.Stats.WalkMS}}}, format, extraction)
+		if err == nil {
+			break
+		}
+		again, refusal := rereadAfterInvalidation(ctx, action, kind, owner, err, &rereads)
+		if refusal != nil {
+			return tools.ToolResult{}, refusal
+		}
+		if !again {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, kind, "store", err)
+		}
 	}
 	payload := pagePayload(action, format, "content", page, true)
 	payload["document_ready_state"], payload["form_values"] = extraction.DocumentReadyState, extraction.FormValues
@@ -91,7 +101,8 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	logPageServed(ctx, action, owner, page, true, started, "browser_id", extraction.Context.BrowserID,
 		"frame_id", extraction.Context.FrameID, "renderer_id", extraction.Context.RendererID,
 		"context_id", extraction.Context.ContextID, "root_tag", extraction.RootTag, "snapshot_content_bytes", extraction.Stats.ContentBytes,
-		"chunks", extraction.Stats.Chunks, "transfer_ms", extraction.Stats.TransferMS,
+		"chunks", extraction.Stats.Chunks, "transfer_ms", extraction.Stats.TransferMS, "rereads", rereads,
+		"deep_text_nodes_skipped", extraction.Stats.DeepTextNodesSkipped,
 		"form_values_read", extraction.FormValues.Read, "form_values_withheld", extraction.FormValues.Withheld)
 	f.logReadHostSnapshot(ctx, action, page.SnapshotID)
 	return f.pageResult(ctx, payload)
@@ -104,6 +115,18 @@ func (f *Family) pageResult(ctx context.Context, payload map[string]any) (tools.
 	}
 	action, _ := payload["action"].(string)
 	return frameToolResult(ctx, NewWebContentSecurity("browser."+action), result)
+}
+
+// putExtraction stores one walk as text or element items.
+func putExtraction(store *readsnap.Store, request readsnap.PutRequest, format string, extraction dom.Extraction) (readsnap.Page, error) {
+	if format == "text" {
+		return store.PutText(request, extraction.Text)
+	}
+	items, err := encodeItems(extraction.Elements)
+	if err != nil {
+		return readsnap.Page{}, err
+	}
+	return store.PutItems(request, items)
 }
 
 // encodeItems turns each element or node into one snapshot item.
@@ -120,7 +143,7 @@ func encodeItems[T any](values []T) ([]json.RawMessage, error) {
 }
 
 // logReadHostSnapshot records the host's tab observation after a fresh read
-// (DEBUG: the read's INFO is readsnap's "snapshot taken").
+// (DEBUG: the read's INFO is the tool's "browser read served").
 func (f *Family) logReadHostSnapshot(ctx context.Context, action, snapshotID string) {
 	if f.ReadHostSnapshot == nil || !slog.Default().Enabled(ctx, slog.LevelDebug) {
 		return

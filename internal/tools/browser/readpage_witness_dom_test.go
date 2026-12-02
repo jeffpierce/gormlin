@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
@@ -45,13 +44,14 @@ const witnessAXCap = 48 << 20
 
 func (d *witnessDOM) ExtractAccessibility(ctx context.Context) (string, dom.AccessibilityExtraction, error) {
 	tab, owner := d.current()
+	// Stages and budget as cmd/gormlin/browser_accessibility.go applies them.
 	meta, err := tab.evaluate(`JSON.stringify([String(location.href),String(document.title)])`)
 	if err != nil {
-		return "", dom.AccessibilityExtraction{}, err
+		return "", dom.AccessibilityExtraction{}, &ReadStageError{Stage: "page_metadata", Err: err}
 	}
-	raw, err := tab.callWithin("Accessibility.getFullAXTree", map[string]any{}, 5*time.Second)
+	raw, err := tab.callWithin("Accessibility.getFullAXTree", map[string]any{}, AccessibilityReadBudget)
 	if err != nil {
-		return "", dom.AccessibilityExtraction{}, err
+		return "", dom.AccessibilityExtraction{}, &ReadStageError{Stage: "computed_tree", Err: err}
 	}
 	if len(raw) > witnessAXCap {
 		return "", dom.AccessibilityExtraction{}, &witnessReadError{code: "result_too_large", observed: len(raw), limit: witnessAXCap}

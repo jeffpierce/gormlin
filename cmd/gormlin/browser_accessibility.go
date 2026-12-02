@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 const axPageMetadata = `(function(){return JSON.stringify({url:String(location.href),title:String(document.title)});})()`
@@ -30,13 +30,13 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	if binding, ok := browserTargetFromContext(ctx); ok && binding.handle != scope.handle {
 		return "", dom.AccessibilityExtraction{}, &dom.NativeReadError{Code: "stale_context"}
 	}
-	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	readCtx, cancel := context.WithTimeout(ctx, browsertools.AccessibilityReadBudget)
 	defer cancel()
 	readCtx = withBrowserTarget(readCtx, browserTargetBinding{handle: scope.handle,
 		targetID: scope.targetID, generation: scope.generation})
 	beforeRaw, beforeContext, err := d.hostAdapter.nativeRead(readCtx, nil, axPageMetadata)
 	if err != nil {
-		return "", dom.AccessibilityExtraction{}, err
+		return "", dom.AccessibilityExtraction{}, &browsertools.ReadStageError{Stage: "page_metadata", Err: err}
 	}
 	var before axPage
 	if json.Unmarshal([]byte(beforeRaw), &before) != nil || before.URL == "" {
@@ -47,11 +47,11 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 	}
 	treeRaw, requestID, err := d.hostAdapter.host.ReadAXTree(readCtx, scope.handle)
 	if err != nil {
-		return "", dom.AccessibilityExtraction{}, err
+		return "", dom.AccessibilityExtraction{}, &browsertools.ReadStageError{Stage: "computed_tree", Err: err}
 	}
 	afterRaw, afterContext, err := d.hostAdapter.nativeRead(readCtx, &beforeContext, axPageMetadata)
 	if err != nil {
-		return "", dom.AccessibilityExtraction{}, err
+		return "", dom.AccessibilityExtraction{}, &browsertools.ReadStageError{Stage: "page_metadata_after", Err: err}
 	}
 	var after axPage
 	if json.Unmarshal([]byte(afterRaw), &after) != nil || after.URL == "" {
@@ -72,7 +72,7 @@ func (d cefDOM) ExtractAccessibility(ctx context.Context) (string, dom.Accessibi
 		return "", dom.AccessibilityExtraction{}, err
 	}
 	provenance := tools.ExecutionContextFrom(ctx)
-	// DEBUG: the call's one INFO is readsnap's "snapshot taken".
+	// DEBUG: the call's one INFO is the tool's "browser read served".
 	slog.DebugContext(ctx, "browser accessibility tree observed", "module", "browser", "receipt", true,
 		"operation_id", provenance.OperationID, "tool_call_id", provenance.ToolCallID,
 		"request_id", requestID, "handle", scope.handle,

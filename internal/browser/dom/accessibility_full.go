@@ -38,7 +38,8 @@ func ParseAccessibilityFull(ctx context.Context, raw []byte, readContext seam.Br
 		logExtractRefusal(ctx, "accessibility", selector, err, started)
 		return AccessibilityExtraction{}, err
 	}
-	slog.InfoContext(ctx, "browser extraction completed", "module", "browser", "kind", "accessibility",
+	// DEBUG: the calling tool owns the call's one INFO and carries these facts.
+	slog.DebugContext(ctx, "browser extraction completed", "module", "browser", "kind", "accessibility",
 		"node_count", result.NodeCount, "content_bytes", result.ContentBytes, "raw_bytes", result.RawBytes,
 		"parse_ms", result.ParseMS, "browser_id", readContext.BrowserID, "context_id", readContext.ContextID)
 	return result, nil

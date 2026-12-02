@@ -54,19 +54,35 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		logPageServed(ctx, action, owner, page, false, started)
 		return f.pageResult(ctx, pagePayload(action, "", "nodes", page, false))
 	}
-	owner, tree, err := reader.ExtractAccessibility(ctx)
-	if err != nil {
-		return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "extract", err)
-	}
-	items, err := encodeItems(tree.Nodes)
-	if err != nil {
-		return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "encode", err)
-	}
-	page, err := store.PutItems(readsnap.PutRequest{Owner: owner, Kind: accessibilityKind, FromEnd: args.fromEnd, Limit: args.limit,
-		Meta: readsnap.Meta{URL: tree.URL, Title: tree.Title,
-			Walk: readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
-	if err != nil {
-		return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "store", err)
+	var (
+		owner   string
+		tree    dom.AccessibilityExtraction
+		page    readsnap.Page
+		rereads int
+	)
+	for {
+		epoch := store.Epoch() // before the read: see readPage
+		owner, tree, err = reader.ExtractAccessibility(ctx)
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "extract", err)
+		}
+		items, err := encodeItems(tree.Nodes)
+		if err != nil {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "encode", err)
+		}
+		page, err = store.PutItems(readsnap.PutRequest{Owner: owner, Kind: accessibilityKind, FromEnd: args.fromEnd,
+			Limit: args.limit, Epoch: epoch, Meta: readsnap.Meta{URL: tree.URL, Title: tree.Title,
+				Walk: readsnap.WalkStats{VisitedNodes: tree.NodeCount, WalkMs: tree.ParseMS}}}, items)
+		if err == nil {
+			break
+		}
+		again, refusal := rereadAfterInvalidation(ctx, action, accessibilityKind, owner, err, &rereads)
+		if refusal != nil {
+			return tools.ToolResult{}, refusal
+		}
+		if !again {
+			return tools.ToolResult{}, snapshotReadError(ctx, action, accessibilityKind, "store", err)
+		}
 	}
 	payload := pagePayload(action, "", "nodes", page, true)
 	payload["source_node_count"] = tree.NodeCount
@@ -74,7 +90,8 @@ func (f *Family) readAccessibilityTree(ctx context.Context, params map[string]an
 		payload["page_changed"] = note
 	}
 	logPageServed(ctx, action, owner, page, true, started, "browser_id", tree.Context.BrowserID,
-		"context_id", tree.Context.ContextID, "raw_bytes", tree.RawBytes, "content_bytes", tree.ContentBytes)
+		"context_id", tree.Context.ContextID, "raw_bytes", tree.RawBytes, "content_bytes", tree.ContentBytes,
+		"rereads", rereads)
 	return f.pageResult(ctx, payload)
 }
 

@@ -96,6 +96,7 @@ type Store struct {
 	total  int64
 	tombs  tombRing
 	streak pressureStreak
+	epochs epochBook
 }
 
 // New makes a Store. Its cursor key and instance id are random per process.
@@ -138,13 +139,15 @@ func (s *Store) SnapshotCap() int64 { return s.opt.MaxSnapshotBytes }
 // PutRequest names the owner (a tab id, or one fetch) and kind (the action and
 // format, e.g. "read_page.text"; cursors are bound to both) and how to serve
 // the first page: from Position, or the last page with FromEnd. Limit is the
-// page size (UTF-16 units or items); 0 takes the default.
+// page size (UTF-16 units or items); 0 takes the default. Epoch is the
+// store's Epoch() captured before the walk (0 = unchecked; see epoch.go).
 type PutRequest struct {
 	Owner, Kind string
 	Meta        Meta
 	Position    int
 	FromEnd     bool
 	Limit       int
+	Epoch       uint64
 }
 
 // PutText stores text as a fresh snapshot and returns its first (or last) page.
@@ -186,6 +189,12 @@ func (s *Store) put(req PutRequest, e *entry) (Page, error) {
 	e.cost += e.bytes + entryOverhead + int64(len(e.owner)+len(e.kind)+len(e.meta.URL)+len(e.meta.Title)+len(e.meta.Selector))
 
 	s.mu.Lock()
+	if refusal := s.epochStaleLocked(req.Owner, req.Epoch); refusal != nil {
+		s.mu.Unlock()
+		s.log.Debug("browser read snapshot refused: owner invalidated during the read", "module", "browser",
+			"component", "readsnap", "owner", req.Owner, "kind", req.Kind, "reason", refusal.Reason, "epoch", req.Epoch)
+		return Page{}, refusal
+	}
 	s.seq++
 	e.id = s.instance + "-" + strconv.FormatUint(s.seq, 10)
 	s.sweepLocked(now)

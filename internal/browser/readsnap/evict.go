@@ -3,10 +3,12 @@ package readsnap
 import "time"
 
 // Invalidate drops every snapshot of owner (a tab that navigated or closed),
-// so their cursors answer cursor_stale with that reason. Returns how many.
+// so their cursors answer cursor_stale with that reason, and refuses a Put of
+// a read whose epoch was captured before this call. Returns how many dropped.
 func (s *Store) Invalidate(owner string, reason StaleReason) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.markInvalidatedLocked(owner, reason)
 	n := 0
 	for el := s.lru.Back(); el != nil; {
 		prev := el.Prev()

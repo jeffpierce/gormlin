@@ -112,7 +112,8 @@ func NativeExtract(ctx context.Context, eval NativeEvaluator, req ExtractRequest
 		logExtractRefusal(ctx, req.Kind, req.Selector, err, started)
 		return Extraction{}, err
 	}
-	slog.InfoContext(ctx, "browser extraction completed", "module", "browser", "kind", result.Kind,
+	// DEBUG: the calling tool owns the call's one INFO and carries these facts.
+	slog.DebugContext(ctx, "browser extraction completed", "module", "browser", "kind", result.Kind,
 		"selector", selectorForLog(req.Selector), "match_count", result.MatchCount, "root_tag", result.RootTag,
 		"content_bytes", result.Stats.ContentBytes, "text_bytes", len(result.Text), "elements", len(result.Elements),
 		"visited_nodes", result.Stats.VisitedNodes, "document_elements", result.Stats.DocumentElements,
