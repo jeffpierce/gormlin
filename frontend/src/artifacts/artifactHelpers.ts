@@ -34,7 +34,9 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
  * elements for its next pass, or its check threw; or the page started or stopped painting its own light body.
  */
 export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late'; episode: FrameEpisode }
-  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean; html: boolean } | { kind: 'sheet'; removed: number; gaveUp: boolean };
+  | { kind: 'failed'; phase: 'load' | 'late'; message: string; causeClass: string } | { kind: 'page'; light: boolean; html: boolean; start: boolean; flips: number }
+  | { kind: 'sheet'; removed: number; gaveUp: boolean }
+  | { kind: 'gate'; level: 'warn' | 'debug'; event: 'artifact.frame_messages_dropped' | 'artifact.frame_messages'; cause: string; frame: string; counts: Record<string, number> };
 
 /**
  * A frame's lift reports come in episodes: the first report after 10 s without one starts an episode (info), the rest
@@ -53,14 +55,20 @@ export function frameEpisode(state: { last: number; reports: number }, now: numb
  * left elements pending, or finished what an earlier pass left, is info (artifact.contrast_pending; pending=0 means done).
  * Both are info only at the start of an episode (frameEpisode) and debug for the rest of it.
  * Lifts a pass cleared because the page restyled the element are debug. A check that threw is an error with its
- * message (reported once per frame). A page that paints its own light body is info (artifact.frame_page).
+ * normalized message (once per class per frame). A page that paints its own light body or html is artifact.frame_page:
+ * info at the start of an episode, debug with its flip count after. What the frame's gate (artifactFrameGate) dropped
+ * or held back is warn once per flood (artifact.frame_messages_dropped) and a debug count line (artifact.frame_messages).
  * A page that removed the frame's lift stylesheet is info the first time (it was put back) and when the frame stops
  * checking because the page removed it a third time (gave_up); a removal in between is debug.
  */
 export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
+  if (report.kind === 'gate') {
+    reportActiveUIEvent({ level: report.level, event: report.event, surface: UI_SURFACE[surface], cause: report.cause, fields: { ...identity(receipt), surface, frame: report.frame, ...report.counts } });
+    return;
+  }
   if (report.kind === 'page') {
-    reportActiveUIEvent({ level: 'info', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: !report.light ? 'page_light_body_gone' : report.html ? 'page_paints_own_html_shown_as_authored' : 'page_paints_light_body',
-      fields: { ...identity(receipt), surface, light: report.light, own_html: report.html } });
+    reportActiveUIEvent({ level: report.start ? 'info' : 'debug', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: !report.light ? 'page_light_body_gone' : report.html ? 'page_paints_own_html_shown_as_authored' : 'page_paints_light_body',
+      fields: { ...identity(receipt), surface, light: report.light, own_html: report.html, episode_start: report.start, flips: report.flips } });
     return;
   }
   if (report.kind === 'sheet') {
@@ -70,7 +78,7 @@ export function artifactFrameContrast(receipt: ArtifactReceipt, surface: Artifac
   }
   if (report.kind === 'failed') {
     reportActiveUIEvent({ level: 'error', event: 'artifact.contrast_check_failed', surface: UI_SURFACE[surface], cause: 'frame_contrast_check_threw',
-      fields: { ...identity(receipt), surface, phase: report.phase, message: report.message } });
+      fields: { ...identity(receipt), surface, phase: report.phase, cause_class: report.causeClass, message: report.message } });
     return;
   }
   const fields = { ...identity(receipt), surface, added: report.added, changed: report.changed, cleared: report.cleared, checked: report.checked,

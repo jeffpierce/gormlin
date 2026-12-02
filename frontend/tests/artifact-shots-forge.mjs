@@ -54,7 +54,9 @@ const tally = (rows, t0) => {
     const s = Math.max(0, Math.floor((r.t - t0) / 1000)); (perSecond[key] ??= {})[s] = (perSecond[key][s] ?? 0) + 1;
   }
   const levels = {}; for (const r of rows) levels[r.level] = (levels[r.level] ?? 0) + 1;
-  return { sent: rows.length, levels, by, perSecond };
+  // The frame gate's own lines (artifact.frame_messages*) carry what they dropped or held back, by kind.
+  const held = rows.filter((r) => r.fields).slice(0, 12).map((r) => { const { id, digest, size, version, family, ...rest } = r.fields; return { level: r.level, event: r.event, ...rest }; });
+  return { sent: rows.length, levels, by, perSecond, held };
 };
 const artifactRows = (rows) => rows.filter((r) => /^artifact\./.test(r.event) && r.event !== 'artifact.shown');
 async function open(card, settle) {
@@ -73,7 +75,7 @@ async function forge(kind, rate, secs) {
   const cls = await evaluate(browser.cdp, tab, readClass);
   await tab.close();
   const r = { kind, rate, secs, posted, ...tally(rows, t0), frame_class: cls };
-  console.log('forge', JSON.stringify({ kind, rate, posted, sent: r.sent, levels: r.levels, by: r.by, class_changes: cls.changes })); return r;
+  console.log('forge', JSON.stringify({ kind, rate, posted, sent: r.sent, levels: r.levels, by: r.by, class_changes: cls.changes, held: r.held.slice(0, 2) })); return r;
 }
 async function watch(card, secs) {
   const tab = await openTab(browser.cdp, `http://127.0.0.1:${port}/?view=expanded&card=${encodeURIComponent(card)}`, 860, 1200, { settleMs: 0 });
@@ -84,7 +86,7 @@ async function watch(card, secs) {
   const rv = []; for (const fr of await tab.iframes()) rv.push(await evaluate(browser.cdp, tab, 'function(){return document.documentElement.getAttribute("data-rv")}', null, fr.frameId));
   await tab.close();
   const r = { card, secs, ...tally(rows, 0), frame_class: cls, rv };
-  console.log('watch', JSON.stringify({ card, sent: r.sent, levels: r.levels, by: r.by, class_changes: cls.changes, rv })); return r;
+  console.log('watch', JSON.stringify({ card, sent: r.sent, levels: r.levels, by: r.by, class_changes: cls.changes, rv, held: r.held.slice(0, 2) })); return r;
 }
 const out = { forge: [], toggle: null, legit: [] };
 try {
