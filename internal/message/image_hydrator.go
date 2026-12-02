@@ -38,6 +38,7 @@ type imageHydrator struct {
 	computerUsePlan *computerUseScreenshotPlan
 	computerUseSeen int
 	computerUseTrim computerUseScreenshotTrim
+	generatedUnread generatedUnread
 }
 
 func (h *imageHydrator) request(req seam.DispatchRequest) (seam.DispatchRequest, error) {

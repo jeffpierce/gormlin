@@ -80,9 +80,10 @@ const CODEX_NATIVE_GENERATOR = 'codex_native_image_tool:model_not_reported';
 const generatorLabel = (generator: string | undefined): string | undefined =>
   generator === CODEX_NATIVE_GENERATOR ? "Codex's built-in image tool (image model not reported)" : generator;
 
-/** "Made by gpt-image-2 on acct-openai · 1024×1024 · medium" */
-export function generatedImageCaption(info: GeneratedImageInfo): string {
-  const parts = [`Made by ${generatorLabel(info.generator) || info.model || 'the model'} on ${info.accountId || 'account not recorded'}`];
+/** "Made by gpt-image-2 on OpenAI · API key · 1024×1024 · medium". The account
+ * is named by its label (generatedImageAccount.tsx); its id is never shown. */
+export function generatedImageCaption(info: GeneratedImageInfo, accountLabel?: string): string {
+  const parts = [`Made by ${generatorLabel(info.generator) || info.model || 'the model'}${accountLabel ? ` on ${accountLabel}` : ''}`];
   if (info.width && info.height) parts.push(`${info.width}×${info.height}`);
   if (info.quality && info.quality !== 'auto') parts.push(info.quality);
   return parts.join(' · ');

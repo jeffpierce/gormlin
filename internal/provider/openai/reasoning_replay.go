@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,11 +24,26 @@ type reasoningReplay struct {
 	omitted       map[string]int // reason code -> parts
 	foreignFields map[string]int // differing binding coordinate -> parts
 	foreignModels map[string]int // source vendor model -> parts (bounded)
-	// images and imageNotes count earlier model-produced images replayed as
-	// image_generation_call items or sent as text notes (request_generated_images.go).
-	images, imageNotes int
+	// images counts earlier model-produced images this request sends as
+	// input_image; generated is the per-dispatch tally by form and reason
+	// (request_generated_images.go).
+	images    int
+	generated provider.GeneratedImageReplay
 	// toolImages: tool-result images sent or withheld on Chat Completions (chat_tool_images.go).
 	toolImages chatToolImageReport
+	// sentIDs: provider item ids this request sends back from history, so a
+	// rejection that names one is attributed to it (rejection_detail.go).
+	sentIDs map[string]bool
+}
+
+func (r *reasoningReplay) sent(id string) {
+	if id == "" {
+		return
+	}
+	if r.sentIDs == nil {
+		r.sentIDs = map[string]bool{}
+	}
+	r.sentIDs[id] = true
 }
 
 const maxForeignModels = 8
@@ -49,8 +65,13 @@ func (r *reasoningReplay) admit(block seam.ContentBlock, binding seam.BindingCoo
 		r.foreign(part.Binding, binding)
 	case !responses:
 		r.omit("chat_completions_route")
+	case rejectedReplayItem(binding.AccountID, block.ProviderItemID):
+		// OpenAI refused this exact item when it was replayed before
+		// (rejection_detail.go); sending it again would fail the turn again.
+		r.omit("provider_rejected_item")
 	default:
 		r.replayed++
+		r.sent(block.ProviderItemID)
 		return true
 	}
 	return false

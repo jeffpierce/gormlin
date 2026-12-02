@@ -7,6 +7,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/outcome"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -58,8 +59,10 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	}
 	if _, refused := a.imageReplayRefused.Load(req.Binding.AccountID); refused {
 		// The provider refused this account's generated images as replayed items
-		// (image_replay_rejection.go): none is read, so each goes as the text note.
+		// (image_replay_rejection.go): none is read, so each goes as the text note,
+		// marked so the adapter logs reason provider_refused_replay.
 		delivery.generated = func(seam.ContentBlock) bool { return false }
+		delivery.generatedWithheld = provider.ReplayProviderRefused
 	}
 	computerUsePlan, err := planComputerUseScreenshots(ctx, req, delivery)
 	if err != nil {
@@ -83,6 +86,7 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
+	a.logGeneratedUnread(ctx, a.imageLog(req), req, h.generatedUnread)
 	a.observeImagesNotAccepted(ctx, req, h.tally, basis)
 	report := a.observeRequestImages(ctx, req, h.tally, adapterReplaysHistory(adapter, req))
 	report.computerUse = h.computerUseTrim
@@ -158,6 +162,9 @@ type imageDelivery struct {
 	// blocks its encoder replays as media are read and budgeted. Without it,
 	// assistant decides for them too.
 	generated func(seam.ContentBlock) bool
+	// generatedWithheld, when set, is the provider reason code put on every
+	// generated image not read for this request (provider.WithheldGeneratedImageData).
+	generatedWithheld string
 }
 
 // sendsGenerated reports whether the adapter sends this model-produced

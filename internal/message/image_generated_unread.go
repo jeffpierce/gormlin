@@ -1,0 +1,114 @@
+package message
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// generatedUnread lists, for one request, the earlier model-generated images
+// the adapter would have sent as image input whose stored object could not be
+// read (each goes as the adapter's text note instead, reason bytes_missing on
+// its "history carried earlier generated images" line), and the ones that
+// were read, which end a temporary outage.
+type generatedUnread struct {
+	images []unreadImage
+	read   []string // immutable gormlin-objects URIs read this request
+}
+
+// unreadImage is one unread object. Gormlin-authored metadata only: the URI,
+// the object store's code, and the cause text (digest, code, OS error), never
+// content.
+type unreadImage struct {
+	uri     string
+	code    string // objects.Code*, or the host refusal reason when the store was not reached
+	cause   string
+	osError string // the OS error text without its path, when there is one
+}
+
+// lost reports a failure that no retry fixes: the object is gone or its bytes
+// no longer match their digest. Everything else (io, a locked file, a missing
+// reader) may pass and is temporary.
+func (u unreadImage) lost() bool {
+	return u.code == objects.CodeMissing || u.code == objects.CodeCorrupt
+}
+
+// hydrateGenerated reads one earlier generated image for the adapter. A
+// history image never fails the turn (Jeff, 2026-12-01): when its object is
+// missing or unreadable the block is left without bytes and the adapter sends
+// the note. The request image budget is still a hard bound.
+func (h *imageHydrator) hydrateGenerated(b *seam.ContentBlock) error {
+	err := h.hydrate(b, false)
+	if err == nil {
+		h.generatedUnread.read = append(h.generatedUnread.read, b.URI)
+		return nil
+	}
+	if errors.Is(err, errImageRequestBudget) || h.ctx.Err() != nil {
+		return err
+	}
+	b.Data = nil
+	h.generatedUnread.images = append(h.generatedUnread.images, classifyUnread(b.URI, err))
+	return nil
+}
+
+func classifyUnread(uri string, err error) unreadImage {
+	u := unreadImage{uri: uri, cause: err.Error()}
+	var objectErr *objects.Error
+	var refusal *imageRefusal
+	switch {
+	case errors.As(err, &objectErr):
+		u.code = objectErr.Code
+	case errors.As(err, &refusal):
+		u.code = refusal.reason
+	default:
+		u.code = "unknown"
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		u.osError = pathErr.Err.Error()
+	}
+	return u
+}
+
+// logGeneratedUnread writes the per-request INFO, then what the process-wide
+// record says is new (image_generated_unread_record.go): ERROR the first time
+// an object is found lost, WARN once per temporary outage that repeats, INFO
+// when that outage ends, and one INFO if the record saturates.
+func (a *Authority) logGeneratedUnread(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, u generatedUnread) {
+	// The image logger already names the operation, conversation, route type and model.
+	keys := []any{"decision_point", "generated_image_hydration", "account_id", req.Binding.AccountID}
+	if len(u.images) > 0 {
+		first := u.images[0]
+		log.InfoContext(ctx, "message: earlier generated image could not be read; its note is sent instead",
+			append(keys, "unread_images", len(u.images), "first_code", first.code, "first_cause", first.cause,
+				"effect", "the model gets the text note for that image; the turn continues")...)
+	}
+	events := a.generatedUnreadRecord.record(req.Command.OperationID, u)
+	for _, lost := range events.lost {
+		log.ErrorContext(ctx, "message: earlier generated image's stored object is lost",
+			append(keys, "object_uri", lost.uri, "code", lost.code, "cause", lost.cause, "os_error", lost.osError,
+				"effect", "every turn that carries this image sends the text note in its place; the bytes are not in the object store",
+				"action", "restore the object from a backup of the object store, or ignore if it was deleted on purpose; logged once per object per process")...)
+	}
+	for _, outage := range events.sustained {
+		log.WarnContext(ctx, "message: earlier generated image keeps failing to read",
+			append(keys, "object_uri", outage.uri, "code", outage.code, "cause", outage.cause, "os_error", outage.osError,
+				"operations", unreadRepeatWarnAt,
+				"effect", "turns that carry this image send the text note until the object store can read it again",
+				"action", "check the object store's disk, permissions, or what holds the file open; logged once per outage, with an INFO when it reads again")...)
+	}
+	for _, back := range events.recovered {
+		log.InfoContext(ctx, "message: earlier generated image reads again",
+			append(keys, "object_uri", back.uri, "failed_operations", back.operations,
+				"effect", "the image goes to the model again; the outage warned about earlier is over")...)
+	}
+	if events.saturated {
+		log.InfoContext(ctx, "message: generated image unread tracking saturated",
+			append(keys, "tracked_objects", unreadRecordLimit,
+				"effect", "objects not yet tracked are no longer reported by ERROR or WARN for the life of this process; the per-request INFO still counts them")...)
+	}
+}

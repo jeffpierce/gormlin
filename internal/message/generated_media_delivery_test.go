@@ -16,11 +16,11 @@ import (
 )
 
 // The host reads and budgets only the generated images the selected adapter
-// sends back as media. With OpenAI's hosted tool offered, this chat model's
-// own image is hydrated for its image_generation_call item; a Gemini image
-// and another account's image stay references for the text note, so their
-// objects are never read: even when missing they cannot refuse the turn or
-// use up the request image budget.
+// sends back as media: on a model whose recorded capabilities take images,
+// every earlier generated image whatever made it (Jeff, 2026-12-01 "Go with
+// A"); on a model with unknown support, none. A history image whose object is
+// missing never refuses the turn: it stays a reference and the adapter sends
+// the note (bytes_missing), and the log says so.
 func TestGeneratedImageHydrationFollowsTheAdapterPerBlock(t *testing.T) {
 	store := objects.Store{Root: t.TempDir()}
 	own, err := store.Put(context.Background(), witnessPNG(t), "image/png")
@@ -38,32 +38,38 @@ func TestGeneratedImageHydrationFollowsTheAdapterPerBlock(t *testing.T) {
 		return seam.ContentBlock{Type: seam.ContentBlockImage, URI: uri, Size: size, MediaType: "image/png", ProviderItemID: item, Generated: &media}
 	}
 	response := &seam.Content{Blocks: []seam.ContentBlock{
-		image((objects.Store{}).URI(own), own.Size, "ig_own", seam.GeneratedMedia{Tool: seam.GeneratedToolOpenAIImageGeneration,
-			RouteTypeID: openai.RouteType, AccountID: "acct-openai", Model: "gpt-6-luna"}),
+		image((objects.Store{}).URI(own), own.Size, "ig_sol", seam.GeneratedMedia{Tool: seam.GeneratedToolOpenAIImageGeneration,
+			RouteTypeID: openai.RouteType, AccountID: "acct-openai", Model: "gpt-6.2-sol"}),
 		image(missing, 4096, "", seam.GeneratedMedia{Tool: seam.GeneratedToolGeminiInlineData, AccountID: "acct-gemini", Model: "gemini-3.1-flash-image"}),
-		image(missing, 4096, "ig_other", seam.GeneratedMedia{Tool: seam.GeneratedToolOpenAIImageGeneration,
-			RouteTypeID: openai.RouteType, AccountID: "acct-other", Model: "gpt-6-luna"}),
 	}}
-	req := seam.DispatchRequest{Binding: binding, RequestSettings: &seam.ModelRequestSettings{ImageGeneration: true},
-		History: seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("draw"), Response: response}}},
-		Command: seam.SendCommand{Input: seam.TextContent("again")}}
-	authority := New(Config{Store: newFakeStore(), Classifier: fakeClassifier{}, ImageObjects: store, MediaObjects: store,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	t.Cleanup(authority.Close)
-	hydrated, _, err := authority.hydrateImages(context.Background(), adapter, req, false)
-	if err != nil {
-		t.Fatalf("a note-only image must never refuse the turn: %v", err)
-	}
-	blocks := hydrated.History.Entries[0].Response.Blocks
-	if len(blocks[0].Data) == 0 || len(blocks[1].Data) != 0 || len(blocks[2].Data) != 0 {
-		t.Fatalf("hydrated own=%d gemini=%d other-account=%d bytes; want only the own image read",
-			len(blocks[0].Data), len(blocks[1].Data), len(blocks[2].Data))
-	}
-	if len(response.Blocks[0].Data) != 0 {
-		t.Fatal("hydration must work on a detached copy, never the canonical transcript")
+	for _, modalities := range [][]string{{"text", "image"}, nil} {
+		req := seam.DispatchRequest{Binding: binding,
+			History: seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("draw"), Response: response}}},
+			Command: seam.SendCommand{Input: seam.TextContent("again")}}
+		if modalities != nil {
+			req.RouteModel = &seam.RouteModelCoordinate{Capabilities: &seam.ModelCapabilities{InputModalities: modalities}}
+		}
+		var log bytes.Buffer
+		authority := New(Config{Store: newFakeStore(), Classifier: fakeClassifier{}, ImageObjects: store, MediaObjects: store,
+			Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		t.Cleanup(authority.Close)
+		hydrated, _, err := authority.hydrateImages(context.Background(), adapter, req, false)
+		if err != nil {
+			t.Fatalf("modalities %v: a history image must never refuse the turn: %v", modalities, err)
+		}
+		blocks := hydrated.History.Entries[0].Response.Blocks
+		takesImages := modalities != nil
+		if (len(blocks[0].Data) != 0) != takesImages || len(blocks[1].Data) != 0 {
+			t.Fatalf("modalities %v: hydrated sol=%d missing-gemini=%d bytes", modalities, len(blocks[0].Data), len(blocks[1].Data))
+		}
+		if takesImages != strings.Contains(log.String(), "unread_images=1") {
+			t.Fatalf("modalities %v: unread history image not logged as expected: %s", modalities, log.String())
+		}
+		if len(response.Blocks[0].Data) != 0 {
+			t.Fatal("hydration must work on a detached copy, never the canonical transcript")
+		}
 	}
 }
-
 func TestChildResultImagesBecomeMediaOrANoteWithoutRefusingParent(t *testing.T) {
 	missing := "gormlin-objects://sha256/aa/aa/" + strings.Repeat("a", 64)
 	makeRequest := func() seam.DispatchRequest {

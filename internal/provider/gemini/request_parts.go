@@ -56,6 +56,7 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 	}
 	flush()
 	flushResults()
+	b.flushPending() // earlier generated images held for a user-role content
 	return nil
 }
 
@@ -92,7 +93,7 @@ func (b *requestBuilder) parts(role string, block seam.ContentBlock) ([]wirePart
 			if block.Type == seam.ContentBlockImage {
 				// This binding's own signed image goes back as signed inlineData;
 				// any other earlier image is a named note (request_model_images.go).
-				return []wirePart{b.modelImage(block, signature)}, nil
+				return b.modelImage(block, signature), nil
 			}
 			b.plan.projection.modelMedia++
 			return nil, nil
@@ -142,6 +143,7 @@ func (b *requestBuilder) toolResultPart(block seam.ContentBlock, position int) (
 	if !ok {
 		return wirePart{}, nil, refuse("tool_result_call_not_found")
 	}
+	b.answered++
 	label := "call " + string(call.ID)
 	if call.IDSource == seam.ToolCallIDHost {
 		label = "function response " + strconv.Itoa(position) + " in this turn"

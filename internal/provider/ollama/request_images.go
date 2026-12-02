@@ -109,11 +109,11 @@ func (b *requestBuilder) toolResultContent(result seam.ToolResult) (string, []js
 }
 
 // imageBlock sends a user image when the model takes images. An assistant
-// image is the model's own earlier output (another route's generated image),
-// which Ollama cannot take back, so it becomes the shared text note.
+// image is the model's own earlier output: it goes back in a user message or
+// as the shared text note (request_generated_images.go).
 func (b *requestBuilder) imageBlock(role string, block seam.ContentBlock, current *wireMessage) error {
 	if role == "assistant" && block.ToolCall == nil && block.ToolResult == nil {
-		current.Content += provider.GeneratedMediaNote(block)
+		b.assistantImage(block, current)
 		return nil
 	}
 	if role == "assistant" || block.ToolCall != nil || block.ToolResult != nil || !b.supportsImageInput {

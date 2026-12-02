@@ -1,6 +1,7 @@
 package openaicompat
 
 import (
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/provider/openai"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -33,3 +34,11 @@ func (a *Adapter) DeliversToolResultImagesFor(req seam.DispatchRequest) bool {
 // DeliversAssistantImagesFor: Chat Completions takes no assistant images; the
 // encoder writes the shared text note, so they are neither read nor budgeted.
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
+
+// DeliversAssistantImage: an earlier generated image goes back as a user
+// image part to a model the host lists as taking images, like every other
+// route (provider.GeneratedImageGate); otherwise it is the shared note.
+func (*Adapter) DeliversAssistantImage(req seam.DispatchRequest, block seam.ContentBlock) bool {
+	send, _ := provider.GeneratedImageGate(req.RouteModel, block)
+	return send
+}

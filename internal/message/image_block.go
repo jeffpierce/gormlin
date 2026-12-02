@@ -3,6 +3,7 @@ package message
 import (
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,7 +29,10 @@ func (h *imageHydrator) block(b *seam.ContentBlock, assistant, inResult bool, to
 		// Model-produced media the adapter does not send back as media (another
 		// route's or account's image, or a route that takes none): the adapter
 		// sends its text note, so the object is neither read nor budgeted and
-		// never refuses the turn.
+		// never refuses the turn. Bytes the host withholds on purpose say why.
+		if !h.planning && h.delivery.generatedWithheld != "" {
+			b.Data = provider.WithheldGeneratedImageData(h.delivery.generatedWithheld)
+		}
 		return nil
 	case !h.delivery.supported && !inResult:
 		return h.notAccepted(b, assistant)
@@ -81,6 +85,9 @@ func (h *imageHydrator) block(b *seam.ContentBlock, assistant, inResult bool, to
 	}
 	if childImage {
 		return h.hydrateChildImage(b, attachment)
+	}
+	if image && !inResult && assistant && b.Generated != nil {
+		return h.hydrateGenerated(b) // image_generated_unread.go: never refuses the turn
 	}
 	return h.hydrate(b, attachment)
 }

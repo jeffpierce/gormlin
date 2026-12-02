@@ -44,6 +44,7 @@ func EncodeChatRequest(req seam.DispatchRequest, definitions func() []seam.ToolD
 	body, replay, err := encodeRequestWith(req, definitions, opts)
 	if err == nil {
 		logChatToolImages(context.Background(), opts.Log, req, replay.toolImages)
+		replay.generated.Log(context.Background(), opts.Log, "openai_compat", req)
 	}
 	return body, err
 }
