@@ -15,8 +15,9 @@ import type { ArtifactFrameTheme } from './artifactFrameTheme';
  * (gormlin-artifact-page) so the shell can show it as a page.
  * Text the page writes after it loads (added nodes, a style/class/hidden change that reveals text) is checked too: a
  * MutationObserver gathers what changed and, at most once per 250 ms, checks only those elements and what is under them
- * (phase "late"). Lifts change only data-gormlin-lift, which the observer does not watch, so a lift never triggers another
- * pass, and an element is reported once however often it is lifted again. A check that throws is reported once
+ * (phase "late"). The observer watches data-gormlin-lift too, so a page that strips a lift has it put back; the pass's
+ * own writes are taken off the observer's queue (takeRecords) so a lift never triggers another pass, and an element is
+ * reported once however often it is lifted again. A check that throws is reported once
  * (gormlin-artifact-contrast-error) with its message.
  * It runs inside the sandboxed page, serialized with toString, so it may use nothing from outside its own body.
  */
@@ -103,9 +104,18 @@ function frameMain(background: string): void {
   // page that rewrites an element's inline style cannot erase one, and switching the sheet off shows the page's colors.
   const sheet = document.createElement('style'); sheet.setAttribute('data-gormlin-lift-sheet', '');
   const rules: string[] = []; const ids = new Map<string, string>();
-  const attach = (): void => {
-    if (sheet.isConnected) return;
-    (document.head ?? root).appendChild(sheet); rules.forEach((rule, i) => sheet.sheet?.insertRule(rule, i));
+  // A page that removes the sheet gets it back, and the shell is told (gormlin-artifact-sheet). A page that removes it a
+  // third time keeps its own colors: the frame stops checking rather than fight it, and says so.
+  let placed = false; let removed = 0; let stopped = false;
+  const attach = (): boolean => {
+    if (sheet.isConnected) return true;
+    if (placed) {
+      removed += 1; stopped = removed >= 3;
+      parent.postMessage({ type: 'gormlin-artifact-sheet', removed, gave_up: stopped }, '*');
+      if (stopped) { watch.disconnect(); queue.clear(); return false; }
+    }
+    placed = true; (document.head ?? root).appendChild(sheet); rules.forEach((rule, i) => sheet.sheet?.insertRule(rule, i));
+    return true;
   };
   const ruleFor = (decl: string): string => {
     let id = ids.get(decl); if (id !== undefined) return id;
@@ -127,8 +137,8 @@ function frameMain(background: string): void {
   let changed = 0; let failed = false; let phase = 'load'; let carried = false; let next = 0; let light = false;
   const lifted = new WeakSet<Element>();
   const pass = (): void => {
-    const body = document.body; if (!body || !ours || ours[3] === 0) { queue.clear(); return; }
-    attach();
+    const body = document.body; if (stopped || !body || !ours || ours[3] === 0) { queue.clear(); return; }
+    if (!attach()) return;
     const list: Element[] = [];
     for (const el of queue) { queue.delete(el); if (el.isConnected) list.push(el); if (list.length >= 3000) break; }
     seen = new Map();
@@ -180,7 +190,7 @@ function frameMain(background: string): void {
   const load = (): void => { phase = 'load'; enqueue(); run(); };
   const begin = (): void => {
     load();
-    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'open'] });
+    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'open', 'data-gormlin-lift'] });
   };
   const size = (): void => { parent.postMessage({ type: 'gormlin-artifact-size', height: Math.ceil(root.getBoundingClientRect().height) }, '*'); };
   document.addEventListener('DOMContentLoaded', begin);

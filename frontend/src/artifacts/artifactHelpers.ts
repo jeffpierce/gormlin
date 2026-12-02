@@ -34,7 +34,7 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
  * elements for its next pass, or its check threw; or the page started or stopped painting its own light body.
  */
 export type FrameContrast = { kind: 'lifted'; changed: number; added: number; checked: number; cleared: number; pending: number; drained: boolean; phase: 'load' | 'late' }
-  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean };
+  | { kind: 'failed'; phase: 'load' | 'late'; message: string } | { kind: 'page'; light: boolean } | { kind: 'sheet'; removed: number; gaveUp: boolean };
 
 /**
  * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them:
@@ -43,11 +43,18 @@ export type FrameContrast = { kind: 'lifted'; changed: number; added: number; ch
  * left elements pending, or finished what an earlier pass left, is info (artifact.contrast_pending; pending=0 means done).
  * Lifts a pass cleared because the page restyled the element are debug. A check that threw is an error with its
  * message (reported once per frame). A page that paints its own light body is info (artifact.frame_page).
+ * A page that removed the frame's lift stylesheet is info the first time (it was put back) and when the frame stops
+ * checking because the page removed it a third time (gave_up); a removal in between is debug.
  */
 export function artifactFrameContrast(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, report: FrameContrast): void {
   if (report.kind === 'page') {
     reportActiveUIEvent({ level: 'info', event: 'artifact.frame_page', surface: UI_SURFACE[surface], cause: report.light ? 'page_paints_light_body' : 'page_light_body_gone',
       fields: { ...identity(receipt), surface, light: report.light } });
+    return;
+  }
+  if (report.kind === 'sheet') {
+    reportActiveUIEvent({ level: report.removed === 1 || report.gaveUp ? 'info' : 'debug', event: 'artifact.contrast_sheet_removed', surface: UI_SURFACE[surface],
+      cause: report.gaveUp ? 'page_keeps_removing_lift_sheet_checks_stopped' : 'page_removed_lift_sheet_restored', fields: { ...identity(receipt), surface, removed: report.removed, gave_up: report.gaveUp } });
     return;
   }
   if (report.kind === 'failed') {
