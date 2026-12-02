@@ -27,6 +27,9 @@ var reviewPages = []struct{ name, title, content string }{
 		`setInterval(function(){var p=document.createElement('p');p.style.color='#333';p.textContent='tick '+(i++);document.getElementById('d').appendChild(p)},200)</script></body></html>`},
 	{"html-rv-clock", "RV clock", rvHead + `Clock</h1><div id="c"></div><script>var i=0;` +
 		`setInterval(function(){document.getElementById('c').innerHTML='<span style="color:#333">time '+(i++)+'</span>'},500)</script></body></html>`},
+	// From the a4 review: a page whose body turns light every other 60 ms (artifact-shots-forge.mjs counts what it logs).
+	{"html-rv-toggle", "RV toggle", `<!doctype html><html><head><style>body{color:#222;font-family:sans-serif}.w{background:#fff}</style></head>` +
+		`<body><h1>Toggle</h1><p>body light every other 60 ms</p><script>var n=0;setInterval(function(){n++;document.body.classList.toggle('w');document.documentElement.setAttribute('data-rv','toggles:'+n)},60)</script></body></html>`},
 	{"html-rv-forever-light", "RV forever light", rvHead + `Forever light</h1><div id="d"></div><script>var i=0;` +
 		`setInterval(function(){var p=document.createElement('p');p.textContent='light '+(i++);document.getElementById('d').appendChild(p)},16)</script></body></html>`},
 }
