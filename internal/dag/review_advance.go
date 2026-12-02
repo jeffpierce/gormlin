@@ -68,8 +68,12 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 			return stepErr // a later yield: what was admitted or held stays committed
 		}
 		var typedErr seam.TypedError
-		if !st.reviews && errors.As(stepErr, &typedErr) && typedErr.UnderlyingCause.Type == causeNoHigherMember {
-			tally.hold(s.holdAfterRefusalContext(ctx, runID, st.task))
+		if !errors.As(stepErr, &typedErr) {
+			continue
+		}
+		switch cause := typedErr.UnderlyingCause.Type; {
+		case !st.reviews && cause == causeNoHigherMember, cause == causeAttemptBound:
+			tally.hold(s.holdStuckStep(ctx, runID, st.task, st.reviews, cause))
 		}
 	}
 	tally.finish(len(steps))
@@ -134,20 +138,39 @@ func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
 // starts once the write returned, so it can carry the held attempt's
 // invocation operation; the write's time is its save stage.
 func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.OpaqueID) (held bool, err error) {
+	return s.holdStuckStep(ctx, runID, taskID, false, causeNoHigherMember)
+}
+
+// holdStuckStep holds the task of an admission step that can never succeed. For a reviewer
+// rerun (reviews) the task is the reviewer and the hold lands on the task it reviewed.
+func (s *Store) holdStuckStep(ctx context.Context, runID, taskID seam.OpaqueID, reviews bool, cause string) (held bool, err error) {
 	rec := &transitions{}
 	started := time.Now()
 	err = s.admissionMutate(ctx, runID, func(r *runDoc) error {
 		rec.reset()
 		x := r.task(taskID)
-		if x == nil || x.QueuedRetry != nil || x.Pending == nil {
+		if x == nil || x.QueuedRetry != nil {
 			return errNoChange
 		}
-		t := r.task(x.Pending.ReviewerTaskID)
-		_, a := r.attempt(x.Pending.ReviewerAttemptID)
-		if t == nil || a == nil || a.Verdict == nil {
+		var t *taskDoc
+		var a *attemptDoc
+		if reviews {
+			t, a = x, r.currentAttempt(x)
+			if t.State != "pending" || t.Reason != reasonEscalating || a == nil || a.Verdict == nil || !attemptBoundReached(t) {
+				return errNoChange
+			}
+			x = r.task(a.Verdict.ReviewedTaskID)
+		} else {
+			if x.Pending == nil || (cause == causeAttemptBound && !attemptBoundReached(x)) {
+				return errNoChange
+			}
+			t = r.task(x.Pending.ReviewerTaskID)
+			_, a = r.attempt(x.Pending.ReviewerAttemptID)
+		}
+		if x == nil || t == nil || a == nil || a.Verdict == nil {
 			return errNoChange
 		}
-		s.holdReviewed(rec, r, t, a, x, causeNoHigherMember)
+		s.holdReviewed(rec, r, t, a, x, cause)
 		refreshRunState(r)
 		r.touch()
 		return nil
@@ -179,6 +202,13 @@ func (s *Store) holdAfterRefusalContext(ctx context.Context, runID, taskID seam.
 	}
 	unit.SetOutcome(seam.UnitOutcomeHeld)
 	unit.SetCause(row.cause)
+	if cause == causeAttemptBound {
+		// A task pending at the limit with no hold is a state nothing creates any more (a rejection or a
+		// retry_at at the limit holds or refuses at once). Finding one is a break: say so once, then it is held.
+		s.admissionLogger(ctx).Error("DAG task was stuck pending at the attempt limit with no hold; it is now held", "module", "dag", "run_id", runID, "task_id", taskID,
+			"cause", causeAttemptBound, "max_attempts", maxAttempts, "reviewer_rerun", reviews,
+			"effect", "no further attempt can start; the task now shows held with accept_anyway and cancel_task")
+	}
 	unit.SetEffect(seam.EffectCommitted)
 	return true, nil
 }

@@ -127,7 +127,7 @@ func (b *browserWiring) finishPagePermissionAnswer(op *pagePermissionOperation, 
 		} else {
 			op.releaseWanted = true
 			op.recovery = "unknown"
-			op.detail = "Answer not confirmed. Ask again if you still want it."
+			op.detail = pagePermissionUnconfirmedText
 			if op.answerSent {
 				op.detail = "Answer sent."
 			}

@@ -46,10 +46,15 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			if receipt.CommandID != obs.BoundaryCommandID || receipt.Action != seam.GoalResume {
 				continue
 			}
-			startup := receipt.ReceiptID != "" && g.body.StartupResumeReceipt == receipt.ReceiptID
-			if (!startup && receipt.Revision != g.revision()) || g.body.State != seam.GoalActive {
-				s.logEvent("goal resume boundary skipped", append(resumeOrderAttrs(g, receipt, -1), "cause", "goal_changed_after_resume")...)
+			if g.body.State != seam.GoalActive {
+				s.logEvent("goal resume boundary skipped", append(resumeOrderAttrs(g, receipt, -1), "cause", "goal_not_active_after_resume")...)
 				return seam.GoalContinuationDecision{}, ErrContinuationInactive
+			}
+			if receipt.Revision != g.revision() && g.body.StartupResumeReceipt != receipt.ReceiptID {
+				// A goal edit moved the revision after Resume. Nothing else would start the goal, so the
+				// continuation is decided at the current revision (recorded on the decision below).
+				s.logEvent("goal resume boundary at current revision", append(resumeOrderAttrs(g, receipt, -1), "cause", "goal_changed_after_resume",
+					"effect", "the continuation is decided at the goal's current revision")...)
 			}
 			// Ordered by goal revision, never wall time (resume_order.go).
 			for i, prior := range g.body.Decisions {

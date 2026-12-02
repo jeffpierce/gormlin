@@ -5,6 +5,10 @@ import (
 	"sort"
 )
 
+// pagePermissionUnconfirmedText is the only row text for a callback whose answer
+// outcome is unknown; BrowserPageAccess.tsx passes it through verbatim.
+const pagePermissionUnconfirmedText = "Answer not confirmed. Ask again if you still want it."
+
 func (b *browserWiring) projectPagePermissionOperations() {
 	b.pageAccess.projectionMu.Lock()
 	defer b.pageAccess.projectionMu.Unlock()
@@ -29,7 +33,13 @@ func (b *browserWiring) projectPagePermissionOperations() {
 			if op.answerSent {
 				p.prompt.RecoveryDetail = "Answer sent."
 			} else if op.callback == cef.PagePermissionCallbackUnknown {
-				p.prompt.RecoveryDetail = op.detail
+				// An unknown callback may still have had an answer in flight, so the row
+				// never carries op.detail (free text the page would render as "Not granted").
+				p.prompt.RecoveryDetail = pagePermissionUnconfirmedText
+				if op.detail != pagePermissionUnconfirmedText {
+					b.log.Debug("browser page permission unknown outcome projected as neutral", "module", "browser", "request_id", id,
+						"cause", "unknown_callback_detail_replaced", "recovery_state", op.recovery, "effect_retired", op.effectRetired)
+				}
 			}
 		}
 		rows[id] = p

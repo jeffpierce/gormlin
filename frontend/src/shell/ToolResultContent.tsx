@@ -7,7 +7,7 @@ import { withoutUntrustedFrames } from './untrustedFrameText';
 import { GeneratedImageView } from './GeneratedImageView';
 import { prettyJSON, ToolResultStreams } from './ToolResultStreams';
 import { rowStateChild, useTranscriptRowValue } from './TranscriptRowState';
-import { artifactToolResult } from './artifactDocument';
+import { artifactToolResult, type ArtifactToolResult } from './artifactDocument';
 import { useArtifactSurface } from '../artifacts/artifactSurface';
 import { objectDownloadURI, safeObjectURI } from './objectDownloadUri';
 
@@ -34,10 +34,17 @@ function SourceText({ text }: { text: string }) {
   return <pre className="toolCallRow__sourceText">{withoutUntrustedFrames(text)}</pre>;
 }
 
-function BlockView({ block, index, rowStateKey, conversationId, toolName }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string; toolName: string }) {
+/** Which artifact a result block names, so a result that carries the same artifact twice draws one card. */
+function artifactKey(result: ArtifactToolResult | null): string {
+  if (result === null) return '';
+  return result.kind === 'ref' ? `${result.id || result.digest}:${result.version}` : `${result.receipt.digest}:${result.receipt.version}`;
+}
+
+function BlockView({ block, index, rowStateKey, conversationId, toolName, shownArtifact }: { block: ToolResultBlock; index: number; rowStateKey: string; conversationId?: string; toolName: string; shownArtifact: boolean }) {
   const [jsonOpen, setJsonOpen] = useTranscriptRowValue(rowStateKey, `tool.jsonBlock.${index}.open`, false);
   const artifactSurface = useArtifactSurface();
   const artifact = useMemo(() => block.kind === 'json' || block.kind === 'text' ? artifactToolResult(toolName, block.text) : null, [block, toolName]);
+  if (artifact && artifactSurface && shownArtifact) return null; // an earlier block of this result already drew this artifact's card
   if (block.kind === 'text') return artifact && artifactSurface
     ? <div key={index} className="toolCallRow__artifact">{artifactSurface.renderCard(artifact)}</div> // a result history cut to a text block
     : <div key={index}><SourceText text={block.text} /></div>;
@@ -81,8 +88,18 @@ function unsupportedNotice(block: Extract<ToolResultBlock, { kind: 'opaque' }>):
 }
 
 export function ToolResultContent({ blocks, toolName, rowStateKey = 'tool-result', conversationId }: { blocks: readonly ToolResultBlock[]; toolName: string; rowStateKey?: string; conversationId?: string }) {
+  // One card per artifact: a block naming an artifact an earlier block already named is not drawn again.
+  const repeated = useMemo(() => {
+    const seen = new Set<string>();
+    return blocks.map((block) => {
+      const key = block.kind === 'json' || block.kind === 'text' ? artifactKey(artifactToolResult(toolName, block.text)) : '';
+      if (key === '') return false;
+      if (seen.has(key)) return true;
+      seen.add(key); return false;
+    });
+  }, [blocks, toolName]);
   return <>
-    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} rowStateKey={rowStateKey} conversationId={conversationId} toolName={toolName} />)}</div>}
+    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} rowStateKey={rowStateKey} conversationId={conversationId} toolName={toolName} shownArtifact={repeated[index]} />)}</div>}
   </>;
 }
 

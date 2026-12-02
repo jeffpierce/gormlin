@@ -16,7 +16,11 @@ func (a *Authority) requestShutdownCancellation() {
 			op.shutdownCancellation = true
 			cancelling = append(cancelling, op.conversationID)
 		}
-		if op.cancelFunc != nil {
+		// The context names its real cause, host shutdown, so a layer under it
+		// never reads it as a requested cancel or a bare "context canceled".
+		if causeFunc := op.cancelCauseFunc; causeFunc != nil {
+			cancels = append(cancels, func() { causeFunc(hostShutdownContextCause()) })
+		} else if op.cancelFunc != nil {
 			cancels = append(cancels, op.cancelFunc)
 		}
 	}

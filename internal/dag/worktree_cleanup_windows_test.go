@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
+func TestStartupSweepFinishesHalfTreeGitLeftAfterLockedFile(t *testing.T) {
 	f := newCleanupFixture(t, "locked-file-run", "failed", "active")
 	locked := filepath.Join(f.worktree.Path, "locked.txt")
 	cleanupWrite(t, locked, "held open")
@@ -45,8 +45,15 @@ func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
 	if _, registered, err := gitworktree.RegistrationAt(context.Background(), nil, f.repo, f.worktree.Path); err != nil || registered {
 		t.Fatalf("expected Git to drop the registration after its failed removal: registered=%v err=%v", registered, err)
 	}
-	if tries != 1 || strings.Count(f.logText.String(), "level=WARN") != 1 {
-		t.Fatalf("tries=%d expected one warning after Git left an unregistered residual: %s", tries, f.logText.String())
+	// Prime ruling 2026-12-01: never a silent half-tree. The first pass keeps it
+	// as cleanup_pending with the real cause (ERROR once); once the file is
+	// closed the next pass finishes the delete of the checkout git had found clean.
+	if tries != 1 || strings.Count(f.logText.String(), "level=ERROR") != 1 || strings.Contains(f.logText.String(), "level=WARN") {
+		t.Fatalf("tries=%d expected one ERROR after Git left an unregistered half-tree: %s", tries, f.logText.String())
+	}
+	run, err := f.store.copyRun("locked-file-run")
+	if wt := run.Tasks[0].Attempts[0].Worktree; err != nil || wt.State != "cleanup_pending" || !strings.Contains(wt.Error, "being used by another process") {
+		t.Fatalf("half-tree not recorded with its cause: %+v err=%v", wt, err)
 	}
 	closed = true
 	if err := windows.CloseHandle(h); err != nil {
@@ -55,16 +62,13 @@ func TestStartupSweepWarnsWhenGitUnregistersLockedResidual(t *testing.T) {
 	if err := f.store.SweepTerminalWorktrees(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !f.hasPath() {
-		t.Fatal("next sweep deleted an unregistered residual")
+	if f.hasPath() {
+		t.Fatal("next sweep left the half-tree")
 	}
-	if strings.Contains(f.logText.String(), "DAG startup found unregistered worktree residuals") == false {
-		t.Fatal("next sweep did not summarize the residual")
+	if strings.Count(f.logText.String(), "level=ERROR") != 1 {
+		t.Fatalf("later sweep repeated the ERROR: %s", f.logText.String())
 	}
-	if strings.Count(f.logText.String(), "level=WARN") != 1 {
-		t.Fatalf("later startup emitted a second per-path warning: %s", f.logText.String())
-	}
-	if _, err := os.Stat(f.worktree.Path); err != nil {
+	if _, err := os.Stat(f.worktree.Path); !os.IsNotExist(err) {
 		t.Fatalf("residual stat: %v", err)
 	}
 }

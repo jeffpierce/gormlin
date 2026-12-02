@@ -60,8 +60,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 	wt, err := s.provisionWorktree(ctx, run, task, plan.Ordinal, action)
 	if err != nil {
 		if !retry && task.MergeConflict != nil && task.MergeConflict.Resolution != nil && replaceableMergeInputs(err) {
-			_, err = s.supersedeMergeConflict(ctx, run, task, "", err, nil)
-			return seam.DAGAttemptSnapshot{}, mergeSupersessionResult(err)
+			return seam.DAGAttemptSnapshot{}, s.supersedeForAdmission(ctx, run, task, err)
 		}
 		var conflict *mergeConflictRefusal
 		if errors.As(err, &conflict) {
@@ -219,7 +218,7 @@ func (s *Store) admitTaskLocked(ctx context.Context, producer *conversation.Work
 		}
 		// Once a child identity exists the worktree is retained too. Recovery uses
 		// this exact assignment and cancels it; it never blindly creates a sibling.
-		s.admissionLogger(ctx).Error("DAG child admission incomplete", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "cause", diagnosticCause(err), "effect", "retained assignment awaits exact cancellation; no fresh admission")
+		s.noteAdmissionIncomplete(ctx, runID, taskID, attemptID, child.WorkOriginID, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	stamp := now()

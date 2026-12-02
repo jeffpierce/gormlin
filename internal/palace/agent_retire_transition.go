@@ -65,6 +65,11 @@ func (s *Store) transitionStandingAgent(ctx context.Context, id seam.OpaqueID, a
 		}
 		changed = append(changed, n)
 	}
+	// Archiving drops the entries' citation edges; restoring re-adds them.
+	cite, err := s.stageCitationSnapshotLocked(AgentsDatabase, engine, candidate, changed, now, writer)
+	if err != nil {
+		return seam.StandingAgentRetirement{}, err
+	}
 	if err := contextErr(ctx); err != nil {
 		return seam.StandingAgentRetirement{}, err
 	}
@@ -79,6 +84,7 @@ func (s *Store) transitionStandingAgent(ctx context.Context, id seam.OpaqueID, a
 		action = seam.AgentActionRetire
 	}
 	s.writerDecision("agent_"+string(action), AgentsDatabase, string(id), writer)
+	s.settleCitationSnapshotLocked("agent_"+string(action), cite, writer, now)
 	return seam.StandingAgentRetirement{StandingAgentID: id, Action: action, DisplayName: retiredName(id, body), AgentDefEntry: def.ID, Entries: changed}, nil
 }
 

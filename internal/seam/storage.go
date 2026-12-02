@@ -36,7 +36,19 @@ type StorageSettings struct {
 	// transcript; earlier versions saved a new full copy on every refresh. While this is false (the default, also for
 	// settings saved before it existed) the cleanup pass deletes all but the newest copy for each run that has ended.
 	KeepSupersededRunTranscripts bool `json:"keep_superseded_run_transcripts"`
+	// DeleteFinishedWorktreesAfterHours is how long after a DAG run ended (completed, failed, or stopped and fully
+	// settled) its clean worker checkouts are removed; their branches, and so every commit, stay. A checkout with
+	// uncommitted or untracked work is kept. Settings saved before it existed get the default (storage_legacy.go).
+	DeleteFinishedWorktreesAfterHours int `json:"delete_finished_worktrees_after_hours"`
+	// WorktreeCleanupEveryHours is how often that worktree pass runs after the one at startup; 0 means only at startup.
+	WorktreeCleanupEveryHours int `json:"worktree_cleanup_every_hours"`
 }
+
+// Defaults of the two worktree settings (Jeff 2026-12-01: "Put a cleanup policy in place, my poor hard drive").
+const (
+	DefaultDeleteFinishedWorktreesAfterHours = 24
+	DefaultWorktreeCleanupEveryHours         = 6
+)
 
 // StorageFieldProblem names one refused setting and says why in plain words.
 type StorageFieldProblem struct {

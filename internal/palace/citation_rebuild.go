@@ -146,6 +146,9 @@ func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet, l
 
 			local := make([]MemoryRef, 0, len(result.Resolved))
 			for _, target := range result.Resolved {
+				if memory.IsArchived {
+					break // an archived source keeps no stored citation edges (citation_edges_plan.go)
+				}
 				if target.Database == name {
 					local = append(local, target)
 				} else {

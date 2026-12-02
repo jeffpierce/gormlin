@@ -29,6 +29,15 @@ export function artifactShown(receipt: ArtifactReceipt, surface: ArtifactSurface
     fields: { ...identity(receipt), surface, form } });
 }
 
+/**
+ * The artifact's page named text or border colors that read below 4.5:1 on the app's surface, and its frame lifted them
+ * (artifactFrameScript): debug, with how many colors changed out of how many elements were checked.
+ */
+export function artifactContrastLifted(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, changed: number, checked: number): void {
+  reportActiveUIEvent({ level: 'debug', event: 'artifact.contrast_lifted', surface: UI_SURFACE[surface], cause: 'below_4_5_on_app_surface',
+    fields: { ...identity(receipt), surface, changed, checked } });
+}
+
 /** The operator, or an auto-open for a text artifact, put an artifact in front of the operator (info receipt). */
 export function artifactOpened(receipt: ArtifactReceipt, surface: ArtifactSurfaceKind, cause: string): void {
   reportActiveUIEvent({ level: 'info', event: 'artifact.opened', surface: UI_SURFACE[surface], cause,
@@ -46,7 +55,9 @@ export function artifactProvenance(receipt: ArtifactReceipt): string {
   const when = Date.parse(receipt.created_at);
   const parts = [
     receipt.author_agent ? `by ${receipt.author_agent.replace(/^agent:/, '')}` : '',
-    Number.isFinite(when) ? new Date(when).toLocaleString() : '',
+    // A record from before artifacts kept their time carries the host's 1970-01-01 sentinel: that is "not known", so no
+    // date is shown rather than 12/31/1969.
+    Number.isFinite(when) && when > 0 ? new Date(when).toLocaleString() : '',
     receipt.operation_id ? `run ${receipt.operation_id.slice(0, 8)}` : '',
     receipt.digest ? `sha256 ${receipt.digest.slice(0, 8)}` : '',
   ];

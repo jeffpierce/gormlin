@@ -5,6 +5,8 @@ package jobprocess
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -64,7 +66,12 @@ func (p *process) observeCleanup(ctx context.Context) (seam.JobProcessExit, erro
 			exit.RootExitCode = &code
 		}
 	}
-	if err == nil && exited && counts.ActiveProcesses == 0 {
+	// An empty job object is not the group's end while a descendant that left
+	// the job still runs (gormlin_bugs:537).
+	escaped := names(p.escapes.runningEscapes())
+	if err == nil && exited && counts.ActiveProcesses == 0 && len(escaped) > 0 {
+		err = failure("escaped_descendants_running", fmt.Errorf("descendants that left the job still run: %s", strings.Join(escaped, ",")))
+	} else if err == nil && exited && counts.ActiveProcesses == 0 {
 		select {
 		case <-p.readersDone:
 			exit.GroupEmpty = true
@@ -72,6 +79,7 @@ func (p *process) observeCleanup(ctx context.Context) (seam.JobProcessExit, erro
 			err = failure("cleanup_callbacks_unjoined", errors.New("Close must join owned output callbacks before cleanup publication"))
 		}
 	}
+	p.escapes.fill(&exit)
 	exit.ObservedAt = time.Now().UTC()
 	p.cleanup = exit
 	return copyCleanup(exit), err
@@ -176,6 +184,7 @@ func (p *process) Close() (result error) {
 	p.mu.Unlock()
 	if jobClosed {
 		unregisterJob(p)
+		p.escapes.close()
 	}
 	if closeErr != nil {
 		notices = append(notices, func() {

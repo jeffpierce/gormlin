@@ -20,6 +20,10 @@ type wirePart struct {
 	Type     string `json:"type"` // "text" or "image"
 	Text     string `json:"text,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
+	// generated marks an earlier model-generated image sent back as user-side
+	// input (request_generated_images.go): not a user attachment, so the
+	// "chat completions user images sent" receipt leaves it out.
+	generated bool
 }
 
 // SupportsImageInputFor accepts the selected model when its retained

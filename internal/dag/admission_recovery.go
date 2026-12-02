@@ -157,10 +157,15 @@ func (s *Store) recoverAdmissionsCounted(ctx context.Context, runID seam.OpaqueI
 			if wrote {
 				rec.runs++
 			}
-			if a.QueuedRetryCommandID != "" {
+			if a.QueuedRetryCommandID != "" || wrote {
+				// This attempt's admission is settled on the run, so its held
+				// process-local record is spent. Kept, it no longer matched the
+				// attempt (AdmissionPending is cleared), and every later recovery
+				// refused the whole run as admission_effect_unconfirmed: run
+				// 1947018d stayed "running" after stop_run (gormlin_bugs:547).
 				s.releasePreparedAdmission(ctx, runID, t.ID, a)
 			}
-			s.admissionLogger(ctx).Warn("DAG incomplete admission recovered", "module", "dag", "run_id", runID, "attempt_id", a.ID, "work_origin_id", a.WorkOriginID, "effect", "reservation settled or exact child cancellation queued")
+			noteAdmissionRecovered(s.admissionLogger(ctx), run, a)
 		}
 	}
 	return rec, nil

@@ -36,6 +36,7 @@ func TestCitationRepairOrderAndResolution(t *testing.T) {
 	if len(all.Forward) != 3 || all.Forward[0].Resolution != "dangling" || all.Forward[1].Resolution != "resolved" || all.Forward[2].Resolution != "out_of_scope" || all.Forward[2].Resolved {
 		t.Fatalf("ordered classifications: %+v", all.Forward)
 	}
+	stripCitationEdges(t, store) // drift on a Palace written before writes kept citation edges
 	drift, err := service.QueryCitations(ctx, seam.PalaceCitationsQuery{Action: "drift", Databases: []string{"prime"}})
 	if err != nil {
 		t.Fatal(err)

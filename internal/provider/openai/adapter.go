@@ -135,9 +135,15 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if category == contextLengthExceeded {
 			level = slog.LevelInfo // classified as a context overflow (compact-and-retry)
 		}
+		vendorMessage := redactVendorMessage(failure.Message)
+		replayedItem := namedReplayedItem(vendorMessage, replay.sentIDs)
+		if replayedItem != "" {
+			rememberRejectedItem(req.Binding.AccountID, replayedItem) // left out of every later request (reasoning_replay.go admit)
+		}
 		a.log.Log(ctx, level, "openai request rejected", "receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced", "status", resp.StatusCode, "request_id", requestID,
 			"model", req.Binding.VendorModelID, "route_instance_id", req.Binding.RouteInstanceID,
-			"category", category, "parameter", parameter)
+			"category", category, "parameter", parameter, "provider_error_type", failure.Type, "provider_error_code", failure.Code,
+			"provider_message", vendorMessage, "replayed_item", replayedItem, "replayed_images", replay.images, "replayed_reasoning", replay.replayed)
 		cause := failure.typedFor(req).UnderlyingCause
 		cause.ProviderStatus = strconv.Itoa(resp.StatusCode)
 		cause.ProviderRequestID = requestID
@@ -145,11 +151,13 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if emitErr == nil {
 			out.TerminalEventType = seam.StreamMessageFailed
 		}
-		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: reportedField(category), Param: reportedField(parameter), Message: failure.Message, ReplayedImages: replay.images}
+		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: reportedField(category), Param: reportedField(parameter), Message: failure.Message, ReplayedImages: replay.images,
+			VendorMessage: vendorMessage, ReplayedItem: replayedItem}
 		if category == "rate_limit_exceeded" || category == "insufficient_quota" || category == contextLengthExceeded {
 			typed := failure.typedFor(req)
 			typed.UnderlyingCause.ProviderStatus = strconv.Itoa(resp.StatusCode)
 			typed.UnderlyingCause.ProviderRequestID = requestID
+			typed.UnderlyingCause.CauseChain = httpErr.DispatchCause().CauseChain
 			if category == "insufficient_quota" {
 				typed.Code = seam.CodeProviderRejected
 			}

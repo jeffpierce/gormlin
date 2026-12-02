@@ -116,7 +116,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 				return tools.ToolResult{}, serviceErrorFor(ctx, service, callErr)
 			}
 			if p.Action != "edit" && p.Action != "copy_forward" {
-				return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID})
+				return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, CitationEdges: receipt.CitationEdges})
 			}
 			before := len([]byte(receipt.Memory.Content))
 			prior := receipt.ReplacedUpdatedAt
@@ -133,7 +133,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if p.Action == "copy_forward" {
 				sourceID = *p.MemoryID
 			}
-			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: editsApplied, ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior})
+			return boundedJSON(editCopyResult{Database: receipt.Database, MemoryID: receipt.Memory.ID, SourceMemoryID: sourceID, EditsApplied: editsApplied, ContentBytesBefore: before, ContentBytesAfter: len([]byte(receipt.Memory.Content)), PriorVersion: prior, CitationEdges: receipt.CitationEdges})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
@@ -186,19 +186,23 @@ type getResult struct {
 
 // mutationResult is all a save or delete tells the caller: where it landed
 // and which memory it is.
+// CitationEdges reports the citation edges the write kept in step; outcome
+// pending means some have not landed yet and the store is retrying them.
 type mutationResult struct {
-	Database string `json:"database"`
-	MemoryID int64  `json:"memory_id"`
+	Database      string                          `json:"database"`
+	MemoryID      int64                           `json:"memory_id"`
+	CitationEdges *seam.PalaceCitationEdgeOutcome `json:"citation_edges,omitempty"`
 }
 
 type editCopyResult struct {
-	Database           string `json:"database"`
-	MemoryID           int64  `json:"memory_id"`
-	SourceMemoryID     int64  `json:"source_memory_id,omitempty"`
-	EditsApplied       int    `json:"edits_applied"`
-	ContentBytesBefore int    `json:"content_bytes_before"`
-	ContentBytesAfter  int    `json:"content_bytes_after"`
-	PriorVersion       string `json:"prior_version,omitempty"`
+	Database           string                          `json:"database"`
+	MemoryID           int64                           `json:"memory_id"`
+	SourceMemoryID     int64                           `json:"source_memory_id,omitempty"`
+	EditsApplied       int                             `json:"edits_applied"`
+	ContentBytesBefore int                             `json:"content_bytes_before"`
+	ContentBytesAfter  int                             `json:"content_bytes_after"`
+	PriorVersion       string                          `json:"prior_version,omitempty"`
+	CitationEdges      *seam.PalaceCitationEdgeOutcome `json:"citation_edges,omitempty"`
 }
 
 func contentBytesBefore(after string, edits []seam.PalaceMemoryEdit) int {

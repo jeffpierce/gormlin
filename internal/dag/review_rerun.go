@@ -28,6 +28,9 @@ func (s *Store) queueReviewerRerun(ctx context.Context, cmd seam.DAGTaskCommand,
 		if err != nil {
 			return err
 		}
+		if attemptBoundReached(task) {
+			return s.refuseAtAttemptBound(cmd.RunID, task, cmd.Action)
+		}
 		source, err := reviewRerunSource(run, task)
 		if err != nil {
 			return err

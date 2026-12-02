@@ -26,7 +26,8 @@ func openStorage(t *testing.T, logs *bytes.Buffer) (*config.Authority, context.C
 // A profile that never saved storage settings reads the ruled defaults (gormlin:166).
 func TestStorageDefaultsAreTheRuledOnes(t *testing.T) {
 	want := seam.StorageSettings{DeleteCommandJobsAfterHours: 24, ArchiveWorkJobsAfterDays: 7, ArchiveTranscriptsAfterDays: 7,
-		DeleteArchivedWorkJobsAfterDays: 0, DeleteArchivedTranscriptsAfterDays: 0}
+		DeleteArchivedWorkJobsAfterDays: 0, DeleteArchivedTranscriptsAfterDays: 0,
+		DeleteFinishedWorktreesAfterHours: 24, WorktreeCleanupEveryHours: 6} // Jeff 2026-12-01 worktree policy
 	if got := config.DefaultStorageSettings(); got != want {
 		t.Fatalf("defaults = %+v, want %+v", got, want)
 	}

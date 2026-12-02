@@ -81,4 +81,7 @@ type PalaceMemoryReceipt struct {
 	// WrittenBy is who issued this command (the saver or the deleter). A replay
 	// carries the ORIGINAL stamp. Output provenance, never part of a request.
 	WrittenBy *WrittenBy `json:"written_by,omitempty"`
+	// CitationEdges is what this write did to the stored citation edges of
+	// the memory it wrote or deleted (palace_citation_edges.go).
+	CitationEdges *PalaceCitationEdgeOutcome `json:"citation_edges,omitempty"`
 }

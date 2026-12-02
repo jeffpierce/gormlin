@@ -85,9 +85,9 @@ func composePalaceCitations(palace *palacestore.Store, log *slog.Logger) palaceC
 	log.Info("palace citations receipt", "module", string(seam.ModulePalaceCitations), "receipt", true,
 		"stage", "citations-wiring", "citations_wired", out.service != nil,
 		"projection", "citations", "tool_family", toolspalacecitations.FamilyName,
-		"actions", "forward,backlinks,stats,drift",
+		"actions", "forward,backlinks,stats,drift,repair",
 		"memory_ref_form", "<database>:<id>", "page_bound", 100, "page_default", 50,
-		"scope_bound", palacestore.ProjectionMaxViewSetDatabases,
+		"scope_bound", palacestore.CitationMaxScopeDatabases,
 		"freshness", "stamped", "drift_applied", false, "quarantined", "not-observed")
 	return out
 }

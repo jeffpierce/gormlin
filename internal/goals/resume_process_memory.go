@@ -2,6 +2,7 @@ package goals
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -49,4 +50,31 @@ func (s *Store) ResumeBoundaryDecision(ctx context.Context, goalID, commandID se
 		}
 	}
 	return nil, nil
+}
+
+// DecisionAfterResume returns the goal's latest decision when it was recorded
+// after the exact Resume receipt (ordered by goal revision, resume_order.go):
+// a turn or child that ended between the Resume's reconcile and its own
+// boundary decided first, and that decision owns the next step. When none
+// follows the Resume it returns nil and says what the goal shows instead.
+func (s *Store) DecisionAfterResume(ctx context.Context, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, string, error) {
+	g, err := s.load(receipt.GoalID)
+	if err != nil {
+		return nil, "", err
+	}
+	n := len(g.body.Decisions)
+	if n > 0 && decisionFollowsReceipt(g.body.Decisions[n-1], receipt) {
+		d := g.body.Decisions[n-1]
+		g.normalizeDecision(&d)
+		return &d, "", nil
+	}
+	cause := "the goal has no continuation decision"
+	if n > 0 {
+		last := g.body.Decisions[n-1]
+		cause = fmt.Sprintf("the goal's latest decision %s (%s, goal revision %d) precedes this Resume (revision %d)", last.DecisionID, last.Outcome, last.GoalRevision, receipt.Revision)
+	}
+	if s.goalStopping(receipt.GoalID) {
+		cause = "a Stop of this goal is in flight; " + cause
+	}
+	return nil, cause, nil
 }

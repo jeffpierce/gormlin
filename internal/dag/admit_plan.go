@@ -88,8 +88,8 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	}
 	plan.Ordinal = len(task.Attempts) + 1
 	plan.Escalation = task.Pending
-	if plan.Ordinal-autoRetriedAttempts(task) > maxAttempts { // attempts the host started after a transient provider failure are bounded by their own wait budget
-		return plan, held("attempt_bound", "DAG task attempt limit reached")
+	if attemptBoundReached(task) { // attempts the host started after a transient provider failure are bounded by their own wait budget
+		return plan, held(causeAttemptBound, "DAG task attempt limit reached")
 	}
 	plan.Dependencies, err = s.dependencyInputs(ctx, producer, run, task)
 	if err != nil {

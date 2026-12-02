@@ -3,7 +3,6 @@ package goalruntime
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -15,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestResumeRouteTreatsLaterGoalEditAsNoop(t *testing.T) {
+func TestResumeAfterGoalEditStartsContinuationAtCurrentRevision(t *testing.T) {
 	ctx := context.Background()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -67,15 +66,30 @@ func TestResumeRouteTreatsLaterGoalEditAsNoop(t *testing.T) {
 	if err != nil || resumed.Action != seam.GoalResume {
 		t.Fatalf("Resume route result=%+v err=%v", resumed, err)
 	}
-	var notStarted ResumeNotStarted
-	if !errors.As(kickoffErr, &notStarted) || notStarted.Cause != "The goal changed after Resume; no continuation was started." {
-		t.Fatalf("changed goal kickoff=%v, want a harmless no-op", kickoffErr)
+	// Nothing else starts this goal: no turn is running and the latest decision is not a parked one, so no
+	// check-in will ever wake it. The Resume must therefore start the continuation itself, at the edited revision.
+	if kickoffErr != nil {
+		t.Fatalf("Resume after a goal edit kickoff=%v, want a continuation started", kickoffErr)
 	}
 	pending, err := conversations.ReadPendingWakes(ctx, chat.Conversation.StandingAgentID, chat.Conversation.ConversationID, 0, 10)
-	if err != nil || len(pending.Wakes) != 0 {
-		t.Fatalf("revision-only goal edit started a wake: %+v %v", pending.Wakes, err)
+	if err != nil || len(pending.Wakes) != 1 {
+		t.Fatalf("Resume after a goal edit left %d pending wakes (want 1): %+v %v", len(pending.Wakes), pending.Wakes, err)
 	}
-	if !strings.Contains(logs.String(), `msg="goal resume recovery skipped"`) || !strings.Contains(logs.String(), "cause=goal_changed_after_resume") {
-		t.Fatalf("no-op log omitted the cause:\n%s", logs.String())
+	page, err := store.ReadGoal(ctx, seam.GoalReadQuery{GoalID: created.GoalID, PrincipalID: "p", Limit: 1, Projection: seam.GoalReadCurrent})
+	if err != nil || len(page.Goals) != 1 {
+		t.Fatalf("read goal: %+v %v", page, err)
+	}
+	d, err := store.ResumeBoundaryDecision(ctx, created.GoalID, "resume")
+	if err != nil || d == nil || d.GoalRevision != page.Goals[0].Revision || d.Outcome != seam.GoalBoundaryContinueReady {
+		t.Fatalf("continuation decision=%+v err=%v, want continue_ready at current revision %d", d, err, page.Goals[0].Revision)
+	}
+	if !strings.Contains(logs.String(), `msg="goal resume recovery at current revision"`) || !strings.Contains(logs.String(), "cause=goal_changed_after_resume") {
+		t.Fatalf("log omitted the cause:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("a Resume that started a continuation logged ERROR:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), `msg="goal resume recovery skipped"`) {
+		t.Fatalf("stale skip log still emitted")
 	}
 }

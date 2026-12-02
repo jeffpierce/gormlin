@@ -20,6 +20,9 @@ type preparedSpec struct {
 	// name is the resolved executable's file name, the only part of the
 	// command line that diagnostics carry.
 	name string
+	// desktopPolicy is the root's desktop-app policy (rootDesktopPolicy);
+	// zero means BREAKAWAY_DISABLE_PROCESS_TREE.
+	desktopPolicy uint32
 }
 
 func prepareSpec(spec seam.JobProcessSpec) (preparedSpec, error) {

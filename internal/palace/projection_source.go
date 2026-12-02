@@ -99,6 +99,12 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 // AcquireView per role instead. Names are deduplicated and sorted, so the set
 // a projection iterates is deterministic.
 func (s *Store) AcquireViews(ctx context.Context, databases []string) (ViewSet, error) {
+	return s.AcquireViewsUpTo(ctx, databases, ProjectionMaxViewSetDatabases)
+}
+
+// AcquireViewsUpTo is AcquireViews with the caller's own set bound; the
+// citation projection names every catalogued database in one set.
+func (s *Store) AcquireViewsUpTo(ctx context.Context, databases []string, maxDatabases int) (ViewSet, error) {
 	started := time.Now()
 	if s == nil {
 		return nil, projectionUnavailable("The Palace projection source is unavailable.", "store_unavailable")
@@ -106,7 +112,7 @@ func (s *Store) AcquireViews(ctx context.Context, databases []string) (ViewSet, 
 	if err := memoryContext(ctx); err != nil {
 		return nil, err
 	}
-	names, err := projectionViewSetNames(databases)
+	names, err := projectionViewSetNames(databases, maxDatabases)
 	if err != nil {
 		return nil, err
 	}
@@ -257,11 +263,11 @@ func projectionDatabaseValid(database string) error {
 	return nil
 }
 
-func projectionViewSetNames(databases []string) ([]string, error) {
+func projectionViewSetNames(databases []string, maxDatabases int) ([]string, error) {
 	if len(databases) == 0 {
 		return nil, projectionRefused("A Palace view set must name at least one database.", "projection_viewset_empty")
 	}
-	if len(databases) > ProjectionMaxViewSetDatabases {
+	if len(databases) > maxDatabases {
 		return nil, projectionError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryNever,
 			"The Palace view set names too many databases.", CauseProjectionBoundExceeded)
 	}

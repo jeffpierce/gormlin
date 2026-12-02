@@ -53,10 +53,17 @@ func (s *Store) Set(ctx context.Context, database string, input seam.PalaceMemor
 		return seam.PalaceMemory{}, err
 	}
 	candidate.Memories[memory.ID] = &memory
-	if err := s.appendMemoryJournalLocked(database, engine, candidate, journalFrame{Action: "save", Memory: memory}); err != nil {
+	// Citation edges follow this write like a MutateMemory save
+	// (citation_edges_write.go); the INFO receipt is the only record here.
+	cite, citeFrame, err := s.stageCitationEdgesLocked(database, engine, candidate, memory.ID, now, writer)
+	if err != nil {
+		return seam.PalaceMemory{}, err
+	}
+	if err := s.appendMemoryJournalLocked(database, engine, candidate, journalFrame{Action: "save", Memory: memory, CitationEdges: citeFrame}); err != nil {
 		return seam.PalaceMemory{}, err
 	}
 	s.writerDecision("memory_set", database, "", writer)
+	s.settleCitationEdgesLocked("", "set", cite, writer, now)
 	return s.memoryToWire(memory), nil
 }
 
@@ -107,11 +114,16 @@ func (s *Store) Delete(ctx context.Context, database string, id int64) error {
 		candidate.GraphRevision = next
 	}
 	delete(candidate.Memories, id)
+	cite, _, err := s.stageCitationEdgesLocked(database, engine, candidate, id, time.Now().UTC(), writer)
+	if err != nil {
+		return err
+	}
 	if err := s.appendMemoryJournalLocked(database, engine, candidate, journalFrame{Action: "delete", Memory: deleted}); err != nil {
 		return err
 	}
 	// This path keeps no receipt; the log line is the record of who deleted.
 	s.writerDecision("memory_delete", database, "", writer)
+	s.settleCitationEdgesLocked("", "delete", cite, writer, time.Now().UTC())
 	return nil
 }
 

@@ -104,6 +104,10 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		ReceiptID: "browser-answer:" + in.SourceKey, SavedAt: now.Format(time.RFC3339Nano), VerifiedAt: now.Format(time.RFC3339Nano)}
 	candidate.BrowserImports[in.SourceKey] = item
 	receipt := receiptForImport(item, database, now)
+	cite, err := s.stageCitationSnapshotLocked(database, disk, candidate, []int64{id}, now, writer)
+	if err != nil {
+		return seam.PalaceAnswerReceipt{}, s.answerFailure("citation_stage_failed", database, in.SourceKey, err)
+	}
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceAnswerReceipt{}, err
 	}
@@ -113,6 +117,9 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		delete(s.engines, database)
 		return seam.PalaceAnswerReceipt{}, s.answerStorageFailure("write", database, in.SourceKey, err)
 	}
+	// The memory is on disk from here, so its cross-database rows settle now,
+	// before the readback check below can return.
+	s.settleCitationSnapshotLocked("answer_import", cite, writer, now)
 	disk, err = s.readAnswerSnapshot(database)
 	if err != nil {
 		delete(s.engines, database)

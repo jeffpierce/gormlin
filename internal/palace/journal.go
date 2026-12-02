@@ -34,6 +34,9 @@ type journalFrame struct {
 	// CommandID is the caller-supplied id of the memory command, for log
 	// correlation only; nothing reads it back.
 	CommandID string
+	// CitationEdges replaces the memory's stored citation out-edges in the same
+	// frame as the memory write (citation_edges_plan.go); nil leaves them.
+	CitationEdges *citationEdgeFrame
 }
 
 type journalArtifactMeta struct {

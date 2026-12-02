@@ -33,7 +33,7 @@ func reviewHoldKind(r *runDoc, t *taskDoc) string {
 		return holdKindNoVerdict
 	}
 	cause, _, _ := strings.Cut(t.Reason, ":")
-	if (strings.HasPrefix(cause, "review_rejected") || cause == causeNoHigherMember) && reviewerOf(r, t) != nil {
+	if (strings.HasPrefix(cause, "review_rejected") || cause == causeNoHigherMember || cause == causeAttemptBound) && reviewerOf(r, t) != nil {
 		return holdKindRejected
 	}
 	return ""
@@ -88,7 +88,10 @@ func (s *Store) reviewHold(ctx context.Context, r *runDoc, t *taskDoc) *seam.DAG
 	if h == nil {
 		return nil
 	}
-	if h.Kind == holdKindNoVerdict {
+	if attemptBoundReached(t) {
+		// One more attempt is impossible, so none is offered (admission would refuse it).
+		h.Summary += fmt.Sprintf("; all %d attempts are used, so no further attempt can start: accept_anyway or cancel_task", maxAttempts)
+	} else if h.Kind == holdKindNoVerdict {
 		h.RetryChoices = append(h.RetryChoices, seam.DAGRetryChoice{ID: "rerun", Label: "Run the reviewer again"})
 	} else {
 		h.RetryChoices = s.retryChoices(ctx, t)

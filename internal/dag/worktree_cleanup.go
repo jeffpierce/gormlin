@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/gitworktree"
@@ -22,75 +21,10 @@ const (
 	cleanupNestedRepoCause = "worktree_nested_repository_in_ignored_output"
 )
 
-// SweepTerminalWorktrees runs after review load and is the only automatic
-// cleanup entry point.
+// SweepTerminalWorktrees is one pass with the age policy off (tests and callers
+// without settings); production runs SweepWorktrees (worktree_sweep.go).
 func (s *Store) SweepTerminalWorktrees(ctx context.Context) error {
-	jobs, err := s.jobs()
-	if err != nil {
-		return err
-	}
-	rows, err := jobs.ListRetainedStrict(kindDAG)
-	if err != nil {
-		return err
-	}
-	deferred := 0
-	seen := 0
-	st := newSweepState()
-	var candidates []*runDoc
-	for _, job := range rows {
-		seen++
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		run, err := decodeRun(job)
-		if err != nil {
-			return fmt.Errorf("dag: startup worktree sweep could not read run %s: %w", job.ID, err)
-		}
-		if !terminalRunForCleanup(run) {
-			s.logLiveRunWorktrees(ctx, run)
-			continue
-		}
-		candidates = append(candidates, run)
-	}
-	// Newest first: a run started inside another run's worker checkout is always
-	// newer than that run, so its own checkouts are settled before the checkout
-	// it lived in is judged.
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if a, b := parseTime(candidates[i].CreatedAt), parseTime(candidates[j].CreatedAt); !a.Equal(b) {
-			return a.After(b)
-		}
-		return candidates[i].RunID > candidates[j].RunID
-	})
-	for _, run := range candidates {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		// A crash may have left a completed attempt's offer at "active". Finish
-		// the snapshot/offer before cleanup can remove the folder it reads.
-		if err := s.offerFinishedWorktrees(ctx, run.RunID); err != nil {
-			deferred++
-			s.log.InfoContext(ctx, "DAG startup worktree offer deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
-			continue
-		}
-		if err := s.cleanupTerminalRunWith(ctx, run.RunID, st); err != nil {
-			deferred++
-			s.log.InfoContext(ctx, "DAG startup worktree cleanup deferred", "module", "dag", "run_id", run.RunID, "cause", err.Error())
-		}
-	}
-	if len(st.residuals) > 0 {
-		paths := make([]string, 0, len(st.residuals))
-		for path := range st.residuals {
-			paths = append(paths, path)
-		}
-		sort.Strings(paths)
-		s.log.InfoContext(ctx, "DAG startup found unregistered worktree residuals", "module", "dag", "count", len(paths), "paths", paths, "cause", "not_removed_without_exact_git_registration")
-	}
-	if deferred > 0 {
-		s.log.InfoContext(ctx, "DAG startup worktree sweep deferred", "module", "dag", "runs_with_deferred_cleanup", deferred,
-			"effect", "cleanup will be retried at the next host startup")
-	}
-	s.log.InfoContext(ctx, "DAG startup worktree sweep complete", "module", "dag", "runs_seen", seen, "runs_with_deferred_cleanup", deferred)
-	return nil
+	return s.SweepWorktrees(ctx, 0, "startup")
 }
 
 // logLiveRunWorktrees says, once per run, that the checkouts of a run that is
@@ -122,10 +56,14 @@ type sweepState struct {
 	nested    map[string][]seam.OpaqueID
 	// nestedGeneration is the saved-run count when nested was read.
 	nestedGeneration uint64
+	// aged marks the runs that ended at least the policy age ago (worktree_sweep.go):
+	// their clean checkouts go even with an open review or ignored files.
+	aged  map[seam.OpaqueID]bool
+	tally *sweepTally
 }
 
 func newSweepState() *sweepState {
-	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}}
+	return &sweepState{warned: map[string]bool{}, residuals: map[string]bool{}, aged: map[seam.OpaqueID]bool{}, tally: newSweepTally()}
 }
 
 func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID, st *sweepState) error {
@@ -139,7 +77,7 @@ func (s *Store) cleanupTerminalRunWith(ctx context.Context, runID seam.OpaqueID,
 	var cleanupErrors []error
 	for _, task := range run.Tasks {
 		for _, attempt := range task.Attempts {
-			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" {
+			if wt := attempt.Worktree; wt != nil && wt.State == "retained_dirty" && !st.aged[run.RunID] {
 				cause := ""
 				if wt.Cleanup != nil {
 					cause = wt.Cleanup.Cause

@@ -1,6 +1,8 @@
 package message
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,6 +29,16 @@ func (a *Authority) hostShutdownCause(op *opState, outcome seam.Outcome, cause *
 		"cause_type", seam.HostShutdownCauseType, "effect", "recorded as cancelled with the host_shutdown cause; a child result built from it is interrupted, not cancelled")
 	return &seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType,
 		Message: "Gormlin shut down while this operation was running"}
+}
+
+// hostShutdownContextCause is the context cause shutdown cancels a running
+// operation with: a cancellation whose underlying cause is host_shutdown. It
+// still is context.Canceled to errors.Is, as the plain cancel it replaces was.
+func hostShutdownContextCause() error {
+	return fmt.Errorf("%w: %w", context.Canceled, seam.TypedError{Code: seam.CodeCancelled, Phase: seam.PhaseCancellation, Retryability: seam.RetryNever,
+		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationTransient,
+		Message:         "Gormlin shut down while this operation was running",
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: seam.HostShutdownCauseType}})
 }
 
 // authorityClosedFailure is the refusal of a send that arrives while the

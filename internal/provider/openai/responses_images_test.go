@@ -14,8 +14,8 @@ import (
 
 // The Responses image_generation_call wire contract: usage facts for pricing,
 // a named failure row for a failed call, and replay in the form OpenAI takes
-// back with store=false (id + status + base64 result), only for this account
-// and only while the tool is offered; otherwise a text note.
+// back with store=false (a user-side input_image) to any model that takes
+// images (generated_image_replay_test.go); otherwise a text note.
 
 type witnessMediaStore struct{ stored, failed int }
 
@@ -67,49 +67,6 @@ func TestResponsesImageCallFactsAndFailureRow(t *testing.T) {
 	if err := json.Unmarshal(usage.Facts, &facts); err != nil || facts["image_generation_images:gpt-image-2.6-sunburst:high:1024x1536"] != 1 ||
 		facts["image_generation_failed"] != 1 || facts["prompt_tokens"] != 10 {
 		t.Fatalf("usage facts: %s err=%v", usage.Facts, err)
-	}
-}
-
-func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
-	hydrated, _ := json.Marshal(map[string]string{"encoding": "base64", "data": base64.StdEncoding.EncodeToString([]byte("png!"))})
-	image := seam.ContentBlock{Type: seam.ContentBlockImage, ProviderItemID: "ig_1", MediaType: "image/png", Size: 4, Data: hydrated,
-		URI: "gormlin-objects://sha256/aa/bb/aabb" + strings.Repeat("0", 60),
-		Generated: &seam.GeneratedMedia{Tool: seam.GeneratedToolOpenAIImageGeneration, AccountID: "account", RouteTypeID: RouteType,
-			Model: "gpt-6-luna", Generator: "gpt-image-2.6-sunburst", RevisedPrompt: "a cat"}}
-	history := seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("draw a cat"),
-		Response: &seam.Content{Blocks: []seam.ContentBlock{image, {Type: seam.ContentBlockText, Text: "Here."}}}}}}
-	encode := func(optIn bool, account seam.OpaqueID, model ...string) string {
-		binding := imageBinding()
-		binding.AccountID = account
-		if len(model) > 0 {
-			binding.VendorModelID = model[0]
-		}
-		req := seam.DispatchRequest{Binding: binding, History: history, RequestSettings: &seam.ModelRequestSettings{ImageGeneration: optIn},
-			Command: seam.SendCommand{Input: seam.TextContent("make it bluer"), Stream: true}}
-		if (&Adapter{}).DeliversAssistantImage(req, image) != (optIn && account == "account" && binding.VendorModelID == "gpt-6-luna") {
-			t.Fatalf("host hydration and encoder replay disagree for %s/%s opt-in %v", account, binding.VendorModelID, optIn)
-		}
-		chat, _, err := encodeRequest(req, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := encodeResponsesRequestWith(chat, hostedImageTool(imageGenerationOffer(req)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	on := encode(true, "account")
-	if !strings.Contains(on, `"type":"image_generation_call"`) || !strings.Contains(on, `"id":"ig_1"`) ||
-		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
-		t.Fatalf("opted-in replay lost the image call: %s", on)
-	}
-	// Off for the account, another account, or another chat model on the same
-	// account (its reasoning item is not replayed, so neither is the call).
-	for _, off := range []string{encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
-		if strings.Contains(off, "image_generation_call") || strings.Contains(off, "cG5nIQ==") || !strings.Contains(off, "[Gormlin: an image generated earlier") {
-			t.Fatalf("image replayed where it must be a note: %s", off)
-		}
 	}
 }
 

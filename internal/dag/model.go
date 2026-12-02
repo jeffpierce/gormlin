@@ -27,6 +27,7 @@ type runDoc struct {
 	State              string                             `json:"state"`
 	Revision           int64                              `json:"revision"`
 	CreatedAt          string                             `json:"created_at"`
+	EndedAt            string                             `json:"ended_at,omitempty"` // set when the run becomes completed/failed/cancelled, cleared if it reopens (refreshRunState)
 	CallerOperationID  string                             `json:"caller_operation_id,omitempty"`
 	CallerToolCallID   string                             `json:"caller_tool_call_id,omitempty"`
 	GoalID             seam.OpaqueID                      `json:"goal_id,omitempty"`
@@ -119,6 +120,9 @@ type worktreeDoc struct {
 	ProposalID seam.OpaqueID                  `json:"proposal_id,omitempty"`
 	Error      string                         `json:"error,omitempty"`
 	Cleanup    *seam.DAGWorktreeCleanupRecord `json:"cleanup_record,omitempty"`
+	// StuckSince is when removing this checkout first failed (State cleanup_pending, Error the cause); the
+	// sweep retries it each pass and logs ERROR only that first time (worktree_stuck.go).
+	StuckSince string `json:"stuck_since,omitempty"`
 	// StartCommit is the commit the branch was created at: the run base, or the
 	// predecessors' code (gitworktree.ResolveStart). Empty in older runs, where
 	// it was always the run base.

@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // startAfterPublish starts everything that was taken off the path to the first
 // painted chat. The page has just been told the host is ready (postNormal), so
@@ -41,7 +45,12 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		go func() { defer w.workers.Done(); normal.browser.runDeferredStartup(w.ctx) }()
 	}
 	w.startBootBackground() // jobs index + full child assignments (boot_background.go)
-	startReviewLoad(w.log, normal.review, w.ctx, w.dagStore)
+	// nil keeps the worktree age policy off (worktree_sweep.go)
+	var storageSettings seam.StorageSettingsReader
+	if c.d.configAuthority != nil {
+		storageSettings = c.d.configAuthority
+	}
+	startReviewLoad(w.log, normal.review, w.ctx, w.dagStore, storageSettings)
 	if c.jobResults != nil {
 		w.workers.Add(1)
 		go func() {

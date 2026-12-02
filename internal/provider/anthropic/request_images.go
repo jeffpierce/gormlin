@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -81,15 +80,7 @@ func supportedImageMediaType(mediaType string) bool {
 func (*Adapter) SupportsImageInput() bool { return true }
 
 // DeliversAssistantImagesFor: the Messages API takes images from the user
-// only, so an image a model produced earlier (another route's generated
-// image) is replayed as the shared text note, never read or sent as media.
+// only. An earlier generated image is decided per block by
+// DeliversAssistantImage and moved to a user message
+// (request_generated_images.go); any other assistant image is never read.
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
-
-// assistantMediaAsNote replaces an assistant-turn image (or its named
-// generation failure) with the shared note before translation.
-func assistantMediaAsNote(role string, block seam.ContentBlock) seam.ContentBlock {
-	if role != "assistant" || block.Type != seam.ContentBlockImage {
-		return block
-	}
-	return seam.ContentBlock{Type: seam.ContentBlockText, Text: provider.GeneratedMediaNote(block)}
-}

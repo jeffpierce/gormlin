@@ -114,14 +114,15 @@ func sentImageMarker(block seam.ContentBlock) string {
 }
 
 // chatWireMessages is the Chat Completions message list: tool images moved
-// into their user message, and user attachments counted for the log.
+// into their user message, and user attachments counted for the log. An
+// earlier generated image is counted on its own replay line instead.
 func (b *requestBuilder) chatWireMessages() []any {
 	for _, m := range b.messages {
 		if m.Role != "user" {
 			continue
 		}
 		for _, p := range m.Parts {
-			if p.Type == "image" {
+			if p.Type == "image" && !p.generated {
 				b.replay.toolImages.userImages++
 				b.replay.toolImages.userBytes += dataURLBytes(p.ImageURL)
 			}

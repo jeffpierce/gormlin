@@ -65,6 +65,8 @@ func (s *Store) orderEscalation(rec *transitions, r *runDoc, t *taskDoc, a *atte
 	v := a.Verdict
 	cause := ""
 	switch {
+	case attemptBoundReached(x): // the ordered attempt would be refused at admission; hold now, once, with the true cause
+		cause = causeAttemptBound
 	case x.Binding.RouteModel == nil || !x.Binding.RouteModel.IsPool():
 		cause = "review_rejected_pinned_model"
 	case xa.Level == nil || x.Attempts[0].Level == nil:
@@ -107,8 +109,12 @@ func (s *Store) holdReviewed(rec *transitions, r *runDoc, t *taskDoc, a *attempt
 			Evidence: cutText(v.Reasons, 8192), Review: true,
 		})
 	}
-	rec.add(transition{name: "review_hold", held: true, task: x.ID, attempt: x.Current, operation: operation, cause: holdCause(cause), fields: []slog.Attr{
-		slog.String("reviewer_task_id", string(t.ID)), slog.String("reviewer_attempt_id", string(a.ID)), slog.String("task_state", x.State)}})
+	fields := []slog.Attr{slog.String("reviewer_task_id", string(t.ID)), slog.String("reviewer_attempt_id", string(a.ID)), slog.String("task_state", x.State)}
+	if cause == causeAttemptBound {
+		fields = append(fields, slog.Int("attempts", len(x.Attempts)), slog.Int("max_attempts", maxAttempts),
+			slog.String("effect", "no further attempt can start; the operator can accept_anyway or cancel_task"))
+	}
+	rec.add(transition{name: "review_hold", held: true, task: x.ID, attempt: x.Current, operation: operation, cause: holdCause(cause), fields: fields})
 }
 
 func loggedFor(r *runDoc, event string, attempt seam.OpaqueID) bool {

@@ -72,7 +72,7 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 				a.mu.Unlock()
 				a.notifyWork(job.op.conversationID) // reads as cancelling
 				if cancelCause != nil {
-					cancelCause(CancellationCauseOperatorStop)
+					cancelCause(seam.CancelRequest{Actor: "policy_park", Via: "policy_park.cancel_ruling", Reason: string(CancellationCauseOperatorStop), Cause: CancellationCauseOperatorStop})
 				} else if cancel != nil {
 					cancel()
 				}

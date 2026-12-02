@@ -2,17 +2,11 @@ package goals
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// ErrResumeRevisionChanged means this saved Resume is exact, but a later
-// harmless goal edit moved its revision before recovery could bind a wake.
-// Like ErrContinuationInactive, it starts nothing and does not fail Resume.
-var ErrResumeRevisionChanged = fmt.Errorf("goal changed after Resume: %w", ErrContinuationInactive)
 
 // ResumeRecoveryCandidate returns the latest durable decision for this exact
 // Resume, without the bounded GoalView history projection. The caller must
@@ -23,17 +17,18 @@ func (s *Store) ResumeRecoveryCandidate(ctx context.Context, principal seam.Opaq
 		return nil, err
 	}
 	d, err := resumeCandidate(g, principal, receipt)
-	if errors.Is(err, ErrResumeRevisionChanged) {
-		s.logEvent("goal resume recovery skipped", append(resumeOrderAttrs(g, receipt, -1), "receipt", true,
-			"cause", "goal_changed_after_resume", "effect", "Resume stays active and no continuation is started")...)
-		return nil, err
+	if err == nil && g.revision() != receipt.Revision && receipt.ReceiptID != g.body.StartupResumeReceipt {
+		// A goal edit landed after the Resume was saved. Nothing else starts the goal (a check-in only wakes a
+		// goal parked on children or the operator), so Resume still reconciles or binds a continuation, and a fresh
+		// one is decided at the goal's current revision, not the Resume's.
+		s.logEvent("goal resume recovery at current revision", append(resumeOrderAttrs(g, receipt, len(g.body.Decisions)-1), "receipt", true,
+			"cause", "goal_changed_after_resume", "effect", "the continuation is reconciled or bound at the goal's current revision")...)
 	}
 	s.logResumeOrder(g, receipt, d, err)
 	return d, err
 }
 
 func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt) (*seam.GoalContinuationDecision, error) {
-	startup := receipt.ReceiptID != "" && g.body.StartupResumeReceipt == receipt.ReceiptID
 	if receipt.Action != seam.GoalResume || receipt.GoalID != g.id() || g.body.PrincipalID != principal || g.body.State != seam.GoalActive {
 		return nil, fmt.Errorf("goals: resume recovery no longer owns the exact active goal revision")
 	}
@@ -46,9 +41,6 @@ func resumeCandidate(g *goal, principal seam.OpaqueID, receipt seam.GoalReceipt)
 	}
 	if !found {
 		return nil, fmt.Errorf("goals: exact saved resume receipt is unavailable")
-	}
-	if !startup && g.revision() != receipt.Revision {
-		return nil, ErrResumeRevisionChanged
 	}
 	if len(g.body.Decisions) == 0 {
 		return nil, nil
@@ -87,11 +79,6 @@ func (s *Store) RestoreResumeBinding(ctx context.Context, principal seam.OpaqueI
 		return err
 	}
 	d, err := resumeCandidate(g, principal, receipt)
-	if errors.Is(err, ErrResumeRevisionChanged) {
-		s.logEvent("goal resume recovery skipped", append(resumeOrderAttrs(g, receipt, -1), "receipt", true,
-			"cause", "goal_changed_after_resume", "effect", "Resume stays active and no continuation is started")...)
-		return err
-	}
 	if err != nil {
 		return err
 	}

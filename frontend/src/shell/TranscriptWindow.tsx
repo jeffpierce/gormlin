@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { TRANSCRIPT_RESTORE_EVENT, writeTranscriptScrollTop, type TranscriptRestoreRequest } from './transcriptPosition';
 
 const ESTIMATED_ROW_PX = 120;
 const ROW_GAP_PX = 18;
@@ -17,6 +18,8 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
   const scrollerRef = useRef<HTMLElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<Anchor | null>(null);
+  // A restored anchor wins over the scroll-derived one until its row has a measured height.
+  const restoreRef = useRef<Anchor | null>(null);
   const pendingCorrection = useRef<PendingCorrection | null>(null);
   const heightsRef = useRef(new Map<string, number>());
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
@@ -35,6 +38,24 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
     top + (heightsRef.current.get(items[index].id ?? '') ?? ESTIMATED_ROW_PX) >= scroll.top - OVERSCAN_PX));
   let last = first;
   while (last < items.length && offsets[last] < scroll.top + scroll.height + OVERSCAN_PX) last += 1;
+
+  // Rows inserted above the anchor (an older-history page) move it by their estimated height. Shift by the
+  // anchor's own offset change, by id, before anything recomputes the anchor from the old scrollTop.
+  const committedRef = useRef<{ items: readonly T[]; offsets: number[] } | null>(null);
+  useLayoutEffect(() => {
+    const before = committedRef.current;
+    committedRef.current = { items, offsets };
+    const anchor = anchorRef.current;
+    // scrollerRef is cleared by the scroll-subscription cleanup that runs before this effect.
+    const scroller = rootRef.current?.closest<HTMLElement>('.transcriptViewport__scroller');
+    if (!before || before.items === items || !anchor || !scroller) return;
+    const was = before.items.findIndex((item) => item.id === anchor.id);
+    const now = items.findIndex((item) => item.id === anchor.id);
+    if (was < 0 || now < 0 || before.offsets[was] === offsets[now]) return;
+    writeTranscriptScrollTop(scroller, scroller.scrollTop + offsets[now] - before.offsets[was]);
+    reportActiveUIEvent({ level: 'debug', event: 'transcript.window.anchor_shifted', surface: 'chat', fields: {
+      anchor_id: anchor.id, offset_before: before.offsets[was], offset_after: offsets[now], scroll_top: Math.round(scroller.scrollTop) } });
+  }, [items, offsets]);
 
   const onScroll = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -71,6 +92,24 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
     if (row) anchorRef.current = { id: row.dataset.transcriptRowId!, offset: row.getBoundingClientRect().top - viewportTop };
   }, [scroll]);
 
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const restore = (event: Event) => {
+      const request = (event as CustomEvent<TranscriptRestoreRequest>).detail;
+      const index = items.findIndex((item) => item.id === request.id);
+      const scroller = scrollerRef.current;
+      if (index < 0 || !scroller) return;
+      const rowTop = root.getBoundingClientRect().top + offsets[index] - scroller.getBoundingClientRect().top;
+      writeTranscriptScrollTop(scroller, scroller.scrollTop + rowTop - request.offset);
+      restoreRef.current = anchorRef.current = { id: request.id, offset: request.offset };
+      request.restored = true;
+      setScroll({ top: scroller.scrollTop, height: scroller.clientHeight || 600 });
+    };
+    root.addEventListener(TRANSCRIPT_RESTORE_EVENT, restore);
+    return () => root.removeEventListener(TRANSCRIPT_RESTORE_EVENT, restore);
+  }, [items, offsets]);
+
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -91,11 +130,17 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
     const pending = pendingCorrection.current;
     const scroller = scrollerRef.current;
     if (pending && scroller) {
-      if (pending.follow) scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (pending.follow) writeTranscriptScrollTop(scroller, Math.max(0, scroller.scrollHeight - scroller.clientHeight));
       else {
         const row = [...scroller.querySelectorAll<HTMLElement>('[data-transcript-row-id]')]
           .find((candidate) => candidate.dataset.transcriptRowId === pending.anchor.id);
-        if (row) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - pending.anchor.offset;
+        if (row) writeTranscriptScrollTop(scroller, scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - pending.anchor.offset);
+        const restoring = restoreRef.current;
+        if (row && restoring?.id === pending.anchor.id && heightsRef.current.has(restoring.id)) {
+          restoreRef.current = null;
+          reportActiveUIEvent({ level: 'debug', event: 'transcript.position.anchor_settled', surface: 'chat', fields: { anchor_id: restoring.id,
+            target_offset: restoring.offset, actual_offset: Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top), scroll_top: Math.round(scroller.scrollTop) } });
+        }
       }
       pendingCorrection.current = null;
       onScroll();
@@ -125,7 +170,7 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
         const scroller = scrollerRef.current;
         if (anchorRef.current && scroller) {
           const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24;
-          pendingCorrection.current = { anchor: anchorRef.current, follow: atBottom };
+          pendingCorrection.current = restoreRef.current ? { anchor: restoreRef.current, follow: false } : { anchor: anchorRef.current, follow: atBottom };
         }
         setMeasureRevision((revision) => revision + 1);
       }
@@ -138,7 +183,7 @@ export function TranscriptWindow<T extends TranscriptItem>({ items, renderItem }
   if (typeof document === 'undefined') {
     for (let index = 0; index < items.length; index += 1) mounted.add(index);
   } else for (let index = first; index < last; index += 1) mounted.add(index);
-  const pinned = [anchorRef.current?.id, typeof document === 'undefined' ? null
+  const pinned = [restoreRef.current?.id, anchorRef.current?.id, typeof document === 'undefined' ? null
     : document.activeElement?.closest<HTMLElement>('[data-transcript-row-id]')?.dataset.transcriptRowId];
   for (const id of pinned) {
     const index = items.findIndex((item) => item.id === id);

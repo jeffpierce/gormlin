@@ -18,7 +18,7 @@ export function olderTranscriptHistory(history: ConversationHistoryWindow | null
 
 interface Anchor { readonly id: string; readonly offset: number }
 
-function visibleAnchor(viewport: HTMLElement): Anchor | null {
+export function visibleAnchor(viewport: HTMLElement): Anchor | null {
   const top = viewport.getBoundingClientRect().top;
   const rows = viewport.querySelectorAll<HTMLElement>('[data-transcript-row-id]');
   // Articles follow transcript order. Locate the first row whose bottom is

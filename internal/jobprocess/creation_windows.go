@@ -16,6 +16,7 @@ const (
 	// x/sys does not currently declare this Windows 10 / Server 2016 attribute.
 	procThreadAttributeJobList            = 0x0002000d
 	procThreadAttributeDesktopAppPolicy   = 0x00020012
+	desktopAppBreakawayEnableProcessTree  = 0x01
 	desktopAppBreakawayDisableProcessTree = 0x02
 )
 
@@ -32,7 +33,15 @@ const (
 // The caller owns *job and pipes throughout, including a
 // replaced job; success transfers both PROCESS_INFORMATION handles.
 func createContainedProcess(ctx context.Context, prepared preparedSpec, token windows.Token, job *windows.Handle, pipes *processPipes) (windows.ProcessInformation, containment, error) {
-	if appExecutionAlias(prepared.app) {
+	alias := appExecutionAlias(prepared.app)
+	prepared.desktopPolicy = rootDesktopPolicy(alias)
+	pi, c, err := createContained(ctx, prepared, token, job, pipes, alias)
+	c.desktopPolicy = prepared.desktopPolicy
+	return pi, c, err
+}
+
+func createContained(ctx context.Context, prepared preparedSpec, token windows.Token, job *windows.Handle, pipes *processPipes, alias bool) (windows.ProcessInformation, containment, error) {
+	if alias {
 		// Never through the job list: the first packaged instance would start
 		// the app's session-wide environment inside this job (gormlin_bugs:135).
 		pi, err := assignSuspended(ctx, prepared, token, *job, pipes)
@@ -81,7 +90,10 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	}
 	handles := []windows.Handle{pipes.input, pipes.outWrite, pipes.errWrite}
 	jobs := []windows.Handle{job}
-	policy := uint32(desktopAppBreakawayDisableProcessTree)
+	policy := prepared.desktopPolicy
+	if policy == 0 {
+		policy = desktopAppBreakawayDisableProcessTree
+	}
 	defer func() {
 		attributes.Delete()
 		// UpdateProcThreadAttribute retains pointers, not copies. Their backing
@@ -103,7 +115,9 @@ func createSuspendedProcess(ctx context.Context, prepared preparedSpec, token wi
 	// A packaged root, such as a Microsoft Store pwsh reached through its App
 	// Execution Alias, by default creates its children outside its package's
 	// desktop app environment, which takes them out of every job, ours too,
-	// still holding the inherited output pipes. This keeps the tree inside.
+	// still holding the inherited output pipes. DISABLE keeps the tree inside.
+	// ENABLE is used only for a non-alias root of a packaged host (see
+	// rootDesktopPolicy): the root is then created without that identity.
 	if err = attributes.Update(procThreadAttributeDesktopAppPolicy, unsafe.Pointer(&policy), unsafe.Sizeof(policy)); err != nil {
 		return pi, failure("desktop_app_policy", err)
 	}
