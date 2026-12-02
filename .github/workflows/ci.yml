@@ -27,7 +27,30 @@ concurrency:
 
 jobs:
   windows:
+    # Every gate runs on two Go toolchains: the version go.mod pins, and the
+    # newest stable Go, which is what a new user gets from Homebrew or go.dev.
+    # go.mod's go line is only a minimum, so a newer local Go builds the tree
+    # as-is. Go 1.27 made json.RawMessage an alias of jsontext.Value, broke
+    # tools/wiregen, and nobody saw it until a fresh clone of main failed on a
+    # friend's Mac (2026-12-01, gormlin_bugs:567). The stable job is here so the
+    # next one shows up in CI first.
+    name: windows (go ${{ matrix.go }})
     runs-on: windows-latest
+    strategy:
+      # A red on one toolchain must not hide the other's result.
+      fail-fast: false
+      matrix:
+        include:
+          - go: pinned
+            go-version-file: go.mod
+            go-version: ''
+          - go: stable
+            go-version-file: ''
+            go-version: stable
+    env:
+      # Build with exactly the Go setup-go installed. Never let auto swap in
+      # another toolchain behind the job's name.
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +61,14 @@ jobs:
           node-version: 24
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: ${{ matrix.go-version-file }}
+          go-version: ${{ matrix.go-version }}
+      - name: Go toolchain in use
+        shell: pwsh
+        run: |
+          go version
+          if ($LASTEXITCODE -ne 0) { throw "go version failed: $LASTEXITCODE" }
+          go env GOVERSION GOTOOLCHAIN
 
       # .gitignore only stops untracked files; a forced add (git add -f) keeps an
       # ignored path tracked for good. That is how 330 files of the .fucked trash
