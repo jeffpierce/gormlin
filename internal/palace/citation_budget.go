@@ -6,16 +6,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// citationLease charges a build until both its cache ownership and all
-// request-owned snapshots have gone away. All fields are protected by p.mu.
+// citationLease charges request-owned working memory until release. All
+// fields are protected by p.mu.
 type citationLease struct {
 	p       *citationProjection
-	refs    int
 	entries int
 	bytes   int
 }
 
-func (p *citationProjection) newCitationLease() *citationLease { return &citationLease{p: p, refs: 1} }
+func (p *citationProjection) newCitationLease() *citationLease { return &citationLease{p: p} }
 
 func (l *citationLease) reserve(ctx context.Context, entries, bytes int) error {
 	if err := ctx.Err(); err != nil {
@@ -47,31 +46,16 @@ func (l *citationLease) unreserve(entries, bytes int) {
 	l.p.mu.Unlock()
 }
 
-func (l *citationLease) retainLocked() {
-	if l != nil {
-		l.refs++
-	}
-}
-func (l *citationLease) releaseLocked() {
-	if l == nil {
-		return
-	}
-	l.refs--
-	if l.refs == 0 {
-		l.p.budgetEntries -= l.entries
-		l.p.budgetBytes -= l.bytes
-	}
-}
 func (l *citationLease) release() {
 	if l == nil {
 		return
 	}
 	l.p.mu.Lock()
-	l.releaseLocked()
-	l.p.mu.Unlock()
+	defer l.p.mu.Unlock()
+	l.p.budgetEntries -= l.entries
+	l.p.budgetBytes -= l.bytes
+	l.entries, l.bytes = 0, 0
 }
-
-func (v citationRequestView) release() { v.lease.release() }
 
 func citationBoundExceeded() error {
 	return projectionError(seam.CodeCitationSizeLimit, seam.PhaseValidation, seam.RetryAfterUserAction,

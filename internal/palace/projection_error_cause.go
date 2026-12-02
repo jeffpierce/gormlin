@@ -126,6 +126,7 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"projection_min_score_invalid": seam.RefusalMalformedRequest,
 	"projection_cohort_invalid":    seam.RefusalMalformedRequest,
 	"invalid_request":              seam.RefusalMalformedRequest,
+	"citation_cursor_invalid":      seam.RefusalMalformedRequest,
 	"citation_cursor_stale":        seam.RefusalGenerationStale,
 	"citation_limit_invalid":       seam.RefusalMalformedRequest,
 	"citation_query_invalid":       seam.RefusalMalformedRequest,

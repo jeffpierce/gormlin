@@ -76,23 +76,42 @@ func TestCitationCatalogBoundAndRecovery(t *testing.T) {
 	}
 }
 
-func TestCitationBacklinksRemainUniqueAtHighFanIn(t *testing.T) {
-	index := newCitationIndex()
-	target := MemoryRef{Database: "prime", ID: 1}
+func TestCitationBacklinkPagesRemainUniqueAtHighFanIn(t *testing.T) {
+	ctx, store, databases := citationSummaryFixture(t)
 	const count = 1024
-	for id := int64(2); id < count+2; id++ {
-		source := MemoryRef{Database: "prime", ID: id}
-		index.SetForward(source, []MemoryRef{target, target})
-		index.SetForward(source, []MemoryRef{target})
-	}
-	backlinks := index.Backlinks(target, CitationQueryOptions{IncludeArchived: true})
-	if len(backlinks) != count {
-		t.Fatalf("backlinks=%d, want %d unique sources", len(backlinks), count)
-	}
-	for i, source := range backlinks {
-		if source.Database != "prime" || source.ID != int64(i+2) {
-			t.Fatalf("backlink %d: %+v", i, source)
+	seedLegacyCitationSummary(t, store, "prime", count+1, func(id int) string {
+		if id == 1 {
+			return "target"
 		}
+		return "prime:1 prime:1"
+	})
+	service := NewCitationsService(store, nil)
+	query := seam.PalaceCitationsQuery{Action: "backlinks", Databases: databases[:1], Database: "prime", MemoryID: 1, Limit: 100}
+	seen := 0
+	for {
+		page, err := service.QueryCitations(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.VisibleTotal != count || len(page.Backlinks) == 0 {
+			t.Fatalf("backlinks total=%d, page size=%d; want %d unique sources and a nonempty page", page.VisibleTotal, len(page.Backlinks), count)
+		}
+		for _, row := range page.Backlinks {
+			if row.Source.Database != "prime" || row.Source.ID != int64(seen+2) {
+				t.Fatalf("backlink %d: %+v", seen, row)
+			}
+			seen++
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		if page.NextCursor == query.Cursor || seen >= count {
+			t.Fatal("unexpected backlink continuation")
+		}
+		query.Cursor = page.NextCursor
+	}
+	if seen != count {
+		t.Fatalf("read %d backlinks, want %d", seen, count)
 	}
 }
 

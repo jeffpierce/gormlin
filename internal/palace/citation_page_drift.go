@@ -67,6 +67,7 @@ func (r *citationPageRead) drift(cross citationCrossRead, reply *seam.PalaceCita
 		view, _ := r.views.View(db)
 		note := func(src, dst MemoryRef, group int, extra bool) {
 			r.page.add(citationPageKey{Group: group, Source: src, Target: dst, Extra: extra})
+			reply.VisibleTotal++
 			addCitationDriftTotal(&reply.Drift[group], extra)
 			if group != i {
 				addCitationDriftTotal(&reply.Drift[i], extra)

@@ -11,7 +11,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const citationCursorMaxBytes = 4096
+const (
+	citationCursorMaxBytes = 4096
+	citationCursorVersion  = 2
+)
 
 type citationPageKey struct {
 	Group   int
@@ -36,55 +39,65 @@ func boolOrder(v bool) int {
 }
 
 type citationCursor struct {
-	Version int
-	Stamp   string
-	After   citationPageKey
+	Version    int
+	QueryStamp string
+	DataStamp  string
+	After      citationPageKey
 }
 
 func parseCitationCursor(input string) (citationCursor, error) {
 	if input == "" {
 		return citationCursor{}, nil
 	}
-	invalid := func() (citationCursor, error) {
-		return citationCursor{}, projectionRefused("The Palace citation cursor is invalid. Use next_cursor from the preceding page.", "citation_cursor_invalid")
-	}
 	if len(input) > citationCursorMaxBytes {
-		return invalid()
+		return citationCursor{}, citationCursorInvalid()
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(input)
 	var cursor citationCursor
 	if err != nil || json.Unmarshal(raw, &cursor) != nil ||
-		cursor.Version != 1 || len(cursor.Stamp) != 64 || cursor.After.Source.ID < 1 || cursor.After.Target.ID < 1 {
-		return invalid()
+		cursor.Version != citationCursorVersion || !validCitationStamp(cursor.QueryStamp) || !validCitationStamp(cursor.DataStamp) ||
+		cursor.After.Source.ID < 1 || cursor.After.Target.ID < 1 {
+		return citationCursor{}, citationCursorInvalid()
 	}
 	return cursor, nil
 }
 
-func citationCursorStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction,
-		"The Palace citation cursor no longer matches the query or projection. Start again without a cursor.", "citation_cursor_stale")
+func validCitationStamp(stamp string) bool {
+	if len(stamp) != sha256.Size*2 {
+		return false
+	}
+	var decoded [sha256.Size]byte
+	_, err := hex.Decode(decoded[:], []byte(stamp))
+	return err == nil
 }
 
-func citationPageStamp(q seam.PalaceCitationsQuery, scope, vocabulary []string, generations []Generation, crossRevision *uint64) string {
+func citationCursorInvalid() error {
+	return projectionRefused("The Palace citation cursor is invalid for this query. Start again without a cursor.", "citation_cursor_invalid")
+}
+
+func citationCursorStale() error {
+	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryAfterUserAction,
+		"The Palace citation projection changed after the cursor was issued. Start again without a cursor.", "citation_cursor_stale")
+}
+
+func citationPageQueryStamp(q seam.PalaceCitationsQuery, scope, vocabulary []string) string {
 	// Bind the interpretation, not the page size. Reordered input scope is
-	// identical once normalized; changed views, vocabulary or crosslink rows
-	// invalidate the cursor. The cursor grants no access to any view.
+	// identical once normalized. The cursor grants no access to any view.
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	_ = enc.Encode(struct {
-		Action, Database string
-		MemoryID         int64
-		IncludeArchived  bool
-	}{q.Action, q.Database, q.MemoryID, q.IncludeArchived})
-	for _, items := range [][]string{scope, vocabulary} {
-		_ = enc.Encode(len(items))
-		for _, name := range items {
-			_ = enc.Encode(name)
-		}
-	}
-	for _, generation := range generations {
-		_ = enc.Encode(generation)
-	}
+		Action, Database  string
+		MemoryID          int64
+		IncludeArchived   bool
+		Scope, Vocabulary []string
+	}{q.Action, q.Database, q.MemoryID, q.IncludeArchived, scope, vocabulary})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func citationPageDataStamp(generations []Generation, crossRevision *uint64) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	_ = enc.Encode(generations)
 	_ = enc.Encode(crossRevision)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -93,10 +106,11 @@ func citationPageStamp(q seam.PalaceCitationsQuery, scope, vocabulary []string, 
 // the authority yields them. The lookahead detects the last page; counts
 // describe the full snapshot, not the returned subset.
 type citationPage struct {
-	cursor citationCursor
-	stamp  string
-	limit  int
-	keys   []citationPageKey
+	cursor     citationCursor
+	queryStamp string
+	dataStamp  string
+	limit      int
+	keys       []citationPageKey
 }
 
 func (p *citationPage) add(key citationPageKey) {
@@ -121,6 +135,6 @@ func (p *citationPage) finish() ([]citationPageKey, string) {
 	if len(p.keys) <= p.limit {
 		return p.keys, ""
 	}
-	raw, _ := json.Marshal(citationCursor{Version: 1, Stamp: p.stamp, After: p.keys[p.limit-1]})
+	raw, _ := json.Marshal(citationCursor{Version: citationCursorVersion, QueryStamp: p.queryStamp, DataStamp: p.dataStamp, After: p.keys[p.limit-1]})
 	return p.keys[:p.limit], base64.RawURLEncoding.EncodeToString(raw)
 }

@@ -82,7 +82,8 @@ func (r *Router) routePalaceCitations(env Envelope, deps Deps, log *slog.Logger)
 			r.replyErrorCauseDetail(env, seam.CodeCitationSizeLimit, "Palace citation result exceeds the allowed size; use a smaller page or scope.", seam.RefusalRequestTooLarge, "citation_result_size_limit", log)
 			return
 		}
-		log.Info("bridge: Palace citations completed", "module", string(seam.ModulePalaceCitations),
+		// The service owns the INFO summary; the bridge adds wire detail.
+		log.Debug("bridge: Palace citations completed", "module", string(seam.ModulePalaceCitations),
 			"correlation_id", env.CorrelationID, "action", query.Action, "scope", reply.Scope,
 			"freshness", reply.Freshness, "returned_bytes", len(encoded))
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)

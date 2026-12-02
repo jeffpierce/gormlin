@@ -107,11 +107,14 @@ type PalaceCitationsDrift struct {
 // a palace-wide one. NextCursor is empty on the final page. Dangling
 // lists source-to-target postings only when the target was checked and missing.
 type PalaceCitationsReply struct {
-	Action       string                      `json:"action"`
-	Forward      []PalaceCitationsPosting    `json:"forward,omitempty"`
-	Backlinks    []PalaceCitationsPosting    `json:"backlinks,omitempty"`
-	Dangling     []PalaceCitationsPosting    `json:"dangling,omitempty"`
-	NextCursor   string                      `json:"next_cursor,omitempty"`
+	Action     string                   `json:"action"`
+	Forward    []PalaceCitationsPosting `json:"forward,omitempty"`
+	Backlinks  []PalaceCitationsPosting `json:"backlinks,omitempty"`
+	Dangling   []PalaceCitationsPosting `json:"dangling,omitempty"`
+	NextCursor string                   `json:"next_cursor,omitempty"`
+	// OutOfScope counts unchecked postings on every dangling page, including zero.
+	OutOfScope *int `json:"out_of_scope,omitempty"`
+	// VisibleTotal counts all postings (or all drift differences) for the request.
 	VisibleTotal int                         `json:"visible_total,omitempty"`
 	Stats        *PalaceCitationsStats       `json:"stats,omitempty"`
 	Drift        []PalaceCitationsDrift      `json:"drift,omitempty"`

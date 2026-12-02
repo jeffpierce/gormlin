@@ -2,7 +2,7 @@ package palace
 
 import (
 	"context"
-	"slices"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -51,7 +51,8 @@ func (s *citationServiceImpl) scopePage(ctx context.Context, q seam.PalaceCitati
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
-	for attempt := 0; attempt < citationProjectionReadAttempts; attempt++ {
+	started := time.Now()
+	for attempt := 1; attempt <= citationProjectionReadAttempts; attempt++ {
 		out, err := s.readScopePage(ctx, q, scope, limit, cursor)
 		if err != citationRebuildRetry {
 			return out, err
@@ -59,13 +60,14 @@ func (s *citationServiceImpl) scopePage(ctx context.Context, q seam.PalaceCitati
 		if cursor.Version != 0 {
 			return seam.PalaceCitationsReply{}, citationCursorStale()
 		}
+		s.readRetryDiagnostic(q.Action, scope, started, attempt)
 	}
 	return seam.PalaceCitationsReply{}, citationInputsChangedError()
 }
 
 func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCitationsQuery, scope []string, limit int, cursor citationCursor) (seam.PalaceCitationsReply, error) {
 	p := s.projection
-	gate, release, err := p.enterCitationRebuild(ctx, scope)
+	_, release, err := p.enterCitationRebuild(ctx, scope)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
@@ -75,12 +77,9 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 		return seam.PalaceCitationsReply{}, err
 	}
 	defer vocabLease.release()
-	if cursor.Version != 0 {
-		for _, database := range scope {
-			if _, present := slices.BinarySearch(vocabulary, database); !present {
-				return seam.PalaceCitationsReply{}, citationCursorStale()
-			}
-		}
+	queryStamp := citationPageQueryStamp(q, scope, vocabulary)
+	if cursor.Version != 0 && cursor.QueryStamp != queryStamp {
+		return seam.PalaceCitationsReply{}, citationCursorInvalid()
 	}
 	var views ViewSet
 	if wide, ok := p.source.(interface {
@@ -107,8 +106,8 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 			return seam.PalaceCitationsReply{}, err
 		}
 	}
-	stamp := citationPageStamp(q, scope, vocabulary, generations, cross.revision)
-	if cursor.Version != 0 && cursor.Stamp != stamp {
+	dataStamp := citationPageDataStamp(generations, cross.revision)
+	if cursor.Version != 0 && cursor.DataStamp != dataStamp {
 		return seam.PalaceCitationsReply{}, citationCursorStale()
 	}
 	lease := p.newCitationLease()
@@ -121,7 +120,7 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 		return seam.PalaceCitationsReply{}, err
 	}
 	read := citationPageRead{ctx: ctx, views: views, scope: scope, matcher: matcher, lease: lease,
-		page: citationPage{cursor: cursor, stamp: stamp, limit: limit, keys: make([]citationPageKey, 0, limit+1)}}
+		page: citationPage{cursor: cursor, queryStamp: queryStamp, dataStamp: dataStamp, limit: limit, keys: make([]citationPageKey, 0, limit+1)}}
 	reply := s.reply(q.Action, scope, generations, func(*seam.PalaceCitationsReply) {})
 	if q.Action == "drift" {
 		err = read.drift(cross, &reply)
@@ -136,7 +135,7 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 		return seam.PalaceCitationsReply{}, err
 	}
 	defer nextLease.release()
-	fresh, err := p.freshView(ctx, citationRequestView{scope: scope, generations: generations})
+	fresh, err := p.freshView(ctx, scope, generations)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
@@ -152,12 +151,6 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 			return seam.PalaceCitationsReply{}, citationRebuildRetry
 		}
 	}
-	p.mu.RLock()
-	discarded := gate.discarded
-	p.mu.RUnlock()
-	if discarded {
-		return seam.PalaceCitationsReply{}, citationRebuildRetry
-	}
 	if len(reply.NextCursor) > citationCursorMaxBytes {
 		return seam.PalaceCitationsReply{}, citationBoundExceeded()
 	}
@@ -166,7 +159,7 @@ func (s *citationServiceImpl) readScopePage(ctx context.Context, q seam.PalaceCi
 
 func (r *citationPageRead) postings(q seam.PalaceCitationsQuery, reply *seam.PalaceCitationsReply) error {
 	target := MemoryRef{Database: q.Database, ID: q.MemoryID}
-	total := 0
+	total, outOfScope := 0, 0
 	add := func(src, dst MemoryRef, ordinal int) {
 		total++
 		r.page.add(citationPageKey{Source: src, Target: dst, Ordinal: ordinal})
@@ -203,6 +196,8 @@ func (r *citationPageRead) postings(q seam.PalaceCitationsQuery, reply *seam.Pal
 						for _, ref := range refs.Dangling {
 							if inScope(r.scope, ref.Database) {
 								add(src, ref, 0)
+							} else {
+								outOfScope++
 							}
 						}
 					}
@@ -230,6 +225,7 @@ func (r *citationPageRead) postings(q seam.PalaceCitationsQuery, reply *seam.Pal
 		reply.Backlinks = postings
 	case "dangling":
 		reply.Dangling = postings
+		reply.OutOfScope = &outOfScope
 	}
 	reply.VisibleTotal, reply.NextCursor = total, next
 	return nil

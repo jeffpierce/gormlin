@@ -12,27 +12,20 @@ import (
 // only unique targets are retained, and those use the projection's existing
 // lease. The output is one counts record, independent of posting volume.
 func (s *citationServiceImpl) citationStatsPage(ctx context.Context, scope []string) (seam.PalaceCitationsReply, error) {
-	p := s.projection
 	started := time.Now()
 	for attempt := 1; attempt <= citationProjectionReadAttempts; attempt++ {
 		reply, err := s.readCitationStats(ctx, scope)
 		if err != citationRebuildRetry {
 			return reply, err
 		}
-		if attempt == citationProjectionReadAttempts {
-			p.diagnostic("info", "projection_read", scope, nil, started, "refused", CauseProjectionStale,
-				"attempt", attempt, "effect", "stopped_after_one_reread", "receipt", true)
-			return seam.PalaceCitationsReply{}, citationInputsChangedError()
-		}
-		p.diagnostic("info", "projection_read", scope, nil, started, "retrying", "citation_inputs_changed",
-			"attempt", attempt, "effect", "read_again_with_current_views", "receipt", true)
+		s.readRetryDiagnostic("stats", scope, started, attempt)
 	}
 	return seam.PalaceCitationsReply{}, citationInputsChangedError()
 }
 
 func (s *citationServiceImpl) readCitationStats(ctx context.Context, scope []string) (seam.PalaceCitationsReply, error) {
 	p := s.projection
-	gate, release, err := p.enterCitationRebuild(ctx, scope)
+	_, release, err := p.enterCitationRebuild(ctx, scope)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
@@ -69,14 +62,11 @@ func (s *citationServiceImpl) readCitationStats(ctx context.Context, scope []str
 	if !sameScope(vocabulary, current) {
 		return seam.PalaceCitationsReply{}, citationRebuildRetry
 	}
-	fresh, err := p.freshView(ctx, citationRequestView{scope: scope, generations: generations})
+	fresh, err := p.freshView(ctx, scope, generations)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
-	p.mu.RLock()
-	discarded := gate.discarded
-	p.mu.RUnlock()
-	if !fresh || discarded {
+	if !fresh {
 		return seam.PalaceCitationsReply{}, citationRebuildRetry
 	}
 	return s.reply("stats", scope, generations, func(r *seam.PalaceCitationsReply) {

@@ -27,7 +27,7 @@ const (
 // NewCitationsService returns a seam.PalaceCitationsService reading from
 // source. log may be nil, in which case diagnostics are silently dropped.
 func NewCitationsService(source ProjectionSource, log *slog.Logger) seam.PalaceCitationsService {
-	return &citationServiceImpl{projection: newCitationProjection(source, log), log: log}
+	return &citationServiceImpl{projection: newCitationProjection(source), log: log}
 }
 
 type citationServiceImpl struct {
@@ -37,12 +37,19 @@ type citationServiceImpl struct {
 
 var _ seam.PalaceCitationsService = (*citationServiceImpl)(nil)
 
-func (s *citationServiceImpl) QueryCitations(ctx context.Context, in seam.PalaceCitationsQuery) (seam.PalaceCitationsReply, error) {
+func (s *citationServiceImpl) QueryCitations(ctx context.Context, in seam.PalaceCitationsQuery) (result seam.PalaceCitationsReply, resultErr error) {
 	started := time.Now()
+	var scope []string
+	defer func() { s.readDiagnostic(in.Action, scope, result, started, resultErr) }()
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
-	scope, err := citationValidateScope(in.Databases)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = context.WithValue(ctx, citationSourceReadKey{}, true)
+	var err error
+	scope, err = citationValidateScope(in.Databases)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
@@ -70,7 +77,6 @@ func (s *citationServiceImpl) QueryCitations(ctx context.Context, in seam.Palace
 	if err == nil {
 		err = ctx.Err()
 	}
-	s.readDiagnostic(in.Action, scope, started, err)
 	if err != nil {
 		return seam.PalaceCitationsReply{}, err
 	}
@@ -135,7 +141,7 @@ func wirePosting(source, target MemoryRef, resolved, targetInScope bool) seam.Pa
 }
 
 // readDiagnostic logs module palace.citations, operation projection_read.
-func (s *citationServiceImpl) readDiagnostic(action string, scope []string, started time.Time, err error) {
+func (s *citationServiceImpl) readDiagnostic(action string, scope []string, reply seam.PalaceCitationsReply, started time.Time, err error) {
 	if s == nil || s.log == nil {
 		return
 	}
@@ -145,7 +151,51 @@ func (s *citationServiceImpl) readDiagnostic(action string, scope []string, star
 		cause = errorCause(err)
 	}
 	args := []any{"module", string(seam.ModulePalaceCitations), "operation", "projection_read",
-		"projection", citationsProjectionName, "action", action, "scope", scope,
+		"projection", citationsProjectionName, "action", action, "scope_size", len(scope), "scope", scope,
 		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome, "cause", cause}
+	rows, total := len(reply.Forward)+len(reply.Backlinks)+len(reply.Dangling), reply.VisibleTotal
+	var missing, extra int
+	for _, db := range reply.Drift {
+		rows += len(db.Missing) + len(db.Extra)
+		if db.Database != "" {
+			missing += db.MissingTotal
+			extra += db.ExtraTotal
+		}
+	}
+	if reply.Stats != nil {
+		rows, total = 1, reply.Stats.Postings
+	}
+	args = append(args, "rows", rows, "visible_total", total, "more", reply.NextCursor != "")
+	if action == "drift" {
+		args = append(args, "missing_total", missing, "extra_total", extra)
+	}
+	if reply.OutOfScope != nil {
+		args = append(args, "out_of_scope", *reply.OutOfScope)
+	}
 	logOutcome(s.log, outcome, "palace citations read", args...)
+}
+
+// citationSourceReadKey scopes detail-level acquisition and generation logs
+// to this request. Other projection consumers keep their own diagnostics.
+type citationSourceReadKey struct{}
+
+func citationSourceReadLevel(ctx context.Context) string {
+	if ctx.Value(citationSourceReadKey{}) == true {
+		return "debug"
+	}
+	return "info"
+}
+
+func (s *citationServiceImpl) readRetryDiagnostic(action string, scope []string, started time.Time, attempt int) {
+	if s.log == nil {
+		return
+	}
+	outcome, cause, effect := "retrying", "citation_inputs_changed", "read_again_with_current_views"
+	if attempt == citationProjectionReadAttempts {
+		outcome, cause, effect = "refused", CauseProjectionStale, "stopped_after_one_reread"
+	}
+	s.log.Debug("palace citations read attempt", "module", string(seam.ModulePalaceCitations),
+		"operation", "projection_read", "action", action, "scope_size", len(scope),
+		"duration_ms", time.Since(started).Milliseconds(), "attempt", attempt,
+		"outcome", outcome, "cause", cause, "effect", effect, "receipt", true)
 }

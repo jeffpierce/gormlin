@@ -153,6 +153,7 @@ export interface PalaceCitationsReply {
   readonly backlinks?: readonly PalaceCitationsPosting[];
   readonly dangling?: readonly PalaceCitationsPosting[];
   readonly next_cursor?: string;
+  readonly out_of_scope?: number;
   readonly visible_total?: number;
   readonly stats?: PalaceCitationsStats;
   readonly drift?: readonly PalaceCitationsDrift[];

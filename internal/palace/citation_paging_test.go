@@ -17,6 +17,7 @@ import (
 type testedCitationPage struct {
 	Next                         string `json:"next_cursor"`
 	VisibleTotal                 int    `json:"visible_total"`
+	OutOfScope                   *int   `json:"out_of_scope"`
 	Forward, Backlinks, Dangling []seam.PalaceCitationsPosting
 	Drift                        []struct {
 		Database       string
