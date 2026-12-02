@@ -70,13 +70,14 @@ func (s *Store) serve(e *entry, dir string, pos, limit int, now time.Time) Page 
 	return p
 }
 
-// logPage is the one INFO per tool call. It never carries page content.
+// logPage is DEBUG: the tool layer that called Put or Page owns the call's one
+// INFO (with its operation correlation). It never carries page content.
 func (s *Store) logPage(msg string, e *entry, p Page, dir string) {
 	direction := "forward"
 	if dir == dirBackward {
 		direction = "backward"
 	}
-	s.log.Info(msg, "module", "browser", "component", "readsnap", "kind", e.kind, "owner", e.owner,
+	s.log.Debug(msg, "module", "browser", "component", "readsnap", "kind", e.kind, "owner", e.owner,
 		"snapshot_id", e.id, "shape", string(e.shape), "direction", direction,
 		"position", p.Position, "end", p.End, "count", p.Count, "total", p.Total,
 		"page_bytes", p.ContentBytes, "snapshot_bytes", e.bytes, "oversize_item", p.OversizeItem,

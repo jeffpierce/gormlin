@@ -6,9 +6,10 @@ import (
 	"math"
 )
 
-// readOffsetParam parses read_page's optional offset (a character offset into
-// the readable text, default 0). It is a text-format control only; asking for
-// a nonzero offset with format=elements is refused rather than ignored.
+// readOffsetParam parses read_page's optional offset (a UTF-16 offset into the
+// readable text of a fresh snapshot, default 0). It is a text-format control
+// only; asking for a nonzero offset with format=elements is refused rather
+// than ignored.
 func readOffsetParam(params map[string]any, format string) (int, error) {
 	raw, present := params["offset"]
 	if !present || raw == nil {
@@ -32,15 +33,7 @@ func readOffsetParam(params map[string]any, format string) (int, error) {
 		return 0, errors.New("offset must be a non-negative integer")
 	}
 	if offset != 0 && format != "text" {
-		return 0, errors.New("offset applies to format=text only; elements format is not paged")
+		return 0, errors.New("offset applies to format=text only; page elements with next_cursor / prev_cursor")
 	}
 	return offset, nil
-}
-
-// intPtrLog renders an optional position for a log line: -1 means unknown/none.
-func intPtrLog(p *int) int {
-	if p == nil {
-		return -1
-	}
-	return *p
 }

@@ -51,8 +51,9 @@ type ExtractStats struct {
 	WalkMS           int64 `json:"walk_ms"`
 	ContentBytes     int64 `json:"content_bytes"`
 	MeasuredComplete bool  `json:"measured_complete"`
-	// DeepTextNodesSkipped counts non-blank text nodes dropped only because
-	// they sit under more than 16 element ancestors (readableTextNode's rule).
+	// DeepTextNodesSkipped counted text dropped by the old 16-ancestor
+	// visibility limit. readableElement has no depth limit, so it is always 0;
+	// it stays on the wire so a nonzero value would show a regression.
 	DeepTextNodesSkipped int   `json:"deep_text_nodes_skipped"`
 	Elements             int   `json:"elements"`
 	RootScanLimited      bool  `json:"root_scan_limited"`
@@ -111,7 +112,8 @@ func NativeExtract(ctx context.Context, eval NativeEvaluator, req ExtractRequest
 		logExtractRefusal(ctx, req.Kind, req.Selector, err, started)
 		return Extraction{}, err
 	}
-	slog.InfoContext(ctx, "browser extraction completed", "module", "browser", "kind", result.Kind,
+	// DEBUG: the calling tool owns the call's one INFO and carries these facts.
+	slog.DebugContext(ctx, "browser extraction completed", "module", "browser", "kind", result.Kind,
 		"selector", selectorForLog(req.Selector), "match_count", result.MatchCount, "root_tag", result.RootTag,
 		"content_bytes", result.Stats.ContentBytes, "text_bytes", len(result.Text), "elements", len(result.Elements),
 		"visited_nodes", result.Stats.VisitedNodes, "document_elements", result.Stats.DocumentElements,

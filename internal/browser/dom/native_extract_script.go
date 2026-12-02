@@ -7,8 +7,8 @@ import (
 
 // The one-shot extraction script runs inside nativePagePrefix and
 // nativeFieldFunctions, so the readable-root choice (readableRoot), the
-// visibility rule (readableTextNode: script/style/noscript/template, display
-// none, visibility hidden, at most 16 element ancestors), the form-value
+// visibility rule (readableElement: script/style/noscript/template, display
+// none, visibility hidden, at any depth, memoized per element), the form-value
 // withholding (fieldWithheld) and the whitespace normalisation are today's
 // code, not copies. What changes: no node, character or element counts. The
 // walk is bounded by the content cap (bytes, measured as UTF-8) and a time
@@ -18,38 +18,9 @@ import (
 // UTF-16 units), so it is kept in the page under a host-generated token and
 // pulled in chunks by nativeExtractChunkExpression.
 const nativeExtractFunctions = `
-var X={t0:0,visited:0,bytes:0,over:false,timedOut:false,deep:0,returned:0,units:0,cache:new Map()};
+var X={t0:0,visited:0,bytes:0,over:false,timedOut:false,deep:0,returned:0,units:0};
 function xnow(){try{return performance.now();}catch(_){return Date.now();}}
 function xutf8(s){var n=0,len=s.length,c,d;for(var i=0;i<len;i++){c=s.charCodeAt(i);if(c<0x80)n++;else if(c<0x800)n+=2;else if(c>=0xD800&&c<=0xDBFF&&i+1<len&&(d=s.charCodeAt(i+1))>=0xDC00&&d<=0xDFFF){n+=4;i++;}else n+=3;}return n;}
-function xselfOK(el){
-  var tag=String(el.tagName||"").toLowerCase();
-  if(tag==="script"||tag==="style"||tag==="noscript"||tag==="template")return false;
-  try{var style=getComputedStyle(el);return !(style.display==="none"||style.visibility==="hidden");}catch(_){return false;}
-}
-// xchain caches readableTextNode's ancestor verdict per element: ok is "every
-// element from here to the root passes and there are at most 16 of them",
-// len is the element depth (17 = too deep), top is whether the first 16
-// levels pass (used only to count text dropped for depth alone).
-function xchain(el){
-  var hit=X.cache.get(el);if(hit)return hit;
-  var stack=[],cur=el,base=null;
-  while(cur){hit=X.cache.get(cur);if(hit){base=hit;break;}stack.push(cur);cur=cur.parentElement;}
-  for(var i=stack.length-1;i>=0;i--){
-    var e=stack[i],len=(base?base.len:0)+1,v;
-    if(len>16){v={ok:false,len:17,top:base?(base.len>16?base.top:base.ok):true};}
-    else if(base&&!base.ok){v={ok:false,len:len,top:false};}
-    else{var ok=xselfOK(e);v={ok:ok,len:len,top:ok};}
-    X.cache.set(e,v);base=v;
-  }
-  return base;
-}
-readableTextNode=function(node){
-  var el=node.nodeType===1?node:node.parentElement;
-  if(!el)return true;
-  var c=xchain(el);
-  if(!c.ok&&c.len>16&&c.top)noteTruncation("style_ancestor_limit");
-  return c.ok;
-};
 function xbudget(){if((X.visited&127)===0&&xnow()-X.t0>BUDGET_MS){X.timedOut=true;return true;}return false;}
 function xtext(root){
   var parts=[],walker=document.createTreeWalker(root,5,null),node;
@@ -59,7 +30,7 @@ function xtext(root){
     if(xbudget())break;
     if(node.nodeType===1){if(node.localName!=="input"&&node.localName!=="textarea")continue;}else if(textareaText(node))continue;
     var el=node.nodeType===1?node:node.parentElement;
-    if(el){var c=xchain(el);if(!c.ok){if(c.len>16&&c.top&&String(node.nodeValue||"").trim())X.deep++;continue;}}
+    if(el&&!readableElement(el))continue;
     var raw=node.nodeType===1?fieldShownText(node,true):String(node.nodeValue||"");
     var value=raw.replace(/\s+/g," ").trim();
     if(!value)continue;

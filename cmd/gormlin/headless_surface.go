@@ -18,6 +18,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/capture"
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/readsnap"
 	"github.com/jeffpierce/gormlin/internal/browser/wheel"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -29,6 +30,7 @@ type headlessSurface struct {
 	log       *slog.Logger
 	operation seam.OpaqueID
 	targetID  string
+	readSnaps *readsnap.Store // read snapshots this page invalidates (browser_readsnap.go)
 
 	navMu        sync.Mutex // serializes optimistic loading and refusal rollback
 	mu           sync.Mutex
@@ -43,8 +45,8 @@ type headlessSurface struct {
 	retired      chan struct{} // actual event-pump return, not browser close request
 }
 
-func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log *slog.Logger) *headlessSurface {
-	s := &headlessSurface{session: session, log: log, operation: operation, loading: true,
+func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log *slog.Logger, snaps *readsnap.Store) *headlessSurface {
+	s := &headlessSurface{session: session, log: log, operation: operation, loading: true, readSnaps: snaps,
 		targetID: fmt.Sprintf("headless:%d", session.Handle()), changed: make(chan struct{}), retired: make(chan struct{})}
 	go s.pump()
 	return s
@@ -73,6 +75,7 @@ func (s *headlessSurface) pump() {
 		close(s.changed)
 		s.changed = make(chan struct{})
 		s.mu.Unlock()
+		s.invalidateReadSnapshots(ev.Kind)
 		switch ev.Kind {
 		case cef.EventFetchDownload, cef.EventFetchPopup:
 			s.log.Info("headless browser refused page request", "module", "browser", "receipt", true,
@@ -205,7 +208,7 @@ func (s *headlessSurface) nativeRead(ctx context.Context, expected *seam.Browser
 			outcome = nativeError.Code
 		}
 	}
-	s.log.InfoContext(ctx, "headless browser native read settled", "module", "browser", "receipt", true,
+	s.log.Log(ctx, nativeReadLogLevel(ctx, err), "headless browser native read settled", "module", "browser", "receipt", true,
 		"operation_id", provenance.OperationID, "tool_call_id", provenance.ToolCallID,
 		"config_revision", provenance.ConfigRevision, "handle", s.session.Handle(),
 		"expected_context", expected != nil, "outcome", outcome, "browser_id", read.BrowserID,
